@@ -34,7 +34,7 @@
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 31
             },
             {
               "id": "agents",
@@ -45,7 +45,18 @@
               "size": {
                 "weight": 1
               },
-              "min": 90
+              "min": 35
+            },
+            {
+              "id": "running",
+              "type": "block",
+              "content": {
+                "mod": "gh44-running"
+              },
+              "size": {
+                "weight": 0.5
+              },
+              "min": 35
             }
           ]
         },

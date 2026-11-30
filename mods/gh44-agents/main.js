@@ -87,6 +87,25 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// The header's chevron folds the list down to its header: the block's own size in the layout
+// (block id "agents"), its weight kept to give back. The spaces and running lists do the same.
+const BLOCK_ID = "agents";
+const WEIGHT_STORE = "omnia.section.weights";
+// The header's height plus the top border.
+const HEADER_PX = 34;
+const FOLDED_PX = HEADER_PX + 1;
+const isSectionFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= FOLDED_PX;
+function toggleSectionFold() {
+  const weights = shared(WEIGHT_STORE) ?? {};
+  if (isSectionFolded()) {
+    run("layout.resize", { id: BLOCK_ID, weight: weights[BLOCK_ID] ?? 1 });
+    return;
+  }
+  const weight = find(layout(), BLOCK_ID)?.size?.weight;
+  if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
+  run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
+}
+
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
@@ -1162,6 +1181,7 @@ export default class Agents extends View {
     if (p.viewMenu) return this.renderViewMenu(t);
     if (p.agentMenu || p.moveMenu) return this.renderMenu(t);
     const collapsed = narrow();
+    const isFolded = !collapsed && isSectionFolded();
     const layoutId = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));
     const model = readModel({ isCollapsed: collapsed });
     this.model = model;
@@ -1206,9 +1226,12 @@ export default class Agents extends View {
       .text_size(13)
       .on_window_mouse_move((e, cx) => this.handleWindowMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.handleWindowRelease(cx))
-      .when(!collapsed, (el) => el.child(h_flex().pl(14).pr(10).pt(8).pb(4).flex_none().gap(8).items_center()
-        .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${viewLabel}`))
+      .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
+        .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
+          .on_click(() => toggleSectionFold())
+          .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
+          .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${viewLabel}`)))
         .child(this.foldAllButton(t, groups))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
@@ -1218,10 +1241,10 @@ export default class Agents extends View {
           })
           .on_click(() => this.openViewMenu())
           .child(svg(icon("view")).size(14)))))
-      .when(model.list.length === 0 && !collapsed, (el) =>
+      .when(model.list.length === 0 && !collapsed && !isFolded, (el) =>
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
-      .child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows))
-      .when(!collapsed && this.selection.selected.length > 0, (el) => el.child(this.selectionBar(t, model)))
+      .when(!isFolded, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
+      .when(!collapsed && !isFolded && this.selection.selected.length > 0, (el) => el.child(this.selectionBar(t, model)))
       .when(collapsed, (el) => el.child(h_flex().h(28).items_center().justify_center()
         .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
   }

@@ -62,6 +62,23 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// The header's chevron folds the list down to its header: the block's own size in the layout
+// (block id "spaces"), its weight kept to give back. The agents and running lists do the same.
+const BLOCK_ID = "spaces";
+const WEIGHT_STORE = "omnia.section.weights";
+const HEADER_PX = 31;
+const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= HEADER_PX;
+function toggleFold() {
+  const weights = shared(WEIGHT_STORE) ?? {};
+  if (isFolded()) {
+    run("layout.resize", { id: BLOCK_ID, weight: weights[BLOCK_ID] ?? 1 });
+    return;
+  }
+  const weight = find(layout(), BLOCK_ID)?.size?.weight;
+  if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
+  run("layout.resize", { id: BLOCK_ID, px: HEADER_PX });
+}
+
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
 function place(s, ps) {
@@ -751,6 +768,7 @@ export default class Spaces extends View {
     if (p.machineEdit) return this.renderMachineEdit(t);
     if (p.spaceMenu) return this.renderMenu(t);
     const collapsed = narrow();
+    const folded = !collapsed && isFolded();
     const sp = spaces();
     const ids = new Set(sp.map(s => s.id));
     const saved = shared(COLORS_STORE) ?? {};
@@ -780,14 +798,17 @@ export default class Spaces extends View {
     }
     return v_flex().id("spaces-root").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
+          .on_click(() => toggleFold())
+          .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
+          .child("Spaces")))
         .child(div().id("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .children(list));
+        .children(list)));
   }
 }

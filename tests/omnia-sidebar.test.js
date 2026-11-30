@@ -35,3 +35,13 @@ test("a layout without the two blocks is left alone", () => {
   assert.equal(getSidebarLayout({ layout: { id: "root", type: "row", children: [] }, isOmnia: false }), null);
   assert.equal(getSidebarLayout({ layout: null, isOmnia: true }), null);
 });
+
+test("the running block hides while the omnia sidebar is off and shows again when on", () => {
+  const withRunning = { ...layout, children: [{ ...layout.children[0], children: [...layout.children[0].children,
+    { id: "running", type: "block", content: { mod: "gh44-running" } }] }, layout.children[1]] };
+  const off = getSidebarLayout({ layout: withRunning, isOmnia: false });
+  assert.equal(off.children[0].children[2].hidden, true);
+  assert.equal(off.children[0].children[2].content.mod, "gh44-running");
+  const on = getSidebarLayout({ layout: off, isOmnia: true });
+  assert.equal(on.children[0].children[2].hidden, false);
+});

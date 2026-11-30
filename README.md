@@ -16,6 +16,14 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
+## Running
+
+The sidebar's **Running** list, under Agents, shows every terminal that runs a program in front of its shell (a dev server, docker, a watcher), in any space. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or the stop button to press ctrl+c. Idle shells and agents stay out. Ports are read on this computer only.
+
+Its **Scripts** view lists the `package.json` scripts of the shown space's project: the focused folder's package and the ones above it, recently run first, with a filter. The play button runs a script with the project's package manager in a new tab named after it. Running shows by default while something runs; otherwise Scripts does.
+
+Spaces, Agents and Running fold to their header with the chevron beside their name.
+
 ## On-call
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [mods/hub/oncall](mods/hub/oncall/README.md).
@@ -57,7 +65,7 @@ To remove it:
 | ---------------------------- | -------------------------------------------------------------------------------------- |
 | `layouts/gh44-omnia.json`    | The layout                                                                             |
 | `keys.json`, `settings.json` | Keys and settings                                                                      |
-| `mods/`                      | gh44 mods: `hub` (Omnia panel), `gh44-spaces` and `gh44-agents` (the Omnia sidebar: spaces, agents and leads), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
+| `mods/`                      | gh44 mods: `hub` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
 | `mods.txt`                   | Mods without an installer, copied from GitHub                                          |
 | `plugins.txt`                | Mods with their own installer                                                          |
 | `install.sh`                 | Sets up this machine                                                                   |

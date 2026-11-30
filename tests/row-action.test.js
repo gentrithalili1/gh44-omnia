@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getFactSegments, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts } from "../mods/hub/row-action.js";
+import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts } from "../mods/hub/row-action.js";
 import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../mods/hub/settings.js";
 
 const githubLink = { label: "Open in GitHub", icon: "github" };
@@ -162,22 +162,22 @@ test("a PR to fix says why: conflicts, failing checks, changes requested", () =>
 
 test("CI shows once: as the reason, or once as a bit after it", () => {
   assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", ci: "pending" }), groupId: "waiting" }), ["checks running", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({ ci: "failing" }), groupId: "review" }), ["ana", "checks failing", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({ ci: "passing" }), groupId: "review" }), ["ana", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({ ci: "failing" }), groupId: "review" }), ["checks failing", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({ ci: "passing" }), groupId: "review" }), ["+44 −6"]);
 });
 
-test("each group's reason: approved, asked again, you reviewed, waiting, and a draft's author when not mine", () => {
+test("each group's reason: approved, asked again, you reviewed, waiting, and no author (the avatar shows it)", () => {
   assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", decision: "APPROVED" }), groupId: "merge" }), ["approved", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "rereview" }), ["ana", "asked again", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "reviewed" }), ["ana", "you reviewed", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "rereview" }), ["asked again", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "reviewed" }), ["you reviewed", "+44 −6"]);
   assert.deepEqual(prFacts({ pr: pullRequest({ author: "me" }), groupId: "waiting" }), ["waiting for review", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({ isDraft: true }), groupId: "draft" }), ["ana", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({ isDraft: true }), groupId: "draft" }), ["+44 −6"]);
   assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", isDraft: true }), groupId: "draft" }), ["+44 −6"]);
 });
 
 test("a PR's age follows its reason, in hours or days", () => {
   const pr = pullRequest({ createdAt: new Date(NOW - 2 * 60 * MINUTE).toISOString() });
-  assert.deepEqual(prFacts({ pr, groupId: "review", now: NOW }), ["ana", "2h", "+44 −6"]);
+  assert.deepEqual(prFacts({ pr, groupId: "review", now: NOW }), ["2h", "+44 −6"]);
 });
 
 const reviewSkills = { mine: ["gh44-address-review"], others: ["gh44-code-review"] };
@@ -456,15 +456,6 @@ test("a meta fact's parts: a diff in green and red, a known status in its tone, 
   assert.deepEqual(getFactParts("checks running"), [{ text: "checks running", tone: "warning" }]);
   assert.deepEqual(getFactParts("approved"), [{ text: "approved", tone: "success" }]);
   assert.deepEqual(getFactParts("ana"), [{ text: "ana", tone: null }]);
-});
-
-test("a meta line's runs: plain facts side by side join, a colored one stands alone", () => {
-  assert.deepEqual(getFactSegments(["checks failing", "ana", "2h", "+44 −6"]), [
-    { kind: "colored", parts: [{ text: "checks failing", tone: "danger" }] },
-    { kind: "plain", text: "ana · 2h" },
-    { kind: "colored", parts: [{ text: "+44", tone: "success" }, { text: "−6", tone: "danger" }] },
-  ]);
-  assert.deepEqual(getFactSegments([]), []);
 });
 
 test("details of an On-call row: severity, owner, cause, project, counts, when, who decided and the rule it matched", () => {

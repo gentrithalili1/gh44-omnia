@@ -1,14 +1,20 @@
 // GitHub data through the user's own `gh` login: one search query per page of PRs.
 // Filters run on GitHub's side (see buildPullRequestQuery), so a page is all we load.
-import { exec } from "herdr";
+import { exec, appHome } from "herdr";
 
 export const PAGE_SIZE = 30;
 // Checks per PR read for their names; a PR with more rarely fails past these.
 const CHECKS_FETCHED = 30;
+// The newest review threads per PR, and the last comments read of each: with the first one, enough to
+// see who started a thread, who spoke last, and whether I did either.
+const THREADS_FETCHED = 50;
+const THREAD_LAST_COMMENTS_FETCHED = 5;
 const GH_TIMEOUT_MS = 60_000;
 
 // One CI state per PR (the last commit's rollup) and the names and results of its first checks, for
-// the case rules on a failing check's name.
+// the case rules on a failing check's name. Each review thread's state, first and last comments, for
+// the comments to address and the replies to my reviews. When the head commit and each latest review
+// were made, for whether there is something new to approve.
 const SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
   search(query: $q, type: ISSUE_ADVANCED, first: $first, after: $after) {
     issueCount
@@ -16,14 +22,19 @@ const SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
     nodes {
       ... on PullRequest {
         number title url isDraft createdAt additions deletions reviewDecision headRefName mergeable
-        author { login }
+        author { login avatarUrl(size: 40) }
         assignees(first: 5) { nodes { login } }
         labels(first: 5) { nodes { name color } }
         reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name combinedSlug } } } }
-        latestReviews(first: 10) { nodes { author { login } } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: ${CHECKS_FETCHED}) { nodes {
+        latestReviews(first: 10) { nodes { author { login } state submittedAt } }
+        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: ${CHECKS_FETCHED}) { nodes {
           ... on CheckRun { name conclusion } ... on StatusContext { context state }
         } } } } } }
+        reviewThreads(last: ${THREADS_FETCHED}) { nodes {
+          isResolved
+          first: comments(first: 1) { nodes { author { login __typename } createdAt url } }
+          recent: comments(last: ${THREAD_LAST_COMMENTS_FETCHED}) { nodes { author { login __typename } createdAt url } }
+        } }
       }
     }
   }
@@ -43,7 +54,36 @@ const toFailingChecks = (rollup) => (rollup?.contexts?.nodes ?? [])
   .map((c) => c.name ?? c.context)
   .filter(Boolean);
 
-const toPullRequest = (pr) => {
+// GraphQL gives a bot author the Bot type; REST-style logins end in [bot].
+const BOT_LOGIN = /\[bot\]$/;
+
+/** @typedef {{ author?: { login?: string, __typename?: string } | null, url?: string, createdAt?: string }} ThreadComment */
+/** @typedef {{ author: string, isBot: boolean, url: string, createdAt: string }} ThreadCommentFacts */
+/** @typedef {import("./filters.js").ReviewThread} ReviewThread */
+
+/** @param {ThreadComment} c @returns {ThreadCommentFacts} */
+const toThreadComment = (c) => {
+  const author = c.author?.login ?? "";
+  return { author, isBot: c.author?.__typename === "Bot" || BOT_LOGIN.test(author), url: c.url ?? "", createdAt: c.createdAt ?? "" };
+};
+
+// A review thread: resolved or not, who started it or wrote its last comments (once each), its last comment.
+/** @param {{ isResolved?: boolean, first?: { nodes?: ThreadComment[] }, recent?: { nodes?: ThreadComment[] } }} t @returns {ReviewThread} */
+const toReviewThread = (t) => {
+  const recent = (t.recent?.nodes ?? []).map(toThreadComment);
+  const comments = [...(t.first?.nodes ?? []).map(toThreadComment), ...recent];
+  return {
+    isResolved: Boolean(t.isResolved),
+    authors: [...new Set(comments.map((c) => c.author).filter(Boolean))],
+    last: recent[recent.length - 1] ?? null,
+  };
+};
+
+/** @param {{ nodes?: { author?: { login?: string } | null, state?: string, submittedAt?: string }[] } | null | undefined} reviews @returns {import("./filters.js").Review[]} */
+const toReviews = (reviews) => (reviews?.nodes ?? []).filter((r) => r.author?.login)
+  .map((r) => ({ author: r.author.login, state: r.state ?? "", submittedAt: r.submittedAt ?? "" }));
+
+export const toPullRequest = (pr) => {
   const requested = (pr.reviewRequests?.nodes ?? []).map((r) => r.requestedReviewer).filter(Boolean);
   return {
     id: pr.url,
@@ -51,6 +91,7 @@ const toPullRequest = (pr) => {
     title: pr.title,
     url: pr.url,
     author: pr.author?.login ?? "",
+    authorAvatarUrl: pr.author?.avatarUrl ?? null,
     assignees: (pr.assignees?.nodes ?? []).map((a) => a.login),
     branch: pr.headRefName,
     isDraft: pr.isDraft,
@@ -63,10 +104,13 @@ const toPullRequest = (pr) => {
     requestedUsers: requested.filter((r) => r.login).map((r) => r.login),
     requestedTeams: requested.filter((r) => r.combinedSlug).map((r) => ({ value: r.combinedSlug, label: r.name })),
     reviewers: (pr.latestReviews?.nodes ?? []).map((r) => r.author?.login).filter(Boolean),
+    reviews: toReviews(pr.latestReviews),
+    headCommittedAt: pr.commits?.nodes?.[0]?.commit?.committedDate ?? null,
     decision: pr.reviewDecision || null,
     additions: pr.additions ?? 0,
     deletions: pr.deletions ?? 0,
     createdAt: pr.createdAt,
+    threads: (pr.reviewThreads?.nodes ?? []).map(toReviewThread),
   };
 };
 
@@ -114,32 +158,49 @@ export async function loadRepoLabels({ folder, machine }) {
   }
 }
 
-// People who can be assigned in the repo, for the Author filter: [{ login, name }].
+// People who can be assigned in the repo, for the Author and Assignee filters: [{ login, name, avatarUrl }].
 // The PRs on one page carry only a few authors, and only their logins.
-const REPO_USERS_QUERY = "query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { login name } } } }";
+const REPO_USERS_QUERY = "query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { login name avatarUrl(size: 40) } } } }";
 
 export async function loadRepoUsers({ repo, machine }) {
   const [owner, name] = repo.split("/");
   try {
     const r = await exec("gh", ["api", "graphql", "--paginate", "-f", `query=${REPO_USERS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`,
-      "--jq", ".data.repository.assignableUsers.nodes[] | [.login, .name // \"\"] | @tsv"], { on: machine, timeout: GH_TIMEOUT_MS });
+      "--jq", ".data.repository.assignableUsers.nodes[] | [.login, .name // \"\", .avatarUrl // \"\"] | @tsv"], { on: machine, timeout: GH_TIMEOUT_MS });
     if (r.code !== 0) return [];
     return r.stdout.split("\n").filter(Boolean).map((line) => {
-      const [login, fullName = ""] = line.split("\t");
-      return { login, name: fullName.trim() };
+      const [login, fullName = "", avatarUrl = ""] = line.split("\t");
+      return { login, name: fullName.trim(), avatarUrl: avatarUrl.trim() || null };
     });
   } catch {
     return [];
   }
 }
 
-// The teams I'm in, for the Team filter: [{ value: "org/team", label: "team" }].
-export async function loadMyTeams({ org, login }) {
+// An org's teams, all pages, as tab-separated "org/team<TAB>name" lines; with a login, only that person's.
+const ORG_TEAMS_QUERY = "query($org: String!, $logins: [String!], $endCursor: String) { organization(login: $org) { teams(first: 100, after: $endCursor, userLogins: $logins) { pageInfo { hasNextPage endCursor } nodes { name combinedSlug } } } }";
+
+/** @param {{ org: string, login?: string }} params @returns {Promise<{ value: string, label: string }[]>} */
+const loadTeams = async ({ org, login }) => {
+  const r = await exec("gh", ["api", "graphql", "--paginate", "-f", `query=${ORG_TEAMS_QUERY}`, "-f", `org=${org}`,
+    ...(login ? ["-f", `logins[]=${login}`] : []),
+    "--jq", ".data.organization.teams.nodes[] | [.combinedSlug, .name] | @tsv"], { timeout: GH_TIMEOUT_MS });
+  if (r.code !== 0) return [];
+  return r.stdout.split("\n").filter(Boolean).map((line) => {
+    const [value, label = ""] = line.split("\t");
+    return { value, label: label.trim() || value.split("/").pop() || value };
+  });
+};
+
+// The org's teams for the Team filter, mine marked: [{ value: "org/team", label: "team", isMine }].
+/** @param {{ org: string, login: string }} params */
+export async function loadOrgTeams({ org, login }) {
   try {
-    const query = "query($org: String!, $login: String!) { organization(login: $org) { teams(first: 100, userLogins: [$login]) { nodes { name combinedSlug } } } }";
-    const r = await exec("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `org=${org}`, "-f", `login=${login}`]);
-    if (r.code !== 0) return [];
-    return (JSON.parse(r.stdout).data?.organization?.teams?.nodes ?? []).map((t) => ({ value: t.combinedSlug, label: t.name }));
+    const [all, mine] = await Promise.all([loadTeams({ org }), loadTeams({ org, login })]);
+    const mySlugs = new Set(mine.map((t) => t.value));
+    // A team hidden from the org list (secret) still shows when I'm in it.
+    const byValue = new Map([...mine, ...all].map((t) => [t.value, { ...t, isMine: mySlugs.has(t.value) }]));
+    return [...byValue.values()];
   } catch {
     return [];
   }
@@ -223,6 +284,38 @@ export async function nudgeReviewers({ pr, reviewers }) {
     return { status: "error", reason: toFailure(detail).reason, detail };
   } catch (error) {
     return { status: "error", reason: "failed", detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+// Avatars live under the app's home, the root image() paths resolve against.
+const AVATAR_DIR = "data/hub/avatars";
+const AVATAR_TIMEOUT_MS = 15_000;
+
+// File extension per avatar content type: GitHub serves each avatar in its uploaded format.
+/** @type {Record<string, string>} */
+const AVATAR_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
+
+// A login's avatar as an image() path, downloaded once. null: no avatar or the download failed.
+/** @param {{ login: string, url: string }} params @returns {Promise<string | null>} */
+export async function loadAvatar({ login, url }) {
+  const base = `${AVATAR_DIR}/${login.replace(/[^\w.-]/g, "_")}`;
+  const folder = `${appHome()}/${AVATAR_DIR}`;
+  try {
+    for (const extension of Object.values(AVATAR_EXTENSIONS)) {
+      if ((await exec("test", ["-s", `${appHome()}/${base}.${extension}`])).code === 0) return `${base}.${extension}`;
+    }
+    await exec("mkdir", ["-p", folder]);
+    const part = `${appHome()}/${base}.part`;
+    const r = await exec("curl", ["-sfL", "--max-time", "10", "-o", part, "-w", "%{content_type}", url], { timeout: AVATAR_TIMEOUT_MS });
+    const extension = AVATAR_EXTENSIONS[r.stdout.trim().split(";")[0]];
+    if (r.code !== 0 || !extension) {
+      await exec("rm", ["-f", part]);
+      return null;
+    }
+    const path = `${base}.${extension}`;
+    return (await exec("mv", [part, `${appHome()}/${path}`])).code === 0 ? path : null;
+  } catch {
+    return null;
   }
 }
 

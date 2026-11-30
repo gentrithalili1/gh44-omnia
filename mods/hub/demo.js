@@ -13,6 +13,8 @@ const ago = (ms) => new Date(Date.now() - ms).toISOString();
 const NO_TEAMS = [];
 /** @type {string | null} */
 const NO_TEXT = null;
+/** @type {import("./filters.js").ReviewThread[]} */
+const NO_THREADS = [];
 /** @type {{ shortId: string, title: string } | null} */
 const NO_CURRENT = null;
 /** @type {{ reason: string, message: string } | null} */
@@ -25,16 +27,27 @@ export const DEMO_REPO_ID = `${DEMO_MAIN}/.git`;
 const PULL_URL = `https://github.com/${DEMO_REPO}/pull`;
 const LINEAR_URL = "https://linear.app/orbit/issue";
 
+// reviewedAge, committedAge: how long ago the reviewers reviewed (half its age by default) and its last
+// commit was made (when it was opened by default).
 /**
  * @param {{ number: number, title: string, author: string, branch: string, age: number, ci?: string, decision?: string | null,
  *   isDraft?: boolean, hasConflicts?: boolean, labels?: Record<string, string>, reviewers?: string[], requestedUsers?: string[],
- *   additions: number, deletions: number, failingChecks?: string[] }} pr
+ *   additions: number, deletions: number, failingChecks?: string[], threads?: import("./filters.js").ReviewThread[],
+ *   reviewedAge?: number, committedAge?: number }} pr
  */
 const toPullRequest = ({ number, title, author, branch, age, ci = "passing", decision = null, isDraft = false, hasConflicts = false,
-  labels = {}, reviewers = [], requestedUsers = [], additions, deletions, failingChecks = [] }) => ({
+  labels = {}, reviewers = [], requestedUsers = [], additions, deletions, failingChecks = [], threads = NO_THREADS, reviewedAge = age / 2, committedAge = age }) => ({
   id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, author, assignees: [author], branch, isDraft, hasConflicts,
   labels: Object.keys(labels), labelColors: labels, ci, failingChecks, requestedUsers, requestedTeams: NO_TEAMS, reviewers, decision,
-  additions, deletions, createdAt: ago(age),
+  reviews: reviewers.map((login) => ({ author: login, state: decision === "APPROVED" ? "APPROVED" : "COMMENTED", submittedAt: ago(reviewedAge) })),
+  headCommittedAt: ago(committedAge), additions, deletions, createdAt: ago(age), threads,
+});
+
+// A review thread on a demo PR: who commented, in order; the last one wrote its newest comment, `age` ago.
+/** @param {{ number: number, authors: string[], isResolved?: boolean, comment: number, age?: number }} params */
+const toThread = ({ number, authors, isResolved = false, comment, age = HOUR_MS }) => ({
+  isResolved, authors: [...new Set(authors)],
+  last: { author: authors[authors.length - 1], isBot: false, url: `${PULL_URL}/${number}#discussion_r${comment}`, createdAt: ago(age) },
 });
 
 const PULL_REQUESTS = [
@@ -49,10 +62,26 @@ const PULL_REQUESTS = [
   toPullRequest({
     number: 1291, title: "Search: debounce suggestions and cancel stale requests", author: "jonas-b", branch: "web-420-search-debounce",
     age: 45 * MINUTE_MS, reviewers: [DEMO_LOGIN], requestedUsers: [DEMO_LOGIN], additions: 64, deletions: 19,
+    threads: [toThread({ number: 1291, authors: [DEMO_LOGIN], comment: 5030 })],
+  }),
+  toPullRequest({
+    number: 1286, title: "Footer: lazy-load the payment method icons", author: "jonas-b", branch: "web-417-footer-icons",
+    age: 5 * HOUR_MS, reviewers: [DEMO_LOGIN], reviewedAge: 3 * HOUR_MS, committedAge: HOUR_MS, additions: 38, deletions: 9,
+    threads: [toThread({ number: 1286, authors: [DEMO_LOGIN, "jonas-b"], isResolved: true, comment: 5020 })],
+  }),
+  toPullRequest({
+    number: 1283, title: "Checkout: validate the postcode as you type", author: "theo-r", branch: "web-410-postcode-validation",
+    age: 7 * HOUR_MS, ci: "pending", reviewers: [DEMO_LOGIN], additions: 121, deletions: 33,
+    threads: [toThread({ number: 1283, authors: [DEMO_LOGIN, "theo-r"], comment: 5041, age: 25 * MINUTE_MS })],
   }),
   toPullRequest({
     number: 1288, title: "Product page: lazy-load the review gallery", author: "priya-s", branch: "web-415-lazy-gallery",
     age: 2 * HOUR_MS, requestedUsers: [DEMO_LOGIN], labels: { performance: "#2da44e" }, additions: 211, deletions: 96,
+  }),
+  toPullRequest({
+    number: 1281, title: "Cart: show the free shipping threshold in the drawer", author: DEMO_LOGIN, branch: "web-409-free-shipping-threshold",
+    age: 9 * HOUR_MS, reviewers: ["priya-s"], additions: 73, deletions: 12,
+    threads: [toThread({ number: 1281, authors: ["priya-s"], comment: 5011 }), toThread({ number: 1281, authors: [DEMO_LOGIN, "priya-s"], comment: 5014 })],
   }),
   toPullRequest({
     number: 1276, title: "Account: move saved addresses to TanStack Query", author: DEMO_LOGIN, branch: "web-389-addresses-query",
@@ -160,7 +189,7 @@ export const demo = {
   loadRepoUsers: async () => [
     { login: DEMO_LOGIN, name: "Mara K" }, { login: "jonas-b", name: "Jonas B" }, { login: "priya-s", name: "Priya S" }, { login: "theo-r", name: "Theo R" },
   ],
-  loadMyTeams: async () => [{ value: "orbit-labs/web", label: "web" }],
+  loadOrgTeams: async () => [{ value: "orbit-labs/web", label: "web", isMine: true }, { value: "orbit-labs/platform", label: "platform", isMine: false }],
   loadGithubLogin: async () => DEMO_LOGIN,
   loadWorktrees: async () => WORKTREES,
   loadMergedWorktrees: async () => MERGED_WORKTREES,

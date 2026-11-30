@@ -69,9 +69,10 @@ test("a save from before the new cases keeps its defaults on the cases that spli
   const { skills: saved } = getSettings({ saved: { skills: { github, linear } } });
   const defaults = (tab) => Object.fromEntries(Object.keys(saved[tab].cases).map((id) => [id, getDefaultSkill({ skills: saved, tab, situation: id })]));
   assert.deepEqual(defaults("github"), {
-    myConflicts: "c", myChecksFailing: "b", myChangesRequested: "b", myApproved: "b", myDraft: "b", myPullRequest: "b", othersPullRequest: "a",
+    myConflicts: "c", myChecksFailing: "b", myChangesRequested: "b", myUnresolvedComments: null, myApproved: "b", myDraft: "b", myPullRequest: "b",
+    othersReadyToApprove: null, othersReplied: null, othersPullRequest: "a",
   });
-  assert.deepEqual(defaults("linear"), { backlog: "x", todo: "x", inProgress: "y", inProgressWithPullRequest: "y", reviewMine: null, reviewOthers: "z" });
+  assert.deepEqual(defaults("linear"), { backlog: "x", todo: "x", inProgress: "y", inProgressWithPullRequest: "y", reviewMine: null, reviewOthers: "z", onStaging: null });
 });
 
 test("a skill picked for any not started or in progress case is a work skill", () => {
@@ -222,7 +223,7 @@ test("a tab saved with cases loads each case's default", () => {
   const list = [{ name: "gh44-plan", key: "p" }];
   const { skills: saved } = getSettings({ saved: { skills: { linear: { list, cases: { inProgress: { default: "gh44-plan", hidden: [] } } } } } });
   assert.equal(getDefaultSkill({ skills: saved, tab: "linear", situation: "inProgress" }), "gh44-plan");
-  assert.equal(getDefaultSkill({ skills: saved, tab: "linear", situation: "todo" }), null);
+  assert.equal(getDefaultSkill({ skills: saved, tab: "linear", situation: "todo" }), "gh44-plan");
 });
 
 test("removing a skill takes it out of the menu, its key and every default it was", () => {
@@ -631,4 +632,12 @@ test("a link entry added to one case from its editor shows only in that case", (
   const added = addCaseSkill({ skills: old, tab: "github", situation: "myChecksFailing", skill: CHECKS_ENTRY });
   assert.equal(githubActions("myChecksFailing", added).includes(CHECKS_ENTRY), true);
   assert.equal(githubActions("myConflicts", added).includes(CHECKS_ENTRY), false);
+});
+
+test("a started ticket on staging or in QA has its own case, which opens the ticket by default", () => {
+  assert.equal(getLinearSituation(issue({ stateType: "started", state: "On Staging", prUrl: "https://github.com/o/r/pull/1" })), "onStaging");
+  assert.equal(getLinearSituation(issue({ stateType: "started", state: "In QA" })), "onStaging");
+  assert.equal(getLinearSituation(issue({ stateType: "started", state: "In Progress" })), "inProgress");
+  assert.equal(getLinearSituation(issue({ stateType: "completed", state: "Staging done" })), "todo");
+  assert.equal(linearDefault(issue({ stateType: "started", state: "On Staging" })), null);
 });

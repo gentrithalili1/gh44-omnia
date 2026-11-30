@@ -91,6 +91,8 @@ export function getMyReviewState({ pr, login }) {
 export const PULL_REQUEST_GROUPS = [
   { id: "fix", label: "Needs fixing", tone: "danger" },
   { id: "merge", label: "Ready to merge", tone: "success" },
+  { id: "approve", label: "Ready to approve", tone: "success" },
+  { id: "replied", label: "Replied to you", tone: "warning" },
   { id: "rereview", label: "Review again", tone: "warning" },
   { id: "review", label: "To review", tone: "warning" },
   { id: "waiting", label: "Waiting on others", tone: "quiet" },
@@ -100,14 +102,54 @@ export const PULL_REQUEST_GROUPS = [
 
 export const isMyPullRequest = ({ pr, login }) => Boolean(login) && pr.author === login;
 
+// A PR's review thread, as github.js reads it. last: null for a thread without comments.
+/** @typedef {{ isResolved: boolean, authors: string[], last: { author: string, isBot: boolean, url: string, createdAt: string } | null }} ReviewThread */
+// Someone's latest review of a PR: APPROVED, COMMENTED, CHANGES_REQUESTED…, and when (ISO).
+/** @typedef {{ author: string, state: string, submittedAt: string }} Review */
+
+// Comments to address: unresolved threads whose last comment isn't mine. A bot's count too.
+/** @param {{ pr: { threads?: ReviewThread[] }, login: string | null }} params @returns {ReviewThread[]} */
+export const getUnresolvedThreads = ({ pr, login }) => (pr.threads ?? []).filter((t) => !t.isResolved && t.last !== null && t.last.author !== login);
+
+// Replies to me: open threads I commented on whose last comment is someone else's, not a bot's.
+/** @param {{ pr: { threads?: ReviewThread[] }, login: string | null }} params @returns {ReviewThread[]} */
+export const getReplies = ({ pr, login }) => (pr.threads ?? []).filter((t) => !t.isResolved && t.last !== null && t.authors.includes(login)
+  && t.last.author !== login && !t.last.isBot);
+
+/** @param {{ pr: { author: string, isDraft: boolean, threads?: ReviewThread[] }, login: string | null }} params */
+export const isRepliedTo = ({ pr, login }) => Boolean(login) && pr.author !== login && !pr.isDraft && getReplies({ pr, login }).length > 0;
+
+// CI that lets a PR through: passing, or no checks at all.
+const CLEAR_CI = ["passing", "none"];
+
+// My latest review left without approving, and a commit made after it.
+/** @param {{ pr: { reviews?: Review[], headCommittedAt?: string | null }, login: string | null }} params */
+const hasCommitSinceMyReview = ({ pr, login }) => {
+  const mine = (pr.reviews ?? []).find((r) => r.author === login);
+  return Boolean(mine) && mine.state !== "APPROVED" && Date.parse(pr.headCommittedAt ?? "") > Date.parse(mine.submittedAt);
+};
+
+// Someone else's PR I reviewed without approving and that changed since, every thread I commented on
+// resolved, CI clear, no conflicts.
+/**
+ * @param {{ pr: { author: string, isDraft: boolean, hasConflicts: boolean, ci: string, reviews?: Review[], headCommittedAt?: string | null,
+ *   threads?: ReviewThread[] }, login: string | null }} params
+ */
+export const isReadyToApprove = ({ pr, login }) => Boolean(login) && pr.author !== login && !pr.isDraft && !pr.hasConflicts
+  && CLEAR_CI.includes(pr.ci) && hasCommitSinceMyReview({ pr, login })
+  && (pr.threads ?? []).every((t) => t.isResolved || !t.authors.includes(login));
+
 export function getPullRequestGroup({ pr, login }) {
   if (pr.isDraft) return "draft";
   if (isMyPullRequest({ pr, login })) {
-    if (pr.hasConflicts || pr.ci === "failing" || pr.decision === "CHANGES_REQUESTED") return "fix";
+    const hasUnresolved = getUnresolvedThreads({ pr, login }).length > 0;
+    if (pr.hasConflicts || pr.ci === "failing" || pr.decision === "CHANGES_REQUESTED" || hasUnresolved) return "fix";
     // Only an approval counts: GitHub gives no decision (null) for some PRs that still need one.
     if (pr.decision === "APPROVED" && pr.ci !== "pending") return "merge";
     return "waiting";
   }
+  if (isReadyToApprove({ pr, login })) return "approve";
+  if (isRepliedTo({ pr, login })) return "replied";
   const review = getMyReviewState({ pr, login });
   if (review === "rereview") return "rereview";
   if (review === "reviewed") return "reviewed";
@@ -124,10 +166,17 @@ export function groupPullRequests({ items, login }) {
   return PULL_REQUEST_GROUPS.filter((g) => byGroup.has(g.id)).map((g) => ({ ...g, items: byGroup.get(g.id) }));
 }
 
+// Groups of PRs I reviewed that still ask something of me.
+const REVIEWED_NEEDS_ME = ["approve", "replied"];
+
+// Reviewed by me, and nothing left for me to do on it.
+/** @param {{ pr: Parameters<typeof getPullRequestGroup>[0]["pr"], login: string | null }} params */
+export const isAlreadyReviewed = ({ pr, login }) => getMyReviewState({ pr, login }) === "reviewed" && !REVIEWED_NEEDS_ME.includes(getPullRequestGroup({ pr, login }));
+
 // Only "already reviewed" is filtered here; everything else is in the search query.
 export function filterPullRequests({ items, filters, login, isShowingReviewed, search = "" }) {
   const hidesReviewed = isReviewScope(filters.scope) && !isShowingReviewed && !isGithubQuery(search);
-  return items.filter((pr) => !(hidesReviewed && getMyReviewState({ pr, login }) === "reviewed"));
+  return items.filter((pr) => !(hidesReviewed && isAlreadyReviewed({ pr, login })));
 }
 
 // Advanced search: a space means AND, so "any of" needs an explicit OR group.
@@ -143,7 +192,8 @@ const SORT_TERM = { newest: "sort:created-desc", oldest: "sort:created-asc", upd
 
 function scopeTerm({ scope, teams }) {
   const teamTerms = teams.map((t) => `team-review-requested:${t}`);
-  if (scope === "review") return teams.length ? anyOf(["user-review-requested:@me", ...teamTerms]) : "review-requested:@me";
+  // reviewed-by: GitHub drops my request once I review, and a PR I reviewed may be ready to approve or replied to.
+  if (scope === "review") return anyOf([teams.length ? "user-review-requested:@me" : "review-requested:@me", "reviewed-by:@me", ...teamTerms]);
   return [SCOPE_TERM[scope], anyOf(teamTerms)].filter(Boolean).join(" ") || null;
 }
 
@@ -228,9 +278,20 @@ export function groupIssuesByState(items, sort = "priority") {
 }
 
 // Sorted unique values as menu options.
-// Author options: the repo's people plus any author or pick not among them. The label holds
+// Team options: my teams first, marked, then the org's other teams, each A to Z. A picked team
+// the org list no longer has stays, so it can be unpicked.
+/** @param {{ teams: { value: string, label: string, isMine: boolean }[], picked: string[] }} params @returns {{ value: string, label: string }[]} */
+export function getTeamOptions({ teams, picked }) {
+  const known = new Set(teams.map((t) => t.value));
+  const lost = picked.filter((value) => !known.has(value)).map((value) => ({ value, label: value.split("/").pop() ?? value, isMine: false }));
+  return [...teams, ...lost]
+    .sort((a, b) => Number(b.isMine) - Number(a.isMine) || a.label.localeCompare(b.label))
+    .map((t) => ({ value: t.value, label: t.isMine ? `${t.label} (yours)` : t.label }));
+}
+
+// Author and Assignee options: the repo's people plus any login or pick not among them. The label holds
 // the name too, so the filter search finds "Arrastia" as well as the login.
-export function getAuthorOptions({ users, logins }) {
+export function getUserOptions({ users, logins }) {
   const names = new Map(users.map((u) => [u.login, u.name]));
   for (const login of logins) if (login && !names.has(login)) names.set(login, "");
   return [...names.entries()]

@@ -35,24 +35,10 @@ const agent = (address, space, status) => ({ address, space, status });
 test("a space's summary counts its agents and says when one needs you", () => {
   const summaries = getSpaceSummaries({
     agents: [agent("t1", "a", "idle"), agent("t2", "a", "working"), agent("t3", "a", "blocked"), agent("t4", "a", "working"), agent("t5", "b", "done")],
-    terminals: [],
   });
-  assert.deepEqual(summaries.get("a"), { total: 4, isBlocked: true, leadCount: 0 });
-  assert.deepEqual(summaries.get("b"), { total: 1, isBlocked: false, leadCount: 0 });
+  assert.deepEqual(summaries.get("a"), { total: 4, isBlocked: true });
+  assert.deepEqual(summaries.get("b"), { total: 1, isBlocked: false });
   assert.equal(summaries.get("c"), undefined);
-});
-
-test("a space with a lead terminal counts its leads", () => {
-  const summaries = getSpaceSummaries({
-    agents: [agent("t1", "a", "idle"), agent("t2", "a", "working"), agent("vps/t3", "vps/d", "idle")],
-    terminals: [
-      { address: "t1", labels: { "omnia.role": "lead" } },
-      { address: "t2", labels: {} },
-      { address: "vps/t3", labels: { "omnia.role": "lead" } },
-    ],
-  });
-  assert.equal(summaries.get("a").leadCount, 1);
-  assert.equal(summaries.get("vps/d").leadCount, 1);
 });
 
 test("the edit box offers six gh44 hues, none of them the lead's lavender or the blocked red", () => {

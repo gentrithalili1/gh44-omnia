@@ -1,6 +1,7 @@
 // Settings › General's "Omnia sidebar": the layout's two sidebar blocks (ids spaces and agents)
 // show either the omnia mods (gh44-spaces, gh44-agents) or Herdr's own. One pair of blocks, its mod
 // swapped with layout.set, so the other pair never runs beside it (a hidden block still starts).
+// The omnia-only block (id running, gh44-running) has no stock twin: it hides while the sidebar is off.
 // Pure, so tests/ can load it without Herdr.
 
 export const OMNIA_SIDEBAR_STORE = "omnia.sidebar";
@@ -9,6 +10,7 @@ const BLOCK_MODS = {
   spaces: { omnia: "gh44-spaces", stock: "spaces" },
   agents: { omnia: "gh44-agents", stock: "agents" },
 };
+const OMNIA_ONLY_BLOCKS = new Set(["running"]);
 
 // Unset means on: installing gh44-omnia gives the omnia sidebar.
 /** @param {unknown} saved */
@@ -27,6 +29,7 @@ export const getSidebarLayout = ({ layout, isOmnia }) => {
     return {
       ...node,
       ...(mods ? { content: { mod: isOmnia ? mods.omnia : mods.stock } } : {}),
+      ...(node.type === "block" && node.id && OMNIA_ONLY_BLOCKS.has(node.id) ? { hidden: !isOmnia } : {}),
       ...(Array.isArray(node.children) ? { children: node.children.map(swap) } : {}),
     };
   };

@@ -29,6 +29,8 @@ const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const EDIT_BOX = { width: 272, height: 188 };
 const MACHINE_EDIT_BOX = { width: 272, height: 112 };
 const MENU_BOX = { width: 208, height: 200 };
+// The agents mod's New agent box: it owns the form and starts Claude.
+const NEW_AGENT_BOX = { width: 340, height: 440 };
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -533,7 +535,7 @@ export default class Spaces extends View {
       .text_size(10).font_bold().text_color(t.blocked).child("!");
   }
 
-  // On hover, in place of the meta: Rename and the space's menu.
+  // On hover, in place of the meta: a new Claude session, Rename, the space's menu and Close.
   actions(w, t) {
     const button = ({ id, iconPath, tip, onClick }) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
       .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
@@ -541,6 +543,7 @@ export default class Spaces extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
       .child(svg(iconPath).size(12));
     return h_flex().flex_none().gap(1).items_center()
+      .child(button({ id: "space-agent-new", iconPath: chromeIcon("plus"), tip: "New Claude session in this space", onClick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { lead: null, space: w.id, machine: null, leadName: null } } }) }))
       .child(button({ id: "space-rename", iconPath: icon("pen"), tip: "Rename and color", onClick: () => this.openEdit(w) }))
       .child(button({ id: "space-more", iconPath: icon("dots"), tip: "More", onClick: () => this.menu(w) }))
       .child(button({ id: "space-close", iconPath: chromeIcon("x"), tip: "Close", onClick: () => run("space.close", { id: w.id }) }));

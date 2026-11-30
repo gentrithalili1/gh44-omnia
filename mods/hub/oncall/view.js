@@ -143,8 +143,7 @@ const describeIssue = ({ decision: d, trackerName }) => `${trackerName} issue ${
 export function runSkillOnIssue({ skill, decision, config, caseWhere }) {
   if (isDemo()) return;
   if (skill === CONTINUE_ACTION) {
-    if (continueInClaude({ decision, config })) markSeen([decision]);
-    else notify({ title: `${decision.shortId} has no Claude session`, body: "Only issues the AI looked at have one.", level: "info" });
+    if (!continueInClaude({ decision, config })) notify({ title: `${decision.shortId} has no Claude session`, body: "Only issues the AI looked at have one.", level: "info" });
     return;
   }
   const { isBackground } = getCaseRunPlace({
@@ -157,7 +156,6 @@ export function runSkillOnIssue({ skill, decision, config, caseWhere }) {
   const space = spaces().find((sp) => sp.active)?.id;
   run("tab.new", { name, argv: [config.claudePath ?? "claude", prompt], focus: !isBackground, ...(space ? { space } : {}), ...(config.codeFolder ? { folder: config.codeFolder } : {}) });
   if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
-  markSeen([decision]);
 }
 
 // One of a row's own actions. A menu popup runs it itself; nothing is handed to the panel.
@@ -165,8 +163,7 @@ export function runSkillOnIssue({ skill, decision, config, caseWhere }) {
 export async function runOncallAction({ action, decision, config }) {
   switch (action) {
     case "report":
-      if (openReport({ decision, trackerName: config.trackerName })) markSeen([decision]);
-      else notify({ title: `${decision.shortId} has no report`, body: "Only issues the AI looked at have one. Re-run the triage to make one.", level: "info" });
+      if (!openReport({ decision, trackerName: config.trackerName })) notify({ title: `${decision.shortId} has no report`, body: "Only issues the AI looked at have one. Re-run the triage to make one.", level: "info" });
       return;
     case "continue":
       runSkillOnIssue({ skill: CONTINUE_ACTION, decision, config, caseWhere: "default" });
@@ -411,13 +408,13 @@ export class OncallView {
     });
   }
 
-  // The scope select in the search box: Needs you, All, Filtered, each with its count (unseen
-  // for Needs you while some are).
+  // The scope select in the search box: Needs you, All, Filtered, each with its count (Needs you
+  // counts its unseen rows, the ones it shows).
   /** @param {string[]} seen */
   viewDef(seen) {
     const unseen = getTodayStats({ decisions: state.decisions, seen, now: new Date() }).unseen;
     /** @param {OncallViewId} view */
-    const count = (view) => (view === "attention" && unseen > 0 ? `${unseen} new` : String(filterDecisions({ decisions: state.decisions, filters: { view }, search: "" }).length));
+    const count = (view) => (view === "attention" ? String(unseen) : String(filterDecisions({ decisions: state.decisions, filters: { view }, search: "", seen }).length));
     return { title: "Show", field: "view", isMulti: false, options: ONCALL_VIEWS.map((v) => ({ value: v.id, label: `${v.label} · ${count(v.id)}` })) };
   }
 

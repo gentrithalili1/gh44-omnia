@@ -156,6 +156,12 @@ const machineName = (machine) => {
 const readList = (key) => (Array.isArray(shared(key)) ? shared(key) : []);
 const readPending = () => readList(PENDING_STORE).filter((p) => p && typeof p.id === "string");
 const writePending = (list) => setShared(PENDING_STORE, list);
+// Pinning only shows in By status, the one view with a Pinned group.
+const isPinnable = () => getAgentsLayout(shared(AGENTS_LAYOUT_STORE)) === "status";
+
+// Closes an agent: its pane, or a sub-agent without one, its terminal.
+const closeAgent = (a) => (a.pane ? run("pane.close", { pane: a.pane }) : run("terminal.kill", { terminal: a.address }));
+
 // Hands an action to the list copy, which runs it (a popup closes before async work ends).
 const request = (action) => setShared(REQUEST_STORE, { ...action, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
 
@@ -553,7 +559,8 @@ export default class Agents extends View {
     if (!isLead) return box.child(svg(icon("agent")).size(14).text_color(color ?? t.unknown));
     return box
       .child(svg(icon("lead-terminal")).size(14).text_color(color ?? t.unknown))
-      .child(div().absolute().left(0).top(0).child(svg(icon("lead-crown")).size(14).text_color(t.ansi3)));
+      // The crown is drawn 10% over the terminal's size, nudged left so it stays centred.
+      .child(div().absolute().left(-0.7).top(0).child(svg(icon("lead-crown")).size(15.4).text_color(t.ansi3)));
   }
 
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
@@ -638,7 +645,10 @@ export default class Agents extends View {
       // + starts a new agent: in a space's own folder, or on a machine in a new space; shown on hover.
       .when(isHovered, (e) => e.child(div().flex_1()).child(this.iconButton({ t, id: `new-${g.id}`, name: "plus",
         tip: newIn ? "New agent in this space" : "New Claude session on this machine",
-        onClick: () => this.openNewAgent(newIn ? { space: newIn } : { machine: newOn }) })));
+        onClick: () => this.openNewAgent(newIn ? { space: newIn } : { machine: newOn }) })))
+      // x closes the space; shown on hover.
+      .when(isHovered && Boolean(newIn), (e) => e.child(this.iconButton({ t, id: `close-${g.id}`, name: "x", tip: "Close space",
+        onClick: (cx) => { run("space.close", { id: newIn }); this.hovered = null; cx.notify(); } })));
     return dropTo ? this.dropTarget(el, dropTo) : (this.drag ? el.opacity(0.45) : el);
   }
 
@@ -647,17 +657,20 @@ export default class Agents extends View {
   }
 
   // A row's end, also the By lead header's: a failed lead's Retry and Remove, a starting lead's
-  // spinner, else the time (on hover Stop leading or Pin) and the status.
+  // spinner, else the time (on hover Stop leading, or Pin in By status and Close) and the status.
   rowEnd(t, { lead, a, address, now, isHovered }) {
     if (lead?.state === "failed" || lead?.state === "starting") return this.pendingEnd(t, { pending: lead, address });
     const when = a ? this.since(a) : 0;
-    const hoverButton = lead
-      ? this.iconButton({ t, id: `lead-stop-${address}`, name: "x", tip: "Stop leading (the session keeps running)", onClick: (cx) => cx.spawn(async (cx) => { await this.stopLead(lead); cx.notify(); }) })
-      : this.iconButton({ t, id: `pin-${address}`, name: "pin", tip: a.pinned ? "Unpin" : "Pin to the top", onClick: (cx) => { run("terminal.pin", { terminal: address, pinned: !a.pinned }); this.hovered = null; cx.notify(); } });
+    const agentButtons = [
+      ...(isPinnable() ? [this.iconButton({ t, id: `pin-${address}`, name: "pin", tip: a.pinned ? "Unpin" : "Pin to the top", onClick: (cx) => { run("terminal.pin", { terminal: address, pinned: !a.pinned }); this.hovered = null; cx.notify(); } })] : []),
+      this.iconButton({ t, id: `close-${address}`, name: "x", tip: "Close", onClick: (cx) => { closeAgent(a); this.hovered = null; cx.notify(); } }),
+    ];
     const hoverButtons = [
       ...(lead ? [this.iconButton({ t, id: `lead-new-${address}`, name: "plus", tip: "New agent under this lead", onClick: () => this.openNewAgent({ lead }) })] : []),
       ...(a ? [this.iconButton({ t, id: `rename-${address}`, name: "pen", tip: "Rename", onClick: () => this.openRename(address) })] : []),
-      hoverButton,
+      ...(lead
+        ? [this.iconButton({ t, id: `lead-stop-${address}`, name: "x", tip: "Stop leading (the session keeps running)", onClick: (cx) => cx.spawn(async (cx) => { await this.stopLead(lead); cx.notify(); }) })]
+        : agentButtons),
     ];
     return [
       ...(isHovered ? hoverButtons : [div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(when ? duration(now - when) : "")]),
@@ -946,7 +959,7 @@ export default class Agents extends View {
   }
 
   // Right-click on an agent: Move to lead ▸ (every lead: its own space first, then its repo's
-  // spaces, then the rest; and No lead), Make lead, Pin, and for a lead Stop leading. Move to from
+  // spaces, then the rest; and No lead), Make lead, Pin (By status only), and for a lead Stop leading. Move to from
   // the selection bar opens the lead list itself.
   renderMenu(t) {
     const p = props();
@@ -997,7 +1010,7 @@ export default class Agents extends View {
       .when(Boolean(lead), (el) => el.child(item({ id: "stop", label: "Stop leading", mark: glyph("x"), onPick: () => { request({ kind: "stopLead", lead }); close(); } })))
       .when(addresses.length === 1, (el) => el.child(item({ id: "rename", label: "Rename", mark: glyph("pen"), onPick: () => { close(); this.openRename(first.address); } })))
       .child(div().my(4).h(1).bg(t.border))
-      .child(item({ id: "pin", label: first.pinned ? "Unpin" : "Pin to the top", mark: glyph("pin"), onPick: () => { run("terminal.pin", { terminal: first.address, pinned: !first.pinned }); close(); } }));
+      .when(isPinnable(), (el) => el.child(item({ id: "pin", label: first.pinned ? "Unpin" : "Pin to the top", mark: glyph("pin"), onPick: () => { run("terminal.pin", { terminal: first.address, pinned: !first.pinned }); close(); } })));
   }
 
   // The rename box: the machine name box's look, one name field.

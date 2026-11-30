@@ -1,15 +1,15 @@
 // Omnia spaces: Herdr's spaces list (copied from its `spaces` mod, then changed) in the gh44 look.
 // A header per machine (click folds it; its pen names it); a space row is its
-// color tile, its name, a small crown when it has leads, how far behind its branch is, a ! when
+// color tile, its name, how far behind its branch is, a ! when
 // an agent needs you and how many agents it has. Worktrees sit under their checkout. Click to
-// switch; click the shown space's name, its pen or right-click › Rename for the name and color
-// box; drag to reorder within a machine.
+// switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
+// drag to reorder within a machine.
 // One mod, four copies: the list, the name and color box (props().edit), the machine name box
 // (props().machineEdit) and the space menu (props().spaceMenu).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
@@ -398,7 +398,7 @@ export default class Spaces extends View {
   // The rows, under a section per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const summaries = getSpaceSummaries({ agents: agents(), terminals: terminals() });
+    const summaries = getSpaceSummaries({ agents: agents() });
     const order = spaces().map((s) => ({ id: s.id, machine: s.machine ?? null }));
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row({ ...r, summary: summaries.get(r.w.id) ?? null, order }, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -502,13 +502,10 @@ export default class Spaces extends View {
     });
   }
 
-  // A row's end: a small crown when the space has leads, how far behind its branch is, a ! when an
-  // agent needs you, and how many agents it has.
-  meta({ g, tree, summary }, t) {
+  // A row's end: how far behind its branch is, a ! when an agent needs you, and how many agents it has.
+  meta({ g, summary }, t) {
     const behind = g?.behind > 0 ? g.behind : 0;
     return h_flex().flex_none().gap(7).items_center()
-      .when(!tree && (summary?.leadCount ?? 0) > 0, (el) => el.child(svg(icon("crown")).size(12).flex_none().text_color(t.ansi3)
-        .tooltip(summary.leadCount === 1 ? "1 lead" : `${summary.leadCount} leads`)))
       .when(behind > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.blocked).tooltip(`${behind} behind its upstream`).child(`\u2193${behind}`)))
       .when(Boolean(summary?.isBlocked), (el) => el.child(this.bang(t)))
       .when((summary?.total ?? 0) > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(String(summary.total))));
@@ -521,14 +518,15 @@ export default class Spaces extends View {
 
   // On hover, in place of the meta: Rename and the space's menu.
   actions(w, t) {
-    const button = ({ id, name, tip, onClick }) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+    const button = ({ id, iconPath, tip, onClick }) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
       .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
-      .child(svg(icon(name)).size(12));
+      .child(svg(iconPath).size(12));
     return h_flex().flex_none().gap(1).items_center()
-      .child(button({ id: "space-rename", name: "pen", tip: "Rename and color", onClick: () => this.openEdit(w) }))
-      .child(button({ id: "space-more", name: "dots", tip: "More", onClick: () => this.menu(w) }));
+      .child(button({ id: "space-rename", iconPath: icon("pen"), tip: "Rename and color", onClick: () => this.openEdit(w) }))
+      .child(button({ id: "space-more", iconPath: icon("dots"), tip: "More", onClick: () => this.menu(w) }))
+      .child(button({ id: "space-close", iconPath: chromeIcon("x"), tip: "Close", onClick: () => run("space.close", { id: w.id }) }));
   }
 
   row({ w, g, tree, summary, order }, t) {
@@ -589,22 +587,18 @@ export default class Spaces extends View {
       .child(div().id(`space-name-${w.id}`).flex_1().min_w(0).truncate()
         .when(tree, (el) => el.text_size(11.5).text_color(isOn ? t.foreground : t.dim))
         .when(!tree, (el) => el.text_color(t.foreground).font_medium())
-        .when(isOn, (el) => el.tooltip("Click to rename"))
-        .on_mouse_down("left", () => { this.nameDown = w.id; })
         .child(w.name))
-      .child(isHovered ? this.actions(w, t) : this.meta({ g, tree, summary }, t));
+      .child(isHovered ? this.actions(w, t) : this.meta({ g, summary }, t));
   }
 
   // The left button's release anywhere in the window (so a drag let go outside the list ends too).
   // Over another row of its machine: the pressed space moves there. Over its own row: a click,
-  // which selects it, or on the shown space's name opens the name and color box.
+  // which selects it.
   handleRelease(cx) {
     const from = this.pressed;
     const over = this.over;
-    const isName = this.nameDown !== null && this.nameDown === over;
     this.pressed = null;
     this.over = null;
-    this.nameDown = null;
     if (from === null) return;
     const order = spaces().map((s) => ({ id: s.id, machine: s.machine ?? null }));
     const w = spaces().find((s) => s.id === over);
@@ -615,10 +609,7 @@ export default class Spaces extends View {
     if (from !== w.id) {
       const move = getSpaceMove({ spaces: order, from, to: w.id });
       if (move.status === "move") run("space.move", { id: move.id, index: move.index });
-    } else {
-      if (isName && w.active) this.openEdit(w);
-      else run("space.select", { id: w.id });
-    }
+    } else run("space.select", { id: w.id });
     cx.notify();
   }
 

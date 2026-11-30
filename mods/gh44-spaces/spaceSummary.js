@@ -1,28 +1,19 @@
-// What a space row says about its agents: how many, whether one needs you, and how many leads it
-// has. Pure, so tests/ can load it without Herdr.
+// What a space row says about its agents: how many and whether one needs you. Pure, so tests/ can
+// load it without Herdr.
 
 /** @typedef {"blocked" | "done" | "working" | "idle"} AgentStatus */
-/** @typedef {{ total: number, isBlocked: boolean, leadCount: number }} SpaceSummary */
-
-// A lead's terminal carries this label (the gh44-agents mod sets it).
-const ROLE_LABEL = "omnia.role";
-const LEAD_ROLE = "lead";
+/** @typedef {{ total: number, isBlocked: boolean }} SpaceSummary */
 
 /**
- * @param {{ agents: { address: string, space: string, status: AgentStatus }[], terminals: { address: string, labels?: Record<string, string> }[] }} params
+ * @param {{ agents: { address: string, space: string, status: AgentStatus }[] }} params
  * @returns {Map<string, SpaceSummary>}
  */
-export const getSpaceSummaries = ({ agents, terminals }) => {
-  const leads = new Set(terminals.filter((t) => t.labels?.[ROLE_LABEL] === LEAD_ROLE).map((t) => t.address));
+export const getSpaceSummaries = ({ agents }) => {
   /** @type {Map<string, SpaceSummary>} */
   const summaries = new Map();
   for (const a of agents) {
-    const s = summaries.get(a.space) ?? { total: 0, isBlocked: false, leadCount: 0 };
-    summaries.set(a.space, {
-      total: s.total + 1,
-      isBlocked: s.isBlocked || a.status === "blocked",
-      leadCount: s.leadCount + (leads.has(a.address) ? 1 : 0),
-    });
+    const s = summaries.get(a.space) ?? { total: 0, isBlocked: false };
+    summaries.set(a.space, { total: s.total + 1, isBlocked: s.isBlocked || a.status === "blocked" });
   }
   return summaries;
 };

@@ -3,7 +3,7 @@
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { theme, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
+import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
@@ -22,6 +22,7 @@ import { findSpaceOnBranch, focusAgent, startSkill, selectTabNamed, getAskTabNam
 import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { button } from "./controls.js";
+import { getFittingLabelCount, LABEL_NAME_MAX_WIDTH } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactSegments, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
   getTicketActions, formatNames,
@@ -122,10 +123,10 @@ const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", r
 const URGENT = 1;
 const HIGH = 2;
 const TAB_BAR_HEIGHT = 42;
-// A strip's labels: more than one show in a card on hover.
+// A strip's labels that don't fit on its meta line show in a card on hover.
 const HOVER_CARD_WIDTH = 300;
-// A strip's only label, by name on its meta line, cut off past this.
-const LABEL_NAME_MAX_WIDTH = 120;
+// The gap between a strip's facts and its labels.
+const LABELS_GAP = 6;
 const HOVER_CARD_DELAY_MS = 200;
 
 // Module scope so results survive tab switches and new panel copies:
@@ -552,6 +553,9 @@ export default class Hub extends View {
     /** @type {{ tab: import("./settings.js").PanelTab, to: number | null, isMoved: boolean } | null} */
     this.tabDrag = null;
     this.selected = { github: null, linear: null, oncall: null };
+    // Each strip's free width on its meta line for labels, measured after layout.
+    /** @type {Map<string, number>} */
+    this.labelWidths = new Map();
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
@@ -1063,22 +1067,29 @@ export default class Hub extends View {
     return { id, content, tone: "neutral" };
   }
 
-  // A strip's labels, last on its meta line: one shows by name with its color dot; more show as
-  // "+N", and hovering it shows each label's chip.
+  // A strip's labels, last on its meta line: as many as fit show by name with their color dot; the
+  // rest show as "+N", and hovering it shows their chips. The slot takes the line's free width.
   /** @param {{ id: string, labels: string[], colors?: Record<string, string> }} params */
-  labelsMore({ id, labels, colors = {} }) {
+  labelsSlot({ id, labels, colors = {} }) {
     const t = theme();
-    const tag = div().id(`${id}-labels`).flex_none().px(4).rounded(4).bg(t.raised).text_size(11).text_color(t.muted);
-    if (labels.length === 1) {
-      const [name] = labels;
-      return tag.max_w(LABEL_NAME_MAX_WIDTH).flex().gap(4).items_center()
-        .child(div().flex_none().size(6).rounded(3).bg(colors[name] ?? t.dim))
-        .child(div().min_w(0).truncate().child(name));
-    }
-    const chips = labels.map((name) => this.labelChip({ id: `${id}-label-${name}`, name, color: colors[name] }));
-    const card = h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(6).bg(t.popover).border(1).border_color(t.border)
-      .children(chips.map((c) => this.chip(c)));
-    return HoverCard.new(`${id}-labels-card`).open_delay(HOVER_CARD_DELAY_MS).anchor("top_left").trigger(tag.child(`+${labels.length}`)).content(card);
+    const count = getFittingLabelCount({ labels, width: this.labelWidths.get(id) ?? 0 });
+    const hidden = labels.slice(count);
+    const tag = () => div().flex_none().px(4).rounded(4).bg(t.raised).text_size(11).text_color(t.muted);
+    const nameTag = (/** @type {string} */ name) => tag().id(`${id}-label-${name}`).max_w(LABEL_NAME_MAX_WIDTH).flex().gap(4).items_center()
+      .child(div().flex_none().size(6).rounded(3).bg(colors[name] ?? t.dim))
+      .child(div().min_w(0).truncate().child(name));
+    const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(6).bg(t.popover).border(1).border_color(t.border)
+      .children(hidden.map((name) => this.chip(this.labelChip({ id: `${id}-label-${name}`, name, color: colors[name] }))));
+    return h_flex().id(`${id}-labels`).flex_1().min_w(0).pl(LABELS_GAP).gap(4).justify_end().items_center().overflow_hidden()
+      .on_size_change((size, cx) => {
+        const width = Math.floor(size.width / (Number(settings().zoom) || 1)) - LABELS_GAP;
+        if (this.labelWidths.get(id) === width) return;
+        this.labelWidths.set(id, width);
+        cx.notify();
+      })
+      .children(labels.slice(0, count).map(nameTag))
+      .when(hidden.length > 0, (el) => el.child(HoverCard.new(`${id}-labels-card`).open_delay(HOVER_CARD_DELAY_MS).anchor("top_left")
+        .trigger(tag().id(`${id}-labels-more`).child(`+${hidden.length}`)).content(card())));
   }
 
   // A strip's one meta line: refs (mono, each opens its page), then the facts, then the labels.
@@ -1094,8 +1105,7 @@ export default class Hub extends View {
     return h_flex().min_w(0).items_center().text_size(12).text_color(t.dim)
       .children(refs.flatMap((r, i) => (i === 0 ? [ref(r)] : [dot(), ref(r)])))
       .when(facts.length > 0, (el) => el.child(dot()).child(this.factsLine(facts)))
-      .when(facts.length === 0, (el) => el.child(div().flex_1()))
-      .when(labels.length > 0, (el) => el.child(div().flex_none().pl(6).child(this.labelsMore({ id, labels, colors: labelColors }))));
+      .when(labels.length > 0, (el) => el.child(this.labelsSlot({ id, labels, colors: labelColors })));
   }
 
   // The facts, each in its tone (a diff's + green and − red, "checks failing" red). Colored facts
@@ -1108,7 +1118,7 @@ export default class Hub extends View {
     const toColor = (part) => (part.tone ? colors[part.tone] ?? t[part.tone] ?? t.dim : t.dim);
     const segments = getFactSegments(facts);
     const dot = () => div().flex_none().px(5).child("·");
-    return h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap()
+    return h_flex().flex_initial().min_w(0).overflow_hidden().whitespace_nowrap()
       .children(segments.map((segment, i) => (segment.kind === "plain"
         ? h_flex().min_w(0).overflow_hidden().when(i > 0, (el) => el.child(dot())).child(div().min_w(0).truncate().child(segment.text))
         : h_flex().flex_none().when(i > 0, (el) => el.child(dot()))

@@ -1,18 +1,18 @@
 // Omnia panel: GitHub PRs of the current repo and Linear issues, with filters
 // and a split button that starts a gh44 skill in a new Claude tab.
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
 import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
-  filterPullRequests, filterIssues, groupIssuesByState, toOptions, getAuthorOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
-  getMyReviewState, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
+  filterPullRequests, filterIssues, groupIssuesByState, toOptions, getUserOptions, getTeamOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
+  isAlreadyReviewed, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, removeWorktree, nudgeReviewers } from "./github.js";
+import { PAGE_SIZE, removeWorktree, nudgeReviewers, loadAvatar } from "./github.js";
 import {
-  loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadMyTeams, loadGithubLogin,
+  loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, DEMO_STORE, isDemo,
 } from "./data.js";
 import {
@@ -22,9 +22,9 @@ import { findSpaceOnBranch, focusAgent, startSkill, selectTabNamed, getAskTabNam
 import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { button } from "./controls.js";
-import { getFittingLabelCount, LABEL_NAME_MAX_WIDTH } from "./label-fit.js";
+import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
-  getRowAction, getRowMenu, getPullRequestFacts, getFactSegments, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
+  getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
   getTicketActions, formatNames,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
@@ -41,7 +41,7 @@ import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getSettings, getGithubSituation, getLinearSituation, getSkillRole,
   getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab,
-  getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY,
+  getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
 const NO_MENU_ROW = -1;
@@ -49,7 +49,7 @@ const NO_MENU_ROW = -1;
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
  * @typedef {import("./settings.js").PullRequestShape & import("./row-action.js").PullRequestFactsShape
- *   & { id: string, number: number, title: string, branch: string, url: string, labels: string[], requestedUsers: string[], failingChecks: string[] }} PullRequestItem
+ *   & { id: string, number: number, title: string, branch: string, url: string, labels: string[], requestedUsers: string[], failingChecks: string[], authorAvatarUrl?: string | null }} PullRequestItem
  */
 /**
  * @typedef {{ id: string, identifier: string, title: string, state: string, stateType: string, isMyPullRequest: boolean, prUrl: string | null,
@@ -113,7 +113,7 @@ const SKELETON_ROWS = 4;
 
 // A PR strip's holder glyph, per group (filters.js PULL_REQUEST_GROUPS).
 /** @type {Record<string, string>} */
-const PR_GROUP_GLYPH = { fix: "x", merge: "check", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
+const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
 const STRIP_MIN_HEIGHT = 46;
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
@@ -126,7 +126,9 @@ const TAB_BAR_HEIGHT = 42;
 // A strip's labels that don't fit on its meta line show in a card on hover.
 const HOVER_CARD_WIDTH = 300;
 // The gap between a strip's facts and its labels.
-const LABELS_GAP = 6;
+// A label chip's color dot and the gap after it; an avatar chip's gap after the picture.
+const LABEL_DOT_WIDTH = 12;
+const AVATAR_CHIP_GAP = 5;
 const HOVER_CARD_DELAY_MS = 200;
 
 // Module scope so results survive tab switches and new panel copies:
@@ -147,8 +149,62 @@ const repoNames = new Map();
 const repoLabels = new Map();
 const repoUsers = new Map();
 const repoNameCheckedAt = new Map();
-// org -> my teams there, for the Team filter.
-const myTeams = new Map();
+// org -> its teams, mine marked, for the Team filter.
+/** @type {Map<string, { value: string, label: string, isMine: boolean }[]>} */
+const orgTeams = new Map();
+// login -> its avatar's image() path; null while loading or when it failed.
+/** @type {Map<string, string | null>} */
+const avatars = new Map();
+const AVATAR_SIZE = 16;
+// Filters whose options are people, shown with their avatars.
+const PEOPLE_FIELDS = ["authors", "assignees"];
+// Avatar downloads at a time: a repo's people can be hundreds on the first load.
+const AVATAR_CONCURRENCY = 4;
+/** @type {{ login: string, url: string }[]} */
+const avatarQueue = [];
+let avatarsLoading = 0;
+
+// Queues each person's avatar once; downloads a few at a time and redraws as each lands.
+/** @param {{ people: { login: string, avatarUrl: string | null | undefined }[], cx: import("gpui-kit").Context }} params */
+function requestAvatars({ people, cx }) {
+  for (const { login, avatarUrl } of people) {
+    if (!login || !avatarUrl || avatars.has(login)) continue;
+    avatars.set(login, null);
+    avatarQueue.push({ login, url: avatarUrl });
+  }
+  while (avatarsLoading < AVATAR_CONCURRENCY && avatarQueue.length > 0) {
+    const next = avatarQueue.shift();
+    if (!next) break;
+    avatarsLoading += 1;
+    cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => {
+      avatars.set(next.login, await loadAvatar(next));
+      avatarsLoading -= 1;
+      requestAvatars({ people: [], cx });
+      cx.notify();
+    });
+  }
+}
+
+// A person's round avatar, their name on hover; their initial until the picture lands.
+/** @param {{ id: string, login: string, tip: string }} params */
+function avatarChip({ id, login, tip }) {
+  const t = theme();
+  const path = avatars.get(login) ?? null;
+  return div().id(id).flex_none().size(AVATAR_SIZE).rounded_full().border_1().border_color(t.border).bg(t.hover).tooltip(tip)
+    .flex().items_center().justify_center().text_size(9).font_bold().text_color(t.muted)
+    .when(path !== null, (el) => el.child(image(path ?? "").size_full().rounded_full()))
+    .when(path === null, (el) => el.child(login.slice(0, 1).toUpperCase()));
+}
+
+// A person as a pill, the way GitHub shows an author: avatar and login, their full name on hover.
+/** @param {{ id: string, login: string, tip: string }} params */
+function personChip({ id, login, tip }) {
+  const t = theme();
+  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(7).gap(5).items_center().rounded_full()
+    .border_1().border_color(t.border).bg(t.raised).tooltip(tip)
+    .child(avatarChip({ id: `${id}-avatar`, login, tip }))
+    .child(div().text_size(11.5).text_color(t.muted).child(login));
+}
 // The merged worktrees the open Clean up dialog is about; its confirm runs `hub.cleanup`.
 let pendingCleanup = null;
 // Merged worktree paths being removed right now: their rows show a spinner.
@@ -555,7 +611,7 @@ export default class Hub extends View {
     this.selected = { github: null, linear: null, oncall: null };
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
-    this.labelWidths = new Map();
+    this.metaWidths = new Map();
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
@@ -774,20 +830,22 @@ export default class Hub extends View {
         const [labels, users] = await Promise.all([loadRepoLabels({ folder, machine }), loadRepoUsers({ repo, machine })]);
         repoLabels.set(repoId, labels);
         repoUsers.set(repoId, users);
+        requestAvatars({ people: users, cx });
         cx.notify();
       });
     }
     const org = repo?.split("/")[0];
-    if (org && session.login && !myTeams.has(org)) {
-      myTeams.set(org, []);
+    if (org && session.login && !orgTeams.has(org)) {
+      orgTeams.set(org, []);
       const login = session.login;
-      cx.spawn(async (cx) => { myTeams.set(org, await loadMyTeams({ org, login })); cx.notify(); });
+      cx.spawn(async (cx) => { orgTeams.set(org, await loadOrgTeams({ org, login })); cx.notify(); });
     }
     if (Date.now() - this.searchChangedAt > SEARCH_DEBOUNCE_MS) this.committedSearch = this.githubSearch.value();
     this.githubQuery = repo ? buildPullRequestQuery({ repo, filters: getFilters(this.githubStore()), search: this.committedSearch }) : null;
     const githubKey = `gh|${repoId}|${this.githubQuery}`;
     if (githubKey !== this.githubKey) this.revalidate(githubKey);
     this.githubKey = githubKey;
+    requestAvatars({ people: (cache.get(githubKey)?.result?.items ?? []).map((/** @type {PullRequestItem} */ pr) => ({ login: pr.author, avatarUrl: pr.authorAvatarUrl })), cx });
     // The repo's worktrees (to reuse a ticket's checkout) and which are merged (to clean up).
     const main = this.repoMain();
     if (isShown && repo && main) {
@@ -1052,7 +1110,8 @@ export default class Hub extends View {
     return h_flex().id(`chip-${id}`).flex_none().max_w(220).h(20).px(6).gap(4).items_center().rounded(5).bg(t.raised)
       .text_size(11).text_color(color)
       .when(Boolean(tip), (el) => el.tooltip(tip))
-      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      // Hover fills it one step stronger: t.hover sits below t.raised and would empty the chip.
+      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); }))
       .when(Boolean(iconName), (el) => el.child(svg(icon(iconName)).size(11).flex_none().text_color(color)))
       .child(content ? content() : div().truncate().when(isMono, (el) => el.font_family(MONO_FONT)).child(label));
@@ -1067,62 +1126,63 @@ export default class Hub extends View {
     return { id, content, tone: "neutral" };
   }
 
-  // A strip's labels, last on its meta line: as many as fit show by name with their color dot; the
-  // rest show as "+N", and hovering it shows their chips. The slot takes the line's free width.
-  /** @param {{ id: string, labels: string[], colors?: Record<string, string> }} params */
-  labelsSlot({ id, labels, colors = {} }) {
-    const t = theme();
-    const count = getFittingLabelCount({ labels, width: this.labelWidths.get(id) ?? 0 });
-    const hidden = labels.slice(count);
-    const tag = () => div().flex_none().px(4).rounded(4).bg(t.raised).text_size(11).text_color(t.muted);
-    const nameTag = (/** @type {string} */ name) => tag().id(`${id}-label-${name}`).max_w(LABEL_NAME_MAX_WIDTH).flex().gap(4).items_center()
-      .child(div().flex_none().size(6).rounded(3).bg(colors[name] ?? t.dim))
-      .child(div().min_w(0).truncate().child(name));
-    const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(6).bg(t.popover).border(1).border_color(t.border)
-      .children(hidden.map((name) => this.chip(this.labelChip({ id: `${id}-label-${name}`, name, color: colors[name] }))));
-    return h_flex().id(`${id}-labels`).flex_1().min_w(0).pl(LABELS_GAP).gap(4).justify_end().items_center().overflow_hidden()
-      .on_size_change((size, cx) => {
-        const width = Math.floor(size.width / (Number(settings().zoom) || 1)) - LABELS_GAP;
-        if (this.labelWidths.get(id) === width) return;
-        this.labelWidths.set(id, width);
-        cx.notify();
-      })
-      .children(labels.slice(0, count).map(nameTag))
-      .when(hidden.length > 0, (el) => el.child(HoverCard.new(`${id}-labels-card`).open_delay(HOVER_CARD_DELAY_MS).anchor("top_left")
-        .trigger(tag().id(`${id}-labels-more`).child(`+${hidden.length}`)).content(card())));
+  // "Ana Arrastia (ana)" from the repo's people, else the login.
+  /** @param {string} login */
+  personName(login) {
+    const name = (repoUsers.get(this.repoId) ?? []).find((/** @type {{ login: string, name: string }} */ u) => u.login === login)?.name;
+    return name ? `${name} (${login})` : login;
   }
 
-  // A strip's one meta line: refs (mono, each opens its page), then the facts, then the labels.
-  // It cuts off at the end, so the facts go most important first.
-  /** @param {{ id: string, refs: { text: string, url: string, tip: string }[], facts: string[], labels?: string[], labelColors?: Record<string, string> }} params */
-  metaLine({ id, refs, facts, labels = [], labelColors = {} }) {
-    const t = theme();
-    const ref = (/** @type {{ text: string, url: string, tip: string }} */ r) => div().id(`${id}-ref-${r.text}`).flex_none().font_family(MONO_FONT).text_color(t.muted)
-      .cursor_pointer().hover((s) => s.text_color(t.foreground)).tooltip(r.tip)
-      .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(r.url); })
-      .child(r.text);
-    const dot = () => div().flex_none().px(5).child("·");
-    return h_flex().min_w(0).items_center().text_size(12).text_color(t.dim)
-      .children(refs.flatMap((r, i) => (i === 0 ? [ref(r)] : [dot(), ref(r)])))
-      .when(facts.length > 0, (el) => el.child(dot()).child(this.factsLine(facts)))
-      .when(labels.length > 0, (el) => el.child(this.labelsSlot({ id, labels, colors: labelColors })));
-  }
-
-  // The facts, each in its tone (a diff's + green and − red, "checks failing" red). Colored facts
-  // always show whole; plain ones next to each other join into one dim run that cuts off first.
-  /** @param {string[]} facts */
-  factsLine(facts) {
+  // A strip's one meta line: every item a chip, left to right (the author, the refs, the facts, the
+  // labels), in importance order. As many as fit show; the rest show as "+N", and hovering it shows them.
+  /** @param {{ id: string, refs: { text: string, url: string, tip: string }[], facts: string[], labels?: string[], labelColors?: Record<string, string>, author?: { login: string, tip: string } | null }} params */
+  metaLine({ id, refs, facts, labels = [], labelColors = {}, author = null }) {
     const t = theme();
     const colors = palette(t);
     /** @param {import("./row-action.js").FactPart} part */
-    const toColor = (part) => (part.tone ? colors[part.tone] ?? t[part.tone] ?? t.dim : t.dim);
-    const segments = getFactSegments(facts);
-    const dot = () => div().flex_none().px(5).child("·");
-    return h_flex().flex_initial().min_w(0).overflow_hidden().whitespace_nowrap()
-      .children(segments.map((segment, i) => (segment.kind === "plain"
-        ? h_flex().min_w(0).overflow_hidden().when(i > 0, (el) => el.child(dot())).child(div().min_w(0).truncate().child(segment.text))
-        : h_flex().flex_none().when(i > 0, (el) => el.child(dot()))
-          .child(h_flex().gap(4).children(segment.parts.map((part) => div().text_color(toColor(part)).child(part.text)))))));
+    const toColor = (part) => (part.tone ? colors[part.tone] ?? t.dim : t.muted);
+    /** @typedef {{ key: string, width: number, render: () => any }} MetaChip */
+    /** @type {MetaChip[]} */
+    const chips = [
+      ...(author ? [{
+        key: "author", width: getChipWidth({ text: author.login, extra: AVATAR_SIZE + AVATAR_CHIP_GAP }),
+        render: () => personChip({ id: `${id}-author`, login: author.login, tip: author.tip }),
+      }] : []),
+      ...refs.map((r) => ({
+        key: `ref-${r.text}`, width: getChipWidth({ text: r.text }),
+        render: () => this.chip({ id: `${id}-ref-${r.text}`, label: r.text, isMono: true, tip: r.tip, url: r.url }),
+      })),
+      ...facts.map((fact) => {
+        const parts = getFactParts(fact);
+        return {
+          key: `fact-${fact}`, width: getChipWidth({ text: fact }),
+          render: () => this.chip({
+            id: `${id}-fact-${fact}`,
+            content: () => h_flex().gap(4).children(parts.map((part) => div().whitespace_nowrap().text_color(toColor(part)).child(part.text))),
+          }),
+        };
+      }),
+      ...labels.map((name) => ({
+        key: `label-${name}`, width: getChipWidth({ text: name, extra: LABEL_DOT_WIDTH }),
+        render: () => this.chip(this.labelChip({ id: `${id}-label-${name}`, name, color: labelColors[name] })),
+      })),
+    ];
+    // Unmeasured (the first frame): all show, and the line clips until its width is known.
+    const width = this.metaWidths.get(id);
+    const count = width === undefined ? chips.length : getFittingCount({ widths: chips.map((c) => c.width), width });
+    const hidden = chips.slice(count);
+    const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(6).bg(t.popover).border(1).border_color(t.border)
+      .children(hidden.map((c) => c.render()));
+    return h_flex().id(`${id}-meta`).w_full().min_w(0).gap(4).items_center().overflow_hidden()
+      .on_size_change((size, cx) => {
+        const next = Math.floor(size.width / (Number(settings().zoom) || 1));
+        if (this.metaWidths.get(id) === next) return;
+        this.metaWidths.set(id, next);
+        cx.notify();
+      })
+      .children(chips.slice(0, count).map((c) => c.render()))
+      .when(hidden.length > 0, (el) => el.child(HoverCard.new(`${id}-meta-card`).open_delay(HOVER_CARD_DELAY_MS).anchor("top_left")
+        .trigger(this.chip({ id: `${id}-more`, label: `+${hidden.length}` })).content(card())));
   }
 
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
@@ -1320,7 +1380,7 @@ export default class Hub extends View {
 
   // Forgets everything loaded, so the next tick loads it again (after demo mode switches).
   resetLoadedData() {
-    for (const map of [cache, repoIds, repoCheckedAt, repoNames, repoLabels, repoUsers, repoNameCheckedAt, myTeams]) map.clear();
+    for (const map of [cache, repoIds, repoCheckedAt, repoNames, repoLabels, repoUsers, repoNameCheckedAt, orgTeams]) map.clear();
     session.login = null;
     session.repo = { id: null, folder: null, name: null, skills: null };
     this.folder = null;
@@ -1534,9 +1594,11 @@ export default class Hub extends View {
       const { place, isBackground } = getRunFor({ tab: "github", situation, skill: s, target });
       void runSkill({ skill: s, target, role: getRole(s), isWorktree: place === "worktree", isBackground });
     };
+    // A reply to me: the row's Open goes to it, not the PR's top.
+    const openUrl = entryLinks.find((l) => l.entry === OPEN_ENTRY)?.url ?? pr.url;
     const runAt = skill && !isLinkEntry(skill) ? getRunFor({ tab: "github", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: true };
     const primary = this.primaryFor({
-      agent, branch: pr.branch, skill, target, link: toGithubLink(pr.url), ...runAt, isMergeReady: group.id === "merge",
+      agent, branch: pr.branch, skill, target, link: toGithubLink(openUrl), ...runAt, isMergeReady: group.id === "merge",
       afterDone: getCaseRun({ skills, tab: "github", situation }).afterDone, links: entryLinks, start,
     });
     const holder = { tone: group.tone, icon: PR_GROUP_GLYPH[group.id] ?? "github", tip: group.label };
@@ -1563,6 +1625,7 @@ export default class Hub extends View {
         refs: [{ text: `#${pr.number}`, url: pr.url, tip: pr.branch ? `Open on GitHub · ${pr.branch}` : "Open on GitHub" }],
         facts: getPullRequestFacts({ pr, groupId: group.id, login: session.login }),
         labels: pr.labels, labelColors: pr.labelColors,
+        author: pr.author ? { login: pr.author, tip: this.personName(pr.author) } : null,
       }),
     });
     return {
@@ -1593,19 +1656,19 @@ export default class Hub extends View {
     const isPasted = isGithubQuery(this.committedSearch);
     const shown = filterPullRequests({ items, filters: f, login: session.login, isShowingReviewed: this.isShowingReviewed, search: this.committedSearch });
     const org = repoNames.get(this.repoId)?.split("/")[0];
-    const teamOptions = [...new Map([
-      ...f.teams.map((value) => [value, value.split("/").pop()]),
-      ...(myTeams.get(org) ?? []).map((team) => [team.value, team.label]),
-    ]).entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-    const reviewedCount = isReviewScope(f.scope) && !isPasted ? items.filter((pr) => getMyReviewState({ pr, login: session.login }) === "reviewed").length : 0;
+    const teamOptions = getTeamOptions({ teams: orgTeams.get(org ?? "") ?? [], picked: f.teams });
+    const reviewedCount = isReviewScope(f.scope) && !isPasted ? items.filter((pr) => isAlreadyReviewed({ pr, login: session.login })).length : 0;
     const defs = [
-      { title: "Author", field: "authors", isMulti: true, options: getAuthorOptions({ users: repoUsers.get(this.repoId) ?? [], logins: [...items.map((p) => p.author), ...f.authors] }) },
+      { title: "Author", field: "authors", isMulti: true, options: getUserOptions({ users: repoUsers.get(this.repoId) ?? [], logins: [...items.map((p) => p.author), ...f.authors] }) },
       { title: "Label", field: "labels", isMulti: true, options: toOptions([...(repoLabels.get(this.repoId) ?? []), ...f.labels]) },
       { title: "Team", field: "teams", isMulti: true, options: teamOptions },
       { title: "Reviews", field: "reviews", isMulti: false, options: REVIEW_OPTIONS },
       {
         title: "Assignee", field: "assignees", isMulti: true,
-        options: [{ value: NO_ASSIGNEE, label: "Assigned to nobody" }, ...toOptions([...items.flatMap((p) => p.assignees), ...f.assignees.filter((a) => a !== NO_ASSIGNEE)])],
+        options: [
+          { value: NO_ASSIGNEE, label: "Assigned to nobody" },
+          ...getUserOptions({ users: repoUsers.get(this.repoId) ?? [], logins: [...items.flatMap((p) => p.assignees), ...f.assignees.filter((a) => a !== NO_ASSIGNEE)] }),
+        ],
       },
       { title: "CI", field: "checks", isMulti: false, options: CI_OPTIONS },
       { title: "Sort", field: "sort", isMulti: false, options: SORT_OPTIONS },
@@ -1816,7 +1879,7 @@ export default class Hub extends View {
     const groupId = getPullRequestGroup({ pr, login: session.login });
     const group = PULL_REQUEST_GROUPS.find((g) => g.id === groupId);
     return {
-      title: pr.title, meta: [`#${pr.number}`, ...getPullRequestFacts({ pr, groupId, login: session.login })].join(" · "),
+      title: pr.title, meta: [`#${pr.number}`, pr.author, ...getPullRequestFacts({ pr, groupId, login: session.login })].join(" · "),
       holder: { tone: group?.tone ?? "quiet", icon: PR_GROUP_GLYPH[groupId] ?? "github" }, targetLabel: `#${pr.number}`,
       isMergeReady: groupId === "merge", hasWorktreeTarget: false, hasWorktree: false, oncall: null,
       source: { kind: "pullRequest", pr, login: session.login, links: getPullRequestLinks({ pr, login: session.login }) },
@@ -1911,9 +1974,9 @@ export default class Hub extends View {
   /**
    * @param {{ id: string, label: string, actionIcon?: string | null, iconColor?: string | null, isChecked?: boolean | null,
    *   onClick: (cx: import("gpui-kit").Context) => void, scroll?: { handle: any, index: number } | null, isDisabled?: boolean, isLoading?: boolean,
-   *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null }} params
+   *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null }} params
    */
-  menuRow({ id, label, actionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null }) {
+  menuRow({ id, label, actionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
@@ -1927,6 +1990,7 @@ export default class Hub extends View {
       .bg(isActive ? t.selected : t.popover).text_color(t.foreground).hover((s) => s.bg(t.selected)).on_click((_e, cx) => onClick(cx))
       .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(14).flex_none().text_color(isChecked ? t.accent : t.dim)))
       .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(11).flex_none().text_color(iconColor ?? t.accent)))
+      .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
       // The key that starts it on the selected row.
       .when(Boolean(hint), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(hint)))
@@ -1973,6 +2037,7 @@ export default class Hub extends View {
       return this.menuRow({
         // The list's own children: a group title (in a combined menu) may sit before them.
         id: `opt-${def.field}-${o.value}`, label: o.label, isChecked,
+        avatarLogin: PEOPLE_FIELDS.includes(def.field) && o.value !== NO_ASSIGNEE ? o.value : null,
         scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
         onClick: () => {
           const next = def.isMulti ? (isChecked ? value.filter((v) => v !== o.value) : [...value, o.value]) : o.value;

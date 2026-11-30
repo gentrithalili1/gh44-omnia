@@ -3,7 +3,7 @@
 import {
   shortSkill, isSkillOffered, getSituationSkills, getLinearSituation, getOncallSituation, getWhereToRun, getLinkEntry, isLinkEntry, getGithubSituation, getReviewSkills, getTicketPullRequest, ASK_ACTION, ASK_DESCRIPTION, AFTER_DONE_NOTHING, CONTINUE_ACTION, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY,
 } from "./settings.js";
-import { isMyPullRequest, PRIORITY_OPTIONS, UNASSIGNED } from "./filters.js";
+import { isMyPullRequest, getUnresolvedThreads, getReplies, isRepliedTo, PRIORITY_OPTIONS, UNASSIGNED } from "./filters.js";
 import { getDecidedBy } from "./oncall/decisions.js";
 
 /** @typedef {import("herdr").Status} AgentStatus */
@@ -331,14 +331,32 @@ export function getDecisionFacts({ decision: d, isUnseen, now = Date.now() }) {
   return facts.filter((fact) => fact !== null);
 }
 
+const READY_TO_APPROVE = "ready to approve";
+// The fixed ends of facts with a count or names before them ("2 unresolved", "ana replied"), and their tones.
+const UNRESOLVED_SUFFIX = " unresolved";
+const REPLIED_SUFFIX = " replied";
+/** @type {{ suffix: string, tone: FactTone }[]} */
+const FACT_SUFFIX_TONES = [{ suffix: UNRESOLVED_SUFFIX, tone: "danger" }, { suffix: REPLIED_SUFFIX, tone: "warning" }];
+const OPEN_REPLY_LABEL = "Open the reply";
 /** @type {Record<string, string>} */
 const CI_FACT = { passing: "checks passing", failing: "checks failing", pending: "checks running" };
 
-/** @typedef {"fix" | "merge" | "rereview" | "review" | "waiting" | "reviewed" | "draft"} PullRequestGroupId */
+/** @typedef {"fix" | "merge" | "approve" | "replied" | "rereview" | "review" | "waiting" | "reviewed" | "draft"} PullRequestGroupId */
 /**
  * @typedef {{ author: string, hasConflicts: boolean, ci: string, decision: string | null, createdAt: string | null,
- *   additions: number, deletions: number }} PullRequestFactsShape
+ *   additions: number, deletions: number, threads?: import("./filters.js").ReviewThread[] }} PullRequestFactsShape
  */
+
+// "2 unresolved": my PR's comments to address. null: none.
+/** @param {{ pr: PullRequestFactsShape, login: string | null }} params */
+const getUnresolvedFact = ({ pr, login }) => {
+  const count = getUnresolvedThreads({ pr, login }).length;
+  return count > 0 ? `${count}${UNRESOLVED_SUFFIX}` : null;
+};
+
+// "ana replied", "ana and bo replied": who answered me last in my open threads.
+/** @param {{ pr: PullRequestFactsShape, login: string | null }} params */
+const getRepliedFact = ({ pr, login }) => `${formatNames([...new Set(getReplies({ pr, login }).map((t) => t.last.author))])}${REPLIED_SUFFIX}`;
 
 // "2h", "3d": how old a PR is. null: no or a bad date.
 /** @param {{ iso: string | null, now: number }} params */
@@ -348,8 +366,8 @@ const formatAge = ({ iso, now }) => {
   return ms < DAY_MS ? `${Math.max(1, Math.round(ms / HOUR_MS))}h` : `${Math.round(ms / DAY_MS)}d`;
 };
 
-// Why a PR is in its group, then the bits worth a glance: "conflicts · checks failing", "ana · 2h · +44 −6".
-// CI shows once, as the reason or as a bit after it.
+// Why a PR is in its group, then the bits worth a glance: "conflicts · checks failing", "asked again · 2h · +44 −6".
+// The author shows as the row's avatar, not here. CI shows once, as the reason or as a bit after it.
 /**
  * @param {{ pr: PullRequestFactsShape, groupId: PullRequestGroupId, login: string | null, now?: number }} params
  * @returns {string[]}
@@ -359,13 +377,18 @@ export function getPullRequestFacts({ pr, groupId, login, now = Date.now() }) {
   /** @returns {(string | null)[]} */
   const getReasons = () => {
     switch (groupId) {
-      case "fix": return [pr.hasConflicts ? "conflicts" : null, pr.ci === "failing" ? checks : null, pr.decision === "CHANGES_REQUESTED" ? "changes requested" : null];
+      case "fix": return [
+        pr.hasConflicts ? "conflicts" : null, pr.ci === "failing" ? checks : null, pr.decision === "CHANGES_REQUESTED" ? "changes requested" : null,
+        getUnresolvedFact({ pr, login }),
+      ];
       case "merge": return ["approved"];
+      case "approve": return [READY_TO_APPROVE];
+      case "replied": return [getRepliedFact({ pr, login })];
       case "waiting": return [pr.ci === "pending" ? checks : "waiting for review"];
-      case "rereview": return [pr.author, "asked again"];
-      case "reviewed": return [pr.author, "you reviewed"];
-      case "review": return [pr.author];
-      case "draft": return [isMyPullRequest({ pr, login }) ? null : pr.author];
+      case "rereview": return ["asked again"];
+      case "reviewed": return ["you reviewed"];
+      case "review": return [];
+      case "draft": return [];
       default: {
         /** @type {never} */
         const unknownGroup = groupId;
@@ -384,7 +407,7 @@ export function getPullRequestFacts({ pr, groupId, login, now = Date.now() }) {
 const FACT_TONE = {
   conflicts: "danger", "checks failing": "danger", "changes requested": "danger", "triage failed": "danger",
   "checks running": "warning", regressed: "warning", escalating: "warning",
-  approved: "success", "checks passing": "success",
+  approved: "success", "checks passing": "success", [READY_TO_APPROVE]: "success",
 };
 const DIFF_FACT = /^\+(\d+) −(\d+)$/;
 
@@ -393,21 +416,7 @@ const DIFF_FACT = /^\+(\d+) −(\d+)$/;
 export function getFactParts(fact) {
   const diff = DIFF_FACT.exec(fact);
   if (diff) return [{ text: `+${diff[1]}`, tone: "success" }, { text: `−${diff[2]}`, tone: "danger" }];
-  return [{ text: fact, tone: FACT_TONE[fact] ?? null }];
-}
-
-// A meta line's facts as runs: plain facts next to each other join into one text, a colored fact
-// stands alone in its parts.
-/** @typedef {{ kind: "plain", text: string } | { kind: "colored", parts: FactPart[] }} FactSegment */
-/** @param {string[]} facts @returns {FactSegment[]} */
-export function getFactSegments(facts) {
-  return facts.reduce((/** @type {FactSegment[]} */ segments, fact) => {
-    const parts = getFactParts(fact);
-    const last = segments[segments.length - 1];
-    if (parts.some((part) => part.tone !== null)) return [...segments, { kind: "colored", parts }];
-    if (last?.kind === "plain") return [...segments.slice(0, -1), { kind: "plain", text: `${last.text} · ${fact}` }];
-    return [...segments, { kind: "plain", text: fact }];
-  }, []);
+  return [{ text: fact, tone: FACT_TONE[fact] ?? FACT_SUFFIX_TONES.find((f) => fact.endsWith(f.suffix))?.tone ?? null }];
 }
 
 // ---------- link entries ----------
@@ -419,21 +428,32 @@ export function getFactSegments(facts) {
 /** @param {string[]} names */
 export const formatNames = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
-/** @param {{ name: string, tip: string, url: string | null }} params @returns {RowLinkEntry[]} */
-const toLinkEntry = ({ name, tip, url }) => {
+// label: in place of the entry's own.
+/** @param {{ name: string, tip: string, url: string | null, label?: string }} params @returns {RowLinkEntry[]} */
+const toLinkEntry = ({ name, tip, url, label }) => {
   const look = getLinkEntry(name);
-  return look ? [{ entry: name, label: look.label, icon: look.icon, tip, url }] : [];
+  return look ? [{ entry: name, label: label ?? look.label, icon: look.icon, tip, url }] : [];
 };
 
-// A PR row's link actions: its checks, its conflicting files while it has conflicts, and the nudge
-// on my PR while reviewers it asked have not reviewed yet.
+// The newest reply to me on someone else's PR, for its Open. null: none.
+/** @param {{ pr: { author: string, isDraft: boolean, threads?: import("./filters.js").ReviewThread[] }, login: string | null }} params */
+const getNewestReply = ({ pr, login }) => {
+  if (!isRepliedTo({ pr, login })) return null;
+  return getReplies({ pr, login }).map((t) => t.last).reduce((newest, c) => (newest === null || c.createdAt > newest.createdAt ? c : newest), null);
+};
+
+// A PR row's link actions: the newest reply to me (its Open goes there), its checks, its conflicting
+// files while it has conflicts, and the nudge on my PR while reviewers it asked have not reviewed yet.
 /**
- * @param {{ pr: { url: string, author: string, hasConflicts: boolean, requestedUsers: string[] }, login: string | null }} params
+ * @param {{ pr: { url: string, author: string, hasConflicts: boolean, requestedUsers: string[], isDraft: boolean, threads?: import("./filters.js").ReviewThread[] },
+ *   login: string | null }} params
  * @returns {RowLinkEntry[]}
  */
 export function getPullRequestLinks({ pr, login }) {
   const canNudge = isMyPullRequest({ pr, login }) && pr.requestedUsers.length > 0;
+  const reply = getNewestReply({ pr, login });
   return [
+    ...(reply ? toLinkEntry({ name: OPEN_ENTRY, label: OPEN_REPLY_LABEL, tip: `Open ${reply.author}'s reply on GitHub`, url: reply.url }) : []),
     ...toLinkEntry({ name: CHECKS_ENTRY, tip: "Open the PR's checks on GitHub", url: `${pr.url}/checks` }),
     ...(pr.hasConflicts ? toLinkEntry({ name: CONFLICTS_ENTRY, tip: "Open the conflicting files on GitHub", url: `${pr.url}/conflicts` }) : []),
     ...(canNudge ? toLinkEntry({ name: NUDGE_ENTRY, tip: `Ask ${formatNames(pr.requestedUsers)} to review again`, url: null }) : []),
@@ -575,12 +595,20 @@ const getReviewAsk = ({ pr, groupId, login }) => {
 // The facts behind a PR's cases, most pressing first.
 /** @param {{ pr: DetailPullRequest, groupId: PullRequestGroupId, login: string | null }} params @returns {CaseFact[]} */
 const getPullRequestCaseFacts = ({ pr, groupId, login }) => {
-  if (!isMyPullRequest({ pr, login })) return [{ situation: "othersPullRequest", text: getReviewAsk({ pr, groupId, login }) }];
+  if (!isMyPullRequest({ pr, login })) {
+    /** @type {CaseFact[]} */
+    const ready = groupId === "approve" ? [{ situation: "othersReadyToApprove", text: READY_TO_APPROVE }] : [];
+    /** @type {CaseFact[]} */
+    const replied = groupId === "replied" ? [{ situation: "othersReplied", text: getRepliedFact({ pr, login }) }] : [];
+    return [...ready, ...replied, { situation: "othersPullRequest", text: getReviewAsk({ pr, groupId, login }) }];
+  }
+  const unresolved = getUnresolvedFact({ pr, login });
   /** @type {(CaseFact | null)[]} */
   const facts = [
     pr.hasConflicts ? { situation: "myConflicts", text: "conflicts" } : null,
     pr.ci === "failing" ? { situation: "myChecksFailing", text: "checks failing" } : null,
     pr.decision === "CHANGES_REQUESTED" ? { situation: "myChangesRequested", text: "changes requested" } : null,
+    unresolved ? { situation: "myUnresolvedComments", text: unresolved } : null,
     pr.decision === "APPROVED" ? { situation: "myApproved", text: "approved" } : null,
     pr.isDraft ? { situation: "myDraft", text: "draft" } : null,
     { situation: "myPullRequest", text: "your PR" },
@@ -601,6 +629,7 @@ const getIssueCaseFacts = (issue) => {
       case "inProgressWithPullRequest": return `${issue.state}, PR open`;
       case "reviewMine": return `${issue.state}, your PR`;
       case "reviewOthers": return `${issue.state}, someone else's PR`;
+      case "onStaging": return issue.state;
       default: {
         /** @type {never} */
         const unknownSituation = situation;

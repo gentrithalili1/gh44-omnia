@@ -1,13 +1,17 @@
 // The panel's settings: which skills each tab offers, their keys, and per kind of row (a case)
 // which one it runs.
 // Pure, so tests/ can load it without Herdr.
+import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.js";
 
 /** @typedef {"github" | "linear" | "oncall"} Tab */
-/** @typedef {"myConflicts" | "myChecksFailing" | "myChangesRequested" | "myApproved" | "myDraft" | "myPullRequest" | "othersPullRequest"} GithubSituation */
-/** @typedef {"backlog" | "todo" | "inProgress" | "inProgressWithPullRequest" | "reviewMine" | "reviewOthers"} LinearSituation */
+/** @typedef {"myConflicts" | "myChecksFailing" | "myChangesRequested" | "myUnresolvedComments" | "myApproved" | "myDraft" | "myPullRequest" | "othersReadyToApprove" | "othersReplied" | "othersPullRequest"} GithubSituation */
+/** @typedef {"backlog" | "todo" | "inProgress" | "inProgressWithPullRequest" | "reviewMine" | "reviewOthers" | "onStaging"} LinearSituation */
 /** @typedef {"critical" | "high" | "needsYou" | "notForYou" | "filtered" | "failed"} OncallSituation */
 /** @typedef {GithubSituation | LinearSituation | OncallSituation} Situation */
-/** @typedef {{ author: string, hasConflicts: boolean, ci: "passing" | "failing" | "pending" | "none", decision: string | null, isDraft: boolean }} PullRequestShape */
+/**
+ * @typedef {{ author: string, hasConflicts: boolean, ci: "passing" | "failing" | "pending" | "none", decision: string | null, isDraft: boolean,
+ *   reviews?: import("./filters.js").Review[], headCommittedAt?: string | null, threads?: import("./filters.js").ReviewThread[] }} PullRequestShape
+ */
 // repo: a repo's own skill ("owner/name"), offered only while that repo is focused.
 /** @typedef {{ name: string, key: string | null, repo?: string }} Skill */
 // The focused repo: its name and the skills in its .claude folder. skills null: not listed yet.
@@ -100,6 +104,7 @@ const BUILT_IN_SKILLS = {
       myConflicts: "gh44-resolve-conflicts",
       myChecksFailing: "gh44-address-review",
       myChangesRequested: "gh44-address-review",
+      myUnresolvedComments: "gh44-address-review",
       myApproved: "gh44-address-review",
       myDraft: "gh44-address-review",
       myPullRequest: "gh44-address-review",
@@ -137,9 +142,12 @@ export const GITHUB_SITUATIONS = [
   { id: "myConflicts", label: "My PR with conflicts" },
   { id: "myChecksFailing", label: "My PR, checks failing" },
   { id: "myChangesRequested", label: "My PR, changes requested" },
+  { id: "myUnresolvedComments", label: "My PR, unresolved comments" },
   { id: "myApproved", label: "My PR, approved" },
   { id: "myDraft", label: "My draft PR" },
   { id: "myPullRequest", label: "My PR" },
+  { id: "othersReadyToApprove", label: "Someone else's PR, ready to approve" },
+  { id: "othersReplied", label: "Someone else's PR, replied to you" },
   { id: "othersPullRequest", label: "Someone else's PR" },
 ];
 /** @type {{ id: LinearSituation, label: string }[]} */
@@ -150,6 +158,7 @@ export const LINEAR_SITUATIONS = [
   { id: "inProgressWithPullRequest", label: "In progress, PR open" },
   { id: "reviewMine", label: "In review, my PR" },
   { id: "reviewOthers", label: "In review, someone else's PR" },
+  { id: "onStaging", label: "On staging" },
 ];
 /** @type {{ id: OncallSituation, label: string }[]} */
 export const ONCALL_SITUATIONS = [
@@ -179,6 +188,12 @@ const toCase = ({ skill, hidden, names, links = [] }) => {
   };
 };
 
+// A case as built in: its default first, then its links, everything else shown.
+/** @param {{ tab: Tab, situation: Situation, names: string[] }} params @returns {CaseSettings} */
+const toBuiltInCase = ({ tab, situation, names }) => toCase({
+  skill: BUILT_IN_SKILLS[tab].defaults[situation], hidden: [], names, links: BUILT_IN_SKILLS[tab].links?.[situation] ?? [],
+});
+
 // A case fitted to the tab's list: entries not in it dropped, new skills added at the end (a new
 // link entry hidden), OPEN_ENTRY always in the order and never hidden. An after done skill gone
 // from the list: the default; a rule whose action left it: dropped.
@@ -194,13 +209,13 @@ const fitCase = ({ c, names }) => {
   };
 };
 
-// Every case of a tab fitted to its list, a missing case built with no default.
+// Every case of a tab fitted to its list, a missing case built in.
 /** @param {{ tabSkills: { list: Skill[], cases: Partial<Record<string, CaseSettings>> }, tab: Tab }} params @returns {TabSkills} */
 const fitCases = ({ tabSkills, tab }) => {
   const names = tabSkills.list.map((e) => e.name);
   return {
     list: tabSkills.list,
-    cases: Object.fromEntries(SITUATIONS[tab].map((sit) => [sit.id, fitCase({ c: tabSkills.cases[sit.id] ?? toCase({ skill: null, hidden: [], names }), names })])),
+    cases: Object.fromEntries(SITUATIONS[tab].map((sit) => [sit.id, fitCase({ c: tabSkills.cases[sit.id] ?? toBuiltInCase({ tab, situation: sit.id, names }), names })])),
   };
 };
 
@@ -284,12 +299,12 @@ const toRule = ({ value, tab }) => {
 const toRules = ({ value, tab }) => (Array.isArray(value) ? value.map((rule) => toRule({ value: rule, tab })).filter((rule) => rule !== null) : []);
 
 // A saved tab's cases: with their order, or from the one default saved before order, or from
-// the defaults saved before cases.
+// the defaults saved before cases. A case the save lacks is left out, for fitCases to build in.
 /** @param {{ saved: Record<string, any>, tab: Tab, names: string[] }} params @returns {TabSkills["cases"]} */
 function readSavedCases({ saved, tab, names }) {
   if (!saved.cases) return toCases({ tab, defaults: splitLegacyDefaults(toRecord(saved.defaults)), names });
   const cases = toRecord(saved.cases);
-  return Object.fromEntries(SITUATIONS[tab].map((sit) => {
+  return Object.fromEntries(SITUATIONS[tab].filter((sit) => cases[sit.id] !== undefined).map((sit) => {
     const c = toRecord(cases[sit.id]);
     const hidden = toNames(c.hidden);
     const run = { where: CASE_WHERES.find((w) => w === c.where) ?? "default", afterDone: typeof c.afterDone === "string" ? c.afterDone : null };
@@ -463,8 +478,7 @@ export const setCaseRun = ({ skills, tab, situation, run }) => withCase({ skills
 /** @param {{ skills: Skills, tab: Tab, situation: Situation }} params @returns {Skills} */
 export function resetCase({ skills, tab, situation }) {
   const names = skills[tab].list.map((e) => e.name);
-  const builtIn = toCase({ skill: BUILT_IN_SKILLS[tab].defaults[situation], hidden: [], names, links: BUILT_IN_SKILLS[tab].links?.[situation] ?? [] });
-  return withCase({ skills, tab, situation, update: () => fitCase({ c: builtIn, names }) });
+  return withCase({ skills, tab, situation, update: () => fitCase({ c: toBuiltInCase({ tab, situation, names }), names }) });
 }
 
 // A skill for one case: a new one joins the tab hidden in its other cases; one the tab has shows in this case.
@@ -511,6 +525,9 @@ const NOT_STARTED_STAGES = ["backlog", "todo"];
 /** @param {{ isOn: boolean, role: SkillRole, issue: { stateType: string, state: string } | null | undefined }} params */
 export const shouldMoveIssue = ({ isOn, role, issue }) => isOn && role === "work" && Boolean(issue) && NOT_STARTED_STAGES.includes(getIssueStage(issue));
 
+// A started state where the work is out and being checked: "On Staging", "In QA", "Testing".
+const STAGING_STATE = /staging|\bqa\b|testing/i;
+
 // Where a ticket is: backlog, todo, progress or review (a started state named like "In Review").
 /** @param {{ stateType: string, state: string }} issue @returns {"backlog" | "todo" | "progress" | "review"} */
 export function getIssueStage(issue) {
@@ -521,10 +538,13 @@ export function getIssueStage(issue) {
 
 /** @param {{ pr: PullRequestShape, login: string | null }} params @returns {GithubSituation} */
 export function getGithubSituation({ pr, login }) {
+  if (isReadyToApprove({ pr, login })) return "othersReadyToApprove";
+  if (isRepliedTo({ pr, login })) return "othersReplied";
   if (!login || pr.author !== login) return "othersPullRequest";
   if (pr.hasConflicts) return "myConflicts";
   if (pr.ci === "failing") return "myChecksFailing";
   if (pr.decision === "CHANGES_REQUESTED") return "myChangesRequested";
+  if (getUnresolvedThreads({ pr, login }).length > 0) return "myUnresolvedComments";
   if (pr.decision === "APPROVED") return "myApproved";
   return pr.isDraft ? "myDraft" : "myPullRequest";
 }
@@ -543,6 +563,8 @@ export function getOncallSituation(decision) {
 
 /** @param {{ stateType: string, state: string, isMyPullRequest: boolean, prUrl: string | null }} issue @returns {LinearSituation} */
 export function getLinearSituation(issue) {
+  // Shipped and being checked: nothing to build or review, so it gets its own case.
+  if (issue.stateType === "started" && STAGING_STATE.test(issue.state)) return "onStaging";
   const stage = getIssueStage(issue);
   switch (stage) {
     case "backlog": return "backlog";

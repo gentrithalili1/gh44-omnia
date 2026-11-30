@@ -206,7 +206,7 @@ test("decisions older than two weeks are dropped", () => {
   assert.deepEqual(Object.keys(kept), ["42"]);
 });
 
-test("the tab: newest first, Needs you by severity, search, today's stats, unseen and new nudges", () => {
+test("the tab: newest first, Needs you by severity, search, today's stats, unseen (seen leaves Needs you) and new nudges", () => {
   const items = {
     a: { ...decided({ severity: "high", isNotified: true }), issueId: "a", shortId: "WEB-A", decidedAt: "2026-11-23T09:00:00Z", costUsd: 0.5 },
     b: { ...decided({ severity: "critical", isNotified: true }), issueId: "b", shortId: "WEB-B", decidedAt: "2026-11-23T08:00:00Z", costUsd: 0.25 },
@@ -220,6 +220,9 @@ test("the tab: newest first, Needs you by severity, search, today's stats, unsee
   assert.deepEqual(filterDecisions({ decisions, filters: { view: "all" }, search: "api" }).map((d) => d.issueId), ["c"]);
   const seen = [seenKey(items.a)];
   assert.equal(countUnseen({ decisions, seen }), 1);
+  assert.deepEqual(filterDecisions({ decisions, filters: { view: "attention" }, search: "", seen }).map((d) => d.issueId), ["b"]);
+  assert.deepEqual(filterDecisions({ decisions, filters: { view: "attention", seen: "seen" }, search: "", seen }).map((d) => d.issueId), ["a"]);
+  assert.deepEqual(filterDecisions({ decisions, filters: { view: "all" }, search: "", seen }).map((d) => d.issueId), ["c", "a", "b", "d"]);
   assert.deepEqual(getTodayStats({ decisions, seen, now: new Date("2026-11-23T12:00:00") }), { triaged: 3, filtered: 1, investigated: 2, unseen: 1, costUsd: 0.75 });
   assert.deepEqual(getNewNudges({ decisions, since: "2026-11-23T08:30:00Z" }).map((d) => d.issueId), ["a"]);
   assert.deepEqual(readDecisions(null), []);

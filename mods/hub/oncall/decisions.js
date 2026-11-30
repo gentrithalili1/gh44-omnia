@@ -93,11 +93,13 @@ const isInView = ({ d, view }) => {
 
 // One view with the filters, searched by short id, title, project or summary; the most severe
 // first in Needs you. seen: the seen keys, for the Seen filter (only rows that need you count).
+// Needs you hides seen rows (seen = done) unless the Seen filter asks for them.
 /** @param {{ decisions: Decision[], filters?: Partial<OncallFilters>, search: string, seen?: string[], now?: number }} params @returns {Decision[]} */
 export function filterDecisions({ decisions, filters = {}, search, seen = [], now = Date.now() }) {
   const f = { ...ONCALL_DEFAULTS, ...filters };
   const typed = search.trim().toLowerCase();
   const window = TIME_WINDOW_MS[f.time] ?? TIME_WINDOW_MS.any;
+  const seenFilter = f.view === "attention" && f.seen === "any" ? "unseen" : f.seen;
   /** @param {Decision} d */
   const isUnseen = (d) => needsAttention(d) && !seen.includes(seenKey(d));
   const found = decisions.filter((d) => isInView({ d, view: f.view })
@@ -105,7 +107,7 @@ export function filterDecisions({ decisions, filters = {}, search, seen = [], no
     && (f.projects.length === 0 || f.projects.includes(d.project))
     && (f.decidedBy.length === 0 || f.decidedBy.includes(getDecidedBy(d)))
     && now - Date.parse(d.decidedAt) <= window
-    && (f.seen === "any" || (f.seen === "unseen") === isUnseen(d))
+    && (seenFilter === "any" || (seenFilter === "unseen") === isUnseen(d))
     && (!typed || [d.shortId, d.title, d.project, d.summary].some((text) => String(text ?? "").toLowerCase().includes(typed))));
   if (f.view !== "attention") return found;
   return [...found].sort((a, b) => (SEVERITY_RANK[a.severity ?? "ignore"] ?? 9) - (SEVERITY_RANK[b.severity ?? "ignore"] ?? 9) || b.decidedAt.localeCompare(a.decidedAt));

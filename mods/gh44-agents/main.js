@@ -13,10 +13,10 @@
 // so the work outlives them.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
-  openOverlay, closeOverlay, props, window, layout,
+  openOverlay, closeOverlay, props, window, layout, exec,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getMoveTargets, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import {
@@ -26,6 +26,7 @@ import {
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import { planMove } from "./moveAgent.js";
 import { getNextSelection } from "./selection.js";
+import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
 const PENDING_STORE = "omnia.leads.pending";
 const REQUEST_STORE = "omnia.agents.request";
@@ -67,7 +68,22 @@ const MENU_BOX = { width: 240, height: 360 };
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const CREATE_BOX = { width: 360, height: 340 };
 const RENAME_BOX = { width: 272, height: 112 };
-const NEW_AGENT_BOX = { width: 300, height: 196 };
+// Tall enough for a grown first task and its /skill suggestions.
+const NEW_AGENT_BOX = { width: 340, height: 440 };
+// Matches listed at most (the list scrolls), and the rows it shows at once.
+const SKILL_SUGGESTIONS = 100;
+const SKILL_ROWS = 5;
+const SKILL_ROW_PX = 22;
+// While suggestions show, these keys work the list instead of the first task: bound to a context
+// inside the textarea's own, so they win over its arrows, Enter, Tab and Escape.
+const SKILL_PICK_CONTEXT = "SkillPick";
+const SKILL_KEYS = [
+  { keystroke: "up", action: "skill-prev" },
+  { keystroke: "down", action: "skill-next" },
+  { keystroke: "enter", action: "skill-pick" },
+  { keystroke: "tab", action: "skill-pick" },
+  { keystroke: "escape", action: "skill-dismiss" },
+].map((k) => ({ ...k, context: `${SKILL_PICK_CONTEXT} > Input` }));
 /** @type {Record<string, string>} */
 const FAILURE = { noTab: "the tab did not open", closed: "its tab closed", noAgent: "Claude did not start", noLabel: "its labels could not be set" };
 
@@ -241,12 +257,27 @@ function readModel({ isCollapsed }) {
   return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads, pendingAgents, readyLeads: model.leads, leadOf: model.leadOf };
 }
 
+// The skills a new agent can run: ~/.claude's and its space's repo's, on its machine; [] when they can't be listed.
+/** @param {{ space: string | null, machine: string | null | undefined }} params @returns {Promise<string[]>} */
+async function loadSkills({ space, machine }) {
+  const s = space ? spaces().find((x) => x.id === space) : null;
+  const tabs = new Set((s?.tabs ?? []).map((c) => c.id));
+  const folder = (s && (panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder)) || "";
+  const on = machine ?? s?.machine ?? null;
+  try {
+    const r = await exec("sh", ["-c", LIST_SKILLS, folder], on ? { on } : undefined);
+    return r.code === 0 ? readSkillNames(r.stdout) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default class Agents extends View {
   init(_props, cx) {
     const p = props() ?? {};
     if (p.createLead) return this.initCreate(p.createLead);
     if (p.renameAgent) return this.initRename(p.renameAgent);
-    if (p.newAgent) return this.initNewAgent(p.newAgent);
+    if (p.newAgent) return this.initNewAgent(p.newAgent, cx);
     if (p.viewMenu) {
       this.handle = cx.focus_handle();
       this.handle.focus();
@@ -1068,6 +1099,44 @@ export default class Agents extends View {
         .child(Input.new(input).flex_1().text_size(12.5).text_color(t.foreground)));
   }
 
+  // The first task: a growing textarea, and under it the skills matching a typed /word, a list that
+  // scrolls. ↑↓ move, ↵ or Tab picks, Esc hides it; a click picks too.
+  /** @param {Record<string, `#${string}`>} t The theme colors. */
+  taskField(t) {
+    const { matches } = this.skillSuggestions();
+    const isFocused = Boolean(this.isTaskFocused);
+    const isOpen = matches.length > 0;
+    const picked = Math.min(this.skillIndex, matches.length - 1);
+    /** @param {number} step @param {import("gpui-kit").Context} cx */
+    const move = (step, cx) => {
+      this.skillIndex = (picked + step + matches.length) % matches.length;
+      this.skillScroll.scroll_to_item(this.skillIndex);
+      cx.notify();
+    };
+    return v_flex().gap(4)
+      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("First task").child(this.skills.length ? `optional · / for ${this.skills.length} skills` : "optional"))
+      .child(div().px(8).py(5).rounded(6).border(1).border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
+        .when(isOpen, (el) => el.key_context(SKILL_PICK_CONTEXT)
+          .on_action("skill-prev", (_e, cx) => move(-1, cx))
+          .on_action("skill-next", (_e, cx) => move(1, cx))
+          .on_action("skill-pick", (_e, cx) => { this.handlePickSkill(matches[picked]); cx.notify(); })
+          .on_action("skill-dismiss", (_e, cx) => { this.dismissedQuery = this.queryKey(); cx.notify(); }))
+        .child(Textarea.new(this.taskInput).w_full().text_size(12.5).text_color(t.foreground)))
+      .when(isOpen, (el) => el.child(v_flex().p(3).rounded(6).border(1).border_color(t.border).bg(t.popover)
+        // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
+        .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
+          .child(v_flex().id("skill-list").size_full().overflow_y_scroll().track_scroll(this.skillScroll)
+          .children(matches.map((name, i) => h_flex().id(`skill-${name}`).h(SKILL_ROW_PX).flex_none().px(6).gap(6).items_center().rounded(4)
+            .font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).cursor_pointer()
+            .when(i === picked, (row) => row.bg(t.hover))
+            .hover((s) => s.bg(t.hover))
+            .on_mouse_down("left", stop)
+            .on_click((_e, cx) => { this.handlePickSkill(name); cx.notify(); })
+            .child(div().flex_1().min_w(0).truncate().child(`/${name}`)))))
+          .when(matches.length > SKILL_ROWS, (list) => list.child(Scrollbar.vertical("skill-list").absolute().inset_0())))
+        .child(div().px(6).pt(3).text_size(10).text_color(t.dim).child(`${matches.length} ${matches.length === 1 ? "skill" : "skills"} · ↑↓ move · ↵ or tab pick · esc hide`))));
+  }
+
   renderRename(t) {
     const { address } = props().renameAgent;
     return v_flex().id("rename-agent").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
@@ -1075,16 +1144,62 @@ export default class Agents extends View {
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
   }
 
-  // The new agent box: its name (needed) and a first task (optional).
-  initNewAgent() {
+  // The new agent box: its name (needed) and a first task (optional, several lines, / suggests skills).
+  /** @param {{ space: string | null, machine?: string | null }} params @param {import("gpui-kit").Context} cx */
+  initNewAgent({ space, machine }, cx) {
     this.nameInput = InputState.new({ placeholder: "Checkout bug" });
-    this.taskInput = InputState.new({ placeholder: "Optional: what it does first" });
+    this.taskInput = TextareaState.new({ placeholder: "Optional: what it does first. / for skills" });
+    this.taskInput.set_auto_grow(4, 6);
+    /** @type {string[]} */
+    this.skills = [];
+    /** @type {string | null} */
+    this.lastQuery = null;
+    this.skillIndex = 0;
+    this.skillScroll = ScrollHandle.new();
+    this.dismissedQuery = null;
+    cx.bind_keys(SKILL_KEYS);
     this.nameInput.on("change", (_e, cx) => cx.notify());
+    // A new /word starts the list at its top.
+    this.taskInput.on("change", (_e, cx) => {
+      const key = this.queryKey();
+      if (key !== this.lastQuery) { this.lastQuery = key; this.skillIndex = 0; this.skillScroll.scroll_to_item(0); }
+      cx.notify();
+    });
     this.nameInput.on("submit", () => this.handleNewAgent());
-    this.taskInput.on("submit", () => this.handleNewAgent());
+    // Enter adds a line; ⌘↵ starts.
+    this.taskInput.on("submit", (e) => { if (e.secondary) this.handleNewAgent(); });
     this.nameInput.on("focus", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; cx.notify(); });
     this.nameInput.focus();
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      this.skills = await loadSkills({ space, machine });
+      cx.notify();
+    });
+  }
+
+  // The /word at the cursor of the first task, as a key: where it starts and what is typed; null for none.
+  queryKey() {
+    const query = getSkillQuery({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end });
+    return query ? `${query.start}:${query.typed}` : null;
+  }
+
+  // The skills matching the /word at the cursor of the first task, and where that word starts.
+  // None once Esc hid them, until the /word changes.
+  skillSuggestions() {
+    const text = this.taskInput.value();
+    const query = this.isTaskFocused ? getSkillQuery({ text, cursor: this.taskInput.selected_range().end }) : null;
+    if (!query || this.dismissedQuery === `${query.start}:${query.typed}`) return { query: null, matches: [] };
+    return { query, matches: getSkillMatches({ skills: this.skills, typed: query.typed, limit: SKILL_SUGGESTIONS }) };
+  }
+
+  /** @param {string} name */
+  handlePickSkill(name) {
+    const { query } = this.skillSuggestions();
+    if (!query) return;
+    const next = insertSkill({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end, start: query.start, name });
+    this.taskInput.set_value(next.text);
+    this.taskInput.set_selected_range({ start: next.cursor, end: next.cursor });
+    this.taskInput.focus();
   }
 
   handleNewAgent() {
@@ -1104,8 +1219,9 @@ export default class Agents extends View {
         .child(this.agentIcon(t, { isLead: Boolean(leadName) }))
         .child(div().min_w(0).truncate().child(leadName ? `New agent under ${leadName}` : isMachine ? `New Claude session on ${machineName(machine || null)}` : `New agent in ${spaceName}`)))
       .child(this.field(t, { label: "Name", hint: "needed", input: this.nameInput, isFocused: !this.isTaskFocused }))
-      .child(this.field(t, { label: "First task", hint: "optional", input: this.taskInput, isFocused: Boolean(this.isTaskFocused) }))
-      .child(this.boxFooter(t, { hint: isMachine ? "A new space with Claude on that machine" : `New Claude tab in ${spaceName}`, label: "Start", isReady: Boolean(this.nameInput.value().trim()), onSave: () => this.handleNewAgent() }));
+      .child(this.taskField(t))
+      .child(div().flex_1())
+      .child(this.boxFooter(t, { hint: `⌘↵ start · ${isMachine ? "a new space with Claude there" : `a Claude tab in ${spaceName}`}`, label: "Start", isReady: Boolean(this.nameInput.value().trim()), onSave: () => this.handleNewAgent() }));
   }
 
   initCreate({ space }) {

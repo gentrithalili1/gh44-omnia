@@ -1,0 +1,8 @@
+{
+  "layout:gh44-omnia": {
+    "cmd-2": "gh44-omnia-tabs.files",
+    "cmd-3": "gh44-omnia-tabs.changes",
+    "cmd-4": "gh44-omnia-tabs.work",
+    "cmd-w": "gh44-omnia-tabs.closeTab"
+  }
+}

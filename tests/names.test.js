@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getDisplayName, getRenameLabels } from "../mods/gh44-agents/names.js";
-import { getLeadModel } from "../mods/gh44-agents/leads.js";
+import { getDisplayName, getRenameLabels } from "../gh44-omnia/mods/gh44-agents/names.js";
+import { getLeadModel } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 test("a name someone gave an agent wins over its own title; none, or a blank one, keeps the title", () => {
   assert.equal(getDisplayName({ labels: { "omnia.name": "Checkout bug" }, fallback: "#16492 address-review" }), "Checkout bug");

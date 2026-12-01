@@ -4,13 +4,13 @@
 
 **Your tickets, your code and the agents that work on them, in one Herdr window. Pick a ticket, start a skill, and watch the agent do it in the right worktree.**
 
-You jump between Linear, GitHub, a terminal per repo and a Claude tab per task, and you lose track of what runs where. gh44-omnia is a setup for the [Herdr app](https://herdr.dev) that puts it all in one layout. The **Omnia panel** lists your Linear tickets and GitHub PRs; each row starts its skill as a Claude agent in the ticket's worktree and shows how it goes. The **On-call** tab watches Sentry while you are on call and only tells you about the issues in your domain, with an AI report and a suggested fix. Repo skills, the gh44 themes and the gh44-brain skills are one click away.
+You jump between Linear, GitHub, a terminal per repo and a Claude tab per task, and you lose track of what runs where. gh44-omnia is a setup for the [Herdr app](https://herdr.dev) that puts it all in one layout. The **Omnia panel** lists your Linear tickets and GitHub PRs; each row starts its skill as a Claude agent in the ticket's worktree and shows how it goes. The **On-call** tab watches Sentry while you are on call and only tells you about the issues in your domain, with an AI report and a suggested fix. Repo skills, the gh44 themes and the gh44-brain skills are one click away, and it updates itself.
 
 ## Omnia panel
 
 One window for the whole loop: the work to do (Linear tickets, GitHub PRs), the code (spaces and worktrees), and the agents that work on it. Each ticket or PR is linked to a skill, and the skill runs as an agent in the right place.
 
-The layout's **Omnia panel** (the `hub` mod) lists your tickets and PRs. Each row has a button that starts its skill in a new Claude tab, in the ticket's worktree. The agent shows up in the sidebar, and the row shows its status.
+The layout's **Omnia panel** (the `gh44-omnia` mod) lists your tickets and PRs. Each row has a button that starts its skill in a new Claude tab, in the ticket's worktree. The agent shows up in the sidebar, and the row shows its status.
 
 Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh44-brain](https://github.com/gentrithalili1/gh44-brain). A row without an installed skill shows `open`, which opens the PR or ticket.
 
@@ -26,17 +26,33 @@ Spaces, Agents and Running fold to their header with the chevron beside their na
 
 ## On-call
 
-The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [mods/hub/oncall](mods/hub/oncall/README.md).
-
-## Community mods
-
-| Mod                                                                                  | What it does                                                                                                     |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| [herdr-code-review](https://github.com/sangit0/herdr-code-review) (`tabbed-changes`) | Source control panel in the Changes slot: changed files and diffs open in tabs, plus history and review comments |
-| [herdr-revive](https://github.com/dmazlum/herdr-revive)                              | Brings back the agent a terminal lost after a restart, and forks a live one                                      |
-| [herdr-auto-title](https://github.com/kryptamine/herdr-auto-title)                   | Service behind `auto-title` that names tabs from what the agent is doing                                         |
+The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).
 
 ## Install
+
+Tell your agent in Herdr:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/gentrithalili1/gh44-omnia
+```
+
+It copies the layout and mods, merges the Omnia keys (asking before it replaces one of yours) and switches to the layout. Your own layout stays; `ctrl-shift-l` switches back. Then:
+
+1. Log in to GitHub with `gh auth login` for the GitHub tab.
+2. Add a Linear API key in the Omnia panel's ⚙ settings › Linear for the Linear tab.
+3. Pick the skills each row runs in ⚙ settings, or install the gh44 ones from ⚙ › General › gh44 setup.
+
+### Needs
+
+- [Claude Code](https://claude.com/claude-code) (`claude` on the PATH): every row starts a skill with it.
+- [GitHub CLI](https://cli.github.com) (`gh`), logged in.
+- Optional: a Linear API key, a Sentry token for On-call, [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills, [gh44-theme](https://github.com/gentrithalili1/gh44-theme) for the `gh44-dark` and `gh44-light` themes.
+
+### Updates
+
+The panel checks for a new release once a day. When one is out, a notification says so and ⚙ settings › General › Updates shows an **Update** button. It replaces the mods; your layout, keys and settings stay as they are.
+
+## Develop
 
 With the Herdr app open:
 
@@ -46,37 +62,35 @@ cd gh44-omnia
 ./install.sh
 ```
 
-It installs the mods, keys, settings and layout. Your old files are kept as `<name>.bak-<time>`. Then pick the skills each row runs in the Omnia panel's ⚙ settings.
+It links the mods from `gh44-omnia/mods`, so edits are live (`./reload.sh` reloads them), and installs the full keys, settings and layout. Your old files are kept as `<name>.bak-<time>`. A linked install updates with `git pull`. `./uninstall.sh` removes it.
 
-To remove it:
+### Release
 
-```sh
-./uninstall.sh
-```
+1. Bump `OMNIA_VERSION` in `gh44-omnia/mods/gh44-omnia/version.js`.
+2. Merge to `main`, then tag it: `git tag v<version> && git push origin v<version>`.
+3. Gallery installs see the update within a day.
 
-## Optional
-
-- **Theme:** clone [gh44-theme](https://github.com/gentrithalili1/gh44-theme) next to this repo before installing, for the `gh44-dark` and `gh44-light` themes.
-- **Skills:** install [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills the Omnia panel runs. It also sets up its own `CLAUDE.md` and rules.
+The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` with `docs/render-preview.sh`. The gallery reads `gh44-omnia/RECIPE.md` and lists the repo through its `herdr-layout` topic.
 
 ## What's here
 
-| Path                         | What                                                                                   |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `layouts/gh44-omnia.json`    | The layout                                                                             |
-| `keys.json`, `settings.json` | Keys and settings                                                                      |
-| `mods/`                      | gh44 mods: `hub` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
-| `mods.txt`                   | Mods without an installer, copied from GitHub                                          |
-| `plugins.txt`                | Mods with their own installer                                                          |
-| `install.sh`                 | Sets up this machine                                                                   |
-| `uninstall.sh`               | Removes it all and brings back your old keys and settings                              |
-| `sync.sh`                    | Copies the live layout, keys and settings back here                                    |
-| `reload.sh`                  | Reloads the linked mods                                                                |
-| `tests/`                     | Omnia panel settings tests: `node --test tests/*.test.js`                              |
+| Path | What |
+| --- | --- |
+| `gh44-omnia/` | The gallery entry, laid out like `~/.config/herdr-app` |
+| `gh44-omnia/layouts/gh44-omnia.json` | The layout |
+| `gh44-omnia/mods/` | `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the sidebar: spaces, agents and leads, running dev servers), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications) |
+| `gh44-omnia/keys.json` | The Omnia keys: cmd-2/3/4, cmd-w |
+| `gh44-omnia/RECIPE.md`, `preview.png` | The gallery brief and card |
+| `keys.json`, `settings.json` | Full keys and settings, for `install.sh` |
+| `install.sh`, `uninstall.sh` | Link the setup on this machine, and remove it |
+| `sync.sh` | Copies the live layout, keys and settings back here |
+| `reload.sh` | Reloads the linked mods |
+| `docs/` | Banner, screenshots and the gallery card's source |
+| `tests/` | `node --test tests/` |
 
 ## Screenshots
 
-Made-up data from demo mode (`herdr-app do hub.demo-on`, then `./reload.sh`; `hub.demo-off` to leave).
+Made-up data from demo mode (`herdr-app do gh44-omnia.demo-on`, then `./reload.sh`; `gh44-omnia.demo-off` to leave).
 
 <table>
   <tr>

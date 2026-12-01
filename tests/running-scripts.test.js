@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle,
-} from "../mods/gh44-running/scripts.js";
+} from "../gh44-omnia/mods/gh44-running/scripts.js";
 
 test("package folders go from the focused folder up to the space's folder", () => {
   assert.deepEqual(getPackageDirs({ cwd: "/r/apps/web/src", root: "/r" }), ["/r/apps/web/src", "/r/apps/web", "/r/apps", "/r"]);

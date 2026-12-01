@@ -1,48 +1,46 @@
 #!/usr/bin/env bash
 # Copies the live Herdr setup into this folder: the gh44-omnia layout, keys and settings.
 # Run after any change in ~/.config/herdr-app, then commit.
-# Warns about mod folders that neither this repo nor plugins.txt knows about.
+# Fails when the layout uses a mod that is neither Herdr's nor in gh44-omnia/mods, so the gallery entry stays whole.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The gallery entry: the layout, keys and mods, laid out like ~/.config/herdr-app.
+ENTRY="$HERE/gh44-omnia"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 LAYOUT=gh44-omnia
 EXTRA_LAYOUTS=""
-# Mods install.sh builds itself, so they need no recording.
-BUILT_MODS="gh44-files"
 
 # The home folder is recorded as $HOME, so the setup works for any user; install.sh fills it in.
 copy_without_home() {
   sed -E "s#$HOME([/\"])#\$HOME\1#g" "$1" > "$2"
 }
 
-mkdir -p "$HERE/layouts"
-copy_without_home "$APP_HOME/layouts/$LAYOUT.json" "$HERE/layouts/$LAYOUT.json"
-for extra in $EXTRA_LAYOUTS; do copy_without_home "$APP_HOME/layouts/$extra.json" "$HERE/layouts/$extra.json"; done
+mkdir -p "$ENTRY/layouts"
+copy_without_home "$APP_HOME/layouts/$LAYOUT.json" "$ENTRY/layouts/$LAYOUT.json"
+for extra in $EXTRA_LAYOUTS; do copy_without_home "$APP_HOME/layouts/$extra.json" "$ENTRY/layouts/$extra.json"; done
 copy_without_home "$APP_HOME/keys.json" "$HERE/keys.json"
 copy_without_home "$APP_HOME/settings.json" "$HERE/settings.json"
 echo "synced: layouts/$LAYOUT.json $EXTRA_LAYOUTS keys.json settings.json"
 
+# The gallery layout opens with the side panel shown on Omnia, whatever the live window had.
+L="$ENTRY/layouts/$LAYOUT.json"
+# Your tabbed-changes (install.sh puts it in the Changes slot) stays out of it: Herdr's changes panel goes back.
+jq --indent 2 'walk(if type == "object" and .id == "panel" then del(.hidden) elif type == "object" and .id == "panel-body" then .active = "omnia" elif type == "object" and .id == "changes" and .type == "block" then .content.mod = "changes" else . end)' "$L" > "$L.tmp" && mv "$L.tmp" "$L"
+
 shipped=$(jq -r 'keys[]' "$APP_HOME/installed.json")
-prefixes=$(awk '!/^[[:space:]]*#/ && NF { print $2 }' "$HERE/plugins.txt")
-copied=$(awk '!/^[[:space:]]*#/ && NF { print $3 }' "$HERE/mods.txt")
-unknown=()
-for dir in "$APP_HOME"/mods/*/; do
-  name=$(basename "$dir")
-  [ -L "${dir%/}" ] && continue
+ours=$(cd "$ENTRY/mods" && ls -d */ | tr -d /)
+used=$(jq -r '.. | objects | .mod? // empty' "$ENTRY/layouts/$LAYOUT.json" | sort -u)
+missing=()
+for name in $used; do
   grep -qxF "$name" <<< "$shipped" && continue
-  grep -qxF "$name" <<< "$(tr ' ' '\n' <<< "$BUILT_MODS")" && continue
-  grep -qxF "$name" <<< "$copied" && continue
-  match=
-  for prefix in $prefixes; do
-    case $name in "$prefix" | "$prefix"-*) match=1 ;; esac
-  done
-  [ -n "$match" ] || unknown+=("$name")
+  grep -qxF "$name" <<< "$ours" && continue
+  missing+=("$name")
 done
-if [ "${#unknown[@]}" -gt 0 ]; then
-  echo "not recorded: ${unknown[*]}" >&2
-  echo "  your own mod: move it to herdr/mods/ and run install.sh to link it" >&2
-  echo "  a plugin: add its repo to plugins.txt" >&2
-  echo "  a mod without an installer: add <owner/repo> <folder> <name> to mods.txt" >&2
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "the layout uses mods the gallery entry does not carry: ${missing[*]}" >&2
+  echo "  your own mod: move it to gh44-omnia/mods/ and run install.sh to link it" >&2
+  echo "  someone else's: take it out of the layout; gh44-omnia ships without third-party mods" >&2
   exit 1
 fi
+

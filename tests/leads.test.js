@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getLeadModel, getLeadTabName, getLeadPrompt, getStartLabels, getStopLabels, withPendingLeads, getPendingStep, getPendingTabName, getNewAgentLabels, getPendingAgents, getPromotePlan, getRelativeAddress, resolveRelativeAddress,
-} from "../mods/gh44-agents/leads.js";
+} from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 const terminal = (address, labels = {}) => ({ address, labels });

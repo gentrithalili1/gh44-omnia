@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planMove } from "../mods/gh44-agents/moveAgent.js";
-import { getNextSelection } from "../mods/gh44-agents/selection.js";
+import { planMove } from "../gh44-omnia/mods/gh44-agents/moveAgent.js";
+import { getNextSelection } from "../gh44-omnia/mods/gh44-agents/selection.js";
 
 const agents = [
   { address: "t1", space: "a" },

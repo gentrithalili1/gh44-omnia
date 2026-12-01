@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRunningRows, parseParents, parseListening, getPortsByTerminal } from "../mods/gh44-running/running.js";
+import { getRunningRows, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
 
 const SPACES = [
   { id: "a", name: "frontend", machine: null, tabs: [{ id: "ta", name: "1" }, { id: "tb", name: "2" }] },

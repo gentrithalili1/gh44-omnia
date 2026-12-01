@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getFittingCount, getChipWidth, CHIP_MAX_WIDTH } from "../mods/hub/label-fit.js";
+import { getFittingCount, getChipWidth, CHIP_MAX_WIDTH } from "../gh44-omnia/mods/gh44-omnia/label-fit.js";
 
 const widths = ["#16676", "2h", "recruiter app"].map((text) => getChipWidth({ text }));
 const all = widths.reduce((a, b) => a + b, 0) + 2 * 4;

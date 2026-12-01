@@ -1,6 +1,6 @@
-mods/*/gpui-kit.d.ts
-mods/*/jsconfig.json
-mods/*/herdr.d.ts
+**/mods/*/gpui-kit.d.ts
+**/mods/*/jsconfig.json
+**/mods/*/herdr.d.ts
 .DS_Store
 
 # Local Impeccable tool installs and context

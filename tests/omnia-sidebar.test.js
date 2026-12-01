@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isOmniaSidebarOn, getSidebarLayout } from "../mods/hub/omnia-sidebar.js";
+import { isOmniaSidebarOn, getSidebarLayout } from "../gh44-omnia/mods/gh44-omnia/omnia-sidebar.js";
 
 test("the omnia sidebar is on until someone turns it off", () => {
   assert.equal(isOmniaSidebarOn(undefined), true);

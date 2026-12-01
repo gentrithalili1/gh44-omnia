@@ -6,8 +6,8 @@ import {
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
   getTabOrder, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
   CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
-} from "../mods/hub/settings.js";
-import { getTicketActions } from "../mods/hub/row-action.js";
+} from "../gh44-omnia/mods/gh44-omnia/settings.js";
+import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
 const getTicketSkills = ({ skills: from, issue: i }) => getTicketActions({ skills: from, issue: { priority: 0, ...i } }).suggested;
 

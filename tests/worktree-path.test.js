@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getWorktreesRoot, slugBranch, getWorktreePath, getTicketBranch } from "../mods/hub/worktree-path.js";
+import { getWorktreesRoot, slugBranch, getWorktreePath, getTicketBranch } from "../gh44-omnia/mods/gh44-omnia/worktree-path.js";
 
 test("worktrees root defaults to ~/.herdr/worktrees", () => {
   assert.equal(getWorktreesRoot({ settingsText: null, userHome: "/Users/me" }), "/Users/me/.herdr/worktrees");

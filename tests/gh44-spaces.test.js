@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSpaceMove, getDropEdge, getWorktreeParents } from "../mods/gh44-spaces/spaceOrder.js";
-import { getSpaceSummaries } from "../mods/gh44-spaces/spaceSummary.js";
-import { getMachineLabel, setMachineName } from "../mods/gh44-spaces/machineNames.js";
-import { HUES, getNewSpaceColor, getHueFill } from "../mods/gh44-spaces/spaceColors.js";
+import { getSpaceMove, getDropEdge, getWorktreeParents } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
+import { getSpaceSummaries } from "../gh44-omnia/mods/gh44-spaces/spaceSummary.js";
+import { getMachineLabel, setMachineName } from "../gh44-omnia/mods/gh44-spaces/machineNames.js";
+import { HUES, getNewSpaceColor, getHueFill } from "../gh44-omnia/mods/gh44-spaces/spaceColors.js";
 
 const spaces = [
   { id: "a", machine: null },

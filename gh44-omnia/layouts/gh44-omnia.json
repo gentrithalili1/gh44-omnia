@@ -142,14 +142,14 @@
                       "id": "files",
                       "type": "block",
                       "content": {
-                        "mod": "gh44-files"
+                        "mod": "files"
                       }
                     },
                     {
                       "id": "changes",
                       "type": "block",
                       "content": {
-                        "mod": "tabbed-changes"
+                        "mod": "changes"
                       }
                     },
                     {
@@ -212,9 +212,5 @@
   "traffic_lights": [
     12,
     16
-  ],
-  "theme": {
-    "light": "gh44-light",
-    "dark": "gh44-dark"
-  }
+  ]
 }

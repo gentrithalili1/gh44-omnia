@@ -28,14 +28,6 @@ Spaces, Agents and Running fold to their header with the chevron beside their na
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).
 
-## Community mods
-
-| Mod                                                                                  | What it does                                                                                                     |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| [herdr-code-review](https://github.com/sangit0/herdr-code-review) (`tabbed-changes`) | Source control panel in the Changes slot: changed files and diffs open in tabs, plus history and review comments |
-| [herdr-revive](https://github.com/dmazlum/herdr-revive)                              | Brings back the agent a terminal lost after a restart, and forks a live one                                      |
-| [herdr-auto-title](https://github.com/kryptamine/herdr-auto-title)                   | Service behind `auto-title` that names tabs from what the agent is doing                                         |
-
 ## Install
 
 With the Herdr app open:
@@ -56,7 +48,7 @@ To remove it:
 
 ## Optional
 
-- **Theme:** clone [gh44-theme](https://github.com/gentrithalili1/gh44-theme) next to this repo before installing, for the `gh44-dark` and `gh44-light` themes.
+- **Theme:** clone [gh44-theme](https://github.com/gentrithalili1/gh44-theme) next to this repo before installing, for the `gh44-dark` and `gh44-light` themes; pick one in Herdr's settings.
 - **Skills:** install [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills the Omnia panel runs. It also sets up its own `CLAUDE.md` and rules.
 
 ## What's here
@@ -64,10 +56,9 @@ To remove it:
 | Path                         | What                                                                                   |
 | ---------------------------- | -------------------------------------------------------------------------------------- |
 | `gh44-omnia/layouts/gh44-omnia.json` | The layout                                                                             |
-| `gh44-omnia/keys.json`, `settings.json` | Keys and settings                                                                      |
-| `gh44-omnia/mods/`           | gh44 mods: `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
-| `mods.txt`                   | Mods without an installer, copied from GitHub                                          |
-| `plugins.txt`                | Mods with their own installer                                                          |
+| `gh44-omnia/keys.json`  | The Omnia keys (cmd-2/3/4, cmd-w)  |
+| `keys.json`, `settings.json` | Full keys and settings for install.sh                                                                    |
+| `gh44-omnia/mods/`           | gh44 mods: `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar) and `gh44-toasts` (notifications, top right) |
 | `install.sh`                 | Sets up this machine                                                                   |
 | `uninstall.sh`               | Removes it all and brings back your old keys and settings                              |
 | `sync.sh`                    | Copies the live layout, keys and settings back here                                    |

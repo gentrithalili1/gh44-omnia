@@ -650,6 +650,7 @@ export default class Hub extends View {
       setShared(STORE.collapsed, withStartCollapsed({ collapsed: shared(STORE.collapsed), startCollapsed: getPanelSettings().startCollapsed }));
     }
     this.settingsView.loadSkillList(cx);
+    this.settingsView.omniaUpdate.start(cx);
     if (!session.login) cx.spawn(async (cx) => { session.login = await loadGithubLogin(); cx.notify(); });
     if (session.meta.status !== "success" && getPanelSettings().shouldShowLinear) this.loadMeta(cx);
     // pane.go and Herdr hand the panel the keyboard with "focus".

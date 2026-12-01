@@ -10,8 +10,9 @@ import {
   bay, controlRow, toggleRow, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey } from "./data.js";
-import { loadInstalledSkills, loadIsLinked, uninstallGh44Omnia } from "./actions.js";
+import { loadInstalledSkills, uninstallGh44Omnia } from "./actions.js";
 import { Gh44Setup } from "./gh44-dialog.js";
+import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn, getSidebarLayout } from "./omnia-sidebar.js";
@@ -134,8 +135,7 @@ export class SettingsView {
     // Uninstall takes a second click within UNINSTALL_CONFIRM_MS; confirmedAt tells one click from the next.
     /** @type {{ status: "idle" | "confirming" | "starting", confirmedAt?: number }} */
     this.uninstall = { status: "idle" };
-    // Linked from a gh44-omnia checkout (install.sh). A gallery copy has no uninstall.sh, so no Uninstall.
-    this.isLinked = false;
+    this.omniaUpdate = new OmniaUpdate();
     this.gh44 = new Gh44Setup({ getSettings, patchSettings });
     this.linearKeyInput = InputState.new({ placeholder: "lin_api_…" });
     this.linearKeyInput.set_masked(true);
@@ -232,7 +232,6 @@ export class SettingsView {
   loadSkillList(cx) {
     cx.spawn(async (cx) => {
       this.session.installedSkills = (await loadInstalledSkills()) ?? this.session.installedSkills;
-      this.isLinked = await loadIsLinked();
       cx.notify();
     });
   }
@@ -465,7 +464,8 @@ export class SettingsView {
         title: "gh44 setup", description: "The gh44-brain skills: plan, implement and review tickets and PRs, one skill per step.",
         children: this.gh44.cards(),
       }),
-      ...(this.isLinked ? [bay({
+      this.omniaUpdate.bay(),
+      ...(this.omniaUpdate.isLinked ? [bay({
         title: "Uninstall",
         children: [controlRow({
           id: "uninstall", label: "Remove gh44-omnia", help: "Herdr switches to its main layout; your old keys and settings come back from their backup.",

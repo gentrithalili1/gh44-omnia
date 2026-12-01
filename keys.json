@@ -72,7 +72,8 @@
     "ctrl-7": "space.select:7",
     "ctrl-8": "space.select:8",
     "ctrl-9": "space.select:9",
-    "cmd-alt-t": "mod.open:auto-title"
+    "cmd-alt-t": "mod.open:auto-title",
+    "cmd-z": "file-explorer.undo"
   },
   "terminal": {
     "cmd-f": "terminal.search",

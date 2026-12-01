@@ -1,15 +1,16 @@
-// The Home tab: what the Brain watcher found on my PRs that needs me, now and today, each with the
-// skill the AI picked. It reads the files the watcher writes, toasts new alerts, keeps the watcher's
-// heartbeat fresh, and hands it the GitHub tab's skills (brain/skills.json).
+// The Home tab: what the Brain watcher found on my PRs and Linear issues that needs me, now and
+// today, each with the skill the AI picked. It reads the files the watcher writes (also the picks
+// the GitHub and Linear rows show), toasts new alerts, keeps the watcher's heartbeat fresh, and
+// hands it the GitHub and Linear tabs' skills (brain/skills.json).
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, notify } from "herdr";
 import { icon, palette, GUTTER, MONO_FONT, HOLDER_WIDTH, SPLIT_BUTTON_HEIGHT } from "../ui.js";
 import { button } from "../controls.js";
 import { shortSkill } from "../settings.js";
-import { getShownAlerts, getUntoasted, getSkillList, dismissKey, toDismissal, readDismissals } from "./alerts.js";
+import { getShownAlerts, getUntoasted, getSkillLists, dismissKey, toDismissal, readDismissals } from "./alerts.js";
 import { touchHeartbeat, requestCheckNow } from "./client.js";
-import { loadBrainConfig, loadBrainStatus, loadBrainAlerts, saveBrainSkillList, isDemo } from "../data.js";
+import { loadBrainConfig, loadBrainStatus, loadBrainAlerts, loadBrainPicks, saveBrainSkillLists, isDemo } from "../data.js";
 
 /** @typedef {import("./service/watch.mjs").Alert} Alert */
 /** @typedef {import("./service/watch.mjs").WatchEvent} WatchEvent */
@@ -35,13 +36,20 @@ const BADGE_SIZE = 56;
 const OPEN_LABEL = "open";
 const AGENT_LABEL = "agent";
 
+// Where an alert's item lives, for its link and its open button.
+/** @type {Record<import("./service/watch.mjs").AlertKind, { link: string, open: string }>} */
+const ALERT_PLACE = {
+  pullRequest: { link: "GitHub ↗", open: "Open the PR on GitHub" },
+  issue: { link: "Linear ↗", open: "Open the issue in Linear" },
+};
+
 // What an alert's main button shows for what it does.
-/** @param {{ action: import("../main.js").HomeAction, number: number }} params @returns {{ label: string, icon: string, tip: string }} */
-function getActionLook({ action, number }) {
+/** @param {{ action: import("../main.js").HomeAction, alert: Alert }} params @returns {{ label: string, icon: string, tip: string }} */
+function getActionLook({ action, alert }) {
   switch (action.kind) {
-    case "agent": return { label: AGENT_LABEL, icon: "resume", tip: `Go to the agent on #${number}` };
-    case "skill": return { label: shortSkill(action.skill), icon: "play", tip: `Run ${action.skill} on #${number}` };
-    case "open": return { label: OPEN_LABEL, icon: "link", tip: "Open the PR on GitHub" };
+    case "agent": return { label: AGENT_LABEL, icon: "resume", tip: `Go to the agent on ${alert.ref}` };
+    case "skill": return { label: shortSkill(action.skill), icon: "play", tip: `Run ${action.skill} on ${alert.ref}` };
+    case "open": return { label: OPEN_LABEL, icon: "link", tip: ALERT_PLACE[alert.kind].open };
     default: {
       /** @type {never} */
       const unknownKind = action;
@@ -58,6 +66,9 @@ const state = {
   status: null,
   /** @type {Alert[]} */
   alerts: [],
+  // The model's skill per PR and issue url, for the GitHub and Linear rows.
+  /** @type {Record<string, import("../row-action.js").ModelPick>} */
+  picks: {},
   /** @type {string | null} */
   checkedAt: null,
   readAt: 0,
@@ -108,6 +119,9 @@ function describeKind({ kind, list }) {
     case "merged": return `merged${by}`;
     case "closed": return "closed";
     case "reviewRequested": return `review requested${by}`;
+    case "stateChanged": return `moved to ${list[list.length - 1]?.text ?? "another state"}${by}`;
+    case "descriptionChanged": return `description changed${by}`;
+    case "assigned": return `assigned to you${by}`;
     default: {
       /** @type {never} */
       const unknownKind = kind;
@@ -157,19 +171,19 @@ export class HomeView {
   }
 
   writeSkills() {
-    const list = getSkillList(this.hub.getSettingsSkills());
-    const text = JSON.stringify(list);
+    const lists = getSkillLists(this.hub.getSettingsSkills());
+    const text = JSON.stringify(lists);
     if (text === state.skillsWritten) return;
     state.skillsWritten = text;
-    void saveBrainSkillList(list).then((r) => {
+    void saveBrainSkillLists(lists).then((r) => {
       // Not saved: try again on the next tick.
       if (r.status !== "success") state.skillsWritten = "";
     });
   }
 
   async read() {
-    const [config, status, file] = await Promise.all([loadBrainConfig(), loadBrainStatus(), loadBrainAlerts()]);
-    Object.assign(state, { config, status, alerts: file.alerts, checkedAt: file.checkedAt });
+    const [config, status, file, picks] = await Promise.all([loadBrainConfig(), loadBrainStatus(), loadBrainAlerts(), loadBrainPicks()]);
+    Object.assign(state, { config, status, alerts: file.alerts, checkedAt: file.checkedAt, picks });
     if (!isDemo()) this.toastNew();
   }
 
@@ -183,7 +197,7 @@ export class HomeView {
     addKeys({ store: STORE.toasted, keys: fresh.map(dismissKey) });
     for (const a of fresh) {
       notify({
-        title: `#${a.number} · ${a.verdict?.reason ?? a.title}`,
+        title: `${a.ref} · ${a.verdict?.reason ?? a.title}`,
         body: a.title,
         level: a.verdict?.urgency === "now" ? "warning" : "info",
         action: { name: "gh44-omnia.home" },
@@ -196,6 +210,15 @@ export class HomeView {
   nowCount() {
     if (!state.config?.isOn) return null;
     return getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) }).now.length || null;
+  }
+
+  // What the GitHub and Linear tabs read while the watcher is on: the model's picks for their rows
+  // and the alerts Home shows, now first. Nothing while it is off.
+  /** @returns {{ isOn: boolean, picks: Record<string, import("../row-action.js").ModelPick>, alerts: Alert[] }} */
+  forTabs() {
+    if (!state.config?.isOn) return { isOn: false, picks: {}, alerts: [] };
+    const shown = getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) });
+    return { isOn: true, picks: state.picks, alerts: [...shown.now, ...shown.today] };
   }
 
   // ---------- view ----------
@@ -275,8 +298,9 @@ export class HomeView {
     });
   }
 
-  // One alert: its holder, "#1291 title" over the AI's reason, "since 09:12: 2 new comments · GitHub ↗",
-  // then the main button (the AI's skill, else open) and × to dismiss it until the PR changes.
+  // One alert: its holder, "#1291 title" over the AI's reason, "since 09:12: 2 new comments · GitHub ↗"
+  // (a Linear issue: "WEB-431 title", "Linear ↗"), then the main button (the AI's skill, else open)
+  // and × to dismiss it until the item changes.
   /** @param {Alert} alert */
   alertRow(alert) {
     const t = theme();
@@ -287,7 +311,7 @@ export class HomeView {
     const since = formatTime(alert.since);
     /** @type {import("../main.js").HomeAction} */
     const action = this.hub.getHomeAction({ alert, skill: alert.verdict?.skill ?? null });
-    const look = getActionLook({ action, number: alert.number });
+    const look = getActionLook({ action, alert });
     const isFilled = action.kind === "skill";
     /** @param {import("gpui-kit").Context} cx */
     const runMain = (cx) => this.hub.runHomeAction({ alert, action, cx });
@@ -296,9 +320,9 @@ export class HomeView {
       setShared(STORE.dismissed, [...readDismissals(shared(STORE.dismissed)), toDismissal(alert)].slice(-KEEP_KEYS));
       cx.notify();
     };
-    const githubLink = div().id(`${id}-github`).flex_none().text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
-      .tooltip(alert.repo).on_click((_e, cx) => { cx.stop_propagation(); this.hub.showOnGithub({ alert, cx }); })
-      .child("GitHub ↗");
+    const placeLink = div().id(`${id}-place`).flex_none().text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .tooltip(alert.repo).on_click((_e, cx) => { cx.stop_propagation(); this.hub.showAlertRow({ alert, cx }); })
+      .child(ALERT_PLACE[alert.kind].link);
     const element = h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(ROW_MIN_HEIGHT).rounded(4).overflow_hidden()
       .bg(t.popover).border(1).border_color(isSelected ? t.input : t.border)
       .on_click((_e, cx) => { this.hub.selected.home = id; this.hub.handle.focus(); cx.notify(); })
@@ -307,13 +331,13 @@ export class HomeView {
         .child(svg(icon("sparkle")).size(HOLDER_GLYPH_SIZE).text_color(isNow ? t.background : colors.ai)))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(h_flex().min_w(0).gap(6).items_center().text_size(13.5)
-          .child(div().flex_none().font_family(MONO_FONT).text_color(t.muted).child(`#${alert.number}`))
+          .child(div().flex_none().font_family(MONO_FONT).text_color(t.muted).child(alert.ref))
           .child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(alert.title)))
         .when(Boolean(alert.verdict?.reason), (el) => el.child(div().truncate().text_size(12).text_color(colors.ai).child(alert.verdict?.reason ?? "")))
         .child(h_flex().min_w(0).gap(6).items_center().text_size(11.5)
           .child(div().min_w(0).truncate().text_color(t.dim).child(`${since ? `since ${since}: ` : ""}${describeEvents(alert.events)}`))
           .child(div().flex_none().text_color(t.dim).child("·"))
-          .child(githubLink)))
+          .child(placeLink)))
       .child(h_flex().flex_none().self_stretch().px(8).gap(4).items_center().border_l(1).border_color(t.border)
         .child(h_flex().id(`${id}-run`).h(SPLIT_BUTTON_HEIGHT).px(8).gap(5).items_center().rounded(6).cursor_pointer()
           .bg(isFilled ? t.accent : t.raised).text_color(isFilled ? t.accent_foreground : t.foreground).text_size(12).font_medium()
@@ -349,7 +373,7 @@ export class HomeView {
         .bg(t.surface).border(1).border_color(t.border)
         .child(svg(icon("sparkle")).size(24).text_color(palette(t).ai)))
       .child(div().text_size(18).font_bold().text_color(t.foreground).child("Home"))
-      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs that need you."))
+      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs and Linear issues that need you."))
       .child(button({ id: "home-open-settings", label: "Open settings", variant: "primary", onClick: openSettings }));
   }
 }

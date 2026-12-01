@@ -189,10 +189,10 @@ const DECISIONS = [
  * @returns {import("./brain/service/watch.mjs").Alert}
  */
 const toBrainAlert = ({ number, title, role, situation, age, sinceAge, events, urgency, skill, reason }) => ({
-  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, repo: DEMO_REPO, role, situation,
+  kind: "pullRequest", id: `${PULL_URL}/${number}`, ref: `#${number}`, number, title, url: `${PULL_URL}/${number}`, repo: DEMO_REPO, role, situation,
   version: `demo-${number}`, since: ago(sinceAge), changedAt: ago(age), notifiedAt: NO_TEXT,
   events: events.map((e) => ({ kind: e.kind, author: e.author, at: ago(age), text: e.text ?? NO_TEXT, checkedAt: ago(age) })),
-  verdict: { needsYou: true, urgency, skill, reason, source: "model" },
+  verdict: { needsYou: true, urgency, skill, reason, source: "model", skillSource: "model" },
 });
 
 // What the Brain watcher found: made up like the PRs above.
@@ -210,7 +210,22 @@ const BRAIN_ALERTS = [
     number: 1288, title: "Product page: lazy-load the review gallery", role: "reviewer", situation: "othersPullRequest", age: 50 * MINUTE_MS, sinceAge: 2 * HOUR_MS,
     events: [{ kind: "reviewRequested", author: "priya-s" }], urgency: "today", skill: "gh44-code-review", reason: "Priya asked for your review",
   }),
+  {
+    kind: "issue", id: ISSUES[0].id, ref: ISSUES[0].identifier, number: 412, title: ISSUES[0].title, url: ISSUES[0].url, repo: "WEB", role: "assignee",
+    situation: "inProgressWithPullRequest", version: "demo-412", since: ago(2 * HOUR_MS), changedAt: ago(15 * MINUTE_MS), notifiedAt: NO_TEXT,
+    events: [{ kind: "newComment", author: "Jonas B", at: ago(15 * MINUTE_MS), text: "Does this cover Apple Pay too?", checkedAt: ago(15 * MINUTE_MS) }],
+    verdict: { needsYou: true, urgency: "today", skill: "gh44-implement", reason: "Jonas asks whether Apple Pay is covered", source: "model", skillSource: "model" },
+  },
 ];
+
+// The model's skills for some rows, as the watcher's picks.json holds them.
+/** @param {{ url: string, skill: string, reason: string, updatedAt?: string | null }} params */
+const toDemoPick = ({ url, skill, reason, updatedAt = null }) => [url, { skill, reason, updatedAt }];
+const BRAIN_PICKS = Object.fromEntries([
+  toDemoPick({ url: `${PULL_URL}/1276`, skill: "ask", reason: "Only a question" }),
+  toDemoPick({ url: ISSUES[3].url, skill: "gh44-implement", reason: "Clear repro steps, small scope", updatedAt: ISSUES[3].updatedAt }),
+  toDemoPick({ url: ISSUES[4].url, skill: "gh44-clarify", reason: "No acceptance criteria yet", updatedAt: ISSUES[4].updatedAt }),
+]);
 
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
@@ -237,6 +252,7 @@ export const demo = {
   }),
   hasTrackerToken: async () => true,
   loadBrainAlerts: async () => ({ checkedAt: ago(2 * MINUTE_MS), alerts: BRAIN_ALERTS }),
+  loadBrainPicks: async () => BRAIN_PICKS,
   loadBrainStatus: async () => ({
     isRunning: true, startedAt: ago(5 * HOUR_MS), lastCheckAt: ago(2 * MINUTE_MS), nextCheckAt: new Date(Date.now() + MINUTE_MS).toISOString(), lastError: NO_ERROR,
   }),

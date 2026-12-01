@@ -18,7 +18,9 @@ A repo can bring its own skills. With a terminal in the repo focused, **+ Add sk
 
 ### Home
 
-The **Home** tab, first in the panel, shows what needs you on your GitHub PRs, **Now** and **Today**. A background watcher checks your open PRs and your review requests in every repo: new comments and reviews, changes requested, approvals, failing checks, conflicts, merges. A cheap AI call decides per change whether it needs you, how soon, and which of your GitHub skills fits; each row's button runs that skill. Switch it on in ⚙ settings › General › AI (**Watch my work**). See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md).
+The **Home** tab, first in the panel, shows what needs you on your GitHub PRs and Linear issues, **Now** and **Today**. A background watcher checks your open PRs and your review requests in every repo (new comments and reviews, changes requested, approvals, failing checks, conflicts, merges) and your open Linear issues (comments, state changes and description edits by others, new assignments). A cheap AI call decides per change whether it needs you, how soon, and which of your skills fits; each row's button runs that skill. Switch it on in ⚙ settings › General › AI (**Watch my work**). See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md).
+
+With the watcher on, the GitHub and Linear rows use the AI's pick too: when no case rule fits, a row's button runs the skill the model picked, with a violet dot and the model's reason under the title. A violet line over each list sums up what needs you there. Switch it off per case with **Let the model pick** in the case editor.
 
 ## Running
 

@@ -1,9 +1,9 @@
 // Brain I/O for the panel: the saved setup, and starting or stopping the background watcher under
-// herdr-core. The watcher (brain/service/main.mjs) reads GitHub and asks the model; the panel reads
-// the files it writes and hands it the GitHub tab's skills.
+// herdr-core. The watcher (brain/service/main.mjs) reads GitHub and Linear and asks the model; the
+// panel reads the files it writes and hands it the GitHub and Linear tabs' skills.
 import { exec, hc, appHome, readTextFile, writeTextFile } from "herdr";
 import { readBrainConfig, SERVICE_NAME } from "./config.js";
-import { readAlertsFile } from "./alerts.js";
+import { readAlertsFile, readPicksFile } from "./alerts.js";
 import { findNode, findClaude, findGh, sendRequest, touchServiceHeartbeat, lastLine, NODE_FLAGS, NO_NODE } from "../ai/client.js";
 
 const getDataFolder = () => `${appHome()}/hub`;
@@ -12,6 +12,7 @@ const getConfigFile = () => `${getBrainFolder()}/config.json`;
 const getStatusFile = () => `${getBrainFolder()}/status.json`;
 const getAlertsFile = () => `${getBrainFolder()}/alerts.json`;
 const getSkillsFile = () => `${getBrainFolder()}/skills.json`;
+const getPicksFile = () => `${getBrainFolder()}/picks.json`;
 const getServiceFile = () => `${appHome()}/mods/gh44-omnia/brain/service/main.mjs`;
 const NO_GH = "The GitHub CLI (gh) was not found. Install it and run gh auth login.";
 
@@ -117,9 +118,15 @@ export async function loadAlerts() {
   return readAlertsFile(parseJson(await readTextFile(getAlertsFile())));
 }
 
-// The GitHub tab's skills and case defaults, for the watcher to pick from.
-/** @param {import("./service/verdict.mjs").SkillList} list */
-export const saveSkillList = (list) => writeBrainFile({ file: getSkillsFile(), value: list });
+// The model's skill per GitHub PR and Linear issue, by url, for the rows.
+/** @returns {Promise<Record<string, import("../row-action.js").ModelPick>>} */
+export async function loadPicks() {
+  return readPicksFile(parseJson(await readTextFile(getPicksFile())));
+}
+
+// The GitHub and Linear tabs' skills and case defaults, for the watcher to pick from.
+/** @param {import("./service/verdict.mjs").SkillLists} lists */
+export const saveSkillLists = (lists) => writeBrainFile({ file: getSkillsFile(), value: lists });
 
 export const requestCheckNow = () => sendRequest({ folder: getBrainFolder(), name: "check-now" });
 

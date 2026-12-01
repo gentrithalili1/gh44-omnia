@@ -71,7 +71,7 @@ export class BrainSettings {
     this.switching = "idle";
     if (r.status === "success") {
       this.config = r.config;
-      notify({ title: isOn ? "Watching your work" : "Stopped watching your work", body: isOn ? "Your PRs are checked in the background." : undefined, level: "info" });
+      notify({ title: isOn ? "Watching your work" : "Stopped watching your work", body: isOn ? "Your PRs and Linear issues are checked in the background." : undefined, level: "info" });
     } else {
       notify({ title: isOn ? "Could not start watching" : "Could not stop watching", body: r.message, level: "warning" });
     }
@@ -94,7 +94,7 @@ export class BrainSettings {
     if (!config) return [];
     return [bay({
       title: "AI",
-      description: "Watches your GitHub PRs in the background and tells you on Home what needs you.",
+      description: "Watches your GitHub PRs and Linear issues in the background, tells you on Home what needs you and picks the skill for your rows.",
       children: [this.watchStrip(config), this.modelRow(config)],
     })];
   }
@@ -108,7 +108,7 @@ export class BrainSettings {
     const lastCheck = formatAgo(this.status?.lastCheckAt ?? null);
     /** @returns {string} */
     const getMeta = () => {
-      if (!isRunning) return config.isOn ? "On, but the watcher is not running" : "Off. While on, your PRs are checked in the background, even with Herdr closed.";
+      if (!isRunning) return config.isOn ? "On, but the watcher is not running" : "Off. While on, your PRs and Linear issues are checked in the background, even with Herdr closed.";
       return lastCheck ? `Checking in the background · last check ${lastCheck}` : "First check running";
     };
     const tone = isRunning ? (this.status?.lastError ? "warning" : "ai") : config.isOn ? "danger" : "neutral";

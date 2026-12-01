@@ -1,8 +1,8 @@
 // The Home tab's view of the watcher's alerts: what needs you now and today, what was dismissed,
 // what to toast, and the skills the watcher may pick from.
 // Pure, so tests/ can load it without Herdr.
-import { GITHUB_SITUATIONS, getDefaultSkill, isLinkEntry } from "../settings.js";
-
+import { GITHUB_SITUATIONS, LINEAR_SITUATIONS, getDefaultSkill, isLinkEntry, isModelPickOn } from "../settings.js";
+import { withKind } from "./service/watch.mjs";
 /** @typedef {import("./service/watch.mjs").Alert} Alert */
 
 // An alert as it was toasted: per version, so a change on the item toasts again.
@@ -49,7 +49,7 @@ export function readAlertsFile(saved) {
   const items = s.items && typeof s.items === "object" ? Object.values(s.items) : [];
   return {
     checkedAt: typeof s.checkedAt === "string" ? s.checkedAt : null,
-    alerts: items.filter((a) => a && typeof a.id === "string" && typeof a.version === "string" && Array.isArray(a.events)),
+    alerts: items.filter((a) => a && typeof a.id === "string" && typeof a.version === "string" && Array.isArray(a.events)).map(withKind),
   };
 }
 
@@ -57,9 +57,26 @@ export function readAlertsFile(saved) {
 /** @param {{ alerts: Alert[], toasted: string[] }} params */
 export const getUntoasted = ({ alerts, toasted }) => alerts.filter((a) => a.verdict?.needsYou && !a.notifiedAt && !toasted.includes(dismissKey(a)));
 
-// What the panel hands the watcher (brain/skills.json): the GitHub tab's skills and each case's default.
-/** @param {import("../settings.js").Skills} skills @returns {import("./service/verdict.mjs").SkillList} */
-export const getSkillList = (skills) => ({
-  names: skills.github.list.map((s) => s.name).filter((name) => !isLinkEntry(name)),
-  defaults: Object.fromEntries(GITHUB_SITUATIONS.map((sit) => [sit.id, getDefaultSkill({ skills, tab: "github", situation: sit.id })])),
-});
+// One tab's part of brain/skills.json: its skills, each case's default and the cases that let the model pick.
+/** @param {{ skills: import("../settings.js").Skills, tab: "github" | "linear" }} params @returns {import("./service/verdict.mjs").SkillList} */
+const toSkillList = ({ skills, tab }) => {
+  const situations = tab === "github" ? GITHUB_SITUATIONS : LINEAR_SITUATIONS;
+  return {
+    names: skills[tab].list.map((s) => s.name).filter((name) => !isLinkEntry(name)),
+    defaults: Object.fromEntries(situations.map((sit) => [sit.id, getDefaultSkill({ skills, tab, situation: sit.id })])),
+    picks: situations.filter((sit) => isModelPickOn({ skills, tab, situation: sit.id })).map((sit) => sit.id),
+  };
+};
+
+// What the panel hands the watcher (brain/skills.json): the GitHub and Linear tabs' skills.
+/** @param {import("../settings.js").Skills} skills @returns {import("./service/verdict.mjs").SkillLists} */
+export const getSkillLists = (skills) => ({ github: toSkillList({ skills, tab: "github" }), linear: toSkillList({ skills, tab: "linear" }) });
+
+// The watcher's picks.json read back safely: the model's skill per item url.
+/** @param {unknown} saved @returns {Record<string, import("../row-action.js").ModelPick>} */
+export function readPicksFile(saved) {
+  const s = /** @type {Record<string, any>} */ (saved && typeof saved === "object" ? saved : {});
+  const items = s.items && typeof s.items === "object" ? Object.entries(s.items) : [];
+  return Object.fromEntries(items.filter(([, p]) => p && typeof p.skill === "string" && typeof p.reason === "string")
+    .map(([url, p]) => [url, { skill: p.skill, reason: p.reason, updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : null }]));
+}

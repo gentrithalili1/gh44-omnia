@@ -1,7 +1,8 @@
 // What changed on my PRs since the last check: GitHub's answer as a snapshot, and the events between
 // two snapshots. Pure, so tests/ can load it; the watcher (main.mjs) does the I/O.
 
-/** @typedef {"author" | "reviewer"} Role */
+// My role on an item: a PR's author or reviewer, or a Linear issue's assignee.
+/** @typedef {"author" | "reviewer" | "assignee"} Role */
 /** @typedef {"open" | "merged" | "closed"} PullRequestState */
 /** @typedef {{ author: string, isBot: boolean, createdAt: string, text: string }} WatchedComment */
 /** @typedef {{ author: string, isBot: boolean, state: string, submittedAt: string, text: string }} WatchedReview */
@@ -18,7 +19,7 @@
 /** @typedef {{ takenAt: string, login: string, items: Record<string, SnapshotItem> }} Snapshot */
 /**
  * @typedef {"newComment" | "newReview" | "changesRequested" | "approved" | "ciFailed" | "ciRecovered" | "conflicts"
- *   | "merged" | "closed" | "reviewRequested"} EventKind
+ *   | "merged" | "closed" | "reviewRequested" | "stateChanged" | "descriptionChanged" | "assigned"} EventKind
  */
 /** @typedef {{ kind: EventKind, author: string | null, at: string | null, text: string | null }} WatchEvent */
 // An event in an alert, with the check that found it.
@@ -29,7 +30,7 @@ const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 const HEX = 16;
 /** @param {string} text */
-const hash = (text) => {
+export const hash = (text) => {
   let h = FNV_OFFSET;
   for (let i = 0; i < text.length; i += 1) {
     h ^= text.charCodeAt(i);
@@ -152,53 +153,84 @@ export function toPullRequestShape(item) {
 
 // ---------- alerts ----------
 
+// What an alert is on: a GitHub PR or a Linear issue.
+/** @typedef {"pullRequest" | "issue"} AlertKind */
 // An item with events: its facts, every event since it was last unchanged (since), and the model's
 // verdict on them once there is one. version: the item's version at its newest events, so my own
-// replies and pushes neither change it nor bring a dismissed alert back.
+// replies and pushes neither change it nor bring a dismissed alert back. ref: "#1291" or "WEB-431";
+// repo: a PR's repo, an issue's team.
 /**
  * @typedef {{
- *   id: string, number: number, title: string, url: string, repo: string, role: Role, situation: string,
+ *   kind: AlertKind, id: string, ref: string, number: number, title: string, url: string, repo: string, role: Role, situation: string,
  *   version: string, since: string, changedAt: string, events: AlertEvent[],
  *   verdict: import("./verdict.mjs").Verdict | null, notifiedAt: string | null,
  * }} Alert
+ */
+// An item as alerts fold it: its facts, and whether it is still watched (an open PR, my open issue).
+/**
+ * @typedef {{ kind: AlertKind, ref: string, number: number, title: string, url: string, repo: string, role: Role, situation: string,
+ *   version: string, isWatched: boolean }} AlertItem
  */
 
 const MAX_ALERT_EVENTS = 20;
 // An alert nothing new happened on for this long leaves Home.
 const ALERT_KEEP_MS = 2 * 86_400_000;
 
+// An alert saved before Linear was watched is a PR's.
+/** @param {Record<string, any>} a @returns {Alert} */
+export const withKind = (a) => ({ ...a, kind: a.kind === "issue" ? "issue" : "pullRequest", ref: typeof a.ref === "string" ? a.ref : `#${a.number}` });
+
 /** @param {unknown} saved @returns {Record<string, Alert>} */
 export function readAlerts(saved) {
   const items = saved && typeof saved === "object" && "items" in saved ? /** @type {any} */ (saved).items : null;
   if (!items || typeof items !== "object") return {};
-  return Object.fromEntries(Object.entries(items).filter(([, a]) => a && typeof a.id === "string" && typeof a.version === "string" && Array.isArray(a.events)));
+  return Object.fromEntries(Object.entries(items)
+    .filter(([, a]) => a && typeof a.id === "string" && typeof a.version === "string" && Array.isArray(a.events))
+    .map(([id, a]) => [id, withKind(a)]));
 }
 
-// This check's events folded into the alerts: an item's new events join its alert (a new version, no
-// verdict yet); alerts on items gone from the watch, or quiet for ALERT_KEEP_MS, leave.
+// This check's events on one kind of item folded into the alerts: an item's new events join its
+// alert (a new version, no verdict yet); its alerts on items gone from the watch, or quiet for
+// ALERT_KEEP_MS, leave. Alerts of the other kind stay as they are. since: the last check's time.
+/**
+ * @param {{ alerts: Record<string, Alert>, kind: AlertKind, events: Record<string, WatchEvent[]>, items: Record<string, AlertItem>,
+ *   since: string, now: string }} params
+ * @returns {Record<string, Alert>}
+ */
+export function foldAlerts({ alerts, kind, events, items, since, now }) {
+  /** @type {Record<string, Alert>} */
+  const merged = {};
+  for (const [id, alert] of Object.entries(alerts)) {
+    const isKept = alert.kind !== kind || (items[id]?.isWatched && Date.parse(now) - Date.parse(alert.changedAt) < ALERT_KEEP_MS);
+    if (isKept) merged[id] = alert;
+  }
+  for (const [id, found] of Object.entries(events)) {
+    const item = items[id];
+    if (!item) continue;
+    // An alert that needed nothing starts over: its old events are not news.
+    const before = merged[id]?.verdict?.urgency === "none" ? undefined : merged[id];
+    merged[id] = {
+      kind, id, ref: item.ref, number: item.number, title: item.title, url: item.url, repo: item.repo, role: item.role, situation: item.situation,
+      version: item.version, since: before?.since ?? since, changedAt: now,
+      events: [...(before?.events ?? []), ...found.map((e) => ({ ...e, checkedAt: now }))].slice(-MAX_ALERT_EVENTS), verdict: null, notifiedAt: null,
+    };
+  }
+  return merged;
+}
+
+// The PR alerts after a GitHub check (foldAlerts with the snapshot's PRs).
 /**
  * @param {{ alerts: Record<string, Alert>, events: Record<string, WatchEvent[]>, previous: Snapshot | null, next: Snapshot,
  *   situations: Record<string, string>, now: string }} params
  * @returns {Record<string, Alert>}
  */
 export function mergeAlerts({ alerts, events, previous, next, situations, now }) {
-  /** @type {Record<string, Alert>} */
-  const merged = {};
-  for (const [id, alert] of Object.entries(alerts)) {
-    const isWatched = next.items[id]?.state === "open";
-    if (isWatched && Date.parse(now) - Date.parse(alert.changedAt) < ALERT_KEEP_MS) merged[id] = alert;
-  }
-  for (const [id, found] of Object.entries(events)) {
-    const item = next.items[id];
-    // An alert that needed nothing starts over: its old events are not news.
-    const before = merged[id]?.verdict?.urgency === "none" ? undefined : merged[id];
-    merged[id] = {
-      id, number: item.number, title: item.title, url: item.url, repo: item.repo, role: item.role, situation: situations[id] ?? "",
-      version: item.version, since: before?.since ?? previous?.takenAt ?? now, changedAt: now,
-      events: [...(before?.events ?? []), ...found.map((e) => ({ ...e, checkedAt: now }))].slice(-MAX_ALERT_EVENTS), verdict: null, notifiedAt: null,
-    };
-  }
-  return merged;
+  /** @type {Record<string, AlertItem>} */
+  const items = Object.fromEntries(Object.values(next.items).map((item) => [item.id, {
+    kind: /** @type {const} */ ("pullRequest"), ref: `#${item.number}`, number: item.number, title: item.title, url: item.url, repo: item.repo,
+    role: item.role, situation: situations[item.id] ?? "", version: item.version, isWatched: item.state === "open",
+  }]));
+  return foldAlerts({ alerts, kind: "pullRequest", events, items, since: previous?.takenAt ?? now, now });
 }
 
 const IN_FLIGHT_MINUTES = 3;

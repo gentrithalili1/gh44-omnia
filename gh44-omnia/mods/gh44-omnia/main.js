@@ -25,7 +25,7 @@ import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
-  getTicketActions, formatNames,
+  getTicketActions, formatNames, getModelWhy,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
@@ -37,21 +37,23 @@ import { resumeBrain } from "./brain/client.js";
 import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { HomeView } from "./brain/view.js";
+import { getGithubSummary, getLinearSummary } from "./brain/summary.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
 import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, getFilterChips, suggestSetName } from "./saved-filters.js";
 import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getSettings, getGithubSituation, getLinearSituation, getSkillRole,
   getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab, isTabShown, getKeyTab,
-  getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
+  getCaseRun, withStartCollapsed, isLinkEntry, getDefaultSkill, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
 const NO_MENU_ROW = -1;
 
 /** @typedef {"plain" | "alert" | "ai"} TabBadge */
-// A Home alert's main button: the PR's running agent, its skill on the PR, or the PR on GitHub.
+// A Home alert's main button: the item's running agent, its skill on the PR or issue, or the item on GitHub or Linear.
 /**
- * @typedef {{ kind: "agent", agent: NonNullable<ReturnType<typeof findAgentFor>> } | { kind: "skill", skill: string, pr: PullRequestItem }
+ * @typedef {{ kind: "agent", agent: NonNullable<ReturnType<typeof findAgentFor>> }
+ *   | { kind: "skill", skill: string, item: { kind: "pullRequest", pr: PullRequestItem } | { kind: "issue", issue: IssueItem } }
  *   | { kind: "open" }} HomeAction
  */
 
@@ -62,7 +64,7 @@ const NO_MENU_ROW = -1;
  */
 /**
  * @typedef {{ id: string, identifier: string, title: string, state: string, stateType: string, isMyPullRequest: boolean, prUrl: string | null,
- *   branch: string | null, project: string | null, labels: string[], priority: number }} IssueItem
+ *   branch: string | null, project: string | null, labels: string[], priority: number, url: string, updatedAt?: string | null }} IssueItem
  */
 
 const STORE = {
@@ -127,6 +129,8 @@ const STRIP_MIN_HEIGHT = 46;
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 const IDLE_RING_SIZE = 8;
+// The violet dot on a button that runs the model's pick.
+const MODEL_DOT_SIZE = 7;
 const HOLDER_GLYPH_SIZE = 13;
 const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", review: "warning" };
 const URGENT = 1;
@@ -1206,16 +1210,18 @@ export default class Hub extends View {
   }
 
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
-  // and the action column with the split button.
+  // and the action column with the split button. why: the model's reason when its button runs the
+  // model's pick, a violet line under the meta and a violet dot on the button.
   /**
    * @param {{ id: string, holder: { tone: string, icon: string, tip: string }, title: string, isTitleDim?: boolean, meta: any,
-   *   primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, openDetails: () => void }} params
+   *   primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, openDetails: () => void, why?: string | null }} params
    */
-  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
+  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails, why = null }) {
     const t = theme();
     const tab = currentTab();
     const isSelected = this.selected[tab] === id;
     const look = holderLook({ t, tone: holder.tone });
+    const aiColor = palette(t).ai;
     return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
       .bg(t.popover).border(1).border_color(isSelected ? t.input : t.border)
       .on_click((_e, cx) => {
@@ -1228,19 +1234,21 @@ export default class Hub extends View {
         .child(svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(div().truncate().text_size(13.5).font_medium().text_color(isTitleDim ? t.muted : t.foreground).child(title))
-        .child(meta))
+        .child(meta)
+        .when(why !== null, (el) => el.child(div().truncate().text_size(12).text_color(aiColor).tooltip("Why the AI picked this skill").child(why ?? ""))))
       // As wide as its button (up to ACTION_COLUMN_WIDTH), so a short one leaves no gap after the title.
       .child(h_flex().max_w(ACTION_COLUMN_WIDTH).flex_none().self_stretch().px(8).items_center().justify_end()
         .border_l(1).border_color(t.border)
-        .child(this.stripButton({ id: `run-${id}`, primary, menu })));
+        .child(this.stripButton({ id: `run-${id}`, primary, menu, isModelPick: why !== null })));
   }
 
   // [▶ review | ▾] in a strip: the main part runs the row's main action, ▾ opens its menu.
   // Filled for a step to take, outlined for an agent or a link, red when an agent needs you.
   // The row's agent shows in the button itself: its mark leads (spinning while it works, a check
-  // once done, a ring while idle) and how long it has worked or waited follows the label.
-  /** @param {{ id: string, primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any> }} params */
-  stripButton({ id, primary, menu }) {
+  // once done, a ring while idle) and how long it has worked or waited follows the label. The
+  // model's pick has a violet dot after its label.
+  /** @param {{ id: string, primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, isModelPick?: boolean }} params */
+  stripButton({ id, primary, menu, isModelPick = false }) {
     const t = theme();
     const look = splitButtonLook({ t, style: primary.style });
     const status = primary.status;
@@ -1265,6 +1273,8 @@ export default class Hub extends View {
         .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); })
         .child(getMark())
         .child(div().min_w(0).truncate().child(primary.label))
+        .when(isModelPick, (el) => el.child(div().size(MODEL_DOT_SIZE).flex_none().rounded(MODEL_DOT_SIZE).bg(palette(t).ai)
+          .border(1).border_color(look.bg)))
         .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().opacity(0.7).child(elapsed ?? ""))))
       .child(div().w(1).h_full().flex_none().bg(look.divider))
       .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
@@ -1591,12 +1601,13 @@ export default class Hub extends View {
 
   // ---------- GitHub ----------
 
-  pullRequestEntry({ pr, group }) {
+  // picks: the watcher's, read once by the list that renders the row.
+  pullRequestEntry({ pr, group, picks = this.homeView.forTabs().picks }) {
     const skills = getRowSkills();
     const situation = getGithubSituation({ pr, login: session.login });
     const entryLinks = getPullRequestLinks({ pr, login: session.login });
-    // The case's actions the row can run, a rule's pick first.
-    const rowActions = getPullRequestActions({ skills, pr, login: session.login, links: entryLinks });
+    // The case's actions the row can run, a rule's or the model's pick first.
+    const rowActions = getPullRequestActions({ skills, pr, login: session.login, links: entryLinks, modelPick: picks[pr.url] ?? null });
     const skill = rowActions.main;
     const actions = rowActions.suggested;
     const target = { ref: pr.url, label: `#${pr.number}`, folder: this.folder };
@@ -1639,7 +1650,7 @@ export default class Hub extends View {
       });
     };
     const element = this.strip({
-      id: pr.id, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails,
+      id: pr.id, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails, why: getModelWhy({ rowActions, primary }),
       meta: this.metaLine({
         id: `pr-${pr.number}`,
         refs: [{ text: `#${pr.number}`, url: pr.url, tip: pr.branch ? `Open on GitHub · ${pr.branch}` : "Open on GitHub" }],
@@ -1707,12 +1718,14 @@ export default class Hub extends View {
     const elements = [...notes];
     const selectable = [];
     this.followShownTab({ tab: "github", items: shown, label: (pr) => `#${pr.number}` });
+    // The watcher's picks and shown alerts, read once for the whole list.
+    const brain = this.homeView.forTabs();
     for (const group of groupPullRequests({ items: shown, login: session.login })) {
       const headerId = `pr-${group.id}`;
       elements.push(this.listHeader({ id: headerId, label: group.label, count: group.items.length }));
       if (isCollapsed(headerId)) continue;
       for (const pr of group.items) {
-        const entry = this.pullRequestEntry({ pr, group });
+        const entry = this.pullRequestEntry({ pr, group, picks: brain.picks });
         selectable.push({ ...entry, index: elements.length });
         elements.push(entry.element);
       }
@@ -1720,6 +1733,10 @@ export default class Hub extends View {
     this.visible.github = selectable;
     this.scrollToFollowed({ tab: "github", rows: selectable });
     const repo = repoNames.get(this.repoId);
+    const summary = brain.isOn ? getGithubSummary({
+      rows: shown.map((/** @type {PullRequestItem} */ pr) => ({ ref: `#${pr.number}`, url: pr.url, groupId: getPullRequestGroup({ pr, login: session.login }), createdAt: pr.createdAt })),
+      alerts: brain.alerts, now: Date.now(),
+    }) : null;
     const footer = [
       ...(reviewedCount > 0 ? [this.note({
         id: "gh-reviewed",
@@ -1732,17 +1749,28 @@ export default class Hub extends View {
       .child(v_flex().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
         .child(this.searchRow({ store, scopeDef: { title: "Show", field: "scope", isMulti: false, options: GITHUB_SCOPES }, state: this.githubSearch, defs })))
       .when(Boolean(repo), (el) => el.child(this.repoLink(repo)))
+      .when(summary !== null, (el) => el.child(this.summaryLine({ id: "gh-summary", text: summary ?? "" })))
       .child(this.list({ id: "gh-list", state, notes, entries: [...elements, ...footer] }));
+  }
+
+  // The AI watcher's one violet line over a list: what needs you there (brain/summary.js).
+  /** @param {{ id: string, text: string }} params */
+  summaryLine({ id, text }) {
+    const t = theme();
+    return h_flex().id(id).flex_none().px(GUTTER).pt(8).pb(2).gap(6).items_center().text_size(12).text_color(palette(t).ai)
+      .child(svg(icon("sparkle")).size(11).flex_none())
+      .child(div().min_w(0).truncate().tooltip(text).child(text));
   }
 
   // ---------- Linear ----------
 
-  issueEntry({ issue, showAssignee }) {
+  // picks: the watcher's, read once by the list that renders the row.
+  issueEntry({ issue, showAssignee, picks = this.homeView.forTabs().picks }) {
     const situation = getLinearSituation(issue);
     const rowSkills = getRowSkills();
     const pullRequest = getTicketPullRequest(issue);
-    // The case's skills the ticket can run, a rule's pick first.
-    const rowActions = getTicketActions({ skills: rowSkills, issue });
+    // The case's skills the ticket can run, a rule's or the model's pick first.
+    const rowActions = getTicketActions({ skills: rowSkills, issue, modelPick: picks[issue.url] ?? null });
     const skill = rowActions.main;
     const stage = getIssueStage(issue);
     const branch = this.ticketBranch(issue);
@@ -1776,7 +1804,7 @@ export default class Hub extends View {
       });
     };
     const element = this.strip({
-      id: issue.id, title: issue.title, primary, holder, openDetails,
+      id: issue.id, title: issue.title, primary, holder, openDetails, why: getModelWhy({ rowActions, primary }),
       meta: this.metaLine({
         id: issue.identifier,
         refs: [
@@ -1825,12 +1853,14 @@ export default class Hub extends View {
     const elements = [...notes];
     const selectable = [];
     this.followShownTab({ tab: "linear", items: shown, label: (issue) => issue.identifier });
+    // The watcher's picks and shown alerts, read once for the whole list.
+    const brain = this.homeView.forTabs();
     for (const group of groupIssuesByState(shown, f.sort)) {
       const headerId = `ln-${group.state}`;
       elements.push(this.listHeader({ id: headerId, label: group.state, count: group.items.length }));
       if (isCollapsed(headerId)) continue;
       for (const issue of group.items) {
-        const entry = this.issueEntry({ issue, showAssignee: !f.mine });
+        const entry = this.issueEntry({ issue, showAssignee: !f.mine, picks: brain.picks });
         selectable.push({ ...entry, index: elements.length });
         elements.push(entry.element);
       }
@@ -1838,10 +1868,27 @@ export default class Hub extends View {
     this.visible.linear = selectable;
     this.scrollToFollowed({ tab: "linear", rows: selectable });
     if (result?.isCapped) elements.push(this.note({ id: "ln-cap", text: "Showing the 100 most recently updated. Narrow the filters to see more." }));
+    const summary = this.linearSummary({ shown, brain });
     return v_flex().flex_1().min_h(0)
       .child(v_flex().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
         .child(this.searchRow({ store, scopeDef: { title: "Show", field: "mine", isMulti: false, options: LINEAR_SCOPES }, state: this.linearSearch, defs })))
+      .when(summary !== null, (el) => el.child(this.summaryLine({ id: "ln-summary", text: summary ?? "" })))
       .child(this.list({ id: "ln-list", state, notes, entries: elements }));
+  }
+
+  // The Linear list's AI line: its alerts, and the issues where the model's pick differs from the case.
+  /** @param {{ shown: IssueItem[], brain: ReturnType<HomeView["forTabs"]> }} params @returns {string | null} */
+  linearSummary({ shown, brain }) {
+    if (!brain.isOn) return null;
+    const skills = getRowSkills();
+    const rows = shown.map((issue) => {
+      const rowActions = getTicketActions({ skills, issue, modelPick: brain.picks[issue.url] ?? null });
+      return {
+        ref: issue.identifier, url: issue.url, defaultSkill: getDefaultSkill({ skills, tab: "linear", situation: getLinearSituation(issue) }),
+        pick: rowActions.pickedBy === "model" ? rowActions.main : null,
+      };
+    });
+    return getLinearSummary({ rows, alerts: brain.alerts });
   }
 
   // ---------- settings ----------
@@ -2006,15 +2053,43 @@ export default class Hub extends View {
     return null;
   }
 
-  // What an alert's main button does: go to the agent already on the PR, like a GitHub row; run its
-  // skill the way the GitHub tab does, when the PR is in the shown repo; else open the PR on GitHub.
-  /** @param {{ alert: { url: string, repo: string }, skill: string | null }} params @returns {HomeAction} */
+  // An alert's issue among the loaded Linear lists (any filter); null when none has it.
+  /** @param {{ url: string }} alert @returns {IssueItem | null} */
+  findLoadedIssue(alert) {
+    for (const [key, entry] of cache) {
+      if (!key.startsWith("ln|") || entry.result?.status !== "success") continue;
+      const issue = entry.result.items.find((/** @type {IssueItem} */ i) => i.url === alert.url);
+      if (issue) return issue;
+    }
+    return null;
+  }
+
+  // What an alert's main button does: go to the agent already on the PR or issue, like its row; run
+  // its skill the way the GitHub or Linear tab does, when the item is loaded there (a PR: in the
+  // shown repo); else open it on GitHub or Linear.
+  /** @param {{ alert: import("./brain/service/watch.mjs").Alert, skill: string | null }} params @returns {HomeAction} */
   getHomeAction({ alert, skill }) {
-    const pr = this.findShownPullRequest(alert);
-    if (!pr) return { kind: "open" };
-    const agent = findAgentFor({ label: `#${pr.number}`, branch: pr.branch });
-    if (agent) return { kind: "agent", agent };
-    return skill ? { kind: "skill", skill, pr } : { kind: "open" };
+    switch (alert.kind) {
+      case "pullRequest": {
+        const pr = this.findShownPullRequest(alert);
+        if (!pr) return { kind: "open" };
+        const agent = findAgentFor({ label: `#${pr.number}`, branch: pr.branch });
+        if (agent) return { kind: "agent", agent };
+        return skill ? { kind: "skill", skill, item: { kind: "pullRequest", pr } } : { kind: "open" };
+      }
+      case "issue": {
+        const issue = this.findLoadedIssue(alert);
+        if (!issue) return { kind: "open" };
+        const agent = findAgentFor({ label: issue.identifier, branch: this.ticketBranch(issue) });
+        if (agent) return { kind: "agent", agent };
+        return skill ? { kind: "skill", skill, item: { kind: "issue", issue } } : { kind: "open" };
+      }
+      default: {
+        /** @type {never} */
+        const unknownKind = alert.kind;
+        return unknownKind;
+      }
+    }
   }
 
   /** @param {{ alert: { url: string }, action: HomeAction, cx: import("gpui-kit").Context }} params */
@@ -2023,12 +2098,9 @@ export default class Hub extends View {
       case "agent":
         focusAgent(action.agent);
         return;
-      case "skill": {
-        const groupId = getPullRequestGroup({ pr: action.pr, login: session.login });
-        const group = PULL_REQUEST_GROUPS.find((g) => g.id === groupId) ?? PULL_REQUEST_GROUPS[0];
-        this.pullRequestEntry({ pr: action.pr, group }).start({ skill: action.skill, cx });
+      case "skill":
+        this.runHomeSkill({ skill: action.skill, item: action.item, cx });
         return;
-      }
       case "open":
         cx.open_url(alert.url);
         return;
@@ -2038,6 +2110,59 @@ export default class Hub extends View {
         return unknownKind;
       }
     }
+  }
+
+  // A Home alert's skill, run the way its PR's or issue's row runs it.
+  /** @param {{ skill: string, item: Extract<HomeAction, { kind: "skill" }>["item"], cx: import("gpui-kit").Context }} params */
+  runHomeSkill({ skill, item, cx }) {
+    switch (item.kind) {
+      case "pullRequest": {
+        const groupId = getPullRequestGroup({ pr: item.pr, login: session.login });
+        const group = PULL_REQUEST_GROUPS.find((g) => g.id === groupId) ?? PULL_REQUEST_GROUPS[0];
+        this.pullRequestEntry({ pr: item.pr, group }).start({ skill, cx });
+        return;
+      }
+      case "issue":
+        this.issueEntry({ issue: item.issue, showAssignee: false }).start(skill);
+        return;
+      default: {
+        /** @type {never} */
+        const unknownKind = item;
+        return unknownKind;
+      }
+    }
+  }
+
+  // An alert's "GitHub ↗" or "Linear ↗": the item's row on its tab.
+  /** @param {{ alert: import("./brain/service/watch.mjs").Alert, cx: import("gpui-kit").Context }} params */
+  showAlertRow({ alert, cx }) {
+    switch (alert.kind) {
+      case "pullRequest":
+        this.showOnGithub({ alert, cx });
+        return;
+      case "issue":
+        this.showOnLinear({ alert, cx });
+        return;
+      default: {
+        /** @type {never} */
+        const unknownKind = alert.kind;
+        return unknownKind;
+      }
+    }
+  }
+
+  // The Linear tab with the issue's row picked when the shown list has it; else the issue in Linear.
+  /** @param {{ alert: { url: string }, cx: import("gpui-kit").Context }} params */
+  showOnLinear({ alert, cx }) {
+    const issue = (cache.get(this.linearKey)?.result?.items ?? []).find((/** @type {IssueItem} */ i) => i.url === alert.url);
+    if (!issue || !getPanelSettings().shouldShowLinear) {
+      cx.open_url(alert.url);
+      return;
+    }
+    setShared(STORE.tab, "linear");
+    this.selected.linear = issue.id;
+    this.scrollToRow.linear = issue.id;
+    cx.notify();
   }
 
   // An alert's "GitHub ↗": the GitHub tab with the PR's row picked when the shown list has it; else the PR on GitHub.

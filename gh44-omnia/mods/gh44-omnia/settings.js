@@ -28,8 +28,9 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {{ id: string, when: { kind: RuleKind, value: string }, then: string }} CaseRule */
 // A case's actions in its order, OPEN_ENTRY among them, and the ones its menu hides. The first
 // one not hidden is the default the row's main button runs; OPEN_ENTRY there: it opens the PR or ticket.
-// rules: in order; the first that fits a row picks its main action instead.
-/** @typedef {{ order: string[], hidden: string[], rules: CaseRule[] } & CaseRun} CaseSettings */
+// rules: in order; the first that fits a row picks its main action instead. modelPick: the AI
+// watcher's skill for a row may be its main action when no rule fits.
+/** @typedef {{ order: string[], hidden: string[], rules: CaseRule[], modelPick: boolean } & CaseRun} CaseSettings */
 /** @typedef {{ list: Skill[], cases: Partial<Record<Situation, CaseSettings>> }} TabSkills */
 /** @typedef {Record<Tab, TabSkills>} Skills */
 /** @typedef {"ask" | "worktree" | "here"} WhereToRun */
@@ -172,11 +173,23 @@ export const ONCALL_SITUATIONS = [
 ];
 const SITUATIONS = { github: GITHUB_SITUATIONS, linear: LINEAR_SITUATIONS, oncall: ONCALL_SITUATIONS };
 
+// Cases where the model never picks: a PR ready to merge has one next step. On-call rows have no
+// watcher verdicts at all.
+/** @type {Situation[]} */
+const MODEL_PICK_OFF = ["myApproved"];
+
+// Whether a tab's cases can let the model pick.
+/** @param {Tab} tab */
+export const canModelPick = (tab) => tab !== "oncall";
+
+/** @param {{ tab: Tab, situation: Situation }} params */
+const getDefaultModelPick = ({ tab, situation }) => canModelPick(tab) && !MODEL_PICK_OFF.includes(situation);
+
 // A case from one default (a skill, or none): it goes first and shows, then its links; the rest
 // follow in the list's order, and with no default OPEN_ENTRY goes first. Link entries other than
 // its links are hidden. Also reads cases saved before order.
-/** @param {{ skill: unknown, hidden: string[], names: string[], links?: string[] }} params @returns {CaseSettings} */
-const toCase = ({ skill, hidden, names, links = [] }) => {
+/** @param {{ skill: unknown, hidden: string[], names: string[], links?: string[], modelPick: boolean }} params @returns {CaseSettings} */
+const toCase = ({ skill, hidden, names, links = [], modelPick }) => {
   const isSkill = typeof skill === "string" && skill !== "" && names.includes(skill);
   const caseLinks = links.filter((name) => names.includes(name));
   const others = names.filter((name) => name !== skill && !caseLinks.includes(name));
@@ -185,6 +198,7 @@ const toCase = ({ skill, hidden, names, links = [] }) => {
     order: isSkill ? [String(skill), ...caseLinks, ...others, OPEN_ENTRY] : [OPEN_ENTRY, ...caseLinks, ...others],
     hidden: [...new Set([...hidden.filter((name) => name !== skill), ...otherLinks])],
     rules: [],
+    modelPick,
     ...DEFAULT_CASE_RUN,
   };
 };
@@ -193,6 +207,7 @@ const toCase = ({ skill, hidden, names, links = [] }) => {
 /** @param {{ tab: Tab, situation: Situation, names: string[] }} params @returns {CaseSettings} */
 const toBuiltInCase = ({ tab, situation, names }) => toCase({
   skill: BUILT_IN_SKILLS[tab].defaults[situation], hidden: [], names, links: BUILT_IN_SKILLS[tab].links?.[situation] ?? [],
+  modelPick: getDefaultModelPick({ tab, situation }),
 });
 
 // A case fitted to the tab's list: entries not in it dropped, new skills added at the end (a new
@@ -207,6 +222,7 @@ const fitCase = ({ c, names }) => {
   return {
     order: [...kept, ...missing], hidden: [...new Set([...c.hidden.filter((name) => names.includes(name)), ...missing.filter(isLinkEntry)])],
     rules: c.rules.filter((rule) => names.includes(rule.then)), where: c.where, afterDone: isAfterDoneKnown ? c.afterDone : null,
+    modelPick: c.modelPick,
   };
 };
 
@@ -236,7 +252,7 @@ const keepSkills = ({ tabSkills, list, tab }) => {
 // Every case of a tab, each with its default from defaults (when it has one) and nothing hidden.
 /** @param {{ tab: Tab, defaults: Partial<Record<string, unknown>>, names: string[], links?: Partial<Record<string, string[]>> }} params @returns {TabSkills["cases"]} */
 const toCases = ({ tab, defaults, names, links = {} }) => Object.fromEntries(SITUATIONS[tab].map((sit) => [
-  sit.id, toCase({ skill: defaults[sit.id], hidden: [], names, links: links[sit.id] ?? [] }),
+  sit.id, toCase({ skill: defaults[sit.id], hidden: [], names, links: links[sit.id] ?? [], modelPick: getDefaultModelPick({ tab, situation: sit.id }) }),
 ]));
 
 /** @param {Tab} tab @returns {TabSkills} */
@@ -309,8 +325,10 @@ function readSavedCases({ saved, tab, names }) {
     const c = toRecord(cases[sit.id]);
     const hidden = toNames(c.hidden);
     const run = { where: CASE_WHERES.find((w) => w === c.where) ?? "default", afterDone: typeof c.afterDone === "string" ? c.afterDone : null };
-    const order = Array.isArray(c.order) ? { order: toNames(c.order), hidden } : toCase({ skill: c.default, hidden, names });
-    return [sit.id, { ...order, rules: toRules({ value: c.rules, tab }), ...run }];
+    // Saved before the switch, or broken: the case's default.
+    const modelPick = canModelPick(tab) && (typeof c.modelPick === "boolean" ? c.modelPick : getDefaultModelPick({ tab, situation: sit.id }));
+    const order = Array.isArray(c.order) ? { order: toNames(c.order), hidden } : toCase({ skill: c.default, hidden, names, modelPick });
+    return [sit.id, { ...order, rules: toRules({ value: c.rules, tab }), modelPick, ...run }];
   }));
 }
 
@@ -499,6 +517,15 @@ export function getCaseRun({ skills, tab, situation }) {
   const c = skills[tab].cases[situation];
   return c ? { where: c.where, afterDone: c.afterDone } : DEFAULT_CASE_RUN;
 }
+
+// Whether the AI watcher's skill may be a row's main action in this case. Never on On-call.
+/** @param {{ skills: Skills, tab: Tab, situation: Situation }} params */
+export const isModelPickOn = ({ skills, tab, situation }) => canModelPick(tab) && skills[tab].cases[situation]?.modelPick === true;
+
+/** @param {{ skills: Skills, tab: Tab, situation: Situation, isOn: boolean }} params @returns {Skills} */
+export const setCaseModelPick = ({ skills, tab, situation, isOn }) => (canModelPick(tab)
+  ? withCase({ skills, tab, situation, update: (c) => ({ ...c, modelPick: isOn }) })
+  : skills);
 
 /** @param {{ skills: Skills, tab: Tab, situation: Situation, run: CaseRun }} params @returns {Skills} */
 export const setCaseRun = ({ skills, tab, situation, run }) => withCase({ skills, tab, situation, update: (c) => ({ ...c, ...run }) });
@@ -723,7 +750,7 @@ const isSameList = ({ a, b }) => {
 
 /** @param {{ a?: CaseSettings, b?: CaseSettings }} params */
 const isSameCase = ({ a, b }) => isSameList({ a: a?.order ?? [], b: b?.order ?? [] }) && isSameList({ a: a?.hidden ?? [], b: b?.hidden ?? [] })
-  && a?.where === b?.where && a?.afterDone === b?.afterDone && JSON.stringify(a?.rules ?? []) === JSON.stringify(b?.rules ?? []);
+  && a?.where === b?.where && a?.afterDone === b?.afterDone && a?.modelPick === b?.modelPick && JSON.stringify(a?.rules ?? []) === JSON.stringify(b?.rules ?? []);
 
 /** @param {{ a: TabSkills, b: TabSkills, tab: Tab }} params */
 const isSameTab = ({ a, b, tab }) => {

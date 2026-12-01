@@ -6,6 +6,7 @@ import {
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
   getTabOrder, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
   CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction, getKeyTab,
+  isModelPickOn, setCaseModelPick, canModelPick,
 } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
@@ -653,4 +654,36 @@ test("Home is the first tab and the default, on key 1; GitHub, Linear and On-cal
   const noHome = getSettings({ saved: { shouldShowHome: false } });
   assert.equal(getKeyTab({ key: "1", settings: noHome }), null);
   assert.equal(getShownTab({ saved: "home", settings: noHome }), "github");
+});
+
+test("the model picks in every case but my approved PR and On-call, until switched per case", () => {
+  const { skills: fresh } = getSettings({ saved: undefined });
+  assert.equal(isModelPickOn({ skills: fresh, tab: "github", situation: "myChecksFailing" }), true);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "linear", situation: "todo" }), true);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "github", situation: "myApproved" }), false);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "oncall", situation: "critical" }), false);
+  assert.equal(canModelPick("oncall"), false);
+  assert.equal(canModelPick("linear"), true);
+  const off = setCaseModelPick({ skills: fresh, tab: "linear", situation: "todo", isOn: false });
+  assert.equal(isModelPickOn({ skills: off, tab: "linear", situation: "todo" }), false);
+  assert.equal(isModelPickOn({ skills: off, tab: "linear", situation: "backlog" }), true);
+  const { skills: saved } = getSettings({ saved: JSON.parse(JSON.stringify({ skills: off })) });
+  assert.equal(isModelPickOn({ skills: saved, tab: "linear", situation: "todo" }), false);
+  assert.equal(isUsingGh44Setup({ skills: off }), false);
+  const oncallOn = setCaseModelPick({ skills: fresh, tab: "oncall", situation: "critical", isOn: true });
+  assert.equal(isModelPickOn({ skills: oncallOn, tab: "oncall", situation: "critical" }), false);
+  assert.equal(isModelPickOn({ skills: resetCase({ skills: off, tab: "linear", situation: "todo" }), tab: "linear", situation: "todo" }), true);
+});
+
+test("cases saved before the model picked read with its default per case", () => {
+  const list = [{ name: "gh44-plan", key: "p" }, { name: "gh44-address-review", key: "a" }];
+  const old = { order: ["gh44-plan"], hidden: [], where: "default", afterDone: null };
+  const { skills: saved } = getSettings({ saved: { skills: { linear: { list, cases: { todo: old } }, github: { list, cases: { myApproved: old, myDraft: old } } } } });
+  assert.equal(isModelPickOn({ skills: saved, tab: "linear", situation: "todo" }), true);
+  assert.equal(isModelPickOn({ skills: saved, tab: "github", situation: "myApproved" }), false);
+  assert.equal(isModelPickOn({ skills: saved, tab: "github", situation: "myDraft" }), true);
+  const { skills: legacy } = getSettings({ saved: { skills: { linear: { list, defaults: { notStarted: "gh44-plan" } } } } });
+  assert.equal(isModelPickOn({ skills: legacy, tab: "linear", situation: "backlog" }), true);
+  const { skills: broken } = getSettings({ saved: { skills: { linear: { list, cases: { todo: { ...old, modelPick: "yes" } } } } } });
+  assert.equal(isModelPickOn({ skills: broken, tab: "linear", situation: "todo" }), true);
 });

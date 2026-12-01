@@ -38,6 +38,7 @@ export const findAgentFor = pick(actions.findAgentFor, findDemoAgent);
 export const loadBrainConfig = pick(brain.loadBrainConfig, async () => ({ ...(await brain.loadBrainConfig()), isOn: true }));
 export const loadBrainStatus = pick(brain.loadBrainStatus, demo.loadBrainStatus);
 export const loadBrainAlerts = pick(brain.loadAlerts, demo.loadBrainAlerts);
+export const loadBrainPicks = pick(brain.loadPicks, demo.loadBrainPicks);
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.
@@ -57,4 +58,4 @@ export const scanRepo = pick(oncall.scanRepo, demoSettings.refused);
 export const saveBrainConfig = pick(brain.saveBrainConfig, demoSettings.refused);
 export const startBrain = pick(brain.startBrain, demoSettings.refused);
 export const stopBrain = pick(brain.stopBrain, demoSettings.refused);
-export const saveBrainSkillList = pick(brain.saveSkillList, demoSettings.refused);
+export const saveBrainSkillLists = pick(brain.saveSkillLists, demoSettings.refused);

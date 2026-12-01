@@ -466,8 +466,11 @@ export function getPullRequestLinks({ pr, login }) {
 /**
  * @typedef {{ failingChecks: string[], labels: string[], author: string | null, size: number | null, priority: number | null }} RuleFacts
  */
-// main: the entry the row's button runs, null to open the PR or ticket. reason: why a rule picked it.
-/** @typedef {{ main: string | null, suggested: string[], reason: string | null }} RowActions */
+// main: the entry the row's button runs, null to open the PR or ticket. reason: why a rule or the
+// model picked it. pickedBy: what picked main: the case's order, a case rule or the model.
+/** @typedef {{ main: string | null, suggested: string[], reason: string | null, pickedBy: "case" | "rule" | "model" }} RowActions */
+// The AI watcher's skill for a row, and the item's updatedAt it judged (null: not known).
+/** @typedef {{ skill: string, reason: string, updatedAt: string | null }} ModelPick */
 
 /** @param {{ failingChecks?: string[], labels: string[], author: string, additions: number, deletions: number }} pr @returns {RuleFacts} */
 export const getPullRequestRuleFacts = (pr) => ({
@@ -515,44 +518,73 @@ export function getRuleReason(when) {
   }
 }
 
+// The model judged the row as it is now: the row has not changed since. Without a time, it can't tell.
+/** @param {{ pick: ModelPick, updatedAt: string | null }} params */
+const isPickCurrent = ({ pick, updatedAt }) => !updatedAt || !pick.updatedAt || Date.parse(updatedAt) <= Date.parse(pick.updatedAt);
+
+// The model's pick a row may take: the case lets it, it judged the row's current version, and the
+// skill is in the tab (installed), not hidden in the case, and one the row can run.
+/** @param {{ caseSettings: import("./settings.js").CaseSettings, modelPick: ModelPick | null, updatedAt: string | null, isAvailable: (entry: string) => boolean }} params */
+const getUsablePick = ({ caseSettings, modelPick, updatedAt, isAvailable }) => {
+  if (!caseSettings.modelPick || !modelPick || !isPickCurrent({ pick: modelPick, updatedAt })) return null;
+  const isShown = caseSettings.order.includes(modelPick.skill) && !caseSettings.hidden.includes(modelPick.skill);
+  return isShown && isAvailable(modelPick.skill) ? modelPick : null;
+};
+
 // A row's actions: its case's shown entries it can run, in order, the first its main action
 // (OPEN_ENTRY there: it opens the PR or ticket). The first rule that fits the row and whose action
-// it can run puts that action first instead, with the rule's reason.
+// it can run puts that action first instead, with the rule's reason; with no rule, the model's
+// pick does, with its reason.
 /**
- * @param {{ caseSettings: import("./settings.js").CaseSettings | undefined, facts: RuleFacts, isAvailable: (entry: string) => boolean }} params
+ * @param {{ caseSettings: import("./settings.js").CaseSettings | undefined, facts: RuleFacts, isAvailable: (entry: string) => boolean,
+ *   modelPick?: ModelPick | null, updatedAt?: string | null }} params
  * @returns {RowActions}
  */
-export function getRowActions({ caseSettings, facts, isAvailable }) {
-  if (!caseSettings) return { main: null, suggested: [], reason: null };
+export function getRowActions({ caseSettings, facts, isAvailable, modelPick = null, updatedAt = null }) {
+  if (!caseSettings) return { main: null, suggested: [], reason: null, pickedBy: "case" };
   const shown = caseSettings.order.filter((entry) => !caseSettings.hidden.includes(entry) && (entry === OPEN_ENTRY || isAvailable(entry)));
   const rule = caseSettings.rules.find((r) => isAvailable(r.then) && matchCaseRule({ rule: r, facts }));
-  const first = rule?.then ?? shown[0] ?? OPEN_ENTRY;
-  const suggested = [...(rule ? [rule.then] : []), ...shown.filter((entry) => entry !== OPEN_ENTRY && entry !== rule?.then)];
-  return { main: first === OPEN_ENTRY ? null : first, suggested, reason: rule ? getRuleReason(rule.when) : null };
+  const pick = rule ? null : getUsablePick({ caseSettings, modelPick, updatedAt, isAvailable });
+  const picked = rule?.then ?? pick?.skill ?? null;
+  const first = picked ?? shown[0] ?? OPEN_ENTRY;
+  const suggested = [...(picked ? [picked] : []), ...shown.filter((entry) => entry !== OPEN_ENTRY && entry !== picked)];
+  /** @returns {Pick<RowActions, "reason" | "pickedBy">} */
+  const getWhy = () => {
+    if (rule) return { reason: getRuleReason(rule.when), pickedBy: "rule" };
+    return pick ? { reason: pick.reason, pickedBy: "model" } : { reason: null, pickedBy: "case" };
+  };
+  return { main: first === OPEN_ENTRY ? null : first, suggested, ...getWhy() };
 }
+
+// The model's reason a row shows under its title, with the violet dot on its button: only while the
+// button runs the model's pick (not an agent, a merge or a space). null: none.
+/** @param {{ rowActions: RowActions, primary: { kind: RowActionKind, skill: string | null } }} params */
+export const getModelWhy = ({ rowActions, primary }) => (rowActions.pickedBy === "model" && primary.kind === "skill" && primary.skill === rowActions.main
+  ? rowActions.reason
+  : null);
 
 // A PR row's actions: its case's, with only the link entries it has (getPullRequestLinks).
 /**
- * @param {{ skills: import("./settings.js").Skills, pr: Parameters<typeof getPullRequestRuleFacts>[0] & import("./settings.js").PullRequestShape,
- *   login: string | null, links: RowLinkEntry[] }} params
+ * @param {{ skills: import("./settings.js").Skills, pr: Parameters<typeof getPullRequestRuleFacts>[0] & import("./settings.js").PullRequestShape
+ *   & { updatedAt?: string | null }, login: string | null, links: RowLinkEntry[], modelPick?: ModelPick | null }} params
  */
-export const getPullRequestActions = ({ skills, pr, login, links }) => getRowActions({
+export const getPullRequestActions = ({ skills, pr, login, links, modelPick = null }) => getRowActions({
   caseSettings: skills.github.cases[getGithubSituation({ pr, login })], facts: getPullRequestRuleFacts(pr),
-  isAvailable: (entry) => !isLinkEntry(entry) || links.some((l) => l.entry === entry),
+  isAvailable: (entry) => !isLinkEntry(entry) || links.some((l) => l.entry === entry), modelPick, updatedAt: pr.updatedAt ?? null,
 });
 
 // A ticket's actions (its menu and keys): its case's, with my-PR review skills only on my PR and
 // the others' ones only on someone else's PR.
 /**
  * @param {{ skills: import("./settings.js").Skills, issue: { stateType: string, state: string, isMyPullRequest: boolean, prUrl: string | null,
- *   labels?: string[], priority: number } }} params
+ *   labels?: string[], priority: number, updatedAt?: string | null }, modelPick?: ModelPick | null }} params
  */
-export function getTicketActions({ skills, issue }) {
+export function getTicketActions({ skills, issue, modelPick = null }) {
   const reviewSkills = getReviewSkills({ skills, tab: "linear" });
   const pullRequest = getTicketPullRequest(issue);
   return getRowActions({
     caseSettings: skills.linear.cases[getLinearSituation(issue)], facts: getIssueRuleFacts(issue),
-    isAvailable: (entry) => isSkillOffered({ skill: entry, reviewSkills, pullRequest }),
+    isAvailable: (entry) => isSkillOffered({ skill: entry, reviewSkills, pullRequest }), modelPick, updatedAt: issue.updatedAt ?? null,
   });
 }
 

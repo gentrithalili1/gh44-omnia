@@ -21,7 +21,7 @@ const SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title url isDraft createdAt additions deletions reviewDecision headRefName mergeable
+        number title url isDraft createdAt updatedAt additions deletions reviewDecision headRefName mergeable
         author { login avatarUrl(size: 40) }
         assignees(first: 5) { nodes { login } }
         labels(first: 5) { nodes { name color } }
@@ -110,6 +110,8 @@ export const toPullRequest = (pr) => {
     additions: pr.additions ?? 0,
     deletions: pr.deletions ?? 0,
     createdAt: pr.createdAt,
+    // The model's pick for the PR counts only while the PR has not changed since it was judged.
+    updatedAt: pr.updatedAt ?? null,
     threads: (pr.reviewThreads?.nodes ?? []).map(toReviewThread),
   };
 };

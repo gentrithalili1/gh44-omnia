@@ -346,7 +346,7 @@ const worktreeName = (w) => {
   const match = folder.match(/^([a-z]+-\d+)-?(.*)$/i);
   return match ? { key: match[1].toUpperCase(), title: match[2].replace(/-/g, " ") } : { key: folder, title: "" };
 };
-// "https://linear.app/join/issue/" from a loaded issue's URL.
+// "https://linear.app/orbit/issue/" from a loaded issue's URL.
 const LINEAR_ISSUE_BASE = /^https:\/\/linear\.app\/[^/]+\/issue\//;
 // A Linear issue's page by its key: the loaded issue's URL, else built from any loaded issue's
 // workspace. null: no Linear list loaded yet.

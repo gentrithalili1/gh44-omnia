@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- Source of gh44-omnia/preview.png, the Herdr gallery card. Rebuild it with docs/render-preview.sh. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gh44-omnia preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #1b1c1e;
+    --surface: #232427;
+    --border: #34363a;
+    --green: #5bb8a0;
+    --text: #e6e8ea;
+    --muted: #9a9ea4;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; }
+  body {
+    background: radial-gradient(circle at 16% 22%, #22302c 0, var(--bg) 34%) var(--bg);
+    color: var(--text);
+    font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+    position: relative;
+  }
+  body::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: var(--green);
+  }
+  .copy { position: absolute; left: 80px; top: 150px; width: 520px; }
+  .brand { display: flex; align-items: center; gap: 28px; }
+  .brand svg { width: 112px; height: 112px; flex: none; }
+  .eyebrow { font: 700 34px "IBM Plex Mono", monospace; color: var(--muted); }
+  h1 { font: 700 112px/1 "IBM Plex Mono", monospace; color: var(--green); letter-spacing: -4px; margin-top: 4px; }
+  .tagline { white-space: nowrap; font: 500 22px/1.35 "IBM Plex Mono", monospace; color: var(--muted); margin-top: 40px; }
+  .pitch { font-size: 19px; line-height: 1.55; color: var(--text); margin-top: 28px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
+  .parts span {
+    font: 600 15px "IBM Plex Mono", monospace; letter-spacing: 1px; text-transform: uppercase;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  }
+  .parts span b { color: var(--green); }
+  .shots { position: absolute; right: 56px; top: 110px; display: flex; gap: 22px; align-items: flex-start; }
+  .shot { width: 300px; position: relative; }
+  .shot:nth-child(2) { margin-top: 56px; }
+  .shot:nth-child(3) { margin-top: 112px; }
+  .label {
+    position: absolute; top: -14px; left: 14px; z-index: 1;
+    font: 700 13px "IBM Plex Mono", monospace; letter-spacing: 1.5px;
+    background: var(--green); color: #10211c; padding: 5px 10px; border-radius: 6px;
+  }
+  .frame {
+    height: 520px; overflow: hidden; border-radius: 14px; border: 1px solid var(--border);
+    box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45);
+  }
+  .frame img { width: 100%; display: block; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g transform="translate(12 12) rotate(-62)"><ellipse rx="10.6" ry="3.4" fill="none" stroke="#e6e8ea" stroke-opacity="0.5" stroke-width="1" clip-path="url(#back)"/></g>
+        <circle cx="12" cy="12" r="6.4" fill="#5bb8a0"/>
+        <g transform="translate(12 12) rotate(-62)"><ellipse rx="10.6" ry="3.4" fill="none" stroke="#e6e8ea" stroke-width="1" clip-path="url(#front)"/></g>
+        <defs>
+          <clipPath id="back"><rect x="-13" y="-13" width="26" height="13"/></clipPath>
+          <clipPath id="front"><rect x="-13" y="0" width="26" height="13"/></clipPath>
+        </defs>
+      </svg>
+      <div>
+        <div class="eyebrow">gh44</div>
+        <h1>omnia</h1>
+      </div>
+    </div>
+    <p class="tagline">tickets, code and agents in one window</p>
+    <p class="pitch">Linear tickets and GitHub PRs start their skill as a Claude agent in the right worktree. The sidebar shows spaces, agents with their leads, and the dev servers running with their ports. On-call watches Sentry and only pings you for your domain.</p>
+    <div class="parts">
+      <span><b>●</b> Omnia panel</span>
+      <span><b>●</b> Agents &amp; leads</span>
+      <span><b>●</b> Running</span>
+      <span><b>●</b> On-call</span>
+    </div>
+  </div>
+  <div class="shots">
+    <div class="shot"><span class="label">GITHUB</span><div class="frame"><img src="omnia-github.png" alt="GitHub tab: PRs grouped by whose move it is"></div></div>
+    <div class="shot"><span class="label">LINEAR</span><div class="frame"><img src="omnia-linear.png" alt="Linear tab: tickets by status with their next skill"></div></div>
+    <div class="shot"><span class="label">ON-CALL</span><div class="frame"><img src="omnia-oncall.png" alt="On-call tab: Sentry issues the AI reported"></div></div>
+  </div>
+</body>
+</html>

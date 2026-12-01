@@ -1,0 +1,65 @@
+# gh44-omnia
+
+One window for tickets, code and the agents that work on them. The **Omnia panel** on the right lists your GitHub PRs and Linear tickets; each row starts its skill as a Claude agent in the ticket's worktree and shows how it goes. The sidebar on the left shows your spaces, your agents grouped under leads, and the dev servers running with their ports. An **On-call** tab watches Sentry and only tells you about issues in your domain. It updates itself from GitHub releases.
+
+![gh44-omnia](preview.png)
+
+## What you see
+
+Left to right:
+
+- **Sidebar**, 326px wide, top to bottom:
+  - Herdr's brand bar (`workspace-chrome`), 46px.
+  - **Spaces** (`gh44-spaces`): a header per machine, then one row per space: a color tile, the name, how far its branch is behind, a `!` when an agent there needs you, and its agent count. Worktrees sit under their checkout.
+  - **Agents** (`gh44-agents`): every agent, grouped By status, By space, By lead or By machine (menu beside the title). Rows sit on a guide line in their space's color. A lead's icon has a gold crown.
+  - **Running** (`gh44-running`), half the height of the others: every terminal running a program in front of its shell, with its space and the TCP ports it listens on. Its **Scripts** view lists the `package.json` scripts of the shown space's project, recently run first.
+  - Herdr's sidebar footer, 69px.
+- **Work column**:
+  - **Tab bar** (`gh44-omnia-tabs`), 42px: the tabs, a `+`, then three panel buttons: Files, Changes and Omnia (planet icon).
+  - The terminal area, with the **side panel** at 497px on its right: a stack of Herdr's `files`, Herdr's `changes` and the **Omnia panel** (`gh44-omnia`).
+  - Herdr's status bar, 28px.
+- **Notifications** (`gh44-toasts`): a stack in the top right corner, newest on top.
+
+The Omnia panel has up to three tabs, each with a count: **GitHub**, **Linear** and **On-call**, plus refresh and ⚙ settings. Under them sit a scope picker, a search field and Filters. Rows are grouped (GitHub: Needs fixing, Ready to merge, Review again, To review, Waiting on others, Drafts; Linear: by workflow state). A row is a colored status stripe, the title, a meta line (number, author, age, diff size, labels) and a split button on the right with its next skill (`code-review`, `address-review`, `plan`…) or the running agent's state.
+
+Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme. Space colors are picked per space.
+
+## How it behaves
+
+- **Agent states** in the sidebar: working shows a spinner in `t.working`; blocked shows a `!` tile in `t.blocked` and the space gets a `!`; done shows a dot in `t.done`; idle shows the plain terminal icon.
+- **A row's button** starts its skill in a new Claude tab, in the ticket's worktree (created under Herdr's worktrees folder if missing), in the background or here, per the row's case. While the agent runs, the button shows its state and opens the tab. The chevron lists the other skills.
+- **Space** on a row opens its details; a click does what ⚙ › General › Rows says.
+- **When an agent needs you**, a notification names the row; clicking it goes to the agent.
+- **Leads**: ⌘/shift-click agents, then Create lead; drag an agent onto a lead; a lead's `+` starts an agent under it.
+- **Running**: click a row to go to its tab, a port to open `localhost:<port>`, the stop button to send ctrl+c.
+- **Keys**: cmd-2 / cmd-3 / cmd-4 toggle Files / Changes / Omnia in the side panel; cmd-w closes the tab.
+- **⚙ settings**: General (tabs, rows, the Omnia sidebar on or off, gh44 setup, Updates), GitHub and Linear (which skills each kind of row offers), On-call (Sentry token, org, projects, your domain).
+- **Updates**: once a day the panel checks the repo's newest `vX.Y.Z` tag. A newer one shows a notification once and an **Update** button in ⚙ › General › Updates, which replaces the mod folders with the release's. The layout, keys and settings stay as they are.
+- `herdr-app do gh44-omnia.demo-on` fills the panel with made-up data (`demo-off` to leave).
+
+## Built from
+
+- **Layout** `layouts/gh44-omnia.json`: root row → `sidebar` column (`brand` block `workspace-chrome`, `sidebar-lists` column of `spaces` / `agents` / `running`, `sidebar-footer` block `workspace-chrome` with `props.footer`) and `work` column (`tabs` block, `work-body` row of `main` and the `panel` column holding the `panel-body` stack of `files` / `changes` / `omnia`, then `status` block `workspace-status`). `toasts` floats on the root.
+- **Mods**: `gh44-omnia` (Omnia panel, also opened as its own dialogs and popups via `props`), `gh44-spaces`, `gh44-agents`, `gh44-running` (copies of Herdr's `spaces` / `agents` lists, changed), `gh44-omnia-tabs` (a clone of Herdr's `tabs`), `gh44-toasts`. Shipped mods used: `workspace-chrome`, `workspace-status`, `files`, `changes`, `confirm`, `new-menu`, `pane`.
+- **herdr** calls: `run` (`tab.new`, `space.new`, `layout.select`, `layout.show`), `shared` / `setShared` for state, `openOverlay`, `notify`, `exec`, `nextCommand`.
+- **Programs it runs**: `gh` and `git` (PRs, worktrees, releases), `claude` (each skill), `curl` and `tar` (updates, gh44-brain), `ps` and `lsof` (ports), `sh`, `find`, `mktemp`, `open`.
+- **Network**: GitHub through `gh` and `git`, `api.linear.app` with your Linear API key, `sentry.io` with your Sentry token, `codeload.github.com` for updates.
+- **Art**: `mods/gh44-omnia/icons/*.svg`, the planet is `omnia.svg`.
+
+## Watch out
+
+- **It runs programs and reaches the network.** GitHub rows need `gh` logged in. Skills need Claude Code (`claude`) on the PATH. Linear needs an API key and On-call a Sentry token, both entered in ⚙ settings and kept in Herdr's data folder.
+- **Skills**: rows run whatever skills you pick in ⚙ settings. The gh44 ones come from [gh44-brain](https://github.com/gentrithalili1/gh44-brain), which ⚙ › General › gh44 setup clones into `~/.herdr/gh44`. Without a matching skill a row shows `open`.
+- **Ports** are read with `ps` and `lsof` on this computer, so rows on another machine show none. The On-call alert sound uses `afplay` (macOS).
+- **Names are fixed**: the layout and the update expect the mod folders under these names. If one clashed and was renamed on install, rename the `mod` in the layout too; updates only replace folders with the release's names.
+- State is kept in `shared()` keys that start with `hub.` (the panel's earlier name); keep them when rebuilding so saved filters and settings carry over.
+- Optional look: the [gh44-theme](https://github.com/gentrithalili1/gh44-theme) themes `gh44-dark` and `gh44-light`, installable from ⚙ › General › gh44 setup.
+
+## Done when
+
+- The sidebar shows Spaces, Agents and Running; the tab bar shows Files, Changes and Omnia buttons; cmd-4 opens the Omnia panel.
+- With `gh` logged in and a repo focused, the GitHub tab lists its PRs in groups, and a row's button opens a Claude tab named after the row and skill.
+- With a Linear key saved, the Linear tab lists your tickets by state.
+- `herdr-app do gh44-omnia.demo-on` shows demo rows on all three tabs.
+- A dev server started in a terminal shows in Running with its port.
+- ⚙ › General › Updates shows `Omnia v<version>` and Check now.

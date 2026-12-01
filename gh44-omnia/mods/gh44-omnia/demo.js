@@ -291,6 +291,57 @@ const SLACK_KNOWLEDGE = Object.fromEntries(SLACK_ITEMS.flatMap((item) => (item.v
   fact: item.verdict?.knowledge ?? "", author: item.author, channel: item.channelName, permalink: item.permalink, at: item.at,
 }]]) : [])));
 
+/** @param {number} ms */
+const later = (ms) => new Date(Math.floor((Date.now() + ms) / MINUTE_MS) * MINUTE_MS).toISOString();
+// Tomorrow at a local hour.
+/** @param {number} hour */
+const tomorrowAt = (hour) => {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(hour, 0, 0, 0);
+  return date.toISOString();
+};
+
+/**
+ * @param {{ id: string, title: string, start: string, minutes: number, attendees: number, day?: "today" | "tomorrow", description?: string,
+ *   links?: import("./brain/service/watch-slack.mjs").SlackLink[], joinUrl?: string | null, notesUrl?: string | null,
+ *   action: import("./brain/service/watch-calendar.mjs").CalendarAction, why?: string | null }} e
+ * @returns {import("./brain/service/watch-calendar.mjs").CalendarEvent}
+ */
+const toCalendarEvent = ({ id, title, start, minutes, attendees, day = "today", description = "", links = [], joinUrl = NO_TEXT, notesUrl = NO_TEXT, action, why = NO_TEXT }) => ({
+  id: `${id}@${start}`, uid: id, version: `${id}:0:demo`, title, description, location: "", url: NO_TEXT, start,
+  end: new Date(Date.parse(start) + minutes * MINUTE_MS).toISOString(), isAllDay: false, attendeeCount: attendees, hasOtherAttendees: attendees > 1,
+  organizer: "Mara K", isFree: false, day, joinUrl, notesUrl, links,
+  standupSince: action.kind === "standup" ? ago(DAY_MS) : NO_TEXT, action, why, actionSource: "rule",
+});
+
+const REFINE_LINKS = [toIssueLink({ number: 431, situation: "todo" }), toIssueLink({ number: 433, situation: "backlog" })];
+// The calendar the Brain watcher read: made up like the PRs above.
+const CALENDAR_EVENTS = [
+  toCalendarEvent({
+    id: "standup", title: "Daily standup", start: later(14 * MINUTE_MS), minutes: 15, attendees: 7, joinUrl: "https://meet.google.com/orb-dail-y01",
+    action: { kind: "standup" }, why: "Write your standup from what changed",
+  }),
+  toCalendarEvent({
+    id: "refinement", title: "Refinement", start: later(4 * HOUR_MS + 14 * MINUTE_MS), minutes: 60, attendees: 6, description: "Agenda: WEB-431, WEB-433",
+    links: REFINE_LINKS, action: { kind: "skill", skill: "gh44-clarify", link: REFINE_LINKS[0] }, why: "Has WEB-431, WEB-433",
+  }),
+  toCalendarEvent({
+    id: "one-on-one", title: "1:1 Mara / Jonas", start: later(5 * HOUR_MS + 44 * MINUTE_MS), minutes: 30, attendees: 2,
+    notesUrl: "https://docs.google.com/document/d/orbit-1on1", joinUrl: "https://meet.google.com/orb-1on1-mj",
+    action: { kind: "open", url: "https://docs.google.com/document/d/orbit-1on1", target: "notes" }, why: "Notes in the invite",
+  }),
+  toCalendarEvent({
+    id: "sprint-review", title: "Sprint review", start: tomorrowAt(11), minutes: 60, attendees: 14, day: "tomorrow",
+    joinUrl: "https://meet.google.com/orb-revw-49", action: { kind: "prep" }, why: "Bring the checkout demo",
+  }),
+];
+const FOCUS_START = later(6 * HOUR_MS + 14 * MINUTE_MS);
+const CALENDAR_FREE = [{
+  id: `free@${FOCUS_START}`, start: FOCUS_START, end: new Date(Date.parse(FOCUS_START) + 2 * HOUR_MS).toISOString(),
+  link: toIssueLink({ number: 427, situation: "todo" }), title: ISSUES[2].title, skill: "gh44-implement", why: "Fits WEB-427: planned, high priority",
+}];
+
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
   loadRepoName: async () => DEMO_REPO,
@@ -320,6 +371,12 @@ export const demo = {
   hasSlackToken: async () => true,
   loadSlackItems: async () => ({ checkedAt: ago(2 * MINUTE_MS), lastError: NO_TEXT, items: Object.fromEntries(SLACK_ITEMS.map((item) => [item.id, item])) }),
   loadKnowledge: async () => SLACK_KNOWLEDGE,
+  hasCalendarUrl: async () => true,
+  loadAgentRuns: async () => AGENTS.map((a) => ({
+    id: a.tab, name: a.tab_name, ref: a.label, startedAt: ago(3 * HOUR_MS), endedAt: a.status === "done" ? ago(HOUR_MS) : NO_TEXT,
+    status: a.status === "done" ? /** @type {const} */ ("done") : /** @type {const} */ ("working"),
+  })),
+  loadCalendar: async () => ({ checkedAt: ago(2 * MINUTE_MS), lastError: NO_TEXT, name: "Mara K", events: CALENDAR_EVENTS, freeBlocks: CALENDAR_FREE }),
   loadBrainStatus: async () => ({
     isRunning: true, startedAt: ago(5 * HOUR_MS), lastCheckAt: ago(2 * MINUTE_MS), nextCheckAt: new Date(Date.now() + MINUTE_MS).toISOString(), lastError: NO_ERROR,
   }),
@@ -358,5 +415,6 @@ export const demoSettings = {
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
   loadSlackAccount: async () => ({ status: "success", user: DEMO_LOGIN, team: "Orbit" }),
   loadSlackChannels: async () => ({ status: "success", channels: [{ id: "C01", name: "deploys" }, { id: "C02", name: "team-web" }, { id: "C03", name: "release" }, { id: "C04", name: "bugs" }] }),
+  loadCalendarInfo: async () => ({ status: "success", name: "Mara K", eventCount: 42 }),
   refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
 };

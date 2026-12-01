@@ -1,5 +1,6 @@
 // The Brain setup the panel saves and the background watcher reads: whether it watches your work,
-// which model judges what it finds, the Slack channels it reads, and where node, claude and gh live.
+// which model judges what it finds, the Slack channels it reads, my calendar email, and where node,
+// claude and gh live.
 // Pure, so tests/ and the Node service can load it without Herdr.
 import { MODELS } from "../ai/models.js";
 
@@ -11,8 +12,10 @@ import { MODELS } from "../ai/models.js";
  *   claudePath: string | null,
  *   ghPath: string | null,
  *   slackChannels: SlackChannel[],
+ *   calendarEmail: string | null,
  * }} BrainConfig
  */
+// calendarEmail: mine as the calendar lists attendees, so an event I declined is left out. Optional.
 // A Slack channel the watcher reads besides mentions and DMs: its id, and its name for the panel.
 /** @typedef {{ id: string, name: string }} SlackChannel */
 
@@ -38,6 +41,14 @@ const readSlackChannels = (saved) => (Array.isArray(saved) ? saved : [])
   .filter((c) => isText(c.id))
   .map((c) => ({ id: String(c.id), name: isText(c.name) ? c.name : String(c.id) }));
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// An email as the calendar compares it: lowercase; anything else is none.
+/** @param {unknown} value @returns {string | null} */
+export const toCalendarEmail = (value) => {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return EMAIL.test(email) ? email : null;
+};
+
 // A saved config read back safely: unknown or broken fields fall back to their defaults.
 /** @param {unknown} saved @returns {BrainConfig} */
 export function readBrainConfig(saved) {
@@ -49,5 +60,6 @@ export function readBrainConfig(saved) {
     claudePath: isText(s.claudePath) ? s.claudePath : null,
     ghPath: isText(s.ghPath) ? s.ghPath : null,
     slackChannels: readSlackChannels(s.slackChannels),
+    calendarEmail: toCalendarEmail(s.calendarEmail),
   };
 }

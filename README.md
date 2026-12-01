@@ -38,6 +38,10 @@ The **On-call** tab watches Sentry in the background and notifies you only about
 
 The **Slack** tab, after On-call, shows what Slack says about you and your work: mentions, DMs, and messages in the channels you pick that link to your PRs or Linear issues (a deploy bot's failure on your PR counts). The same watcher reads them; the AI sorts them into About your work, Asks you, Reports a problem, Decided and FYI, and picks an action: the linked item's skill, a drafted reply, the fact handed to the agent on the item, or open in Slack. The ones that need you show on Home too, and what was decided shows in the PR's or issue's details. Paste a Slack user token in ⚙ settings › Slack. Kept messages go to the model you picked. See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md#slack).
 
+## Calendar
+
+The **Calendar** tab, after Slack, shows today and tomorrow from your calendar, each event with the action that fits: the standup opens a Claude tab that drafts your update from what changed on your PRs, issues and agents since the last one; a meeting that names your tickets or PRs runs the first one's skill; one with notes or a call opens them. Free blocks of an hour or more between meetings suggest your top Todo or In Progress issue. Meetings about to start show on Home, a toast reminds you 10 minutes before, and while you are in a meeting the panel holds its other toasts and shows them as one summary after. Paste your calendar's secret iCal address in ⚙ settings › Calendar. See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md#calendar).
+
 ## Install
 
 Tell your agent in Herdr:
@@ -56,7 +60,7 @@ It copies the layout and mods, merges the Omnia keys (asking before it replaces 
 
 - [Claude Code](https://claude.com/claude-code) (`claude` on the PATH): every row starts a skill with it.
 - [GitHub CLI](https://cli.github.com) (`gh`), logged in.
-- Optional: a Linear API key, a Sentry token for On-call, a Slack user token for the Slack tab, [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills, [gh44-theme](https://github.com/gentrithalili1/gh44-theme) for the `gh44-dark` and `gh44-light` themes.
+- Optional: a Linear API key, a Sentry token for On-call, a Slack user token for the Slack tab, a calendar's secret iCal address for the Calendar tab, [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills, [gh44-theme](https://github.com/gentrithalili1/gh44-theme) for the `gh44-dark` and `gh44-light` themes.
 
 ### Updates
 

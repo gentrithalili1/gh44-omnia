@@ -1,6 +1,6 @@
 # Brain
 
-The Home tab of the Omnia panel and the watcher behind it. It watches your GitHub PRs, Linear issues and, with a token, Slack in the background, shows only what needs you, now or today, with the skill to run on it, and picks the skill for the rows of the GitHub and Linear tabs. The Slack tab (`../slack/`) shows what it kept from Slack.
+The Home tab of the Omnia panel and the watcher behind it. It watches your GitHub PRs, Linear issues and, with a token, Slack in the background, shows only what needs you, now or today, with the skill to run on it, and picks the skill for the rows of the GitHub and Linear tabs. The Slack tab (`../slack/`) shows what it kept from Slack; with a calendar address, the Calendar tab (`../calendar/`) shows today and tomorrow.
 
 ## Set up
 
@@ -83,21 +83,62 @@ The ▾ beside the button lists each linked item's skills, **Draft a reply**, **
 
 The kept messages, their thread and the names in them go to the Claude model you picked, like PR and issue text. Nothing is sent to Slack: the watcher only reads. The token never shows in a log or the process list.
 
+## Calendar
+
+With a calendar address, each check also reads your calendar for today and tomorrow (the machine's days). Failures stay in the Calendar: GitHub, Linear and Slack go on.
+
+### Set up
+
+1. Copy your calendar's secret address in iCal format: in Google Calendar, Settings › your calendar › Integrate calendar › **Secret address in iCal format**; in Outlook, a published calendar's ICS link. `webcal://` works too.
+2. Paste it in ⚙ settings › Calendar. The watcher fetches it before it is kept and shows the calendar's name and how many events it has. **Remove** deletes it.
+3. Optional: your email as your invites list you, so events you declined stay out.
+
+The Calendar tab shows once an address is saved, after Slack, on key 6 (⚙ General › Panel › **Show the Calendar tab** hides it).
+
+### What it reads
+
+The feed at most every 15 minutes, asking for changes only (ETag, Last-Modified); between fetches, and when one fails (a bad address, 404, a timeout, no calendar in the answer), the last calendar read is used, and the tab says what went wrong; one that can't be read at all is dropped and fetched again. Only recurring events and the ones that end within the days read are kept between checks. Today and tomorrow are the machine's days, in its time zone at each check; a time a DST change skips moves forward, one it repeats is the first. It reads events with their start and end (UTC, a time zone, all-day), duration, title, description, location, link, attendee count and organizer; daily and weekly repeats (interval, weekdays, count, until), skipped and moved occurrences. Cancelled events and the ones you declined are left out. Other repeats (monthly, yearly) show their first occurrence only.
+
+### What each event does
+
+Rules first:
+
+- **Standup:** a title with standup, daily or sync-up runs **standup**: a new Claude tab in the shown space, with what changed since the standup before (or a day): your PRs and issues the watcher saw change, Linear moves, the agent runs the panel saw (each Claude tab from when it started working to done or blocked, with the PR or issue it is named after, kept a week in `agent-runs.json`) and the agent tabs open now, fenced as data. Claude writes Yesterday, Today and Blockers to paste.
+- **Your work:** a title or description that names your Linear issues or PRs (their id, URL, `owner/repo#n`, branch or title, as Slack links them) runs the first one's case default skill, the way Home runs it; ▾ lists each linked item's skills.
+- **Notes or a call:** opens the notes link in the description, else the call (Meet, Zoom, Teams); ▾ also has **Join the call**.
+- **Otherwise** its own link. When the rules can't place an event, the model picks (standup, prepare, open, or nothing) with the calls the check has left after GitHub, Linear and Slack, one call per 10 events, kept per event version (its uid, sequence and LAST-MODIFIED, else a hash of what it says; not DTSTAMP, which Google changes on every export). Dismissals use the same version.
+
+**Free blocks:** gaps of an hour or more between today's busy events, from now on, within 09:00 to 18:00 on weekdays, show as Focus time with your top Todo or In Progress Linear issue by priority and its picked skill (the model's pick, else the case default).
+
+### The Calendar tab
+
+**Today** or **Tomorrow** and a search. A summary line ("Daily standup in 14 min. Refinement at 14:00 has WEB-431, WEB-433. Free 16:00-18:00."), then **Next**, **Later today** (with the free blocks) and **Tomorrow**. Each row shows its time and how soon, the title, its length, attendee count and place, the linked items (each jumps to its row), the reason in violet, the button and its ▾ (also **Prepare in a new tab**). **×** hides a row until it changes.
+
+### Home and toasts
+
+Meetings starting within 30 minutes lead Home › Now with **Calendar ↗** and their button. A toast reminds of each one 10 minutes before. While you are in a meeting (a timed event, not shown as free, with someone besides you invited; a block of your own such as lunch or focus time never counts, busy or not), new toasts from Home, Slack and agents wait, and show as one ("3 updates while you were in Standup") once it ends. With Herdr closed, macOS notifications wait the same way and go out at the first check after the meeting, one as it was or several as one summary.
+
+### Privacy
+
+The secret address gives read access to your whole calendar. It sits in `calendar-url` in the Omnia data folder, readable only by you (600), never in a log or the process list; its state files keep only a hash of it. Only event titles, descriptions, times and attendee counts go to the model, never who is invited.
+
 ## Files
 
 | Path          | What                                                                 |
 | ------------- | -------------------------------------------------------------------- |
 | `view.js`     | The Home tab: header, Now and Today, toasts, the skills it hands the watcher, the picks and alerts for the tabs |
 | `alerts.js`   | What Home shows and toasts, the skills lists for the watcher, the picks file |
-| `summary.js`  | The violet summary line of the GitHub, Linear and Slack lists        |
+| `summary.js`  | The violet summary line of the GitHub, Linear, Slack and Calendar lists |
 | `settings.js` | The AI bay in ⚙ General: Watch my work and Model                     |
 | `knowledge.js` | The facts Slack adds about a PR or issue, the last 5 each           |
+| `agent-runs.js` | The agent runs the panel saw, a week of them, for the standup       |
 | `config.js`   | The saved setup, read safely by the panel and the watcher            |
 | `client.js`   | The panel's I/O: watcher start and stop, its files                   |
-| `service/`    | The watcher: GitHub through gh and Linear (`main.mjs`), PR changes (`watch.mjs`), issue changes (`watch-linear.mjs`), the AI's verdict and picks (`verdict.mjs`), Slack reads (`slack.mjs`), what Slack messages link to and keep (`watch-slack.mjs`), their verdict (`slack-verdict.mjs`) |
+| `service/`    | The watcher: GitHub through gh and Linear (`main.mjs`), PR changes (`watch.mjs`), issue changes (`watch-linear.mjs`), the AI's verdict and picks (`verdict.mjs`), Slack reads (`slack.mjs`), what Slack messages link to and keep (`watch-slack.mjs`), their verdict (`slack-verdict.mjs`), the ICS parser (`ics.mjs`), the calendar fetch (`calendar.mjs`), the day's events, links, actions, free blocks and meetings (`watch-calendar.mjs`), the model for events the rules can't place (`calendar-verdict.mjs`) |
 | `../slack/`   | The Slack tab (`view.js`), its groups and filters (`messages.js`), the ⚙ Slack section (`settings.js`) and its I/O: token, channels, files (`client.js`) |
+| `../calendar/` | The Calendar tab (`view.js`), its groups, Home's meetings, reminders, standup prompt and ▾ (`events.js`), toasts held in meetings (`hold.js`), the ⚙ Calendar section (`settings.js`) and its I/O: address, email, files (`client.js`) |
 | `../ai/`      | Shared with On-call: headless claude, finding node, claude and gh, requests, heartbeat, models |
 
-Data lives in the Omnia data folder under `hub/brain/`: `config.json` (with the watched Slack channels), `snapshot.json`, `linear-snapshot.json`, `alerts.json`, `verdicts.json`, `picks.json`, `skills.json`, `status.json`, and for Slack `slack-state.json` (where each source reads from, names), `slack.json`, `slack-verdicts.json` and `knowledge.json`. The Slack token is `hub/slack-token`.
+Data lives in the Omnia data folder under `hub/brain/`: `config.json` (with the watched Slack channels), `snapshot.json`, `linear-snapshot.json`, `alerts.json`, `verdicts.json`, `picks.json`, `skills.json`, `status.json`, and for Slack `slack-state.json` (where each source reads from, names), `slack.json`, `slack-verdicts.json` and `knowledge.json`, and for the calendar `calendar-source.json` (the last calendar read), `calendar-state.json` (when it was fetched), `calendar.json`, `calendar-verdicts.json` and `held-meeting.json` (the meeting notifications wait for); the panel's `agent-runs.json`. The Slack token is `hub/slack-token`, the calendar address `hub/calendar-url`.
 
-Tests: `node --test tests/brain.test.js tests/slack.test.js`.
+Tests: `node --test tests/brain.test.js tests/slack.test.js tests/calendar.test.js`.

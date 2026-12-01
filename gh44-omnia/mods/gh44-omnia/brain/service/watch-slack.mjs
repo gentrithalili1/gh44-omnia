@@ -27,13 +27,14 @@ import { getIssueSituation } from "./watch-linear.mjs";
 // What the model makes of a Slack item (slack-verdict.mjs).
 /** @typedef {import("./slack-verdict.mjs").SlackVerdict} SlackVerdict */
 // One thread (or message on its own) the panel shows: its newest message from someone else, the
-// messages before it (context), why it stays and what it links to. version: the newest message
+// messages before it (context), why it stays and what it links to (heldAt: its macOS notification
+// waits for a meeting to end). version: the newest message
 // and its edit, so an edit or a new reply is judged again.
 /**
  * @typedef {{
  *   id: string, version: string, channel: string, channelName: string, isDm: boolean, ts: string, threadTs: string, author: string,
  *   authorId: string | null, isBot: boolean, text: string, context: string[], permalink: string | null, why: KeepReason,
- *   links: SlackLink[], at: string, changedAt: string, verdict: SlackVerdict | null, notifiedAt: string | null,
+ *   links: SlackLink[], at: string, changedAt: string, verdict: SlackVerdict | null, notifiedAt: string | null, heldAt?: string | null,
  * }} SlackItem
  */
 

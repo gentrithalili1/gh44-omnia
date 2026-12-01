@@ -158,12 +158,12 @@ export function toPullRequestShape(item) {
 // An item with events: its facts, every event since it was last unchanged (since), and the model's
 // verdict on them once there is one. version: the item's version at its newest events, so my own
 // replies and pushes neither change it nor bring a dismissed alert back. ref: "#1291" or "WEB-431";
-// repo: a PR's repo, an issue's team.
+// repo: a PR's repo, an issue's team. heldAt: its macOS notification waits for a meeting to end.
 /**
  * @typedef {{
  *   kind: AlertKind, id: string, ref: string, number: number, title: string, url: string, repo: string, role: Role, situation: string,
  *   version: string, since: string, changedAt: string, events: AlertEvent[],
- *   verdict: import("./verdict.mjs").Verdict | null, notifiedAt: string | null,
+ *   verdict: import("./verdict.mjs").Verdict | null, notifiedAt: string | null, heldAt?: string | null,
  * }} Alert
  */
 // An item as alerts fold it: its facts, and whether it is still watched (an open PR, my open issue).

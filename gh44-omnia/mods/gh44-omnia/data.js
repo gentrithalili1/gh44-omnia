@@ -6,6 +6,7 @@ import * as linear from "./linear.js";
 import * as oncall from "./oncall/client.js";
 import * as brain from "./brain/client.js";
 import * as slack from "./slack/client.js";
+import * as calendar from "./calendar/client.js";
 import * as actions from "./actions.js";
 import { demo, demoSettings, findDemoAgent, toDemoOncallConfig } from "./demo.js";
 
@@ -40,10 +41,14 @@ export const loadBrainConfig = pick(brain.loadBrainConfig, async () => ({ ...(aw
 export const loadBrainStatus = pick(brain.loadBrainStatus, demo.loadBrainStatus);
 export const loadBrainAlerts = pick(brain.loadAlerts, demo.loadBrainAlerts);
 export const loadBrainPicks = pick(brain.loadPicks, demo.loadBrainPicks);
+export const loadAgentRuns = pick(brain.loadAgentRuns, demo.loadAgentRuns);
+export const saveAgentRuns = pick(brain.saveAgentRuns, demoSettings.refused);
 export const hasSlackToken = pick(slack.hasSlackToken, demo.hasSlackToken);
 export const loadSlackItems = pick(slack.loadSlackItems, demo.loadSlackItems);
 export const loadKnowledge = pick(slack.loadKnowledge, demo.loadKnowledge);
 export const copyText = pick(slack.copyText, demoSettings.refused);
+export const hasCalendarUrl = pick(calendar.hasCalendarUrl, demo.hasCalendarUrl);
+export const loadCalendar = pick(calendar.loadCalendar, demo.loadCalendar);
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.
@@ -69,3 +74,7 @@ export const loadSlackChannels = pick(slack.loadSlackChannels, demoSettings.load
 export const saveSlackToken = pick(slack.saveSlackToken, demoSettings.refused);
 export const removeSlackToken = pick(slack.removeSlackToken, demoSettings.refused);
 export const saveSlackChannels = pick(slack.saveSlackChannels, demoSettings.refused);
+export const loadCalendarInfo = pick(calendar.loadCalendarInfo, demoSettings.loadCalendarInfo);
+export const saveCalendarUrl = pick(calendar.saveCalendarUrl, demoSettings.refused);
+export const removeCalendarUrl = pick(calendar.removeCalendarUrl, demoSettings.refused);
+export const saveCalendarEmail = pick(calendar.saveCalendarEmail, demoSettings.refused);

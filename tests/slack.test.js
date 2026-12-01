@@ -36,7 +36,7 @@ test("the Slack tab shows on key 5, after On-call, only with a token and while s
   assert.equal(getShownTab({ saved: "slack", settings: noToken }), "home");
   const off = withSlackToken({ settings: getSettings({ saved: { shouldShowSlack: false } }), hasSlackToken: true });
   assert.equal(isTabShown({ tab: "slack", settings: off }), false);
-  assert.deepEqual(getTabOrder(undefined), ["home", "github", "linear", "oncall", "slack"]);
+  assert.deepEqual(getTabOrder(undefined), ["home", "github", "linear", "oncall", "slack", "calendar"]);
 });
 
 // ---------- linking and keep/drop ----------

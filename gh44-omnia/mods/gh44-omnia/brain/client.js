@@ -4,6 +4,7 @@
 import { exec, hc, appHome, readTextFile, writeTextFile } from "herdr";
 import { readBrainConfig, SERVICE_NAME } from "./config.js";
 import { readAlertsFile, readPicksFile } from "./alerts.js";
+import { readAgentRuns } from "./agent-runs.js";
 import { findNode, findClaude, findGh, sendRequest, touchServiceHeartbeat, lastLine, NODE_FLAGS, NO_NODE } from "../ai/client.js";
 
 const getDataFolder = () => `${appHome()}/hub`;
@@ -13,6 +14,7 @@ const getStatusFile = () => `${getBrainFolder()}/status.json`;
 const getAlertsFile = () => `${getBrainFolder()}/alerts.json`;
 const getSkillsFile = () => `${getBrainFolder()}/skills.json`;
 const getPicksFile = () => `${getBrainFolder()}/picks.json`;
+const getAgentRunsFile = () => `${getBrainFolder()}/agent-runs.json`;
 const getServiceFile = () => `${appHome()}/mods/gh44-omnia/brain/service/main.mjs`;
 const NO_GH = "The GitHub CLI (gh) was not found. Install it and run gh auth login.";
 
@@ -131,3 +133,9 @@ export const saveSkillLists = (lists) => writeBrainFile({ file: getSkillsFile(),
 export const requestCheckNow = () => sendRequest({ folder: getBrainFolder(), name: "check-now" });
 
 export const touchHeartbeat = () => touchServiceHeartbeat(getBrainFolder());
+
+// The agent runs the panel saw (agent-runs.js), for the standup.
+export const loadAgentRuns = async () => readAgentRuns(parseJson(await readTextFile(getAgentRunsFile())));
+
+/** @param {import("./agent-runs.js").AgentRun[]} runs */
+export const saveAgentRuns = (runs) => writeBrainFile({ file: getAgentRunsFile(), value: { runs } });

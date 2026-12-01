@@ -1,5 +1,5 @@
-// The Home tab: what the Brain watcher found on my PRs, Linear issues and Slack that needs me, now and
-// today, each with the skill the AI picked. It reads the files the watcher writes (also the picks
+// The Home tab: what the Brain watcher found on my PRs, Linear issues, Slack and calendar that needs
+// me, now and today, each with the skill the AI picked. It reads the files the watcher writes (also the picks
 // the GitHub and Linear rows show), toasts new alerts, keeps the watcher's heartbeat fresh, and
 // hands it the GitHub and Linear tabs' skills (brain/skills.json).
 import { div, svg } from "gpui-kit";
@@ -14,8 +14,12 @@ import { loadBrainConfig, loadBrainStatus, loadBrainAlerts, loadBrainPicks, save
 
 /** @typedef {import("./service/watch.mjs").Alert} Alert */
 /** @typedef {import("./service/watch.mjs").WatchEvent} WatchEvent */
-// A Home row: an alert on a PR or issue, or a Slack message (its row comes from the Slack tab).
-/** @typedef {{ kind: "alert", at: string, alert: Alert } | { kind: "slack", at: string, item: import("./service/watch-slack.mjs").SlackItem }} HomeEntry */
+// A Home row: an alert on a PR or issue, a Slack message, or a meeting about to start (their rows
+// come from the Slack and Calendar tabs).
+/**
+ * @typedef {{ kind: "alert", at: string, alert: Alert } | { kind: "slack", at: string, item: import("./service/watch-slack.mjs").SlackItem }
+ *   | { kind: "calendar", at: string, event: import("./service/watch-calendar.mjs").CalendarEvent }} HomeEntry
+ */
 
 const STORE = {
   // Alerts closed with ×, by version: a change on the item brings one back.
@@ -189,7 +193,7 @@ export class HomeView {
     if (!isDemo()) this.toastNew();
   }
 
-  // A toast per new needs-you alert. The very first read only remembers what is there.
+  // A toast per new needs-you alert (held while in a meeting). The very first read only remembers what is there.
   toastNew() {
     if (!Array.isArray(shared(STORE.toasted))) {
       setShared(STORE.toasted, state.alerts.map(dismissKey).slice(-KEEP_KEYS));
@@ -198,7 +202,7 @@ export class HomeView {
     const fresh = getUntoasted({ alerts: state.alerts, toasted: getKeys(STORE.toasted) });
     addKeys({ store: STORE.toasted, keys: fresh.map(dismissKey) });
     for (const a of fresh) {
-      notify({
+      this.hub.calendarView.notifyOrHold({
         title: `${a.ref} · ${a.verdict?.reason ?? a.title}`,
         body: a.title,
         level: a.verdict?.urgency === "now" ? "warning" : "info",
@@ -207,7 +211,13 @@ export class HomeView {
     }
   }
 
-  // What Home lists: the alerts and the Slack messages that need you, now and today, newest first.
+  // Every alert the watcher keeps, also the ones that don't need you: what the standup sums up.
+  allAlerts() {
+    return state.alerts;
+  }
+
+  // What Home lists: the alerts and the Slack messages that need you, now and today, newest first;
+  // the meetings about to start lead Now.
   /** @returns {{ now: HomeEntry[], today: HomeEntry[] }} */
   getShown() {
     const alerts = getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) });
@@ -217,7 +227,9 @@ export class HomeView {
       ...list.map((alert) => ({ kind: /** @type {const} */ ("alert"), at: alert.changedAt, alert })),
       ...items.map((item) => ({ kind: /** @type {const} */ ("slack"), at: item.at, item })),
     ].sort((a, b) => b.at.localeCompare(a.at));
-    return { now: merge({ alerts: alerts.now, items: slack.now }), today: merge({ alerts: alerts.today, items: slack.today }) };
+    /** @type {HomeEntry[]} */
+    const soon = this.hub.calendarView.forHome().map((event) => ({ kind: /** @type {const} */ ("calendar"), at: event.start, event }));
+    return { now: [...soon, ...merge({ alerts: alerts.now, items: slack.now })], today: merge({ alerts: alerts.today, items: slack.today }) };
   }
 
   // The tab's badge: how many need you now.
@@ -256,7 +268,7 @@ export class HomeView {
       elements.push(this.hub.listHeader({ id: `home-${group.id}`, label: group.label, count: group.items.length }));
       if (this.hub.isGroupCollapsed(`home-${group.id}`)) continue;
       for (const entry of group.items) {
-        const row = entry.kind === "alert" ? this.alertRow(entry.alert) : this.hub.slackView.homeRow(entry.item);
+        const row = this.entryRow(entry);
         rows.push({ ...row, index: elements.length });
         elements.push(row.element);
       }
@@ -268,6 +280,20 @@ export class HomeView {
       .child(v_flex().id("home-list").flex_1().min_h(0).pt(4).pb(4).overflow_y_scrollbar().track_scroll(this.hub.scroll)
         .on_mouse_down("left", () => this.hub.handle.focus())
         .children(isEmpty ? [this.emptyState()] : elements));
+  }
+
+  /** @param {HomeEntry} entry */
+  entryRow(entry) {
+    switch (entry.kind) {
+      case "alert": return this.alertRow(entry.alert);
+      case "slack": return this.hub.slackView.homeRow(entry.item);
+      case "calendar": return this.hub.calendarView.homeRow(entry.event);
+      default: {
+        /** @type {never} */
+        const unknownKind = entry;
+        return unknownKind;
+      }
+    }
   }
 
   // Tuesday, 1 December · 1 now · 2 today, then [↻ Check now] and when the last check ran.
@@ -388,7 +414,7 @@ export class HomeView {
         .bg(t.surface).border(1).border_color(t.border)
         .child(svg(icon("sparkle")).size(24).text_color(palette(t).ai)))
       .child(div().text_size(18).font_bold().text_color(t.foreground).child("Home"))
-      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs, Linear issues and Slack messages that need you."))
+      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs, Linear issues, Slack messages and meetings that need you."))
       .child(button({ id: "home-open-settings", label: "Open settings", variant: "primary", onClick: openSettings }));
   }
 }

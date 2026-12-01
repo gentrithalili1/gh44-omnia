@@ -1,4 +1,4 @@
-// The ⚙ settings view: General · GitHub · Linear · On-call · Slack, shown in the Omnia panel in place of its list.
+// The ⚙ settings view: General · GitHub · Linear · On-call · Slack · Calendar, shown in the Omnia panel in place of its list.
 // Groups are bays of strips and control rows (controls.js). It owns its inputs and edit state; the
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
@@ -17,14 +17,18 @@ import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { BrainSettings } from "./brain/settings.js";
 import { SlackSettings } from "./slack/settings.js";
+import { CalendarSettings } from "./calendar/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn, getSidebarLayout } from "./omnia-sidebar.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
 } from "./settings.js";
 
-/** @typedef {"general" | "github" | "linear" | "oncall" | "slack"} SectionId */
-/** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId | import("./slack/settings.js").SlackInputId} InputId */
+/** @typedef {"general" | "github" | "linear" | "oncall" | "slack" | "calendar"} SectionId */
+/**
+ * @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId | import("./slack/settings.js").SlackInputId
+ *   | import("./calendar/settings.js").CalendarInputId} InputId
+ */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
 /** @typedef {{ value: string, label: string }} SelectOption */
@@ -50,6 +54,7 @@ const SECTIONS = [
   { id: "linear", label: "Linear", iconName: "linear" },
   { id: "oncall", label: "On-call", iconName: "oncall" },
   { id: "slack", label: "Slack", iconName: "slack" },
+  { id: "calendar", label: "Calendar", iconName: "calendar" },
 ];
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
@@ -110,9 +115,13 @@ export class SettingsView {
    *   getCaseMatches: (params: { tab: SkillTab, situation: Situation }) => { count: number, refs: string[] } | null,
    *   getGroupOptions: () => SelectOption[],
    *   onSlackTokenChange: () => void,
+   *   onCalendarUrlChange: () => void,
    * }} host
    */
-  constructor({ session, getSettings, patchSettings, saveSkills, onLinearKeyChange, reloadRepoSkills, focusPanel, openSelect, openCaseEditor, getCaseMatches, getGroupOptions, onSlackTokenChange }) {
+  constructor({
+    session, getSettings, patchSettings, saveSkills, onLinearKeyChange, reloadRepoSkills, focusPanel, openSelect, openCaseEditor, getCaseMatches, getGroupOptions,
+    onSlackTokenChange, onCalendarUrlChange,
+  }) {
     this.session = session;
     this.getSettings = getSettings;
     this.patchSettings = patchSettings;
@@ -174,6 +183,11 @@ export class SettingsView {
       openSettingSelect: (params) => this.openSettingSelect(params),
       onTokenChange: () => onSlackTokenChange(),
     });
+    this.calendar = new CalendarSettings({
+      trackFocus: (params) => this.trackFocus(params),
+      isFocused: (id) => this.focusedInput === id,
+      onUrlChange: () => onCalendarUrlChange(),
+    });
   }
 
   isOncallShown() {
@@ -219,6 +233,7 @@ export class SettingsView {
     if (this.sectionId === "oncall") this.oncall.open(cx);
     if (this.sectionId === "general") this.brain.open(cx);
     if (this.sectionId === "slack") this.slack.open(cx);
+    if (this.sectionId === "calendar") this.calendar.open(cx);
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
@@ -407,6 +422,7 @@ export class SettingsView {
               if (section.id === "oncall") this.oncall.open(cx);
               if (section.id === "general") this.brain.open(cx);
               if (section.id === "slack") this.slack.open(cx);
+              if (section.id === "calendar") this.calendar.open(cx);
               cx.notify();
             }))
           .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.accent : t.muted))
@@ -434,6 +450,8 @@ export class SettingsView {
         return this.oncall.groups();
       case "slack":
         return this.slack.groups();
+      case "calendar":
+        return this.calendar.groups();
       default: {
         /** @type {never} */
         const unknownSection = this.sectionId;
@@ -461,6 +479,10 @@ export class SettingsView {
           toggleRow({
             id: "slack", label: "Show the Slack tab", help: "Once a Slack token is saved in ⚙ Slack.", isOn: settings.shouldShowSlack,
             onToggle: () => this.patchSettings({ shouldShowSlack: !settings.shouldShowSlack }),
+          }),
+          toggleRow({
+            id: "calendar", label: "Show the Calendar tab", help: "Once a calendar address is saved in ⚙ Calendar.", isOn: settings.shouldShowCalendar,
+            onToggle: () => this.patchSettings({ shouldShowCalendar: !settings.shouldShowCalendar }),
           }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],

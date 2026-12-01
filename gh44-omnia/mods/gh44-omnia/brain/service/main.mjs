@@ -3,13 +3,16 @@
 // and my open Linear issues with the panel's Linear key, turns what changed into alerts, and writes
 // them to disk, where the Omnia panel's Home tab reads them. The model's skill per item (picks.json)
 // goes to the GitHub and Linear rows. With a Slack token, it also reads my mentions, DMs and watched
-// channels (slack.json), and keeps the facts they add about my work (knowledge.json).
+// channels (slack.json), and keeps the facts they add about my work (knowledge.json). With a calendar
+// address, it reads my calendar for today and tomorrow (calendar.json), and holds macOS
+// notifications while I am in a meeting.
 // It runs under herdr-core (`hc run --name gh44-brain`), so it keeps going while the Herdr window
 // is closed, and stops when "Watch my work" is switched off.
 //
 //   main.mjs run --home <dir>                          check until stopped or switched off
 //   main.mjs slack-auth --home <dir> --token-file <f>  who a Slack token is (the panel's check before saving it)
 //   main.mjs slack-channels --home <dir>               the Slack channels I am in, for the channel picker
+//   main.mjs calendar-check --home <dir> --url-file <f> the calendar behind an address: its name and event count
 //
 // <dir> is the Omnia mod's data folder. The panel asks for a check by dropping a file in
 // <dir>/brain/requests.
@@ -38,6 +41,14 @@ import { keepMessages, toWorkItems, advanceCursors, foldSlackItems, readSlackFil
 import { buildSlackPrompt, parseSlackVerdicts, ruleSlackVerdict, pickSlackWork, slackVerdictKey, getUnjudged, countUrgentSlackCalls } from "./slack-verdict.mjs";
 import { readSlackToken, readSlack, readSlackState, lookUpPermalinks, getSlackAccount, listMemberChannels, createSlackClient } from "./slack.mjs";
 import { addKnowledge, readKnowledgeFile, pruneKnowledge } from "../knowledge.js";
+import { hash } from "./watch.mjs";
+import { expandEvents, pruneEvents } from "./ics.mjs";
+import {
+  getCalendarWindow, toCalendarDay, isInMeeting, toFeedUrl, nextCalendarSource, shouldFetchCalendar, readCalendarFailure,
+  toAlertNotification, toSlackNotification, getPendingNotifications, toReleasedNotification,
+} from "./watch-calendar.mjs";
+import { buildCalendarPrompt, parseCalendarVerdicts, applyCalendarVerdict, pickCalendarWork, calendarVerdictKey } from "./calendar-verdict.mjs";
+import { readCalendarUrl, fetchCalendar, readCalendarSource, readFetchState } from "./calendar.mjs";
 
 const MINUTE_MS = 60_000;
 // While waiting for the next check, the requests folder is looked at this often.
@@ -49,7 +60,6 @@ const GH_TIMEOUT_MS = 60_000;
 const GH_MAX_BUFFER = 20 * 1024 * 1024;
 const MINE_QUERY = "is:pr is:open author:@me archived:false";
 const REVIEW_QUERY = "is:pr is:open review-requested:@me archived:false";
-const MAX_SUBTITLE = 120;
 // A verdict is one short toolless answer: longer than this, it is stuck, and the rules decide.
 const VERDICT_TIMEOUT_MS = MINUTE_MS;
 
@@ -108,7 +118,9 @@ const LOOKUP_QUERY = `query($ids: [ID!]!) {
   } }
 }`;
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { home: { type: "string" }, "token-file": { type: "string" } } });
+const { positionals, values } = parseArgs({
+  allowPositionals: true, options: { home: { type: "string" }, "token-file": { type: "string" }, "url-file": { type: "string" } },
+});
 const [command] = positionals;
 if (!values.home) {
   print({ status: "error", reason: "failed", message: "--home is required" });
@@ -132,7 +144,15 @@ const paths = {
   slack: join(BRAIN, "slack.json"),
   slackVerdicts: join(BRAIN, "slack-verdicts.json"),
   knowledge: join(BRAIN, "knowledge.json"),
+  calendarUrl: join(values.home, "calendar-url"),
+  calendarSource: join(BRAIN, "calendar-source.json"),
+  calendarState: join(BRAIN, "calendar-state.json"),
+  calendar: join(BRAIN, "calendar.json"),
+  calendarVerdicts: join(BRAIN, "calendar-verdicts.json"),
+  heldMeeting: join(BRAIN, "held-meeting.json"),
 };
+// The machine's zone: today and tomorrow are its days. Read each check: the laptop may travel.
+const getMachineZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** @typedef {import("../config.js").BrainConfig} BrainConfig */
 /** @typedef {import("./watch.mjs").WatchedPullRequest} WatchedPullRequest */
@@ -357,10 +377,12 @@ async function judgeQuiet({ config, quiet, issue, skills }) {
 }
 
 // Herdr toasts while the panel's heartbeat is fresh; without it, macOS does, once per alert version.
-/** @param {Alert} alert @returns {Promise<Alert>} */
-async function notifyOutsideHerdr(alert) {
-  if (!alert.verdict?.needsYou || alert.notifiedAt || (await isHeartbeatFresh(paths.heartbeat))) return alert;
-  await showMacNotification({ title: `${alert.ref} · ${alert.repo}`, subtitle: alert.title.slice(0, MAX_SUBTITLE), body: alert.verdict.reason, isSoundOn: true });
+// In a meeting (isQuiet), it is held (heldAt) and released after it (releaseHeldNotifications).
+/** @param {{ alert: Alert, isQuiet: boolean }} params @returns {Promise<Alert>} */
+async function notifyOutsideHerdr({ alert, isQuiet }) {
+  if (!alert.verdict?.needsYou || alert.notifiedAt || alert.heldAt || (await isHeartbeatFresh(paths.heartbeat))) return alert;
+  if (isQuiet) return { ...alert, heldAt: new Date().toISOString() };
+  await showMacNotification({ ...toAlertNotification(alert), isSoundOn: true });
   return { ...alert, notifiedAt: new Date().toISOString() };
 }
 
@@ -442,18 +464,52 @@ async function judgeSlack({ config, batch, skills }) {
 }
 
 // Herdr toasts while the panel's heartbeat is fresh; without it, macOS does, once per message version.
-/** @param {SlackItem} item @returns {Promise<SlackItem>} */
-async function notifySlackOutsideHerdr(item) {
-  if (!item.verdict?.needsYou || item.notifiedAt || (await isHeartbeatFresh(paths.heartbeat))) return item;
-  await showMacNotification({ title: `${item.author} · ${item.isDm ? "DM" : `#${item.channelName}`}`, subtitle: item.verdict.reason, body: item.text.slice(0, MAX_SUBTITLE), isSoundOn: true });
+// In a meeting (isQuiet), it is held (heldAt) and released after it.
+/** @param {{ item: SlackItem, isQuiet: boolean }} params @returns {Promise<SlackItem>} */
+async function notifySlackOutsideHerdr({ item, isQuiet }) {
+  if (!item.verdict?.needsYou || item.notifiedAt || item.heldAt || (await isHeartbeatFresh(paths.heartbeat))) return item;
+  if (isQuiet) return { ...item, heldAt: new Date().toISOString() };
+  await showMacNotification({ ...toSlackNotification(item), isSoundOn: true });
   return { ...item, notifiedAt: new Date().toISOString() };
+}
+
+// After a meeting: the macOS notifications held in it, as one summary when more than one. With
+// Herdr open, the panel toasts them, so they are only let go. Kept in alerts.json and slack.json.
+/** @param {{ alerts: Record<string, Alert>, at: string }} params @returns {Promise<Record<string, Alert>>} */
+async function releaseHeldNotifications({ alerts, at }) {
+  const slackFile = readSlackFile(await readJson(paths.slack));
+  const pending = getPendingNotifications({ alerts: Object.values(alerts), slackItems: Object.values(slackFile.items) });
+  if (pending.length === 0) {
+    await rm(paths.heldMeeting, { force: true });
+    return alerts;
+  }
+  const isHerdrOpen = await isHeartbeatFresh(paths.heartbeat);
+  if (!isHerdrOpen) {
+    const meeting = await readJson(paths.heldMeeting);
+    const notification = toReleasedNotification({ pending, meetingTitle: typeof meeting?.title === "string" ? meeting.title : null });
+    if (notification) await showMacNotification({ ...notification, isSoundOn: true });
+  }
+  /** @template {{ heldAt?: string | null, notifiedAt: string | null }} T @param {T} item @returns {T} */
+  const release = (item) => ({ ...item, heldAt: null, notifiedAt: isHerdrOpen ? item.notifiedAt : at });
+  const ids = (/** @type {"alert" | "slack"} */ kind) => new Set(pending.filter((p) => p.kind === kind).map((p) => p.id));
+  const alertIds = ids("alert");
+  const slackIds = ids("slack");
+  const nextAlerts = Object.fromEntries(Object.entries(alerts).map(([id, a]) => [id, alertIds.has(id) ? release(a) : a]));
+  await writeJson(paths.alerts, { checkedAt: at, items: nextAlerts });
+  if (slackIds.size > 0) {
+    const items = Object.fromEntries(Object.entries(slackFile.items).map(([id, s]) => [id, slackIds.has(id) ? release(s) : s]));
+    await writeJson(paths.slack, { ...slackFile, items });
+  }
+  await rm(paths.heldMeeting, { force: true });
+  log(`Released ${pending.length} notifications held in a meeting`);
+  return nextAlerts;
 }
 
 // The Slack part of a check, first half: read Slack and fold the news into slack.json, with the
 // cached verdicts (per message version) applied. Returns the items and verdicts the second half
 // judges, and the model calls its mentions and DMs claim ahead of quiet Linear picks.
-/** @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[] }} params */
-async function readSlackPart({ config, at, workItems }) {
+/** @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[], isQuiet: boolean }} params */
+async function readSlackPart({ config, at, workItems, isQuiet }) {
   const { check, state } = await checkSlack({ config, at, workItems });
   let items = foldSlackItems({ saved: readSlackFile(await readJson(paths.slack)).items, check, now: at });
   const lastError = describeSlackFailure(check);
@@ -468,7 +524,7 @@ async function readSlackPart({ config, at, workItems }) {
   const verdicts = Object.fromEntries(Object.entries(cachedVerdicts).filter(([key]) => keys.has(key)));
   for (const item of getUnjudged(Object.values(items))) {
     const verdict = verdicts[slackVerdictKey(item)];
-    if (verdict) items = { ...items, [item.id]: await notifySlackOutsideHerdr({ ...item, verdict }) };
+    if (verdict) items = { ...items, [item.id]: await notifySlackOutsideHerdr({ item: { ...item, verdict }, isQuiet }) };
   }
   return { items, verdicts, lastError, reserved: countUrgentSlackCalls({ items: getUnjudged(Object.values(items)), verdicts }) };
 }
@@ -476,20 +532,21 @@ async function readSlackPart({ config, at, workItems }) {
 // The Slack part of a check, second half: batches of 10 for the model calls the check has left
 // (mentions and DMs first), the rules for what the model could not answer, and the rules as a
 // stand-in (waiting) for what waits for a later check, so a mention or DM reaches Home now. The
-// facts the model found go to knowledge.json, kept only for work still in flight. Returns how many wait.
+// facts the model found go to knowledge.json, kept only for work still in flight. Returns how many
+// wait, and the model calls it made.
 /**
- * @param {{ config: BrainConfig, at: string, skills: SkillLists, callsLeft: number, workItems: import("./watch-slack.mjs").WorkItem[] }
+ * @param {{ config: BrainConfig, at: string, skills: SkillLists, callsLeft: number, workItems: import("./watch-slack.mjs").WorkItem[], isQuiet: boolean }
  *   & Awaited<ReturnType<typeof readSlackPart>>} params
- * @returns {Promise<number>}
+ * @returns {Promise<{ waiting: number, calls: number }>}
  */
-async function judgeSlackPart({ config, at, skills, callsLeft, workItems, items: read, verdicts, lastError }) {
+async function judgeSlackPart({ config, at, skills, callsLeft, workItems, isQuiet, items: read, verdicts, lastError }) {
   let items = read;
   const writeItems = () => writeJson(paths.slack, { checkedAt: at, lastError, items });
   const work = pickSlackWork({ items: getUnjudged(Object.values(items)), verdicts, callsLeft });
   let knowledge = readKnowledgeFile(await readJson(paths.knowledge));
   /** @param {{ id: string, verdict: SlackVerdict }} params */
   const decide = async ({ id, verdict }) => {
-    items = { ...items, [id]: await notifySlackOutsideHerdr({ ...items[id], verdict }) };
+    items = { ...items, [id]: await notifySlackOutsideHerdr({ item: { ...items[id], verdict }, isQuiet }) };
   };
   for (const batch of work.batches) {
     const answered = await judgeSlack({ config, batch, skills });
@@ -509,16 +566,191 @@ async function judgeSlackPart({ config, at, skills, callsLeft, workItems, items:
   await writeItems();
   await writeJson(paths.slackVerdicts, { items: verdicts });
   await writeJson(paths.knowledge, { items: pruneKnowledge({ knowledge, urls: workItems.map((w) => w.url) }) });
-  return work.waiting.length;
+  return { waiting: work.waiting.length, calls: work.batches.length };
 }
 
+/** @typedef {import("./watch-calendar.mjs").CalendarFailure} CalendarFailure */
+// The calendar part's first half: off (no address), or the occurrences read, why the last read
+// failed, and the machine's zone this check reads its days in.
+/**
+ * @typedef {{ status: "off" }
+ *   | { status: "on", name: string | null, occurrences: import("./ics.mjs").Occurrence[], lastError: CalendarFailure | null, timeZone: string }} CalendarRead
+ */
+
+/** @param {CalendarFailure} reason @returns {string} */
+const describeCalendarFailure = (reason) => {
+  switch (reason) {
+    case "badUrl": return "The calendar address is not a web address. Paste the secret iCal address in ⚙ Calendar.";
+    case "notFound": return "The calendar address no longer works (reset or unpublished). Paste the new one in ⚙ Calendar.";
+    case "denied": return "The calendar turned the address down. Paste the secret iCal address in ⚙ Calendar.";
+    case "http": return "The calendar could not be read; it is tried again soon.";
+    case "badIcs": return "The address answered with no calendar. Paste the secret iCal address in ⚙ Calendar.";
+    case "timeout": return "The calendar took too long to answer; it is tried again soon.";
+    case "network": return "The calendar could not be reached; it is tried again soon.";
+    case "unreadable": return "The calendar could not be read; it is fetched again on the next check.";
+    default: {
+      /** @type {never} */
+      const unknownReason = reason;
+      return unknownReason;
+    }
+  }
+};
+
+// The calendar part of a check, first half: the feed fetched (at most every CALENDAR_FETCH_MINUTES;
+// between fetches, and when one fails, the last calendar read) and expanded over the days read. off:
+// no address saved (what it kept goes too). The meeting now, if any, holds macOS notifications.
+// The calendar kept keeps recurring events and the others that end inside the days read.
+/**
+ * @param {{ config: BrainConfig, at: string, timeZone: string }} params
+ * @returns {Promise<CalendarRead>}
+ */
+async function readCalendarPart({ config, at, timeZone }) {
+  const read = await readCalendarUrl(paths.calendarUrl);
+  switch (read.status) {
+    case "missing":
+      await Promise.all([paths.calendarSource, paths.calendarState, paths.calendarVerdicts].map((path) => rm(path, { force: true })));
+      return { status: "off" };
+    case "error":
+      log("Calendar address could not be read");
+      return { status: "on", name: null, occurrences: [], lastError: "unreadable", timeZone };
+    case "found": break;
+    default: {
+      /** @type {never} */
+      const unknownStatus = read;
+      return unknownStatus;
+    }
+  }
+  const feed = toFeedUrl(read.url);
+  if (feed.status === "failed") return { status: "on", name: null, occurrences: [], lastError: feed.reason, timeZone };
+  const window = getCalendarWindow({ now: at, timeZone });
+  const urlKey = hash(feed.url);
+  const saved = readCalendarSource(await readJson(paths.calendarSource));
+  let source = saved?.urlKey === urlKey ? saved : null;
+  /** @type {CalendarFailure | null} */
+  let lastError = null;
+  if (shouldFetchCalendar({ state: readFetchState(await readJson(paths.calendarState)), urlKey, now: at })) {
+    const response = await fetchCalendar({ url: feed.url, source });
+    const next = nextCalendarSource({ source, response, urlKey, now: at });
+    source = next.source ? { ...next.source, events: pruneEvents({ events: next.source.events, before: window.lookback, timeZone }) } : null;
+    lastError = next.lastError;
+    if (lastError) log(`Calendar fetch failed: ${lastError}`);
+    await writeJson(paths.calendarState, { urlKey, attemptedAt: at });
+    if (source) await writeJson(paths.calendarSource, source);
+    else await rm(paths.calendarSource, { force: true });
+  } else {
+    const before = await readJson(paths.calendar);
+    lastError = readCalendarFailure(before?.lastReason);
+  }
+  const occurrences = source
+    ? expandEvents({ events: source.events, from: window.lookback, to: window.end, timeZone, myEmail: config.calendarEmail })
+    : [];
+  return { status: "on", name: source?.name ?? null, occurrences, lastError, timeZone };
+}
+
+// The model's actions for a batch of events the rules can't place, toolless; none when it fails.
+/** @param {{ config: BrainConfig, batch: import("./watch-calendar.mjs").CalendarEvent[] }} params */
+async function judgeCalendar({ config, batch }) {
+  try {
+    const text = await askModel({ prompt: buildCalendarPrompt({ events: batch }), config });
+    return text === null ? {} : parseCalendarVerdicts({ text, events: batch });
+  } catch (error) {
+    log(`Calendar: model failed on ${batch.length} events: ${toMessage(error)}`);
+    return {};
+  }
+}
+
+// The calendar part of a check, second half: today's and tomorrow's events linked to my work, with
+// their actions (the rules', cached model answers per event version, then the model with the calls
+// the check has left), and today's free blocks with the issue that fits them, in calendar.json.
+/**
+ * @param {{ config: BrainConfig, at: string, calendar: CalendarRead, workItems: import("./watch-slack.mjs").WorkItem[],
+ *   skills: SkillLists, issues: import("./watch-linear.mjs").IssueSnapshotItem[], picks: Record<string, { skill: string }>, callsLeft: number }} params
+ */
+async function judgeCalendarPart({ config, at, calendar, workItems, skills, issues, picks, callsLeft }) {
+  if (calendar.status === "off") {
+    await writeJson(paths.calendar, { checkedAt: at, lastError: null, lastReason: null, name: null, events: [], freeBlocks: [] });
+    return;
+  }
+  const day = toCalendarDay({ occurrences: calendar.occurrences, now: at, timeZone: calendar.timeZone, workItems, skills, issues, picks });
+  /** @type {Record<string, import("./calendar-verdict.mjs").CalendarVerdict>} */
+  const cachedVerdicts = (await readJson(paths.calendarVerdicts))?.items ?? {};
+  const keys = new Set(day.events.map(calendarVerdictKey));
+  const verdicts = Object.fromEntries(Object.entries(cachedVerdicts).filter(([key]) => keys.has(key)));
+  const work = pickCalendarWork({ events: day.events, verdicts, callsLeft });
+  for (const batch of work.batches) {
+    const answered = await judgeCalendar({ config, batch });
+    for (const event of batch) {
+      const verdict = answered[event.id];
+      if (verdict) verdicts[calendarVerdictKey(event)] = verdict;
+    }
+  }
+  const events = day.events.map((event) => {
+    const verdict = event.actionSource === "waiting" ? verdicts[calendarVerdictKey(event)] : undefined;
+    return verdict ? applyCalendarVerdict({ event, verdict }) : event;
+  });
+  await writeJson(paths.calendarVerdicts, { items: verdicts });
+  await writeJson(paths.calendar, {
+    checkedAt: at, lastError: calendar.lastError ? describeCalendarFailure(calendar.lastError) : null, lastReason: calendar.lastError,
+    name: calendar.name, events, freeBlocks: day.freeBlocks,
+  });
+}
+
+// The panel's check of an address before it is kept: the calendar's name and how many events it has.
+/** @param {string} file */
+async function checkCalendarUrl(file) {
+  const read = await readCalendarUrl(file);
+  if (read.status !== "found") return { status: "error", reason: "failed", message: read.status === "error" ? describeCalendarFailure("unreadable") : "No calendar address" };
+  const feed = toFeedUrl(read.url);
+  if (feed.status === "failed") return { status: "error", reason: feed.reason, message: describeCalendarFailure(feed.reason) };
+  const response = await fetchCalendar({ url: feed.url, source: null });
+  switch (response.status) {
+    case "success": return { status: "success", name: response.name, eventCount: response.events.length };
+    case "notModified": return { status: "error", reason: "http", message: describeCalendarFailure("http") };
+    case "failed": return { status: "error", reason: response.reason, message: describeCalendarFailure(response.reason) };
+    default: {
+      /** @type {never} */
+      const unknownStatus = response;
+      return unknownStatus;
+    }
+  }
+}
 
 // One check: fetch GitHub and Linear, compare with the last snapshots, fold the events into the
 // alerts, then a verdict per changed alert (cached ones reused), and with the calls left a skill for
-// quiet issues, at most MAX_CALLS_PER_CHECK in all. Returns the GitHub snapshot and how many
-// alerts still wait for a verdict.
+// quiet issues, at most MAX_CALLS_PER_CHECK in all; Slack and then the calendar get the calls left.
+// Returns the GitHub snapshot and how many alerts still wait for a verdict. The calendar is read
+// first (a meeting now holds macOS notifications); when GitHub fails, it still shows, without links.
 /** @param {{ config: BrainConfig, at: string }} params */
 async function check({ config, at }) {
+  const timeZone = getMachineZone();
+  // A calendar that can't be read or parsed shows as unreadable on the tab.
+  /** @type {CalendarRead} */
+  // The calendar kept goes too, so the next check fetches it again.
+  const calendar = await readCalendarPart({ config, at, timeZone }).catch(async (error) => {
+    log(`Calendar part failed: ${toMessage(error)}`);
+    await Promise.all([paths.calendarSource, paths.calendarState].map((path) => rm(path, { force: true })));
+    return { status: "on", name: null, occurrences: [], lastError: "unreadable", timeZone };
+  });
+  const meeting = calendar.status === "on" ? isInMeeting({ events: calendar.occurrences, now: at }) : null;
+  const isQuiet = meeting !== null;
+  // The meeting the held notifications came in, for their summary afterwards.
+  if (meeting && !(await readJson(paths.heldMeeting))) await writeJson(paths.heldMeeting, { title: meeting.title });
+  try {
+    return await checkWork({ config, at, calendar, isQuiet });
+  } catch (error) {
+    const skills = readSkillLists(await readJson(paths.skills));
+    await judgeCalendarPart({ config, at, calendar, workItems: [], skills, issues: [], picks: {}, callsLeft: 0 })
+      .catch((calendarError) => log(`Calendar part failed: ${toMessage(calendarError)}`));
+    throw error;
+  }
+}
+
+// The check's GitHub, Linear and Slack parts, then the calendar's second half with the work they
+// found. Out of a meeting, the macOS notifications held in it go out.
+/**
+ * @param {{ config: BrainConfig, at: string, calendar: CalendarRead, isQuiet: boolean }} params
+ */
+async function checkWork({ config, at, calendar, isQuiet }) {
   const saved = readSnapshot(await readJson(paths.snapshot));
   const { login, prs } = await fetchWatched(config);
   // Another login is a new baseline.
@@ -547,14 +779,14 @@ async function check({ config, at }) {
   // Slack is read before the calls are shared out: its mentions and DMs go ahead of quiet picks.
   // Its failures stay in its own part.
   const workItems = toWorkItems({ prs: Object.values(next.items), issues: Object.values(issues?.items ?? {}), login });
-  const slack = await readSlackPart({ config, at, workItems }).catch((error) => {
+  const slack = await readSlackPart({ config, at, workItems, isQuiet }).catch((error) => {
     log(`Slack part failed: ${toMessage(error)}`);
     return null;
   });
   const work = pickWork({ alerts: Object.values(alerts).filter((a) => !a.verdict), verdicts: cachedVerdicts, quiet, reserved: slack?.reserved ?? 0 });
   /** @param {{ id: string, verdict: Verdict }} params */
   const decide = async ({ id, verdict }) => {
-    alerts = { ...alerts, [id]: await notifyOutsideHerdr({ ...alerts[id], verdict }) };
+    alerts = { ...alerts, [id]: await notifyOutsideHerdr({ alert: { ...alerts[id], verdict }, isQuiet }) };
     await writeJson(paths.alerts, { checkedAt: at, items: alerts });
   };
   for (const cached of work.cached) await decide(cached);
@@ -586,14 +818,23 @@ async function check({ config, at }) {
     log(`${issue.identifier} → ${verdict.skill ?? "open"}: ${verdict.reason}`);
   }
   await writeVerdicts();
-  // Slack's verdicts last, with the calls GitHub and Linear left.
-  const slackWaiting = slack
-    ? await judgeSlackPart({ ...slack, config, at, skills, workItems, callsLeft: MAX_CALLS_PER_CHECK - work.ask.length - work.askQuiet.length }).catch((error) => {
+  // Slack's verdicts next, with the calls GitHub and Linear left.
+  const callsLeft = MAX_CALLS_PER_CHECK - work.ask.length - work.askQuiet.length;
+  const slackDone = slack
+    ? await judgeSlackPart({ ...slack, config, at, skills, workItems, isQuiet, callsLeft }).catch((error) => {
       log(`Slack part failed: ${toMessage(error)}`);
-      return 0;
+      return { waiting: 0, calls: 0 };
     })
-    : 0;
-  return { snapshot: next, waitingCount: work.waiting.length + slackWaiting };
+    : { waiting: 0, calls: 0 };
+  // The calendar last: its links, free blocks and the model for events the rules can't place.
+  await judgeCalendarPart({
+    config, at, calendar, workItems, skills, issues: Object.values(issues?.items ?? {}), picks: getPicks({ items: watched, verdicts }),
+    callsLeft: callsLeft - slackDone.calls,
+  }).catch((error) => log(`Calendar part failed: ${toMessage(error)}`));
+  if (!isQuiet) {
+    await releaseHeldNotifications({ alerts, at }).catch((error) => log(`Held notifications failed: ${toMessage(error)}`));
+  }
+  return { snapshot: next, waitingCount: work.waiting.length + slackDone.waiting };
 }
 
 // Checks until the config says off (or hc kills it). A failed check is kept in status.json for the
@@ -652,6 +893,9 @@ try {
       print(command === "slack-auth" ? await getSlackAccount(read.token) : await listMemberChannels(read.token));
       break;
     }
+    case "calendar-check":
+      print(await checkCalendarUrl(values["url-file"] ?? paths.calendarUrl));
+      break;
     default:
       print({ status: "error", reason: "failed", message: `Unknown command ${command ?? "(none)"}` });
       process.exit(2);

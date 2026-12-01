@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH } from "./ui.js";
+import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, SPLIT_BUTTON_HEIGHT } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
 
@@ -133,6 +133,42 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
   return styled()
     .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); onClick?.(cx); cx.notify(); }))
     .child(label);
+};
+
+const DISMISS_SIZE = 22;
+
+// What a row's main button shows: its label, icon and tip, filled when it runs something.
+/** @typedef {{ label: string, icon: string, tip: string, isFilled: boolean }} ActionLook */
+
+// A Slack or Calendar row's end: [▶ action | ▾] [×]. look null: only ▾ (nothing to run). onMenuPress
+// on mouse down keeps the ▾'s box, so the menu opens under it.
+/**
+ * @param {{ id: string, look: ActionLook | null, onRun: (cx: import("gpui-kit").Context) => void,
+ *   onMenuPress: (e: import("gpui-kit").MouseButtonEvent, cx: import("gpui-kit").Context) => void, onMenuOpen: () => void,
+ *   onDismiss: (cx: import("gpui-kit").Context) => void }} params
+ */
+export const rowButtons = ({ id, look, onRun, onMenuPress, onMenuOpen, onDismiss }) => {
+  const t = theme();
+  const isFilled = look?.isFilled ?? false;
+  const more = div().id(`${id}-more`).h_full().px(4).flex().items_center().cursor_pointer().hover((s) => s.opacity(0.85)).tooltip("More actions")
+    .on_mouse_down("left", (e, cx) => onMenuPress(e, cx))
+    .on_click((_e, cx) => { cx.stop_propagation(); onMenuOpen(); })
+    .child(svg(icon("chevron")).size(12));
+  return h_flex().flex_none().self_stretch().px(8).gap(4).items_center().border_l(1).border_color(t.border)
+    .child(h_flex().id(`${id}-split`).h(SPLIT_BUTTON_HEIGHT).items_center().rounded(6).overflow_hidden()
+      .bg(isFilled ? t.accent : t.raised).text_color(isFilled ? t.accent_foreground : t.foreground).text_size(12).font_medium()
+      .when(look !== null, (el) => el
+        .child(h_flex().id(`${id}-run`).h_full().pl(8).pr(6).gap(5).items_center().cursor_pointer()
+          .hover((s) => s.opacity(0.85)).tooltip(look?.tip ?? "")
+          .on_click((_e, cx) => { cx.stop_propagation(); onRun(cx); })
+          .child(svg(icon(look?.icon ?? "play")).size(11))
+          .child(look?.label ?? ""))
+        .child(div().w(1).h_full().flex_none().bg(t.border)))
+      .child(more))
+    .child(div().id(`${id}-dismiss`).size(DISMISS_SIZE).flex().items_center().justify_center().rounded(5).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Dismiss until it changes")
+      .on_click((_e, cx) => { cx.stop_propagation(); onDismiss(cx); })
+      .child(svg(icon("x")).size(12)));
 };
 
 // warning: works, but something failed (a check). off: not running.

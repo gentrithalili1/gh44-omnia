@@ -4,8 +4,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { theme, shared, setShared, notify, run, spaces } from "herdr";
-import { icon, palette, GUTTER, MONO_FONT, HOLDER_WIDTH, SPLIT_BUTTON_HEIGHT } from "../ui.js";
-import { button } from "../controls.js";
+import { icon, palette, GUTTER, MONO_FONT, HOLDER_WIDTH } from "../ui.js";
+import { button, rowButtons } from "../controls.js";
 import { shortSkill } from "../settings.js";
 import { readDismissals, toDismissal, dismissKey, getUntoasted, getSkillLists } from "../brain/alerts.js";
 import { getSlackSummary } from "../brain/summary.js";
@@ -45,7 +45,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const AVATAR_SIZE = 24;
-const DISMISS_SIZE = 22;
 const ROW_MIN_HEIGHT = 64;
 const HOLDER_GLYPH_SIZE = 13;
 // The message text shows this many lines.
@@ -159,7 +158,8 @@ export class SlackView {
     state.readAt = 0;
   }
 
-  // A toast per new needs-you message version. The very first read only remembers what is there.
+  // A toast per new needs-you message version (held while in a meeting). The very first read only
+  // remembers what is there.
   toastNew() {
     if (!Array.isArray(shared(STORE.toasted))) {
       setShared(STORE.toasted, state.items.map(dismissKey).slice(-KEEP_KEYS));
@@ -169,7 +169,7 @@ export class SlackView {
     if (fresh.length === 0) return;
     setShared(STORE.toasted, [...getKeys(STORE.toasted), ...fresh.map(dismissKey)].slice(-KEEP_KEYS));
     for (const item of fresh) {
-      notify({
+      this.hub.calendarView.notifyOrHold({
         title: `${item.author} · ${placeOf(item)} · ${item.verdict?.reason ?? ""}`,
         body: item.text,
         level: item.verdict?.urgency === "now" ? "warning" : "info",
@@ -392,24 +392,9 @@ export class SlackView {
   // [▶ action | ▾] [×]: the split button like a GitHub row's, ▾ opens the row's menu.
   /** @param {{ id: string, look: ReturnType<typeof getActionLook>, runMain: (cx: import("gpui-kit").Context) => void, menu: Record<string, unknown>, onDismiss: (cx: import("gpui-kit").Context) => void }} params */
   buttons({ id, look, runMain, menu, onDismiss }) {
-    const t = theme();
-    return h_flex().flex_none().self_stretch().px(8).gap(4).items_center().border_l(1).border_color(t.border)
-      .child(h_flex().id(`${id}-split`).h(SPLIT_BUTTON_HEIGHT).items_center().rounded(6).overflow_hidden()
-        .bg(look.isFilled ? t.accent : t.raised).text_color(look.isFilled ? t.accent_foreground : t.foreground).text_size(12).font_medium()
-        .child(h_flex().id(`${id}-run`).h_full().pl(8).pr(6).gap(5).items_center().cursor_pointer()
-          .hover((s) => s.opacity(0.85)).tooltip(look.tip)
-          .on_click((_e, cx) => { cx.stop_propagation(); runMain(cx); })
-          .child(svg(icon(look.icon)).size(11))
-          .child(look.label))
-        .child(div().w(1).h_full().flex_none().bg(t.border))
-        .child(div().id(`${id}-more`).h_full().px(4).flex().items_center().cursor_pointer().hover((s) => s.opacity(0.85)).tooltip("More actions")
-          .on_mouse_down("left", (e, cx) => this.hub.pressMenu(e, cx))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.hub.openRowMenu(menu); })
-          .child(svg(icon("chevron")).size(12))))
-      .child(div().id(`${id}-dismiss`).size(DISMISS_SIZE).flex().items_center().justify_center().rounded(5).cursor_pointer()
-        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Dismiss until it changes")
-        .on_click((_e, cx) => { cx.stop_propagation(); onDismiss(cx); })
-        .child(svg(icon("x")).size(12)));
+    return rowButtons({
+      id, look, onRun: runMain, onMenuPress: (e, cx) => this.hub.pressMenu(e, cx), onMenuOpen: () => this.hub.openRowMenu(menu), onDismiss,
+    });
   }
 
   // [#1279 ↗]: the PR's or issue's row on its tab, like Home's "GitHub ↗".

@@ -2,6 +2,7 @@
 // watcher's alerts, picks and Slack verdicts, without another model call.
 // Pure, so tests/ can load it without Herdr.
 import { shortSkill } from "../settings.js";
+import { getStartsIn } from "../calendar/events.js";
 
 /** @typedef {import("./service/watch.mjs").Alert} Alert */
 /** @typedef {import("./service/watch.mjs").EventKind} EventKind */
@@ -134,5 +135,32 @@ export function getSlackSummary({ items }) {
     { head: "", items: now, separator: ". " },
     { head: "", items: asks, separator: ". " },
     { head: "Decided on ", items: decided, separator: ", " },
+  ]);
+}
+
+// The next event's start told as "in 14 min" up to this far ahead, else by its time.
+const SOON_MINUTES = 60;
+
+// The Calendar list's summary: what is next today, which later meetings have my work, and when I am
+// free. formatTime: a time as the panel shows it ("14:00").
+/**
+ * @param {{ events: import("./service/watch-calendar.mjs").CalendarEvent[], freeBlocks: import("./service/watch-calendar.mjs").FreeBlock[],
+ *   now: string, formatTime: (iso: string) => string }} params
+ * @returns {string | null}
+ */
+export function getCalendarSummary({ events, freeBlocks, now, formatTime }) {
+  const today = events.filter((e) => e.day === "today" && !e.isAllDay && e.end > now);
+  const [next, ...later] = today;
+  /** @param {import("./service/watch-calendar.mjs").CalendarEvent} event */
+  const whenOf = (event) => {
+    const startsIn = getStartsIn({ start: event.start, end: event.end, now });
+    if (startsIn.kind !== "in") return "now";
+    return startsIn.minutes <= SOON_MINUTES ? `in ${startsIn.minutes} min` : `at ${formatTime(event.start)}`;
+  };
+  const linked = later.filter((e) => e.links.length > 0).map((e) => `${e.title} ${whenOf(e)} has ${e.links.map((l) => l.ref).join(", ")}`);
+  return fitSentences([
+    { head: "", items: next ? [`${next.title} ${whenOf(next)}`] : [], separator: ". " },
+    { head: "", items: linked, separator: ". " },
+    { head: "Free ", items: freeBlocks.map((b) => `${formatTime(b.start)}-${formatTime(b.end)}`), separator: ", " },
   ]);
 }

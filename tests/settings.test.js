@@ -451,9 +451,9 @@ test("a saved On-call list from before Continue gets it back", () => {
 });
 
 test("the header tab order keeps known tabs once, adds missing ones, and moves a dropped tab", () => {
-  assert.deepEqual(getTabOrder(undefined), ["home", "github", "linear", "oncall", "slack"]);
-  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["home", "oncall", "github", "linear", "slack"]);
-  assert.deepEqual(getTabOrder(["github", "home", "linear", "oncall"]), ["github", "home", "linear", "oncall", "slack"]);
+  assert.deepEqual(getTabOrder(undefined), ["home", "github", "linear", "oncall", "slack", "calendar"]);
+  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["home", "oncall", "github", "linear", "slack", "calendar"]);
+  assert.deepEqual(getTabOrder(["github", "home", "linear", "oncall"]), ["github", "home", "linear", "oncall", "slack", "calendar"]);
   const order = ["github", "linear", "oncall"];
   assert.deepEqual(moveTab({ order, tab: "oncall", to: 0 }), ["oncall", "github", "linear"]);
   assert.deepEqual(moveTab({ order, tab: "github", to: 3 }), ["linear", "oncall", "github"]);
@@ -650,7 +650,7 @@ test("Home is the first tab and the default, on key 1; GitHub, Linear and On-cal
   const settings = getSettings({ saved: undefined });
   assert.equal(settings.shouldShowHome, true);
   assert.equal(getShownTab({ saved: undefined, settings }), "home");
-  assert.deepEqual(["1", "2", "3", "4", "6"].map((key) => getKeyTab({ key, settings })), ["home", "github", "linear", "oncall", null]);
+  assert.deepEqual(["1", "2", "3", "4", "7"].map((key) => getKeyTab({ key, settings })), ["home", "github", "linear", "oncall", null]);
   const noHome = getSettings({ saved: { shouldShowHome: false } });
   assert.equal(getKeyTab({ key: "1", settings: noHome }), null);
   assert.equal(getShownTab({ saved: "home", settings: noHome }), "github");

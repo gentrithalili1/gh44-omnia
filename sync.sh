@@ -23,6 +23,11 @@ copy_without_home "$APP_HOME/keys.json" "$HERE/keys.json"
 copy_without_home "$APP_HOME/settings.json" "$HERE/settings.json"
 echo "synced: layouts/$LAYOUT.json $EXTRA_LAYOUTS keys.json settings.json"
 
+# The gallery layout opens with the side panel shown on Omnia, whatever the live window had.
+L="$ENTRY/layouts/$LAYOUT.json"
+# Your tabbed-changes (install.sh puts it in the Changes slot) stays out of it: Herdr's changes panel goes back.
+jq --indent 2 'walk(if type == "object" and .id == "panel" then del(.hidden) elif type == "object" and .id == "panel-body" then .active = "omnia" elif type == "object" and .id == "changes" and .type == "block" then .content.mod = "changes" else . end)' "$L" > "$L.tmp" && mv "$L.tmp" "$L"
+
 shipped=$(jq -r 'keys[]' "$APP_HOME/installed.json")
 ours=$(cd "$ENTRY/mods" && ls -d */ | tr -d /)
 used=$(jq -r '.. | objects | .mod? // empty' "$ENTRY/layouts/$LAYOUT.json" | sort -u)
@@ -39,6 +44,3 @@ if [ "${#missing[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# The gallery layout opens with the side panel shown on Omnia, whatever the live window had.
-L="$ENTRY/layouts/$LAYOUT.json"
-jq --indent 2 'walk(if type == "object" and .id == "panel" then del(.hidden) elif type == "object" and .id == "panel-body" then .active = "omnia" else . end)' "$L" > "$L.tmp" && mv "$L.tmp" "$L"

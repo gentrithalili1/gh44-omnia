@@ -81,6 +81,14 @@ place_with_home() {
 place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
 place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
 place_with_home "$ENTRY/layouts/$LAYOUT.json" "$APP_HOME/layouts/$LAYOUT.json"
+# Mods of your own beyond gh44-omnia: tabbed-changes, when installed, takes the Changes slot here.
+# The gallery entry keeps Herdr's changes panel; sync.sh puts it back before recording.
+if [ -d "$APP_HOME/mods/tabbed-changes" ]; then
+  layout_file="$APP_HOME/layouts/$LAYOUT.json"
+  jq --indent 2 'walk(if type == "object" and .id == "changes" and .type == "block" then .content.mod = "tabbed-changes" else . end)' "$layout_file" > "$layout_file.tmp"
+  mv "$layout_file.tmp" "$layout_file"
+  echo "changes slot: tabbed-changes"
+fi
 for extra in $EXTRA_LAYOUTS; do place_with_home "$ENTRY/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
 herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
 for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done

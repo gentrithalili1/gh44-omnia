@@ -5,7 +5,7 @@ import {
   addSkill, removeSkill, moveCaseEntry, setSkillKey, setCaseHidden, getCaseActions, hasNoDefaults, isValidSkillName,
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
   getTabOrder, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
-  CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
+  CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction, getKeyTab,
 } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
@@ -328,9 +328,11 @@ test("both tabs show by default, one always stays, and a hidden tab hands over t
   const neither = getSettings({ saved: { shouldShowGithub: false, shouldShowLinear: false } });
   assert.equal(neither.shouldShowGithub || neither.shouldShowLinear, true);
   assert.equal(getShownTab({ saved: "linear", settings: both }), "linear");
-  assert.equal(getShownTab({ saved: undefined, settings: both }), "github");
-  assert.equal(getShownTab({ saved: "linear", settings: getSettings({ saved: { shouldShowLinear: false } }) }), "github");
-  assert.equal(getShownTab({ saved: "github", settings: getSettings({ saved: { shouldShowGithub: false } }) }), "linear");
+  assert.equal(getShownTab({ saved: "github", settings: both }), "github");
+  assert.equal(getShownTab({ saved: undefined, settings: getSettings({ saved: { shouldShowHome: false } }) }), "github");
+  assert.equal(getShownTab({ saved: "linear", settings: getSettings({ saved: { shouldShowLinear: false } }) }), "home");
+  assert.equal(getShownTab({ saved: "linear", settings: getSettings({ saved: { shouldShowLinear: false, shouldShowHome: false } }) }), "github");
+  assert.equal(getShownTab({ saved: "github", settings: getSettings({ saved: { shouldShowGithub: false, shouldShowHome: false } }) }), "linear");
 });
 
 test("the suggested gh44 setup is today's full skill lists, keys and defaults for both tabs", () => {
@@ -448,8 +450,9 @@ test("a saved On-call list from before Continue gets it back", () => {
 });
 
 test("the header tab order keeps known tabs once, adds missing ones, and moves a dropped tab", () => {
-  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall"]);
-  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear"]);
+  assert.deepEqual(getTabOrder(undefined), ["home", "github", "linear", "oncall"]);
+  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["home", "oncall", "github", "linear"]);
+  assert.deepEqual(getTabOrder(["github", "home", "linear", "oncall"]), ["github", "home", "linear", "oncall"]);
   const order = ["github", "linear", "oncall"];
   assert.deepEqual(moveTab({ order, tab: "oncall", to: 0 }), ["oncall", "github", "linear"]);
   assert.deepEqual(moveTab({ order, tab: "github", to: 3 }), ["linear", "oncall", "github"]);
@@ -640,4 +643,14 @@ test("a started ticket on staging or in QA has its own case, which opens the tic
   assert.equal(getLinearSituation(issue({ stateType: "started", state: "In Progress" })), "inProgress");
   assert.equal(getLinearSituation(issue({ stateType: "completed", state: "Staging done" })), "todo");
   assert.equal(linearDefault(issue({ stateType: "started", state: "On Staging" })), null);
+});
+
+test("Home is the first tab and the default, on key 1; GitHub, Linear and On-call move to 2-4", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.equal(settings.shouldShowHome, true);
+  assert.equal(getShownTab({ saved: undefined, settings }), "home");
+  assert.deepEqual(["1", "2", "3", "4", "5"].map((key) => getKeyTab({ key, settings })), ["home", "github", "linear", "oncall", null]);
+  const noHome = getSettings({ saved: { shouldShowHome: false } });
+  assert.equal(getKeyTab({ key: "1", settings: noHome }), null);
+  assert.equal(getShownTab({ saved: "home", settings: noHome }), "github");
 });

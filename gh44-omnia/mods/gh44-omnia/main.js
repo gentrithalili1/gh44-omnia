@@ -33,18 +33,27 @@ import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
+import { resumeBrain } from "./brain/client.js";
 import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
+import { HomeView } from "./brain/view.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
 import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, getFilterChips, suggestSetName } from "./saved-filters.js";
 import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getSettings, getGithubSituation, getLinearSituation, getSkillRole,
-  getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab,
+  getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab, isTabShown, getKeyTab,
   getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
 const NO_MENU_ROW = -1;
+
+/** @typedef {"plain" | "alert" | "ai"} TabBadge */
+// A Home alert's main button: the PR's running agent, its skill on the PR, or the PR on GitHub.
+/**
+ * @typedef {{ kind: "agent", agent: NonNullable<ReturnType<typeof findAgentFor>> } | { kind: "skill", skill: string, pr: PullRequestItem }
+ *   | { kind: "open" }} HomeAction
+ */
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
@@ -269,7 +278,7 @@ function loadFocusedRepo({ cx, repoId, folder }) {
 }
 /** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
 const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
-// On-call was on when Herdr last closed: its service is started again once per app run.
+// On-call (or the Brain watcher) was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
 /** @param {string} url */
 const toGithubLink = (url) => ({ id: "github", label: "Open in GitHub", icon: "github", url });
@@ -608,14 +617,14 @@ export default class Hub extends View {
     // A header tab pressed (and, once moved onto another tab, dragged) and where it would land.
     /** @type {{ tab: import("./settings.js").PanelTab, to: number | null, isMoved: boolean } | null} */
     this.tabDrag = null;
-    this.selected = { github: null, linear: null, oncall: null };
+    this.selected = { home: null, github: null, linear: null, oncall: null };
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
     this.metaWidths = new Map();
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
-    this.visible = { github: [], linear: [], oncall: [] };
+    this.visible = { home: [], github: [], linear: [], oncall: [] };
     this.isSearchFocused = false;
     this.isShowingReviewed = false;
     this.folder = undefined;
@@ -634,6 +643,7 @@ export default class Hub extends View {
     this.lastGithub = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
+    this.homeView = new HomeView({ hub: this });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -661,8 +671,9 @@ export default class Hub extends View {
         // `herdr-app do gh44-omnia.github` / `gh44-omnia.linear`: show that tab (bindable in keys.json).
         if (command === "github" || command === "linear") setShared(STORE.tab, command);
         // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
-        if (command === "oncall") {
-          setShared(STORE.tab, "oncall");
+        // `herdr-app do gh44-omnia.home` (also a Home alert toast's click): the Omnia panel on Home.
+        if (command === "oncall" || command === "home") {
+          setShared(STORE.tab, command);
           this.settingsView.close();
           run("layout.select", { stack: "panel-body", child: "omnia" });
           run("layout.show", { id: "panel" });
@@ -738,6 +749,10 @@ export default class Hub extends View {
         const r = await resumeOncall();
         if (r.status === "error") notify({ title: "Could not restart On-call", body: r.message, level: "warning" });
       });
+      cx.spawn(async () => {
+        const r = await resumeBrain();
+        if (r.status === "error") notify({ title: "Could not restart watching your work", body: r.message, level: "warning" });
+      });
     }
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     this.tick(cx);
@@ -774,6 +789,7 @@ export default class Hub extends View {
     this.settingsView.tick(cx);
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
+    this.homeView.tick({ cx, isShown: isPanelShown() && currentTab() === "home" && !this.settingsView.isOpen });
     const folder = currentFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
@@ -1000,13 +1016,16 @@ export default class Hub extends View {
       case "enter": row?.primary(cx); break;
       case "space": row?.openDetails(); break;
       case "o": if (row) cx.open_url(row.url); break;
-      case "/": (tab === "github" ? this.githubSearch : tab === "linear" ? this.linearSearch : this.oncallView.search).focus(); break;
-      case "1": if (getPanelSettings().shouldShowGithub) setShared(STORE.tab, "github"); break;
-      case "2": if (getPanelSettings().shouldShowLinear) setShared(STORE.tab, "linear"); break;
-      case "3": if (getPanelSettings().shouldShowOncall) setShared(STORE.tab, "oncall"); break;
+      case "/": this.searchFor(tab)?.focus(); break;
+      case "1": case "2": case "3": case "4": {
+        const keyTab = getKeyTab({ key: e.key, settings: getPanelSettings() });
+        if (keyTab) setShared(STORE.tab, keyTab);
+        break;
+      }
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
-        const skill = row ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
+        // Home's rows have no skill keys.
+        const skill = row && tab !== "home" ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
         if (!skill) return;
         row.start({ skill, cx });
       }
@@ -1947,6 +1966,95 @@ export default class Hub extends View {
     return getRowSkills();
   }
 
+  // The search box "/" focuses; Home has none.
+  /** @param {import("./settings.js").PanelTab} tab */
+  searchFor(tab) {
+    switch (tab) {
+      case "home": return null;
+      case "github": return this.githubSearch;
+      case "linear": return this.linearSearch;
+      case "oncall": return this.oncallView.search;
+      default: {
+        /** @type {never} */
+        const unknownTab = tab;
+        return unknownTab;
+      }
+    }
+  }
+
+  // ---------- Home ----------
+
+  // The skills in the settings, for the Brain watcher to pick from.
+  getSettingsSkills() {
+    return readPanelSettings().skills;
+  }
+
+  /** @param {string} id */
+  isGroupCollapsed(id) {
+    return isCollapsed(id);
+  }
+
+  // An alert's PR among the loaded lists of the shown repo (any filter); null for another repo.
+  /** @param {{ url: string, repo: string }} alert @returns {PullRequestItem | null} */
+  findShownPullRequest(alert) {
+    if (!this.repoId || repoNames.get(this.repoId) !== alert.repo) return null;
+    for (const [key, entry] of cache) {
+      if (!key.startsWith(`gh|${this.repoId}|`) || entry.result?.status !== "success") continue;
+      const pr = entry.result.items.find((/** @type {PullRequestItem} */ p) => p.url === alert.url);
+      if (pr) return pr;
+    }
+    return null;
+  }
+
+  // What an alert's main button does: go to the agent already on the PR, like a GitHub row; run its
+  // skill the way the GitHub tab does, when the PR is in the shown repo; else open the PR on GitHub.
+  /** @param {{ alert: { url: string, repo: string }, skill: string | null }} params @returns {HomeAction} */
+  getHomeAction({ alert, skill }) {
+    const pr = this.findShownPullRequest(alert);
+    if (!pr) return { kind: "open" };
+    const agent = findAgentFor({ label: `#${pr.number}`, branch: pr.branch });
+    if (agent) return { kind: "agent", agent };
+    return skill ? { kind: "skill", skill, pr } : { kind: "open" };
+  }
+
+  /** @param {{ alert: { url: string }, action: HomeAction, cx: import("gpui-kit").Context }} params */
+  runHomeAction({ alert, action, cx }) {
+    switch (action.kind) {
+      case "agent":
+        focusAgent(action.agent);
+        return;
+      case "skill": {
+        const groupId = getPullRequestGroup({ pr: action.pr, login: session.login });
+        const group = PULL_REQUEST_GROUPS.find((g) => g.id === groupId) ?? PULL_REQUEST_GROUPS[0];
+        this.pullRequestEntry({ pr: action.pr, group }).start({ skill: action.skill, cx });
+        return;
+      }
+      case "open":
+        cx.open_url(alert.url);
+        return;
+      default: {
+        /** @type {never} */
+        const unknownKind = action;
+        return unknownKind;
+      }
+    }
+  }
+
+  // An alert's "GitHub ↗": the GitHub tab with the PR's row picked when the shown list has it; else the PR on GitHub.
+  /** @param {{ alert: { url: string, repo: string }, cx: import("gpui-kit").Context }} params */
+  showOnGithub({ alert, cx }) {
+    const isListed = Boolean(this.findShownPullRequest(alert))
+      && (cache.get(this.githubKey)?.result?.items ?? []).some((/** @type {PullRequestItem} */ p) => p.url === alert.url);
+    if (!isListed || !getPanelSettings().shouldShowGithub) {
+      cx.open_url(alert.url);
+      return;
+    }
+    setShared(STORE.tab, "github");
+    this.selected.github = alert.url;
+    this.scrollToRow.github = alert.url;
+    cx.notify();
+  }
+
   // The agent on an On-call row's issue (in a tab named after its short id), and as row-action.js reads it.
   /** @param {string} label */
   findOncallAgent(label) {
@@ -2332,10 +2440,25 @@ export default class Hub extends View {
   // moving onto another tab drags it; the accent line shows where it lands. A plain click shows it.
   /**
    * @param {{ id: import("./settings.js").PanelTab, label: string, iconName: string, count: number | null, isOn: boolean,
-   *   isAlert?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
+   *   badge?: TabBadge, index: number, order: import("./settings.js").PanelTab[] }} params
    */
-  tabButton({ id, label, iconName, count, isOn, isAlert = false, index, order }) {
+  tabButton({ id, label, iconName, count, isOn, badge = "plain", index, order }) {
     const t = theme();
+    // The count pill: alert (On-call's unseen) in red, ai (Home's now) in violet, plain like the tab.
+    /** @returns {{ bg: string, text: string }} */
+    const getBadgeLook = () => {
+      switch (badge) {
+        case "alert": return { bg: palette(t).danger, text: t.background };
+        case "ai": return { bg: palette(t).ai, text: t.background };
+        case "plain": return isOn ? { bg: t.accent, text: t.accent_foreground } : { bg: t.raised, text: t.muted };
+        default: {
+          /** @type {never} */
+          const unknownBadge = badge;
+          return unknownBadge;
+        }
+      }
+    };
+    const badgeLook = getBadgeLook();
     const drag = this.tabDrag;
     const isDragging = Boolean(drag?.isMoved);
     const isLineBefore = isDragging && drag?.to === index;
@@ -2370,31 +2493,21 @@ export default class Hub extends View {
         .child(svg(icon(iconName)).size(15))
         .child(label)
         .when(count !== null, (el) => el.child(div().px(6).rounded(8).text_size(11)
-          .bg(isAlert ? palette(t).danger : isOn ? t.accent : t.raised).text_color(isAlert ? t.background : isOn ? t.accent_foreground : t.muted).child(String(count)))))
+          .bg(badgeLook.bg).text_color(badgeLook.text).child(String(count)))))
       .child(div().h(2).w_full().rounded(1).bg(isOn ? t.accent : t.surface));
   }
 
   // The shown tabs in the saved order.
   /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings, countOf: (key: string) => number | null }} params */
   headerTabs({ tab, settings, countOf }) {
-    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => {
-      switch (id) {
-        case "github": return settings.shouldShowGithub;
-        case "linear": return settings.shouldShowLinear;
-        case "oncall": return settings.shouldShowOncall;
-        default: {
-          /** @type {never} */
-          const unknownTab = id;
-          return unknownTab;
-        }
-      }
-    });
-    /** @param {import("./settings.js").PanelTab} id */
+    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => isTabShown({ tab: id, settings }));
+    /** @param {import("./settings.js").PanelTab} id @returns {{ label: string, iconName: string, count: number | null, badge: TabBadge }} */
     const details = (id) => {
       switch (id) {
-        case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), isAlert: false };
-        case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), isAlert: false };
-        case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
+        case "home": return { label: "Home", iconName: "home", count: this.homeView.nowCount(), badge: "ai" };
+        case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), badge: "plain" };
+        case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), badge: "plain" };
+        case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, badge: "alert" };
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -2408,8 +2521,17 @@ export default class Hub extends View {
   /** @param {import("./settings.js").PanelTab} tab */
   mainView(tab) {
     if (this.settingsView.isOpen) return this.settingsView.render();
-    if (tab === "oncall") return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
-    return tab === "github" ? this.githubView() : this.linearView();
+    switch (tab) {
+      case "home": return this.homeView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "general" }); cx.notify(); } });
+      case "github": return this.githubView();
+      case "linear": return this.linearView();
+      case "oncall": return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
+      default: {
+        /** @type {never} */
+        const unknownTab = tab;
+        return unknownTab;
+      }
+    }
   }
 
   render(cx) {

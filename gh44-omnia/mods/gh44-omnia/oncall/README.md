@@ -50,6 +50,7 @@ On-call works with Sentry. It needs a personal token with `org:read`, `project:r
 | `service/`    | The background service: checks, filters, AI triage, repo scan |
 | `providers/`  | The Sentry connection, behind a provider contract             |
 | `skills/`     | The default triage skill                                      |
+| `../ai/`      | Shared with other AI services: headless claude, finding node and claude, requests, heartbeat and models |
 
 Tests: `node --test tests/oncall.test.js`.
 

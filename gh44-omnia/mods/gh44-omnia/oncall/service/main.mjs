@@ -13,10 +13,14 @@
 //
 // <dir> is the Omnia mod's data folder. The panel asks for a check or a re-run by dropping a file in
 // <dir>/oncall/requests. Every command but run prints one JSON line.
-import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
-import { spawn, execFile } from "node:child_process";
+import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { runClaude } from "../../ai/claude.mjs";
+import {
+  takeRequests, isHeartbeatFresh, showMacNotification, readJson, writeJson, sleep, toMessage,
+} from "../../ai/service.mjs";
 import { readOncallConfig, DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL } from "../config.js";
 import { getProvider } from "../providers/catalog.js";
 import { PROVIDER_APIS } from "../providers/index.mjs";
@@ -27,13 +31,12 @@ import {
 } from "./triage.mjs";
 
 const MINUTE_MS = 60_000;
+// A triage reads code: it may take a while before it counts as stuck.
+const CLAUDE_TIMEOUT_MS = 15 * MINUTE_MS;
 // While waiting for the next check, the requests folder is looked at this often.
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
 const MAX_AI_RUNS_PER_CHECK = 3;
-const CLAUDE_TIMEOUT_MS = 15 * MINUTE_MS;
-// The panel touches the heartbeat while Herdr runs; older than this, alerts go to macOS instead.
-const HEARTBEAT_STALE_MS = 45_000;
 const CHECK_NOW = "check-now";
 const RERUN_PREFIX = "rerun-";
 
@@ -70,26 +73,6 @@ function print(value) {
 /** @param {string} line */
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
 
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
-
-/** @param {string} path */
-async function readJson(path) {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-// Written to a temp file first, so the panel never reads half a file.
-/** @param {string} path @param {unknown} value */
-async function writeJson(path, value) {
-  await mkdir(ONCALL, { recursive: true });
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(temp, path);
-}
 
 // The provider's token: a new one being checked (--token-file), else the saved <provider>-token.
 /** @param {import("../providers/catalog.js").ProviderId} provider */
@@ -129,18 +112,14 @@ const listIssues = ({ config, org, token }) => PROVIDER_APIS[config.provider].li
   token, org, projectIds: config.projects.map((p) => p.id), environments: config.environments, hours: config.catchUpHours,
 });
 
-/** @param {number} ms */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** @typedef {import("../config.js").OncallConfig} OncallConfig */
 /** @typedef {import("./triage.mjs").Decision} Decision */
 /** @typedef {import("../providers/contract.js").Alert} Alert */
 /** @typedef {import("../providers/contract.js").Org} Org */
 
 // The panel's requests, taken (deleted) as they are read.
-async function takeRequests() {
-  const names = await readdir(paths.requests).catch(() => []);
-  await Promise.all(names.map((name) => rm(join(paths.requests, name), { force: true })));
+async function readRequests() {
+  const names = await takeRequests(paths.requests);
   return { isCheckNow: names.includes(CHECK_NOW), rerunIds: names.filter((n) => n.startsWith(RERUN_PREFIX)).map((n) => n.slice(RERUN_PREFIX.length)) };
 }
 
@@ -151,37 +130,13 @@ const loadEventContext = ({ config, token, issueId }) => (config.org
 
 // Headless `claude -p` with read-only tools, in the code folder when one is set.
 // The domain check runs with no tools at all: it answers from the prompt.
-/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
-function runClaude({ config, prompt, cwd, model = config.model, isToolless = false }) {
-  return new Promise((resolve, reject) => {
-    // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
-    const { aiTools } = getProvider(config.provider);
-    const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(config.triageSkill === BUILT_IN_TRIAGE_SKILL ? [] : ["Skill"])];
-    const tools = isToolless ? ["--tools", ""] : ["--allowedTools", ...allowed, "--disallowedTools", ...DISALLOWED_TOOLS, ...aiTools.disallowed];
-    const args = ["-p", "--output-format", "json", "--model", model, ...tools];
-    // Its own process group, so nothing claude signals on exit reaches the service.
-    const child = spawn(config.claudePath ?? "claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), CLAUDE_TIMEOUT_MS);
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.on("error", (error) => { clearTimeout(timer); reject(error); });
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      if (signal) {
-        reject(new Error(`claude stopped after ${CLAUDE_TIMEOUT_MS / MINUTE_MS} minutes`));
-        return;
-      }
-      try {
-        const parsed = JSON.parse(stdout);
-        resolve({ sessionId: String(parsed.session_id ?? ""), text: String(parsed.result ?? ""), isError: parsed.is_error === true, costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null });
-      } catch {
-        reject(new Error(`claude exited ${code}: ${(stderr || stdout).trim().slice(0, 300)}`));
-      }
-    });
-    child.stdin.end(prompt);
-  });
+/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean }} params */
+function runOncallClaude({ config, prompt, cwd, model = config.model, isToolless = false }) {
+  // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
+  const { aiTools } = getProvider(config.provider);
+  const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(config.triageSkill === BUILT_IN_TRIAGE_SKILL ? [] : ["Skill"])];
+  const tools = isToolless ? null : { allowed, disallowed: [...DISALLOWED_TOOLS, ...aiTools.disallowed] };
+  return runClaude({ claudePath: config.claudePath, model, tools, cwd, prompt, timeoutMs: CLAUDE_TIMEOUT_MS });
 }
 
 const BUILT_IN_SKILL_FILE = new URL("../skills/oncall-triage/SKILL.md", import.meta.url);
@@ -202,11 +157,9 @@ const isFolder = async (path) => Boolean(await stat(path).then((s) => s.isDirect
 // Herdr shows its own toast while the panel's heartbeat is fresh; without it, macOS does.
 /** @param {{ config: OncallConfig, decision: Decision }} params */
 async function notifyOutsideHerdr({ config, decision }) {
-  const beat = await stat(paths.heartbeat).catch(() => null);
-  if (beat && Date.now() - beat.mtimeMs < HEARTBEAT_STALE_MS) return;
+  if (await isHeartbeatFresh(paths.heartbeat)) return;
   const title = `${(decision.severity ?? "").toUpperCase()} · ${decision.shortId}`;
-  const script = `display notification ${JSON.stringify(decision.summary)} with title ${JSON.stringify(title)} subtitle ${JSON.stringify(decision.title.slice(0, 120))}${config.isSoundOn ? ' sound name "Glass"' : ""}`;
-  await new Promise((resolve) => execFile("/usr/bin/osascript", ["-e", script], () => resolve(null)));
+  await showMacNotification({ title, subtitle: decision.title.slice(0, 120), body: decision.summary, isSoundOn: config.isSoundOn });
 }
 
 /** @param {{ config: OncallConfig, alert: Alert, trigger: import("./triage.mjs").Trigger, token: string }} params @returns {Promise<Decision>} */
@@ -220,7 +173,7 @@ async function triageWithAi({ config, alert, trigger, token }) {
   let domainCost = 0;
   if (config.domain && trigger !== "rerun") {
     try {
-      const check = await runClaude({ config, prompt: buildDomainPrompt({ config, alert, context }), cwd: ONCALL, model: DOMAIN_MODEL, isToolless: true });
+      const check = await runOncallClaude({ config, prompt: buildDomainPrompt({ config, alert, context }), cwd: ONCALL, model: DOMAIN_MODEL, isToolless: true });
       domainVerdict = parseDomainVerdict(check.text);
       domainCost = check.costUsd ?? 0;
       log(`${alert.shortId}: domain ${domainVerdict?.mine ?? "no answer"}${domainVerdict?.reason ? `, ${domainVerdict.reason}` : ""}`);
@@ -234,7 +187,7 @@ async function triageWithAi({ config, alert, trigger, token }) {
   const builtInGuide = config.triageSkill === BUILT_IN_TRIAGE_SKILL ? await readBuiltInGuide() : "";
   const prompt = buildPrompt({ config, alert, context, trigger, domainVerdict, builtInGuide });
   try {
-    const run = await runClaude({ config, prompt, cwd });
+    const run = await runOncallClaude({ config, prompt, cwd });
     run.costUsd = (run.costUsd ?? 0) + domainCost;
     const verdict = parseVerdict(run.text);
     await mkdir(paths.reports, { recursive: true });
@@ -287,7 +240,7 @@ async function testDomain() {
   const results = await Promise.all(alerts.map(async (alert) => {
     const context = await loadEventContext({ config, token, issueId: alert.id });
     try {
-      const check = await runClaude({ config, prompt: buildDomainPrompt({ config, alert, context }), cwd: ONCALL, model: DOMAIN_MODEL, isToolless: true });
+      const check = await runOncallClaude({ config, prompt: buildDomainPrompt({ config, alert, context }), cwd: ONCALL, model: DOMAIN_MODEL, isToolless: true });
       const verdict = parseDomainVerdict(check.text);
       return { shortId: alert.shortId, title: alert.title, mine: verdict?.mine ?? "no answer", reason: verdict?.reason ?? check.text.slice(0, 120), costUsd: check.costUsd ?? 0 };
     } catch (error) {
@@ -360,7 +313,7 @@ async function runService() {
     await writeStatus({ nextPollAt: new Date(nextAt).toISOString() });
     while (Date.now() < nextAt) {
       await sleep(REQUEST_POLL_MS);
-      const requests = await takeRequests();
+      const requests = await readRequests();
       rerunIds = [...rerunIds, ...requests.rerunIds];
       if (requests.isCheckNow || rerunIds.length > 0) break;
       if (!(await readConfig()).isOn) await stop();
@@ -403,7 +356,7 @@ async function scanRepo() {
   if (!folder || !(await isFolder(folder))) return { status: "error", reason: "failed", message: "Pick your repo folder first" };
   const provider = getProvider(config.provider);
   const facts = await readRepoFacts({ folder, provider });
-  const run = await runClaude({ config, prompt: buildScanPrompt({ folder, facts, provider }), cwd: folder, model: SCAN_MODEL });
+  const run = await runOncallClaude({ config, prompt: buildScanPrompt({ folder, facts, provider }), cwd: folder, model: SCAN_MODEL });
   if (run.isError || !run.text.trim()) return { status: "error", reason: "failed", message: "The AI part of the scan gave no answer" };
   /** @type {import("../config.js").RepoProfile} */
   const profile = {

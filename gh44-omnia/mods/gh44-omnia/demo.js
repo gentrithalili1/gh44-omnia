@@ -182,6 +182,36 @@ const DECISIONS = [
   }),
 ];
 
+/**
+ * @param {{ number: number, title: string, role: "author" | "reviewer", situation: string, age: number, sinceAge: number,
+ *   events: { kind: import("./brain/service/watch.mjs").EventKind, author: string, text?: string }[],
+ *   urgency: "now" | "today", skill: string | null, reason: string }} a
+ * @returns {import("./brain/service/watch.mjs").Alert}
+ */
+const toBrainAlert = ({ number, title, role, situation, age, sinceAge, events, urgency, skill, reason }) => ({
+  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, repo: DEMO_REPO, role, situation,
+  version: `demo-${number}`, since: ago(sinceAge), changedAt: ago(age), notifiedAt: NO_TEXT,
+  events: events.map((e) => ({ kind: e.kind, author: e.author, at: ago(age), text: e.text ?? NO_TEXT, checkedAt: ago(age) })),
+  verdict: { needsYou: true, urgency, skill, reason, source: "model" },
+});
+
+// What the Brain watcher found: made up like the PRs above.
+const BRAIN_ALERTS = [
+  toBrainAlert({
+    number: 1291, title: "Search: debounce suggestions and cancel stale requests", role: "reviewer", situation: "othersReplied", age: 6 * MINUTE_MS, sinceAge: 40 * MINUTE_MS,
+    events: [{ kind: "newComment", author: "jonas-b", text: "useDeferredValue drops the stale results we need. Keeping the AbortController, ok?" }],
+    urgency: "now", skill: "gh44-code-review", reason: "Jonas pushed back on your debounce comment",
+  }),
+  toBrainAlert({
+    number: 1279, title: "Cart drawer: skeleton while prices load", role: "author", situation: "myApproved", age: 25 * MINUTE_MS, sinceAge: 3 * HOUR_MS,
+    events: [{ kind: "approved", author: "jonas-b" }], urgency: "today", skill: NO_TEXT, reason: "Approved by Jonas, ready to merge",
+  }),
+  toBrainAlert({
+    number: 1288, title: "Product page: lazy-load the review gallery", role: "reviewer", situation: "othersPullRequest", age: 50 * MINUTE_MS, sinceAge: 2 * HOUR_MS,
+    events: [{ kind: "reviewRequested", author: "priya-s" }], urgency: "today", skill: "gh44-code-review", reason: "Priya asked for your review",
+  }),
+];
+
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
   loadRepoName: async () => DEMO_REPO,
@@ -206,6 +236,10 @@ export const demo = {
     alertCount: 2, current: NO_CURRENT, lastError: NO_ERROR,
   }),
   hasTrackerToken: async () => true,
+  loadBrainAlerts: async () => ({ checkedAt: ago(2 * MINUTE_MS), alerts: BRAIN_ALERTS }),
+  loadBrainStatus: async () => ({
+    isRunning: true, startedAt: ago(5 * HOUR_MS), lastCheckAt: ago(2 * MINUTE_MS), nextCheckAt: new Date(Date.now() + MINUTE_MS).toISOString(), lastError: NO_ERROR,
+  }),
 };
 
 const DEMO_ORG = { slug: "orbit", name: "Orbit", apiUrl: "https://sentry.io" };

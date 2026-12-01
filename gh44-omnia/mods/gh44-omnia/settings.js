@@ -38,10 +38,11 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
 /**
- * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean, whereToRun: WhereToRun,
- *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
+ * @typedef {{ shouldShowHome: boolean, shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean,
+ *   whereToRun: WhereToRun, rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
-/** @typedef {Tab} PanelTab */
+// The panel's header tabs: Home (what the AI watcher found) and the tabs with skills.
+/** @typedef {"home" | Tab} PanelTab */
 
 // Ask: a built-in action, not a skill. Claude reads the PR or ticket and waits for questions.
 export const ASK_ACTION = "ask";
@@ -354,6 +355,7 @@ export function getSettings({ saved, installedSkills = null }) {
   const skills = toRecord(s.skills);
   const shouldShowLinear = s.shouldShowLinear !== false;
   return {
+    shouldShowHome: s.shouldShowHome !== false,
     // One tab always shows: with Linear hidden, GitHub stays.
     shouldShowGithub: s.shouldShowGithub !== false || !shouldShowLinear,
     shouldShowLinear,
@@ -372,12 +374,40 @@ export function getSettings({ saved, installedSkills = null }) {
   };
 }
 
-// The tab to show: the saved one while it is shown, else the other.
+// The tab to show: the saved one while it is shown, else Home, else GitHub or Linear.
 /** @param {{ saved: unknown, settings: Settings }} params @returns {PanelTab} */
 export function getShownTab({ saved, settings }) {
+  if (saved === "github" && settings.shouldShowGithub) return "github";
   if (saved === "linear" && settings.shouldShowLinear) return "linear";
   if (saved === "oncall" && settings.shouldShowOncall) return "oncall";
+  if (settings.shouldShowHome) return "home";
   return settings.shouldShowGithub ? "github" : "linear";
+}
+
+/** @param {{ tab: PanelTab, settings: Settings }} params */
+export function isTabShown({ tab, settings }) {
+  switch (tab) {
+    case "home": return settings.shouldShowHome;
+    case "github": return settings.shouldShowGithub;
+    case "linear": return settings.shouldShowLinear;
+    case "oncall": return settings.shouldShowOncall;
+    default: {
+      /** @type {never} */
+      const unknownTab = tab;
+      return unknownTab;
+    }
+  }
+}
+
+// The panel's number keys, one per tab whatever the header's order.
+/** @type {Record<string, PanelTab>} */
+const TAB_KEYS = { 1: "home", 2: "github", 3: "linear", 4: "oncall" };
+
+// The tab a number key shows; null for another key or a hidden tab.
+/** @param {{ key: string, settings: Settings }} params @returns {PanelTab | null} */
+export function getKeyTab({ key, settings }) {
+  const tab = TAB_KEYS[key];
+  return tab && isTabShown({ tab, settings }) ? tab : null;
 }
 
 // Where a ticket's run goes when it has no worktree yet. Review skills and Ask never ask and run
@@ -764,13 +794,15 @@ export function getRunnableSkills({ skills, installedSkills, repo = null }) {
 }
 
 /** @type {PanelTab[]} */
-const PANEL_TABS = ["github", "linear", "oncall"];
+const PANEL_TABS = ["home", "github", "linear", "oncall"];
 
-// The header's tab order: the saved one, without unknown or repeated tabs, then any it lacks.
+// The header's tab order: the saved one, without unknown or repeated tabs, then any it lacks. Home,
+// new to an order saved before it, goes first.
 /** @param {unknown} saved @returns {PanelTab[]} */
 export function getTabOrder(saved) {
   const listed = Array.isArray(saved) ? PANEL_TABS.filter((tab) => saved.includes(tab)).sort((a, b) => saved.indexOf(a) - saved.indexOf(b)) : [];
-  return [...listed, ...PANEL_TABS.filter((tab) => !listed.includes(tab))];
+  const missing = PANEL_TABS.filter((tab) => !listed.includes(tab));
+  return [...missing.filter((tab) => tab === "home"), ...listed, ...missing.filter((tab) => tab !== "home")];
 }
 
 // A tab dropped at an index of the order (before the tab there; the length: last).

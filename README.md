@@ -16,6 +16,10 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
+### Home
+
+The **Home** tab, first in the panel, shows what needs you on your GitHub PRs, **Now** and **Today**. A background watcher checks your open PRs and your review requests in every repo: new comments and reviews, changes requested, approvals, failing checks, conflicts, merges. A cheap AI call decides per change whether it needs you, how soon, and which of your GitHub skills fits; each row's button runs that skill. Switch it on in ⚙ settings › General › AI (**Watch my work**). See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md).
+
 ## Running
 
 The sidebar's **Running** list, under Agents, shows every terminal that runs a program in front of its shell (a dev server, docker, a watcher), in any space. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or the stop button to press ctrl+c. Idle shells and agents stay out. Ports are read on this computer only.

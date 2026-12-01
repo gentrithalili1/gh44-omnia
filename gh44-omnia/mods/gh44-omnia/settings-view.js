@@ -15,6 +15,7 @@ import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
+import { BrainSettings } from "./brain/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn, getSidebarLayout } from "./omnia-sidebar.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
@@ -163,6 +164,7 @@ export class SettingsView {
       openSelect,
       skillGroups: () => this.skillGroups({ ...SKILL_TABS[2], skills: this.getSettings().skills }),
     });
+    this.brain = new BrainSettings({ openSettingSelect: (params) => this.openSettingSelect(params) });
   }
 
   isOncallShown() {
@@ -173,6 +175,7 @@ export class SettingsView {
   /** @param {import("gpui-kit").Context} cx */
   tick(cx) {
     if (this.isOncallShown()) this.oncall.tick(cx);
+    if (this.isOpen && this.sectionId === "general") this.brain.tick(cx);
     for (const [store, apply] of this.openSelects) {
       const saved = shared(store);
       if (saved && typeof saved === "object" && "value" in saved) apply(saved.value);
@@ -205,6 +208,7 @@ export class SettingsView {
     this.isOpen = true;
     if (section) this.sectionId = section;
     if (this.sectionId === "oncall") this.oncall.open(cx);
+    if (this.sectionId === "general") this.brain.open(cx);
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
@@ -391,6 +395,7 @@ export class SettingsView {
               this.keyEditing = null;
               this.addingTab = null;
               if (section.id === "oncall") this.oncall.open(cx);
+              if (section.id === "general") this.brain.open(cx);
               cx.notify();
             }))
           .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.accent : t.muted))
@@ -436,12 +441,14 @@ export class SettingsView {
       bay({
         title: "Panel", description: "Which tabs and filters the panel shows.",
         children: [
+          toggleRow({ id: "home", label: "Show the Home tab", isOn: settings.shouldShowHome, onToggle: () => this.patchSettings({ shouldShowHome: !settings.shouldShowHome }) }),
           tabToggle({ id: "github", label: "Show the GitHub tab", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),
+      ...this.brain.groups(),
       bay({
         title: "Sidebar", description: "Spaces and agents on the left.",
         children: [toggleRow({

@@ -87,6 +87,18 @@ awk '!/^[[:space:]]*#/ && NF' "$HERE/mods.txt" | while read -r repo path name br
   echo "mod: $name from $repo"
 done
 
+# 2c'. cockpit-review draws what the cockpit hub reads. Only the hub binary and cockpit.json are installed: no
+# `cockpit setup` (agent MCP, hooks) and no cockpit layout or keys. `cockpit app install` runs into a scratch home
+# so it can't switch the window to its layout; only its cockpit.json is kept.
+if [ -d "$APP_HOME/mods/cockpit-review" ]; then
+  curl -fsSL https://raw.githubusercontent.com/quaresc/cockpit/main/install.sh | COCKPIT_NO_SETUP=1 sh > /dev/null || die "could not install cockpit"
+  scratch=$(mktemp -d)
+  HERDR_APP_HOME="$scratch" "$HOME/.local/bin/cockpit" app install > /dev/null || die "cockpit app install failed"
+  cp "$scratch/cockpit.json" "$APP_HOME/cockpit.json" || die "cockpit app install wrote no cockpit.json"
+  rm -rf "$scratch"
+  echo "cockpit: hub installed for cockpit-review"
+fi
+
 # 2d. Revive remembers agent sessions through hooks in Claude, Codex and the shell's rc file.
 # Its install is safe to run again.
 if [ -f "$APP_HOME/mods/revive/revive.mjs" ]; then

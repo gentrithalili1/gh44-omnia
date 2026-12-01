@@ -158,6 +158,13 @@
                       "content": {
                         "mod": "hub"
                       }
+                    },
+                    {
+                      "id": "review",
+                      "type": "block",
+                      "content": {
+                        "mod": "cockpit-review"
+                      }
                     }
                   ],
                   "active": "files"

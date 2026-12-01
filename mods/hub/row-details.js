@@ -2,7 +2,7 @@
 // row is clicked, or on Space. Its case's suggestions with a reason each, its links and own actions
 // (an On-call row's report, Continue, re-run), the row's status, its agent and worktree
 // (row-action.js getRowDetails), and Edit this case, which opens the case editor.
-import { div, svg } from "gpui-kit";
+import { Button, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay } from "herdr";
 import { icon, palette, MONO_FONT } from "./ui.js";
@@ -71,7 +71,8 @@ export class RowDetailsDialog {
 
   /** @param {import("gpui-kit").KeyEvent} e @param {import("gpui-kit").Context} cx */
   handleKey(e, cx) {
-    if (e.key !== "enter") return;
+    // Enter on a focused control in the dialog belongs to that control.
+    if (e.key !== "enter" || !this.handle.is_focused()) return;
     cx.stop_propagation();
     this.handleAction(() => this.onRunMain());
   }
@@ -104,10 +105,11 @@ export class RowDetailsDialog {
   actionRows() {
     const t = theme();
     /** @param {{ id: string, iconName: string, iconColor: string, isMain?: boolean, onClick: (cx: import("gpui-kit").Context) => void }} params */
-    const row = ({ id, iconName, iconColor, isMain = false, onClick }) => h_flex().id(`details-action-${id}`).h(ACTION_ROW_HEIGHT).flex_none().px(8).gap(8)
+    const hoverLook = (s) => s.bg(t.hover);
+    const row = ({ id, iconName, iconColor, isMain = false, onClick }) => Button.new(`details-action-${id}`).h_flex().h(ACTION_ROW_HEIGHT).flex_none().px(8).gap(8)
       .items_center().rounded(5).cursor_pointer().text_size(12.5).text_color(t.foreground)
       .when(isMain, (el) => el.bg(t.raised))
-      .hover((s) => s.bg(t.hover))
+      .hover(hoverLook).focus(hoverLook)
       .on_click((_e, cx) => this.handleAction(() => onClick(cx)))
       .child(svg(icon(iconName)).size(11).flex_none().text_color(iconColor));
     const skills = this.details.suggested.map((s) => {
@@ -124,6 +126,7 @@ export class RowDetailsDialog {
       else if (link.entry) this.onStartSkill(link.entry);
     };
     const links = this.details.links.map((link) => row({ id: link.label, iconName: link.icon, iconColor: t.muted, onClick: (cx) => handleLink({ link, cx }) })
+      .when(Boolean(link.url), (el) => el.role("link"))
       .child(div().flex_1().child(link.label)));
     const rowActions = (this.details.rowActions ?? []).map((action) => row({ id: action.id, iconName: action.icon, iconColor: t.muted, onClick: () => this.onRowAction(action.id) })
       .child(div().flex_1().child(action.label)));
@@ -142,9 +145,15 @@ export class RowDetailsDialog {
     const toColor = (tone) => (tone ? palette(t)[tone] ?? t[tone] ?? t.foreground : t.foreground);
     const color = fact.url !== null && !fact.tone ? t.accent : toColor(fact.tone);
     const parts = fact.parts ?? [];
-    const value = h_flex().id(`details-fact-${fact.label}`).flex_1().min_w(0).gap(4).items_center().text_color(color)
+    const hoverLook = (s) => s.opacity(0.8);
+    const focusLook = (s) => s.bg(t.hover);
+    // With a url it is a link the keyboard reaches; else plain text.
+    const base = fact.url !== null
+      ? Button.new(`details-fact-${fact.label}`).h_flex().role("link").accessibility_label(`${fact.label}: ${fact.value}, open`)
+      : h_flex().id(`details-fact-${fact.label}`);
+    const value = base.flex_1().min_w(0).gap(4).items_center().text_color(color)
       .when(fact.isMono, (el) => el.font_family(MONO_FONT))
-      .when(fact.url !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Open")
+      .when(fact.url !== null, (el) => el.cursor_pointer().hover(hoverLook).focus(focusLook).tooltip("Open")
         .on_click((_e, cx) => cx.open_url(fact.url ?? "")))
       .when(parts.length === 0, (el) => el.child(div().min_w(0).truncate().child(fact.value)))
       .children(parts.map((part, i) => div().id(`details-fact-${fact.label}-${i}`).flex_none().font_family(MONO_FONT).text_color(toColor(part.tone)).child(part.text)))
@@ -157,7 +166,8 @@ export class RowDetailsDialog {
   footer() {
     const t = theme();
     return dialogFooter({
-      left: h_flex().id("details-edit-case").gap(5).items_center().text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
+      left: Button.new("details-edit-case").h_flex().gap(5).items_center().text_size(12).text_color(t.accent).cursor_pointer()
+        .hover((s) => s.opacity(0.85)).focus((s) => s.bg(t.hover))
         .on_click(() => this.handleAction(() => this.onEditCase()))
         .child(svg(icon("settings")).size(12))
         .child("Edit this case"),
@@ -168,7 +178,7 @@ export class RowDetailsDialog {
   render() {
     const t = theme();
     const { status, agent } = this.details;
-    return v_flex().id("row-details").track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx)).size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+    return v_flex().id("row-details").role("dialog").accessibility_label(this.details.title).track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx)).size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
       .child(this.header())
       .child(v_flex().id("row-details-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(dialogSection({ id: "details-suggested", title: "Suggested", children: this.actionRows() }))

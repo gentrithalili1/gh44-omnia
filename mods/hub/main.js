@@ -1,7 +1,7 @@
 // Omnia panel: GitHub PRs of the current repo and Linear issues, with filters
 // and a split button that starts a gh44 skill in a new Claude tab.
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
-import { View, div, svg, image } from "gpui-kit";
+import { View, Button, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
 import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
@@ -590,6 +590,10 @@ export default class Hub extends View {
         this.handleMenuSearchChange();
         cx.notify();
       });
+      // Enter typed in the search box picks the active row (handleMenuKey).
+      this.isMenuSearchFocused = false;
+      this.menuSearch.on("focus", () => { this.isMenuSearchFocused = true; });
+      this.menuSearch.on("blur", () => { this.isMenuSearchFocused = false; });
       this.menuItems = [];
       const isKeyboardMenu = Boolean(props().menu.skills || props().menu.isFilterList);
       this.resetMenuStep();
@@ -981,6 +985,8 @@ export default class Hub extends View {
       if (e.key === "escape" || e.key === "enter") { this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       return;
     }
+    // Enter and Space on a focused control (a Tab stop inside the panel) belong to that control.
+    if ((e.key === "enter" || e.key === "space") && !this.handle.is_focused()) return;
     if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
     const tab = currentTab();
     const rows = this.visible[tab];
@@ -1024,12 +1030,14 @@ export default class Hub extends View {
     const value = filters[scopeDef.field];
     const scopeLabel = scopeDef.options.find((o) => o.value === value)?.label ?? "";
     const activeSet = findActiveSet({ sets: getSavedSets(store), filters, defaults: defaultsFor(store) });
+    const hoverLook = (s) => s.bg(t.hover);
     const search = h_flex().h(30).items_center().rounded(6).border(1).border_color(this.isSearchFocused ? t.accent : t.input).bg(t.background).overflow_hidden()
-      .child(h_flex().id(`scope-${scopeDef.field}`).h_full().max_w(SCOPE_PICKER_MAX_WIDTH).px(8).gap(4).items_center().flex_none().cursor_pointer()
-        .text_size(12).text_color(t.foreground).bg(t.raised).hover((s) => s.bg(t.hover))
+      .child(Button.new(`scope-${scopeDef.field}`).h_flex().h_full().max_w(SCOPE_PICKER_MAX_WIDTH).px(8).gap(4).items_center().flex_none().cursor_pointer()
+        .text_size(12).text_color(t.foreground).bg(t.raised).hover(hoverLook).focus(hoverLook)
         .on_mouse_down("left", pressMenuButton)
         .on_click(() => openMenu({ store, groups: [scopeDef, ...savedSetGroups(store)], align: "left" }))
         .tooltip(activeSet ? `★ ${activeSet.name}` : scopeLabel)
+        .accessibility_label(`Scope: ${activeSet ? activeSet.name : scopeLabel}`)
         .child(div().min_w(0).truncate().child(activeSet ? `★ ${activeSet.name}` : scopeLabel))
         .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)))
       .child(div().w(1).h_full().bg(t.border))
@@ -1049,36 +1057,47 @@ export default class Hub extends View {
   /** @param {{ store: string, chips: import("./saved-filters.js").FilterChip[], defs: any[], scopeLabel: string }} params */
   filterChipRow({ store, chips, defs, scopeLabel }) {
     const t = theme();
-    const textButton = (/** @type {string} */ id, /** @type {string} */ label, /** @type {() => void} */ onClick) => div().id(id).h(22).px(6).flex().flex_none().items_center().rounded(5)
-      .text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", pressMenuButton).on_click(onClick).child(label);
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    /** @param {{ id: string, label: string, description: string, onClick: () => void }} params */
+    const textButton = ({ id, label, description, onClick }) => Button.new(id).h(22).px(6).flex().flex_none().items_center().rounded(5)
+      .text_size(11.5).text_color(t.muted).cursor_pointer().hover(hoverLook).focus(hoverLook)
+      .on_mouse_down("left", pressMenuButton).on_click(onClick).accessibility_label(description).child(label);
     const chip = (/** @type {import("./saved-filters.js").FilterChip} */ c) => {
       const def = defs.find((d) => d.field === c.field);
       return h_flex().id(`chip-${c.field}`).h(22).flex_none().items_center().rounded(5).border(1).border_color(t.border).bg(t.raised).text_size(11.5).overflow_hidden()
-        .child(h_flex().id(`chip-${c.field}-open`).h_full().pl(7).pr(5).gap(4).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+        .child(Button.new(`chip-${c.field}-open`).h_flex().h_full().pl(7).pr(5).gap(4).items_center().cursor_pointer()
+          .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+          .accessibility_label(`${c.title} is ${c.text}`)
           .on_mouse_down("left", pressMenuButton)
           .on_click(() => { if (def) openMenu({ store, groups: [def], align: "left" }); })
           .child(div().text_color(t.muted).child(c.title))
           .child(div().text_color(t.dim).child("is"))
           .child(div().text_color(t.foreground).child(c.text)))
-        .child(div().id(`chip-${c.field}-remove`).h_full().px(4).flex().items_center().cursor_pointer().border_l(1).border_color(t.border)
-          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Clear ${c.title}`)
+        .child(Button.new(`chip-${c.field}-remove`).h_full().px(4).flex().items_center().cursor_pointer().border_l(1).border_color(t.border)
+          .text_color(t.dim).hover(hoverLook).focus(hoverLook).tooltip(`Clear ${c.title}`).accessibility_label(`Clear ${c.title}`)
           .on_click(() => patchFilters({ store, patch: { [c.field]: defaultsFor(store)[c.field] } }))
           .child(svg(icon("x")).size(10)));
     };
     return h_flex().gap(6).items_center()
       .child(h_flex().id(`chips-row-${tabOfStore(store)}`).flex_1().min_w(0).gap(5).items_center().overflow_x_scrollbar()
         .children(chips.map(chip))
-        .child(textButton(`chips-add-${tabOfStore(store)}`, "+", () => openMenu({ store, groups: defs, isFilterList: true, align: "left", saveContext: { scopeLabel, defs } }))))
-      .child(textButton(`chips-clear-${tabOfStore(store)}`, "Clear", () => patchFilters({ store, patch: Object.fromEntries(defs.map((d) => [d.field, defaultsFor(store)[d.field]])) })));
+        .child(textButton({
+          id: `chips-add-${tabOfStore(store)}`, label: "+", description: "Add a filter",
+          onClick: () => openMenu({ store, groups: defs, isFilterList: true, align: "left", saveContext: { scopeLabel, defs } }),
+        })))
+      .child(textButton({
+        id: `chips-clear-${tabOfStore(store)}`, label: "Clear", description: "Clear all filters",
+        onClick: () => patchFilters({ store, patch: Object.fromEntries(defs.map((d) => [d.field, defaultsFor(store)[d.field]])) }),
+      }));
   }
 
   // An X at the end of a search box with text: empties it and keeps the keyboard in it.
   clearButton({ id, state, onClear }) {
     const t = theme();
     if (!state.value()) return div();
-    return div().id(id).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Clear")
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return Button.new(id).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(t.dim).hover(hoverLook).focus(hoverLook).tooltip("Clear").accessibility_label("Clear search")
       .on_click((_e, cx) => {
         state.set_value("");
         state.focus();
@@ -1093,8 +1112,10 @@ export default class Hub extends View {
     const t = theme();
     const count = defs.reduce((sum, def) => sum + countPicked({ store, def }), 0);
     const isOn = count > 0;
-    return h_flex().id(`filters-${store}`).h_full().px(8).gap(5).items_center().flex_none().cursor_pointer().text_size(12)
-      .text_color(isOn ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return Button.new(`filters-${store}`).h_flex().h_full().px(8).gap(5).items_center().flex_none().cursor_pointer().text_size(12)
+      .text_color(isOn ? t.foreground : t.muted).hover(hoverLook).focus(hoverLook)
+      .accessibility_label(isOn ? `Filters, ${count} on` : "Filters")
       .on_mouse_down("left", pressMenuButton)
       .on_click(() => openMenu({ store, groups: defs, isFilterList: true, align: "right", saveContext: { scopeLabel, defs } }))
       .child(svg(icon("filter")).size(13))
@@ -1107,11 +1128,16 @@ export default class Hub extends View {
   chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null }) {
     const t = theme();
     const color = palette(t)[tone];
-    return h_flex().id(`chip-${id}`).flex_none().max_w(220).h(20).px(6).gap(4).items_center().rounded(5).bg(t.raised)
+    // Hover fills it one step stronger: t.hover sits below t.raised and would empty the chip.
+    const hoverLook = (s) => s.bg(t.border).text_color(t.foreground);
+    // With a url it is a link the keyboard reaches; else a plain chip.
+    const base = url
+      ? Button.new(`chip-${id}`).h_flex().role("link").accessibility_label([label, tip].filter(Boolean).join(", "))
+      : h_flex().id(`chip-${id}`);
+    return base.flex_none().max_w(220).h(20).px(6).gap(4).items_center().rounded(5).bg(t.raised)
       .text_size(11).text_color(color)
       .when(Boolean(tip), (el) => el.tooltip(tip))
-      // Hover fills it one step stronger: t.hover sits below t.raised and would empty the chip.
-      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
+      .when(Boolean(url), (el) => el.cursor_pointer().hover(hoverLook).focus(hoverLook)
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); }))
       .when(Boolean(iconName), (el) => el.child(svg(icon(iconName)).size(11).flex_none().text_color(color)))
       .child(content ? content() : div().truncate().when(isMono, (el) => el.font_family(MONO_FONT)).child(label));
@@ -1196,7 +1222,10 @@ export default class Hub extends View {
     const tab = currentTab();
     const isSelected = this.selected[tab] === id;
     const look = holderLook({ t, tone: holder.tone });
+    // Not a Button: the panel's keys move the selection (↑/↓) and act on it (↵, Space), so the
+    // selected row is announced as the list's active item while the panel holds the keyboard.
     return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
+      .role("list_item").accessibility_label(title).aria_selected(isSelected).when(isSelected, (el) => el.aria_active_descendant())
       .bg(t.popover).border(1).border_color(isSelected ? t.input : t.border)
       .on_click((_e, cx) => {
         this.selected[tab] = id;
@@ -1238,17 +1267,18 @@ export default class Hub extends View {
     };
     const elapsed = status?.elapsed ?? null;
     const tip = status ? `Agent ${status.text}${elapsed ? ` for ${elapsed}` : ""}. ${primary.tip}` : primary.tip;
+    const hoverLook = (s) => s.bg(look.hover);
     return h_flex().id(id).max_w_full().h(SPLIT_BUTTON_HEIGHT).flex_none().items_center().rounded(6).overflow_hidden()
       .bg(look.bg).border(1).border_color(look.border).text_size(12).font_medium().text_color(look.text)
-      .child(h_flex().id(`${id}-run`).min_w(0).h_full().pl(7).pr(6).gap(5).items_center().cursor_pointer()
-        .hover((s) => s.bg(look.hover)).tooltip(tip)
+      .child(Button.new(`${id}-run`).h_flex().min_w(0).h_full().pl(7).pr(6).gap(5).items_center().cursor_pointer()
+        .hover(hoverLook).focus(hoverLook).tooltip(tip).accessibility_label(`${primary.label}. ${tip}`)
         .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); })
         .child(getMark())
         .child(div().min_w(0).truncate().child(primary.label))
         .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().opacity(0.7).child(elapsed ?? ""))))
       .child(div().w(1).h_full().flex_none().bg(look.divider))
-      .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
-        .hover((s) => s.bg(look.hover))
+      .child(Button.new(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
+        .hover(hoverLook).focus(hoverLook).accessibility_label("More actions")
         .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); openMenu(menu); })
         .child(svg(icon("chevron")).size(12)));
   }
@@ -1259,9 +1289,11 @@ export default class Hub extends View {
   listHeader({ id, label, count }) {
     const t = theme();
     const isClosed = isCollapsed(id);
-    return h_flex().id(`grp-${id}`).flex_none().mx(GUTTER - 4).mt(10).mb(5).px(2).h(22).gap(6).items_center().rounded(4).cursor_pointer()
-      .text_color(t.muted).hover((s) => s.text_color(t.foreground))
+    const hoverLook = (s) => s.text_color(t.foreground);
+    return Button.new(`grp-${id}`).h_flex().flex_none().mx(GUTTER - 4).mt(10).mb(5).px(2).h(22).gap(6).items_center().rounded(4).cursor_pointer()
+      .text_color(t.muted).hover(hoverLook).focus(hoverLook)
       .tooltip(isClosed ? "Show this group" : "Hide this group")
+      .accessibility_label(`${label}, ${count}, ${isClosed ? "collapsed" : "expanded"}`)
       .on_click((_e, cx) => { toggleCollapsed(id); cx.notify(); })
       .child(svg(icon(isClosed ? "chevron-right" : "chevron")).size(11).flex_none().text_color(t.dim))
       .child(div().text_size(12).font_semibold().child(label))
@@ -1273,8 +1305,8 @@ export default class Hub extends View {
     return v_flex().p(16).gap(8).items_center().text_size(12.5)
       .child(div().text_color(t.foreground).child(title))
       .when(Boolean(body), (el) => el.child(div().text_color(t.dim).child(body)))
-      .when(Boolean(action), (el) => el.child(div().id(`msg-${action.label}`).h(26).px(10).flex().items_center().rounded(6)
-        .border(1).border_color(t.accent).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(Boolean(action), (el) => el.child(Button.new(`msg-${action.label}`).h(26).px(10).flex().items_center().rounded(6)
+        .border(1).border_color(t.accent).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
         .on_click((_e, cx) => action.onClick(cx)).child(action.label)));
   }
 
@@ -1308,7 +1340,7 @@ export default class Hub extends View {
     const t = theme();
     return h_flex().id(id).flex_none().px(10).py(8).gap(6).text_size(11.5).text_color(t.dim)
       .child(text)
-      .when(Boolean(action), (el) => el.child(div().id(`${id}-action`).text_color(t.accent).cursor_pointer()
+      .when(Boolean(action), (el) => el.child(Button.new(`${id}-action`).text_color(t.accent).cursor_pointer().focus((s) => s.bg(t.hover))
         .on_click((_e, cx) => action.onClick(cx)).child(action.label)));
   }
 
@@ -1318,9 +1350,10 @@ export default class Hub extends View {
     const t = theme();
     const isLoading = inflight.has(`${this.githubKey}|more`);
     const next = Math.min(PAGE_SIZE, total - shown);
-    const button = h_flex().id("gh-load-more").h(30).px(14).gap(6).items_center().rounded(6).text_size(12.5)
-      .border(1).border_color(t.border).bg(t.raised).text_color(isLoading ? t.muted : t.foreground)
-      .when(!isLoading, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.loadMore(cx)))
+    const hoverLook = (s) => s.bg(t.hover);
+    const button = Button.new("gh-load-more").h_flex().h(30).px(14).gap(6).items_center().rounded(6).text_size(12.5)
+      .border(1).border_color(t.border).bg(t.raised).text_color(isLoading ? t.muted : t.foreground).disabled(isLoading)
+      .when(!isLoading, (el) => el.cursor_pointer().hover(hoverLook).focus(hoverLook).on_click((_e, cx) => this.loadMore(cx)))
       .child(isLoading
         ? svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)
         : svg(icon("chevron")).size(12).text_color(t.muted))
@@ -1334,7 +1367,7 @@ export default class Hub extends View {
   // An empty, loading or failed list shows its state below the notes, so a note like the
   // merged worktrees one still shows on a tab with no rows.
   list({ id, state, notes, entries }) {
-    return v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+    return v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).role("list")
       .on_mouse_down("left", () => this.handle.focus())
       .children(state ? [...notes, state] : entries);
   }
@@ -1427,15 +1460,20 @@ export default class Hub extends View {
     };
     const handleToggle = (cx) => { this.isMergedOpen = !this.isMergedOpen; cx.notify(); };
     const rose = t.blocked ?? t.accent;
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    const primaryHoverLook = (s) => s.bg(done + "e6");
+    const removeHoverLook = (s) => s.bg(rose + "40");
     // Rows use the full width: the icon starts at the left edge, Remove ends at the right edge.
-    const button = ({ id, label, variant, onClick }) => div().id(id).flex_none().w(88).h(24).flex().items_center().justify_center()
+    const button = ({ id, label, variant, onClick }) => Button.new(id).flex_none().w(88).h(24).flex().items_center().justify_center()
       .rounded(6).text_size(12).font_semibold().cursor_pointer()
-      .when(variant === "primary", (el) => el.bg(done).text_color(t.solid_foreground ?? t.background).hover((s) => s.bg(done + "e6")))
+      .when(variant === "primary", (el) => el.bg(done).text_color(t.solid_foreground ?? t.background).hover(primaryHoverLook).focus(primaryHoverLook))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(label);
     // One 36px line, open or closed, so nothing moves on expand.
-    const head = h_flex().id("wt-merged-head").h(36).px(10).gap(8).items_center().cursor_pointer()
+    const head = Button.new("wt-merged-head").h_flex().h(36).px(10).gap(8).items_center().cursor_pointer()
+      .focus((s) => s.bg(done + "33"))
       .tooltip(this.isMergedOpen ? "Hide the list" : "Show each worktree")
+      .accessibility_label(`${count} merged worktree${count === 1 ? "" : "s"}, ${this.isMergedOpen ? "expanded" : "collapsed"}`)
       .on_click((_e, cx) => handleToggle(cx))
       .child(svg(icon(this.isMergedOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(done))
       .child(svg(icon("branch")).size(15).flex_none().text_color(done))
@@ -1446,30 +1484,33 @@ export default class Hub extends View {
           .bg(done + "33").text_size(12).font_semibold().text_color(done)
           .child(svg("mods/workspace-chrome/spinner.svg").size(12).spin(900)).child("Removing")
         : button({ id: "wt-merged-all", label: count === 1 ? "Clean up" : "Clean up all", variant: "primary", onClick: () => this.openCleanup(merged) }))
-      .child(div().id("wt-merged-dismiss").flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Hide until another worktree merges")
+      .child(Button.new("wt-merged-dismiss").flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
+        .text_color(t.dim).hover(hoverLook).focus(hoverLook).tooltip("Hide until another worktree merges")
+        .accessibility_label("Hide until another worktree merges")
         .on_click((_e, cx) => { cx.stop_propagation(); handleDismiss(cx); })
         .child(svg(icon("x")).size(13)));
-    // A ref that opens its page; plain text when its URL isn't known.
-    /** @param {{ id: string, text: string, url: string | null, tip: string, base: ReturnType<typeof div> }} params */
-    const link = ({ id, text, url, tip, base }) => (url
-      ? base.id(id).flex_none().cursor_pointer().hover((s) => s.text_color(t.accent)).tooltip(tip)
+    // A ref that opens its page; plain text when its URL isn't known. look: its text style.
+    const linkHoverLook = (s) => s.text_color(t.accent);
+    /** @param {{ id: string, text: string, url: string | null, tip: string, look: (el: ReturnType<typeof div>) => ReturnType<typeof div> }} params */
+    const link = ({ id, text, url, tip, look }) => (url
+      ? look(Button.new(id)).role("link").flex_none().cursor_pointer().hover(linkHoverLook).focus(linkHoverLook).tooltip(tip)
+        .accessibility_label(`${text}, ${tip}`)
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); }).child(text)
-      : base.flex_none().child(text));
+      : look(div()).flex_none().child(text));
     const row = (w) => {
       const { key, title } = worktreeName(w);
       return h_flex().id(`wt-merged-${w.path}`).h(34).px(10).gap(8).items_center().border_t(1).border_color(done + "40")
         .child(svg(icon("branch")).size(15).flex_none().text_color(t.dim))
         .child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(12.5)
-          .child(link({ id: `wt-key-${w.path}`, text: key, url: findLinearIssueUrl(key), tip: "Open in Linear", base: div().font_semibold().text_color(t.foreground) }))
+          .child(link({ id: `wt-key-${w.path}`, text: key, url: findLinearIssueUrl(key), tip: "Open in Linear", look: (el) => el.font_semibold().text_color(t.foreground) }))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(title))
-          .child(link({ id: `wt-pr-${w.path}`, text: `#${w.pr}`, url: w.prUrl ?? null, tip: "Open on GitHub", base: div().text_size(11.5).text_color(t.dim) })))
+          .child(link({ id: `wt-pr-${w.path}`, text: `#${w.pr}`, url: w.prUrl ?? null, tip: "Open on GitHub", look: (el) => el.text_size(11.5).text_color(t.dim) })))
         // A red ✕ in the banner ✕'s column: removes this one worktree.
         .child(removing.has(w.path)
           ? div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().tooltip(`Removing ${key}…`)
             .child(svg("mods/workspace-chrome/spinner.svg").size(14).text_color(rose).spin(900))
-          : div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
-            .bg(rose + "1f").text_color(rose).hover((s) => s.bg(rose + "40")).tooltip(`Remove ${key}`)
+          : Button.new(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
+            .bg(rose + "1f").text_color(rose).hover(removeHoverLook).focus(removeHoverLook).tooltip(`Remove ${key}`).accessibility_label(`Remove ${key}`)
             .on_click((_e, cx) => { cx.stop_propagation(); this.openCleanup([w]); })
             .child(svg(icon("x")).size(13)));
     };
@@ -1636,8 +1677,9 @@ export default class Hub extends View {
   // The shown repo above the list; opens it on GitHub.
   repoLink(repo) {
     const t = theme();
-    return h_flex().px(GUTTER - 6).pt(10).pb(2).child(h_flex().id("repo-link").min_w(0).px(6).py(3).gap(6).items_center().rounded(5).cursor_pointer()
-      .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open on GitHub")
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return h_flex().px(GUTTER - 6).pt(10).pb(2).child(Button.new("repo-link").h_flex().role("link").min_w(0).px(6).py(3).gap(6).items_center().rounded(5).cursor_pointer()
+      .text_size(12.5).text_color(t.muted).hover(hoverLook).focus(hoverLook).tooltip("Open on GitHub").accessibility_label(`${repo}, open on GitHub`)
       .on_click((_e, cx) => cx.open_url(`https://github.com/${repo}`))
       .child(svg(icon("github")).size(13).flex_none())
       .child(div().truncate().child(repo)));
@@ -1980,13 +2022,18 @@ export default class Hub extends View {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
+        .role("menu_item").accessibility_label(`${label}, unavailable`)
         .child(isLoading
           ? svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)
           : svg(icon(actionIcon ?? "x")).size(11).flex_none().text_color(t.dim))
         .child(div().flex_1().truncate().child(label));
     }
     const isActive = this.registerMenuItem({ onClick, scroll });
+    const smallHoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    // Not a Button: the menu holds the keyboard (↑/↓/↵) and announces its active row.
     return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).cursor_pointer()
+      .role("menu_item").aria_selected(isActive).when(isActive, (el) => el.aria_active_descendant())
+      .accessibility_label(isChecked === null ? label : `${label}, ${isChecked ? "checked" : "not checked"}`)
       .bg(isActive ? t.selected : t.popover).text_color(t.foreground).hover((s) => s.bg(t.selected)).on_click((_e, cx) => onClick(cx))
       .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(14).flex_none().text_color(isChecked ? t.accent : t.dim)))
       .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(11).flex_none().text_color(iconColor ?? t.accent)))
@@ -1994,12 +2041,12 @@ export default class Hub extends View {
       .child(div().flex_1().truncate().child(label))
       // The key that starts it on the selected row.
       .when(Boolean(hint), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(hint)))
-      .when(Boolean(onEdit), (el) => el.child(div().id(`${id}-edit`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Rename")
+      .when(Boolean(onEdit), (el) => el.child(Button.new(`${id}-edit`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
+        .text_color(t.dim).hover(smallHoverLook).focus(smallHoverLook).tooltip("Rename").accessibility_label(`Rename ${label}`)
         .on_click((_e, cx) => { cx.stop_propagation(); onEdit?.(); })
         .child(svg(icon("pencil")).size(11))))
-      .when(Boolean(onRemove), (el) => el.child(div().id(`${id}-remove`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Delete")
+      .when(Boolean(onRemove), (el) => el.child(Button.new(`${id}-remove`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
+        .text_color(t.dim).hover(smallHoverLook).focus(smallHoverLook).tooltip("Delete").accessibility_label(`Delete ${label}`)
         .on_click((_e, cx) => { cx.stop_propagation(); onRemove?.(); cx.notify(); })
         .child(svg(icon("x")).size(10))));
   }
@@ -2007,6 +2054,8 @@ export default class Hub extends View {
   handleMenuKey(e, cx) {
     const count = this.menuItems.length;
     if (count === 0) return;
+    // Enter on a focused control in the menu (✎, ✕, Clear) belongs to that control.
+    if (e.key === "enter" && !this.menuHandle.is_focused() && !this.isMenuSearchFocused) return;
     const move = (step) => {
       this.menuIndex = Math.max(0, Math.min(count - 1, this.menuIndex + step));
       const scroll = this.menuItems[this.menuIndex]?.scroll;
@@ -2055,7 +2104,8 @@ export default class Hub extends View {
     const count = getFilters(store)[def.field].length;
     return h_flex().id(`multi-footer-${def.field}`).h(MENU_FOOTER_HEIGHT - 4).flex_none().px(9).gap(6).items_center().text_size(12)
       .child(div().flex_1().text_color(t.dim).child(count > 0 ? `${count} picked` : "None picked"))
-      .when(count > 0, (el) => el.child(div().id(`multi-clear-${def.field}`).px(6).py(2).rounded(5).text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.selected))
+      .when(count > 0, (el) => el.child(Button.new(`multi-clear-${def.field}`).px(6).py(2).rounded(5).text_color(t.accent).cursor_pointer()
+        .hover((s) => s.bg(t.selected)).focus((s) => s.bg(t.selected)).accessibility_label(`Clear ${count} picked`)
         .on_click((_e, cx) => { patchFilters({ store, patch: { [def.field]: [] } }); cx.notify(); })
         .child("Clear")));
   }
@@ -2252,7 +2302,10 @@ export default class Hub extends View {
         cx.notify();
       };
       const isActive = this.registerMenuItem({ onClick: handleToggle });
+      // A menu row like menuRow's: the menu's keys open and close it.
       const header = h_flex().id(`fl-${def.field}`).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(6).items_center().rounded(6).cursor_pointer()
+        .role("menu_item").aria_selected(isActive).when(isActive, (el) => el.aria_active_descendant())
+        .accessibility_label(`${def.title}${count > 0 ? `, ${count} on` : ""}, ${isOpen ? "expanded" : "collapsed"}`)
         .bg(isOpen || isActive ? t.selected : t.popover).text_color(count > 0 || isOpen ? t.foreground : t.muted)
         .hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click((_e, cx) => handleToggle(cx))
@@ -2276,8 +2329,9 @@ export default class Hub extends View {
     // [Clear all        Save as set…]: Save keeps the filters as a set in the scope picker.
     return [...rows, div().h(1).flex_none().my(3).bg(t.border),
       h_flex().flex_none().h(MENU_FOOTER_HEIGHT).px(4).gap(4).items_center().text_size(12)
-        .child(h_flex().id("fl-clear").h(MENU_ROW_HEIGHT - 6).px(6).items_center().rounded(6).text_color(total > 0 ? t.foreground : t.dim)
-          .when(total > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected))
+        .child(Button.new("fl-clear").h_flex().h(MENU_ROW_HEIGHT - 6).px(6).items_center().rounded(6).text_color(total > 0 ? t.foreground : t.dim)
+          .disabled(total === 0)
+          .when(total > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)).focus((s) => s.bg(t.selected))
             .on_click(() => patchFilters({ store, patch: Object.fromEntries(groups.map((def) => [def.field, defaultsFor(store)[def.field]])) })))
           .child(total > 0 ? "Clear all" : "No filters on"))
         .child(div().flex_1())
@@ -2302,7 +2356,7 @@ export default class Hub extends View {
     this.menuListOffset = 0;
     if (menu.isFilterList) {
       // Frameless popup: draw the box ourselves, sized to its content.
-      return v_flex().id("hub-filters").size_full().text_size(12.8)
+      return v_flex().id("hub-filters").size_full().text_size(12.8).role("menu").accessibility_label("Filters")
         .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
         .child(v_flex().w_full().flex_none().p(5).gap(1).rounded(8).border(1).border_color(t.border).bg(t.popover).shadow_lg()
           .children(this.filterListRows(menu)));
@@ -2318,7 +2372,7 @@ export default class Hub extends View {
     this.menuIndex = Math.min(this.menuIndex, Math.max(0, this.menuItems.length - 1));
     const isMulti = !this.askSkill && isMultiSelect(menu);
     const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MENU_FOOTER_HEIGHT : 0);
-    return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8)
+    return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8).role("menu")
       .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
       .when(hasSearch, (el) => el.child(this.menuSearchBox()))
       .child(v_flex().id("hub-menu-list").h(listHeight).overflow_y_scrollbar().track_scroll(this.menuScroll).children(rows))
@@ -2339,7 +2393,10 @@ export default class Hub extends View {
     const isDragging = Boolean(drag?.isMoved);
     const isLineBefore = isDragging && drag?.to === index;
     const isLineAfter = isDragging && drag?.to === order.length && index === order.length - 1;
+    // Not a Button: pressing drags it and letting go shows it. The keyboard shows a tab with 1/2/3.
     return v_flex().id(`tab-${id}`).relative().h_full().px(4).cursor_pointer()
+      .role("tab").aria_selected(isOn).set_position(index + 1, order.length)
+      .accessibility_label(count === null ? label : `${label}, ${count}`)
       .when(isDragging && drag?.tab === id, (el) => el.opacity(0.5))
       .when(isLineBefore || isLineAfter, (el) => el.child(div().absolute().top(6).bottom(6).w(2).rounded(1).bg(t.accent)
         .when(isLineBefore, (line) => line.left(-1))
@@ -2447,21 +2504,23 @@ export default class Hub extends View {
       const result = cache.get(key)?.result;
       return result?.status === "success" ? (result.total ?? result.items.length) : null;
     };
+    const hoverLook = (s) => s.bg(t.hover);
     return v_flex().id("hub").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx))
-      .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.surface).border_b(1).border_color(t.border)
+      .child(h_flex().id("hub-tabs").role("tab_list").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.surface).border_b(1).border_color(t.border)
         // Let go anywhere else in the bar: the drag ends where it was.
         .on_mouse_up("left", (_e, cx) => { if (this.tabDrag) { this.tabDrag = null; cx.notify(); } })
         .children(this.headerTabs({ tab, settings, countOf }))
         .child(div().flex_1())
-        .child(div().id("hub-refresh").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
-          .text_color(t.muted).hover((s) => s.bg(t.hover)).tooltip("Refresh")
+        .child(Button.new("hub-refresh").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(t.muted).hover(hoverLook).focus(hoverLook).tooltip("Refresh").accessibility_label("Refresh")
           .on_click((_e, cx) => this.handleRefresh(cx))
           .child(isLoading ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900) : svg(icon("refresh")).size(14)))
-        .child(div().id("hub-settings").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
-          .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
+        .child(Button.new("hub-settings").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover(hoverLook).focus(hoverLook)
           .tooltip(this.settingsView.isOpen ? "Close settings" : "Settings")
+          .accessibility_label(this.settingsView.isOpen ? "Close settings" : "Settings")
           .on_click((_e, cx) => {
             if (this.settingsView.isOpen) this.settingsView.close();
             // On a Linear tab asking for its key, land on the key.

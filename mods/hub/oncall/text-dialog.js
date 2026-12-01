@@ -111,11 +111,12 @@ export class OncallTextDialog {
     const footerText = this.status === "saving" ? "Saving…" : this.isChanged ? "Not saved yet" : "";
     const canSave = this.status === "ready" && this.isChanged;
     return v_flex().id("oncall-text-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .role("dialog").accessibility_label(def.title)
       .child(dialogHeader({ tone: "neutral", iconName: "pencil", title: def.title, subtitle: def.description }))
       .child(div().flex_1().min_h(0).p(12)
         .child(div().id("oncall-text-field").size_full().rounded(6).border(1).border_color(t.input).px(8).py(6).bg(t.background)
           .overflow_y_scrollbar().on_mouse_down("left", stop)
-          .child(Textarea.new(this.input).w_full().h_full().text_size(12).text_color(t.foreground).when(def.isMono, (el) => el.font_family(MONO_FONT)))))
+          .child(Textarea.new(this.input).accessibility_label(def.title).w_full().h_full().text_size(12).text_color(t.foreground).when(def.isMono, (el) => el.font_family(MONO_FONT)))))
       .child(dialogFooter({
         left: div().text_size(11.5).text_color(palette(t).warning).child(footerText),
         buttons: [

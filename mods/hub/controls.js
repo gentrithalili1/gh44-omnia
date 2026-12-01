@@ -1,7 +1,7 @@
 // The control kit: every settings control and dialog piece in one strip language. A control row
 // is a strip with its label (and an optional help line) on the left and its control on the right;
 // a holder strip adds a holder end in a tone. Presentational only: state lives in the views.
-import { div, svg } from "gpui-kit";
+import { div, svg, Button, Switch, Radio } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH } from "./ui.js";
@@ -32,17 +32,49 @@ export const bay = ({ title, count = null, description = null, children }) => {
     .children(children);
 };
 
+// What a clickable row announces itself as: a button, or a switch / radio with its checked state.
+/** @typedef {"button" | "switch" | "radio"} ControlRowKind */
+
+// The row's element: plain without a click, else a focusable control of its kind.
+/** @param {{ id: string, kind: ControlRowKind, isOn: boolean, hasClick: boolean }} params @returns {Element} */
+const controlRowBase = ({ id, kind, isOn, hasClick }) => {
+  if (!hasClick) return h_flex().id(id);
+  switch (kind) {
+    case "button": return Button.new(id).h_flex();
+    case "switch": return Switch.new(id).h_flex().checked(isOn);
+    case "radio": return Radio.new(id).h_flex().checked(isOn);
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      return unknownKind;
+    }
+  }
+};
+
 // A strip without a holder: label (and help) left, control right. onClick makes the whole row the target.
+// a11yLabel: what a screen reader announces for a clickable row (default: a string label).
 /**
  * @param {{ id: string, label: string | Element, help?: string | null, control?: Element | null, isDisabled?: boolean,
- *   tip?: string | null, onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params
+ *   tip?: string | null, onClick?: ((cx: import("gpui-kit").Context) => void) | null,
+ *   kind?: ControlRowKind, isOn?: boolean, a11yLabel?: string | null }} params
  */
-export const controlRow = ({ id, label, help = null, control = null, isDisabled = false, tip = null, onClick = null }) => {
+export const controlRow = ({ id, label, help = null, control = null, isDisabled = false, tip = null, onClick = null, kind = "button", isOn = false, a11yLabel = null }) => {
   const t = theme();
-  return h_flex().id(`control-${id}`).min_h(ROW_MIN_HEIGHT).flex_none().px(10).py(5).gap(10).items_center().rounded(4)
+  const hasClick = Boolean(onClick);
+  const name = a11yLabel ?? (typeof label === "string" ? label : null);
+  /** @param {import("gpui-kit").Context} cx */
+  const handleActivate = (cx) => { onClick?.(cx); cx.notify(); };
+  /** @param {import("gpui-kit").NativeElement} s */
+  const hoverLook = (s) => s.bg(t.hover);
+  return controlRowBase({ id: `control-${id}`, kind, isOn, hasClick }).min_h(ROW_MIN_HEIGHT).flex_none().px(10).py(5).gap(10).items_center().rounded(4)
     .bg(t.popover).border(1).border_color(t.border)
     .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
-    .when(Boolean(onClick) && !isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { onClick?.(cx); cx.notify(); }))
+    .when(hasClick && name !== null, (el) => el.accessibility_label(name ?? ""))
+    .when(hasClick && isDisabled, (el) => el.disabled(true))
+    // A Switch or Radio reports a toggle through on_change; a Button through on_click.
+    .when(hasClick && !isDisabled, (el) => el.cursor_pointer().hover(hoverLook).focus(hoverLook)
+      .when(kind === "button", (b) => b.on_click((_e, cx) => handleActivate(cx)))
+      .when(kind !== "button", (b) => b.on_change((_checked, cx) => handleActivate(cx))))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(typeof label === "string" ? div().truncate().text_size(12.5).text_color(isDisabled ? t.muted : t.foreground).child(label) : label)
       .when(Boolean(help), (el) => el.child(div().text_size(11).text_color(t.dim).child(help ?? ""))))
@@ -65,7 +97,7 @@ export const switchMark = ({ isOn, isDisabled = false }) => {
  *   onToggle: (cx: import("gpui-kit").Context) => void }} params
  */
 export const toggleRow = ({ id, label, help = null, isOn, isDisabled = false, onToggle }) => controlRow({
-  id, label, help, isDisabled, onClick: onToggle, control: switchMark({ isOn, isDisabled }),
+  id, label, help, isDisabled, onClick: onToggle, kind: "switch", isOn, control: switchMark({ isOn, isDisabled }),
 });
 
 // Radio row: one option of a single choice, its dot on the left.
@@ -73,7 +105,7 @@ export const toggleRow = ({ id, label, help = null, isOn, isDisabled = false, on
 export const radioRow = ({ id, label, help = null, isOn, onPick }) => {
   const t = theme();
   return controlRow({
-    id, help, onClick: onPick,
+    id, help, onClick: onPick, kind: "radio", isOn, a11yLabel: label,
     label: h_flex().gap(8).items_center().text_size(12.5).text_color(t.foreground).child(radioMark({ t, isOn })).child(label),
   });
 };
@@ -85,7 +117,7 @@ export const getPickedText = (labels) => (labels.length === 0
   : { text: labels[0], more: labels.length - 1, isEmpty: false });
 
 // A select, closed: its value (a multiselect: first pick + "+N") and a chevron. onOpen gets the
-// button's box, so the menu opens under it.
+// button's box, so the menu opens under it. From the keyboard there is no box: the menu opens at the pointer.
 /**
  * @param {{ id: string, text: string, more?: number, isEmpty?: boolean,
  *   onOpen: (params: { anchor: import("./ui.js").Anchor | null }) => void }} params
@@ -94,8 +126,11 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
   const t = theme();
   /** @type {import("./ui.js").Anchor | null} */
   let anchor = null;
-  return h_flex().id(`select-${id}`).h(BUTTON_HEIGHT).max_w(200).px(8).gap(6).flex_none().items_center().rounded(6).border(1).border_color(t.input)
-    .bg(t.background).cursor_pointer().hover((s) => s.bg(t.hover))
+  /** @param {import("gpui-kit").NativeElement} s */
+  const hoverLook = (s) => s.bg(t.hover);
+  return Button.new(`select-${id}`).h_flex().h(BUTTON_HEIGHT).max_w(200).px(8).gap(6).flex_none().items_center().rounded(6).border(1).border_color(t.input)
+    .bg(t.background).cursor_pointer().hover(hoverLook).focus(hoverLook)
+    .role("combo_box").accessibility_label(more > 0 ? `${text}, ${more} more` : text)
     .on_mouse_down("left", (e) => { anchor = toAnchor(e); })
     .on_click((_e, cx) => { cx.stop_propagation(); onOpen({ anchor }); })
     .child(div().min_w(0).truncate().text_size(12).text_color(isEmpty ? t.dim : t.foreground).child(text))
@@ -110,7 +145,7 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
 export const button = ({ id, label, variant = "normal", onClick = null }) => {
   const t = theme();
   const danger = palette(t).danger;
-  const base = h_flex().id(id).h(BUTTON_HEIGHT).px(10).gap(6).flex_none().items_center().justify_center().rounded(6).border(1).text_size(12).font_medium();
+  const base = Button.new(id).h_flex().h(BUTTON_HEIGHT).px(10).gap(6).flex_none().items_center().justify_center().rounded(6).border(1).text_size(12).font_medium();
   /** @returns {Element} */
   const styled = () => {
     switch (variant) {
@@ -131,6 +166,9 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
   };
   const isClickable = variant !== "busy" && onClick !== null;
   return styled()
+    .disabled(!isClickable)
+    // Every variant has a 1px border, so a focus color on it moves nothing.
+    .focus((s) => s.border_color(t.foreground))
     .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); onClick?.(cx); cx.notify(); }))
     .child(label);
 };
@@ -197,9 +235,11 @@ export const listTag = ({ kind, text = "", tip = null, isDim = false }) => {
 /** @param {{ id: string, letter: string | null, tip: string, onClick: (cx: import("gpui-kit").Context) => void }} params */
 export const keyCell = ({ id, letter, tip, onClick }) => {
   const t = theme();
-  return div().id(id).size(KEY_CELL_SIZE).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+  /** @param {import("gpui-kit").NativeElement} s */
+  const hoverLook = (s) => s.bg(t.hover);
+  return Button.new(id).size(KEY_CELL_SIZE).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
     .border(1).border_color(t.border).bg(t.background).font_family(MONO_FONT).text_size(12).text_color(letter ? t.foreground : t.dim)
-    .hover((s) => s.bg(t.hover)).tooltip(tip)
+    .hover(hoverLook).focus(hoverLook).tooltip(tip).accessibility_label(`${tip}: ${letter ?? "no key"}`)
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); })
     .child(letter ?? "–");
 };
@@ -227,22 +267,27 @@ export const fieldBox = ({ id, input, isFocused, iconName = null, trailing = nul
 /** @param {{ id: string, label: string, url: string }} params */
 export const linkLine = ({ id, label, url }) => {
   const t = theme();
-  return h_flex().id(id).flex_none().px(2).gap(4).items_center().text_size(11.5).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
+  return Button.new(id).h_flex().flex_none().px(2).gap(4).items_center().text_size(11.5).text_color(t.accent).cursor_pointer()
+    .hover((s) => s.opacity(0.85)).focus((s) => s.underline()).role("link").accessibility_label(label)
     .on_click((_e, cx) => cx.open_url(url))
     .child(label);
 };
 
 // A strip with a holder end in a tone (a neutral tone: raised, dim glyph), a body and a trailing part.
+// a11yLabel: what a screen reader announces for a clickable strip.
 /**
  * @param {{ id: string, tone: string, iconName: string, tip?: string | null, body: Element, trailing?: Element | null,
- *   onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params
+ *   onClick?: ((cx: import("gpui-kit").Context) => void) | null, a11yLabel?: string | null }} params
  */
-export const holderStrip = ({ id, tone, iconName, tip = null, body, trailing = null, onClick = null }) => {
+export const holderStrip = ({ id, tone, iconName, tip = null, body, trailing = null, onClick = null, a11yLabel = null }) => {
   const t = theme();
   const look = holderLook({ t, tone });
-  return h_flex().id(`strip-${id}`).min_h(ROW_MIN_HEIGHT).flex_none().items_stretch().rounded(4).overflow_hidden()
+  /** @param {import("gpui-kit").NativeElement} s */
+  const hoverLook = (s) => s.bg(t.hover);
+  return (onClick ? Button.new(`strip-${id}`).h_flex() : h_flex().id(`strip-${id}`)).min_h(ROW_MIN_HEIGHT).flex_none().items_stretch().rounded(4).overflow_hidden()
     .bg(t.popover).border(1).border_color(t.border)
-    .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { onClick?.(cx); cx.notify(); }))
+    .when(Boolean(onClick) && a11yLabel !== null, (el) => el.accessibility_label(a11yLabel ?? ""))
+    .when(Boolean(onClick), (el) => el.cursor_pointer().hover(hoverLook).focus(hoverLook).on_click((_e, cx) => { onClick?.(cx); cx.notify(); }))
     .child(div().w(HOLDER_WIDTH).flex_none().flex().items_center().justify_center().bg(look.bg)
       .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
       .child(svg(icon(iconName)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))

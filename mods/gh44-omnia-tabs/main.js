@@ -1,4 +1,4 @@
-import { View, div, svg, image } from "gpui-kit";
+import { View, Button, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, agents, focused, run, openOverlay, theme, window, shared, layout, settings, exec, nextCommand } from "herdr";
 
@@ -188,17 +188,24 @@ export default class Tabs extends View {
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click(action).child(label);
+    const hoverLook = s => s.bg(t.hover).text_color(t.foreground);
+    // content: what it draws; label: what a screen reader announces.
+    const button = ({ id, content, label, onClick }) => Button.new(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(hoverLook).focus(hoverLook)
+      .accessibility_label(label).on_mouse_down("left", stop).on_click(onClick).child(content);
     const item = (c, i) => {
       const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+      const status = c.status === "working" || c.status === "blocked" || c.status === "done" ? `, ${c.status}` : "";
+      return Button.new(`tab-${c.id}`).h_flex().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover))
+        .hover(s => s.bg(t.hover)).focus(s => s.bg(t.hover))
+        .role("tab").selected(Boolean(c.active)).set_position(i + 1, shown.length)
+        .accessibility_label(`${name}${c.zoomed ? ", zoomed" : ""}${status}`)
+        // Keyboard activation; a mouse press selects or moves on mouse up below.
+        .on_click(() => run("tab.select", { id: c.id }))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
@@ -210,7 +217,8 @@ export default class Tabs extends View {
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
+        .when(c.active, el => el.child(Button.new(`close-${c.id}`).rounded(4).text_color(t.dim).focus(s => s.bg(t.hover).text_color(t.foreground))
+          .accessibility_label(`Close ${name}`).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
@@ -223,23 +231,23 @@ export default class Tabs extends View {
     // isColored: the icon keeps its own colors (Omnia's planet) instead of the text color.
     const panelButton = (id, label, icon, isColored = false) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+      return Button.new(`panel-${id}`).h_flex().h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+        .hover(s => s.bg(t.hover)).focus(s => s.bg(t.hover)).selected(Boolean(on)).accessibility_label(label).on_mouse_down("left", stop)
         .on_click(() => togglePanel(id)).child(isColored ? image(icon).size(14) : svg(icon).size(14)).child(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
+      .child(h_flex().id("tab-scroll").role("tab_list").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(button({ id: "tab-new", content: "+", label: "New tab", onClick: () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }) }))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .child(panelButton("hub", "Omnia", "mods/hub/icons/omnia.svg", true))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/gh44-omnia-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
-        .child(button("maximize", w.platform === "windows" ? svg(`mods/gh44-omnia-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/gh44-omnia-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+      .when(w?.buttons, el => el.child(button({ id: "minimize", content: w.platform === "windows" ? svg("mods/gh44-omnia-tabs/win-min.svg").size(16) : "−", label: "Minimize", onClick: () => run("window.minimize") }))
+        .child(button({ id: "maximize", content: w.platform === "windows" ? svg(`mods/gh44-omnia-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", label: w.maximized ? "Restore" : "Maximize", onClick: () => run("window.maximize") }))
+        .child(button({ id: "close-window", content: w.platform === "windows" ? svg("mods/gh44-omnia-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), label: "Close window", onClick: () => run("window.close") })));
   }
 }

@@ -11,7 +11,7 @@
 // One mod, three copies: the list, the rename box (props().renameRunning) and the row menu
 // (props().runningMenu).
 
-import { View, div, svg, image } from "gpui-kit";
+import { View, Button, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
   panes, spaces, focused, run, hc, exec, readTextFile, theme, shared, setShared, window, layout, openOverlay, closeOverlay, props, notify,
@@ -37,6 +37,8 @@ const FALLBACK_SHELL = "/bin/sh";
 const NEW_PANE_MS = 200;
 const NEW_PANE_TRIES = 25;
 /** @typedef {"running" | "scripts"} RunningView */
+// The header's view tabs: Running and Scripts.
+const VIEW_COUNT = 2;
 const RENAME_BOX = { width: 272, height: 112 };
 // The row menu: 4px padding around 28px items and one 9px divider.
 const MENU_WIDTH = 220;
@@ -269,17 +271,19 @@ export default class Running extends View {
     const { pane, terminal, ports } = p.runningMenu;
     const close = () => closeOverlay(p.overlay);
     if (!panes().some((x) => x.pane === pane)) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That terminal is gone.");
-    const item = ({ id, label, name, onPick }) => h_flex().id(`menu-${id}`).h(MENU_ITEM_PX).px(8).gap(8).rounded(5).items_center()
-      .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+    const itemCount = 3 + ports.length;
+    const item = ({ id, label, name, position, onPick }) => Button.new(`menu-${id}`).h_flex().h(MENU_ITEM_PX).px(8).gap(8).rounded(5).items_center()
+      .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+      .role("menu_item").accessibility_label(label).set_position(position, itemCount)
       .on_click(() => { onPick(); close(); })
       .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(name)).size(13).text_color(t.dim)))
       .child(div().flex_1().truncate().child(label));
-    return v_flex().id("running-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(item({ id: "rename", label: "Rename", name: "pen", onPick: () => this.openRename(pane) }))
-      .children(ports.map((port) => item({ id: `open-${port}`, label: `Open localhost:${port}`, name: "server", onPick: () => { void exec("open", [`http://localhost:${port}`]); } })))
+    return v_flex().id("running-menu").role("menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .child(item({ id: "rename", label: "Rename", name: "pen", position: 1, onPick: () => this.openRename(pane) }))
+      .children(ports.map((port, i) => item({ id: `open-${port}`, label: `Open localhost:${port}`, name: "server", position: i + 2, onPick: () => { void exec("open", [`http://localhost:${port}`]); } })))
       .child(div().my(4).h(1).bg(t.border))
-      .child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", onPick: () => { void stopRunning(terminal); } }))
-      .child(item({ id: "close", label: "Close", name: "x", onPick: () => closeRunning(pane) }));
+      .child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", position: itemCount - 1, onPick: () => { void stopRunning(terminal); } }))
+      .child(item({ id: "close", label: "Close", name: "x", position: itemCount, onPick: () => closeRunning(pane) }));
   }
 
   openRename(pane) {
@@ -294,16 +298,18 @@ export default class Running extends View {
           .child(Input.new(this.nameInput).flex_1().text_size(12.5).text_color(t.foreground))))
       .child(h_flex().mt(2).gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child("↵ save · empty: its own title"))
-        .child(div().id("rename-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-        .child(div().id("rename-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+        .child(Button.new("rename-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.text_color(t.foreground)).focus((s) => s.text_color(t.foreground)).accessibility_label("Cancel")
+          .on_click(() => closeOverlay(props().overlay)).child("Cancel"))
+        .child(Button.new("rename-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.88)).accessibility_label("Save")
           .on_click(() => this.handleRename()).child("Save")));
   }
 
   iconButton({ t, id, name, tip, onClick }) {
-    return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+    const raisedLook = (s) => s.bg(t.raised).text_color(t.foreground);
+    return Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(t.dim).hover(raisedLook).focus(raisedLook).tooltip(tip).accessibility_label(tip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
       .child(svg(icon(name)).size(12));
@@ -320,9 +326,10 @@ export default class Running extends View {
     const shown = ports.slice(0, MAX_PORT_CHIPS);
     const rest = ports.slice(MAX_PORT_CHIPS);
     return [
-      ...shown.map((port) => div().id(`port-${row.pane}-${port}`).flex_none().h(16).px(5).flex().items_center().rounded(4)
+      ...shown.map((port) => Button.new(`port-${row.pane}-${port}`).flex_none().h(16).px(5).flex().items_center().rounded(4)
         .bg(`${t.ansi4}24`).text_color(t.ansi4).font_family(MONO_FONT).text_size(10.5).cursor_pointer()
-        .hover((s) => s.bg(`${t.ansi4}40`)).tooltip(`Open http://localhost:${port}`)
+        .hover((s) => s.bg(`${t.ansi4}40`)).focus((s) => s.bg(`${t.ansi4}40`)).tooltip(`Open http://localhost:${port}`)
+        .role("link").accessibility_label(`Open http://localhost:${port}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); void exec("open", [`http://localhost:${port}`]); })
         .child(`:${port}`)),
@@ -334,9 +341,10 @@ export default class Running extends View {
     const id = `run-${r.pane}`;
     const isHovered = this.hovered === id;
     const fill = (shared(FILLS_STORE) ?? {})[r.space] ?? t.dim;
-    return h_flex().id(id).h(26).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
+    return Button.new(id).h_flex().h(26).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
       .when(r.isFocused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+      .selected(Boolean(r.isFocused)).accessibility_label(`${r.title}, ${r.spaceName} › ${r.tabName}`)
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
       .on_hover((isOn, cx) => this.handleHover({ id, isOn, cx }))
       .on_click(() => run("pane.focus", { pane: r.pane }))
@@ -358,8 +366,9 @@ export default class Running extends View {
     const isHovered = this.hovered === id;
     const running = rows.find((r) => r.space === space && (isScriptTitle({ title: r.title, name: script.name }) || r.tabName === script.name));
     const tip = running ? `Go to ${script.name}` : `Run ${getScriptCommand({ manager: this.manager, name: script.name })}`;
-    return h_flex().id(id).h(26).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(tip)
+    return Button.new(id).h_flex().h(26).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover)).tooltip(tip)
+      .accessibility_label(running ? `${script.name}, running. ${tip}` : tip)
       .on_hover((isOn, cx) => this.handleHover({ id, isOn, cx }))
       .on_click((_e, cx) => { if (running) run("pane.focus", { pane: running.pane }); else cx.spawn(async (cx) => { await this.runScript({ pkg, script, cx }); }); })
       .child(h_flex().w(11).flex_none().justify_center().child(running
@@ -397,11 +406,14 @@ export default class Running extends View {
   }
 
   // Header tab: a view's name and its count; the shown one stands out.
-  viewTab(t, { view, label, count, shown }) {
+  viewTab(t, { view, label, count, shown, position }) {
     const isOn = view === shown;
-    return h_flex().id(`view-${view}`).h(22).px(6).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
+    return Button.new(`view-${view}`).h_flex().h(22).px(6).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
       .when(isOn, (el) => el.bg(t.hover))
       .hover((s) => s.bg(t.hover))
+      .focus((s) => s.bg(isOn ? t.raised : t.hover))
+      .role("tab").selected(isOn).set_position(position, VIEW_COUNT)
+      .accessibility_label(count === null ? label : `${label}, ${count}`)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -415,9 +427,10 @@ export default class Running extends View {
 
   // The sidebar's rail: one icon per running program, its tab on click.
   compactRow(t, r) {
-    return h_flex().id(`run-${r.pane}`).h(26).mx(6).rounded(6).flex_none().items_center().justify_center()
+    return Button.new(`run-${r.pane}`).h_flex().h(26).mx(6).rounded(6).flex_none().items_center().justify_center()
       .when(r.isFocused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover)).tooltip(r.title)
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover)).tooltip(r.title)
+      .selected(Boolean(r.isFocused)).accessibility_label(r.title)
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted));
   }
@@ -433,11 +446,13 @@ export default class Running extends View {
     /** @type {RunningView} */
     const shown = collapsed ? "running" : (this.view ?? (rows.length ? "running" : "scripts"));
     const scriptCount = this.packages?.reduce((n, pkg) => n + pkg.scripts.length, 0) ?? null;
-    const header = h_flex().id("running-header").h(HEADER_PX).flex_none().pl(10).pr(10).gap(2).items_center().cursor_pointer()
+    const header = Button.new("running-header").h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(2).items_center().cursor_pointer()
+      .focus((s) => s.bg(t.hover)).accessibility_label(`Running and scripts, ${folded ? "collapsed" : "expanded"}`)
       .on_click(() => toggleFold())
       .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().mr(2).text_color(t.unknown))
-      .child(this.viewTab(t, { view: "running", label: "Running", count: rows.length, shown }))
-      .child(this.viewTab(t, { view: "scripts", label: "Scripts", count: scriptCount, shown }));
+      .child(h_flex().gap(2).items_center().role("tab_list")
+        .child(this.viewTab(t, { view: "running", label: "Running", count: rows.length, shown, position: 1 }))
+        .child(this.viewTab(t, { view: "scripts", label: "Scripts", count: scriptCount, shown, position: 2 })));
     const body = shown === "scripts"
       ? this.scriptsView(t, rows)
       : rows.length === 0 && !collapsed

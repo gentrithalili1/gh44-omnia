@@ -1,7 +1,7 @@
 // The On-call tab: today's numbers, what the AI decided, and an all-clear while nothing needs you.
 // It reads the files the background service writes, toasts new nudges, and keeps the service's
 // heartbeat fresh so alerts show in Herdr while it is open. Rows are the panel's strips.
-import { div, svg } from "gpui-kit";
+import { div, svg, Button } from "gpui-kit";
 import { h_flex, v_flex, InputState, TextView } from "gpui-base";
 import { theme, shared, setShared, notify, run, spaces } from "herdr";
 import { icon, palette, GUTTER, MONO_FONT } from "../ui.js";
@@ -462,8 +462,10 @@ export class OncallView {
   /** @param {number} hiddenCount */
   showMoreRow(hiddenCount) {
     const t = theme();
-    return div().id("oncall-show-more").flex_none().mx(GUTTER - 4).my(6).h(28).flex().items_center().justify_center().rounded(6)
-      .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    /** @param {import("gpui-kit").NativeElement} s */
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return Button.new("oncall-show-more").flex_none().mx(GUTTER - 4).my(6).h(28).flex().items_center().justify_center().rounded(6)
+      .text_size(12).text_color(t.muted).cursor_pointer().hover(hoverLook).focus(hoverLook)
       .on_click((_e, cx) => { this.rowLimit += ROW_PAGE; cx.notify(); })
       .child(`Show ${Math.min(ROW_PAGE, hiddenCount)} more of ${hiddenCount}`);
   }
@@ -591,8 +593,8 @@ export class ReportView {
       .child(h_flex().flex_none().h(36).px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(svg(icon("oncall")).size(14).text_color(t.accent))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().child(this.report.title))
-        .child(div().id("report-tracker").h(24).px(10).flex().items_center().rounded(6).border(1).border_color(t.border).text_size(12)
-          .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(this.report.url)).child(`Open in ${this.report.trackerName ?? "tracker"}`)))
+        .child(Button.new("report-tracker").h(24).px(10).flex().items_center().rounded(6).border(1).border_color(t.border).text_size(12)
+          .role("link").cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(this.report.url)).child(`Open in ${this.report.trackerName ?? "tracker"}`)))
       .child(div().id("oncall-report-body").flex_1().min_h(0).overflow_y_scrollbar().px(18).py(14).text_size(13)
         .child(this.text === null ? div().text_color(t.dim).child("Loading the report…") : this.body(this.text)));
   }

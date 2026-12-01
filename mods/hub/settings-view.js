@@ -2,7 +2,7 @@
 // Groups are bays of strips and control rows (controls.js). It owns its inputs and edit state; the
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
-import { div, svg } from "gpui-kit";
+import { div, svg, Button } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, notify, shared, setShared, run, layout } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
@@ -324,7 +324,7 @@ export class SettingsView {
       h_flex().flex_none().gap(6).items_center()
         .child(div().flex_1().min_w(0).child(fieldBox({
           id: "linear-key", isFocused: this.focusedInput === "linearKey",
-          input: Input.new(this.linearKeyInput).flex_1().text_size(12).text_color(t.foreground),
+          input: Input.new(this.linearKeyInput).accessibility_label("Linear API key").flex_1().text_size(12).text_color(t.foreground),
         })))
         .child(button({
           id: "linear-key-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary",
@@ -377,13 +377,17 @@ export class SettingsView {
   // border (no color, so transparent, when not picked), so picking one moves nothing.
   sectionSwitch() {
     const t = theme();
+    /** @param {import("gpui-kit").NativeElement} s */
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
     return h_flex().id("settings-sections").w_full().h(SWITCH_HEIGHT).p(3).rounded(8).border(1).border_color(t.border).bg(t.background)
-      .children(SECTIONS.map((section) => {
+      .role("tab_list").accessibility_label("Settings sections")
+      .children(SECTIONS.map((section, index) => {
         const isOn = this.sectionId === section.id;
-        return h_flex().id(`settings-section-${section.id}`).flex_1().h_full().gap(6).items_center().justify_center().rounded(6)
+        return Button.new(`settings-section-${section.id}`).h_flex().flex_1().h_full().gap(6).items_center().justify_center().rounded(6)
           .border(1).text_size(12.5)
+          .role("tab").selected(isOn).set_position(index + 1, SECTIONS.length).accessibility_label(section.label)
           .when(isOn, (el) => el.bg(t.raised).border_color(t.border).text_color(t.foreground).font_medium())
-          .when(!isOn, (el) => el.text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .when(!isOn, (el) => el.text_color(t.muted).cursor_pointer().hover(hoverLook).focus(hoverLook)
             .on_click((_e, cx) => {
               this.sectionId = section.id;
               this.keyEditing = null;
@@ -617,8 +621,10 @@ export class SettingsView {
   /** @param {{ tab: SkillTab, skills: import("./settings.js").Skills, skill: string }} params */
   removeSkillButton({ tab, skills, skill }) {
     const t = theme();
-    return div().id(`skill-remove-${tab}-${skill}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove this skill")
+    /** @param {import("gpui-kit").NativeElement} s */
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return Button.new(`skill-remove-${tab}-${skill}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+      .text_color(t.dim).hover(hoverLook).focus(hoverLook).tooltip("Remove this skill").accessibility_label(`Remove ${skill}`)
       .on_click((_e, cx) => { this.saveSkills({ tab, skills: removeSkill({ skills, tab, skill }) }); cx.notify(); })
       .child(svg(icon("x")).size(12));
   }
@@ -630,7 +636,7 @@ export class SettingsView {
     const isEditing = this.keyEditing?.tab === tab && this.keyEditing.skill === entry.name;
     if (isEditing) {
       return h_flex().flex_none().gap(4).items_center()
-        .child(keyCellEditing({ input: Input.new(this.skillKeyInput).w_full().text_size(12).text_color(t.foreground) }))
+        .child(keyCellEditing({ input: Input.new(this.skillKeyInput).accessibility_label(`Key letter for ${entry.name}`).w_full().text_size(12).text_color(t.foreground) }))
         .child(div().on_mouse_down("left", stop).child(button({
           id: `skill-key-clear-${tab}-${entry.name}`, label: "No key", variant: "ghost",
           onClick: () => {
@@ -657,8 +663,10 @@ export class SettingsView {
   addSkillRows({ tab, list }) {
     const t = theme();
     if (this.addingTab !== tab) {
-      return [h_flex().id(`skill-add-${tab}`).h(30).flex_none().px(6).gap(6).items_center().rounded(4).cursor_pointer().text_size(12.5)
-        .text_color(t.accent).hover((s) => s.bg(t.hover))
+      /** @param {import("gpui-kit").NativeElement} s */
+      const addLook = (s) => s.bg(t.hover);
+      return [Button.new(`skill-add-${tab}`).h_flex().h(30).flex_none().px(6).gap(6).items_center().rounded(4).cursor_pointer().text_size(12.5)
+        .text_color(t.accent).hover(addLook).focus(addLook)
         .on_click((_e, cx) => {
           this.addingTab = tab;
           this.isPickingLink = false;
@@ -673,9 +681,11 @@ export class SettingsView {
     const names = list.map((e) => e.name);
     const links = tab === "github" ? LINK_ENTRIES.filter((e) => isLinkEntry(e.name) && !names.includes(e.name)) : [];
     const suggestions = this.isPickingLink ? [] : getSkillCandidates({ names, installedSkills, repo, typed }).slice(0, SKILL_SUGGESTIONS);
+    /** @param {import("gpui-kit").NativeElement} st */
+    const optionLook = (st) => st.bg(t.hover);
     /** @param {{ id: string, iconName: string, label: string, tag: ReturnType<typeof div>, onClick: (cx: import("gpui-kit").Context) => void }} params */
-    const option = ({ id, iconName, label, tag, onClick }) => h_flex().id(id).h(26).px(8).gap(6).items_center().rounded(5).cursor_pointer()
-      .text_size(12).text_color(t.foreground).hover((st) => st.bg(t.hover))
+    const option = ({ id, iconName, label, tag, onClick }) => Button.new(id).h_flex().h(26).px(8).gap(6).items_center().rounded(5).cursor_pointer()
+      .text_size(12).text_color(t.foreground).hover(optionLook).focus(optionLook).role("list_box_option").accessibility_label(label)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => onClick(cx))
       .child(svg(icon(iconName)).size(10).flex_none().text_color(iconName === "play" ? t.accent : t.muted))
@@ -690,13 +700,15 @@ export class SettingsView {
     return [
       fieldBox({
         id: `skill-add-${tab}`, isFocused: this.focusedInput === "addSkill", iconName: "search",
-        input: Input.new(this.addSkillInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: div().id(`skill-add-cancel-${tab}`).px(8).text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        input: Input.new(this.addSkillInput).accessibility_label("Skill name").flex_1().text_size(12).text_color(t.foreground),
+        trailing: Button.new(`skill-add-cancel-${tab}`).px(8).text_size(11.5).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground)).focus((s) => s.text_color(t.foreground))
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => { this.addingTab = null; this.focusPanel(); cx.notify(); })
           .child("Cancel"),
       }),
       v_flex().flex_none().p(3).gap(1).rounded(6).border(1).border_color(t.border).bg(t.popover)
+        .role("list_box").accessibility_label("Skills to add")
         .children(suggestions.map((c) => option({
           id: `skill-suggest-${tab}-${c.name}`, iconName: "play", label: c.name,
           tag: c.repo ? listTag({ kind: "repo", text: shortRepo(c.repo) }) : listTag({ kind: "installed" }),

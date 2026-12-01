@@ -7,7 +7,7 @@
 // One mod, four copies: the list, the name and color box (props().edit), the machine name box
 // (props().machineEdit) and the space menu (props().spaceMenu).
 
-import { View, div, svg } from "gpui-kit";
+import { View, Button, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
@@ -451,10 +451,14 @@ export default class Spaces extends View {
       const isHeadHovered = this.hoveredMachine === (m ?? "");
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
       // connected dot; on hover a pen that names it and a + for a new space there. Click folds.
-      const head = h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
+      const machineState = connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ");
+      const headLabel = collapsed && login ? `${m} needs a login: run ${login}` : `${label.name}, ${m ? `${machineState}, ` : ""}${folded ? "collapsed" : "expanded"}`;
+      const head = Button.new(`machine-${m ?? "local"}`).h_flex().h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
         .text_size(12).text_color(t.muted)
         .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
         .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
+        .focus(s => s.bg(t.hover))
+        .accessibility_label(headLabel)
         .cursor_pointer()
         .on_hover((hovered, cx) => {
           if (hovered) this.hoveredMachine = m ?? "";
@@ -467,8 +471,9 @@ export default class Spaces extends View {
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
-        .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
-          .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
+        .when(machine?.keeps_running_after_logout === false, el => el.child(Button.new(`machine-logout-${m}`)
+          .flex_none().rounded(4).text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
+          .focus(s => s.bg(t.raised)).accessibility_label("Agents stop when you disconnect. Show the fix")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(collapsed, el => el.child(div().relative().flex_none().child(machineIcon).when(Boolean(m), el => el.child(badge))))
         .when(!collapsed, el => el
@@ -480,24 +485,28 @@ export default class Spaces extends View {
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(120).truncate().child(repair?.error || "rebuilt ·"))
-            .child(div().id(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
-              .hover(s => s.text_color(t.foreground))
+            .child(Button.new(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
+              .hover(s => s.text_color(t.foreground)).focus(s => s.text_color(t.foreground))
+              .accessibility_label(repair?.busy ? "Connecting" : `Connect to the new ${label.name}`)
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .child(div().flex_1())
-          .when(isHeadHovered, el => el.child(div().id(`machine-rename-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
+          .when(isHeadHovered, el => el.child(Button.new(`machine-rename-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
             .text_color(t.dim).tooltip("Rename machine").hover(s => s.bg(t.raised).text_color(t.foreground))
+            .focus(s => s.bg(t.raised).text_color(t.foreground)).accessibility_label("Rename machine")
             .on_mouse_down("left", stop)
             .on_click((_e, cx) => { cx.stop_propagation(); this.openMachineEdit(m); })
             .child(svg(icon("pen")).size(12))))
-          .when(isHeadHovered, el => el.child(div().id(`machine-space-new-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
+          .when(isHeadHovered, el => el.child(Button.new(`machine-space-new-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
             .text_color(t.dim).tooltip(`New space on ${label.name}`).hover(s => s.bg(t.raised).text_color(t.foreground))
+            .focus(s => s.bg(t.raised).text_color(t.foreground)).accessibility_label(`New space on ${label.name}`)
             .on_mouse_down("left", stop)
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); })
             .child(svg(chromeIcon("plus")).size(13)))));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 28).gap(7).items_center().rounded(6)
-        .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+      const empty = Button.new(`machine-new-${m ?? "local"}`).h_flex().h(26).flex_none().px(collapsed ? 0 : 28).gap(7).items_center().rounded(6)
+        .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.hover).text_color(t.foreground))
+        .accessibility_label(`New space on ${m ? label.name : "this computer"}`)
         .on_click(() => run("space.new", { machine: m ?? "" }))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
@@ -509,8 +518,9 @@ export default class Spaces extends View {
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
         .child(h_flex().gap(5).items_center()
           .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
-          .child(div().id(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(4)
-            .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
+          .child(Button.new(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(4)
+            .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover)).focus(s => s.bg(t.hover))
+            .accessibility_label(this.copiedLogin === login ? "Copied" : `Copy ${login}`)
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
       const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
@@ -537,8 +547,9 @@ export default class Spaces extends View {
 
   // On hover, in place of the meta: a new Claude session, Rename, the space's menu and Close.
   actions(w, t) {
-    const button = ({ id, iconPath, tip, onClick }) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+    const raisedLook = (s) => s.bg(t.raised).text_color(t.foreground);
+    const button = ({ id, iconPath, tip, onClick }) => Button.new(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(t.dim).cursor_pointer().hover(raisedLook).focus(raisedLook).tooltip(tip).accessibility_label(tip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
       .child(svg(iconPath).size(12));
@@ -560,9 +571,10 @@ export default class Spaces extends View {
       .child(div().absolute().left(-4).top(-3).size(8).rounded(4).border(2).border_color(t.accent).bg(t.chrome));
     const tile = h_flex().size(16).flex_none().rounded(4).bg(fillOf(w, t)).items_center().justify_center()
       .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name));
-    return h_flex()
+    const rowLabel = [w.name, summary?.isBlocked ? "needs you" : null, summary?.total ? `${summary.total} agents` : null].filter(Boolean).join(", ");
+    return Button.new(`space-${w.id}`)
+      .h_flex()
       .relative()
-      .id(`space-${w.id}`)
       .h(tree ? 24 : 26)
       .flex_none()
       .pl(tree ? 46 : 28)
@@ -572,6 +584,11 @@ export default class Spaces extends View {
       .rounded(6)
       .when(isOn, (el) => el.bg(t.selected))
       .when(!isOn, (el) => el.hover((s) => s.bg(t.hover)))
+      .focus((s) => s.bg(isOn ? t.raised : t.hover))
+      .selected(isOn)
+      .accessibility_label(rowLabel)
+      // Keyboard activation; a mouse press selects through handleRelease, so skip while one is held.
+      .on_click(() => { if (this.pressed === null) run("space.select", { id: w.id }); })
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(edge !== null, (el) => el.child(dropLine))
       .on_hover((hovered, cx) => {
@@ -594,7 +611,7 @@ export default class Spaces extends View {
         }
       })
       .on_mouse_down("right", () => this.menu(w))
-      .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).child(svg(icon("grip")).size(12))))
+      .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).accessibility_label("Drag to reorder").child(svg(icon("grip")).size(12))))
       .when(Boolean(tree), (el) => {
         const main = spaces().find((s) => s.id === (shared(PARENTS_STORE) ?? {})[w.id]);
         const line = mixHex(main ? fillOf(main, t) : t.unknown, t.chrome, TREE_MIX);
@@ -634,8 +651,9 @@ export default class Spaces extends View {
   }
 
   compact({ w, i }, t) {
-    return railCell(h_flex()
-      .id(`space-${w.id}`)
+    const status = w.status === "blocked" || w.status === "done" ? `, ${w.status}` : "";
+    return railCell(Button.new(`space-${w.id}`)
+      .h_flex()
       .relative()
       .w(RAIL_CELL)
       .h(26)
@@ -644,6 +662,9 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
+      .focus((s) => s.bg(w.active ? t.raised : t.hover))
+      .selected(Boolean(w.active))
+      .accessibility_label(`${w.name}${status}`)
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
@@ -690,10 +711,11 @@ export default class Spaces extends View {
           .child(Input.new(this.nameInput).flex_1().text_size(12.5).font_semibold().text_color(t.foreground))))
       .child(h_flex().mt(2).gap(6).items_center()
         .child(div().flex_1().text_size(10.5).text_color(t.dim).child("↵ save · empty: its own name"))
-        .child(div().id("machine-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-        .child(div().id("machine-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+        .child(Button.new("machine-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.text_color(t.foreground)).focus((s) => s.text_color(t.foreground)).accessibility_label("Cancel")
+          .on_click(() => closeOverlay(props().overlay)).child("Cancel"))
+        .child(Button.new("machine-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.88)).accessibility_label("Save")
           .on_click(() => this.handleMachineSave()).child("Save")));
   }
 
@@ -723,8 +745,9 @@ export default class Spaces extends View {
         .child(label("Color", HUES.find((h) => h.id === this.color)?.label ?? ""))
         .child(h_flex().gap(6).children(HUES.map((h) => {
           const isPicked = h.id === this.color;
-          return div().id(`hue-${h.label}`).size(22).flex_none().rounded(6).p(isPicked ? 2 : 0).border(isPicked ? 1.5 : 0).border_color(t.foreground)
-            .cursor_pointer().tooltip(h.label)
+          return Button.new(`hue-${h.label}`).size(22).flex_none().rounded(6).p(isPicked ? 2 : 0).border(isPicked ? 1.5 : 0).border_color(t.foreground)
+            .cursor_pointer().tooltip(h.label).focus((s) => s.opacity(0.75))
+            .selected(isPicked).accessibility_label(h.label)
             .on_click((_e, cx) => { this.color = h.id; cx.notify(); })
             .child(h_flex().size_full().rounded(4).items_center().justify_center()
               .bg(getHueFill({ color: h.id, t, isDark: settings().dark !== false }) ?? t.dim)
@@ -732,10 +755,11 @@ export default class Spaces extends View {
         }))))
       .child(h_flex().mt(2).gap(6).items_center()
         .child(div().flex_1().text_size(10.5).text_color(t.dim).child("↵ save · esc cancel"))
-        .child(div().id("space-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-        .child(div().id("space-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+        .child(Button.new("space-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.text_color(t.foreground)).focus((s) => s.text_color(t.foreground)).accessibility_label("Cancel")
+          .on_click(() => closeOverlay(props().overlay)).child("Cancel"))
+        .child(Button.new("space-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88)).focus((s) => s.opacity(0.88)).accessibility_label("Save")
           .on_click(() => this.handleSave()).child("Save")));
   }
 
@@ -754,11 +778,12 @@ export default class Spaces extends View {
       ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove") }] : []),
       { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: true },
     ];
-    return v_flex().id("space-menu").w_full().p(5).bg(t.popover).text_size(12.8)
-      .children(items.map((it) => v_flex()
+    return v_flex().id("space-menu").role("menu").accessibility_label(w?.name ?? "Space").w_full().p(5).bg(t.popover).text_size(12.8)
+      .children(items.map((it, i) => v_flex()
         .when(Boolean(it.isApart), (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(h_flex().id(`space-menu-${it.id}`).h(30).px(8).gap(9).rounded(7).items_center().text_color(t.foreground)
-          .cursor_pointer().hover((s) => s.bg(t.hover))
+        .child(Button.new(`space-menu-${it.id}`).h_flex().h(30).px(8).gap(9).rounded(7).items_center().text_color(t.foreground)
+          .cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+          .role("menu_item").accessibility_label(it.label).set_position(i + 1, items.length)
           .on_click(() => { closeOverlay(props().overlay); it.onPick(); })
           .child(svg(it.iconPath).size(14).flex_none().text_color(t.muted))
           .child(div().flex_1().child(it.label)))));
@@ -803,11 +828,13 @@ export default class Spaces extends View {
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
+        .when(!collapsed, el => el.child(Button.new("spaces-fold").h_flex().flex_1().h_full().gap(6).items_center().cursor_pointer()
+          .focus(s => s.text_color(t.foreground)).accessibility_label(`Spaces, ${folded ? "collapsed" : "expanded"}`)
           .on_click(() => toggleFold())
           .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child("Spaces")))
-        .child(div().id("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
+        .child(Button.new("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
+          .focus(s => s.bg(t.hover).text_color(t.foreground)).accessibility_label("New space")
           .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
       .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.

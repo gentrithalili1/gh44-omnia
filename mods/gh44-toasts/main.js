@@ -3,7 +3,7 @@
 //   shared(STORE) and closes itself at once.
 // - a floating block on the layout's root (edge top, align end): it draws the filed ones as a
 //   stack, newest on top, each gone after its timeout, on a click (which runs its action) or ×.
-import { View, div, image } from "gpui-kit";
+import { View, Button, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
 
@@ -71,8 +71,13 @@ export default class Toasts extends View {
     const t = theme();
     const login = LOGIN.exec(n.body);
     const command = login ? `hc machine login ${login[1]}` : null;
-    return h_flex().id(`toast-${n.id}`).w(WIDTH).min_h(56).px(14).py(10).gap(12).items_center().rounded(6)
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+    const body = n.body.split("\n", 1)[0];
+    // The level shows only as the dot's color, so the label says it.
+    const level = n.level === "error" || n.level === "warning" ? `${n.level}: ` : "";
+    const cardLabel = login ? `${login[1]} needs a login: run ${command}` : `${level}${n.title}${body ? `. ${body}` : ""}`;
+    return Button.new(`toast-${n.id}`).h_flex().w(WIDTH).min_h(56).px(14).py(10).gap(12).items_center().rounded(6)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+      .accessibility_label(cardLabel)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => {
         if (n.action) run(n.action.name, n.action.args ?? {});
@@ -84,12 +89,14 @@ export default class Toasts extends View {
         .when(!login && n.body !== "", (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(n.body.split("\n", 1)[0])))
         .when(Boolean(command), (el) => el.child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(command ?? ""))
-          .child(div().id(`toast-copy-${n.id}`).flex_none().px(6).py(3).rounded(4).bg(t.raised).text_size(12).text_color(t.foreground)
-            .cursor_pointer().hover((s) => s.bg(t.hover))
+          .child(Button.new(`toast-copy-${n.id}`).flex_none().px(6).py(3).rounded(4).bg(t.raised).text_size(12).text_color(t.foreground)
+            .cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
+            .accessibility_label(this.copied === n.id ? "Copied" : `Copy ${command}`)
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(command ?? ""); this.copied = n.id; cx.notify(); })
             .child(this.copied === n.id ? "Copied" : "Copy")))))
-      .child(div().id(`toast-close-${n.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
+      .child(Button.new(`toast-close-${n.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
         .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
+        .focus((s) => s.bg(t.raised).text_color(t.foreground)).accessibility_label("Dismiss")
         .on_click((_e, cx) => { cx.stop_propagation(); dismiss(n.id); })
         .child("×"));
   }
@@ -101,6 +108,6 @@ export default class Toasts extends View {
     // Nothing to show: an empty render hides the floating block.
     if (shown.length === 0) return div();
     const t = theme();
-    return v_flex().id("toasts").gap(2).bg(t.popover).children(shown.map((n) => this.card(n)));
+    return v_flex().id("toasts").role("status").accessibility_label("Notifications").gap(2).bg(t.popover).children(shown.map((n) => this.card(n)));
   }
 }

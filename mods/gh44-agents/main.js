@@ -12,7 +12,7 @@
 // (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
-import { View, div, svg } from "gpui-kit";
+import { View, Button, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
@@ -64,6 +64,9 @@ const LINE_MIX = 0.55;
 const LEAD_KIDS_INDENT = 19;
 const LEAD_KIDS_GUIDE = 2;
 const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+// What a screen reader says for a status, shown only by colour and icon.
+/** @type {Record<string, string>} */
+const STATUS_SPOKEN = { blocked: "needs you", done: "done", working: "working", idle: "idle" };
 const MENU_BOX = { width: 240, height: 360 };
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const CREATE_BOX = { width: 360, height: 340 };
@@ -90,6 +93,10 @@ const FAILURE = { noTab: "the tab did not open", closed: "its tab closed", noAge
 const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e, cx) => cx.stop_propagation();
+const getStatusSpoken = (status) => STATUS_SPOKEN[status] ?? status ?? "idle";
+const getFoldSpoken = (isFolded) => (isFolded ? "collapsed" : "expanded");
+// A filled button's keyboard focus: a bit lighter, lifted.
+const filledFocus = (s) => s.opacity(0.8).shadow_md();
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -335,8 +342,10 @@ export default class Agents extends View {
     const ids = getFoldIds({ groups });
     const shownIds = getFoldIds({ groups, folded: this.folded });
     const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
-    return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
+    const tip = isAllFolded ? "Expand all" : "Collapse all";
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
+    return Button.new("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .cursor_pointer().hover(hoverLook).focus(hoverLook).tooltip(tip).accessibility_label(tip)
       .on_click((_e, cx) => {
         for (const id of ids) isAllFolded ? this.folded.delete(id) : this.folded.add(id);
         localStorage.setItem("folded", JSON.stringify([...this.folded]));
@@ -594,8 +603,9 @@ export default class Agents extends View {
   }
 
   iconButton({ t, id, name, tip, onClick }) {
-    return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
+    const hoverLook = (s) => s.bg(t.raised).text_color(t.foreground);
+    return Button.new(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(t.dim).cursor_pointer().hover(hoverLook).focus(hoverLook).tooltip(tip).accessibility_label(tip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(svg(icon(name)).size(12));
@@ -683,9 +693,11 @@ export default class Agents extends View {
     const isOpen = !this.folded.has(g.id);
     const hoverId = `header:${g.id}`;
     const isHovered = hasNew && this.hovered === hoverId && !this.drag;
-    const el = h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    const hoverLook = (s) => s.bg(t.hover);
+    const el = Button.new(`gh-${g.id}`).h_flex().relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .cursor_pointer().hover(hoverLook).focus(hoverLook)
+      .accessibility_label(`${g.title}, ${g.count} ${g.count === 1 ? "agent" : "agents"}, ${getFoldSpoken(!isOpen)}`)
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
       .when(hasNew, (e) => e.on_hover((isOn, cx) => this.handleRowHover({ address: hoverId, isOn, cx })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
@@ -747,14 +759,14 @@ export default class Agents extends View {
   }
 
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
-  // fold chevron, given to every row of that group so their icons line up.
-  rowBox(id, hasGutter = false) {
-    return h_flex().id(id).relative().h(26).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
+  // fold chevron, given to every row of that group so their icons line up; isAction: a click runs it.
+  rowBox({ id, hasGutter = false, isAction = false }) {
+    return (isAction ? Button.new(id).h_flex() : h_flex().id(id)).relative().h(26).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
   }
 
   // A new agent being started under its lead: its name and "starting", or why it failed.
   pendingRow(t, p, hasGutter = false) {
-    return this.rowBox(`row-${p.address}`, hasGutter)
+    return this.rowBox({ id: `row-${p.address}`, hasGutter })
       .when(Boolean(this.drag), (e) => e.opacity(0.45))
       .child(this.agentIcon(t, { color: p.state === "failed" ? t.blocked : null }))
       .child(h_flex().flex_1().min_w(0).items_center()
@@ -795,18 +807,23 @@ export default class Agents extends View {
     const isLoud = a?.status === "blocked" || a?.status === "done";
     const hidden = isLeadRow ? r.children : [];
     const top = hidden.filter((c) => c.kind === "agent").map((c) => c.agent).reduce((m, f) => ((STATUS_RANK[f.status] ?? 0) > (STATUS_RANK[m] ?? 0) ? f.status : m), null);
-    const el = this.rowBox(`row-${address}`, hasGutter)
+    const hoverLook = (s) => s.bg(t.hover);
+    const spoken = [name, isLeadRow ? "lead" : null, a ? getStatusSpoken(a.status) : this.pendingNote(lead), isPicked ? "picked" : null,
+      isFolded ? `${hidden.length} agents ${getFoldSpoken(true)}` : null, r.isCross ? spaceName : null].filter(Boolean).join(", ");
+    const el = this.rowBox({ id: `row-${address}`, hasGutter, isAction: Boolean(a) })
+      .when(Boolean(a), (e) => e.selected(Boolean(a.focused)).accessibility_label(spoken).focus(hoverLook))
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .when(isPicked, (e) => e.bg(`${t.accent}1F`))
       .when(isDragged, (e) => e.opacity(0.4))
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .cursor_pointer().hover(hoverLook)
       .on_hover((isOn, cx) => this.handleRowHover({ address, isOn, cx }))
       .when(!isLeadRow, (e) => e.on_mouse_down("left", (ev) => { this.press = { address, x: ev.position.x, y: ev.position.y }; }))
       .when(Boolean(a), (e) => e
         .on_click((ev, cx) => this.handleAgentClick({ a, isLead: isLeadRow, e: ev, shownSpaces, cx }))
         .on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address } } })))
-      .when(isFoldable, (e) => e.child(div().id(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
-        .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
+      .when(isFoldable, (e) => e.child(Button.new(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
+        .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(isFolded ? "Show its agents" : "Fold its agents").accessibility_label(`Agents under ${name}, ${getFoldSpoken(isFolded)}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
@@ -858,13 +875,16 @@ export default class Agents extends View {
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
     const isFailed = lead.state === "failed";
     const isHovered = this.hovered === lead.address && !this.drag;
-    const el = h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    const hoverLook = (s) => s.bg(t.hover);
+    const spoken = [lead.name, "lead", a ? getStatusSpoken(a.status) : this.pendingNote(lead), `${g.count} ${g.count === 1 ? "agent" : "agents"}`].join(", ");
+    const el = (a ? Button.new(`lh-${lead.address}`).h_flex().selected(Boolean(a.focused)).accessibility_label(spoken).focus(hoverLook) : h_flex().id(`lh-${lead.address}`)).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .cursor_pointer().hover(hoverLook)
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address: lead.address } } })))
       .on_hover((isOn, cx) => this.handleRowHover({ address: lead.address, isOn, cx }))
-      .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
+      .child(Button.new(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
+        .focus((s) => s.bg(t.hover).text_color(t.foreground)).accessibility_label(`Agents under ${lead.name}, ${getFoldSpoken(!isOpen)}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
@@ -934,8 +954,11 @@ export default class Agents extends View {
     const k = s.t;
     const st = kidStatus(k, model.listed);
     const on = k.address === shown;
-    return h_flex()
-      .id(`sub-${k.address}`)
+    const name = getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address });
+    return Button.new(`sub-${k.address}`)
+      .h_flex()
+      .selected(on)
+      .accessibility_label(`${name}, sub-agent, ${getStatusSpoken(st)}`)
       .ml(12)
       .pl(22)
       .pr(10)
@@ -947,12 +970,13 @@ export default class Agents extends View {
       .text_size(12)
       .when(on, (el) => el.bg(t.selected))
       .hover((x) => x.bg(t.hover))
+      .focus((x) => x.bg(t.hover))
       .on_click(() => (model.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
       .child(div().mr(8).child(this.agentIcon(t, {})))
-      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
+      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(name))
       .child(this.status(t, { status: st }));
   }
 
@@ -964,9 +988,9 @@ export default class Agents extends View {
     // A new lead starts in the space of the first agent picked.
     const space = first?.space ?? null;
     const pickedSpaces = new Set(picked.map((address) => model.list.find((a) => a.address === address)?.space).filter(Boolean));
-    const button = ({ id, label, isLead = false, iconName = null, onClick }) => h_flex().id(id).h(22).px(9).gap(5).items_center().rounded(6).text_size(12).font_medium()
+    const button = ({ id, label, isLead = false, iconName = null, onClick }) => Button.new(id).h_flex().h(22).px(9).gap(5).items_center().rounded(6).text_size(12).font_medium()
       .bg(isLead ? `${t.ansi5}1F` : t.raised).text_color(isLead ? t.ansi5 : t.foreground)
-      .cursor_pointer().hover((s) => s.bg(isLead ? `${t.ansi5}33` : t.input))
+      .cursor_pointer().hover((s) => s.bg(isLead ? `${t.ansi5}33` : t.input)).focus((s) => s.bg(isLead ? `${t.ansi5}33` : t.input))
       .on_click((e, cx) => onClick(e, cx))
       .when(Boolean(iconName), (el) => el.child(svg(icon(iconName)).size(12)))
       .child(label);
@@ -980,8 +1004,9 @@ export default class Agents extends View {
         ? button({ id: "sel-lead", label: "Make lead", isLead: true, iconName: "crown", onClick: (_e, cx) => { this.selection = { selected: [], anchor: null }; cx.spawn(async (cx) => { await this.promote(picked[0]); cx.notify(); }); } })
         : button({ id: "sel-lead", label: `Create lead (${picked.length})`, isLead: true, iconName: "crown", onClick: () => openOverlay({ mod: "gh44-agents", kind: "dialog", ...CREATE_BOX, props: { createLead: { space, followers: picked } } }) }))
       .child(button({ id: "sel-move", label: "Move to", onClick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { moveMenu: { addresses: picked } } }) }))
-      .child(div().id("sel-clear").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Clear selection")
+      .child(Button.new("sel-clear").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).focus((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Clear selection").accessibility_label("Clear selection")
         .on_click((_e, cx) => { this.selection = { selected: [], anchor: null }; cx.notify(); }).child(svg(icon("x")).size(12)));
   }
 
@@ -992,7 +1017,7 @@ export default class Agents extends View {
   renderViewMenu(t) {
     const current = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));
     const pick = (id) => { setShared(AGENTS_LAYOUT_STORE, id); closeOverlay(props().overlay); };
-    return v_flex().id("view-menu").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
+    return v_flex().id("view-menu").role("menu").accessibility_label("Group agents").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
       .on_key_down((e, cx) => {
         const n = Number(e.key);
         if (e.key === "escape") closeOverlay(props().overlay);
@@ -1000,8 +1025,9 @@ export default class Agents extends View {
         cx.stop_propagation();
       })
       .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group agents"))
-      .children(AGENTS_LAYOUTS.map((l, i) => h_flex().id(`view-${l.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
-        .cursor_pointer().hover((s) => s.bg(t.hover))
+      .children(AGENTS_LAYOUTS.map((l, i) => Button.new(`view-${l.id}`).h_flex().role("menu_item").selected(l.id === current).set_position(i + 1, AGENTS_LAYOUTS.length)
+        .h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
         .on_click(() => pick(l.id))
         .child(h_flex().w(14).flex_none().justify_center().when(l.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
         .child(div().flex_1().child(l.label))
@@ -1024,8 +1050,9 @@ export default class Agents extends View {
       spaces: spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null })), repoOf: shared(REPOS_STORE) ?? {},
     });
     const current = addresses.length === 1 ? (model.leadOf.get(first.address) ?? null) : undefined;
-    const item = ({ id, label, mark = null, isChecked = false, isMuted = false, trailing = null, onPick }) => h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
-      .text_color(isMuted ? t.dim : t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+    const item = ({ id, label, mark = null, isChecked = false, isMuted = false, trailing = null, onPick }) => Button.new(`menu-${id}`).h_flex().role("menu_item").selected(isChecked)
+      .h(28).px(8).gap(8).rounded(5).items_center()
+      .text_color(isMuted ? t.dim : t.foreground).cursor_pointer().hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
       .on_click((_e, cx) => onPick(cx))
       .child(h_flex().w(14).flex_none().justify_center().when(Boolean(mark), (el) => el.child(mark)))
       .child(div().flex_1().truncate().child(label))
@@ -1035,9 +1062,10 @@ export default class Agents extends View {
     const glyph = (name) => svg(icon(name)).size(13).text_color(t.dim);
     const move = (to) => { request({ kind: "move", addresses, to }); close(); };
     if (this.isMoveOpen) {
-      return v_flex().id("agent-move-menu").size_full().p(4).bg(t.popover).text_size(12.5)
-        .child(h_flex().id("menu-back").h(24).px(8).gap(6).items_center().text_size(11).font_medium().text_color(t.unknown)
-          .when(Boolean(p.agentMenu), (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.isMoveOpen = false; cx.notify(); }).child("‹"))
+      return v_flex().id("agent-move-menu").role("menu").size_full().p(4).bg(t.popover).text_size(12.5)
+        .child((p.agentMenu ? Button.new("menu-back").h_flex().role("menu_item").accessibility_label("Back") : h_flex().id("menu-back"))
+          .h(24).px(8).gap(6).items_center().text_size(11).font_medium().text_color(t.unknown)
+          .when(Boolean(p.agentMenu), (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.isMoveOpen = false; cx.notify(); }).child("‹"))
           .child(`Move ${addresses.length === 1 ? "to lead" : `${addresses.length} agents to`}`))
         .child(v_flex().id("move-targets").flex_1().min_h(0).overflow_y_scrollbar()
           .children(targets.flatMap((section) => [
@@ -1047,7 +1075,7 @@ export default class Agents extends View {
         .child(div().my(4).h(1).bg(t.border))
         .child(item({ id: "no-lead", label: "No lead", mark: glyph("agent"), isMuted: true, isChecked: current === null, onPick: () => move(null) }));
     }
-    return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+    return v_flex().id("agent-menu").role("menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .when(!lead, (el) => el.child(item({
         id: "move", label: "Move to lead", mark: crown(), trailing: "▸",
         onPick: (cx) => { this.isMoveOpen = true; cx.notify(); },
@@ -1084,11 +1112,11 @@ export default class Agents extends View {
   boxFooter(t, { hint, label, isReady = true, onSave }) {
     return h_flex().mt(2).gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(hint))
-      .child(div().id("box-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-        .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-      .child(div().id("box-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+      .child(Button.new("box-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+        .cursor_pointer().hover((s) => s.text_color(t.foreground)).focus((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
+      .child(Button.new("box-save").disabled(!isReady).h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
         .bg(t.solid).text_color(t.solid_foreground).opacity(isReady ? 1 : 0.5)
-        .when(isReady, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(() => onSave()))
+        .when(isReady, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).focus(filledFocus).on_click(() => onSave()))
         .child(label));
   }
 
@@ -1126,7 +1154,10 @@ export default class Agents extends View {
         // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
         .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
           .child(v_flex().id("skill-list").size_full().overflow_y_scroll().track_scroll(this.skillScroll)
-          .children(matches.map((name, i) => h_flex().id(`skill-${name}`).h(SKILL_ROW_PX).flex_none().px(6).gap(6).items_center().rounded(4)
+          // The first task keeps the keyboard (↑↓ ↵ tab), so the rows are no Tab stops.
+          .role("list_box").accessibility_label("Skills")
+          .children(matches.map((name, i) => Button.new(`skill-${name}`).h_flex().role("list_box_option").tab_stop(false).selected(i === picked)
+            .set_position(i + 1, matches.length).h(SKILL_ROW_PX).flex_none().px(6).gap(6).items_center().rounded(4)
             .font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).cursor_pointer()
             .when(i === picked, (row) => row.bg(t.hover))
             .hover((s) => s.bg(t.hover))
@@ -1271,10 +1302,10 @@ export default class Agents extends View {
           .child(div().flex_1().truncate().child(getLeadPrompt({ name, followers, machine: s?.machine ?? null })))))
       .child(h_flex().px(12).py(10).gap(6).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().text_size(11).text_color(t.dim).child("New Claude tab"))
-        .child(div().id("create-cancel").h(26).px(10).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((x) => x.text_color(t.foreground)).on_click(() => closeOverlay(p.overlay)).child("Cancel"))
-        .child(h_flex().id("create-start").h(26).px(10).gap(5).items_center().rounded(6).text_size(12).font_semibold()
-          .bg(t.ansi5).text_color(t.background).cursor_pointer().hover((x) => x.opacity(0.88))
+        .child(Button.new("create-cancel").h(26).px(10).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+          .cursor_pointer().hover((x) => x.text_color(t.foreground)).focus((x) => x.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(p.overlay)).child("Cancel"))
+        .child(Button.new("create-start").h_flex().h(26).px(10).gap(5).items_center().rounded(6).text_size(12).font_semibold()
+          .bg(t.ansi5).text_color(t.background).cursor_pointer().hover((x) => x.opacity(0.88)).focus(filledFocus)
           .on_click(() => this.handleCreate())
           .child(svg(icon("crown")).size(12)).child("Create lead ↵")));
   }
@@ -1320,10 +1351,10 @@ export default class Agents extends View {
     const shownSpaces = order.filter((address) => !leadAddresses.has(address)).map((address) => ({ address, space: byAddress.get(address)?.space ?? "" }));
     const ctx = { model, now, shown, shownSpaces };
 
-    const compactRow = (a, i) => h_flex()
-      .id(`ag-${a.address}`).h(26).mx(6).px(2).rounded(6).flex_none().items_center().gap(4)
+    const compactRow = (a, i) => Button.new(`ag-${a.address}`).h_flex()
+      .selected(Boolean(a.focused)).accessibility_label(`${i + 1}, ${model.words(a)}, ${getStatusSpoken(a.status)}`).h(26).mx(6).px(2).rounded(6).flex_none().items_center().gap(4)
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
       .child(this.status(t, a));
@@ -1343,14 +1374,15 @@ export default class Agents extends View {
       .on_window_mouse_move((e, cx) => this.handleWindowMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.handleWindowRelease(cx))
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
-        .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
+        .child(Button.new("agents-fold").h_flex().accessibility_label(`Agents, ${viewLabel}, ${getFoldSpoken(isFolded)}`).focus((s) => s.bg(t.hover)).rounded(5).flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleSectionFold())
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${viewLabel}`)))
         .child(this.foldAllButton(t, groups))
-        .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
+        .child(Button.new("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).focus((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Group agents").accessibility_label("Group agents")
           .on_mouse_down("left", (e, cx) => {
             this.viewAnchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
             cx.stop_propagation();
@@ -1362,6 +1394,7 @@ export default class Agents extends View {
       .when(!isFolded, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
       .when(!collapsed && !isFolded && this.selection.selected.length > 0, (el) => el.child(this.selectionBar(t, model)))
       .when(collapsed, (el) => el.child(h_flex().h(28).items_center().justify_center()
-        .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
+        .child(Button.new("collapse").accessibility_label("Expand sidebar").rounded(4).text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+          .focus((s) => s.bg(t.hover).text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
   }
 }

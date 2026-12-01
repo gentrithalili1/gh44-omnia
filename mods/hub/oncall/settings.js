@@ -2,7 +2,7 @@
 // step folded to a strip, the current one open and the later ones locked. Set up: the on-call
 // switch, then what it knows (tracker, repo, profile, domain), how it decides (rules, checks,
 // triage, cases) and how it tells you (notify, sound, today's numbers).
-import { div, svg } from "gpui-kit";
+import { div, svg, Button, Switch } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, notify, pickFolder, shared, setShared } from "herdr";
 import { ONCALL_SHOW_TODAY_STORE, isTodayShown } from "./decisions.js";
@@ -636,6 +636,7 @@ export class OncallSettings {
     const strip = holderStrip({
       id: "oncall-switch", tone, iconName: "oncall", body: stripBody({ title: "On call", meta: getMeta() }), trailing: control,
       onClick: isBusy ? null : (cx) => { cx.spawn(async (cx) => this.switchOncall({ cx, isOn: !isRunning })); },
+      a11yLabel: `On call: ${isRunning ? "on" : "off"}`,
     });
     const lastError = service?.lastError && isRunning ? service.lastError : null;
     const hint = lastError?.reason === "auth" ? `${this.tracker.name} turned the token down. Change it below.` : lastError?.message ?? "";
@@ -682,7 +683,7 @@ export class OncallSettings {
     return [
       h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
         .child(div().flex_1().min_w(0).child(fieldBox({
-          id: "tracker-token", isFocused: this.host.isFocused("trackerToken"), input: Input.new(this.tokenInput).flex_1().text_size(12).text_color(t.foreground),
+          id: "tracker-token", isFocused: this.host.isFocused("trackerToken"), input: Input.new(this.tokenInput).accessibility_label(`${this.tracker.name} token`).flex_1().text_size(12).text_color(t.foreground),
         })))
         .child(button({ id: "tracker-token-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary", onClick: (cx) => this.handleSaveToken(cx) })),
       ...(this.tokenSave.status === "failed" ? [div().text_size(11.5).text_color(palette(t).danger).child(this.tokenSave.message ?? "")] : []),
@@ -831,23 +832,27 @@ export class OncallSettings {
     const input = list === "nudgeRules" ? this.nudgeInput : this.neverInput;
     const suggestions = (list === "nudgeRules" ? NUDGE_SUGGESTIONS : NEVER_SUGGESTIONS)
       .filter((text) => !config[list].some((r) => r.text.toLowerCase() === text.toLowerCase()));
+    /** @param {import("gpui-kit").NativeElement} s */
+    const hoverLook = (s) => s.bg(t.hover).text_color(t.foreground);
     const rows = config[list].map((rule) => controlRow({
       id: `rule-${rule.id}`,
       label: h_flex().min_w(0).gap(8).items_center()
-        .child(div().id(`rule-switch-${rule.id}`).flex_none().cursor_pointer().tooltip(rule.isOn ? "On: click to turn it off" : "Off: click to turn it on")
-          .on_click((_e, cx) => this.saveConfig({ cx, next: toggleRule({ config, list, id: rule.id }) }))
+        .child(Switch.new(`rule-switch-${rule.id}`).checked(rule.isOn).flex_none().rounded(5).cursor_pointer().focus((s) => s.bg(t.hover))
+          .tooltip(rule.isOn ? "On: click to turn it off" : "Off: click to turn it on").accessibility_label(rule.text)
+          .on_change((_checked, cx) => this.saveConfig({ cx, next: toggleRule({ config, list, id: rule.id }) }))
           .child(switchMark({ isOn: rule.isOn })))
         .child(div().min_w(0).text_size(12.5).text_color(rule.isOn ? t.foreground : t.dim).child(rule.text)),
-      control: div().id(`rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove this rule")
+      control: Button.new(`rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+        .text_color(t.dim).hover(hoverLook).focus(hoverLook).tooltip("Remove this rule").accessibility_label(`Remove rule: ${rule.text}`)
         .on_click((_e, cx) => this.saveConfig({ cx, next: removeRule({ config, list, id: rule.id }) }))
         .child(svg(icon("x")).size(12)),
     }));
     const field = h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
-      .child(div().flex_1().min_w(0).child(fieldBox({ id: `rule-${list}`, isFocused: this.host.isFocused(list), input: Input.new(input).flex_1().text_size(12).text_color(t.foreground) })))
+      .child(div().flex_1().min_w(0).child(fieldBox({ id: `rule-${list}`, isFocused: this.host.isFocused(list), input: Input.new(input).accessibility_label(list === "nudgeRules" ? "New rule: notify me when" : "New rule: never notify me for").flex_1().text_size(12).text_color(t.foreground) })))
       .child(button({ id: `rule-add-${list}`, label: "Add", onClick: (cx) => this.handleAddRule({ cx, list, text: input.value() }) }));
-    const chips = h_flex().gap(6).flex_wrap().children(suggestions.map((text) => div().id(`rule-suggest-${list}-${text}`).h(24).px(9).flex().items_center().rounded(12)
-      .border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    const chips = h_flex().gap(6).flex_wrap().children(suggestions.map((text) => Button.new(`rule-suggest-${list}-${text}`).h(24).px(9).flex().items_center().rounded(12)
+      .border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer().hover(hoverLook).focus(hoverLook)
+      .accessibility_label(`Add rule: ${text}`)
       .on_click((_e, cx) => this.handleAddRule({ cx, list, text }))
       .child(`+ ${text}`)));
     return [...rows, field, ...(suggestions.length ? [chips] : [])];
@@ -978,7 +983,7 @@ export class OncallSettings {
   textField({ id, input }) {
     const t = theme();
     return div().w(ENVIRONMENTS_FIELD_WIDTH).flex_none().on_mouse_down("left", stop).child(fieldBox({
-      id, isFocused: this.host.isFocused(id), input: Input.new(input).flex_1().text_size(12).text_color(t.foreground),
+      id, isFocused: this.host.isFocused(id), input: Input.new(input).accessibility_label("Environments").flex_1().text_size(12).text_color(t.foreground),
       trailing: this.isUnsaved(id) ? div().flex_none().px(6).text_size(11).text_color(palette(t).warning).child("↵ to save") : null,
     }));
   }

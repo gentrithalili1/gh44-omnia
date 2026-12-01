@@ -3,7 +3,7 @@
 // action; a switch hides one in this case), an action to add, its rules that pick another main
 // action for some rows (Narrow it), where its runs go and what it suggests after an agent is
 // done, and a preview of a real row of the case.
-import { div, svg } from "gpui-kit";
+import { div, svg, Button, Switch } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, shared, openOverlay, closeOverlay, run } from "herdr";
 import { icon, palette, splitButtonLook, MONO_FONT, SPLIT_BUTTON_HEIGHT } from "./ui.js";
@@ -447,8 +447,10 @@ export class CaseEditorDialog {
       .when(Boolean(skill?.key), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(skill?.key ?? "")))
       .child(isOpenEntry
         ? div().w(28).flex_none()
-        : div().id(`case-shown-${entry}`).flex_none().cursor_pointer().tooltip(isShown ? "Shown in this case: click to hide" : "Hidden in this case: click to show")
-          .on_click((_e, cx) => {
+        : Switch.new(`case-shown-${entry}`).checked(isShown).flex_none().rounded(5).cursor_pointer()
+          .focus((s) => s.bg(t.hover)).accessibility_label(`Show ${label} in this case`)
+          .tooltip(isShown ? "Shown in this case: click to hide" : "Hidden in this case: click to show")
+          .on_change((_checked, cx) => {
             this.save(setCaseHidden({ skills: this.skills, tab, situation, skill: entry, isHidden: isShown }));
             cx.notify();
           })
@@ -461,8 +463,10 @@ export class CaseEditorDialog {
     const t = theme();
     const { tab, situation } = this.editor;
     if (!this.isAdding) {
-      return [h_flex().id("case-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
-        .text_color(t.accent).hover((s) => s.bg(t.hover))
+      /** @param {import("gpui-kit").NativeElement} s */
+      const addLook = (s) => s.bg(t.hover);
+      return [Button.new("case-add").h_flex().h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
+        .text_color(t.accent).hover(addLook).focus(addLook)
         .on_click((_e, cx) => { this.isAdding = true; this.addInput.set_value(""); this.addInput.focus(); cx.notify(); })
         .child("+ Add an action to this case")];
     }
@@ -480,13 +484,14 @@ export class CaseEditorDialog {
     const suggestions = [...tabHidden.filter(isTyped), ...others, ...links.filter(isTyped)].slice(0, SKILL_SUGGESTIONS);
     return [
       fieldBox({
-        id: "case-add", isFocused: true, iconName: "search", input: Input.new(this.addInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: div().id("case-add-cancel").px(8).text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        id: "case-add", isFocused: true, iconName: "search", input: Input.new(this.addInput).accessibility_label("Action to add").flex_1().text_size(12).text_color(t.foreground),
+        trailing: Button.new("case-add-cancel").px(8).text_size(11.5).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground)).focus((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => { this.isAdding = false; cx.notify(); })
           .child("Cancel"),
       }),
-      ...suggestions.map((c) => h_flex().id(`case-add-${c.name}`).h(26).flex_none().px(8).gap(6).items_center().rounded(5).cursor_pointer()
-        .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))
+      ...suggestions.map((c) => Button.new(`case-add-${c.name}`).h_flex().h(26).flex_none().px(8).gap(6).items_center().rounded(5).cursor_pointer()
+        .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover)).accessibility_label(`Add ${entryLabel(c.name)}`)
         .on_click((_e, cx) => this.handleAdd({ skill: c.name, repo: c.repo, cx }))
         .child(svg(icon(getLinkEntry(c.name)?.icon ?? "play")).size(10).flex_none().text_color(isLinkEntry(c.name) ? t.muted : t.accent))
         .child(div().flex_1().min_w(0).truncate().child(entryLabel(c.name)))
@@ -562,8 +567,9 @@ export class CaseEditorDialog {
           id: `case-rule-then-${rule.id}`, text: entryShort(rule.then),
           onOpen: ({ anchor }) => this.handleOpenSelect({ store, title: "Then", value: rule.then, options: this.getRuleActions(), anchor }),
         }))
-        .child(div().id(`case-rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-          .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip("Remove this rule")
+        .child(Button.new(`case-rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+          .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground)).focus((st) => st.bg(t.hover).text_color(t.foreground))
+          .tooltip("Remove this rule").accessibility_label(`Remove rule: ${formatRule(rule.when)}`)
           .on_click((_e, cx) => {
             this.openSelects.delete(store);
             this.save(removeCaseRule({ skills: this.skills, tab, situation, id: rule.id }));
@@ -578,8 +584,8 @@ export class CaseEditorDialog {
     const t = theme();
     const { tab } = this.editor;
     if (!this.isAddingRule) {
-      return [h_flex().id("case-rule-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
-        .text_color(t.accent).hover((st) => st.bg(t.hover))
+      return [Button.new("case-rule-add").h_flex().h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
+        .text_color(t.accent).hover((st) => st.bg(t.hover)).focus((st) => st.bg(t.hover))
         .on_click((_e, cx) => { this.isAddingRule = true; this.ruleInput.focus(); cx.notify(); })
         .child(tab === "github" ? "+ Add a rule (failing check name, label, author, size)" : "+ Add a rule (label, priority)")];
     }
@@ -591,7 +597,7 @@ export class CaseEditorDialog {
         id: "case-rule-priority", text: priorityOptions.find((o) => o.value === priority)?.label ?? "",
         onOpen: ({ anchor }) => this.handleOpenSelect({ store: RULE_DRAFT_PRIORITY_SELECT, title: "Priority", value: priority, options: priorityOptions, anchor }),
       })
-      : div().flex_1().min_w(0).child(fieldBox({ id: "case-rule-value", isFocused: true, input: Input.new(this.ruleInput).flex_1().text_size(12).text_color(t.foreground) }));
+      : div().flex_1().min_w(0).child(fieldBox({ id: "case-rule-value", isFocused: true, input: Input.new(this.ruleInput).accessibility_label("Rule value").flex_1().text_size(12).text_color(t.foreground) }));
     return [
       h_flex().h(CONTROL_ROW_HEIGHT).flex_none().gap(6).items_center()
         .child(selectButton({
@@ -680,6 +686,7 @@ export class CaseEditorDialog {
     const t = theme();
     // A dragged entry drops on release over an entry row (it handles it first); anywhere else cancels.
     return v_flex().id("case-editor").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .role("dialog").accessibility_label(`Case: ${getCaseLabel({ tab: this.editor.tab, situation: this.editor.situation })}`)
       .on_mouse_up("left", (_e, cx) => this.cancelDrag(cx))
       .child(this.header())
       .child(v_flex().id("case-editor-body").flex_1().min_h(0).overflow_y_scrollbar()
@@ -705,7 +712,7 @@ export const caseStrips = ({ tab, skills, getMatches, onOpen }) => SITUATIONS[ta
   const chips = main ? actions : [];
   const matches = getMatches({ tab, situation: sit.id });
   return holderStrip({
-    id: `case-${tab}-${sit.id}`, tone: look.tone, iconName: look.icon, onClick: () => onOpen({ tab, situation: sit.id }),
+    id: `case-${tab}-${sit.id}`, tone: look.tone, iconName: look.icon, onClick: () => onOpen({ tab, situation: sit.id }), a11yLabel: `Edit case: ${sit.label}`,
     body: v_flex().gap(4)
       .child(div().truncate().text_size(12.5).text_color(t.foreground).child(sit.label))
       .child(h_flex().flex_wrap().gap(4).items_center()

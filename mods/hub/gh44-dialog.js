@@ -205,6 +205,7 @@ export class Gh44Dialog {
     const isComplete = this.setup.getBrainState().status === "inUse" && this.setup.getThemeState() === "installed";
     const brainText = count ? `${count.installed} of ${count.total} skills` : "Checking…";
     return v_flex().id("gh44-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .role("dialog").accessibility_label("gh44 setup")
       .child(dialogHeader({
         tone: isComplete ? "success" : "warning", iconName: isComplete ? "check" : "alert",
         title: "gh44 setup", subtitle: "Skills and theme from gh44-brain and gh44-theme. Optional: the panel works with your own.",

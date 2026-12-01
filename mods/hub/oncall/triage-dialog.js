@@ -100,15 +100,16 @@ export class OncallTriageDialog {
       .child(div().flex_1().min_w(0).child(control));
     const note = div().id("oncall-triage-note").h(NOTE_HEIGHT).rounded(6).border(1).border_color(this.isNoteFocused ? t.accent : t.input).px(8).py(6).bg(t.background)
       .overflow_y_scrollbar().on_mouse_down("left", stop)
-      .child(Textarea.new(this.note).w_full().h_full().text_size(12).text_color(t.foreground));
+      .child(Textarea.new(this.note).accessibility_label("Note").w_full().h_full().text_size(12).text_color(t.foreground));
     return v_flex().id("oncall-triage-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .role("dialog").accessibility_label("Triage")
       .child(dialogHeader({ tone: "neutral", iconName: "oncall", title: "Triage", subtitle: "Paste a link and add a note. The skill starts in a new Claude tab." }))
       .child(v_flex().flex_1().min_h(0)
         .child(dialogSection({
           id: "oncall-triage-fields",
           children: [
             v_flex().gap(8)
-              .child(field({ label: "Link", control: fieldBox({ id: "oncall-triage-link", isFocused: !this.isNoteFocused, iconName: "link", input: Input.new(this.link).flex_1().text_size(12).text_color(t.foreground) }) }))
+              .child(field({ label: "Link", control: fieldBox({ id: "oncall-triage-link", isFocused: !this.isNoteFocused, iconName: "link", input: Input.new(this.link).accessibility_label("Link").flex_1().text_size(12).text_color(t.foreground) }) }))
               .child(field({ label: "Note", control: note, isTop: true }))
               .child(field({ label: "Skill", control: h_flex().child(selectButton({ id: "oncall-triage-skill", text: this.skill, onOpen: ({ anchor }) => this.handleOpenSkills(anchor) })) })),
           ],

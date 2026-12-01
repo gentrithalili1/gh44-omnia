@@ -37,6 +37,7 @@ import { resumeBrain } from "./brain/client.js";
 import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { HomeView } from "./brain/view.js";
+import { SlackView, isSlackConnected, SLACK_FILTERS_STORE, SLACK_DEFAULTS } from "./slack/view.js";
 import { getGithubSummary, getLinearSummary } from "./brain/summary.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
 import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, getFilterChips, suggestSetName } from "./saved-filters.js";
@@ -44,7 +45,7 @@ import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getSettings, getGithubSituation, getLinearSituation, getSkillRole,
   getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab, isTabShown, getKeyTab,
-  getCaseRun, withStartCollapsed, isLinkEntry, getDefaultSkill, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
+  getCaseRun, withStartCollapsed, isLinkEntry, getDefaultSkill, withSlackToken, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
 const NO_MENU_ROW = -1;
@@ -83,6 +84,7 @@ const isGithubStore = (store) => store.startsWith(STORE.github);
 /** @param {string} store */
 const defaultsFor = (store) => {
   if (store === ONCALL_FILTERS_STORE) return ONCALL_DEFAULTS;
+  if (store === SLACK_FILTERS_STORE) return SLACK_DEFAULTS;
   return isGithubStore(store) ? GITHUB_DEFAULTS : LINEAR_DEFAULTS;
 };
 
@@ -280,8 +282,8 @@ function loadFocusedRepo({ cx, repoId, folder }) {
     cx.notify();
   });
 }
-/** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
+/** @type {Record<string, import("./settings-view.js").SectionId>} */
+const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall", "settings-slack": "slack" };
 // On-call (or the Brain watcher) was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
 /** @param {string} url */
@@ -401,7 +403,10 @@ const getPanelSettings = () => frame?.settings ?? readPanelSettings();
 const getRowSkills = () => getRunnableSkills({ skills: getPanelSettings().skills, installedSkills: session.installedSkills, repo: session.repo });
 /** @param {string} skill */
 const getRole = (skill) => getSkillRole({ skills: getPanelSettings().skills, skill });
-const currentTab = () => frame?.tab ?? getShownTab({ saved: shared(STORE.tab), settings: getPanelSettings() });
+// The settings as the header shows its tabs: Slack only while a Slack token is saved.
+/** @param {import("./settings.js").Settings} settings */
+const withSlack = (settings) => withSlackToken({ settings, hasSlackToken: isSlackConnected() });
+const currentTab = () => frame?.tab ?? getShownTab({ saved: shared(STORE.tab), settings: withSlack(getPanelSettings()) });
 
 // The shown space's repo folder: its focused terminal, else any terminal in the shown tab,
 // else any terminal in the space, else where the space was made.
@@ -621,14 +626,14 @@ export default class Hub extends View {
     // A header tab pressed (and, once moved onto another tab, dragged) and where it would land.
     /** @type {{ tab: import("./settings.js").PanelTab, to: number | null, isMoved: boolean } | null} */
     this.tabDrag = null;
-    this.selected = { home: null, github: null, linear: null, oncall: null };
+    this.selected = { home: null, github: null, linear: null, oncall: null, slack: null };
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
     this.metaWidths = new Map();
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
-    this.visible = { home: [], github: [], linear: [], oncall: [] };
+    this.visible = { home: [], github: [], linear: [], oncall: [], slack: [] };
     this.isSearchFocused = false;
     this.isShowingReviewed = false;
     this.folder = undefined;
@@ -648,6 +653,7 @@ export default class Hub extends View {
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
     this.homeView = new HomeView({ hub: this });
+    this.slackView = new SlackView({ hub: this });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -657,6 +663,7 @@ export default class Hub extends View {
       openCaseEditor: ({ tab, situation }) => this.openCaseEditorFor({ tab, situation }),
       getCaseMatches: ({ tab, situation }) => this.getCaseMatches({ tab, situation }),
       getGroupOptions: () => this.getGroupOptions(),
+      onSlackTokenChange: () => this.slackView.refresh(),
     });
     if (checking()) return;
     if (!hasAppliedStartCollapsed) {
@@ -676,7 +683,7 @@ export default class Hub extends View {
         if (command === "github" || command === "linear") setShared(STORE.tab, command);
         // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
         // `herdr-app do gh44-omnia.home` (also a Home alert toast's click): the Omnia panel on Home.
-        if (command === "oncall" || command === "home") {
+        if (command === "oncall" || command === "home" || command === "slack") {
           setShared(STORE.tab, command);
           this.settingsView.close();
           run("layout.select", { stack: "panel-body", child: "omnia" });
@@ -794,6 +801,7 @@ export default class Hub extends View {
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
     this.homeView.tick({ cx, isShown: isPanelShown() && currentTab() === "home" && !this.settingsView.isOpen });
+    this.slackView.tick({ cx, isShown: isPanelShown() && (currentTab() === "slack" || currentTab() === "home") && !this.settingsView.isOpen });
     const folder = currentFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
@@ -1021,15 +1029,15 @@ export default class Hub extends View {
       case "space": row?.openDetails(); break;
       case "o": if (row) cx.open_url(row.url); break;
       case "/": this.searchFor(tab)?.focus(); break;
-      case "1": case "2": case "3": case "4": {
-        const keyTab = getKeyTab({ key: e.key, settings: getPanelSettings() });
+      case "1": case "2": case "3": case "4": case "5": {
+        const keyTab = getKeyTab({ key: e.key, settings: withSlack(getPanelSettings()) });
         if (keyTab) setShared(STORE.tab, keyTab);
         break;
       }
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
-        // Home's rows have no skill keys.
-        const skill = row && tab !== "home" ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
+        // Home's and Slack's rows have no skill keys.
+        const skill = row && tab !== "home" && tab !== "slack" ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
         if (!skill) return;
         row.start({ skill, cx });
       }
@@ -1061,8 +1069,8 @@ export default class Hub extends View {
         .child(svg(icon("search")).size(13).text_color(t.dim))
         .child(Input.new(state).flex_1().text_size(12).text_color(t.foreground))
         .child(this.clearButton({ id: `clear-${scopeDef.field}`, state, onClear: (cx) => { this.searchChangedAt = 0; this.tick(cx); } })))
-      .child(div().w(1).h_full().bg(t.border))
-      .child(this.filtersButton({ store, defs, scopeLabel }));
+      // A list without filters (Slack) has no Filters button.
+      .when(defs.length > 0, (el) => el.child(div().w(1).h_full().bg(t.border)).child(this.filtersButton({ store, defs, scopeLabel })));
     const chips = getFilterChips({ defs, filters, defaults: defaultsFor(store) });
     if (!getPanelSettings().shouldShowFilterChips || chips.length === 0) return search;
     return v_flex().gap(6).child(search).child(this.filterChipRow({ store, chips, defs, scopeLabel }));
@@ -1646,7 +1654,7 @@ export default class Hub extends View {
       openRowDetails({
         ...details, tab: "github", rowId: pr.id, situation, holder, title: pr.title, agentTab: menu.agent,
         refs: [`#${pr.number}`, ...(repo ? [repo] : []), ...(details.owner ? [details.owner] : [])],
-        caseLabel: getCaseLabel({ tab: "github", situation }),
+        caseLabel: getCaseLabel({ tab: "github", situation }), slackFacts: this.slackView.factsFor(pr.url),
       });
     };
     const element = this.strip({
@@ -1800,7 +1808,7 @@ export default class Hub extends View {
         ...details, tab: "linear", rowId: issue.id, situation, holder, title: issue.title, agentTab: menu.agent,
         links: [...details.links, ...(issue.prUrl ? [{ ...toGithubLink(issue.prUrl), entry: null }] : [])],
         refs: [issue.identifier, ...(issue.team ? [issue.team] : []), ...(details.owner ? [details.owner] : [])],
-        caseLabel: getCaseLabel({ tab: "linear", situation }),
+        caseLabel: getCaseLabel({ tab: "linear", situation }), slackFacts: this.slackView.factsFor(issue.url),
       });
     };
     const element = this.strip({
@@ -2021,6 +2029,7 @@ export default class Hub extends View {
       case "github": return this.githubSearch;
       case "linear": return this.linearSearch;
       case "oncall": return this.oncallView.search;
+      case "slack": return this.slackView.search;
       default: {
         /** @type {never} */
         const unknownTab = tab;
@@ -2039,6 +2048,31 @@ export default class Hub extends View {
   /** @param {string} id */
   isGroupCollapsed(id) {
     return isCollapsed(id);
+  }
+
+  /** @param {string} id */
+  toggleGroup(id) {
+    toggleCollapsed(id);
+  }
+
+  // A row's ▾ menu for a view outside this file (Slack): pressMenu on mouse down keeps the button's
+  // box, so openRowMenu opens under it.
+  /** @param {import("gpui-kit").MouseButtonEvent} e @param {import("gpui-kit").Context} cx */
+  pressMenu(e, cx) {
+    pressMenuButton(e, cx);
+  }
+
+  /** @param {Record<string, any>} menu */
+  openRowMenu(menu) {
+    openMenu(menu);
+  }
+
+  // A Slack message's "Slack ↗" on Home: the Slack tab with its row picked.
+  /** @param {{ id: string, cx: import("gpui-kit").Context }} params */
+  showSlackRow({ id, cx }) {
+    setShared(STORE.tab, "slack");
+    this.selected.slack = id;
+    cx.notify();
   }
 
   // An alert's PR among the loaded lists of the shown repo (any filter); null for another repo.
@@ -2625,7 +2659,7 @@ export default class Hub extends View {
   // The shown tabs in the saved order.
   /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings, countOf: (key: string) => number | null }} params */
   headerTabs({ tab, settings, countOf }) {
-    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => isTabShown({ tab: id, settings }));
+    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => isTabShown({ tab: id, settings: withSlack(settings) }));
     /** @param {import("./settings.js").PanelTab} id @returns {{ label: string, iconName: string, count: number | null, badge: TabBadge }} */
     const details = (id) => {
       switch (id) {
@@ -2633,6 +2667,7 @@ export default class Hub extends View {
         case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), badge: "plain" };
         case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), badge: "plain" };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, badge: "alert" };
+        case "slack": return { label: "Slack", iconName: "slack", count: this.slackView.badgeCount(), badge: "ai" };
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -2651,6 +2686,9 @@ export default class Hub extends View {
       case "github": return this.githubView();
       case "linear": return this.linearView();
       case "oncall": return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
+      case "slack": return this.slackView.render({
+        openSettings: (cx) => { this.settingsView.open({ cx, section: "general" }); cx.notify(); }, isWatching: this.homeView.forTabs().isOn,
+      });
       default: {
         /** @type {never} */
         const unknownTab = tab;
@@ -2669,7 +2707,7 @@ export default class Hub extends View {
     if (this.reportView) return this.reportView.render();
     if (this.isMenu) return this.menuView();
     const settings = readPanelSettings();
-    frame = { settings, tab: getShownTab({ saved: shared(STORE.tab), settings }) };
+    frame = { settings, tab: getShownTab({ saved: shared(STORE.tab), settings: withSlack(settings) }) };
     try {
       return this.renderPanel(cx);
     } finally {

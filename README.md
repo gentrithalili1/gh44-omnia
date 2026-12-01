@@ -34,6 +34,10 @@ Spaces, Agents and Running fold to their header with the chevron beside their na
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).
 
+## Slack
+
+The **Slack** tab, after On-call, shows what Slack says about you and your work: mentions, DMs, and messages in the channels you pick that link to your PRs or Linear issues (a deploy bot's failure on your PR counts). The same watcher reads them; the AI sorts them into About your work, Asks you, Reports a problem, Decided and FYI, and picks an action: the linked item's skill, a drafted reply, the fact handed to the agent on the item, or open in Slack. The ones that need you show on Home too, and what was decided shows in the PR's or issue's details. Paste a Slack user token in ⚙ settings › Slack. Kept messages go to the model you picked. See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md#slack).
+
 ## Install
 
 Tell your agent in Herdr:
@@ -52,7 +56,7 @@ It copies the layout and mods, merges the Omnia keys (asking before it replaces 
 
 - [Claude Code](https://claude.com/claude-code) (`claude` on the PATH): every row starts a skill with it.
 - [GitHub CLI](https://cli.github.com) (`gh`), logged in.
-- Optional: a Linear API key, a Sentry token for On-call, [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills, [gh44-theme](https://github.com/gentrithalili1/gh44-theme) for the `gh44-dark` and `gh44-light` themes.
+- Optional: a Linear API key, a Sentry token for On-call, a Slack user token for the Slack tab, [gh44-brain](https://github.com/gentrithalili1/gh44-brain) for the gh44 skills, [gh44-theme](https://github.com/gentrithalili1/gh44-theme) for the `gh44-dark` and `gh44-light` themes.
 
 ### Updates
 

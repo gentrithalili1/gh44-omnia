@@ -1,5 +1,5 @@
 // The Brain setup the panel saves and the background watcher reads: whether it watches your work,
-// which model judges what it finds, and where node, claude and gh live.
+// which model judges what it finds, the Slack channels it reads, and where node, claude and gh live.
 // Pure, so tests/ and the Node service can load it without Herdr.
 import { MODELS } from "../ai/models.js";
 
@@ -10,8 +10,11 @@ import { MODELS } from "../ai/models.js";
  *   nodePath: string | null,
  *   claudePath: string | null,
  *   ghPath: string | null,
+ *   slackChannels: SlackChannel[],
  * }} BrainConfig
  */
+// A Slack channel the watcher reads besides mentions and DMs: its id, and its name for the panel.
+/** @typedef {{ id: string, name: string }} SlackChannel */
 
 // The name hc knows the watcher by: one per machine.
 export const SERVICE_NAME = "gh44-brain";
@@ -24,6 +27,17 @@ const toRecord = (value) => (value && typeof value === "object" && !Array.isArra
 /** @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value.length > 0;
 
+// A Slack user token (xoxp-), also a rotating one (xoxe.xoxp-); bot and app tokens can't search.
+const SLACK_USER_TOKEN = /^(xoxe\.)?xoxp-\S+$/;
+/** @param {string} token */
+export const isSlackUserToken = (token) => SLACK_USER_TOKEN.test(token);
+
+/** @param {unknown} saved @returns {SlackChannel[]} */
+const readSlackChannels = (saved) => (Array.isArray(saved) ? saved : [])
+  .map(toRecord)
+  .filter((c) => isText(c.id))
+  .map((c) => ({ id: String(c.id), name: isText(c.name) ? c.name : String(c.id) }));
+
 // A saved config read back safely: unknown or broken fields fall back to their defaults.
 /** @param {unknown} saved @returns {BrainConfig} */
 export function readBrainConfig(saved) {
@@ -34,5 +48,6 @@ export function readBrainConfig(saved) {
     nodePath: isText(s.nodePath) ? s.nodePath : null,
     claudePath: isText(s.claudePath) ? s.claudePath : null,
     ghPath: isText(s.ghPath) ? s.ghPath : null,
+    slackChannels: readSlackChannels(s.slackChannels),
   };
 }

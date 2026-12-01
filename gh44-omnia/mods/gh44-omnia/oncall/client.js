@@ -5,7 +5,7 @@
 import { exec, hc, run, appHome, readTextFile, writeTextFile, spaces } from "herdr";
 import { readOncallConfig, SERVICE_NAME } from "./config.js";
 import { readDecisions } from "./decisions.js";
-import { findNode, findClaude, sendRequest, touchServiceHeartbeat, lastLine, NODE_FLAGS, NO_NODE } from "../ai/client.js";
+import { findNode, findClaude, sendRequest, touchServiceHeartbeat, lastLine, saveSecretFile, NODE_FLAGS, NO_NODE } from "../ai/client.js";
 
 const getDataFolder = () => `${appHome()}/hub`;
 const getOncallFolder = () => `${getDataFolder()}/oncall`;
@@ -80,27 +80,10 @@ export async function saveTrackerToken(token) {
   const value = token.trim();
   if (!/^\S+$/.test(value)) return { status: "error", reason: "failed", message: "Paste the token as one word, without spaces" };
   const config = await loadOncallConfig();
-  const tokenFile = getTokenFile(config.provider);
-  const pending = `${tokenFile}.${Date.now()}-${Math.random().toString(36).slice(2)}.pending`;
-  /** @param {OncallError} failure */
-  const fail = async (failure) => {
-    await exec("rm", ["-f", pending]);
-    return failure;
-  };
-  try {
-    const made = await exec("sh", ["-c", 'mkdir -p "$0" && chmod 700 "$0"', getDataFolder()]);
-    if (made.code !== 0) return await fail({ status: "error", reason: "failed", message: made.stderr.trim() });
-    await writeTextFile(pending, `${value}\n`, null);
-    const locked = await exec("chmod", ["600", pending]);
-    if (locked.code !== 0) return await fail({ status: "error", reason: "failed", message: locked.stderr.trim() });
-    const r = await runServiceCommand({ args: ["orgs", "--provider", config.provider, "--token-file", pending], config });
-    if (r.status !== "success") return await fail(r);
-    const moved = await exec("mv", ["-f", pending, tokenFile]);
-    if (moved.code !== 0) return await fail({ status: "error", reason: "failed", message: moved.stderr.trim() });
-    return r;
-  } catch (error) {
-    return await fail({ status: "error", reason: "failed", message: toMessage(error) });
-  }
+  return saveSecretFile({
+    folder: getDataFolder(), file: getTokenFile(config.provider), content: `${value}\n`,
+    check: (pending) => runServiceCommand({ args: ["orgs", "--provider", config.provider, "--token-file", pending], config }),
+  });
 }
 
 /** @returns {Promise<OncallError | { status: "success" }>} */

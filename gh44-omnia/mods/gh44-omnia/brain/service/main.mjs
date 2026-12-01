@@ -2,16 +2,19 @@
 // The Brain watcher: checks my open PRs and my review requests on GitHub with the user's gh login,
 // and my open Linear issues with the panel's Linear key, turns what changed into alerts, and writes
 // them to disk, where the Omnia panel's Home tab reads them. The model's skill per item (picks.json)
-// goes to the GitHub and Linear rows.
+// goes to the GitHub and Linear rows. With a Slack token, it also reads my mentions, DMs and watched
+// channels (slack.json), and keeps the facts they add about my work (knowledge.json).
 // It runs under herdr-core (`hc run --name gh44-brain`), so it keeps going while the Herdr window
 // is closed, and stops when "Watch my work" is switched off.
 //
-//   main.mjs run --home <dir>      check until stopped or switched off
+//   main.mjs run --home <dir>                          check until stopped or switched off
+//   main.mjs slack-auth --home <dir> --token-file <f>  who a Slack token is (the panel's check before saving it)
+//   main.mjs slack-channels --home <dir>               the Slack channels I am in, for the channel picker
 //
 // <dir> is the Omnia mod's data folder. The panel asks for a check by dropping a file in
 // <dir>/brain/requests.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runClaude } from "../../ai/claude.mjs";
@@ -29,7 +32,12 @@ import {
 } from "./watch-linear.mjs";
 import {
   buildVerdictPrompt, buildIssueVerdictPrompt, parseVerdict, ruleVerdict, pickWork, readSkillLists, verdictKey, getQuietItems, getPicks,
+  MAX_CALLS_PER_CHECK,
 } from "./verdict.mjs";
+import { keepMessages, toWorkItems, advanceCursors, foldSlackItems, readSlackFile, toDisplayText } from "./watch-slack.mjs";
+import { buildSlackPrompt, parseSlackVerdicts, ruleSlackVerdict, pickSlackWork, slackVerdictKey, getUnjudged, countUrgentSlackCalls } from "./slack-verdict.mjs";
+import { readSlackToken, readSlack, readSlackState, lookUpPermalinks, getSlackAccount, listMemberChannels, createSlackClient } from "./slack.mjs";
+import { addKnowledge, readKnowledgeFile, pruneKnowledge } from "../knowledge.js";
 
 const MINUTE_MS = 60_000;
 // While waiting for the next check, the requests folder is looked at this often.
@@ -47,7 +55,7 @@ const VERDICT_TIMEOUT_MS = MINUTE_MS;
 
 // What the watcher reads of a PR: its states, reviews, comments and review threads.
 const PULL_REQUEST_FIELDS = `
-  id number title url isDraft updatedAt mergeable reviewDecision state
+  id number title url headRefName isDraft updatedAt mergeable reviewDecision state
   repository { nameWithOwner }
   author { login }
   mergedBy { login }
@@ -78,7 +86,7 @@ const NO_FILE = "ENOENT";
 // Connections with first and orderBy give the newest first, as the Linear tab's list relies on.
 const ISSUES_QUERY = `query($first: Int!) {
   viewer { id assignedIssues(first: $first, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) { nodes {
-    id identifier number title url description priority updatedAt
+    id identifier number title url branchName description priority updatedAt
     state { name type }
     team { key }
     labels(first: ${LINEAR_LABELS}) { nodes { name } }
@@ -100,7 +108,7 @@ const LOOKUP_QUERY = `query($ids: [ID!]!) {
   } }
 }`;
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { home: { type: "string" } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { home: { type: "string" }, "token-file": { type: "string" } } });
 const [command] = positionals;
 if (!values.home) {
   print({ status: "error", reason: "failed", message: "--home is required" });
@@ -119,6 +127,11 @@ const paths = {
   status: join(BRAIN, "status.json"),
   requests: join(BRAIN, "requests"),
   heartbeat: join(BRAIN, "heartbeat"),
+  slackToken: join(values.home, "slack-token"),
+  slackState: join(BRAIN, "slack-state.json"),
+  slack: join(BRAIN, "slack.json"),
+  slackVerdicts: join(BRAIN, "slack-verdicts.json"),
+  knowledge: join(BRAIN, "knowledge.json"),
 };
 
 /** @typedef {import("../config.js").BrainConfig} BrainConfig */
@@ -351,6 +364,155 @@ async function notifyOutsideHerdr(alert) {
   return { ...alert, notifiedAt: new Date().toISOString() };
 }
 
+/** @typedef {import("./watch-slack.mjs").SlackItem} SlackItem */
+/** @typedef {import("./watch-slack.mjs").SlackCheck} SlackCheck */
+/** @typedef {import("./slack-verdict.mjs").SlackVerdict} SlackVerdict */
+
+// This check's Slack read: the messages kept since the last check, shown as Slack shows them, and
+// where each source reads from next (written once the items are). off: no token (its state goes
+// too). failed: logged, the token turned down, a rate limit's wait, or anything else; GitHub and
+// Linear go on, and a later check tries again.
+/**
+ * @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[] }} params
+ * @returns {Promise<{ check: SlackCheck, state: import("./slack.mjs").SlackState | null }>}
+ */
+async function checkSlack({ config, at, workItems }) {
+  const read = await readSlackToken(paths.slackToken);
+  switch (read.status) {
+    case "missing":
+      await rm(paths.slackState, { force: true });
+      return { check: { status: "off" }, state: null };
+    case "error":
+      log(`Slack token could not be read: ${read.message}`);
+      return { check: { status: "failed", reason: "failed" }, state: null };
+    case "found": break;
+    default: {
+      /** @type {never} */
+      const unknownStatus = read;
+      return unknownStatus;
+    }
+  }
+  try {
+    const client = createSlackClient(read.token);
+    const r = await readSlack({ client, token: read.token, saved: readSlackState(await readJson(paths.slackState)), channels: config.slackChannels, now: at, log });
+    if (r.status === "failed") {
+      log(r.reason === "auth" ? `Slack turned the token down: ${r.message}` : r.message);
+      return { check: { status: "failed", reason: r.reason === "auth" ? "auth" : "rateLimited" }, state: null };
+    }
+    const kept = keepMessages({ messages: r.messages, myUserId: r.state.userId, items: workItems, now: at });
+    const permalinks = await lookUpPermalinks({ client, items: kept });
+    /** @param {string} text */
+    const show = (text) => toDisplayText({ text, users: r.state.users });
+    const shown = kept.map((item) => ({
+      ...item, text: show(item.text), context: item.context.map(show), permalink: item.permalink ?? permalinks[`${item.channel}:${item.ts}`] ?? null,
+    }));
+    const cursors = advanceCursors({ cursors: r.state.cursors, sources: r.reads, now: at });
+    return { check: { status: "success", kept: shown }, state: { ...r.state, cursors, pausedUntil: client.pausedUntil(at) } };
+  } catch (error) {
+    log(`Slack check failed: ${toMessage(error)}`);
+    return { check: { status: "failed", reason: "failed" }, state: null };
+  }
+}
+
+/** @param {SlackCheck} check @returns {string | null} */
+const describeSlackFailure = (check) => {
+  if (check.status !== "failed") return null;
+  switch (check.reason) {
+    case "auth": return "Slack turned the token down. Paste a new one in ⚙ Slack.";
+    case "rateLimited": return "Slack asked to wait (rate limit); it is read again soon.";
+    case "failed": return "The last Slack check failed.";
+    default: {
+      /** @type {never} */
+      const unknownReason = check.reason;
+      return unknownReason;
+    }
+  }
+};
+
+// The model's verdicts on a batch of Slack messages, toolless; none when it fails (the rules decide).
+/** @param {{ config: BrainConfig, batch: SlackItem[], skills: SkillLists }} params @returns {Promise<Record<string, SlackVerdict>>} */
+async function judgeSlack({ config, batch, skills }) {
+  try {
+    const text = await askModel({ prompt: buildSlackPrompt({ items: batch, skills }), config });
+    return text === null ? {} : parseSlackVerdicts({ text, items: batch, skills });
+  } catch (error) {
+    log(`Slack: model failed on ${batch.length} messages, rules instead: ${toMessage(error)}`);
+    return {};
+  }
+}
+
+// Herdr toasts while the panel's heartbeat is fresh; without it, macOS does, once per message version.
+/** @param {SlackItem} item @returns {Promise<SlackItem>} */
+async function notifySlackOutsideHerdr(item) {
+  if (!item.verdict?.needsYou || item.notifiedAt || (await isHeartbeatFresh(paths.heartbeat))) return item;
+  await showMacNotification({ title: `${item.author} · ${item.isDm ? "DM" : `#${item.channelName}`}`, subtitle: item.verdict.reason, body: item.text.slice(0, MAX_SUBTITLE), isSoundOn: true });
+  return { ...item, notifiedAt: new Date().toISOString() };
+}
+
+// The Slack part of a check, first half: read Slack and fold the news into slack.json, with the
+// cached verdicts (per message version) applied. Returns the items and verdicts the second half
+// judges, and the model calls its mentions and DMs claim ahead of quiet Linear picks.
+/** @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[] }} params */
+async function readSlackPart({ config, at, workItems }) {
+  const { check, state } = await checkSlack({ config, at, workItems });
+  let items = foldSlackItems({ saved: readSlackFile(await readJson(paths.slack)).items, check, now: at });
+  const lastError = describeSlackFailure(check);
+  // Items first: a failed write keeps the old cursors, so the next check reads the same messages again.
+  await writeJson(paths.slack, { checkedAt: at, lastError, items });
+  if (state) await writeJson(paths.slackState, state);
+  for (const item of check.status === "success" ? check.kept : []) log(`Slack ${item.id}: ${item.why}${item.links.length ? ` → ${item.links.map((l) => l.ref).join(", ")}` : ""}`);
+  /** @type {Record<string, SlackVerdict>} */
+  const cachedVerdicts = (await readJson(paths.slackVerdicts))?.items ?? {};
+  const keys = new Set(Object.values(items).map(slackVerdictKey));
+  /** @type {Record<string, SlackVerdict>} */
+  const verdicts = Object.fromEntries(Object.entries(cachedVerdicts).filter(([key]) => keys.has(key)));
+  for (const item of getUnjudged(Object.values(items))) {
+    const verdict = verdicts[slackVerdictKey(item)];
+    if (verdict) items = { ...items, [item.id]: await notifySlackOutsideHerdr({ ...item, verdict }) };
+  }
+  return { items, verdicts, lastError, reserved: countUrgentSlackCalls({ items: getUnjudged(Object.values(items)), verdicts }) };
+}
+
+// The Slack part of a check, second half: batches of 10 for the model calls the check has left
+// (mentions and DMs first), the rules for what the model could not answer, and the rules as a
+// stand-in (waiting) for what waits for a later check, so a mention or DM reaches Home now. The
+// facts the model found go to knowledge.json, kept only for work still in flight. Returns how many wait.
+/**
+ * @param {{ config: BrainConfig, at: string, skills: SkillLists, callsLeft: number, workItems: import("./watch-slack.mjs").WorkItem[] }
+ *   & Awaited<ReturnType<typeof readSlackPart>>} params
+ * @returns {Promise<number>}
+ */
+async function judgeSlackPart({ config, at, skills, callsLeft, workItems, items: read, verdicts, lastError }) {
+  let items = read;
+  const writeItems = () => writeJson(paths.slack, { checkedAt: at, lastError, items });
+  const work = pickSlackWork({ items: getUnjudged(Object.values(items)), verdicts, callsLeft });
+  let knowledge = readKnowledgeFile(await readJson(paths.knowledge));
+  /** @param {{ id: string, verdict: SlackVerdict }} params */
+  const decide = async ({ id, verdict }) => {
+    items = { ...items, [id]: await notifySlackOutsideHerdr({ ...items[id], verdict }) };
+  };
+  for (const batch of work.batches) {
+    const answered = await judgeSlack({ config, batch, skills });
+    for (const item of batch) {
+      const verdict = answered[item.id] ?? ruleSlackVerdict({ item, skills });
+      if (verdict.source === "model") verdicts[slackVerdictKey(item)] = verdict;
+      if (verdict.knowledge) knowledge = addKnowledge({ knowledge, item, fact: verdict.knowledge });
+      await decide({ id: item.id, verdict });
+      log(`Slack ${item.id} → ${verdict.intent} ${verdict.urgency} ${verdict.action} (${verdict.source}): ${verdict.reason}`);
+    }
+    await writeJson(paths.slackVerdicts, { items: verdicts });
+    await writeItems();
+  }
+  for (const item of work.waiting) {
+    if (!items[item.id].verdict) await decide({ id: item.id, verdict: { ...ruleSlackVerdict({ item, skills }), source: "waiting" } });
+  }
+  await writeItems();
+  await writeJson(paths.slackVerdicts, { items: verdicts });
+  await writeJson(paths.knowledge, { items: pruneKnowledge({ knowledge, urls: workItems.map((w) => w.url) }) });
+  return work.waiting.length;
+}
+
+
 // One check: fetch GitHub and Linear, compare with the last snapshots, fold the events into the
 // alerts, then a verdict per changed alert (cached ones reused), and with the calls left a skill for
 // quiet issues, at most MAX_CALLS_PER_CHECK in all. Returns the GitHub snapshot and how many
@@ -382,7 +544,14 @@ async function check({ config, at }) {
   const cachedVerdicts = (await readJson(paths.verdicts))?.items ?? {};
   const skills = readSkillLists(await readJson(paths.skills));
   const quiet = linear.status === "success" ? getQuietItems({ snapshot: linear.next, skills: skills.linear }) : [];
-  const work = pickWork({ alerts: Object.values(alerts).filter((a) => !a.verdict), verdicts: cachedVerdicts, quiet });
+  // Slack is read before the calls are shared out: its mentions and DMs go ahead of quiet picks.
+  // Its failures stay in its own part.
+  const workItems = toWorkItems({ prs: Object.values(next.items), issues: Object.values(issues?.items ?? {}), login });
+  const slack = await readSlackPart({ config, at, workItems }).catch((error) => {
+    log(`Slack part failed: ${toMessage(error)}`);
+    return null;
+  });
+  const work = pickWork({ alerts: Object.values(alerts).filter((a) => !a.verdict), verdicts: cachedVerdicts, quiet, reserved: slack?.reserved ?? 0 });
   /** @param {{ id: string, verdict: Verdict }} params */
   const decide = async ({ id, verdict }) => {
     alerts = { ...alerts, [id]: await notifyOutsideHerdr({ ...alerts[id], verdict }) };
@@ -417,7 +586,14 @@ async function check({ config, at }) {
     log(`${issue.identifier} → ${verdict.skill ?? "open"}: ${verdict.reason}`);
   }
   await writeVerdicts();
-  return { snapshot: next, waitingCount: work.waiting.length };
+  // Slack's verdicts last, with the calls GitHub and Linear left.
+  const slackWaiting = slack
+    ? await judgeSlackPart({ ...slack, config, at, skills, workItems, callsLeft: MAX_CALLS_PER_CHECK - work.ask.length - work.askQuiet.length }).catch((error) => {
+      log(`Slack part failed: ${toMessage(error)}`);
+      return 0;
+    })
+    : 0;
+  return { snapshot: next, waitingCount: work.waiting.length + slackWaiting };
 }
 
 // Checks until the config says off (or hc kills it). A failed check is kept in status.json for the
@@ -466,6 +642,16 @@ try {
     case "run":
       await runService();
       break;
+    case "slack-auth":
+    case "slack-channels": {
+      const read = await readSlackToken(values["token-file"] ?? paths.slackToken);
+      if (read.status !== "found") {
+        print({ status: "error", reason: read.status === "missing" ? "auth" : "failed", message: read.status === "error" ? read.message : "No Slack token" });
+        break;
+      }
+      print(command === "slack-auth" ? await getSlackAccount(read.token) : await listMemberChannels(read.token));
+      break;
+    }
     default:
       print({ status: "error", reason: "failed", message: `Unknown command ${command ?? "(none)"}` });
       process.exit(2);

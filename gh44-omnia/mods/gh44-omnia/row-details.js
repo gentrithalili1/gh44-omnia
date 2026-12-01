@@ -1,7 +1,8 @@
 // A row's details: the Omnia mod opened as a dialog (props().dialog === ROW_DETAILS_DIALOG) when a
 // row is clicked, or on Space. Its case's suggestions with a reason each, its links and own actions
 // (an On-call row's report, Continue, re-run), the row's status, its agent and worktree
-// (row-action.js getRowDetails), and Edit this case, which opens the case editor.
+// (row-action.js getRowDetails), what Slack said about it (the Brain watcher's facts), and Edit this case,
+// which opens the case editor.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay } from "herdr";
@@ -18,6 +19,8 @@ const ACTION_ROW_HEIGHT = 32;
 const FACT_ROW_HEIGHT = 22;
 const FOOTER_HEIGHT = 44;
 const FACT_LABEL_WIDTH = 96;
+// A Slack fact takes two fact rows: the fact, then who said it where.
+const FACT_LINES = 2;
 
 // rowActions: an On-call row's own actions, run by the panel on the row. links: pages to open, or
 // (url null) a link entry the panel runs on the row, like a suggested one.
@@ -25,6 +28,7 @@ const FACT_LABEL_WIDTH = 96;
  * @typedef {Omit<import("./row-action.js").RowDetails, "links"> & {
  *   tab: import("./settings.js").Tab, rowId: string, rowActions?: { id: import("./row-action.js").OncallMenuId, label: string, icon: string }[], situation: import("./settings.js").Situation, holder: { tone: string, icon: string, tip: string }, refs: string[], title: string,
  *   caseLabel: string, links: { label: string, icon: string, url: string | null, entry?: string | null }[], agentTab: { space: string, tab: string } | null,
+ *   slackFacts?: import("./brain/knowledge.js").SlackFact[],
  * }} RowDetailsProps
  */
 
@@ -32,7 +36,8 @@ const FACT_LABEL_WIDTH = 96;
 /** @param {RowDetailsProps} details */
 const getDialogHeight = (details) => {
   const actions = details.suggested.length + details.links.length + (details.rowActions ?? []).length + Number(details.agentTab !== null);
-  const sections = [details.status.length, ...(details.agent ? [details.agent.length] : [])];
+  const facts = details.slackFacts ?? [];
+  const sections = [details.status.length, ...(details.agent ? [details.agent.length] : []), ...(facts.length > 0 ? [facts.length * FACT_LINES] : [])];
   const height = HEADER_HEIGHT + SECTION_CHROME_HEIGHT + actions * ACTION_ROW_HEIGHT
     + sections.reduce((sum, rows) => sum + SECTION_CHROME_HEIGHT + rows * FACT_ROW_HEIGHT, 0) + FOOTER_HEIGHT;
   return Math.min(DIALOG_MAX_HEIGHT, height);
@@ -154,6 +159,16 @@ export class RowDetailsDialog {
       .child(value);
   }
 
+  // "From Slack": each fact, then who said it where and when; a click opens the message.
+  slackFactRows() {
+    const t = theme();
+    return (this.details.slackFacts ?? []).map((f, i) => v_flex().id(`details-slack-${i}`).flex_none().h(FACT_ROW_HEIGHT * FACT_LINES).justify_center()
+      .when(f.permalink !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Open in Slack").on_click((_e, cx) => cx.open_url(f.permalink ?? "")))
+      .child(div().truncate().text_size(12.5).text_color(t.foreground).child(f.fact))
+      .child(div().truncate().text_size(11.5).text_color(t.dim)
+        .child(`${f.author} · ${f.channel === "DM" ? "DM" : `#${f.channel}`} · ${new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`)));
+  }
+
   footer() {
     const t = theme();
     return dialogFooter({
@@ -173,7 +188,8 @@ export class RowDetailsDialog {
       .child(v_flex().id("row-details-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(dialogSection({ id: "details-suggested", title: "Suggested", children: this.actionRows() }))
         .child(dialogSection({ id: "details-status", title: "Status", children: status.map((fact) => this.factRow(fact)) }))
-        .when(agent !== null, (el) => el.child(dialogSection({ id: "details-agent", title: "Agent", children: (agent ?? []).map((fact) => this.factRow(fact)) }))))
+        .when(agent !== null, (el) => el.child(dialogSection({ id: "details-agent", title: "Agent", children: (agent ?? []).map((fact) => this.factRow(fact)) })))
+        .when((this.details.slackFacts ?? []).length > 0, (el) => el.child(dialogSection({ id: "details-slack", title: "From Slack", children: this.slackFactRows() }))))
       .child(this.footer());
   }
 }

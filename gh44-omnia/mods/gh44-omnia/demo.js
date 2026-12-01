@@ -142,6 +142,7 @@ const AGENTS = [
   { label: "WEB-412", branch: "web-412-keep-promo-code", status: "working", tab_name: "WEB-412 implement", since: 12 * MINUTE_MS },
   { label: "#1291", status: "blocked", tab_name: "#1291 code-review", since: 4 * MINUTE_MS },
   { label: "WEB-398", status: "done", tab_name: "WEB-398 address-review", since: 0 },
+  { label: "WEB-427", branch: "web-427-order-history-filters", status: "working", tab_name: "WEB-427 implement", since: 6 * MINUTE_MS },
 ].map((a, i) => ({ ...a, space: "demo-space", tab: `demo-tab-${i}`, seq: i, since: a.status === "done" ? null : Date.now() - a.since }));
 
 /** @param {{ label: string, branch?: string | null }} params */
@@ -227,6 +228,69 @@ const BRAIN_PICKS = Object.fromEntries([
   toDemoPick({ url: ISSUES[4].url, skill: "gh44-clarify", reason: "No acceptance criteria yet", updatedAt: ISSUES[4].updatedAt }),
 ]);
 
+const SLACK_URL = "https://orbit.slack.com/archives";
+/** @param {number} number @returns {import("./brain/service/watch-slack.mjs").SlackLink} */
+const toPullRequestLink = (number) => {
+  const pr = PULL_REQUESTS.find((p) => p.number === number);
+  return { kind: "pullRequest", url: `${PULL_URL}/${number}`, ref: `#${number}`, repo: DEMO_REPO, situation: pr?.author === DEMO_LOGIN ? "myApproved" : "othersPullRequest" };
+};
+/** @param {{ number: number, situation: string }} params @returns {import("./brain/service/watch-slack.mjs").SlackLink} */
+const toIssueLink = ({ number, situation }) => ({ kind: "issue", url: `${LINEAR_URL}/WEB-${number}`, ref: `WEB-${number}`, repo: "WEB", situation });
+
+/**
+ * @param {{ channel: string, channelName: string, author: string, isBot?: boolean, isDm?: boolean, why: "mention" | "dm" | "linked", age: number,
+ *   text: string, context?: string[], links?: import("./brain/service/watch-slack.mjs").SlackLink[],
+ *   verdict: Omit<import("./brain/service/slack-verdict.mjs").SlackVerdict, "source"> }} m
+ * @returns {import("./brain/service/watch-slack.mjs").SlackItem}
+ */
+const toSlackItem = ({ channel, channelName, author, isBot = false, isDm = false, why, age, text, context = [], links = [], verdict }) => {
+  const ts = ((Date.now() - age) / 1000).toFixed(6);
+  return {
+    id: `${channel}:${ts}`, version: `${channel}:${ts}:`, channel, channelName, isDm, ts, threadTs: ts, author, authorId: isBot ? NO_TEXT : author, isBot, text,
+    context, permalink: `${SLACK_URL}/${channel}/p${ts.replace(".", "")}`, why, links, at: ago(age), changedAt: ago(age), verdict: { ...verdict, source: "model" }, notifiedAt: NO_TEXT,
+  };
+};
+
+// What the Brain watcher kept from Slack: made up like the PRs above.
+const SLACK_ITEMS = [
+  toSlackItem({
+    channel: "C01", channelName: "deploys", author: "deploy-bot", isBot: true, why: "linked", age: 8 * MINUTE_MS, links: [toPullRequestLink(1279)],
+    text: "Staging deploy failed: storefront@web-398-cart-skeleton (#1279). e2e / cart-drawer timed out after 3 retries.",
+    verdict: { intent: "problem", needsYou: true, urgency: "now", action: "gh44-debug", reason: "Staging deploy with #1279 failed", knowledge: "The staging deploy of #1279 failed on the e2e cart-drawer test." },
+  }),
+  toSlackItem({
+    channel: "C02", channelName: "team-web", author: "mara-l", why: "linked", age: 35 * MINUTE_MS, links: [toIssueLink({ number: 427, situation: "todo" })],
+    context: ["For WEB-427, do we keep the filters in local state or in the URL?"],
+    text: "Decided with design: filters go in the URL, so a filtered order history can be shared.",
+    verdict: { intent: "decided", needsYou: false, urgency: "none", action: "tellAgent", reason: "Filters for WEB-427 go in the URL", knowledge: "Order history filters live in the URL, so a filtered view can be shared." },
+  }),
+  toSlackItem({
+    channel: "C02", channelName: "team-web", author: "anna-k", why: "mention", age: 50 * MINUTE_MS, links: [toPullRequestLink(1288)],
+    text: "@mara-k could you review #1288 today? The gallery change blocks the product page release.",
+    verdict: { intent: "asksYou", needsYou: true, urgency: "today", action: "gh44-code-review", reason: "Anna asks you to review #1288", knowledge: NO_TEXT },
+  }),
+  toSlackItem({
+    channel: "C03", channelName: "release", author: "anna-k", why: "mention", age: 70 * MINUTE_MS,
+    text: "@mara-k is the deploy freeze still on Thursday? Marketing wants the banner live Friday.",
+    verdict: { intent: "asksYou", needsYou: true, urgency: "today", action: "reply", reason: "Asks if the freeze is still Thursday", knowledge: NO_TEXT },
+  }),
+  toSlackItem({
+    channel: "C04", channelName: "bugs", author: "sam-t", why: "mention", age: 2 * HOUR_MS,
+    text: "@mara-k checkout shows VAT twice for Austrian addresses since this morning, can you take a look?",
+    verdict: { intent: "problem", needsYou: true, urgency: "today", action: "gh44-debug", reason: "Checkout shows VAT twice for Austria", knowledge: NO_TEXT },
+  }),
+  toSlackItem({
+    channel: "C02", channelName: "team-web", author: "mara-l", why: "linked", age: 3 * HOUR_MS, links: [toIssueLink({ number: 398, situation: "reviewMine" })],
+    text: "For WEB-398 we keep the spinner on the checkout button and only skeleton the price rows.",
+    verdict: { intent: "decided", needsYou: false, urgency: "none", action: "gh44-clarify", reason: "Spinner stays for WEB-398", knowledge: "The checkout button keeps its spinner; only the price rows get a skeleton." },
+  }),
+];
+
+// The facts the decisions above added, per item, as knowledge.json holds them.
+const SLACK_KNOWLEDGE = Object.fromEntries(SLACK_ITEMS.flatMap((item) => (item.verdict?.knowledge ? item.links.map((link) => [link.url, [{
+  fact: item.verdict?.knowledge ?? "", author: item.author, channel: item.channelName, permalink: item.permalink, at: item.at,
+}]]) : [])));
+
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
   loadRepoName: async () => DEMO_REPO,
@@ -253,6 +317,9 @@ export const demo = {
   hasTrackerToken: async () => true,
   loadBrainAlerts: async () => ({ checkedAt: ago(2 * MINUTE_MS), alerts: BRAIN_ALERTS }),
   loadBrainPicks: async () => BRAIN_PICKS,
+  hasSlackToken: async () => true,
+  loadSlackItems: async () => ({ checkedAt: ago(2 * MINUTE_MS), lastError: NO_TEXT, items: Object.fromEntries(SLACK_ITEMS.map((item) => [item.id, item])) }),
+  loadKnowledge: async () => SLACK_KNOWLEDGE,
   loadBrainStatus: async () => ({
     isRunning: true, startedAt: ago(5 * HOUR_MS), lastCheckAt: ago(2 * MINUTE_MS), nextCheckAt: new Date(Date.now() + MINUTE_MS).toISOString(), lastError: NO_ERROR,
   }),
@@ -289,5 +356,7 @@ export const demoSettings = {
   loadLinearViewer: async () => ({ status: "success", name: "Mara K" }),
   loadTrackerAccount: async () => ({ status: "success", user: "Mara K", orgs: [DEMO_ORG] }),
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
+  loadSlackAccount: async () => ({ status: "success", user: DEMO_LOGIN, team: "Orbit" }),
+  loadSlackChannels: async () => ({ status: "success", channels: [{ id: "C01", name: "deploys" }, { id: "C02", name: "team-web" }, { id: "C03", name: "release" }, { id: "C04", name: "bugs" }] }),
   refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
 };

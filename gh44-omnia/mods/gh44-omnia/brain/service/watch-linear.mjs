@@ -12,7 +12,7 @@ import { getLinearSituation } from "../../settings.js";
 /** @typedef {{ kind: "state" | "description" | "assigned", actor: string | null, isMe: boolean, at: string, to: string | null }} IssueChange */
 /**
  * @typedef {{
- *   id: string, identifier: string, number: number, title: string, url: string, team: string,
+ *   id: string, identifier: string, number: number, title: string, url: string, team: string, branch: string,
  *   description: string, descriptionHash: string, state: string, stateType: string, priority: number, labels: string[],
  *   updatedAt: string, prUrl: string | null, isMyPullRequest: boolean, comments: IssueComment[], history: IssueChange[],
  * }} WatchedIssue
@@ -52,7 +52,7 @@ export function toWatchedIssue(node) {
   const description = String(node.description ?? "");
   return {
     id: String(node.id), identifier: String(node.identifier ?? ""), number: Number(node.number ?? 0), title: String(node.title ?? ""),
-    url: String(node.url ?? ""), team: String(node.team?.key ?? ""),
+    url: String(node.url ?? ""), team: String(node.team?.key ?? ""), branch: String(node.branchName ?? ""),
     description: cutText(description, MAX_DESCRIPTION), descriptionHash: hash(description),
     state: String(node.state?.name ?? ""), stateType: String(node.state?.type ?? ""), priority: Number(node.priority ?? 0),
     labels: (node.labels?.nodes ?? []).map((/** @type {{ name: string }} */ l) => String(l.name)),

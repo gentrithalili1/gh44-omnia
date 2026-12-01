@@ -1,4 +1,4 @@
-// The Home tab: what the Brain watcher found on my PRs and Linear issues that needs me, now and
+// The Home tab: what the Brain watcher found on my PRs, Linear issues and Slack that needs me, now and
 // today, each with the skill the AI picked. It reads the files the watcher writes (also the picks
 // the GitHub and Linear rows show), toasts new alerts, keeps the watcher's heartbeat fresh, and
 // hands it the GitHub and Linear tabs' skills (brain/skills.json).
@@ -14,6 +14,8 @@ import { loadBrainConfig, loadBrainStatus, loadBrainAlerts, loadBrainPicks, save
 
 /** @typedef {import("./service/watch.mjs").Alert} Alert */
 /** @typedef {import("./service/watch.mjs").WatchEvent} WatchEvent */
+// A Home row: an alert on a PR or issue, or a Slack message (its row comes from the Slack tab).
+/** @typedef {{ kind: "alert", at: string, alert: Alert } | { kind: "slack", at: string, item: import("./service/watch-slack.mjs").SlackItem }} HomeEntry */
 
 const STORE = {
   // Alerts closed with ×, by version: a change on the item brings one back.
@@ -205,11 +207,24 @@ export class HomeView {
     }
   }
 
+  // What Home lists: the alerts and the Slack messages that need you, now and today, newest first.
+  /** @returns {{ now: HomeEntry[], today: HomeEntry[] }} */
+  getShown() {
+    const alerts = getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) });
+    const slack = this.hub.slackView.forHome();
+    /** @param {{ alerts: Alert[], items: import("./service/watch-slack.mjs").SlackItem[] }} params @returns {HomeEntry[]} */
+    const merge = ({ alerts: list, items }) => [
+      ...list.map((alert) => ({ kind: /** @type {const} */ ("alert"), at: alert.changedAt, alert })),
+      ...items.map((item) => ({ kind: /** @type {const} */ ("slack"), at: item.at, item })),
+    ].sort((a, b) => b.at.localeCompare(a.at));
+    return { now: merge({ alerts: alerts.now, items: slack.now }), today: merge({ alerts: alerts.today, items: slack.today }) };
+  }
+
   // The tab's badge: how many need you now.
   /** @returns {number | null} */
   nowCount() {
     if (!state.config?.isOn) return null;
-    return getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) }).now.length || null;
+    return this.getShown().now.length || null;
   }
 
   // What the GitHub and Linear tabs read while the watcher is on: the model's picks for their rows
@@ -231,7 +246,7 @@ export class HomeView {
       this.hub.visible.home = [];
       return this.offState(openSettings);
     }
-    const shown = getShownAlerts({ alerts: state.alerts, dismissed: readDismissals(shared(STORE.dismissed)) });
+    const shown = this.getShown();
     /** @type {{ id: string, url: string, element: any, primary: (cx: import("gpui-kit").Context) => void, actions: string[], openDetails: () => void, start: () => void, index: number }[]} */
     const rows = [];
     /** @type {any[]} */
@@ -240,8 +255,8 @@ export class HomeView {
       if (group.items.length === 0) continue;
       elements.push(this.hub.listHeader({ id: `home-${group.id}`, label: group.label, count: group.items.length }));
       if (this.hub.isGroupCollapsed(`home-${group.id}`)) continue;
-      for (const alert of group.items) {
-        const row = this.alertRow(alert);
+      for (const entry of group.items) {
+        const row = entry.kind === "alert" ? this.alertRow(entry.alert) : this.hub.slackView.homeRow(entry.item);
         rows.push({ ...row, index: elements.length });
         elements.push(row.element);
       }
@@ -256,7 +271,7 @@ export class HomeView {
   }
 
   // Tuesday, 1 December · 1 now · 2 today, then [↻ Check now] and when the last check ran.
-  /** @param {{ now: Alert[], today: Alert[] }} shown */
+  /** @param {{ now: HomeEntry[], today: HomeEntry[] }} shown */
   header(shown) {
     const t = theme();
     const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
@@ -373,7 +388,7 @@ export class HomeView {
         .bg(t.surface).border(1).border_color(t.border)
         .child(svg(icon("sparkle")).size(24).text_color(palette(t).ai)))
       .child(div().text_size(18).font_bold().text_color(t.foreground).child("Home"))
-      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs and Linear issues that need you."))
+      .child(div().text_size(12).text_color(t.dim).text_center().child("Switch on Watch my work in ⚙ General › AI, and Home shows the PRs, Linear issues and Slack messages that need you."))
       .child(button({ id: "home-open-settings", label: "Open settings", variant: "primary", onClick: openSettings }));
   }
 }

@@ -38,12 +38,14 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 // What clicking a row does: open its details, or only select it.
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
+// shouldShowSlack: the switch; the Slack tab shows only while a Slack token is saved too (withSlackToken).
 /**
- * @typedef {{ shouldShowHome: boolean, shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean,
- *   whereToRun: WhereToRun, rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
+ * @typedef {{ shouldShowHome: boolean, shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowSlack: boolean,
+ *   shouldShowFilterChips: boolean, whereToRun: WhereToRun, rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[],
+ *   shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
-// The panel's header tabs: Home (what the AI watcher found) and the tabs with skills.
-/** @typedef {"home" | Tab} PanelTab */
+// The panel's header tabs: Home (what the AI watcher found), the tabs with skills, and Slack.
+/** @typedef {"home" | Tab | "slack"} PanelTab */
 
 // Ask: a built-in action, not a skill. Claude reads the PR or ticket and waits for questions.
 export const ASK_ACTION = "ask";
@@ -378,6 +380,7 @@ export function getSettings({ saved, installedSkills = null }) {
     shouldShowGithub: s.shouldShowGithub !== false || !shouldShowLinear,
     shouldShowLinear,
     shouldShowOncall: s.shouldShowOncall !== false,
+    shouldShowSlack: s.shouldShowSlack !== false,
     whereToRun: WHERE_TO_RUN.find((w) => w === s.whereToRun) ?? "ask",
     rowClick: ROW_CLICKS.find((c) => c === s.rowClick) ?? "details",
     shouldShowFilterChips: s.shouldShowFilterChips !== false,
@@ -398,6 +401,7 @@ export function getShownTab({ saved, settings }) {
   if (saved === "github" && settings.shouldShowGithub) return "github";
   if (saved === "linear" && settings.shouldShowLinear) return "linear";
   if (saved === "oncall" && settings.shouldShowOncall) return "oncall";
+  if (saved === "slack" && settings.shouldShowSlack) return "slack";
   if (settings.shouldShowHome) return "home";
   return settings.shouldShowGithub ? "github" : "linear";
 }
@@ -409,6 +413,7 @@ export function isTabShown({ tab, settings }) {
     case "github": return settings.shouldShowGithub;
     case "linear": return settings.shouldShowLinear;
     case "oncall": return settings.shouldShowOncall;
+    case "slack": return settings.shouldShowSlack;
     default: {
       /** @type {never} */
       const unknownTab = tab;
@@ -417,9 +422,13 @@ export function isTabShown({ tab, settings }) {
   }
 }
 
+// The settings as the panel shows its tabs: Slack only while a Slack token is saved.
+/** @param {{ settings: Settings, hasSlackToken: boolean }} params @returns {Settings} */
+export const withSlackToken = ({ settings, hasSlackToken }) => ({ ...settings, shouldShowSlack: settings.shouldShowSlack && hasSlackToken });
+
 // The panel's number keys, one per tab whatever the header's order.
 /** @type {Record<string, PanelTab>} */
-const TAB_KEYS = { 1: "home", 2: "github", 3: "linear", 4: "oncall" };
+const TAB_KEYS = { 1: "home", 2: "github", 3: "linear", 4: "oncall", 5: "slack" };
 
 // The tab a number key shows; null for another key or a hidden tab.
 /** @param {{ key: string, settings: Settings }} params @returns {PanelTab | null} */
@@ -821,7 +830,7 @@ export function getRunnableSkills({ skills, installedSkills, repo = null }) {
 }
 
 /** @type {PanelTab[]} */
-const PANEL_TABS = ["home", "github", "linear", "oncall"];
+const PANEL_TABS = ["home", "github", "linear", "oncall", "slack"];
 
 // The header's tab order: the saved one, without unknown or repeated tabs, then any it lacks. Home,
 // new to an order saved before it, goes first.

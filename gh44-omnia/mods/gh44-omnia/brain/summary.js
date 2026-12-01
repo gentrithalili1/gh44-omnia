@@ -1,5 +1,5 @@
-// The violet line at the top of the GitHub and Linear lists: what needs you there, from the AI
-// watcher's alerts and picks, without another model call.
+// The violet line at the top of the GitHub, Linear and Slack lists: what needs you there, from the AI
+// watcher's alerts, picks and Slack verdicts, without another model call.
 // Pure, so tests/ can load it without Herdr.
 import { shortSkill } from "../settings.js";
 
@@ -120,4 +120,19 @@ export function getLinearSummary({ rows, alerts }) {
   const groupOf = (url) => (rows.some((r) => r.url === url) ? null : undefined);
   const picks = rows.flatMap((r) => (r.pick && r.pick !== r.defaultSkill ? [`${r.ref} ${describePick({ pick: r.pick, defaultSkill: r.defaultSkill })}`] : []));
   return fitSentences([needsYou({ alerts, groupOf }), { head: "", items: picks, separator: ". " }]);
+}
+
+// The Slack list's summary: what needs you now, how many people ask you something, what was decided
+// on your work.
+/** @param {{ items: import("./service/watch-slack.mjs").SlackItem[] }} params @returns {string | null} */
+export function getSlackSummary({ items }) {
+  const now = items.flatMap((i) => (i.verdict?.needsYou && i.verdict.urgency === "now" ? [i.verdict.reason] : []));
+  const askers = new Set(items.filter((i) => i.verdict?.needsYou && i.verdict.intent === "asksYou").map((i) => i.author));
+  const asks = askers.size === 0 ? [] : [`${askers.size} ${askers.size === 1 ? "person asks" : "people ask"} you something`];
+  const decided = [...new Set(items.filter((i) => i.verdict?.intent === "decided").flatMap((i) => i.links.map((l) => l.ref)))];
+  return fitSentences([
+    { head: "", items: now, separator: ". " },
+    { head: "", items: asks, separator: ". " },
+    { head: "Decided on ", items: decided, separator: ", " },
+  ]);
 }

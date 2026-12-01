@@ -8,7 +8,7 @@
 /** @typedef {{ author: string, isBot: boolean, state: string, submittedAt: string, text: string }} WatchedReview */
 /**
  * @typedef {{
- *   id: string, number: number, title: string, url: string, repo: string, author: string, role: Role,
+ *   id: string, number: number, title: string, url: string, repo: string, branch: string, author: string, role: Role,
  *   isDraft: boolean, mergeable: string, reviewDecision: string | null, ci: "passing" | "failing" | "pending" | "none",
  *   headCommittedAt: string | null, updatedAt: string, state: PullRequestState, mergedBy: string | null, closedBy: string | null,
  *   reviews: WatchedReview[], comments: WatchedComment[], threads: import("../../filters.js").ReviewThread[],
@@ -128,7 +128,7 @@ export function toWatchedPullRequest({ node, role }) {
   const commit = node.commits?.nodes?.[0]?.commit;
   return {
     id: String(node.id), number: Number(node.number), title: String(node.title ?? ""), url: String(node.url ?? ""),
-    repo: String(node.repository?.nameWithOwner ?? ""), author: node.author?.login ?? "", role,
+    repo: String(node.repository?.nameWithOwner ?? ""), branch: String(node.headRefName ?? ""), author: node.author?.login ?? "", role,
     isDraft: Boolean(node.isDraft), mergeable: String(node.mergeable ?? "UNKNOWN"), reviewDecision: node.reviewDecision || null,
     ci: CI_BY_ROLLUP[commit?.statusCheckRollup?.state] ?? "none", headCommittedAt: commit?.committedDate ?? null,
     updatedAt: String(node.updatedAt ?? ""), state: STATE_BY_GITHUB[node.state] ?? "open", mergedBy: node.mergedBy?.login ?? null,

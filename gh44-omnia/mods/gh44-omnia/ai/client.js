@@ -1,6 +1,6 @@
 // The panel's side of a background AI service: finding node and claude, and the files it
-// shares with the service in the service's data folder: dropped requests and the heartbeat.
-import { exec } from "herdr";
+// shares with the service in the service's data folder: dropped requests and the heartbeat, and its tokens.
+import { exec, writeTextFile } from "herdr";
 
 // The service shares .js files with the panel, which Node reads as ES modules with a warning.
 export const NODE_FLAGS = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"];
@@ -33,6 +33,43 @@ export const findNode = (config) => findProgram({ saved: config.nodePath, probe:
 export const findClaude = (config) => findProgram({ saved: config.claudePath, probe: ["command", "-v", "claude"] });
 /** @param {{ ghPath: string | null }} config */
 export const findGh = (config) => findProgram({ saved: config.ghPath, probe: ["command", "-v", "gh"] });
+
+/** @param {unknown} error */
+const toMessage = (error) => (error instanceof Error ? error.message : String(error));
+
+// A token kept only once it works: written to its own pending file (two saves at once can't swap
+// tokens) in a folder only the user can read (700), locked to 600, checked by `check` with that
+// file's path, then moved in place. A failed step removes the pending file and returns its error.
+/**
+ * @template {{ status: "success" }} T
+ * @template {{ status: "error" }} E
+ * @param {{ folder: string, file: string, content: string, check: (pending: string) => Promise<T | E> }} params
+ * @returns {Promise<T | E | { status: "error", reason: "failed", message: string }>}
+ */
+export async function saveSecretFile({ folder, file, content, check }) {
+  const pending = `${file}.${Date.now()}-${Math.random().toString(36).slice(2)}.pending`;
+  /** @template F @param {F} failure @returns {Promise<F>} */
+  const fail = async (failure) => {
+    await exec("rm", ["-f", pending]);
+    return failure;
+  };
+  /** @param {string} message */
+  const failed = (message) => fail({ status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("failed"), message });
+  try {
+    const made = await exec("sh", ["-c", 'mkdir -p "$0" && chmod 700 "$0"', folder]);
+    if (made.code !== 0) return await failed(made.stderr.trim());
+    await writeTextFile(pending, content, null);
+    const locked = await exec("chmod", ["600", pending]);
+    if (locked.code !== 0) return await failed(locked.stderr.trim());
+    const r = await check(pending);
+    if (r.status !== "success") return await fail(r);
+    const moved = await exec("mv", ["-f", pending, file]);
+    if (moved.code !== 0) return await failed(moved.stderr.trim());
+    return r;
+  } catch (error) {
+    return await failed(toMessage(error));
+  }
+}
 
 // The service picks a request up within seconds while it waits for its next check.
 /** @param {{ folder: string, name: string }} params @returns {Promise<{ status: "error", reason: "failed", message: string } | { status: "success" }>} */

@@ -5,6 +5,7 @@ import * as github from "./github.js";
 import * as linear from "./linear.js";
 import * as oncall from "./oncall/client.js";
 import * as brain from "./brain/client.js";
+import * as slack from "./slack/client.js";
 import * as actions from "./actions.js";
 import { demo, demoSettings, findDemoAgent, toDemoOncallConfig } from "./demo.js";
 
@@ -39,6 +40,10 @@ export const loadBrainConfig = pick(brain.loadBrainConfig, async () => ({ ...(aw
 export const loadBrainStatus = pick(brain.loadBrainStatus, demo.loadBrainStatus);
 export const loadBrainAlerts = pick(brain.loadAlerts, demo.loadBrainAlerts);
 export const loadBrainPicks = pick(brain.loadPicks, demo.loadBrainPicks);
+export const hasSlackToken = pick(slack.hasSlackToken, demo.hasSlackToken);
+export const loadSlackItems = pick(slack.loadSlackItems, demo.loadSlackItems);
+export const loadKnowledge = pick(slack.loadKnowledge, demo.loadKnowledge);
+export const copyText = pick(slack.copyText, demoSettings.refused);
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.
@@ -59,3 +64,8 @@ export const saveBrainConfig = pick(brain.saveBrainConfig, demoSettings.refused)
 export const startBrain = pick(brain.startBrain, demoSettings.refused);
 export const stopBrain = pick(brain.stopBrain, demoSettings.refused);
 export const saveBrainSkillLists = pick(brain.saveSkillLists, demoSettings.refused);
+export const loadSlackAccount = pick(slack.loadSlackAccount, demoSettings.loadSlackAccount);
+export const loadSlackChannels = pick(slack.loadSlackChannels, demoSettings.loadSlackChannels);
+export const saveSlackToken = pick(slack.saveSlackToken, demoSettings.refused);
+export const removeSlackToken = pick(slack.removeSlackToken, demoSettings.refused);
+export const saveSlackChannels = pick(slack.saveSlackChannels, demoSettings.refused);

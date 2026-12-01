@@ -10,7 +10,7 @@ You jump between Linear, GitHub, a terminal per repo and a Claude tab per task, 
 
 One window for the whole loop: the work to do (Linear tickets, GitHub PRs), the code (spaces and worktrees), and the agents that work on it. Each ticket or PR is linked to a skill, and the skill runs as an agent in the right place.
 
-The layout's **Omnia panel** (the `hub` mod) lists your tickets and PRs. Each row has a button that starts its skill in a new Claude tab, in the ticket's worktree. The agent shows up in the sidebar, and the row shows its status.
+The layout's **Omnia panel** (the `gh44-omnia` mod) lists your tickets and PRs. Each row has a button that starts its skill in a new Claude tab, in the ticket's worktree. The agent shows up in the sidebar, and the row shows its status.
 
 Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh44-brain](https://github.com/gentrithalili1/gh44-brain). A row without an installed skill shows `open`, which opens the PR or ticket.
 
@@ -26,7 +26,7 @@ Spaces, Agents and Running fold to their header with the chevron beside their na
 
 ## On-call
 
-The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [mods/hub/oncall](mods/hub/oncall/README.md).
+The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).
 
 ## Community mods
 
@@ -63,9 +63,9 @@ To remove it:
 
 | Path                         | What                                                                                   |
 | ---------------------------- | -------------------------------------------------------------------------------------- |
-| `layouts/gh44-omnia.json`    | The layout                                                                             |
-| `keys.json`, `settings.json` | Keys and settings                                                                      |
-| `mods/`                      | gh44 mods: `hub` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
+| `gh44-omnia/layouts/gh44-omnia.json` | The layout                                                                             |
+| `gh44-omnia/keys.json`, `settings.json` | Keys and settings                                                                      |
+| `gh44-omnia/mods/`           | gh44 mods: `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the Omnia sidebar: spaces, agents and leads, and running dev servers with their ports), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications, top right), `auto-title` (names tabs) |
 | `mods.txt`                   | Mods without an installer, copied from GitHub                                          |
 | `plugins.txt`                | Mods with their own installer                                                          |
 | `install.sh`                 | Sets up this machine                                                                   |
@@ -76,7 +76,7 @@ To remove it:
 
 ## Screenshots
 
-Made-up data from demo mode (`herdr-app do hub.demo-on`, then `./reload.sh`; `hub.demo-off` to leave).
+Made-up data from demo mode (`herdr-app do gh44-omnia.demo-on`, then `./reload.sh`; `gh44-omnia.demo-off` to leave).
 
 <table>
   <tr>

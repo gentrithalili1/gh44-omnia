@@ -28,7 +28,7 @@ Every issue stays in the list with who decided it and why. Open the report, re-r
 
 ## Triage by hand
 
-**Triage** beside Check now (or `herdr-app do hub.oncall-triage`) opens a dialog: paste any link (a Sentry issue, a Slack thread, a doc), add a note, and pick a skill. The skill starts in a new Claude tab in your code folder.
+**Triage** beside Check now (or `herdr-app do gh44-omnia.oncall-triage`) opens a dialog: paste any link (a Sentry issue, a Slack thread, a doc), add a note, and pick a skill. The skill starts in a new Claude tab in your code folder.
 
 ## Triage skill
 

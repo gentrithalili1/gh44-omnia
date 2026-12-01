@@ -1,4 +1,4 @@
-// The On-call long-text dialog: the hub mod opened as a dialog (props().dialog === ONCALL_TEXT_DIALOG)
+// The On-call long-text dialog: the Omnia mod opened as a dialog (props().dialog === ONCALL_TEXT_DIALOG)
 // to read and edit "My domain" or the repo profile's summary, which take too much room inline.
 import { div } from "gpui-kit";
 import { v_flex, TextareaState, Textarea } from "gpui-base";
@@ -36,7 +36,7 @@ or: "The shop app: cart, checkout and payments"`,
 };
 
 /** @param {OncallTextField} field */
-export const openOncallTextDialog = (field) => openOverlay({ mod: "hub", kind: "dialog", ...DIALOG_SIZE, props: { dialog: ONCALL_TEXT_DIALOG, field } });
+export const openOncallTextDialog = (field) => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: ONCALL_TEXT_DIALOG, field } });
 
 /** @param {{ config: OncallConfig, field: OncallTextField }} params */
 const readField = ({ config, field }) => {

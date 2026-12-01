@@ -5,6 +5,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The gallery entry: the layout, keys and mods, laid out like ~/.config/herdr-app.
+ENTRY="$HERE/gh44-omnia"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 LAYOUT=gh44-omnia
 FORMER_LAYOUTS="gh44-herdr"
@@ -34,7 +36,7 @@ if [ -f "$APP_HOME/mods/revive/revive.mjs" ] && command -v node > /dev/null; the
 fi
 
 # 4. Mods: own ones only when they still link here, then gh44-files and mods.txt.
-for mod in "$HERE"/mods/*/; do
+for mod in "$ENTRY"/mods/*/; do
   mod="${mod%/}" target="$APP_HOME/mods/$(basename "$mod")"
   [ -L "$target" ] && [ "$(readlink "$target")" = "$mod" ] && rm "$target"
 done

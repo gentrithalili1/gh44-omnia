@@ -1,4 +1,4 @@
-// A row's details: the hub mod opened as a dialog (props().dialog === ROW_DETAILS_DIALOG) when a
+// A row's details: the Omnia mod opened as a dialog (props().dialog === ROW_DETAILS_DIALOG) when a
 // row is clicked, or on Space. Its case's suggestions with a reason each, its links and own actions
 // (an On-call row's report, Continue, re-run), the row's status, its agent and worktree
 // (row-action.js getRowDetails), and Edit this case, which opens the case editor.
@@ -40,7 +40,7 @@ const getDialogHeight = (details) => {
 
 /** @param {RowDetailsProps} details */
 export const openRowDetails = (details) => openOverlay({
-  mod: "hub", kind: "dialog", width: DIALOG_WIDTH, height: getDialogHeight(details), props: { dialog: ROW_DETAILS_DIALOG, details },
+  mod: "gh44-omnia", kind: "dialog", width: DIALOG_WIDTH, height: getDialogHeight(details), props: { dialog: ROW_DETAILS_DIALOG, details },
 });
 
 export class RowDetailsDialog {

@@ -247,7 +247,7 @@ export class OncallView {
         title: `${(d.severity ?? "").toUpperCase()} · ${d.shortId}`,
         body: d.summary,
         level: SEVERITY_LEVEL[d.severity ?? ""] ?? "info",
-        action: { name: "hub.oncall" },
+        action: { name: "gh44-omnia.oncall" },
       });
     }
     if (state.config?.isSoundOn) void playAlertSound();
@@ -343,7 +343,7 @@ export class OncallView {
     const getAction = () => {
       if (config.isOn && !isRunning) return null;
       /** @type {import("../row-action.js").RowMenuSection[]} */
-      const sections = [{ id: "more", title: null, items: [{ kind: "command", id: "triage", label: "Triage issue", icon: "play", command: "hub.oncall-triage" }] }];
+      const sections = [{ id: "more", title: null, items: [{ kind: "command", id: "triage", label: "Triage issue", icon: "play", command: "gh44-omnia.oncall-triage" }] }];
       const menu = { tab: "oncall", skills: /** @type {string[]} */ ([]), sections };
       const primary = isRunning
         ? { label: isChecking() ? "Checking…" : "Check now", icon: "refresh", isLoading: isChecking(), tip: "Check the tracker now", run: (/** @type {import("gpui-kit").Context} */ cx) => this.handleCheckNow(cx) }

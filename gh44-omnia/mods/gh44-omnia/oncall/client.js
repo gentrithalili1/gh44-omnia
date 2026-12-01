@@ -17,7 +17,7 @@ const getDecisionsFile = () => `${getOncallFolder()}/decisions.json`;
 const getRequestsFolder = () => `${getOncallFolder()}/requests`;
 const getHeartbeatFile = () => `${getOncallFolder()}/heartbeat`;
 const ALERT_SOUND = "/System/Library/Sounds/Glass.aiff";
-const getServiceFile = () => `${appHome()}/mods/hub/oncall/service/main.mjs`;
+const getServiceFile = () => `${appHome()}/mods/gh44-omnia/oncall/service/main.mjs`;
 const SERVICE_TIMEOUT_MS = 120_000;
 // The repo scan reads the repo with the AI: give it longer.
 const SCAN_TIMEOUT_MS = 600_000;
@@ -243,7 +243,7 @@ export function openReport({ decision, trackerName }) {
     run("tab.select", { id: open.id });
     return true;
   }
-  run("tab.new", { name, mod: "hub", props: { report: { path: decision.reportPath, title: name, url: decision.url, trackerName } }, ...(space ? { space: space.id } : {}) });
+  run("tab.new", { name, mod: "gh44-omnia", props: { report: { path: decision.reportPath, title: name, url: decision.url, trackerName } }, ...(space ? { space: space.id } : {}) });
   return true;
 }
 

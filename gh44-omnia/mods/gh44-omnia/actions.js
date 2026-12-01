@@ -33,17 +33,17 @@ const ERROR_TAIL_LINES = 3;
 /** @typedef {{ status: "success" } | { status: "failed", reason: "notLinked" | "clone" | "install", message?: string }} InstallOutcome */
 /** @type {Record<"notLinked" | "clone" | "install", string>} */
 export const INSTALL_ERRORS = {
-  notLinked: "The hub mod is not linked from gh44-omnia. Run gh44-omnia/install.sh.",
+  notLinked: "The Omnia mod is not linked from gh44-omnia. Run gh44-omnia/install.sh.",
   clone: "git clone failed. Check your network and GitHub access.",
   install: "The install failed.",
 };
 
-// The gh44-omnia checkout, from the hub mod's link. null: the mod is not linked.
+// The gh44-omnia checkout, from the Omnia mod's link. null: the mod is not linked.
 async function getGh44OmniaFolder() {
-  const link = await exec("readlink", [`${appHome()}/mods/hub`]);
+  const link = await exec("readlink", [`${appHome()}/mods/gh44-omnia`]);
   const target = link.stdout.trim();
   if (link.code !== 0 || !target) return null;
-  return target.replace(/\/mods\/hub\/?$/, "");
+  return target.replace(/\/gh44-omnia\/mods\/gh44-omnia\/?$/, "");
 }
 
 // The gh44 folder that holds gh44-omnia. null: the mod is not linked.
@@ -247,7 +247,7 @@ async function findFreeWorktreePath({ main, name }) {
 // Then a space opens in it; its first tab prepares the worktree and starts Claude.
 // An existing checkout of the branch is reused as is.
 async function startInWorktree({ target, name, prompt }) {
-  const script = `${appHome()}/mods/hub/start-worktree.sh`;
+  const script = `${appHome()}/mods/gh44-omnia/start-worktree.sh`;
   const { main, branch } = target;
   if (target.worktree) {
     run("space.new", { folder: target.worktree, tab: name, argv: ["bash", script, prompt] });

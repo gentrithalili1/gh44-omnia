@@ -1,4 +1,4 @@
-// The On-call triage dialog: the hub mod opened as a dialog (props().dialog === ONCALL_TRIAGE_DIALOG)
+// The On-call triage dialog: the Omnia mod opened as a dialog (props().dialog === ONCALL_TRIAGE_DIALOG)
 // from the tab's Triage button. Paste any link (a Sentry issue, a Slack thread, a doc), add a note,
 // pick a skill, and it starts in a new Claude tab in the On-call code folder.
 import { div } from "gpui-kit";
@@ -18,10 +18,10 @@ const DIALOG_SIZE = { width: 520, height: 318 };
 const FIELD_LABEL_WIDTH = 64;
 const NOTE_HEIGHT = 96;
 
-export const openOncallTriageDialog = () => openOverlay({ mod: "hub", kind: "dialog", ...DIALOG_SIZE, props: { dialog: ONCALL_TRIAGE_DIALOG } });
+export const openOncallTriageDialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: ONCALL_TRIAGE_DIALOG } });
 
 // The bundled skill is not in ~/.claude/skills, so Claude reads it as a file.
-const getBuiltInSkillPath = () => `${appHome()}/mods/hub/oncall/skills/${BUILT_IN_TRIAGE_SKILL}/SKILL.md`;
+const getBuiltInSkillPath = () => `${appHome()}/mods/gh44-omnia/oncall/skills/${BUILT_IN_TRIAGE_SKILL}/SKILL.md`;
 
 /** @typedef {(params: { store: string, title: string, value: string, options: { value: string, label: string }[], anchor?: import("../ui.js").Anchor | null }) => void} OpenSelect */
 

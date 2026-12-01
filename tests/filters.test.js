@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { getPullRequestGroup, getTeamOptions } from "../mods/hub/filters.js";
-import { getSettings, getGithubSituation, getDefaultSkill } from "../mods/hub/settings.js";
-import { getPullRequestFacts, getFactParts, getRowDetails, getPullRequestLinks } from "../mods/hub/row-action.js";
+import { getPullRequestGroup, getTeamOptions } from "../gh44-omnia/mods/gh44-omnia/filters.js";
+import { getSettings, getGithubSituation, getDefaultSkill } from "../gh44-omnia/mods/gh44-omnia/settings.js";
+import { getPullRequestFacts, getFactParts, getRowDetails, getPullRequestLinks } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
 // github.js runs gh through Herdr's exec; toPullRequest never calls it, so a stub stands in.
 const HERDR_STUB = "data:text/javascript,export const exec = async () => ({ code: 1, stdout: '', stderr: '' }); export const appHome = () => '';";
 registerHooks({ resolve: (specifier, context, next) => (specifier === "herdr" ? { url: HERDR_STUB, shortCircuit: true } : next(specifier, context)) });
-const { toPullRequest } = await import("../mods/hub/github.js");
+const { toPullRequest } = await import("../gh44-omnia/mods/gh44-omnia/github.js");
 
 const PR_URL = "https://github.com/o/r/pull/7";
 const comment = ({ login, typename = "User", at = "2026-11-01T10:00:00Z", id = 1 }) => ({

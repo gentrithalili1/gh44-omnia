@@ -1,6 +1,6 @@
 // The gh44 setup: gh44-brain's skills on the GitHub and Linear tabs, and the gh44-theme themes.
 // Gh44Setup holds what is installed and runs the installs, for the General settings' cards and for
-// the gh44 dialog (the hub mod opened as a dialog, props().dialog === GH44_DIALOG).
+// the gh44 dialog (the Omnia mod opened as a dialog, props().dialog === GH44_DIALOG).
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify, props, openOverlay, closeOverlay } from "herdr";
@@ -21,7 +21,7 @@ const REPOS = {
 /** @type {{ tab: "github" | "linear", label: string }[]} */
 const BRAIN_TABS = [{ tab: "github", label: "GitHub" }, { tab: "linear", label: "Linear" }];
 
-export const openGh44Dialog = () => openOverlay({ mod: "hub", kind: "dialog", ...DIALOG_SIZE, props: { dialog: GH44_DIALOG } });
+export const openGh44Dialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: GH44_DIALOG } });
 
 // gh44-brain's next step: install it, use it on both tabs, or done.
 /** @typedef {{ status: "loading" } | { status: "installing" } | { status: "install", installed: number, total: number } | { status: "use" } | { status: "inUse" }} BrainState */

@@ -5,6 +5,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The gallery entry: the layout, keys and mods, laid out like ~/.config/herdr-app.
+ENTRY="$HERE/gh44-omnia"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 LAYOUT=gh44-omnia
 EXTRA_LAYOUTS=""
@@ -16,10 +18,10 @@ copy_without_home() {
   sed -E "s#$HOME([/\"])#\$HOME\1#g" "$1" > "$2"
 }
 
-mkdir -p "$HERE/layouts"
-copy_without_home "$APP_HOME/layouts/$LAYOUT.json" "$HERE/layouts/$LAYOUT.json"
-for extra in $EXTRA_LAYOUTS; do copy_without_home "$APP_HOME/layouts/$extra.json" "$HERE/layouts/$extra.json"; done
-copy_without_home "$APP_HOME/keys.json" "$HERE/keys.json"
+mkdir -p "$ENTRY/layouts"
+copy_without_home "$APP_HOME/layouts/$LAYOUT.json" "$ENTRY/layouts/$LAYOUT.json"
+for extra in $EXTRA_LAYOUTS; do copy_without_home "$APP_HOME/layouts/$extra.json" "$ENTRY/layouts/$extra.json"; done
+copy_without_home "$APP_HOME/keys.json" "$ENTRY/keys.json"
 copy_without_home "$APP_HOME/settings.json" "$HERE/settings.json"
 echo "synced: layouts/$LAYOUT.json $EXTRA_LAYOUTS keys.json settings.json"
 
@@ -41,7 +43,7 @@ for dir in "$APP_HOME"/mods/*/; do
 done
 if [ "${#unknown[@]}" -gt 0 ]; then
   echo "not recorded: ${unknown[*]}" >&2
-  echo "  your own mod: move it to herdr/mods/ and run install.sh to link it" >&2
+  echo "  your own mod: move it to gh44-omnia/mods/ and run install.sh to link it" >&2
   echo "  a plugin: add its repo to plugins.txt" >&2
   echo "  a mod without an installer: add <owner/repo> <folder> <name> to mods.txt" >&2
   exit 1

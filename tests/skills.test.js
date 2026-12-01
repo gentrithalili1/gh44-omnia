@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "../mods/gh44-agents/skills.js";
+import { readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "../gh44-omnia/mods/gh44-agents/skills.js";
 
 test("skill names come from skills folders and command files, sorted, without repeats", () => {
   const stdout = "/Users/g/.claude/skills/gh44-debug/\n/Users/g/.claude/commands/ship-it.md\n/repo/.claude/skills/gh44-debug/\n/repo/.claude/skills/tdd/\n\n";

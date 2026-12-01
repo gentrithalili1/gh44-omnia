@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 
 /** @param {string} name */
-export const icon = (name) => `mods/hub/icons/${name}.svg`;
+export const icon = (name) => `mods/gh44-omnia/icons/${name}.svg`;
 
 // One meaning per color, everywhere in the panel. Accent is for buttons only.
 /** @param {Record<string, string>} t @returns {Record<string, string>} */

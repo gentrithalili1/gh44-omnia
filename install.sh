@@ -5,11 +5,15 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The gallery entry: the layout, keys and mods, laid out like ~/.config/herdr-app.
+ENTRY="$HERE/gh44-omnia"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 THEME_REPO="$HERE/../gh44-theme"
 LAYOUT=gh44-omnia
 # Names this setup had before (it was gh44-herdr): removed so they don't linger.
 FORMER_LAYOUTS="gh44-herdr"
+# The Omnia panel's mod was hub.
+FORMER_MODS="hub"
 # Other layouts, kept beside the main one; ctrl-shift-l switches to them.
 EXTRA_LAYOUTS=""
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -42,10 +46,15 @@ fi
 # 2. Own mods, linked so edits here are live. A link left by a mod renamed or removed here goes.
 for link in "$APP_HOME"/mods/*; do
   if [ -L "$link" ] && [ ! -e "$link" ]; then
-    case "$(readlink "$link")" in */gh44-herdr/mods/* | "$HERE"/mods/*) rm "$link" ;; esac
+    case "$(readlink "$link")" in */gh44-herdr/mods/* | "$HERE"/mods/* | "$ENTRY"/mods/*) rm "$link" ;; esac
   fi
 done
-for mod in "$HERE"/mods/*/; do
+# Mods renamed here: the old copy goes, but only when it is ours.
+for former in $FORMER_MODS; do
+  target="$APP_HOME/mods/$former"
+  if [ -L "$target" ] || [ -f "$target/gh44-dialog.js" ]; then rm -rf "$target"; fi
+done
+for mod in "$ENTRY"/mods/*/; do
   mod="${mod%/}" target="$APP_HOME/mods/$(basename "$mod")"
   if [ -L "$target" ]; then
     [ "$(readlink "$target")" = "$mod" ] && continue
@@ -56,7 +65,7 @@ for mod in "$HERE"/mods/*/; do
   ln -s "$mod" "$target"
   herdr-app check "$target" > /dev/null || die "herdr-app check failed for $(basename "$mod")"
 done
-echo "mods: $(cd "$HERE/mods" && ls -d */ | tr -d / | tr '\n' ' ')"
+echo "mods: $(cd "$ENTRY/mods" && ls -d */ | tr -d / | tr '\n' ' ')"
 
 # 2b. gh44-files: Herdr's files panel with gh44 code colors, rebuilt from the shipped
 # mod on every run so it follows upstream. Without gh44-theme it keeps Herdr's colors.
@@ -104,10 +113,10 @@ place_with_home() {
   place "$tmp" "$2"
   rm "$tmp"
 }
-place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
+place_with_home "$ENTRY/keys.json" "$APP_HOME/keys.json"
 place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
-place_with_home "$HERE/layouts/$LAYOUT.json" "$APP_HOME/layouts/$LAYOUT.json"
-for extra in $EXTRA_LAYOUTS; do place_with_home "$HERE/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
+place_with_home "$ENTRY/layouts/$LAYOUT.json" "$APP_HOME/layouts/$LAYOUT.json"
+for extra in $EXTRA_LAYOUTS; do place_with_home "$ENTRY/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
 herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
 for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
 echo "layout: $LAYOUT"

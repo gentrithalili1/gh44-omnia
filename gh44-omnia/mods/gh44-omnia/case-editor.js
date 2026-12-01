@@ -1,4 +1,4 @@
-// The case editor: the hub mod opened as a dialog (props().dialog === CASE_EDITOR_DIALOG) for one
+// The case editor: the Omnia mod opened as a dialog (props().dialog === CASE_EDITOR_DIALOG) for one
 // kind of row (a case). Its actions in order (drag to reorder; the first shown one is the main
 // action; a switch hides one in this case), an action to add, its rules that pick another main
 // action for some rows (Narrow it), where its runs go and what it suggests after an agent is
@@ -201,7 +201,7 @@ const getDialogHeight = ({ props: p, skills }) => {
 
 /** @param {{ editor: CaseEditorProps, skills: Skills }} params */
 export const openCaseEditor = ({ editor, skills }) => openOverlay({
-  mod: "hub", kind: "dialog", width: DIALOG_WIDTH, height: getDialogHeight({ props: editor, skills }), props: { dialog: CASE_EDITOR_DIALOG, editor },
+  mod: "gh44-omnia", kind: "dialog", width: DIALOG_WIDTH, height: getDialogHeight({ props: editor, skills }), props: { dialog: CASE_EDITOR_DIALOG, editor },
 });
 
 export class CaseEditorDialog {
@@ -350,7 +350,7 @@ export class CaseEditorDialog {
 
   // Closed by Done or Esc: the panel's list takes the keyboard back.
   async close() {
-    run("hub.focus");
+    run("gh44-omnia.focus");
   }
 
   /** @param {{ skill: string, repo: string | null, cx: import("gpui-kit").Context }} params */

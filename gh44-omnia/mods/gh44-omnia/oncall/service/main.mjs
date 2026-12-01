@@ -11,7 +11,7 @@
 //   main.mjs domain-test --home <dir>                the domain check on the latest issues (cheap model)
 //   main.mjs scan --home <dir>                       the setup scan of the picked repo (cheap model)
 //
-// <dir> is the hub mod's data folder. The panel asks for a check or a re-run by dropping a file in
+// <dir> is the Omnia mod's data folder. The panel asks for a check or a re-run by dropping a file in
 // <dir>/oncall/requests. Every command but run prints one JSON line.
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { spawn, execFile } from "node:child_process";

@@ -205,31 +205,31 @@ function personChip({ id, login, tip }) {
     .child(avatarChip({ id: `${id}-avatar`, login, tip }))
     .child(div().text_size(11.5).text_color(t.muted).child(login));
 }
-// The merged worktrees the open Clean up dialog is about; its confirm runs `hub.cleanup`.
+// The merged worktrees the open Clean up dialog is about; its confirm runs `gh44-omnia.cleanup`.
 let pendingCleanup = null;
 // Merged worktree paths being removed right now: their rows show a spinner.
 const removing = new Set();
-// A skill picked in a popup; the panel runs it (`hub.start`), since a closed popup's
+// A skill picked in a popup; the panel runs it (`gh44-omnia.start`), since a closed popup's
 // async work (creating a worktree) would be cancelled.
 let pendingStart = null;
 // A skill picked in a row's details, or a row whose details its menu asked for: the panel runs
-// it on that row (`hub.row-start`, `hub.details`), where the row's own start and data live. Same for
-// an On-call row's own action picked in its details (`hub.row-action`).
+// it on that row (`gh44-omnia.row-start`, `gh44-omnia.details`), where the row's own start and data live. Same for
+// an On-call row's own action picked in its details (`gh44-omnia.row-action`).
 /** @type {{ tab: import("./settings.js").Tab, rowId: string, skill: string } | null} */
 let pendingRowStart = null;
 /** @type {{ tab: import("./settings.js").Tab, rowId: string } | null} */
 let pendingDetails = null;
-// A row whose button Enter in its details ran (`hub.row-run`).
+// A row whose button Enter in its details ran (`gh44-omnia.row-run`).
 /** @type {{ tab: import("./settings.js").Tab, rowId: string } | null} */
 let pendingRowRun = null;
 /** @type {{ tab: import("./settings.js").Tab, rowId: string, action: import("./row-action.js").OncallMenuId } | null} */
 let pendingRowAction = null;
-// A case whose editor a row's details or menu asked for: the panel opens it (`hub.edit-case`) with
+// A case whose editor a row's details or menu asked for: the panel opens it (`gh44-omnia.edit-case`) with
 // the rows it matches now.
 /** @type {{ tab: import("./settings.js").Tab, situation: import("./settings.js").Situation } | null} */
 let pendingCaseEdit = null;
 // Each watched row's agent status as last seen, to notify once when one turns to needing you,
-// and the agent the last such notification is about (its click, `hub.agent-needs-you`, goes there).
+// and the agent the last such notification is about (its click, `gh44-omnia.agent-needs-you`, goes there).
 /** @type {Record<string, import("herdr").Status>} */
 let agentStatuses = {};
 /** @type {{ space: string, tab: string } | null} */
@@ -337,7 +337,7 @@ const applySavedSet = ({ store, id }) => {
 const openSaveFilters = ({ store, scopeLabel, defs }) => {
   const filters = getFilters(store);
   const name = suggestSetName({ scopeLabel, chips: getFilterChips({ defs, filters, defaults: defaultsFor(store) }) });
-  openOverlay({ mod: "hub", kind: "popup", ...SAVE_POPUP_SIZE, at: "pointer", props: { saveFilters: { tab: tabOfStore(store), filters, name } } });
+  openOverlay({ mod: "gh44-omnia", kind: "popup", ...SAVE_POPUP_SIZE, at: "pointer", props: { saveFilters: { tab: tabOfStore(store), filters, name } } });
 };
 // Group ids ("pr-fix", "ln-In Progress") whose rows are hidden; kept across reloads.
 // "thu-4696-fe-2-remove-ff_jobs" -> { key: "THU-4696", title: "fe 2 remove ff_jobs" }; else the folder name.
@@ -421,7 +421,7 @@ function findNode(node, id) {
 const isPanelShown = () => {
   const root = layout();
   const panel = findNode(root, "panel");
-  return Boolean(panel) && !panel.hidden && findNode(root, "panel-body")?.active === "hub";
+  return Boolean(panel) && !panel.hidden && findNode(root, "panel-body")?.active === "omnia";
 };
 
 
@@ -487,12 +487,12 @@ function openMenu(menu) {
   const height = Math.min(MENU_MAX_HEIGHT, Math.max(listHeight, askHeight) + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
   if (menu.isFilterList) {
     openOverlay({
-      mod: "hub", kind: "popup", frame: "none", width: FILTER_POPOVER_WIDTH, height: FILTER_POPOVER_HEIGHT,
+      mod: "gh44-omnia", kind: "popup", frame: "none", width: FILTER_POPOVER_WIDTH, height: FILTER_POPOVER_HEIGHT,
       at: menuSpot({ anchor, align, width: FILTER_POPOVER_WIDTH }), props: { menu: { ...menu, anchor } },
     });
     return;
   }
-  openOverlay({ mod: "hub", kind: "popup", width: MENU_WIDTH, height, at: menuSpot({ anchor, align, width: MENU_WIDTH }), props: { menu: { ...menu, anchor, height } } });
+  openOverlay({ mod: "gh44-omnia", kind: "popup", width: MENU_WIDTH, height, at: menuSpot({ anchor, align, width: MENU_WIDTH }), props: { menu: { ...menu, anchor, height } } });
 }
 
 // Where a row's skill runs (row-action.js getCaseRunPlace): its case's own pick, else a ticket's
@@ -565,11 +565,11 @@ export default class Hub extends View {
       const details = props().details;
       this.rowDetailsDialog = new RowDetailsDialog({
         cx, details,
-        onRunMain: () => { pendingRowRun = { tab: details.tab, rowId: details.rowId }; run("hub.row-run"); },
-        onStartSkill: (skill) => { pendingRowStart = { tab: details.tab, rowId: details.rowId, skill }; run("hub.row-start"); },
+        onRunMain: () => { pendingRowRun = { tab: details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
+        onStartSkill: (skill) => { pendingRowStart = { tab: details.tab, rowId: details.rowId, skill }; run("gh44-omnia.row-start"); },
         onGoToAgent: () => { if (details.agentTab) focusAgent(details.agentTab); },
-        onEditCase: () => { pendingCaseEdit = { tab: details.tab, situation: details.situation }; run("hub.edit-case"); },
-        onRowAction: (action) => { pendingRowAction = { tab: details.tab, rowId: details.rowId, action }; run("hub.row-action"); },
+        onEditCase: () => { pendingCaseEdit = { tab: details.tab, situation: details.situation }; run("gh44-omnia.edit-case"); },
+        onRowAction: (action) => { pendingRowAction = { tab: details.tab, rowId: details.rowId, action }; run("gh44-omnia.row-action"); },
       });
       return;
     }
@@ -657,28 +657,28 @@ export default class Hub extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "focus") this.handle.focus();
-        // `herdr-app do hub.github` / `hub.linear`: show that tab (bindable in keys.json).
+        // `herdr-app do gh44-omnia.github` / `gh44-omnia.linear`: show that tab (bindable in keys.json).
         if (command === "github" || command === "linear") setShared(STORE.tab, command);
-        // `herdr-app do hub.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
+        // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
         if (command === "oncall") {
           setShared(STORE.tab, "oncall");
           this.settingsView.close();
-          run("layout.select", { stack: "panel-body", child: "hub" });
+          run("layout.select", { stack: "panel-body", child: "omnia" });
           run("layout.show", { id: "panel" });
         }
-        // `herdr-app do hub.settings` opens the ⚙ settings on their last section;
-        // hub.settings-general / -github / -linear on that one.
+        // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
+        // gh44-omnia.settings-general / -github / -linear on that one.
         if (command === "settings") this.settingsView.open({ cx });
         const section = SETTINGS_COMMANDS[command];
         if (section) this.settingsView.open({ cx, section });
-        // `herdr-app do hub.gh44-skills`: the gh44 skills dialog.
+        // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
         if (command === "gh44-skills") openGh44Dialog();
-        // `herdr-app do hub.oncall-triage`: triage an issue by its link (bindable in keys.json).
+        // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
         if (command === "oncall-triage") openOncallTriageDialog();
-        // `herdr-app do hub.oncall-start` / `hub.oncall-stop`: go on or off call (bindable in keys.json).
+        // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
         if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
         if (command === "cleanup") await this.runCleanup(cx);
-        // `herdr-app do hub.demo-on` / `hub.demo-off`, then ./reload.sh: made-up data for screenshots (data.js).
+        // `herdr-app do gh44-omnia.demo-on` / `gh44-omnia.demo-off`, then ./reload.sh: made-up data for screenshots (data.js).
         if (command === "demo-on" || command === "demo-off") {
           setShared(DEMO_STORE, command === "demo-on");
           this.resetLoadedData();
@@ -746,7 +746,7 @@ export default class Hub extends View {
   // list takes the keyboard back.
   async close() {
     if (this.caseEditorDialog) await this.caseEditorDialog.close();
-    if (this.rowDetailsDialog && !this.rowDetailsDialog.hasActed) run("hub.focus");
+    if (this.rowDetailsDialog && !this.rowDetailsDialog.hasActed) run("gh44-omnia.focus");
   }
 
   /** @param {{ isOn: boolean }} params */
@@ -1490,7 +1490,7 @@ export default class Hub extends View {
     })];
   }
 
-  // The confirm dialog for removing some merged worktrees; its confirm runs `hub.cleanup`.
+  // The confirm dialog for removing some merged worktrees; its confirm runs `gh44-omnia.cleanup`.
   openCleanup(items) {
     pendingCleanup = { main: this.repoMain(), repoId: this.repoId, machine: activeMachine(), items };
     const names = items.map((w) => `${worktreeName(w).key} (PR #${w.pr})`).join(", ");
@@ -1499,7 +1499,7 @@ export default class Hub extends View {
       props: {
         title: items.length === 1 ? `Remove ${worktreeName(items[0]).key}?` : `Clean up ${items.length} merged worktrees?`,
         detail: `${names}.\n\nCloses their spaces, removes the worktree${items.length === 1 ? "" : "s"} and deletes the local branch${items.length === 1 ? "" : "es"}. A worktree with uncommitted changes is skipped.`,
-        command: { name: "hub.cleanup" },
+        command: { name: "gh44-omnia.cleanup" },
       },
     });
   }
@@ -1937,7 +1937,7 @@ export default class Hub extends View {
       const agent = rows.find((row) => row.id === notice.id)?.agent;
       if (!agent) continue;
       blockedAgent = { space: agent.space, tab: agent.tab };
-      notify({ title: `${notice.ref} needs you`, body: notice.title, level: "warning", action: { name: "hub.agent-needs-you" } });
+      notify({ title: `${notice.ref} needs you`, body: notice.title, level: "warning", action: { name: "gh44-omnia.agent-needs-you" } });
     }
   }
 
@@ -2072,7 +2072,7 @@ export default class Hub extends View {
       onRemove: () => setShared(SAVED_FILTERS_STORE, removeFilterSet({ saved: shared(SAVED_FILTERS_STORE), tab: tabOfStore(store), id: set.id })),
       onEdit: () => {
         closeOverlay(props().overlay);
-        openOverlay({ mod: "hub", kind: "popup", ...SAVE_POPUP_SIZE, at: "pointer", props: { saveFilters: { tab: tabOfStore(store), filters: set.filters, name: set.name, editId: set.id } } });
+        openOverlay({ mod: "gh44-omnia", kind: "popup", ...SAVE_POPUP_SIZE, at: "pointer", props: { saveFilters: { tab: tabOfStore(store), filters: set.filters, name: set.name, editId: set.id } } });
       },
     }));
   }
@@ -2115,7 +2115,7 @@ export default class Hub extends View {
           id: `link-${item.label}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
           onClick: (cx) => { cx.open_url(item.url); close(); },
         });
-        // A page opens from here; the nudge runs gh, so the panel runs it on the row (`hub.row-start`).
+        // A page opens from here; the nudge runs gh, so the panel runs it on the row (`gh44-omnia.row-start`).
         case "linkEntry": return this.menuRow({
           id: `entry-${item.entry}`, label: withReason({ label: item.label, reason: item.reason }), actionIcon: item.icon, iconColor: t.muted, hint: item.key,
           onClick: (cx) => {
@@ -2126,7 +2126,7 @@ export default class Hub extends View {
             }
             pendingRowStart = { tab: menu.tab, rowId: menu.rowId, skill: item.entry };
             close();
-            run("hub.row-start");
+            run("gh44-omnia.row-start");
           },
         });
         // A re-run writes a file first: the popup stays until it is written, or closing would cancel it.
@@ -2150,13 +2150,13 @@ export default class Hub extends View {
         });
         case "details": return this.menuRow({
           id: "details", label: "Details", actionIcon: "chevron-right", iconColor: t.muted, hint: "space",
-          onClick: () => { pendingDetails = { tab: menu.tab, rowId: menu.rowId }; close(); run("hub.details"); },
+          onClick: () => { pendingDetails = { tab: menu.tab, rowId: menu.rowId }; close(); run("gh44-omnia.details"); },
         });
         case "editCase": return this.menuRow({
           id: "edit-case", label: "Edit this case", actionIcon: "settings", iconColor: t.muted,
-          onClick: () => { pendingCaseEdit = { tab: menu.tab, situation: menu.situation }; close(); run("hub.edit-case"); },
+          onClick: () => { pendingCaseEdit = { tab: menu.tab, situation: menu.situation }; close(); run("gh44-omnia.edit-case"); },
         });
-        // A panel command (`hub.oncall-triage`), for a menu that is not a row's.
+        // A panel command (`gh44-omnia.oncall-triage`), for a menu that is not a row's.
         case "command": return this.menuRow({
           id: `command-${item.id}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
           onClick: () => { close(); run(item.command); },
@@ -2214,11 +2214,11 @@ export default class Hub extends View {
     return div().id(`sep-${id}`).h(1).flex_none().my(3).bg(theme().border);
   }
 
-  // The panel runs the start (`hub.start`): this popup closes, which would cancel its async work.
+  // The panel runs the start (`gh44-omnia.start`): this popup closes, which would cancel its async work.
   queueStart(start) {
     pendingStart = start;
     closeOverlay(props().overlay);
-    run("hub.start");
+    run("gh44-omnia.start");
   }
 
   // A search shrinks the list, so it scrolls back to the top; a kept offset would show it empty.

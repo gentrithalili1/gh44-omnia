@@ -1,5 +1,5 @@
 // The panel's data loaders and settings writes: the real ones, or demo.js's made-up data while demo mode is on
-// (`herdr-app do hub.demo-on`, then ./reload.sh; `hub.demo-off` to leave). For README screenshots.
+// (`herdr-app do gh44-omnia.demo-on`, then ./reload.sh; `gh44-omnia.demo-off` to leave). For README screenshots.
 import { shared } from "herdr";
 import * as github from "./github.js";
 import * as linear from "./linear.js";

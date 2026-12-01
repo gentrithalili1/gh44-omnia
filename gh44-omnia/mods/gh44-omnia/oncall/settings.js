@@ -1056,7 +1056,7 @@ export class OncallSettings {
   }
   /** @param {OncallConfig} config */
   handleTestNudge(config) {
-    notify({ title: "HIGH · TEST-1", body: "This is how a nudge looks. Click it to open the On-call tab.", level: "warning", action: { name: "hub.oncall" } });
+    notify({ title: "HIGH · TEST-1", body: "This is how a nudge looks. Click it to open the On-call tab.", level: "warning", action: { name: "gh44-omnia.oncall" } });
     if (config.isSoundOn) void playAlertSound();
   }
   // Where a skill comes from, beside its name.

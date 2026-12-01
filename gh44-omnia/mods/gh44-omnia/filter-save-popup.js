@@ -1,4 +1,4 @@
-// "Save current filters": the hub mod opened as a popup (props().saveFilters) with a name box.
+// "Save current filters": the Omnia mod opened as a popup (props().saveFilters) with a name box.
 // Enter or Save keeps the tab's filters under that name, one click away in the scope picker.
 // With editId it renames that saved set instead.
 import { div } from "gpui-kit";

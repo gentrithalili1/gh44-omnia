@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getFilterSets, saveFilterSet, removeFilterSet, renameFilterSet, findActiveSet, getFilterChips, suggestSetName, MAX_SETS_PER_TAB } from "../mods/hub/saved-filters.js";
+import { getFilterSets, saveFilterSet, removeFilterSet, renameFilterSet, findActiveSet, getFilterChips, suggestSetName, MAX_SETS_PER_TAB } from "../gh44-omnia/mods/gh44-omnia/saved-filters.js";
 
 const defaults = { scope: "review", labels: [], checks: "any" };
 const defs = [

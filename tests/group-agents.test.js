@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupAgents, getAgentsLayout, getMoveTargets, getFoldIds } from "../mods/gh44-agents/groupAgents.js";
+import { groupAgents, getAgentsLayout, getMoveTargets, getFoldIds } from "../gh44-omnia/mods/gh44-agents/groupAgents.js";
 
 const agent = (address, space, { status = "idle", pinned = false, tab = `tab-${address}`, tabName = "1" } = {}) => ({
   address, space, status, pinned, tab, tab_name: tabName,

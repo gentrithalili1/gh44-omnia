@@ -153,10 +153,10 @@
                       }
                     },
                     {
-                      "id": "hub",
+                      "id": "omnia",
                       "type": "block",
                       "content": {
-                        "mod": "hub"
+                        "mod": "gh44-omnia"
                       }
                     }
                   ],

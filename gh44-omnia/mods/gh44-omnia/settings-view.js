@@ -70,7 +70,7 @@ const LAST_TAB_HELP = "The last tab on can't be turned off";
 const UNINSTALL_CONFIRM_MS = 5_000;
 /** @type {Record<"notLinked" | "start", string>} */
 const UNINSTALL_ERRORS = {
-  notLinked: "The hub mod is not linked from gh44-omnia, so its uninstall.sh is not known.",
+  notLinked: "The Omnia mod is not linked from gh44-omnia, so its uninstall.sh is not known.",
   start: "uninstall.sh did not start.",
 };
 

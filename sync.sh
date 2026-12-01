@@ -38,3 +38,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   echo "  someone else's: take it out of the layout; gh44-omnia ships without third-party mods" >&2
   exit 1
 fi
+
+# The gallery layout opens with the side panel shown on Omnia, whatever the live window had.
+L="$ENTRY/layouts/$LAYOUT.json"
+jq --indent 2 'walk(if type == "object" and .id == "panel" then del(.hidden) elif type == "object" and .id == "panel-body" then .active = "omnia" else . end)' "$L" > "$L.tmp" && mv "$L.tmp" "$L"

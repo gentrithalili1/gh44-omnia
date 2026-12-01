@@ -11,7 +11,8 @@ import { loadLatestVersion, applyUpdate } from "./updater.js";
 const UPDATE_STORE = "gh44-omnia.update";
 const UPDATE_ERRORS = {
   download: "Could not download the release. Check your network and GitHub access.",
-  swap: "Could not replace a mod folder. Your install is unchanged.",
+  mismatch: "The release's version does not match its tag. Try again after the next release.",
+  start: "Could not start the update. Your install is unchanged.",
 };
 
 /** @typedef {{ checkedAt: number | null, latest: string | null, toastedVersion: string | null, lastRunVersion: string | null }} UpdateRecord */
@@ -22,15 +23,19 @@ const readRecord = () => ({ checkedAt: null, latest: null, toastedVersion: null,
 /** @param {Partial<UpdateRecord>} patch */
 const patchRecord = (patch) => setShared(UPDATE_STORE, { ...readRecord(), ...patch });
 
-// Started once per Herdr run, however often the panel is drawn.
+// Started once per Herdr run, however often the panel is drawn; every copy of the panel shares it.
 let hasStarted = false;
+// Linked from a gh44-omnia checkout by install.sh. A gallery copy has no uninstall.sh either.
+let isModLinked = false;
 
 export class OmniaUpdate {
   constructor() {
     /** @type {{ status: "idle" | "checking" | "updating" }} */
     this.run = { status: "idle" };
-    // Linked from a gh44-omnia checkout by install.sh. A gallery copy has no uninstall.sh either.
-    this.isLinked = false;
+  }
+
+  get isLinked() {
+    return isModLinked;
   }
 
   // On the first draw: says so after an update, then checks for a release once a day.
@@ -44,7 +49,7 @@ export class OmniaUpdate {
     }
     if (lastRunVersion !== OMNIA_VERSION) patchRecord({ lastRunVersion: OMNIA_VERSION });
     cx.spawn(async (cx) => {
-      this.isLinked = await loadIsLinked();
+      isModLinked = await loadIsLinked();
       if (!this.isLinked && isCheckDue({ checkedAt: readRecord().checkedAt, now: Date.now() })) await this.check(cx);
       cx.notify();
     });
@@ -77,8 +82,9 @@ export class OmniaUpdate {
     cx.notify();
     cx.spawn(async (cx) => {
       const r = await applyUpdate({ version });
-      // On success Herdr reloads this mod, and the new version says so on its first start.
+      // Once the swap reaches this mod, Herdr reloads it and the new version says so on its first start.
       this.run = { status: "idle" };
+      if (r.status === "started" && r.count === 0) notify({ title: "Nothing to update", body: "No gh44-omnia mods were found to replace.", level: "warning" });
       if (r.status === "failed") notify({ title: "Could not update Omnia", body: r.message || UPDATE_ERRORS[r.reason], level: "warning" });
       cx.notify();
     });

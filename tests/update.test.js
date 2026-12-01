@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseVersionTags, compareVersions, getLatestVersion, isCheckDue, getUpdateState, shouldToastUpdate, getSwapPlan, isFreshlyUpdated, UPDATE_CHECK_INTERVAL_MS,
+  parseVersionTags, compareVersions, getLatestVersion, isCheckDue, getUpdateState, shouldToastUpdate, getSwapPlan, isFreshlyUpdated, readOmniaVersion, UPDATE_CHECK_INTERVAL_MS,
 } from "../gh44-omnia/mods/gh44-omnia/update.js";
 
 const LS_REMOTE = [
@@ -59,9 +59,14 @@ test("the first start after an update says so, a first install or the same versi
   assert.equal(isFreshlyUpdated({ lastRunVersion: "1.1.0", current: "1.1.0" }), false);
 });
 
-test("a release replaces the installed mods and adds new ones", () => {
+test("a release replaces only our installed mods, this one last, and adds none", () => {
   assert.deepEqual(
-    getSwapPlan({ releaseMods: ["gh44-omnia", "gh44-agents", "gh44-new"], installedMods: ["gh44-omnia", "gh44-agents", "files", "tabs"] }),
-    { replace: ["gh44-omnia", "gh44-agents"], add: ["gh44-new"] },
+    getSwapPlan({ releaseMods: ["gh44-omnia", "gh44-agents", "gh44-toasts", "gh44-new"], ourInstalledMods: ["gh44-agents", "gh44-omnia"] }),
+    ["gh44-agents", "gh44-omnia"],
   );
+});
+
+test("the version a release ships is read from its version.js", () => {
+  assert.equal(readOmniaVersion('export const OMNIA_VERSION = "1.4.0";\n'), "1.4.0");
+  assert.equal(readOmniaVersion("nothing here"), null);
 });

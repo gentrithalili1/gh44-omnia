@@ -32,9 +32,9 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 - **When an agent needs you**, a notification names the row; clicking it goes to the agent.
 - **Leads**: ⌘/shift-click agents, then Create lead; drag an agent onto a lead; a lead's `+` starts an agent under it.
 - **Running**: click a row to go to its tab, a port to open `localhost:<port>`, the stop button to send ctrl+c.
-- **Keys**: cmd-2 / cmd-3 / cmd-4 toggle Files / Changes / Omnia in the side panel; cmd-w closes the tab.
+- **Keys**, in this layout only: cmd-2 / cmd-3 / cmd-4 toggle Files / Changes / Omnia in the side panel; cmd-w closes the tab. The side panel opens on Omnia.
 - **⚙ settings**: General (tabs, rows, the Omnia sidebar on or off, gh44 setup, Updates), GitHub and Linear (which skills each kind of row offers), On-call (Sentry token, org, projects, your domain).
-- **Updates**: once a day the panel checks the repo's newest `vX.Y.Z` tag. A newer one shows a notification once and an **Update** button in ⚙ › General › Updates, which replaces the mod folders with the release's. The layout, keys and settings stay as they are.
+- **Updates**: once a day the panel checks the repo's newest `vX.Y.Z` tag. A newer one shows a notification once and an **Update** button in ⚙ › General › Updates, which replaces the mod folders with the release's. Only folders that carry the empty `.gh44-omnia` marker are replaced, and none are added. The layout, keys and settings stay as they are.
 - `herdr-app do gh44-omnia.demo-on` fills the panel with made-up data (`demo-off` to leave).
 
 ## Built from
@@ -42,16 +42,18 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 - **Layout** `layouts/gh44-omnia.json`: root row → `sidebar` column (`brand` block `workspace-chrome`, `sidebar-lists` column of `spaces` / `agents` / `running`, `sidebar-footer` block `workspace-chrome` with `props.footer`) and `work` column (`tabs` block, `work-body` row of `main` and the `panel` column holding the `panel-body` stack of `files` / `changes` / `omnia`, then `status` block `workspace-status`). `toasts` floats on the root.
 - **Mods**: `gh44-omnia` (Omnia panel, also opened as its own dialogs and popups via `props`), `gh44-spaces`, `gh44-agents`, `gh44-running` (copies of Herdr's `spaces` / `agents` lists, changed), `gh44-omnia-tabs` (a clone of Herdr's `tabs`), `gh44-toasts`. Shipped mods used: `workspace-chrome`, `workspace-status`, `files`, `changes`, `confirm`, `new-menu`, `pane`.
 - **herdr** calls: `run` (`tab.new`, `space.new`, `layout.select`, `layout.show`), `shared` / `setShared` for state, `openOverlay`, `notify`, `exec`, `nextCommand`.
-- **Programs it runs**: `gh` and `git` (PRs, worktrees, releases), `claude` (each skill), `curl` and `tar` (updates, gh44-brain), `ps` and `lsof` (ports), `sh`, `find`, `mktemp`, `open`.
+- **Programs it runs**: `gh` and `git` (PRs, worktrees, releases, gh44-brain), `claude` (each skill), `node` (the On-call service), `curl` (avatars, updates) and `tar` (updates), `ps` and `lsof` (ports), `sh`, `find`, `mktemp`, `readlink`, `open`, `afplay`.
 - **Network**: GitHub through `gh` and `git`, `api.linear.app` with your Linear API key, `sentry.io` with your Sentry token, `codeload.github.com` for updates.
+- **Files outside its folders**: its data and keys in `~/.config/herdr-app/hub/`, avatars in `data/hub/`, reads `~/.claude/skills`, creates worktrees under Herdr's worktrees folder. gh44 setup clones into `~/.herdr/gh44`, gh44-brain's installer writes into `~/.claude`, and the theme install copies into `themes/`.
 - **Art**: `mods/gh44-omnia/icons/*.svg`, the planet is `omnia.svg`.
 
 ## Watch out
 
-- **It runs programs and reaches the network.** GitHub rows need `gh` logged in. Skills need Claude Code (`claude`) on the PATH. Linear needs an API key and On-call a Sentry token, both entered in ⚙ settings and kept in Herdr's data folder.
+- **It runs programs and reaches the network.** GitHub rows need `gh` logged in. Skills need Claude Code (`claude`) on the PATH. Linear needs an API key and On-call a Sentry token, both entered in ⚙ settings and kept in `~/.config/herdr-app/hub/`.
 - **Skills**: rows run whatever skills you pick in ⚙ settings. The gh44 ones come from [gh44-brain](https://github.com/gentrithalili1/gh44-brain), which ⚙ › General › gh44 setup clones into `~/.herdr/gh44`. Without a matching skill a row shows `open`.
+- **Platform**: built and used on macOS. It needs a POSIX shell with `sh`, `find`, `lsof` and `ps` on the PATH; on Windows, `find` must be the Unix one (Git Bash), not `find.exe`.
 - **Ports** are read with `ps` and `lsof` on this computer, so rows on another machine show none. The On-call alert sound uses `afplay` (macOS).
-- **Names are fixed**: the layout and the update expect the mod folders under these names. If one clashed and was renamed on install, rename the `mod` in the layout too; updates only replace folders with the release's names.
+- **Names are fixed**: the layout and the update expect the mod folders under these names. If one clashed and was renamed on install, rename the `mod` in the layout too; updates only replace folders with the release's names that carry the `.gh44-omnia` marker.
 - State is kept in `shared()` keys that start with `hub.` (the panel's earlier name); keep them when rebuilding so saved filters and settings carry over.
 - Optional look: the [gh44-theme](https://github.com/gentrithalili1/gh44-theme) themes `gh44-dark` and `gh44-light`, installable from ⚙ › General › gh44 setup.
 

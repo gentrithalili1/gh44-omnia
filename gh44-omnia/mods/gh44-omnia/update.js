@@ -54,12 +54,20 @@ export const shouldToastUpdate = ({ state, toastedVersion }) => state.status ===
 /** @param {{ lastRunVersion: string | null, current: string }} params */
 export const isFreshlyUpdated = ({ lastRunVersion, current }) => lastRunVersion !== null && compareVersions({ a: current, b: lastRunVersion }) > 0;
 
-// The release's mods replace the installed folders of the same name; mods new in the release are added.
-/** @param {{ releaseMods: string[], installedMods: string[] }} params @returns {{ replace: string[], add: string[] }} */
-export function getSwapPlan({ releaseMods, installedMods }) {
-  const installed = new Set(installedMods);
-  return {
-    replace: releaseMods.filter((name) => installed.has(name)),
-    add: releaseMods.filter((name) => !installed.has(name)),
-  };
+// Each gh44-omnia mod folder carries this empty file, so an update never touches a folder of the
+// same name that is someone else's.
+export const MOD_MARKER = ".gh44-omnia";
+export const SELF_MOD = "gh44-omnia";
+
+// The release's mods replace the installed folders of the same name that carry the marker. Nothing
+// is added: a mod new in a release also needs a layout change, which updates leave alone. This mod
+// goes last, since replacing it reloads it.
+/** @param {{ releaseMods: string[], ourInstalledMods: string[] }} params @returns {string[]} */
+export function getSwapPlan({ releaseMods, ourInstalledMods }) {
+  const ours = new Set(ourInstalledMods);
+  return releaseMods.filter((name) => ours.has(name)).sort((a, b) => Number(a === SELF_MOD) - Number(b === SELF_MOD));
 }
+
+// "export const OMNIA_VERSION = "1.2.3";" in a release's version.js. null: not found.
+/** @param {string} source @returns {string | null} */
+export const readOmniaVersion = (source) => source.match(/OMNIA_VERSION\s*=\s*"(\d+\.\d+\.\d+)"/)?.[1] ?? null;

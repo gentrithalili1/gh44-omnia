@@ -160,15 +160,14 @@
                       }
                     }
                   ],
-                  "active": "files"
+                  "active": "omnia"
                 }
               ],
               "size": {
                 "px": 497
               },
               "min": 280,
-              "max": 900,
-              "hidden": true
+              "max": 900
             }
           ],
           "padding": 8,

@@ -2,6 +2,7 @@
 // Also Ask, and the gh44 installs and uninstall.
 import { run, spaces, agents, appHome, home, notify, exec, readTextFile } from "herdr";
 import { getWorktreesRoot, getWorktreePath } from "./worktree-path.js";
+import { getCheckoutFolder, getGh44ReposFolder } from "./gh44-folder.js";
 import { moveIssueToInProgress } from "./linear.js";
 import { shouldMoveIssue, shortSkill, getAskPrompt, isValidSkillName, ASK_ACTION } from "./settings.js";
 
@@ -30,39 +31,40 @@ const CLONE_TIMEOUT_MS = 60_000;
 const BRAIN_INSTALL_TIMEOUT_MS = 600_000;
 const ERROR_TAIL_LINES = 3;
 
-/** @typedef {{ status: "success" } | { status: "failed", reason: "notLinked" | "clone" | "install", message?: string }} InstallOutcome */
-/** @type {Record<"notLinked" | "clone" | "install", string>} */
+/** @typedef {{ status: "success" } | { status: "failed", reason: "clone" | "install", message?: string }} InstallOutcome */
+/** @type {Record<"clone" | "install", string>} */
 export const INSTALL_ERRORS = {
-  notLinked: "The Omnia mod is not linked from gh44-omnia. Run gh44-omnia/install.sh.",
   clone: "git clone failed. Check your network and GitHub access.",
   install: "The install failed.",
 };
 
-// The gh44-omnia checkout, from the Omnia mod's link. null: the mod is not linked.
-async function getGh44OmniaFolder() {
+// Where this mod links to; null for a copy, as the gallery installs it.
+/** @returns {Promise<string | null>} */
+async function loadModLink() {
   const link = await exec("readlink", [`${appHome()}/mods/gh44-omnia`]);
-  const target = link.stdout.trim();
-  if (link.code !== 0 || !target) return null;
-  return target.replace(/\/gh44-omnia\/mods\/gh44-omnia\/?$/, "");
+  return link.code === 0 ? link.stdout : null;
 }
 
-// The gh44 folder that holds gh44-omnia. null: the mod is not linked.
-async function getGh44Folder() {
-  const folder = await getGh44OmniaFolder();
-  return folder ? folder.replace(/\/[^/]+$/, "") : null;
+// Whether this mod is linked from a gh44-omnia checkout (install.sh), so its uninstall.sh is known.
+/** @returns {Promise<boolean>} */
+export async function loadIsLinked() {
+  try {
+    return getCheckoutFolder(await loadModLink()) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** @param {string} output */
 const lastLines = (output) => output.trim().split("\n").slice(-ERROR_TAIL_LINES).join("\n");
 
-// Clones a gh44 repo next to gh44-omnia, where install.sh looks for it. A clone already there is reused.
+// Clones a gh44 repo next to the gh44-omnia checkout, or into ~/.herdr/gh44 without one. A clone already there is reused.
 /** @param {{ name: "gh44-theme" | "gh44-brain" }} params @returns {Promise<{ status: "success", folder: string } | InstallOutcome>} */
 async function cloneGh44Repo({ name }) {
-  const parent = await getGh44Folder();
-  if (!parent) return { status: "failed", reason: "notLinked" };
+  const parent = getGh44ReposFolder({ linkTarget: await loadModLink(), home: home() });
   const folder = `${parent}/${name}`;
   if ((await exec("test", ["-d", `${folder}/.git`])).code === 0) return { status: "success", folder };
-  const clone = await exec("git", ["clone", "-q", `${GITHUB_OWNER_URL}/${name}.git`, folder], { timeout: CLONE_TIMEOUT_MS });
+  const clone = await exec("sh", ["-c", 'mkdir -p "$(dirname "$1")" && git clone -q "$0" "$1"', `${GITHUB_OWNER_URL}/${name}.git`, folder], { timeout: CLONE_TIMEOUT_MS });
   return clone.code === 0 ? { status: "success", folder } : { status: "failed", reason: "clone", message: lastLines(clone.stderr) };
 }
 
@@ -100,7 +102,7 @@ export async function installGh44Brain() {
 /** @returns {Promise<UninstallOutcome>} */
 export async function uninstallGh44Omnia() {
   try {
-    const folder = await getGh44OmniaFolder();
+    const folder = getCheckoutFolder(await loadModLink());
     if (!folder) return { status: "failed", reason: "notLinked" };
     const start = await exec("sh", ["-c", 'nohup bash "$0" >/dev/null 2>&1 &', `${folder}/uninstall.sh`]);
     return start.code === 0 ? { status: "started" } : { status: "failed", reason: "start", message: lastLines(start.stderr) };

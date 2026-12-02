@@ -13,9 +13,11 @@ import { toMessage } from "../../ai/service.mjs";
 /** @typedef {import("./watch-slack.mjs").SlackAnswer} SlackAnswer */
 /** @typedef {import("../config.js").SlackChannel} SlackChannel */
 // What the watcher keeps between checks: whose token it is, where each source reads from, the
-// names of the people seen, and until when Slack asked to be left alone (a rate limit).
+// names of the people seen, until when Slack asked to be left alone (a rate limit), and when the
+// claude.ai connector last read Slack (slack-mcp.mjs).
 /**
- * @typedef {{ userId: string, team: string, cursors: Record<string, string>, users: Record<string, string>, pausedUntil: string | null }} SlackState
+ * @typedef {{ userId: string, team: string, cursors: Record<string, string>, users: Record<string, string>, pausedUntil: string | null,
+ *   readAt?: string | null }} SlackState
  */
 
 const API_URL = "https://slack.com/api";
@@ -319,6 +321,6 @@ export function readSlackState(saved) {
   if (typeof s.userId !== "string" || !s.cursors || typeof s.cursors !== "object") return null;
   return {
     userId: s.userId, team: String(s.team ?? ""), cursors: s.cursors, users: s.users && typeof s.users === "object" ? s.users : {},
-    pausedUntil: typeof s.pausedUntil === "string" ? s.pausedUntil : null,
+    pausedUntil: typeof s.pausedUntil === "string" ? s.pausedUntil : null, readAt: typeof s.readAt === "string" ? s.readAt : null,
   };
 }

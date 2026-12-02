@@ -477,7 +477,7 @@ export class SettingsView {
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
           toggleRow({
-            id: "slack", label: "Show the Slack tab", help: "Once a Slack token is saved in ⚙ Slack.", isOn: settings.shouldShowSlack,
+            id: "slack", label: "Show the Slack tab", help: "Once Slack is set up in ⚙ Slack.", isOn: settings.shouldShowSlack,
             onToggle: () => this.patchSettings({ shouldShowSlack: !settings.shouldShowSlack }),
           }),
           toggleRow({

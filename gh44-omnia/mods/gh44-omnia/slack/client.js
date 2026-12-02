@@ -30,6 +30,15 @@ const parseJson = (text) => {
 
 export const hasSlackToken = async () => Boolean((await readTextFile(getTokenFile()))?.trim());
 
+// Whether the watcher reads Slack: with a saved token, or through Claude's Slack connector.
+export const hasSlackSource = async () => (await hasSlackToken()) || (await loadBrainConfig()).isSlackViaClaude;
+
+// Reading Slack through Claude's claude.ai Slack connector, saved in the Brain config.
+/** @param {boolean} isOn */
+export async function saveSlackViaClaude(isOn) {
+  return saveBrainConfig({ ...(await loadBrainConfig()), isSlackViaClaude: isOn });
+}
+
 // One watcher command, its JSON answer.
 /** @param {string[]} args @returns {Promise<any>} */
 async function runSlackCommand(args) {

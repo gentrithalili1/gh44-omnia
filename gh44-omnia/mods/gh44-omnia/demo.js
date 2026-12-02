@@ -368,7 +368,7 @@ export const demo = {
   hasTrackerToken: async () => true,
   loadBrainAlerts: async () => ({ checkedAt: ago(2 * MINUTE_MS), alerts: BRAIN_ALERTS }),
   loadBrainPicks: async () => BRAIN_PICKS,
-  hasSlackToken: async () => true,
+  hasSlackSource: async () => true,
   loadSlackItems: async () => ({ checkedAt: ago(2 * MINUTE_MS), lastError: NO_TEXT, items: Object.fromEntries(SLACK_ITEMS.map((item) => [item.id, item])) }),
   loadKnowledge: async () => SLACK_KNOWLEDGE,
   hasCalendarUrl: async () => true,

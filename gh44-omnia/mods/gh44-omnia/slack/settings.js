@@ -1,16 +1,18 @@
-// The settings' Slack section: the user token the Brain watcher reads Slack with, who it is, and the
-// channels it watches besides mentions and DMs (saved in the Brain config).
+// The settings' Slack section: how the Brain watcher reads Slack (Claude's Slack connector, or a user
+// token and who it is), and the channels it watches besides mentions and DMs (saved in the Brain config).
 import { div } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
 import { theme, notify } from "herdr";
 import { palette, stop } from "../ui.js";
-import { bay, controlRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine } from "../controls.js";
-import { loadBrainConfig, loadSlackAccount, saveSlackToken, removeSlackToken, loadSlackChannels, saveSlackChannels } from "../data.js";
+import { bay, controlRow, toggleRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine } from "../controls.js";
+import { loadBrainConfig, loadSlackAccount, saveSlackToken, removeSlackToken, loadSlackChannels, saveSlackChannels, saveSlackViaClaude } from "../data.js";
 
-/** @typedef {"slackToken"} SlackInputId */
+/** @typedef {"slackToken" | "slackChannelNames"} SlackInputId */
 /** @typedef {import("../brain/config.js").SlackChannel} SlackChannel */
 
 const CHANNELS_SELECT = "hub.slack.channelsSelect";
+// The connector searches this many watched channels per read (brain/service/slack-mcp.mjs).
+const MAX_CONNECTOR_CHANNELS = 8;
 const SLACK_APPS_URL = "https://api.slack.com/apps";
 const SLACK_SCOPES = ["search:read", "channels:history", "channels:read", "groups:history", "groups:read", "im:history", "im:read", "users:read"];
 
@@ -37,6 +39,43 @@ export class SlackSettings {
     this.tokenInput.set_masked(true);
     this.tokenInput.on("submit", (_e, cx) => this.handleSaveToken(cx));
     host.trackFocus({ input: this.tokenInput, id: "slackToken" });
+    this.isViaClaude = false;
+    // Without a token there is no channel list: the connector searches channels by the names typed here.
+    this.namesInput = InputState.new({ placeholder: "deploys, team-web" });
+    this.namesInput.on("submit", (_e, cx) => this.handleSaveNames(cx));
+    host.trackFocus({ input: this.namesInput, id: "slackChannelNames" });
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  handleToggleViaClaude(cx) {
+    const isOn = !this.isViaClaude;
+    this.isViaClaude = isOn;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await saveSlackViaClaude(isOn);
+      if (r.status !== "success") {
+        this.isViaClaude = !isOn;
+        notify({ title: "Could not save the Slack setting", body: r.message, level: "warning" });
+      } else {
+        this.host.onTokenChange();
+      }
+      cx.notify();
+    });
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  handleSaveNames(cx) {
+    const names = this.namesInput.value().split(/[\s,]+/).map((n) => n.replace(/^#/, "").trim()).filter(Boolean);
+    // A channel already picked with its Slack id keeps it, so a token saved later still reads it.
+    const picked = [...new Set(names)].slice(0, MAX_CONNECTOR_CHANNELS).map((name) => this.watched.find((c) => c.name === name) ?? { id: name, name });
+    this.namesInput.set_value(picked.map((c) => c.name).join(", "));
+    this.watched = picked;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await saveSlackChannels(picked);
+      if (r.status !== "success") notify({ title: "Could not save the Slack channels", body: r.message, level: "warning" });
+      cx.notify();
+    });
   }
 
   // Who the token is and the channels to pick from, read again each time the section opens.
@@ -47,6 +86,8 @@ export class SlackSettings {
     cx.spawn(async (cx) => {
       const [r, config] = await Promise.all([loadSlackAccount(), loadBrainConfig()]);
       this.watched = config.slackChannels;
+      this.isViaClaude = config.isSlackViaClaude;
+      this.namesInput.set_value(config.slackChannels.map((c) => c.name).join(", "));
       this.account = toAccount(r);
       cx.notify();
       if (this.account.status === "connected") await this.loadChannels(cx);
@@ -111,17 +152,39 @@ export class SlackSettings {
 
   /** @returns {ReturnType<typeof bay>[]} */
   groups() {
+    const isConnected = this.account.status === "connected";
     return [
       bay({
+        title: "Claude's Slack connector",
+        description: "No Slack app needed: the watcher reads Slack through the Slack connector connected in Claude (claude.ai › Settings › Connectors), "
+          + "with the model from ⚙ General › AI, at most every 10 minutes. Read-only: Slack's write tools are refused. A saved token below wins.",
+        children: [toggleRow({
+          id: "slack-via-claude", label: "Read Slack through Claude", help: isConnected ? "A token is saved, so the token is used." : null,
+          isOn: this.isViaClaude, onToggle: (cx) => this.handleToggleViaClaude(cx),
+        })],
+      }),
+      bay({
         title: "User token",
-        description: `A Slack user token (xoxp-) with ${SLACK_SCOPES.join(", ")}. It stays on this machine, readable only by you. Messages the watcher keeps go to the model you picked in ⚙ General › AI.`,
+        description: `Or a Slack user token (xoxp-) with ${SLACK_SCOPES.join(", ")}: free, and reads threads in full. It stays on this machine, readable only by you. Messages the watcher keeps go to the model you picked in ⚙ General › AI.`,
         children: this.accountRows(),
       }),
-      ...(this.account.status === "connected" ? [bay({
+      ...(isConnected || this.isViaClaude ? [bay({
         title: "Channels", description: "Besides your mentions and DMs, the watcher reads these channels and keeps what links to your PRs and Linear issues.",
-        children: [this.channelsRow()],
+        children: [isConnected ? this.channelsRow() : controlRow({
+          id: "slack-channel-names-label", label: "Watched channels", help: `Names, comma separated, up to ${MAX_CONNECTOR_CHANNELS}. Without a token, Claude searches them by name.`,
+        }), ...(isConnected ? [] : [this.namesRow()])],
       })] : []),
     ];
+  }
+
+  // [deploys, team-web] [Save]: channel names for the connector, which has no channel list.
+  namesRow() {
+    const t = theme();
+    return h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
+      .child(div().flex_1().min_w(0).child(fieldBox({
+        id: "slack-channel-names", isFocused: this.host.isFocused("slackChannelNames"), input: Input.new(this.namesInput).flex_1().text_size(12).text_color(t.foreground),
+      })))
+      .child(button({ id: "slack-channel-names-save", label: "Save", variant: "primary", onClick: (cx) => this.handleSaveNames(cx) }));
   }
 
   accountRows() {

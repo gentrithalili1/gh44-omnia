@@ -305,8 +305,11 @@ export const getPausedUntil = ({ now, retryAfterSeconds }) => new Date(Date.pars
 export const isSlackPaused = ({ pausedUntil, now }) => pausedUntil !== null && Date.parse(pausedUntil) > Date.parse(now);
 
 // This check's Slack part. off: no token saved. failed: the token was turned down, a rate limit
-// pauses Slack, or it could not be read.
-/** @typedef {{ status: "off" } | { status: "failed", reason: "auth" | "rateLimited" | "failed" } | { status: "success", kept: SlackItem[] }} SlackCheck */
+// pauses Slack, or it could not be read. waiting: the connector read Slack less than 10 minutes ago.
+/**
+ * @typedef {{ status: "off" } | { status: "waiting" } | { status: "failed", reason: "auth" | "rateLimited" | "failed" }
+ *   | { status: "success", kept: SlackItem[] }} SlackCheck
+ */
 
 // A thread's new version keeps what the saved one linked to and the strongest reason it stayed.
 /** @param {{ before: SlackItem, item: SlackItem }} params @returns {SlackItem} */
@@ -323,6 +326,7 @@ const mergeVersion = ({ before, item }) => ({
 export function foldSlackItems({ saved, check, now }) {
   switch (check.status) {
     case "off": return {};
+    case "waiting":
     case "failed": return saved;
     case "success": {
       /** @type {Record<string, SlackItem>} */

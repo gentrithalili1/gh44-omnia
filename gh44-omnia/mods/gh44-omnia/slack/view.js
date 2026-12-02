@@ -12,7 +12,7 @@ import { getSlackSummary } from "../brain/summary.js";
 import { REPLY_ACTION, TELL_AGENT_ACTION, OPEN_ACTION } from "../brain/service/slack-verdict.mjs";
 import { SLACK_VIEWS, filterSlackItems, groupSlackItems, getSlackNeedsYou, readSlackView, pickLinkForSkill, readSlackEntry, getSlackMenu, getThreadText } from "./messages.js";
 import { focusAgent } from "../actions.js";
-import { hasSlackToken, loadSlackItems, loadKnowledge, copyText, findAgentFor, isDemo } from "../data.js";
+import { hasSlackSource, loadSlackItems, loadKnowledge, copyText, findAgentFor, isDemo } from "../data.js";
 
 /** @typedef {import("../brain/service/watch-slack.mjs").SlackItem} SlackItem */
 /** @typedef {import("../brain/service/watch-slack.mjs").SlackLink} SlackLink */
@@ -68,7 +68,7 @@ const state = {
   isReading: false,
 };
 
-// A Slack token is saved: the Slack tab may show.
+// Slack is set up (a token, or Claude's Slack connector): the Slack tab may show.
 export const isSlackConnected = () => state.hasToken;
 
 const getDismissed = () => readDismissals(shared(STORE.dismissed));
@@ -143,7 +143,7 @@ export class SlackView {
     state.readAt = now;
     cx.spawn(async (cx) => {
       try {
-        const [hasToken, file, knowledge] = await Promise.all([hasSlackToken(), loadSlackItems(), loadKnowledge()]);
+        const [hasToken, file, knowledge] = await Promise.all([hasSlackSource(), loadSlackItems(), loadKnowledge()]);
         Object.assign(state, { hasToken, items: hasToken ? Object.values(file.items) : [], lastError: file.lastError, knowledge });
         if (!isDemo()) this.toastNew();
       } finally {

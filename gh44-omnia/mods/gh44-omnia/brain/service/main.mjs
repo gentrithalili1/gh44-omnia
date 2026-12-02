@@ -2,8 +2,8 @@
 // The Brain watcher: checks my open PRs and my review requests on GitHub with the user's gh login,
 // and my open Linear issues with the panel's Linear key, turns what changed into alerts, and writes
 // them to disk, where the Omnia panel's Home tab reads them. The model's skill per item (picks.json)
-// goes to the GitHub and Linear rows. With a Slack token, it also reads my mentions, DMs and watched
-// channels (slack.json), and keeps the facts they add about my work (knowledge.json). With a calendar
+// goes to the GitHub and Linear rows. With a Slack token, or through Claude's Slack connector, it
+// also reads my mentions, DMs and watched channels (slack.json), and keeps the facts they add about my work (knowledge.json). With a calendar
 // address, it reads my calendar for today and tomorrow (calendar.json), and holds macOS
 // notifications while I am in a meeting.
 // It runs under herdr-core (`hc run --name gh44-brain`), so it keeps going while the Herdr window
@@ -24,7 +24,7 @@ import { runClaude } from "../../ai/claude.mjs";
 import {
   takeRequests, isHeartbeatFresh, showMacNotification, readJson, writeJson, sleep, toMessage,
 } from "../../ai/service.mjs";
-import { readBrainConfig } from "../config.js";
+import { readBrainConfig, hasSlackChannelId } from "../config.js";
 import { getGithubSituation } from "../../settings.js";
 import {
   toSnapshot, diffSnapshots, keepOpen, readSnapshot, toWatchedPullRequest, toPullRequestShape, readAlerts, mergeAlerts, getCheckMinutes,
@@ -40,6 +40,7 @@ import {
 import { keepMessages, toWorkItems, advanceCursors, foldSlackItems, readSlackFile, toDisplayText } from "./watch-slack.mjs";
 import { buildSlackPrompt, parseSlackVerdicts, ruleSlackVerdict, pickSlackWork, slackVerdictKey, getUnjudged, countUrgentSlackCalls } from "./slack-verdict.mjs";
 import { readSlackToken, readSlack, readSlackState, lookUpPermalinks, getSlackAccount, listMemberChannels, createSlackClient } from "./slack.mjs";
+import { readSlackViaClaude, isConnectorReadDue, EMPTY_SLACK_STATE } from "./slack-mcp.mjs";
 import { addKnowledge, readKnowledgeFile, pruneKnowledge } from "../knowledge.js";
 import { hash } from "./watch.mjs";
 import { expandEvents, pruneEvents } from "./ics.mjs";
@@ -402,6 +403,7 @@ async function checkSlack({ config, at, workItems }) {
   const read = await readSlackToken(paths.slackToken);
   switch (read.status) {
     case "missing":
+      if (config.isSlackViaClaude) return checkSlackViaClaude({ config, at, workItems });
       await rm(paths.slackState, { force: true });
       return { check: { status: "off" }, state: null };
     case "error":
@@ -416,7 +418,9 @@ async function checkSlack({ config, at, workItems }) {
   }
   try {
     const client = createSlackClient(read.token);
-    const r = await readSlack({ client, token: read.token, saved: readSlackState(await readJson(paths.slackState)), channels: config.slackChannels, now: at, log });
+    const r = await readSlack({ client, token: read.token, saved: readSlackState(await readJson(paths.slackState)),
+      // Channels typed by name for the connector have no id the Web API takes.
+      channels: config.slackChannels.filter(hasSlackChannelId), now: at, log });
     if (r.status === "failed") {
       log(r.reason === "auth" ? `Slack turned the token down: ${r.message}` : r.message);
       return { check: { status: "failed", reason: r.reason === "auth" ? "auth" : "rateLimited" }, state: null };
@@ -434,6 +438,29 @@ async function checkSlack({ config, at, workItems }) {
     log(`Slack check failed: ${toMessage(error)}`);
     return { check: { status: "failed", reason: "failed" }, state: null };
   }
+}
+
+// The Slack read without a token, through Claude's Slack connector: at most once every 10 minutes
+// (each read is a model call); between reads, a check finds nothing new.
+/**
+ * @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[] }} params
+ * @returns {Promise<{ check: SlackCheck, state: import("./slack.mjs").SlackState | null }>}
+ */
+async function checkSlackViaClaude({ config, at, workItems }) {
+  const saved = readSlackState(await readJson(paths.slackState));
+  if (!isConnectorReadDue({ readAt: saved?.readAt, now: at })) return { check: { status: "waiting" }, state: null };
+  const r = await readSlackViaClaude({ claudePath: config.claudePath, model: config.model, cwd: BRAIN, saved, channels: config.slackChannels, now: at, log });
+  if (r.status === "failed") {
+    log(r.message);
+    // Tried: wait the full gap before the next try, so a missing connector does not cost a call each check.
+    return { check: { status: "failed", reason: "failed" }, state: { ...(saved ?? EMPTY_SLACK_STATE), readAt: at } };
+  }
+  const kept = keepMessages({ messages: r.messages, myUserId: r.state.userId, items: workItems, now: at });
+  /** @param {string} text */
+  const show = (text) => toDisplayText({ text, users: r.state.users });
+  const shown = kept.map((item) => ({ ...item, text: show(item.text), context: item.context.map(show) }));
+  const cursors = advanceCursors({ cursors: r.state.cursors, sources: r.reads, now: at });
+  return { check: { status: "success", kept: shown }, state: { ...r.state, cursors } };
 }
 
 /** @param {SlackCheck} check @returns {string | null} */
@@ -511,8 +538,10 @@ async function releaseHeldNotifications({ alerts, at }) {
 /** @param {{ config: BrainConfig, at: string, workItems: import("./watch-slack.mjs").WorkItem[], isQuiet: boolean }} params */
 async function readSlackPart({ config, at, workItems, isQuiet }) {
   const { check, state } = await checkSlack({ config, at, workItems });
-  let items = foldSlackItems({ saved: readSlackFile(await readJson(paths.slack)).items, check, now: at });
-  const lastError = describeSlackFailure(check);
+  const before = readSlackFile(await readJson(paths.slack));
+  let items = foldSlackItems({ saved: before.items, check, now: at });
+  // Between connector reads, the last read's error stays shown.
+  const lastError = check.status === "waiting" ? before.lastError : describeSlackFailure(check);
   // Items first: a failed write keeps the old cursors, so the next check reads the same messages again.
   await writeJson(paths.slack, { checkedAt: at, lastError, items });
   if (state) await writeJson(paths.slackState, state);

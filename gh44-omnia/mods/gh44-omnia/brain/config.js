@@ -12,9 +12,11 @@ import { MODELS } from "../ai/models.js";
  *   claudePath: string | null,
  *   ghPath: string | null,
  *   slackChannels: SlackChannel[],
+ *   isSlackViaClaude: boolean,
  *   calendarEmail: string | null,
  * }} BrainConfig
  */
+// isSlackViaClaude: without a Slack token, read Slack through Claude's claude.ai Slack connector.
 // calendarEmail: mine as the calendar lists attendees, so an event I declined is left out. Optional.
 // A Slack channel the watcher reads besides mentions and DMs: its id, and its name for the panel.
 /** @typedef {{ id: string, name: string }} SlackChannel */
@@ -34,6 +36,11 @@ const isText = (value) => typeof value === "string" && value.length > 0;
 const SLACK_USER_TOKEN = /^(xoxe\.)?xoxp-\S+$/;
 /** @param {string} token */
 export const isSlackUserToken = (token) => SLACK_USER_TOKEN.test(token);
+
+// A watched channel picked with a token has Slack's id; one typed for the connector has only its name.
+const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{6,}$/;
+/** @param {SlackChannel} channel */
+export const hasSlackChannelId = (channel) => SLACK_CHANNEL_ID.test(channel.id);
 
 /** @param {unknown} saved @returns {SlackChannel[]} */
 const readSlackChannels = (saved) => (Array.isArray(saved) ? saved : [])
@@ -60,6 +67,7 @@ export function readBrainConfig(saved) {
     claudePath: isText(s.claudePath) ? s.claudePath : null,
     ghPath: isText(s.ghPath) ? s.ghPath : null,
     slackChannels: readSlackChannels(s.slackChannels),
+    isSlackViaClaude: s.isSlackViaClaude === true,
     calendarEmail: toCalendarEmail(s.calendarEmail),
   };
 }

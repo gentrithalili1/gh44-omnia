@@ -39,7 +39,7 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
 /**
- * @typedef {{ shouldShowAssist: boolean, shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean,
+ * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean,
  *   whereToRun: WhereToRun, rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
 // The panel's header tabs: Assist (the Brain's next steps on my work) and the tabs with skills.
@@ -373,7 +373,6 @@ export function getSettings({ saved, installedSkills = null }) {
   const skills = toRecord(s.skills);
   const shouldShowLinear = s.shouldShowLinear !== false;
   return {
-    shouldShowAssist: s.shouldShowAssist !== false,
     // One tab always shows: with Linear hidden, GitHub stays.
     shouldShowGithub: s.shouldShowGithub !== false || !shouldShowLinear,
     shouldShowLinear,
@@ -397,14 +396,14 @@ export function getSettings({ saved, installedSkills = null }) {
 export function getShownTab({ saved, settings }) {
   if (saved === "linear" && settings.shouldShowLinear) return "linear";
   if (saved === "oncall" && settings.shouldShowOncall) return "oncall";
-  if (saved === "assist" && settings.shouldShowAssist) return "assist";
+  if (saved === "assist") return "assist";
   return settings.shouldShowGithub ? "github" : "linear";
 }
 
 /** @param {{ tab: PanelTab, settings: Settings }} params */
 export function isTabShown({ tab, settings }) {
   switch (tab) {
-    case "assist": return settings.shouldShowAssist;
+    case "assist": return true;
     case "github": return settings.shouldShowGithub;
     case "linear": return settings.shouldShowLinear;
     case "oncall": return settings.shouldShowOncall;

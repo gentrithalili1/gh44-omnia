@@ -144,3 +144,28 @@ export function getSeenKeys({ actions, seenKeys }) {
   const keptWorktrees = seenKeys.filter((key) => key.startsWith(`${CLEANUP_ID}@`));
   return [...new Set([...keptWorktrees, ...actions.flatMap(getToastKeys)])].slice(-MAX_SEEN_KEYS);
 }
+
+// Where a PR's skill runs: its worktree, only when the PR is the shown repo's and one of the repo's
+// worktrees is on its branch. Else the button opens the PR: never another repo, never "here".
+/**
+ * @param {{ pr: { repo: string, branch: string }, shownRepo: string | null, repoWorktrees: { path: string, branch: string }[] }} params
+ * @returns {{ kind: "worktree", worktree: string } | { kind: "open" }}
+ */
+export function getPullRequestRun({ pr, shownRepo, repoWorktrees }) {
+  const worktree = shownRepo === pr.repo ? repoWorktrees.find((w) => w.branch === pr.branch) : undefined;
+  return worktree ? { kind: "worktree", worktree: worktree.path } : { kind: "open" };
+}
+
+// Whether a ticket's new worktree comes from the shown repo: only when the repo already has a
+// branch for one of the ticket's team's tickets ("thu-12", or Linear's "mara/thu-12-…"), the one
+// tie between a Linear team and a repo. Else the button opens the ticket: /gh44-plan never runs
+// in the current folder.
+/**
+ * @param {{ issue: { identifier: string, team: string }, repoMain: string | null, repoBranches: string[] }} params
+ * @returns {{ kind: "worktree", main: string } | { kind: "open" }}
+ */
+export function getTicketRun({ issue, repoMain, repoBranches }) {
+  const team = issue.team.toLowerCase();
+  const isTeamBranch = (/** @type {string} */ branch) => branch.split("/").some((part) => part.startsWith(`${team}-`) && /^\d/.test(part.slice(team.length + 1)));
+  return repoMain && repoBranches.some(isTeamBranch) ? { kind: "worktree", main: repoMain } : { kind: "open" };
+}

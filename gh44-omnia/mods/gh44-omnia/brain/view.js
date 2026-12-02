@@ -8,7 +8,7 @@ import { icon, palette, GUTTER } from "../ui.js";
 import { button, holderStrip, statusLine } from "../controls.js";
 import { focusAgent } from "../actions.js";
 import { formatAgo } from "../ai/client.js";
-import { getAssistActions, getShownAssistActions, getNewAssistActions, getSeenKeys } from "./assist.js";
+import { getAssistActions, getShownAssistActions, getNewAssistActions, getSeenKeys, getPullRequestRun, getTicketRun } from "./assist.js";
 import { getPicks, getSkillLists } from "./picks.js";
 import { loadBrainConfig, loadBrainStatus, loadBrainFiles, requestCheckNow, saveBrainSkillLists, findAgentFor, isDemo } from "../data.js";
 
@@ -16,19 +16,25 @@ import { loadBrainConfig, loadBrainStatus, loadBrainFiles, requestCheckNow, save
 /** @typedef {import("./assist.js").KnownWorktrees} KnownWorktrees */
 /** @typedef {import("./assist.js").MergedWorktree} MergedWorktree */
 /** @typedef {import("./service/watch-linear.mjs").IssueSnapshotItem} IssueSnapshotItem */
-/** @typedef {{ ref: string, label: string, branch: string | null, folder?: string | null, main?: string | null, folderName?: string, worktree?: string, space?: string }} AssistTarget */
+/** @typedef {{ ref: string, label: string, branch: string | null, main?: string, folderName?: string, worktree?: string, space?: string }} AssistTarget */
+/**
+ * @typedef {{ agentLabel: string, branch: string | null } & (
+ *   | { kind: "skill", target: AssistTarget, skill: string, label: string }
+ *   | { kind: "open", url: string, label: string }
+ * )} AssistRun
+ */
 /**
  * What the view needs from the panel: the known worktrees (null until the shown repo's are loaded),
- * the clean-up banner, where a branch is checked out, and starting a skill.
+ * the clean-up banner, the shown repo and its worktrees, and starting a skill.
  * @typedef {{
  *   getKnownWorktrees: () => KnownWorktrees | null,
  *   getRowSkills: () => import("../settings.js").Skills,
  *   cleanupBanner: (params: { merged: MergedWorktree[], onDismiss: () => void }) => any,
- *   worktreeFor: (branch: string | null) => string | null,
+ *   getShownRepo: () => string | null,
+ *   getRepoWorktrees: () => { path: string, branch: string }[],
+ *   findSpaceIn: (folder: string) => string | null,
  *   ticketBranch: (issue: { identifier: string, branch: string | null }) => string,
- *   findSpaceFor: (branch: string | null) => string | null,
  *   repoMain: () => string | null,
- *   getFolder: () => string | null,
  *   isPreparing: (label: string) => boolean,
  *   startSkill: (params: { skill: string, target: AssistTarget, isWorktree: boolean }) => void,
  *   openSettings: (cx: import("gpui-kit").Context) => void,
@@ -53,6 +59,7 @@ const MAX_DISMISSED = 500;
 const ADDRESS_REVIEW_SKILL = "gh44-address-review";
 const RESOLVE_CONFLICTS_SKILL = "gh44-resolve-conflicts";
 const PLAN_SKILL = "gh44-plan";
+const OPEN_PR = "Open PR";
 const NO_WORKTREES = { merged: [], branches: [] };
 
 // Kept at module scope, so a new panel copy shows the last read at once.
@@ -262,43 +269,62 @@ export class AssistView {
     }));
   }
 
-  // The action's button: its agent when one works on the item, else the skill or the PR page.
+  // The action's button: its agent when one works on the item, else what getRun says: the skill
+  // where it may run, or the PR or ticket page.
   /** @param {Exclude<AssistAction, { kind: "cleanup" }>} action */
   primaryButton(action) {
     const id = `assist-run-${action.id}`;
-    if (action.kind === "readyToMerge") {
-      const url = action.pr.url;
-      return button({ id, label: "Open PR", variant: "primary", onClick: (cx) => cx.open_url(url) });
-    }
-    const { target, skill, label } = this.getRun(action);
-    const agent = findAgentFor({ label: target.label, branch: target.branch });
+    const run = this.getRun(action);
+    const agent = findAgentFor({ label: run.agentLabel, branch: run.branch });
     if (agent) return button({ id, label: "Go to agent", onClick: () => focusAgent(agent) });
-    if (this.host.isPreparing(target.label)) return button({ id, label: "Preparing…", variant: "busy" });
-    const isWorktree = Boolean(target.worktree || target.space || (action.kind === "startTicket" && target.main));
-    return button({ id, label, variant: "primary", onClick: () => this.host.startSkill({ skill, target, isWorktree }) });
+    switch (run.kind) {
+      case "open": {
+        const { url } = run;
+        return button({ id, label: run.label, variant: "primary", onClick: (cx) => cx.open_url(url) });
+      }
+      case "skill": {
+        if (this.host.isPreparing(run.target.label)) return button({ id, label: "Preparing…", variant: "busy" });
+        const { skill, target } = run;
+        return button({ id, label: run.label, variant: "primary", onClick: () => this.host.startSkill({ skill, target, isWorktree: true }) });
+      }
+      default: {
+        /** @type {never} */
+        const unknownRun = run;
+        return unknownRun;
+      }
+    }
   }
 
-  // The skill an action runs and where: a PR's skill in its worktree when one is known, a ticket's
-  // plan in a new worktree from the shown repo.
-  /** @param {Exclude<AssistAction, { kind: "cleanup" | "readyToMerge" }>} action @returns {{ target: AssistTarget, skill: string, label: string }} */
+  // What an action's button does: a PR's skill in its worktree of the shown repo (assist.js
+  // getPullRequestRun), a ticket's plan in a new worktree of the shown repo (getTicketRun); else
+  // it opens the PR or ticket. agentLabel and branch: how its agent is found.
+  /** @param {Exclude<AssistAction, { kind: "cleanup" }>} action @returns {AssistRun} */
   getRun(action) {
     switch (action.kind) {
+      case "readyToMerge": {
+        const { pr } = action;
+        return { kind: "open", url: pr.url, label: OPEN_PR, agentLabel: `#${pr.number}`, branch: pr.branch };
+      }
       case "resolveConflicts":
       case "addressReview": {
         const { pr } = action;
-        const worktree = this.host.worktreeFor(pr.branch);
-        const space = this.host.findSpaceFor(pr.branch);
-        const target = { ref: pr.url, label: `#${pr.number}`, branch: pr.branch, folder: this.host.getFolder(), ...(worktree ? { worktree } : {}), ...(space ? { space } : {}) };
+        const label = `#${pr.number}`;
+        const place = getPullRequestRun({ pr, shownRepo: this.host.getShownRepo(), repoWorktrees: this.host.getRepoWorktrees() });
+        if (place.kind === "open") return { kind: "open", url: pr.url, label: OPEN_PR, agentLabel: label, branch: pr.branch };
+        const space = this.host.findSpaceIn(place.worktree);
+        const target = { ref: pr.url, label, branch: pr.branch, worktree: place.worktree, ...(space ? { space } : {}) };
         return action.kind === "resolveConflicts"
-          ? { target, skill: RESOLVE_CONFLICTS_SKILL, label: "Resolve conflicts" }
-          : { target, skill: ADDRESS_REVIEW_SKILL, label: "Address review" };
+          ? { kind: "skill", target, skill: RESOLVE_CONFLICTS_SKILL, label: "Resolve conflicts", agentLabel: label, branch: pr.branch }
+          : { kind: "skill", target, skill: ADDRESS_REVIEW_SKILL, label: "Address review", agentLabel: label, branch: pr.branch };
       }
       case "startTicket": {
         const { issue } = action;
         const branch = this.host.ticketBranch(issue);
+        const place = getTicketRun({ issue, repoMain: this.host.repoMain(), repoBranches: this.host.getRepoWorktrees().map((w) => w.branch) });
+        if (place.kind === "open") return { kind: "open", url: issue.url, label: "Open ticket", agentLabel: issue.identifier, branch };
         return {
-          target: { ref: issue.identifier, label: issue.identifier, branch, folderName: issue.identifier, main: this.host.repoMain(), folder: this.host.getFolder() },
-          skill: PLAN_SKILL, label: "Start and plan",
+          kind: "skill", target: { ref: issue.identifier, label: issue.identifier, branch, folderName: issue.identifier, main: place.main },
+          skill: PLAN_SKILL, label: "Start and plan", agentLabel: issue.identifier, branch,
         };
       }
       default: {

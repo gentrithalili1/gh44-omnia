@@ -7,10 +7,12 @@ The Assist tab of the Omnia panel, and the background service that watches your 
 One row per next step on your own work, most blocking first:
 
 1. **Merge conflicts** on your PR: runs `gh44-resolve-conflicts` in the PR's worktree.
-2. **Changes requested, failing checks or new review comments** on your PR: runs `gh44-address-review`.
+2. **Changes requested, failing checks or new review comments** on your PR: runs `gh44-address-review` in the PR's worktree.
 3. **Approved, checks green**: opens the PR, ready to merge.
-4. **In Progress with no worktree yet** on a Linear ticket: makes the ticket's worktree and runs `/gh44-plan` there.
+4. **In Progress with no worktree yet** on a Linear ticket: makes the ticket's worktree in the shown repo and runs `/gh44-plan` there.
 5. **Merged worktrees** of the shown repo: clean them up all at once, or one by one from the expanded list.
+
+A PR's skill runs only when the PR belongs to the shown repo and one of the repo's worktrees is on its branch; otherwise the button is **Open PR**. A ticket gets its worktree only when the shown repo already has a branch for a ticket of the same Linear team (`thu-12`, `mara/thu-12-…`); otherwise the button is **Open ticket**. Nothing runs in the current folder as a fallback.
 
 Other people's PRs never show here. A row whose item has an agent on it goes to the agent instead. × hides a row until its item changes. A new row shows a toast once.
 

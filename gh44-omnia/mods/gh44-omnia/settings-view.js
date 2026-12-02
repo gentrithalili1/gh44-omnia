@@ -448,7 +448,6 @@ export class SettingsView {
       bay({
         title: "Panel", description: "Which tabs and filters the panel shows.",
         children: [
-          toggleRow({ id: "assist", label: "Show the Assist tab", isOn: settings.shouldShowAssist, onToggle: () => this.patchSettings({ shouldShowAssist: !settings.shouldShowAssist }) }),
           tabToggle({ id: "github", label: "Show the GitHub tab", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),

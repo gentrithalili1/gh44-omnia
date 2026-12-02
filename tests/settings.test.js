@@ -644,16 +644,17 @@ test("a started ticket on staging or in QA has its own case, which opens the tic
   assert.equal(linearDefault(issue({ stateType: "started", state: "On Staging" })), null);
 });
 
-test("the Assist tab shows by default on key 4, keys 1 to 3 stay GitHub, Linear and On-call", () => {
+test("the Assist tab always shows, on key 4; keys 1 to 3 stay GitHub, Linear and On-call", () => {
   const settings = getSettings({ saved: undefined });
-  assert.equal(settings.shouldShowAssist, true);
   assert.equal(getShownTab({ saved: "assist", settings }), "assist");
   assert.equal(getShownTab({ saved: undefined, settings }), "github");
   assert.deepEqual(["1", "2", "3", "4", "5"].map((key) => getKeyTab({ key, settings })), ["github", "linear", "oncall", "assist", null]);
-  const noAssist = getSettings({ saved: { shouldShowAssist: false } });
-  assert.equal(getKeyTab({ key: "4", settings: noAssist }), null);
-  assert.equal(getShownTab({ saved: "assist", settings: noAssist }), "github");
-  assert.equal(isTabShown({ tab: "assist", settings: noAssist }), false);
+  // Always shown: a switch saved by an earlier build changes nothing.
+  const old = getSettings({ saved: { shouldShowAssist: false } });
+  assert.equal("shouldShowAssist" in old, false);
+  assert.equal(getKeyTab({ key: "4", settings: old }), "assist");
+  assert.equal(getShownTab({ saved: "assist", settings: old }), "assist");
+  assert.equal(isTabShown({ tab: "assist", settings: old }), true);
 });
 
 test("the model picks in every case but my approved PR and On-call, until switched per case", () => {

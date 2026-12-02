@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getAssistActions, getShownAssistActions, getNewAssistActions, getSeenKeys, hasAssistNeed, isAssistIssue } from "../gh44-omnia/mods/gh44-omnia/brain/assist.js";
+import { getAssistActions, getShownAssistActions, getNewAssistActions, getSeenKeys, hasAssistNeed, isAssistIssue, getPullRequestRun, getTicketRun } from "../gh44-omnia/mods/gh44-omnia/brain/assist.js";
 import { toSnapshot } from "../gh44-omnia/mods/gh44-omnia/brain/service/watch.mjs";
 import { toIssueSnapshot } from "../gh44-omnia/mods/gh44-omnia/brain/service/watch-linear.mjs";
 import { getPicks, getSkillLists } from "../gh44-omnia/mods/gh44-omnia/brain/picks.js";
@@ -158,6 +158,25 @@ test("the service judges for Assist only my PRs with a next step and my In Progr
   assert.deepEqual(["PR_1", "PR_2", "PR_3"].map((id) => hasAssistNeed({ item: snapshot.items[id], login: ME })), [true, false, false]);
   const issues = toIssueSnapshot({ issues: [issue(), issue({ id: "ISS_2", state: "Todo", stateType: "unstarted" })], takenAt: AT });
   assert.deepEqual(["ISS_1", "ISS_2"].map((id) => isAssistIssue(issues.items[id])), [true, false]);
+});
+
+// ---------- where an action runs ----------
+
+test("a PR's skill runs in its worktree only in the shown repo with a worktree on its branch; else the button opens the PR", () => {
+  const repoWorktrees = [{ path: "/code/r/.worktrees/thu-12", branch: "thu-12" }];
+  assert.deepEqual(getPullRequestRun({ pr: { repo: "o/r", branch: "thu-12" }, shownRepo: "o/r", repoWorktrees }), { kind: "worktree", worktree: "/code/r/.worktrees/thu-12" });
+  assert.deepEqual(getPullRequestRun({ pr: { repo: "o/other", branch: "thu-12" }, shownRepo: "o/r", repoWorktrees }), { kind: "open" });
+  assert.deepEqual(getPullRequestRun({ pr: { repo: "o/r", branch: "thu-99" }, shownRepo: "o/r", repoWorktrees }), { kind: "open" });
+  assert.deepEqual(getPullRequestRun({ pr: { repo: "o/r", branch: "thu-12" }, shownRepo: null, repoWorktrees }), { kind: "open" });
+});
+
+test("a ticket gets a new worktree only from a shown repo already used for its team's tickets; else the button opens it", () => {
+  const ticket = { identifier: "THU-431", team: "THU" };
+  const used = [{ path: "/code/r/.worktrees/thu-12", branch: "thu-12" }];
+  assert.deepEqual(getTicketRun({ issue: ticket, repoMain: "/code/r", repoBranches: ["main", "thu-12"] }), { kind: "worktree", main: "/code/r" });
+  assert.deepEqual(getTicketRun({ issue: ticket, repoMain: "/code/r", repoBranches: ["main", "mara/thu-7-search"] }), { kind: "worktree", main: "/code/r" });
+  assert.deepEqual(getTicketRun({ issue: ticket, repoMain: "/code/r", repoBranches: ["main", "web-3", "athu-1"] }), { kind: "open" });
+  assert.deepEqual(getTicketRun({ issue: ticket, repoMain: null, repoBranches: used.map((w) => w.branch) }), { kind: "open" });
 });
 
 // ---------- row picks ----------

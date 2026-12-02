@@ -4,8 +4,9 @@ import {
   getSettings, getDefaultSkill, OPEN_ENTRY, getGithubSituation, getLinearSituation, getSkillRole, getTabSkills, getKeySkills,
   addSkill, removeSkill, moveCaseEntry, setSkillKey, setCaseHidden, getCaseActions, hasNoDefaults, isValidSkillName,
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
-  getTabOrder, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
+  getTabOrder, moveTab, getKeyTab, isTabShown, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
   CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
+  isModelPickOn, setCaseModelPick, canModelPick,
 } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
@@ -448,8 +449,9 @@ test("a saved On-call list from before Continue gets it back", () => {
 });
 
 test("the header tab order keeps known tabs once, adds missing ones, and moves a dropped tab", () => {
-  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall"]);
-  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear"]);
+  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall", "assist"]);
+  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear", "assist"]);
+  assert.deepEqual(getTabOrder(["github", "assist", "linear", "oncall"]), ["github", "assist", "linear", "oncall"]);
   const order = ["github", "linear", "oncall"];
   assert.deepEqual(moveTab({ order, tab: "oncall", to: 0 }), ["oncall", "github", "linear"]);
   assert.deepEqual(moveTab({ order, tab: "github", to: 3 }), ["linear", "oncall", "github"]);
@@ -640,4 +642,48 @@ test("a started ticket on staging or in QA has its own case, which opens the tic
   assert.equal(getLinearSituation(issue({ stateType: "started", state: "In Progress" })), "inProgress");
   assert.equal(getLinearSituation(issue({ stateType: "completed", state: "Staging done" })), "todo");
   assert.equal(linearDefault(issue({ stateType: "started", state: "On Staging" })), null);
+});
+
+test("the Assist tab shows by default on key 4, keys 1 to 3 stay GitHub, Linear and On-call", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.equal(settings.shouldShowAssist, true);
+  assert.equal(getShownTab({ saved: "assist", settings }), "assist");
+  assert.equal(getShownTab({ saved: undefined, settings }), "github");
+  assert.deepEqual(["1", "2", "3", "4", "5"].map((key) => getKeyTab({ key, settings })), ["github", "linear", "oncall", "assist", null]);
+  const noAssist = getSettings({ saved: { shouldShowAssist: false } });
+  assert.equal(getKeyTab({ key: "4", settings: noAssist }), null);
+  assert.equal(getShownTab({ saved: "assist", settings: noAssist }), "github");
+  assert.equal(isTabShown({ tab: "assist", settings: noAssist }), false);
+});
+
+test("the model picks in every case but my approved PR and On-call, until switched per case", () => {
+  const { skills: fresh } = getSettings({ saved: undefined });
+  assert.equal(isModelPickOn({ skills: fresh, tab: "github", situation: "myChecksFailing" }), true);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "linear", situation: "todo" }), true);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "github", situation: "myApproved" }), false);
+  assert.equal(isModelPickOn({ skills: fresh, tab: "oncall", situation: "critical" }), false);
+  assert.equal(canModelPick("oncall"), false);
+  assert.equal(canModelPick("linear"), true);
+  const off = setCaseModelPick({ skills: fresh, tab: "linear", situation: "todo", isOn: false });
+  assert.equal(isModelPickOn({ skills: off, tab: "linear", situation: "todo" }), false);
+  assert.equal(isModelPickOn({ skills: off, tab: "linear", situation: "backlog" }), true);
+  const { skills: saved } = getSettings({ saved: JSON.parse(JSON.stringify({ skills: off })) });
+  assert.equal(isModelPickOn({ skills: saved, tab: "linear", situation: "todo" }), false);
+  assert.equal(isUsingGh44Setup({ skills: off }), false);
+  const oncallOn = setCaseModelPick({ skills: fresh, tab: "oncall", situation: "critical", isOn: true });
+  assert.equal(isModelPickOn({ skills: oncallOn, tab: "oncall", situation: "critical" }), false);
+  assert.equal(isModelPickOn({ skills: resetCase({ skills: off, tab: "linear", situation: "todo" }), tab: "linear", situation: "todo" }), true);
+});
+
+test("cases saved before the model picked read with its default per case", () => {
+  const list = [{ name: "gh44-plan", key: "p" }, { name: "gh44-address-review", key: "a" }];
+  const old = { order: ["gh44-plan"], hidden: [], where: "default", afterDone: null };
+  const { skills: saved } = getSettings({ saved: { skills: { linear: { list, cases: { todo: old } }, github: { list, cases: { myApproved: old, myDraft: old } } } } });
+  assert.equal(isModelPickOn({ skills: saved, tab: "linear", situation: "todo" }), true);
+  assert.equal(isModelPickOn({ skills: saved, tab: "github", situation: "myApproved" }), false);
+  assert.equal(isModelPickOn({ skills: saved, tab: "github", situation: "myDraft" }), true);
+  const { skills: legacy } = getSettings({ saved: { skills: { linear: { list, defaults: { notStarted: "gh44-plan" } } } } });
+  assert.equal(isModelPickOn({ skills: legacy, tab: "linear", situation: "backlog" }), true);
+  const { skills: broken } = getSettings({ saved: { skills: { linear: { list, cases: { todo: { ...old, modelPick: "yes" } } } } } });
+  assert.equal(isModelPickOn({ skills: broken, tab: "linear", situation: "todo" }), true);
 });

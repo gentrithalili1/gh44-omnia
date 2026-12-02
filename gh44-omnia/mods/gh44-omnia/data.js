@@ -4,6 +4,7 @@ import { shared } from "herdr";
 import * as github from "./github.js";
 import * as linear from "./linear.js";
 import * as oncall from "./oncall/client.js";
+import * as brain from "./brain/client.js";
 import * as actions from "./actions.js";
 import { demo, demoSettings, findDemoAgent, toDemoOncallConfig } from "./demo.js";
 
@@ -34,6 +35,12 @@ export const loadServiceStatus = pick(oncall.loadServiceStatus, demo.loadService
 export const hasTrackerToken = pick(oncall.hasTrackerToken, demo.hasTrackerToken);
 export const loadOncallConfig = pick(oncall.loadOncallConfig, async () => toDemoOncallConfig(await oncall.loadOncallConfig()));
 export const findAgentFor = pick(actions.findAgentFor, findDemoAgent);
+// The Brain setup and service status are the real ones in demo mode too: they hold no work items.
+export const loadBrainConfig = brain.loadBrainConfig;
+export const loadBrainStatus = brain.loadBrainStatus;
+export const loadBrainFiles = pick(brain.loadBrainFiles, demo.loadBrainFiles);
+export const requestCheckNow = pick(brain.requestCheckNow, demoSettings.refused);
+export const saveBrainSkillLists = pick(brain.saveSkillLists, demoSettings.refused);
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.
@@ -50,3 +57,6 @@ export const stopOncall = pick(oncall.stopOncall, demoSettings.refused);
 export const loadPreview = pick(oncall.loadPreview, demoSettings.refused);
 export const testDomain = pick(oncall.testDomain, demoSettings.refused);
 export const scanRepo = pick(oncall.scanRepo, demoSettings.refused);
+export const saveBrainConfig = pick(brain.saveBrainConfig, demoSettings.refused);
+export const startBrain = pick(brain.startBrain, demoSettings.refused);
+export const stopBrain = pick(brain.stopBrain, demoSettings.refused);

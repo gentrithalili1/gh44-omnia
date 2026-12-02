@@ -2,6 +2,7 @@
 // and projects to watch, which events count, your rules for the AI, and whether you are on call.
 // Pure, so tests/ and the Node service can load it without Herdr.
 import { getProvider, DEFAULT_PROVIDER } from "./providers/catalog.js";
+import { MODELS } from "../ai/models.js";
 
 // An org in the tracker, with the host its API answers on.
 /** @typedef {{ slug: string, name: string, apiUrl: string }} Org */
@@ -9,7 +10,7 @@ import { getProvider, DEFAULT_PROVIDER } from "./providers/catalog.js";
 /** @typedef {"critical" | "high" | "medium" | "low" | "ignore"} Severity */
 // The tracker's own priority for an issue, when it has one.
 /** @typedef {"high" | "medium" | "low"} Priority */
-/** @typedef {"haiku" | "sonnet" | "opus"} Model */
+/** @typedef {import("../ai/models.js").Model} Model */
 /** @typedef {{ id: string, text: string, isOn: boolean }} Rule */
 /** @typedef {"nudgeRules" | "neverRules"} RuleList */
 // What the setup scan learned about the repo: CODEOWNERS and the SDK's noise rules as code read
@@ -54,12 +55,6 @@ export const SEVERITIES = ["critical", "high", "medium", "low", "ignore"];
 export const NOTIFY_SEVERITY_OPTIONS = ["critical", "high", "medium", "low"];
 /** @type {Priority[]} */
 export const PRIORITIES = ["high", "medium", "low"];
-/** @type {{ id: Model, label: string, description: string }[]} */
-export const MODELS = [
-  { id: "haiku", label: "Haiku", description: "fastest and cheapest" },
-  { id: "sonnet", label: "Sonnet", description: "balanced" },
-  { id: "opus", label: "Opus", description: "most thorough, slowest" },
-];
 // The name hc knows the service by: one per machine.
 export const SERVICE_NAME = "gh44-oncall";
 const DEFAULT_POLL_MINUTES = 2;

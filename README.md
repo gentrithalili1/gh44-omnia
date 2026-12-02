@@ -24,6 +24,10 @@ Its **Scripts** view lists the `package.json` scripts of the shown space's proje
 
 Spaces, Agents and Running fold to their header with the chevron beside their name.
 
+## Assist
+
+The **Assist** tab lists what your own PRs and tickets need next: merge conflicts, a review to address or failing checks, an approved PR ready to merge, an In Progress ticket with no worktree yet, and merged worktrees to clean up. Each row has one button that runs the skill or opens the PR, and × hides it until it changes. Turn on **Watch my work** in ⚙ settings › Brain to check in the background. See [gh44-omnia/mods/gh44-omnia/brain](gh44-omnia/mods/gh44-omnia/brain/README.md).
+
 ## On-call
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).

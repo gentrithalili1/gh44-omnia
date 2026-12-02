@@ -4,9 +4,9 @@ import { div } from "gpui-kit";
 /** @param {string} name */
 export const icon = (name) => `mods/gh44-omnia/icons/${name}.svg`;
 
-// One meaning per color, everywhere in the panel. Accent is for buttons only.
+// One meaning per color, everywhere in the panel. Accent is for buttons only; ai (violet) marks what the AI picked.
 /** @param {Record<string, string>} t @returns {Record<string, string>} */
-export const palette = (t) => ({ success: t.ansi2, danger: t.ansi1, warning: t.ansi3, neutral: t.dim, quiet: t.muted });
+export const palette = (t) => ({ success: t.ansi2, danger: t.ansi1, warning: t.ansi3, neutral: t.dim, quiet: t.muted, ai: t.ansi5 ?? t.accent });
 
 // PR numbers in the terminal's font.
 export const MONO_FONT = "Lilex";

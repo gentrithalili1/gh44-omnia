@@ -13,6 +13,7 @@ import {
 import {
   setCaseHidden, moveCaseEntry, setCaseRun, getCaseRun, resetCase, addCaseSkill, getDefaultSkill, getCaseActions, getSkillCandidates,
   isValidSkillName, shortSkill, shortRepo, getLinkEntry, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
+  canModelPick, isModelPickOn, setCaseModelPick,
   OPEN_ENTRY, AFTER_DONE_NOTHING, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, LINK_ENTRIES, RULE_KINDS,
 } from "./settings.js";
 import { getRowAction, getOncallRowAction, getCaseRunPlace, getPullRequestActions, getTicketActions } from "./row-action.js";
@@ -526,9 +527,18 @@ export class CaseEditorDialog {
     ];
     const afterDoneValue = current.afterDone ?? AFTER_DONE_MAIN;
     const handleOpen = this.handleOpenSelect.bind(this);
+    const isPickOn = isModelPickOn({ skills: this.skills, tab, situation });
+    // On-call rows get no Brain verdicts, so their cases have no switch.
+    const modelPickRows = canModelPick(tab) ? [controlRow({
+      id: "case-model-pick", label: "Let the model pick",
+      help: "With Brain › Watch my work on, a row runs the skill the model picked for it when no rule fits. A violet dot marks it.",
+      control: switchMark({ isOn: isPickOn }),
+      onClick: () => this.save(setCaseModelPick({ skills: this.skills, tab, situation, isOn: !isPickOn })),
+    })] : [];
     return dialogSection({
       id: "run", title: "Run",
       children: [
+        ...modelPickRows,
         controlRow({
           id: "case-where", label: "Where", help: WHERE_HELP[tab],
           control: selectButton({

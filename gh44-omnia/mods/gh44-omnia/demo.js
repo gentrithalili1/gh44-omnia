@@ -206,6 +206,8 @@ export const demo = {
     alertCount: 2, current: NO_CURRENT, lastError: NO_ERROR,
   }),
   hasTrackerToken: async () => true,
+  // No Brain check in the demo: Assist shows only the merged worktrees.
+  loadBrainFiles: async () => ({ snapshot: null, issues: null, verdicts: {} }),
 };
 
 const DEMO_ORG = { slug: "orbit", name: "Orbit", apiUrl: "https://sentry.io" };

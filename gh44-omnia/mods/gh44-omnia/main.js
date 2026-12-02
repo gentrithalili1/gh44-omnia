@@ -25,7 +25,7 @@ import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
-  getTicketActions, formatNames,
+  getTicketActions, formatNames, getModelWhy,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
@@ -33,6 +33,8 @@ import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
+import { resumeBrain } from "./brain/client.js";
+import { AssistView } from "./brain/view.js";
 import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
@@ -40,7 +42,7 @@ import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, get
 import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getSettings, getGithubSituation, getLinearSituation, getSkillRole,
-  getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab,
+  getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getRunnableSkills, getTabOrder, moveTab, isTabShown, getKeyTab,
   getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
@@ -63,8 +65,6 @@ const STORE = {
   github: "hub.github.filters",
   linear: "hub.linear.filters",
   collapsed: "hub.collapsed",
-  // Merged worktree paths whose notice was closed with ✕.
-  dismissedMerged: "hub.dismissedMerged",
   settings: "hub.settings",
 };
 // GitHub filters are kept per repo ("hub.github.filters|<repo id>"); Linear's are shared.
@@ -118,6 +118,8 @@ const STRIP_MIN_HEIGHT = 46;
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 const IDLE_RING_SIZE = 8;
+// The violet dot on a button that runs the model's pick.
+const MODEL_DOT_SIZE = 7;
 const HOLDER_GLYPH_SIZE = 13;
 const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", review: "warning" };
 const URGENT = 1;
@@ -267,9 +269,11 @@ function loadFocusedRepo({ cx, repoId, folder }) {
     cx.notify();
   });
 }
-/** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
-// On-call was on when Herdr last closed: its service is started again once per app run.
+/** @type {Record<string, import("./settings-view.js").SectionId>} */
+const SETTINGS_COMMANDS = {
+  "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall", "settings-brain": "brain",
+};
+// On-call (or the Brain service) was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
 /** @param {string} url */
 const toGithubLink = (url) => ({ id: "github", label: "Open in GitHub", icon: "github", url });
@@ -634,6 +638,24 @@ export default class Hub extends View {
     this.lastGithub = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
+    this.assistView = new AssistView({
+      host: {
+        getKnownWorktrees: () => this.getKnownWorktrees(),
+        getRowSkills,
+        cleanupBanner: ({ merged, onDismiss }) => this.cleanupBanner({ merged, onDismiss }),
+        worktreeFor: (branch) => this.worktreeFor(branch),
+        ticketBranch: (issue) => this.ticketBranch(issue),
+        findSpaceFor: (branch) => spaces().find((sp) => Boolean(branch) && sp.branch === branch)?.id ?? null,
+        repoMain: () => this.repoMain(),
+        getFolder: () => this.folder ?? null,
+        isPreparing: (label) => preparing.has(label),
+        startSkill: (start) => { pendingStart = { ...start, role: getRole(start.skill) }; run("gh44-omnia.start"); },
+        openSettings: (cx) => { this.settingsView.open({ cx, section: "brain" }); cx.notify(); },
+        message: (params) => this.message(params),
+        skeleton: () => this.skeleton(),
+        focusPanel: () => this.handle.focus(),
+      },
+    });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -661,8 +683,9 @@ export default class Hub extends View {
         // `herdr-app do gh44-omnia.github` / `gh44-omnia.linear`: show that tab (bindable in keys.json).
         if (command === "github" || command === "linear") setShared(STORE.tab, command);
         // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
-        if (command === "oncall") {
-          setShared(STORE.tab, "oncall");
+        // `herdr-app do gh44-omnia.assist` (also an Assist toast's click): the Omnia panel on the Assist tab.
+        if (command === "oncall" || command === "assist") {
+          setShared(STORE.tab, command);
           this.settingsView.close();
           run("layout.select", { stack: "panel-body", child: "omnia" });
           run("layout.show", { id: "panel" });
@@ -738,6 +761,10 @@ export default class Hub extends View {
         const r = await resumeOncall();
         if (r.status === "error") notify({ title: "Could not restart On-call", body: r.message, level: "warning" });
       });
+      cx.spawn(async () => {
+        const r = await resumeBrain();
+        if (r.status === "error") notify({ title: "Could not restart watching your work", body: r.message, level: "warning" });
+      });
     }
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
     this.tick(cx);
@@ -774,6 +801,7 @@ export default class Hub extends View {
     this.settingsView.tick(cx);
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
+    this.assistView.tick({ cx, isShown: isPanelShown() && currentTab() === "assist" && !this.settingsView.isOpen });
     const folder = currentFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
@@ -984,6 +1012,15 @@ export default class Hub extends View {
     }
     if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
     const tab = currentTab();
+    const keyTab = getKeyTab({ key: e.key, settings: getPanelSettings() });
+    if (keyTab) {
+      setShared(STORE.tab, keyTab);
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
+    // Assist rows take clicks only: they have no selection, search or skill keys.
+    if (tab === "assist") return;
     const rows = this.visible[tab];
     const at = rows.findIndex((r) => r.id === this.selected[tab]);
     const row = rows[at];
@@ -1001,9 +1038,6 @@ export default class Hub extends View {
       case "space": row?.openDetails(); break;
       case "o": if (row) cx.open_url(row.url); break;
       case "/": (tab === "github" ? this.githubSearch : tab === "linear" ? this.linearSearch : this.oncallView.search).focus(); break;
-      case "1": if (getPanelSettings().shouldShowGithub) setShared(STORE.tab, "github"); break;
-      case "2": if (getPanelSettings().shouldShowLinear) setShared(STORE.tab, "linear"); break;
-      case "3": if (getPanelSettings().shouldShowOncall) setShared(STORE.tab, "oncall"); break;
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
         const skill = row ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
@@ -1187,12 +1221,13 @@ export default class Hub extends View {
   }
 
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
-  // and the action column with the split button.
+  // and the action column with the split button. why: the model's reason when its button runs the
+  // model's pick, a violet line under the meta and a violet dot on the button.
   /**
    * @param {{ id: string, holder: { tone: string, icon: string, tip: string }, title: string, isTitleDim?: boolean, meta: any,
-   *   primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, openDetails: () => void }} params
+   *   primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, openDetails: () => void, why?: string | null }} params
    */
-  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
+  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails, why = null }) {
     const t = theme();
     const tab = currentTab();
     const isSelected = this.selected[tab] === id;
@@ -1209,19 +1244,21 @@ export default class Hub extends View {
         .child(svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(div().truncate().text_size(13.5).font_medium().text_color(isTitleDim ? t.muted : t.foreground).child(title))
-        .child(meta))
+        .child(meta)
+        .when(why !== null, (el) => el.child(div().truncate().text_size(12).text_color(palette(t).ai).tooltip("Why the model picked this skill").child(why ?? ""))))
       // As wide as its button (up to ACTION_COLUMN_WIDTH), so a short one leaves no gap after the title.
       .child(h_flex().max_w(ACTION_COLUMN_WIDTH).flex_none().self_stretch().px(8).items_center().justify_end()
         .border_l(1).border_color(t.border)
-        .child(this.stripButton({ id: `run-${id}`, primary, menu })));
+        .child(this.stripButton({ id: `run-${id}`, primary, menu, isModelPick: why !== null })));
   }
 
   // [▶ review | ▾] in a strip: the main part runs the row's main action, ▾ opens its menu.
   // Filled for a step to take, outlined for an agent or a link, red when an agent needs you.
   // The row's agent shows in the button itself: its mark leads (spinning while it works, a check
-  // once done, a ring while idle) and how long it has worked or waited follows the label.
-  /** @param {{ id: string, primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any> }} params */
-  stripButton({ id, primary, menu }) {
+  // once done, a ring while idle) and how long it has worked or waited follows the label. The
+  // model's pick has a violet dot after its label.
+  /** @param {{ id: string, primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, isModelPick?: boolean }} params */
+  stripButton({ id, primary, menu, isModelPick = false }) {
     const t = theme();
     const look = splitButtonLook({ t, style: primary.style });
     const status = primary.status;
@@ -1246,6 +1283,8 @@ export default class Hub extends View {
         .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); })
         .child(getMark())
         .child(div().min_w(0).truncate().child(primary.label))
+        .when(isModelPick, (el) => el.child(div().size(MODEL_DOT_SIZE).flex_none().rounded(MODEL_DOT_SIZE).bg(palette(t).ai)
+          .border(1).border_color(look.bg)))
         .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().opacity(0.7).child(elapsed ?? ""))))
       .child(div().w(1).h_full().flex_none().bg(look.divider))
       .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
@@ -1333,7 +1372,7 @@ export default class Hub extends View {
 
   // A scrolling list whose direct children are the rows, so the keyboard can scroll to one.
   // An empty, loading or failed list shows its state below the notes, so a note like the
-  // merged worktrees one still shows on a tab with no rows.
+  // skills one still shows on a tab with no rows.
   list({ id, state, notes, entries }) {
     return v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
       .on_mouse_down("left", () => this.handle.focus())
@@ -1410,20 +1449,27 @@ export default class Hub extends View {
     return this.repoId?.endsWith("/.git") ? this.repoId.slice(0, -"/.git".length) : null;
   }
 
-  // Merged worktrees, at the top of both lists: a banner with Clean up all and ✕, which expands
-  // to one row per worktree with its own Remove. ✕ hides it until another worktree merges.
-  cleanupNote() {
+  // The worktrees Assist knows: the shown repo's merged ones, and the branches checked out in its
+  // worktrees and in open spaces. null while the repo's worktrees are still loading.
+  /** @returns {import("./brain/assist.js").KnownWorktrees | null} */
+  getKnownWorktrees() {
+    const spaceBranches = spaces().map((sp) => sp.branch).filter(Boolean);
+    if (!this.repoMain() || !getPanelSettings().shouldShowGithub) return { merged: [], branches: spaceBranches };
+    const result = cache.get(`wt|${this.repoId}`)?.result;
+    if (result?.status !== "success") return null;
+    return { merged: result.merged, branches: [...spaceBranches, ...result.items.map((w) => w.branch).filter(Boolean)] };
+  }
+
+  // Assist's merged worktrees row: a banner with Clean up all and ✕, which expands to one row per
+  // worktree with its own Remove. ✕ hides it until another worktree merges.
+  /** @param {{ merged: import("./brain/assist.js").MergedWorktree[], onDismiss: () => void }} params */
+  cleanupBanner({ merged, onDismiss }) {
     const t = theme();
     // Alpha suffixes below need a 6-digit hex; every shipped theme has one for done.
     const done = t.done ?? t.accent;
-    const merged = cache.get(`wt|${this.repoId}`)?.result.merged ?? [];
-    const saved = shared(STORE.dismissedMerged);
-    const dismissed = new Set(Array.isArray(saved) ? saved : []);
-    if (merged.length === 0 || merged.every((w) => dismissed.has(w.path))) return [];
     const count = merged.length;
     const handleDismiss = (cx) => {
-      // Only paths still merged are kept, so the list stays short.
-      setShared(STORE.dismissedMerged, merged.map((w) => w.path));
+      onDismiss();
       cx.notify();
     };
     const handleToggle = (cx) => { this.isMergedOpen = !this.isMergedOpen; cx.notify(); };
@@ -1474,10 +1520,10 @@ export default class Hub extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); this.openCleanup([w]); })
             .child(svg(icon("x")).size(13)));
     };
-    return [v_flex().id("wt-merged").flex_none().mx(GUTTER - 4).mt(8).rounded(8).overflow_hidden()
+    return v_flex().id("wt-merged").flex_none().mx(GUTTER - 4).mt(5).rounded(8).overflow_hidden()
       .bg(done + "1f").border(1).border_color(done + "59")
       .child(head)
-      .when(Boolean(this.isMergedOpen), (el) => el.children(merged.map(row)))];
+      .when(Boolean(this.isMergedOpen), (el) => el.children(merged.map(row)));
   }
 
   // A tab where no kind of row runs a skill (a fresh install): a line pointing to the settings.
@@ -1572,12 +1618,14 @@ export default class Hub extends View {
 
   // ---------- GitHub ----------
 
-  pullRequestEntry({ pr, group }) {
+  // picks: the Brain model's, read once by the list that renders the row.
+  /** @param {{ pr: PullRequestItem, group: { id: string, tone: string, label: string }, picks: Record<string, import("./row-action.js").ModelPick> }} params */
+  pullRequestEntry({ pr, group, picks }) {
     const skills = getRowSkills();
     const situation = getGithubSituation({ pr, login: session.login });
     const entryLinks = getPullRequestLinks({ pr, login: session.login });
-    // The case's actions the row can run, a rule's pick first.
-    const rowActions = getPullRequestActions({ skills, pr, login: session.login, links: entryLinks });
+    // The case's actions the row can run, a rule's or the model's pick first.
+    const rowActions = getPullRequestActions({ skills, pr, login: session.login, links: entryLinks, modelPick: picks[pr.url] ?? null });
     const skill = rowActions.main;
     const actions = rowActions.suggested;
     const target = { ref: pr.url, label: `#${pr.number}`, folder: this.folder };
@@ -1620,7 +1668,7 @@ export default class Hub extends View {
       });
     };
     const element = this.strip({
-      id: pr.id, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails,
+      id: pr.id, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails, why: getModelWhy({ rowActions, primary }),
       meta: this.metaLine({
         id: `pr-${pr.number}`,
         refs: [{ text: `#${pr.number}`, url: pr.url, tip: pr.branch ? `Open on GitHub · ${pr.branch}` : "Open on GitHub" }],
@@ -1682,18 +1730,18 @@ export default class Hub extends View {
     // Notes, headers and rows side by side, so a row's child index is known for scrolling.
     const notes = [
       ...this.skillsBanner("github"),
-      ...this.cleanupNote(),
       ...(isPasted ? [this.note({ id: "gh-pasted", text: "Running your GitHub query as is. Show and Filters are off until you clear it." })] : []),
     ];
     const elements = [...notes];
     const selectable = [];
     this.followShownTab({ tab: "github", items: shown, label: (pr) => `#${pr.number}` });
+    const picks = this.assistView.getPicks();
     for (const group of groupPullRequests({ items: shown, login: session.login })) {
       const headerId = `pr-${group.id}`;
       elements.push(this.listHeader({ id: headerId, label: group.label, count: group.items.length }));
       if (isCollapsed(headerId)) continue;
       for (const pr of group.items) {
-        const entry = this.pullRequestEntry({ pr, group });
+        const entry = this.pullRequestEntry({ pr, group, picks });
         selectable.push({ ...entry, index: elements.length });
         elements.push(entry.element);
       }
@@ -1718,12 +1766,14 @@ export default class Hub extends View {
 
   // ---------- Linear ----------
 
-  issueEntry({ issue, showAssignee }) {
+  // picks: the Brain model's, read once by the list that renders the row.
+  /** @param {{ issue: IssueItem & { url: string }, showAssignee: boolean, picks: Record<string, import("./row-action.js").ModelPick> }} params */
+  issueEntry({ issue, showAssignee, picks }) {
     const situation = getLinearSituation(issue);
     const rowSkills = getRowSkills();
     const pullRequest = getTicketPullRequest(issue);
-    // The case's skills the ticket can run, a rule's pick first.
-    const rowActions = getTicketActions({ skills: rowSkills, issue });
+    // The case's skills the ticket can run, a rule's or the model's pick first.
+    const rowActions = getTicketActions({ skills: rowSkills, issue, modelPick: picks[issue.url] ?? null });
     const skill = rowActions.main;
     const stage = getIssueStage(issue);
     const branch = this.ticketBranch(issue);
@@ -1757,7 +1807,7 @@ export default class Hub extends View {
       });
     };
     const element = this.strip({
-      id: issue.id, title: issue.title, primary, holder, openDetails,
+      id: issue.id, title: issue.title, primary, holder, openDetails, why: getModelWhy({ rowActions, primary }),
       meta: this.metaLine({
         id: issue.identifier,
         refs: [
@@ -1802,16 +1852,17 @@ export default class Hub extends View {
       hasFilters: defs.some((def) => countPicked({ store, def }) > 0) || search.trim() !== "",
     });
     // Notes, headers and rows side by side, so a row's child index is known for scrolling.
-    const notes = [...this.skillsBanner("linear"), ...this.cleanupNote()];
+    const notes = this.skillsBanner("linear");
     const elements = [...notes];
     const selectable = [];
     this.followShownTab({ tab: "linear", items: shown, label: (issue) => issue.identifier });
+    const picks = this.assistView.getPicks();
     for (const group of groupIssuesByState(shown, f.sort)) {
       const headerId = `ln-${group.state}`;
       elements.push(this.listHeader({ id: headerId, label: group.state, count: group.items.length }));
       if (isCollapsed(headerId)) continue;
       for (const issue of group.items) {
-        const entry = this.issueEntry({ issue, showAssignee: !f.mine });
+        const entry = this.issueEntry({ issue, showAssignee: !f.mine, picks });
         selectable.push({ ...entry, index: elements.length });
         elements.push(entry.element);
       }
@@ -2377,21 +2428,11 @@ export default class Hub extends View {
   // The shown tabs in the saved order.
   /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings, countOf: (key: string) => number | null }} params */
   headerTabs({ tab, settings, countOf }) {
-    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => {
-      switch (id) {
-        case "github": return settings.shouldShowGithub;
-        case "linear": return settings.shouldShowLinear;
-        case "oncall": return settings.shouldShowOncall;
-        default: {
-          /** @type {never} */
-          const unknownTab = id;
-          return unknownTab;
-        }
-      }
-    });
+    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => isTabShown({ tab: id, settings }));
     /** @param {import("./settings.js").PanelTab} id */
     const details = (id) => {
       switch (id) {
+        case "assist": return { label: "Assist", iconName: "sparkle", count: this.assistView.shownCount() || null, isAlert: false };
         case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), isAlert: false };
         case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
@@ -2409,6 +2450,7 @@ export default class Hub extends View {
   mainView(tab) {
     if (this.settingsView.isOpen) return this.settingsView.render();
     if (tab === "oncall") return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
+    if (tab === "assist") return this.assistView.render();
     return tab === "github" ? this.githubView() : this.linearView();
   }
 

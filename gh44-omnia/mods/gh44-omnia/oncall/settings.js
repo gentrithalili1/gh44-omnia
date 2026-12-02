@@ -12,9 +12,10 @@ import {
   bay, controlRow, toggleRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
 } from "../controls.js";
 import {
-  POLL_MINUTES, CATCH_UP_HOURS, NOTIFY_SEVERITY_OPTIONS, PRIORITIES, MODELS, NUDGE_SUGGESTIONS, NEVER_SUGGESTIONS,
+  POLL_MINUTES, CATCH_UP_HOURS, NOTIFY_SEVERITY_OPTIONS, PRIORITIES, NUDGE_SUGGESTIONS, NEVER_SUGGESTIONS,
   DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL, getMissingSetup, setOrg, pickProjects, pickSome, parseEnvironments, addRule, toggleRule, removeRule,
 } from "./config.js";
+import { MODELS } from "../ai/models.js";
 import { playAlertSound } from "./client.js";
 import {
   loadOncallConfig, saveOncallConfig, hasTrackerToken, saveTrackerToken, removeTrackerToken, loadTrackerAccount,

@@ -5,6 +5,9 @@
 import { exec, hc, run, appHome, readTextFile, writeTextFile, spaces } from "herdr";
 import { readOncallConfig, SERVICE_NAME } from "./config.js";
 import { readDecisions } from "./decisions.js";
+import {
+  findNode, findClaude, sendRequest, touchServiceHeartbeat, lastLine, saveSecretFile, toMessage, parseJson, NODE_FLAGS, NO_NODE,
+} from "../ai/client.js";
 
 const getDataFolder = () => `${appHome()}/hub`;
 const getOncallFolder = () => `${getDataFolder()}/oncall`;
@@ -14,19 +17,11 @@ const getTokenFile = (provider) => `${getDataFolder()}/${provider}-token`;
 const getConfigFile = () => `${getOncallFolder()}/config.json`;
 const getStatusFile = () => `${getOncallFolder()}/status.json`;
 const getDecisionsFile = () => `${getOncallFolder()}/decisions.json`;
-const getRequestsFolder = () => `${getOncallFolder()}/requests`;
-const getHeartbeatFile = () => `${getOncallFolder()}/heartbeat`;
 const ALERT_SOUND = "/System/Library/Sounds/Glass.aiff";
 const getServiceFile = () => `${appHome()}/mods/gh44-omnia/oncall/service/main.mjs`;
 const SERVICE_TIMEOUT_MS = 120_000;
 // The repo scan reads the repo with the AI: give it longer.
 const SCAN_TIMEOUT_MS = 600_000;
-// Asked of the login shell when Herdr's own PATH has no node (fnm, nvm, asdf set it up there).
-// The service shares config.js with the panel, a .js file Node reads as ES module with a warning.
-const NODE_FLAGS = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"];
-// The login shell's answer, for a program Herdr's own PATH lacks (fnm, nvm, asdf set PATH up there).
-const FROM_LOGIN_SHELL = 'exec "${SHELL:-/bin/zsh}" -lic "$0" 2>/dev/null';
-const NO_NODE = "Node.js was not found. Install Node 22 or newer.";
 const NO_CLAUDE = "Claude Code (claude) was not found. Install it to run the AI triage.";
 
 /** @typedef {import("./config.js").OncallConfig} OncallConfig */
@@ -38,21 +33,6 @@ const NO_CLAUDE = "Claude Code (claude) was not found. Install it to run the AI 
  *   current: { shortId: string, title: string } | null,
  * }} ServiceStatus
  */
-
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
-
-/** @param {string | null} text */
-const parseJson = (text) => {
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
-};
-
-/** @param {string} text */
-const lastLine = (text) => text.trim().split("\n").pop() ?? "";
 
 /** @returns {Promise<OncallConfig>} */
 export async function loadOncallConfig() {
@@ -75,27 +55,6 @@ export async function saveOncallConfig(config) {
 
 export const hasTrackerToken = async () => Boolean((await readTextFile(getTokenFile((await loadOncallConfig()).provider)))?.trim());
 
-// A program's absolute path: the saved one while it still runs, else Herdr's PATH, else the login shell's.
-/** @param {{ saved: string | null, probe: string[] }} params @returns {Promise<string | null>} */
-async function findProgram({ saved, probe }) {
-  if (saved && (await exec("test", ["-x", saved])).code === 0) return saved;
-  /** @returns {null} */
-  const none = () => null;
-  const line = probe.join(" ");
-  const direct = await exec("sh", ["-c", line]).catch(none);
-  const directPath = direct?.code === 0 ? lastLine(direct.stdout) : "";
-  if (directPath.startsWith("/")) return directPath;
-  const shell = await exec("sh", ["-c", FROM_LOGIN_SHELL, line]).catch(none);
-  const path = shell ? lastLine(shell.stdout) : "";
-  return path.startsWith("/") ? path : null;
-}
-
-// The real node binary, not a version manager's per-shell shim.
-/** @param {OncallConfig} config */
-const findNode = (config) => findProgram({ saved: config.nodePath, probe: ["node", "-p", "process.execPath"] });
-/** @param {OncallConfig} config */
-const findClaude = (config) => findProgram({ saved: config.claudePath, probe: ["command", "-v", "claude"] });
-
 // One service command, its JSON answer.
 /** @param {{ args: string[], config: OncallConfig, timeout?: number }} params @returns {Promise<any>} */
 async function runServiceCommand({ args, config, timeout = SERVICE_TIMEOUT_MS }) {
@@ -111,27 +70,10 @@ export async function saveTrackerToken(token) {
   const value = token.trim();
   if (!/^\S+$/.test(value)) return { status: "error", reason: "failed", message: "Paste the token as one word, without spaces" };
   const config = await loadOncallConfig();
-  const tokenFile = getTokenFile(config.provider);
-  const pending = `${tokenFile}.${Date.now()}-${Math.random().toString(36).slice(2)}.pending`;
-  /** @param {OncallError} failure */
-  const fail = async (failure) => {
-    await exec("rm", ["-f", pending]);
-    return failure;
-  };
-  try {
-    const made = await exec("sh", ["-c", 'mkdir -p "$0" && chmod 700 "$0"', getDataFolder()]);
-    if (made.code !== 0) return await fail({ status: "error", reason: "failed", message: made.stderr.trim() });
-    await writeTextFile(pending, `${value}\n`, null);
-    const locked = await exec("chmod", ["600", pending]);
-    if (locked.code !== 0) return await fail({ status: "error", reason: "failed", message: locked.stderr.trim() });
-    const r = await runServiceCommand({ args: ["orgs", "--provider", config.provider, "--token-file", pending], config });
-    if (r.status !== "success") return await fail(r);
-    const moved = await exec("mv", ["-f", pending, tokenFile]);
-    if (moved.code !== 0) return await fail({ status: "error", reason: "failed", message: moved.stderr.trim() });
-    return r;
-  } catch (error) {
-    return await fail({ status: "error", reason: "failed", message: toMessage(error) });
-  }
+  return saveSecretFile({
+    folder: getDataFolder(), file: getTokenFile(config.provider), content: `${value}\n`,
+    check: (pending) => runServiceCommand({ args: ["orgs", "--provider", config.provider, "--token-file", pending], config }),
+  });
 }
 
 /** @returns {Promise<OncallError | { status: "success" }>} */
@@ -215,19 +157,11 @@ export async function loadDecisions() {
   return readDecisions(parseJson(await readTextFile(getDecisionsFile())));
 }
 
-// The service picks a request up within seconds while it waits for its next check.
-/** @param {string} name @returns {Promise<OncallError | { status: "success" }>} */
-async function sendRequest(name) {
-  const r = await exec("sh", ["-c", 'mkdir -p "$0" && : > "$0/$1"', getRequestsFolder(), name]);
-  return r.code === 0 ? { status: "success" } : { status: "error", reason: "failed", message: r.stderr.trim() };
-}
-
-export const requestCheckNow = () => sendRequest("check-now");
+export const requestCheckNow = () => sendRequest({ folder: getOncallFolder(), name: "check-now" });
 /** @param {string} issueId */
-export const requestRerun = (issueId) => sendRequest(`rerun-${issueId.replace(/[^\w-]/g, "")}`);
+export const requestRerun = (issueId) => sendRequest({ folder: getOncallFolder(), name: `rerun-${issueId.replace(/[^\w-]/g, "")}` });
 
-// Tells the service Herdr is open, so its alerts show as Herdr toasts instead of macOS ones.
-export const touchHeartbeat = () => exec("sh", ["-c", 'mkdir -p "$0" && touch "$1"', getOncallFolder(), getHeartbeatFile()]);
+export const touchHeartbeat = () => touchServiceHeartbeat(getOncallFolder());
 
 export const playAlertSound = () => exec("afplay", [ALERT_SOUND]);
 

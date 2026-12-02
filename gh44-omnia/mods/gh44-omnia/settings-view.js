@@ -1,4 +1,4 @@
-// The ⚙ settings view: General · GitHub · Linear · On-call, shown in the Omnia panel in place of its list.
+// The ⚙ settings view: General · GitHub · Linear · On-call · Brain, shown in the Omnia panel in place of its list.
 // Groups are bays of strips and control rows (controls.js). It owns its inputs and edit state; the
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
@@ -15,14 +15,15 @@ import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
+import { BrainSettings } from "./brain/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn, getSidebarLayout } from "./omnia-sidebar.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
 } from "./settings.js";
 
-/** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
-/** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId} InputId */
+/** @typedef {"general" | "github" | "linear" | "oncall" | "brain"} SectionId */
+/** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId | import("./brain/settings.js").BrainInputId} InputId */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
 /** @typedef {{ value: string, label: string }} SelectOption */
@@ -47,6 +48,7 @@ const SECTIONS = [
   { id: "github", label: "GitHub", iconName: "github" },
   { id: "linear", label: "Linear", iconName: "linear" },
   { id: "oncall", label: "On-call", iconName: "oncall" },
+  { id: "brain", label: "Brain", iconName: "sparkle" },
 ];
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
@@ -163,6 +165,11 @@ export class SettingsView {
       openSelect,
       skillGroups: () => this.skillGroups({ ...SKILL_TABS[2], skills: this.getSettings().skills }),
     });
+    this.brain = new BrainSettings({
+      openSettingSelect: (params) => this.openSettingSelect(params),
+      trackFocus: (params) => this.trackFocus(params),
+      isFocused: (id) => this.focusedInput === id,
+    });
   }
 
   isOncallShown() {
@@ -173,6 +180,7 @@ export class SettingsView {
   /** @param {import("gpui-kit").Context} cx */
   tick(cx) {
     if (this.isOncallShown()) this.oncall.tick(cx);
+    if (this.isOpen && this.sectionId === "brain") this.brain.tick(cx);
     for (const [store, apply] of this.openSelects) {
       const saved = shared(store);
       if (saved && typeof saved === "object" && "value" in saved) apply(saved.value);
@@ -205,6 +213,7 @@ export class SettingsView {
     this.isOpen = true;
     if (section) this.sectionId = section;
     if (this.sectionId === "oncall") this.oncall.open(cx);
+    if (this.sectionId === "brain") this.brain.open(cx);
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
@@ -364,7 +373,7 @@ export class SettingsView {
     }
   }
 
-  // The General · GitHub · Linear · On-call switch, then the picked section.
+  // The General · GitHub · Linear · On-call · Brain switch, then the picked section.
   // It takes the list's place until Esc or ⚙.
   render() {
     const t = theme();
@@ -391,6 +400,7 @@ export class SettingsView {
               this.keyEditing = null;
               this.addingTab = null;
               if (section.id === "oncall") this.oncall.open(cx);
+              if (section.id === "brain") this.brain.open(cx);
               cx.notify();
             }))
           .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.accent : t.muted))
@@ -416,6 +426,8 @@ export class SettingsView {
         ];
       case "oncall":
         return this.oncall.groups();
+      case "brain":
+        return this.brain.groups();
       default: {
         /** @type {never} */
         const unknownSection = this.sectionId;
@@ -436,6 +448,7 @@ export class SettingsView {
       bay({
         title: "Panel", description: "Which tabs and filters the panel shows.",
         children: [
+          toggleRow({ id: "assist", label: "Show the Assist tab", isOn: settings.shouldShowAssist, onToggle: () => this.patchSettings({ shouldShowAssist: !settings.shouldShowAssist }) }),
           tabToggle({ id: "github", label: "Show the GitHub tab", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),

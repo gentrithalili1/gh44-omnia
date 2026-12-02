@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
-import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
+import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getModelWhy } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
+import { getSettings, moveCaseEntry, addCaseRule, setCaseModelPick, setCaseHidden, removeSkill, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
 const githubLink = { label: "Open in GitHub", icon: "github" };
 const linearLink = { label: "Open in Linear", icon: "linear" };
@@ -509,7 +509,7 @@ const rowActions = ({ situation, available = [], from, facts = {} }) => getRowAc
 
 test("a row's actions: its case's shown entries the row can run, the first one its main action", () => {
   assert.deepEqual(rowActions({ situation: "myPullRequest", available: [NUDGE_ENTRY] }), {
-    main: "gh44-address-review", suggested: ["gh44-address-review", NUDGE_ENTRY, "gh44-code-review", "gh44-resolve-conflicts", "ask"], reason: null,
+    main: "gh44-address-review", suggested: ["gh44-address-review", NUDGE_ENTRY, "gh44-code-review", "gh44-resolve-conflicts", "ask"], reason: null, pickedBy: "case",
   });
   assert.deepEqual(rowActions({ situation: "myPullRequest" }).suggested, ["gh44-address-review", "gh44-code-review", "gh44-resolve-conflicts", "ask"]);
 });
@@ -597,4 +597,58 @@ test("a PR's rule facts: its failing checks, labels, author and lines changed; a
   assert.deepEqual(getPullRequestRuleFacts({ failingChecks: ["lint"], labels: ["bug"], author: "ana", additions: 400, deletions: 120 }),
     { failingChecks: ["lint"], labels: ["bug"], author: "ana", size: 520, priority: null });
   assert.deepEqual(getIssueRuleFacts({ labels: ["bug"], priority: 1 }), { failingChecks: [], labels: ["bug"], author: null, size: null, priority: 1 });
+});
+
+// ---------- the model's pick ----------
+
+const PICKED_AT = "2026-12-01T09:15:00Z";
+const askPick = { skill: "ask", reason: "Only a question", updatedAt: PICKED_AT };
+/** @param {{ situation: string, from?: any, modelPick?: any, updatedAt?: string | null, facts?: Record<string, unknown> }} params */
+const pickedActions = ({ situation, from = defaultSkills, modelPick = askPick, updatedAt = PICKED_AT, facts: rowFacts = {} }) => getRowActions({
+  caseSettings: caseOf(situation, from), facts: { failingChecks: [], labels: [], author: "me", size: 0, priority: null, ...rowFacts },
+  isAvailable: (entry) => !isLinkEntry(entry), modelPick, updatedAt,
+});
+
+test("the model's pick for the row's current version is its main action, first in the suggested with the model's reason", () => {
+  const picked = pickedActions({ situation: "myPullRequest" });
+  assert.deepEqual([picked.main, picked.pickedBy, picked.reason], ["ask", "model", "Only a question"]);
+  assert.deepEqual(picked.suggested, ["ask", "gh44-address-review", "gh44-code-review", "gh44-resolve-conflicts"]);
+  assert.equal(pickedActions({ situation: "myPullRequest", modelPick: null }).pickedBy, "case");
+});
+
+test("a case rule that fits beats the model's pick", () => {
+  const ruled = addCaseRule({ skills: defaultSkills, tab: "github", situation: "myPullRequest", when: { kind: "label", value: "bug" }, then: "gh44-code-review" });
+  const picked = pickedActions({ situation: "myPullRequest", from: ruled, facts: { labels: ["bug"] } });
+  assert.deepEqual([picked.main, picked.pickedBy, picked.reason], ["gh44-code-review", "rule", "labeled bug"]);
+  assert.equal(pickedActions({ situation: "myPullRequest", from: ruled }).pickedBy, "model");
+});
+
+test("no model pick with the case's switch off, for a row changed since the verdict, or a skill not in the tab", () => {
+  const off = setCaseModelPick({ skills: defaultSkills, tab: "github", situation: "myPullRequest", isOn: false });
+  const offPick = pickedActions({ situation: "myPullRequest", from: off });
+  assert.deepEqual([offPick.main, offPick.pickedBy, offPick.reason], ["gh44-address-review", "case", null]);
+  assert.equal(pickedActions({ situation: "myApproved" }).pickedBy, "case");
+  const stale = pickedActions({ situation: "myPullRequest", updatedAt: "2026-12-01T09:20:00Z" });
+  assert.deepEqual([stale.main, stale.pickedBy], ["gh44-address-review", "case"]);
+  assert.equal(pickedActions({ situation: "myPullRequest", updatedAt: "2026-12-01T09:00:00Z" }).pickedBy, "model");
+  const gone = pickedActions({ situation: "myPullRequest", modelPick: { ...askPick, skill: "gh44-uninstalled" } });
+  assert.deepEqual([gone.main, gone.pickedBy], ["gh44-address-review", "case"]);
+  const removed = removeSkill({ skills: defaultSkills, tab: "github", skill: "gh44-code-review" });
+  assert.equal(pickedActions({ situation: "myPullRequest", from: removed, modelPick: { ...askPick, skill: "gh44-code-review" } }).main, "gh44-address-review");
+});
+
+test("a model's pick hidden in the case is never the main action", () => {
+  const hidden = setCaseHidden({ skills: defaultSkills, tab: "github", situation: "myPullRequest", skill: "ask", isHidden: true });
+  const picked = pickedActions({ situation: "myPullRequest", from: hidden });
+  assert.deepEqual([picked.main, picked.pickedBy, picked.reason], ["gh44-address-review", "case", null]);
+});
+
+test("a row shows the model's reason only while its button runs the model's pick", () => {
+  const picked = pickedActions({ situation: "myPullRequest" });
+  assert.equal(getModelWhy({ rowActions: picked, primary: { kind: "skill", skill: "ask" } }), "Only a question");
+  assert.equal(getModelWhy({ rowActions: picked, primary: { kind: "agent", skill: null } }), null);
+  assert.equal(getModelWhy({ rowActions: picked, primary: { kind: "merge", skill: null } }), null);
+  const ruled = addCaseRule({ skills: defaultSkills, tab: "github", situation: "myPullRequest", when: { kind: "label", value: "bug" }, then: "ask" });
+  const byRule = pickedActions({ situation: "myPullRequest", from: ruled, facts: { labels: ["bug"] } });
+  assert.equal(getModelWhy({ rowActions: byRule, primary: { kind: "skill", skill: "ask" } }), null);
 });

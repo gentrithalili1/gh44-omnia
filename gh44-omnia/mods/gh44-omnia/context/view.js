@@ -72,6 +72,9 @@ const state = {
   // The keys whose ✦ Summary is expanded; collapsed by default.
   /** @type {Set<string>} */
   openSummaries: new Set(),
+  // The kinds of link whose section is folded; all open by default.
+  /** @type {Set<LinkKind>} */
+  foldedSections: new Set(),
   // The key whose summary runs now: one at a time.
   /** @type {string | null} */
   running: null,
@@ -103,7 +106,7 @@ const getSectionHead = (kind) => {
     case "ticket": return { iconName: "linear", title: "Ticket" };
     case "pr": return { iconName: "github", title: "Pull requests" };
     case "slack": return { iconName: "slack", title: "Slack threads" };
-    case "doc": return { iconName: "linear", title: "Docs" };
+    case "doc": return { iconName: "doc", title: "Docs" };
     default: {
       /** @type {never} */
       const unknownKind = kind;
@@ -336,6 +339,12 @@ export class ContextView {
     else state.openSummaries.add(key);
   }
 
+  /** @param {LinkKind} kind */
+  handleToggleSection(kind) {
+    if (state.foldedSections.has(kind)) state.foldedSections.delete(kind);
+    else state.foldedSections.add(kind);
+  }
+
   // The links, under ✦ Summary: a head per kind over its rows, all direct children of the list so the
   // keyboard can scroll to a row. An agent with a transcript but no links still gets its summary,
   // above "No links yet"; with neither, only the empty state.
@@ -358,7 +367,7 @@ export class ContextView {
         facts: [formatClock({ at: thread.at, now: Date.now() })], holder: { tone: "neutral", icon: "slack", tip: "Slack thread" }, runIn,
       })) },
       { kind: "doc", rows: links.docs.map((doc) => this.linkRow({
-        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "linear", tip: "Linear doc" }, runIn,
+        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "doc", tip: "Doc" }, runIn,
       })) },
     ];
     /** @type {any[]} */
@@ -366,7 +375,9 @@ export class ContextView {
     /** @type {(OverviewRow & { index: number })[]} */
     const selectable = [];
     for (const section of sections.filter((s) => s.rows.length > 0)) {
-      children.push(this.sectionHead({ kind: section.kind, count: section.rows.length }));
+      const isFolded = state.foldedSections.has(section.kind);
+      children.push(this.sectionHead({ kind: section.kind, count: section.rows.length, isFolded }));
+      if (isFolded) continue;
       for (const row of section.rows) {
         selectable.push({ ...row, index: children.length });
         children.push(row.element);
@@ -570,12 +581,15 @@ export class ContextView {
     notify({ title: `Pasted into ${focusedTab.tabName}`, body: "Press Enter there to send.", level: "success" });
   }
 
-  // A kind of link's head: its name and count over its rows.
-  /** @param {{ kind: LinkKind, count: number }} params */
-  sectionHead({ kind, count }) {
+  // A kind of link's head: its name and count over its rows; a click folds them, as ✦ Summary's does.
+  /** @param {{ kind: LinkKind, count: number, isFolded: boolean }} params */
+  sectionHead({ kind, count, isFolded }) {
     const t = theme();
     const head = getSectionHead(kind);
     return h_flex().id(`context-${kind}`).flex_none().px(GUTTER).pt(12).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+      .cursor_pointer().hover((el) => el.text_color(t.foreground))
+      .on_click((_e, cx) => { this.handleToggleSection(kind); cx.notify(); })
+      .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10))
       .child(svg(icon(head.iconName)).size(12))
       .child(head.title.toUpperCase())
       .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));

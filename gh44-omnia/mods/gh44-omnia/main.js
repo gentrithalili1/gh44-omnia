@@ -25,7 +25,7 @@ import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
 import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
-  getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
+  getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions, getRowBoxStart,
   getTicketActions, formatNames, getFocusedLead,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
@@ -612,24 +612,19 @@ const findRepoSpace = (folder) => {
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
 // repo's own space) and, with a lead focused, under that lead. false: start as before (demo, Ask).
-/** @param {{ skill: string, target: Record<string, any>, place: string, isBackground?: boolean }} params */
+/** @param {{ skill: string, target: { ref: string } & Record<string, any>, place: string, isBackground?: boolean }} params */
 const openRowBox = ({ skill, target, place, isBackground = false }) => {
   if (skill === ASK_ACTION || isDemo()) return false;
   const known = terminals().map((t) => ({ address: String(t.address ?? ""), parent: typeof t.parent === "string" ? t.parent : null, state: typeof t.state === "string" ? t.state : undefined }));
   const lead = getFocusedLead({ agent: focused()?.agent ?? null, terminals: known });
   const role = getRole(skill);
-  const ref = role === "review" && target.prRef ? target.prRef : target.ref;
-  const repo = target.main ?? target.folder ?? null;
-  const branch = target.branch ?? target.prBranch ?? null;
-  const canWorktree = Boolean(target.worktree || (target.branch && target.main));
-  const repoSpace = target.space ?? findRepoSpace(repo);
-  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
+  const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
   openOverlay({
     mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
     props: { newAgent: {
-      space: isWorktree ? null : repoSpace ?? focused()?.space ?? null, machine: null, where: isWorktree ? "worktree" : "space", lead,
-      task: `/${skill} ${ref}`, branch, repo,
-      row: { skill, target, role, isBackground, canWorktree, worktreeName: target.folderName ?? branch, store: ROW_START_STORE },
+      space: start.space, machine: null, where: start.where, lead, task: start.task, branch: start.branch, repo: start.repo,
+      row: { skill, target, role, isBackground, canWorktree: start.canWorktree, worktreeName: start.worktreeName, store: ROW_START_STORE },
     } },
   });
   return true;

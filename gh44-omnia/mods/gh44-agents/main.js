@@ -986,8 +986,8 @@ export default class Agents extends View {
     const { asLead, lead } = this.newAgentLead();
     if (lead) return { kind: /** @type {const} */ ("child") };
     const where = this.newAgentWhere();
-    // An Omnia row without a lead: the panel starts it, in its new worktree or the picked space.
-    if (this.rowStart && !asLead && where.where !== "auto") return { kind: /** @type {const} */ ("row") };
+    // An Omnia row not under a lead: the panel starts it (as a lead too), in its new worktree or the picked space.
+    if (this.rowStart && where.where !== "auto") return { kind: /** @type {const} */ ("row") };
     const task = this.taskInput.value().trim();
     const plan = getStartPlan({ task, where: where.where === "worktree" ? "auto" : where.where, space: where.space, machine });
     return (plan.kind === "work" || this.isLead) && !task ? null : plan;
@@ -1001,7 +1001,7 @@ export default class Agents extends View {
     const where = this.newAgentWhere();
     if (this.newAgentPlan()?.kind === "row" && this.rowStart) {
       const { skill, target, role, isBackground, store } = this.rowStart;
-      setShared(store, { skill, target, role, isBackground, isWorktree: where.where === "worktree", prompt: task, space: where.space });
+      setShared(store, { skill, target, role, isBackground, isWorktree: where.where === "worktree", prompt: asLead ? getLeadPrompt({ task }) : task, space: where.space });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
@@ -1094,7 +1094,10 @@ export default class Agents extends View {
           if (startSpace) return `A pane beside its lead · in ${startSpace.name}'s folder`;
           return `A pane beside its lead · ${getChildPlan({ task: this.taskInput.value() }).how}`;
         }
-        case "row": return isWorktreePick ? `New worktree ${this.rowStart?.worktreeName ?? ""}` : `New tab in ${startSpace?.name ?? ""}`;
+        case "row": {
+          const what = this.isLead ? "Lead" : "New tab";
+          return isWorktreePick ? `${what} in a new worktree ${this.rowStart?.worktreeName ?? ""}` : `${what} in ${startSpace?.name ?? ""}`;
+        }
         default: {
           /** @type {never} */
           const unknownPlan = plan;

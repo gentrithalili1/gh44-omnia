@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getFocusedLead } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
+import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getFocusedLead, getRowBoxStart } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
 const githubLink = { label: "Open in GitHub", icon: "github" };
@@ -664,4 +664,27 @@ test("the focused lead: the focused agent when it has live children, else the le
   assert.equal(getFocusedLead({ agent: "t4", terminals }), null);
   assert.equal(getFocusedLead({ agent: null, terminals }), null);
   assert.equal(getFocusedLead({ agent: "vps/t5", terminals }), null);
+});
+
+test("a row's New agent box: the case's worktree on the row's branch, else the repo's space, else the focused one", () => {
+  const ticket = { ref: "THU-5022", branch: "thu-5022", main: "/repo", folderName: "THU-5022" };
+  const box = (params) => getRowBoxStart({ skill: "gh44-plan", role: "work", place: "here", target: ticket, repoSpace: "s-repo", focusedSpace: "s-other", ...params });
+  assert.deepEqual(box({ place: "worktree" }), {
+    task: "/gh44-plan THU-5022", branch: "thu-5022", repo: "/repo", canWorktree: true, worktreeName: "THU-5022", where: "worktree", space: null,
+  });
+  assert.equal(box({ place: "ask" }).where, "worktree");
+  assert.deepEqual([box({}).where, box({}).space], ["space", "s-repo"]);
+  // The repo has no space open: a worktree, not the focused space of another repo.
+  assert.equal(box({ repoSpace: null }).where, "worktree");
+  // No branch to make a worktree on: the focused space.
+  const noBranch = box({ target: { ref: "THU-1", folder: "/repo" }, repoSpace: null, place: "worktree" });
+  assert.deepEqual([noBranch.where, noBranch.space, noBranch.canWorktree], ["space", "s-other", false]);
+});
+
+test("a row's New agent box: a review skill gets the PR, and a PR's branch names its worktree", () => {
+  const pr = { ref: "https://x/pull/41", prRef: "https://x/pull/41", folder: "/repo", prBranch: "omnia/context-tab" };
+  const start = getRowBoxStart({ skill: "gh44-code-review", role: "review", place: "here", target: pr, repoSpace: "s1", focusedSpace: null });
+  assert.equal(start.task, "/gh44-code-review https://x/pull/41");
+  assert.equal(start.branch, "omnia/context-tab");
+  assert.equal(start.canWorktree, false);
 });

@@ -875,3 +875,22 @@ export const getFocusedLead = ({ agent, terminals }) => {
   const self = terminals.find((t) => t.address === agent);
   return self?.parent && isLive(self) && !self.parent.includes("/") ? self.parent : null;
 };
+
+// Where a row's New agent box starts: a new worktree on the row's branch when the case runs there
+// (or asks), or when the repo has no space open; else the repo's own space, then the focused one.
+// The task is the skill on the row's ref (a review skill gets the PR's).
+/**
+ * @param {{ skill: string, role: import("./settings.js").SkillRole, place: string,
+ *   target: { ref: string, prRef?: string, main?: string, folder?: string, branch?: string, prBranch?: string, worktree?: string, folderName?: string },
+ *   repoSpace: string | null, focusedSpace: string | null }} params
+ */
+export const getRowBoxStart = ({ skill, role, place, target, repoSpace, focusedSpace }) => {
+  const ref = role === "review" && target.prRef ? target.prRef : target.ref;
+  const branch = target.branch ?? target.prBranch ?? null;
+  const canWorktree = Boolean(target.worktree || (target.branch && target.main));
+  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  return {
+    task: `/${skill} ${ref}`, branch, repo: target.main ?? target.folder ?? null, canWorktree, worktreeName: target.folderName ?? branch,
+    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : repoSpace ?? focusedSpace,
+  };
+};

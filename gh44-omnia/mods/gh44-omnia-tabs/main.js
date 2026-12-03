@@ -13,7 +13,7 @@ const PILL_HEIGHT = 28;
 // Pills sit centered on the sidebar's search field, 11 px down from the bar's top (Herdr's sheet-side top row).
 const PILL_TOP = 11;
 const PILL_GAP = 4;
-// The first tab starts where a pane's content does: sheet-pane's header px(14) plus the pane's 1px border.
+// Beside the sidebar the first tab starts where a pane's content does: sheet-pane's header px(14) plus the pane's 1px border.
 const PANE_CONTENT_INSET = 15;
 const NARROW_TAB_WIDTH = 145;
 const COMPACT_ROW_ROOM = 90;
@@ -235,7 +235,9 @@ export default class Tabs extends View {
     // The last panel button sits a pane gap in; with the sidebar hidden on Islands the cards sit a pane gap in too.
     const paneGap = Number(layoutOptions().pane_gaps) || 4;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < COMPACT_ROW_ROOM;
-    const left = Math.max((isIslands && sidebar?.hidden ? paneGap : 0) + PANE_CONTENT_INSET, lightsPadding);
+    // With the sidebar hidden the first tab starts at the card's edge (Islands keeps a pane gap to the window).
+    const sheetEdge = isIslands ? paneGap : 0;
+    const left = Math.max(sidebar?.hidden ? sheetEdge : PANE_CONTENT_INSET, lightsPadding);
     const right = paneGap;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;

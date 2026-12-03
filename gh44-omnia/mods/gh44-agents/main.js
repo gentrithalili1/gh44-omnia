@@ -1178,35 +1178,15 @@ export default class Agents extends View {
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
     const ctx = { model, now, shown };
 
-    // The rail hides what a folded lead holds, as the list does; its chevron sits left of the cell.
-    const isUnderFoldedLead = (address) => {
-      const seen = new Set();
-      for (let lead = model.leadOf.get(address); lead && !seen.has(lead); lead = model.leadOf.get(lead)) {
-        if (this.folded.has(`fold:${lead}`)) return true;
-        seen.add(lead);
-      }
-      return false;
-    };
-    const railOrder = order.filter((address) => !isUnderFoldedLead(address));
-    const leadChevron = (a) => {
-      const key = `fold:${a.address}`;
-      const isClosed = this.folded.has(key);
-      return div().id(`rail-fold-${a.address}`).absolute().left(0).top(7).size(16).flex().items_center().justify_center().rounded(4)
-        .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isClosed ? "Show its agents" : "Fold its agents")
-        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(key, cx); })
-        .child(svg(icon(isClosed ? "chevron-right" : "chevron")).size(10));
-    };
-    const compactRow = (a) => h_flex().relative().flex_none().justify_center()
-      .when(order.some((x) => model.leadOf.get(x) === a.address), (el) => el.child(leadChevron(a)))
-      .child(h_flex()
+    const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
       .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
-    fitRail(BLOCK_ID, { px: 17 + railOrder.length * RAIL_STEP });
+    fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
-      ? railOrder.map((address) => compactRow(byAddress.get(address)))
+      ? order.map((address) => compactRow(byAddress.get(address)))
       : groups.flatMap((g) => this.groupTree(t, g, ctx));
     const viewLabel = AGENTS_LAYOUTS.find((l) => l.id === layoutId)?.label ?? "";
 

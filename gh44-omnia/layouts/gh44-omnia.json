@@ -287,7 +287,7 @@
             "mod": "workspace-status"
           },
           "size": {
-            "px": 28
+            "px": 32
           }
         }
       ],
@@ -579,15 +579,7 @@
         "flat": {
           "sheet": {
             "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
+            "corners": null,
             "gap": null,
             "divider": {
               "width": 1,
@@ -639,17 +631,17 @@
           },
           "sheet-right-margin": {
             "size": {
-              "px": 8
+              "px": 0
             }
           },
           "sheet-left-margin": {
             "size": {
-              "px": 8
+              "px": 0
             }
           },
           "status": {
             "size": {
-              "px": 28
+              "px": 32
             }
           },
           "sidebar-top-gap": {

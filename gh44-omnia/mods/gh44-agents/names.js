@@ -7,6 +7,8 @@ export const AGENT_NAME_LABEL = "omnia.name";
 /** @param {{ labels: Record<string, string> | undefined, fallback: string }} params */
 export const getDisplayName = ({ labels, fallback }) => labels?.[AGENT_NAME_LABEL]?.trim() || fallback;
 
+/** @typedef {{ terminal: string, labels: string[] }} LabelChange */
+
 // An empty name takes the label off: the agent's own title again.
-/** @param {{ terminal: string, name: string }} params @returns {import("./leads.js").LabelChange[]} */
+/** @param {{ terminal: string, name: string }} params @returns {LabelChange[]} */
 export const getRenameLabels = ({ terminal, name }) => [{ terminal, labels: [`${AGENT_NAME_LABEL}=${name.trim()}`] }];

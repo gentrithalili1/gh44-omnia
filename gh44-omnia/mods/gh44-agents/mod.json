@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Omnia agents" }
+{"place": "none", "title": "Omnia agents", "palette": [{"title": "New agent", "command": "gh44-agents.new", "words": "agent claude task ticket worktree lead"}]}

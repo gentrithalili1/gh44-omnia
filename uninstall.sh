@@ -30,6 +30,12 @@ for mod in "$ENTRY"/mods/*/; do
 done
 rm -rf "$APP_HOME/mods/gh44-files"
 echo "mods: removed"
+SKILLS_HOME="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}"
+for skill in "$ENTRY"/skills/*/; do
+  skill="${skill%/}" target="$SKILLS_HOME/$(basename "$skill")"
+  [ -L "$target" ] && [ "$(readlink "$target")" = "$skill" ] && rm "$target"
+done
+echo "skills: removed"
 
 # 3. Keys and settings: the newest backup, or none for Herdr's defaults.
 for name in keys.json settings.json; do

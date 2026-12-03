@@ -52,7 +52,13 @@ const LINE_MIX = 0.55;
 const LEAD_KIDS_INDENT = 19;
 const LEAD_KIDS_GUIDE = 2;
 const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-const MENU_BOX = { width: 240, height: 360 };
+const MENU_WIDTH = 240;
+// A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
+const MENU_ROW = 28;
+const MENU_LINE = 9;
+const MENU_FRAME = 10;
+/** @param {{ rows: number, lines: number }} params */
+const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 272, height: 112 };
 // Tall enough for a grown task and its /skill suggestions, and the Space and Lead selects.
@@ -458,7 +464,7 @@ export default class Agents extends View {
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
-      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
+      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 2 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
       .child(div().min_w(0).truncate().child(g.title))
@@ -472,7 +478,8 @@ export default class Agents extends View {
   // An agent's right-click menu: Rename, Pin (By status only) and Close.
   /** @param {string} address */
   openAgentMenu(address) {
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address } } });
+    // Rename, (Pin), Close; one line.
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: isPinnable() ? 3 : 2, lines: 1 }), props: { agentMenu: { address } } });
   }
 
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's

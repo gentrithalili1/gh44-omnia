@@ -28,7 +28,13 @@ const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const EDIT_BOX = { width: 272, height: 188 };
 const MACHINE_EDIT_BOX = { width: 272, height: 112 };
-const MENU_BOX = { width: 208, height: 200 };
+const MENU_WIDTH = 208;
+// A menu's popup fits its items: rows of 30, a line of 9 between groups, 5 of padding each side, and the border.
+const MENU_ROW = 30;
+const MENU_LINE = 9;
+const MENU_FRAME = 12;
+/** @param {{ rows: number, lines: number }} params */
+const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // The agents mod's New agent box: it owns the form and starts Claude.
 const NEW_AGENT_BOX = { width: 440, height: 320 };
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
@@ -362,7 +368,11 @@ export default class Spaces extends View {
   // A popup is as tall as its items; height is only the most.
   menu(w) {
     const g = this.git[where(w, panes())] ?? null;
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...MENU_BOX, props: { spaceMenu: { id: w.id, isRepo: Boolean(g), isWorktree: Boolean(g?.linked) } } });
+    const isRepo = Boolean(g);
+    const isWorktree = Boolean(g?.linked);
+    // New agent, New tab, (two worktree items), Rename, (Remove worktree), Close; two lines.
+    const box = getMenuBox({ rows: 4 + (isRepo ? 2 : 0) + (isWorktree ? 1 : 0), lines: 2 });
+    openOverlay({ mod: "gh44-spaces", kind: "popup", ...box, props: { spaceMenu: { id: w.id, isRepo, isWorktree } } });
   }
 
   openEdit(w) {
@@ -455,7 +465,7 @@ export default class Spaces extends View {
         .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
         .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
         .cursor_pointer()
-        .on_mouse_down("right", () => openOverlay({ mod: "gh44-spaces", kind: "popup", ...MENU_BOX, props: { machineMenu: { machine: m } } }))
+        .on_mouse_down("right", () => openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: 3, lines: 1 }), props: { machineMenu: { machine: m } } }))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);

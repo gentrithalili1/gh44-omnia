@@ -132,7 +132,8 @@ ui_draw_list() {
 # up over it; a taller one is asked as typed numbers.
 ui_list_mode() {
   local rows
-  rows=$(stty size < /dev/tty 2> /dev/null | cut -d' ' -f1 || true)
+  # Braced, so a missing /dev/tty (no terminal, as with --yes from a script) says nothing.
+  rows=$({ stty size < /dev/tty; } 2> /dev/null | cut -d' ' -f1 || true)
   if [ "$UI_MODE" = tty ] && [ -n "$rows" ] && [ "$(($1 + 2))" -ge "$rows" ]; then echo plain; else echo "$UI_MODE"; fi
 }
 

@@ -107,6 +107,20 @@ const SEARCH_HINT_MIN_WIDTH = 210;
 const isSearchShown = () => window()?.platform === "macos" && !window()?.fullscreen && !narrow();
 const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_PX : 0);
 const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= getFoldedPx();
+// On the rail a section folds to its header: kept apart from the block's size, which the rail sets.
+const RAIL_FOLDED_STORE = "omnia.rail.folded";
+const isRailFolded = (id) => Boolean((shared(RAIL_FOLDED_STORE) ?? {})[id]);
+function toggleRailFold(id) {
+  const folded = shared(RAIL_FOLDED_STORE) ?? {};
+  setShared(RAIL_FOLDED_STORE, { ...folded, [id]: !folded[id] });
+}
+/** @param {Record<string, any>} t the theme @param {{ id: string, isClosed: boolean, label: string, onClick: () => void }} params */
+function railFoldButton(t, { id, isClosed, label, onClick }) {
+  return div().id(id).size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.unknown)
+    .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isClosed ? `Show ${label}` : `Fold ${label}`)
+    .on_click(onClick)
+    .child(svg(icon(isClosed ? "chevron-right" : "chevron")).size(12));
+}
 function toggleFold() {
   const weights = shared(WEIGHT_STORE) ?? {};
   if (isFolded()) {
@@ -830,7 +844,8 @@ export default class Spaces extends View {
     if (p.spaceMenu) return this.renderMenu(t);
     if (p.machineMenu) return this.renderMachineMenu(t);
     const collapsed = narrow();
-    const folded = !collapsed && isFolded();
+    const isRailClosed = collapsed && isRailFolded(BLOCK_ID);
+    const folded = (!collapsed && isFolded()) || isRailClosed;
     const sp = spaces();
     const ids = new Set(sp.map(s => s.id));
     const saved = shared(COLORS_STORE) ?? {};
@@ -851,7 +866,7 @@ export default class Spaces extends View {
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(PARENTS_STORE) ?? {})) setShared(PARENTS_STORE, parents);
     const list = this.grouped(t, collapsed);
-    fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });
+    fitRail("spaces", { px: getHeaderPx() + (isRailClosed ? 0 : list.length * RAIL_STEP + 6) });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(s => s.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -863,7 +878,8 @@ export default class Spaces extends View {
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
       .child(h_flex().h(getHeaderPx()).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
-        .when(collapsed, el => el.pl(0).pr(0).justify_center())
+        .when(collapsed, el => el.pl(0).pr(0).gap(2).justify_center()
+          .child(railFoldButton(t, { id: "spaces-rail-fold", isClosed: isRailClosed, label: "spaces", onClick: () => toggleRailFold(BLOCK_ID) })))
         .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleFold())
           .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))

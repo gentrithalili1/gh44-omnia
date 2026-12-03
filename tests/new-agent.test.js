@@ -57,9 +57,11 @@ test("the naming call is a bare Haiku call with the task last", () => {
   assert.equal(args.includes("--strict-mcp-config"), true);
 });
 
-test("repo choices: each open space's repo once, the box's own space's first", () => {
-  const spaces = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
-  const repoOf = { a: "/w/web", b: "/w/api", c: "/w/web", d: "/w/docs" };
+test("repo choices: each open space's repo on this computer once, the box's own space's first", () => {
+  const spaces = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }];
+  const at = (machine, dir) => JSON.stringify([machine, dir]);
+  const repoOf = { a: at(null, "/w/web/.git"), b: at(null, "/w/api/.git"), c: at(null, "/w/web/.git"), d: at(null, "/w/docs/.git"), e: at("vps", "/srv/x/.git") };
   assert.deepEqual(getRepoChoices({ spaces, repoOf, space: "b", limit: 2 }), [{ id: "repo:/w/api", name: "api" }, { id: "repo:/w/web", name: "web" }]);
   assert.deepEqual(getRepoChoices({ spaces, repoOf, space: null, limit: 5 }).map((r) => r.name), ["web", "api", "docs"]);
+  assert.deepEqual(getRepoChoices({ spaces, repoOf: { a: "not json" }, space: "a", limit: 5 }), []);
 });

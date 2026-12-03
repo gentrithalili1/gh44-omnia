@@ -31,11 +31,26 @@ export const REPO_PREFIX = "repo:";
 /** @param {string} folder */
 export const getRepoName = (folder) => folder.replace(/\/+$/, "").split("/").pop() ?? folder;
 
-// The repos the box offers: each open space's repo once, the box's own space's first, then Herdr's order.
+// A space's repo as the omnia spaces list stores it: JSON [machine, "<repo>/.git"]. Its folder when
+// it is on this computer (herdr-open-work runs here), else null.
+/** @param {unknown} stored @returns {string | null} */
+export const readRepoFolder = (stored) => {
+  try {
+    const value = typeof stored === "string" ? JSON.parse(stored) : null;
+    if (!Array.isArray(value) || value[0] !== null || typeof value[1] !== "string") return null;
+    return value[1].replace(/\/\.git\/?$/, "") || null;
+  } catch {
+    return null;
+  }
+};
+
+// The repos the box offers: each open space's repo on this computer once, the box's own space's
+// first, then Herdr's order.
 /** @param {{ spaces: { id: string }[], repoOf: Record<string, string>, space: string | null, limit: number }} params @returns {{ id: StartWhere, name: string }[]} */
 export const getRepoChoices = ({ spaces, repoOf, space, limit }) => {
-  const own = space ? repoOf[space] : null;
-  const folders = [...new Set([...(own ? [own] : []), ...spaces.map((s) => repoOf[s.id]).filter(Boolean)])];
+  const own = space ? readRepoFolder(repoOf[space]) : null;
+  const all = spaces.map((s) => readRepoFolder(repoOf[s.id])).filter((f) => typeof f === "string");
+  const folders = [...new Set([...(own ? [own] : []), ...all])];
   return folders.slice(0, limit).map((folder) => ({ id: /** @type {StartWhere} */ (`${REPO_PREFIX}${folder}`), name: getRepoName(folder) }));
 };
 

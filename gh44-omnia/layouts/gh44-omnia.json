@@ -295,7 +295,7 @@
     "pane_gaps": {
       "kind": "choice",
       "label": "Panes",
-      "description": "Flat, or every region as its own card with one gap and one corner radius.",
+      "description": "Space between cards: sidebar, panes and panel. Corners grow with it.",
       "default": "4",
       "choices": [
         {
@@ -304,15 +304,15 @@
         },
         {
           "value": "4",
-          "label": "Islands: 4 gap, 8 radius"
+          "label": "4"
         },
         {
           "value": "6",
-          "label": "Islands: 6 gap, 10 radius"
+          "label": "6"
         },
         {
           "value": "8",
-          "label": "Roomy: 8 gap, 12 radius"
+          "label": "8"
         }
       ],
       "set": {

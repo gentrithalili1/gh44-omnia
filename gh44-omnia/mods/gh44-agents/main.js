@@ -508,6 +508,13 @@ export default class Agents extends View {
         .child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
   }
 
+  // The agent's icon with its status as a badge on the bottom right, as the rail and the rows show it.
+  agentBadge(t, a, { isLead = false, size = AGENT_ICON } = {}) {
+    return h_flex().relative().flex_none()
+      .child(this.agentIcon(t, { program: a?.program, isLead, size }))
+      .when(Boolean(a), (el) => el.child(div().absolute().right(-6).bottom(-6).child(this.status(t, a))));
+  }
+
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
   // Calm (a row that doesn't wait on me): fainter tint, its colour mixed toward the muted text.
   spaceTag(t, space, name, isCalm = false) {
@@ -621,7 +628,7 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
-      .child(this.agentIcon(t, { program: a?.program, isLead: isLeadRow }))
+      .child(this.agentBadge(t, a, { isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
@@ -633,8 +640,7 @@ export default class Agents extends View {
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
       // Its space's chip sits at the right, before the status, when the row is out of its space's group.
       .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
-      .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
-      .when(Boolean(a), (e) => e.child(this.status(t, a)));
+      .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })));
     return el;
   }
 
@@ -682,13 +688,12 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentIcon(t, { program: a?.program, isLead: true }))
+      .child(this.agentBadge(t, a, { isLead: true }))
       .child(div().id(`lh-name-${lead.address}`).flex_none().max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())
-      .child(this.spaceTag(t, lead.space, spaceName))
-      .when(Boolean(a), (e) => e.child(this.status(t, a)));
+      .child(this.spaceTag(t, lead.space, spaceName));
   }
 
   // A group and what is under it, as the view draws it.
@@ -751,10 +756,9 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentIcon(t, { program: k.program, size: SUB_AGENT_ICON })))
+      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
-      .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)))
-      .child(this.status(t, { status: st }));
+      .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }
 
   // ── Popups ──
@@ -1179,8 +1183,7 @@ export default class Agents extends View {
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(this.agentIcon(t, { program: a.program }))
-      .child(div().absolute().right(-2).bottom(-2).child(this.status(t, a))));
+      .child(this.agentBadge(t, a)));
     fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
       ? order.map((address) => compactRow(byAddress.get(address)))

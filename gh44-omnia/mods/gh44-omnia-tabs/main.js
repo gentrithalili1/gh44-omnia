@@ -11,6 +11,9 @@ const PANEL_BY_COMMAND = { files: "files", changes: "changes", work: "omnia" };
 const TAB_HEIGHT = 35;
 // Islands draws tabs as pills, the height of the panel buttons, centered in the bar.
 const PILL_HEIGHT = 28;
+// Islands: pills sit centered on the sidebar's search field, 11 px down from the bar's top (Herdr's sheet-side top row).
+const PILL_TOP = 11;
+const PILL_GAP = 4;
 const NARROW_TAB_WIDTH = 145;
 const COMPACT_ROW_ROOM = 90;
 
@@ -246,9 +249,12 @@ export default class Tabs extends View {
     const rowWidth = /** @type {number} */ (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
     const restore = sidebar?.hidden ? 28 : 0;
+    const isPill = layoutOptions().pane_style === "islands";
+    // Islands: the first tab and the last panel button meet the cards' edges below, a pane gap in from the window.
+    const paneGap = Number(layoutOptions().pane_gaps) || 4;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < COMPACT_ROW_ROOM;
-    const left = Math.max(compact ? 4 : 11, lightsPadding);
-    const right = compact ? 4 : 12;
+    const left = isPill ? Math.max(sidebar?.hidden ? paneGap : 0, lightsPadding) : Math.max(compact ? 4 : 11, lightsPadding);
+    const right = isPill ? paneGap : compact ? 4 : 12;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panel buttons: labels, then icons only.
@@ -260,7 +266,6 @@ export default class Tabs extends View {
     const narrowTab = tabWidth < NARROW_TAB_WIDTH;
 
     const stop = (_e, cx) => cx.stop_propagation();
-    const isPill = layoutOptions().pane_style === "islands";
     /** @param {string} id @param {any} icon @param {string} label @param {(e: any, cx: any) => void} action @param {boolean} [round] @param {number} [size] */
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -319,7 +324,7 @@ export default class Tabs extends View {
     /** @param {string} name */
     const windowIcon = name => svg(`mods/gh44-omnia-tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
-    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
+    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right).when(isPill, el => el.pt(PILL_TOP))
       .on_size_change((/** @type {{ width: number }} */ { width }, cx) => {
         if (width === this.rowWidth) return;
         this.rowWidth = width;
@@ -334,7 +339,7 @@ export default class Tabs extends View {
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)))))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center()).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center().gap(PILL_GAP)).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))

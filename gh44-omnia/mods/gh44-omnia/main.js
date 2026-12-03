@@ -2729,10 +2729,11 @@ export default class Hub extends View {
       const result = cache.get(key)?.result;
       return result?.status === "success" ? (result.total ?? result.items.length) : null;
     };
-    return v_flex().id("hub").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
+    // Flat on the layout's sheet: the sheet draws the rounded edge, its divider the line beside the terminals.
+    return v_flex().id("hub").size_full().min_h(0).overflow_hidden().bg(t.background)
       .text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx))
-      .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.surface).border_b(1).border_color(t.border)
+      .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.background).border_b(1).border_color(t.border)
         // Let go anywhere else in the bar: the drag ends where it was.
         .on_mouse_up("left", (_e, cx) => { if (this.tabDrag) { this.tabDrag = null; cx.notify(); } })
         // Tabs scroll sideways in a narrow panel; refresh and settings stay pinned on the right.

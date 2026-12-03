@@ -130,6 +130,8 @@ const BLOCK_ID = "agents";
 const WEIGHT_STORE = "omnia.section.weights";
 // The header's height plus the top border.
 const HEADER_PX = 34;
+// A rail cell's width, the same in every sidebar list.
+const RAIL_CELL = 32;
 const FOLDED_PX = HEADER_PX + 1;
 const isSectionFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= FOLDED_PX;
 function toggleSectionFold() {
@@ -141,15 +143,6 @@ function toggleSectionFold() {
   const weight = find(layout(), BLOCK_ID)?.size?.weight;
   if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
-}
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
 }
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
@@ -1160,13 +1153,13 @@ export default class Agents extends View {
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
     const ctx = { model, now, shown };
 
-    const compactRow = (a, i) => h_flex()
-      .id(`ag-${a.address}`).h(26).mx(6).px(2).rounded(6).flex_none().items_center().gap(4)
+    const compactRow = (a, i) => h_flex().flex_none().justify_center().child(h_flex()
+      .id(`ag-${a.address}`).w(RAIL_CELL).h(26).rounded(6).flex_none().items_center().justify_center().gap(2)
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
-      .child(this.status(t, a));
+      .child(div().whitespace_nowrap().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
+      .child(this.status(t, a)));
     const rows = collapsed
       ? order.map((address, i) => compactRow(byAddress.get(address), i))
       : groups.flatMap((g) => this.groupTree(t, g, ctx));
@@ -1196,8 +1189,8 @@ export default class Agents extends View {
           .child(svg(icon("view")).size(14)))))
       .when(model.list.length === 0 && !collapsed && !isFolded, (el) =>
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
-      .when(!isFolded, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
-      .when(collapsed, (el) => el.child(h_flex().h(28).items_center().justify_center()
-        .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
+      .when(!isFolded && !collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
+      // The rail has no room for a scrollbar: it would push its cells off center.
+      .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).gap(2).overflow_y_scroll().children(rows)));
   }
 }

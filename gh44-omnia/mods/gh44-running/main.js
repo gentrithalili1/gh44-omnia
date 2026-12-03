@@ -22,6 +22,8 @@ import {
 } from "./running.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
 
+// A rail cell's width, the same in every sidebar list.
+const RAIL_CELL = 32;
 const BLOCK_ID = "running";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
 const FILLS_STORE = "omnia.space.fills";
@@ -436,11 +438,11 @@ export default class Running extends View {
 
   // The sidebar's rail: one icon per terminal, its tab on click.
   compactRow(t, r) {
-    return h_flex().id(`run-${r.pane}`).h(26).mx(6).rounded(6).flex_none().items_center().justify_center()
+    return h_flex().flex_none().justify_center().child(h_flex().id(`run-${r.pane}`).w(RAIL_CELL).h(26).rounded(6).flex_none().items_center().justify_center()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover)).tooltip(r.title)
       .on_click(() => run("pane.focus", { pane: r.pane }))
-      .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted));
+      .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted)));
   }
 
   // What an empty list says, per filter.
@@ -495,6 +497,7 @@ export default class Running extends View {
         : rows.map((r) => (collapsed ? this.compactRow(t, r) : this.row(t, r)));
     return v_flex().id("running-root").size_full().min_h(0).border_t(1).border_color(t.border).text_size(13)
       .when(!collapsed, (el) => el.child(header))
-      .when(!folded, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)));
+      .when(!folded && !collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)))
+      .when(collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pt(4).pb(10).gap(2).overflow_y_scroll().children(body)));
   }
 }

@@ -143,6 +143,38 @@ test("a done agent: done, and the button is the case's main action again", () =>
   assert.equal(action({ isMergeReady: true, agent: { status: "done", tabName: "#14 plan", since: null } }).kind, "merge");
 });
 
+// An Overview row: its agent is the focused one, so the button runs the case's skill there.
+const inAgent = ({ status, since = null, ...params }) => action({
+  skill: "gh44-address-review", now: NOW, runsInAgent: true, agent: { status, tabName: "WEB-412 implement", since }, ...params,
+});
+
+test("a row that runs in its agent: a working or idle agent gives the case's skill, with the agent's status", () => {
+  const working = inAgent({ status: "working", since: NOW - 12 * MINUTE });
+  assert.equal(working.kind, "skill");
+  assert.equal(working.label, "address-review");
+  assert.equal(working.skill, "gh44-address-review");
+  assert.equal(working.style, "suggested");
+  assert.equal(working.tip, "/gh44-address-review in WEB-412 implement");
+  assert.deepEqual(working.status, { tone: "working", text: "working", elapsed: "12m" });
+  const idle = inAgent({ status: "idle" });
+  assert.equal(idle.kind, "skill");
+  assert.deepEqual(idle.status, { tone: "idle", text: "idle", elapsed: null });
+});
+
+test("a row that runs in its agent: a done agent hands the button to its case's after done, like the GitHub tab", () => {
+  const done = inAgent({ status: "done", afterDone: "gh44-code-review" });
+  assert.equal(done.kind, "skill");
+  assert.equal(done.skill, "gh44-code-review");
+  assert.deepEqual(done.status, { tone: "done", text: "done", elapsed: null });
+  assert.equal(inAgent({ status: "done" }).skill, "gh44-address-review");
+});
+
+test("a row that runs in its agent: one that needs you is answered first; a space on its branch is not resumed", () => {
+  assert.equal(inAgent({ status: "blocked" }).label, "answer");
+  assert.equal(inAgent({ status: "idle", spaceName: "web-412" }).kind, "skill");
+  assert.equal(inAgent({ status: "idle", skill: "ask" }).tip, "Asks WEB-412 implement to read it and wait for your questions");
+});
+
 test("no start time from Herdr: no elapsed time", () => {
   assert.equal(agentOn({ status: "working" }).status.elapsed, null);
   assert.equal(action({ skill: "gh44-plan" }).status, null);

@@ -513,8 +513,8 @@ export class OncallView {
       oncall: { decision: d, config: runConfig, caseWhere: caseRun.where, isTriaging },
     };
     const holder = { ...getCaseLook(situation), tip: d.severity ? `${d.severity} · ${OUTCOME_TIP[d.outcome]}` : OUTCOME_TIP[d.outcome] };
-    /** @param {import("../row-action.js").OncallMenuId} actionId */
-    const runAction = (actionId) => runOncallAction({ action: actionId, decision: d, config: runConfig });
+    /** @param {{ action: import("../row-action.js").OncallMenuId }} params */
+    const runAction = ({ action: actionId }) => runOncallAction({ action: actionId, decision: d, config: runConfig });
     const openDetails = () => {
       const details = getRowDetails({ row: { kind: "decision", decision: d }, skills: rowSkills, menu: sections, agent: rowAgent, worktree: null, repoMain: null, main: action.skill, now });
       const rowActions = sections.flatMap((section) => section.items).flatMap((item) => (item.kind === "oncall" ? [{ id: item.id, ...ONCALL_MENU_ITEMS[item.id] }] : []));

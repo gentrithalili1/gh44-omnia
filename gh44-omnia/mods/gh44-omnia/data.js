@@ -39,8 +39,8 @@ export const readFocusedTab = pick(context.readFocusedTab, () => demoContext.toF
 export const readLinkLabels = pick(context.readLinkLabels, demoContext.readLinkLabels);
 export const loadTranscript = pick(context.loadTranscript, demoContext.loadTranscript);
 export const forgetTranscript = pick(context.forgetTranscript, () => {});
-export const loadTicket = pick(context.loadTicket, demoContext.loadTicket);
-export const loadPullRequest = pick(context.loadPullRequest, demoContext.loadPullRequest);
+export const loadLinkedTicket = pick(linear.loadIssue, demoContext.loadLinkedTicket);
+export const loadLinkedPullRequest = pick(github.loadPullRequest, demoContext.loadLinkedPullRequest);
 export const loadSlackCache = pick(context.loadSlackCache, demoContext.loadSlackCache);
 // Demo mode saves nothing.
 export const saveSlackRead = pick(context.saveSlackRead, async ({ cache, url, entry }) => ({ ...cache, [url]: entry }));
@@ -56,6 +56,8 @@ export const runGather = pick(context.runGather, async () => {
 export const openLink = pick(context.openLink, async () => true);
 // Demo mode copies only: nothing is pasted into a real terminal.
 export const pasteIntoAgent = pick(context.pasteIntoAgent, () => false);
+// Demo mode types nothing into a real agent.
+export const runInAgent = pick(context.runInAgent, async () => ({ status: /** @type {const} */ ("success") }));
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.

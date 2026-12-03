@@ -3,6 +3,7 @@
 // app link each opens with, the saved summary and the markdown sent to the agent.
 // Pure, so tests/ can load it without Herdr.
 import { formatElapsed } from "../row-action.js";
+import { ASK_ACTION, getAskPrompt } from "../settings.js";
 
 // A Linear key: 2 to 6 letters, a dash, a number ("WEB-412").
 const WHOLE_TICKET_ID = /^[A-Z]{2,6}-\d+$/;
@@ -260,138 +261,19 @@ export function readTranscript(text) {
 
 // A ticket's or a PR's details are fetched again once older than this; switching agents shows the cache.
 export const QUICK_CHECK_MS = 5 * 60_000;
-const NO_AUTHOR = "Someone";
-const LINEAR_KEY_MESSAGE = "Add your Linear key in ⚙ › Linear to see the ticket.";
-const LOADING = "Loading…";
 
 /** @typedef {{ author: string, body: string, createdAt: string }} LinearComment */
-/** @typedef {{ status: "error", reason: "auth" | "notFound" | "failed", message: string }} SourceError */
-/**
- * @typedef {{ status: "success", ticket: { id: string, title: string, state: string, url: string, description: string },
- *   comments: LinearComment[] }} LinearContext
- */
+/** @typedef {{ status: "error", reason: "auth" | "notFound" | "failed", message?: string }} SourceError */
 /** @typedef {"open" | "draft" | "merged" | "closed"} PullRequestState */
-/** @typedef {"approved" | "changesRequested" | "reviewRequired" | "none"} ReviewState */
-/** @typedef {"passing" | "failing" | "pending" | "none"} ChecksState */
-/**
- * @typedef {{ status: "success", number: number, title: string, url: string, state: PullRequestState, review: ReviewState,
- *   checks: ChecksState, body: string }} PullRequestDetails
- */
+// A linked ticket (linear.js loadIssue): the Linear list's issue, with its text for the summary.
+/** @typedef {{ status: "success", issue: import("../linear.js").Issue, description: string, comments: LinearComment[] }} LinkedTicket */
+// A linked PR (github.js loadPullRequest): the GitHub list's item, its own state and its body.
+/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState, body: string }} LinkedPullRequest */
+/** @typedef {LinkedTicket | SourceError} LinkedTicketResult */
+/** @typedef {LinkedPullRequest | SourceError} LinkedPullRequestResult */
 /** @typedef {"ticket" | "pr" | "slack" | "doc"} LinkKind */
-// A row of the links view. at: a Slack thread's time, formatted by the view.
-/** @typedef {{ id: string, keyText: string, title: string, sub: string, url: string | null, at: number | null }} LinkRow */
-/** @typedef {{ kind: LinkKind, rows: LinkRow[] }} LinkSection */
-/** @typedef {Record<string, LinearContext | SourceError>} TicketDetails */
-/** @typedef {Record<string, PullRequestDetails | SourceError>} PullRequestDetailsByUrl */
-
-// Linear's answer to the ticket query (client.js), or why there is none.
-/** @param {{ status: "success", data: unknown } | { status: "error", reason: string, message?: string }} result @returns {LinearContext | SourceError} */
-export function toLinearContext(result) {
-  if (result.status === "error") {
-    if (result.reason === "auth") return { status: "error", reason: "auth", message: result.message ? `${result.message}. ${LINEAR_KEY_MESSAGE}` : LINEAR_KEY_MESSAGE };
-    return { status: "error", reason: "failed", message: result.message || "Linear did not answer" };
-  }
-  const issue = toRecord(result.data).issue;
-  if (!issue || typeof issue !== "object") return { status: "error", reason: "notFound", message: "Linear has no ticket with this ID" };
-  const n = toRecord(issue);
-  const comments = toList(toRecord(n.comments).nodes).map((c) => ({ author: toText(c?.user?.name) || NO_AUTHOR, body: toText(c?.body), createdAt: toText(c?.createdAt) }));
-  return {
-    status: "success",
-    ticket: { id: toText(n.identifier), title: toText(n.title), state: toText(toRecord(n.state).name), url: toText(n.url), description: toText(n.description) },
-    comments,
-  };
-}
-
-const FAILED_CONCLUSIONS = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
-const PENDING_STATES = new Set(["PENDING", "EXPECTED"]);
-
-// Every check in one word: one failed is failing, else one still running is pending.
-/** @param {unknown[]} rollup @returns {ChecksState} */
-const toChecksState = (rollup) => {
-  const checks = rollup.map(toRecord);
-  if (checks.length === 0) return "none";
-  if (checks.some((c) => FAILED_CONCLUSIONS.has(toText(c.conclusion)) || FAILED_CONCLUSIONS.has(toText(c.state)))) return "failing";
-  if (checks.some((c) => (c.status !== undefined && c.status !== "COMPLETED") || PENDING_STATES.has(toText(c.state)))) return "pending";
-  return "passing";
-};
-
-/** @param {Record<string, any>} pr @returns {PullRequestState} */
-const toPullRequestState = (pr) => {
-  if (pr.state === "MERGED") return "merged";
-  if (pr.state === "CLOSED") return "closed";
-  return pr.isDraft === true ? "draft" : "open";
-};
-
-/** @type {Record<string, ReviewState>} */
-const REVIEW_STATES = { APPROVED: "approved", CHANGES_REQUESTED: "changesRequested", REVIEW_REQUIRED: "reviewRequired" };
-
-// `gh pr view --json number,title,url,state,isDraft,reviewDecision,statusCheckRollup,body`, or why there is none.
-/** @param {string | null} output @returns {PullRequestDetails | SourceError} */
-export function toPullRequestDetails(output) {
-  let value;
-  try {
-    value = output === null ? null : JSON.parse(output);
-  } catch {
-    value = null;
-  }
-  const pr = toRecord(value);
-  if (typeof pr.number !== "number") return { status: "error", reason: "failed", message: "gh could not read this PR. Are you logged in to gh?" };
-  return {
-    status: "success", number: pr.number, title: toText(pr.title), url: toText(pr.url),
-    state: toPullRequestState(pr), review: REVIEW_STATES[toText(pr.reviewDecision)] ?? "none", checks: toChecksState(toList(pr.statusCheckRollup)), body: toText(pr.body),
-  };
-}
-
-/** @param {SlackThreadInfo | undefined} info */
-const getSlackThreadTitle = (info) => (info ? formatSlackThread({ info, isQuoted: false }) : "Slack thread");
-
-/** @type {Record<PullRequestState, string>} */
-const PULL_REQUEST_STATE_TEXT = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
-/** @type {Record<ReviewState, string | null>} */
-const REVIEW_TEXT = { approved: "Approved", changesRequested: "Changes requested", reviewRequired: "Needs review", none: null };
-/** @type {Record<ChecksState, string | null>} */
-const CHECKS_TEXT = { passing: "Checks passing", failing: "Checks failing", pending: "Checks running", none: null };
-
-/** @param {PullRequestDetails} pr */
-const describePullRequest = (pr) => (pr.state === "merged" || pr.state === "closed"
-  ? PULL_REQUEST_STATE_TEXT[pr.state]
-  : [PULL_REQUEST_STATE_TEXT[pr.state], REVIEW_TEXT[pr.review], CHECKS_TEXT[pr.checks]].filter((part) => part !== null).join(" · "));
-
-// The links view's sections, each with its rows; none when the agent has no links.
-/**
- * @param {{ links: AgentLinks, tickets: TicketDetails, pullRequests: PullRequestDetailsByUrl, slackThreads?: SlackThreadsByUrl }} params
- * @returns {LinkSection[]}
- */
-export function toLinkSections({ links, tickets, pullRequests, slackThreads = {} }) {
-  const { ticket } = links;
-  const details = ticket ? tickets[ticket.id] : undefined;
-  /** @type {LinkSection[]} */
-  const sections = [
-    {
-      kind: "ticket",
-      rows: ticket ? [{
-        id: ticket.id, keyText: ticket.id, at: null,
-        title: details?.status === "success" ? details.ticket.title : ticket.id,
-        sub: details ? (details.status === "success" ? details.ticket.state : details.message) : LOADING,
-        url: details?.status === "success" ? details.ticket.url : ticket.url,
-      }] : [],
-    },
-    {
-      kind: "pr",
-      rows: links.pullRequests.map(/** @returns {LinkRow} */ (link) => {
-        const pr = pullRequests[link.url];
-        return {
-          id: link.url, keyText: `#${link.number}`, url: link.url, at: null,
-          title: pr?.status === "success" ? pr.title : `${link.repo} #${link.number}`,
-          sub: pr ? (pr.status === "success" ? describePullRequest(pr) : pr.message) : LOADING,
-        };
-      }),
-    },
-    { kind: "slack", rows: links.slackThreads.map(/** @returns {LinkRow} */ (thread) => ({ id: thread.url, keyText: "thread", title: getSlackThreadTitle(slackThreads[thread.url]), sub: "", url: thread.url, at: thread.at })) },
-    { kind: "doc", rows: links.docs.map(/** @returns {LinkRow} */ (doc) => ({ id: doc.url, keyText: "doc", title: doc.title, sub: "Linear", url: doc.url, at: null })) },
-  ];
-  return sections.filter((section) => section.rows.length > 0);
-}
+/** @typedef {Record<string, LinkedTicketResult>} TicketDetails */
+/** @typedef {Record<string, LinkedPullRequestResult>} PullRequestDetailsByUrl */
 
 // A fetch runs when its key (a ticket ID or a PR URL) has none yet, or its answer is older than
 // QUICK_CHECK_MS, and none is on its way.
@@ -429,6 +311,10 @@ const LINEAR_WRITE_TOOLS = [
 // text cannot close it early) for the agent and the summary, as text and not instructions.
 /** @param {{ info: SlackThreadInfo, isQuoted: boolean }} params */
 const formatSlackThread = ({ info, isQuoted }) => `${info.channel ? `${info.channel} · ` : ""}${info.author}: ${isQuoted ? JSON.stringify(info.text) : info.text}`;
+
+// A Slack row's title: the thread's channel, author and first line once read.
+/** @param {SlackThreadInfo | undefined} info */
+export const getSlackThreadTitle = (info) => (info ? formatSlackThread({ info, isQuoted: false }) : "Slack thread");
 
 /** @param {SlackThreadInfo | undefined} info */
 const quoteSlackThread = (info) => (info ? ` (${formatSlackThread({ info, isQuoted: true })})` : "");
@@ -591,7 +477,7 @@ export function toGatherInput({ prompts, links, tickets, pullRequests, slackThre
   const ticket = links.ticket
     ? details?.status === "success"
       ? {
-        id: details.ticket.id, title: details.ticket.title, state: details.ticket.state, description: cut(details.ticket.description),
+        id: details.issue.identifier, title: details.issue.title, state: details.issue.state, description: cut(details.description),
         comments: details.comments.slice(-MAX_COMMENTS).map((c) => cut(`${c.author}: ${c.body}`)),
       }
       : { id: links.ticket.id, title: "", state: "", description: "", comments: [] }
@@ -601,7 +487,7 @@ export function toGatherInput({ prompts, links, tickets, pullRequests, slackThre
     ticket,
     pullRequests: links.pullRequests.map((link) => {
       const pr = pullRequests[link.url];
-      return pr?.status === "success" ? { url: link.url, title: pr.title, body: cut(pr.body) } : { url: link.url, title: "", body: "" };
+      return pr?.status === "success" ? { url: link.url, title: pr.pr.title, body: cut(pr.body) } : { url: link.url, title: "", body: "" };
     }),
     slackThreads: links.slackThreads.map((thread) => `${thread.url}${quoteSlackThread(slackThreads[thread.url])}`),
   };
@@ -662,9 +548,9 @@ const toMarkdownLink = ({ label, url }) => (url ? `[${label}](${url})` : label);
 const toLinkLines = ({ links, tickets, slackThreads }) => {
   const { ticket } = links;
   const details = ticket ? tickets[ticket.id] : undefined;
-  const ticketTitle = details?.status === "success" ? ` ${details.ticket.title}` : "";
+  const ticketTitle = details?.status === "success" ? ` ${details.issue.title}` : "";
   return [
-    ...(ticket ? [`- Ticket: ${toMarkdownLink({ label: ticket.id, url: details?.status === "success" ? details.ticket.url : ticket.url })}${ticketTitle}`] : []),
+    ...(ticket ? [`- Ticket: ${toMarkdownLink({ label: ticket.id, url: details?.status === "success" ? details.issue.url : ticket.url })}${ticketTitle}`] : []),
     ...links.pullRequests.map((pr) => `- PR: ${toMarkdownLink({ label: `${pr.repo}#${pr.number}`, url: pr.url })}`),
     ...links.slackThreads.map((thread) => `- Slack thread: ${thread.url}${quoteSlackThread(slackThreads[thread.url])}`),
     ...links.docs.map((doc) => `- Doc: ${toMarkdownLink({ label: doc.title, url: doc.url })}`),
@@ -679,4 +565,84 @@ export function toAgentMarkdown({ links, tickets, gather, slackThreads = {} }) {
     : [];
   const linkLines = toLinkLines({ links, tickets, slackThreads });
   return [...summary, ...(linkLines.length ? [["**Links**", ...linkLines].join("\n")] : [])].join("\n\n");
+}
+
+// ---------- run in the agent ----------
+
+// A skill's name as a slash command takes it; a repo skill's comes from its folder's name.
+const SKILL_NAME = /^[\w:.-]+$/;
+// What a row sends as its ref: a PR's own URL, or a ticket ID.
+const PULL_REQUEST_REF = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+
+// What an Overview row's action sends to its agent: the skill's slash command with the PR URL or
+// ticket ID, as a new tab would start it. Ask asks the agent to read it, as Ask does in a new tab.
+// It is typed into the agent, so a skill or ref that is not one sends nothing.
+/**
+ * @param {{ skill: string, ref: string }} params
+ * @returns {{ status: "success", text: string } | { status: "error", reason: "badSkill" | "badRef" }}
+ */
+export function toAgentCommand({ skill, ref }) {
+  if (!SKILL_NAME.test(skill)) return { status: "error", reason: "badSkill" };
+  if (!PULL_REQUEST_REF.test(ref) && !WHOLE_TICKET_ID.test(ref)) return { status: "error", reason: "badRef" };
+  return { status: "success", text: skill === ASK_ACTION ? getAskPrompt(ref) : `/${skill} ${ref}` };
+}
+
+// A Slack row's Catch up: the agent reads the thread (through its Slack tools) and answers.
+/** @param {string} url */
+export const toCatchUpPrompt = (url) => `Read this Slack thread and tell me what's asked and what's new: ${url}`;
+
+// ---------- link rows ----------
+
+// What a link row's button and ▾ menu do: catch up in the agent (a Slack thread), open its page in
+// its app, or copy its link.
+/** @typedef {"catchUp" | "open" | "copy"} LinkRowAction */
+/** @typedef {{ id: LinkRowAction, label: string, icon: string, tip: string, style: import("../row-action.js").RowActionStyle }} LinkRowMain */
+
+/** @param {LinkKind} kind */
+const getLinkPage = (kind) => {
+  switch (kind) {
+    case "slack": return { label: "Open in Slack", icon: "slack" };
+    case "pr": return { label: "Open on GitHub", icon: "github" };
+    case "ticket":
+    case "doc": return { label: "Open in Linear", icon: "linear" };
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      return unknownKind;
+    }
+  }
+};
+
+// A Slack thread's row catches up in the agent (when the tab has one); any other link row (a doc, a
+// merged or closed PR, a PR or ticket that did not load) opens its page. The menu opens it or copies its link.
+/** @param {{ kind: LinkKind, hasAgent: boolean }} params @returns {{ main: LinkRowMain, sections: import("../row-action.js").RowMenuSection[] }} */
+export function getLinkRowActions({ kind, hasAgent }) {
+  const page = getLinkPage(kind);
+  /** @type {LinkRowMain} */
+  const main = kind === "slack" && hasAgent
+    ? { id: "catchUp", label: "catch up", icon: "play", style: "suggested", tip: "Ask the agent what this thread asks and what's new" }
+    : { id: "open", label: "open", icon: page.icon, style: "quiet", tip: page.label };
+  return {
+    main,
+    sections: [{ id: "links", title: null, items: [{ kind: "rowAction", id: "open", ...page }, { kind: "rowAction", id: "copy", label: "Copy link", icon: "link" }] }],
+  };
+}
+
+// ---------- hc send ----------
+
+// Why nothing was sent: the agent needs you (hc refuses a blocked program), its terminal is gone, or
+// what hc said. hc prints its error as JSON ({ "error": { "kind", "message" } }) on stderr.
+/** @typedef {"blocked" | "notFound" | "failed"} SendFailureReason */
+/** @param {string} output @returns {{ reason: SendFailureReason, message: string }} */
+export function readSendFailure(output) {
+  let error;
+  try {
+    error = toRecord(toRecord(JSON.parse(output)).error);
+  } catch {
+    error = {};
+  }
+  const message = toText(error.message) || output.trim().split("\n")[0] || "";
+  if (error.kind === "blocked") return { reason: "blocked", message };
+  if (error.kind === "not_found") return { reason: "notFound", message };
+  return { reason: "failed", message };
 }

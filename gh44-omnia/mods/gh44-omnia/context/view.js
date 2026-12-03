@@ -1,18 +1,20 @@
 // The Overview tab (id: context): every link the focused agent works with, found the way Lasso
 // finds them (its link.* labels, its Claude transcript, its branch). Free and instant: no AI and
-// no search. Linear and gh fill in each ticket's and PR's state, kept QUICK_CHECK_MS per link.
-// ✦ Summary, collapsed by default, runs haiku only on a click and is saved per agent.
+// no search. Its PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry,
+// issueEntry), loaded in their shape and kept QUICK_CHECK_MS per link; their actions run in the agent.
+// Slack threads and docs are rows in the same look. ✦ Summary, collapsed by default, runs haiku
+// only on a click and is saved per agent.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
 import { icon, palette, MONO_FONT, GUTTER } from "../ui.js";
 import { formatClock } from "../row-action.js";
 import {
-  findLinks, toLinkSections, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
-  needsSlackRead, getSlackThreadKeyOfUrl,
+  findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
+  needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
 } from "./state.js";
 import {
-  readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadTicket, loadPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
+  readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
   loadSlackCache, saveSlackRead, readSlackThread,
 } from "../data.js";
 
@@ -21,6 +23,18 @@ import {
 /** @typedef {import("./client.js").FocusedTab} FocusedTab */
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
 /** @typedef {import("./state.js").Gather} Gather */
+/** @typedef {import("./state.js").LinkedTicketResult} LinkedTicketResult */
+/** @typedef {import("./state.js").LinkedPullRequestResult} LinkedPullRequestResult */
+/** @typedef {import("./state.js").LinkRowAction} LinkRowAction */
+/** @typedef {import("herdr").AgentInfo} AgentInfo */
+// A row as the panel keeps it for the keyboard, the menu and the details (main.js handleKey).
+/**
+ * @typedef {{ id: string, url: string, element: any, primary: (cx: import("gpui-kit").Context) => void, actions: string[],
+ *   openDetails: () => void, start: (params: { skill: string, cx: import("gpui-kit").Context }) => void,
+ *   runAction?: (params: { action: LinkRowAction, cx: import("gpui-kit").Context }) => void }} OverviewRow
+ */
+// A link row's holder: its tone, glyph and tip.
+/** @typedef {{ tone: string, icon: string, tip: string }} Holder */
 
 const BADGE_SIZE = 56;
 // The transcript is looked at again after this; it is read only when it grew.
@@ -98,6 +112,38 @@ const getSectionHead = (kind) => {
   }
 };
 
+/** @param {AgentLinks} links */
+const hasAnyLink = (links) => Boolean(links.ticket) || links.pullRequests.length + links.slackThreads.length + links.docs.length > 0;
+
+const LOADING = "loading…";
+// A link row's button shows no agent status: only a PR's or ticket's case runs in the agent.
+/** @type {import("../row-action.js").RowStatus | null} */
+const NO_STATUS = null;
+// Nor a skill: its button and menu run its own actions.
+/** @type {string | null} */
+const NO_SKILL = null;
+/** @type {Record<"merged" | "closed", Holder>} */
+const ENDED_PULL_REQUEST = { merged: { tone: "neutral", icon: "check", tip: "Merged" }, closed: { tone: "neutral", icon: "x", tip: "Closed" } };
+
+// An Overview row's id: the same while its PR or ticket loads and once it has, so the selection stays.
+/** @param {string} id */
+const toRowId = (id) => `context-${id}`;
+
+// Why a PR or ticket did not load, for its row.
+/** @param {{ kind: "ticket" | "pr", error: import("./state.js").SourceError }} params */
+const getLoadErrorText = ({ kind, error }) => {
+  switch (error.reason) {
+    case "auth": return kind === "ticket" ? "Add your Linear key in ⚙ › Linear to see the ticket" : "gh is not logged in: run gh auth login";
+    case "notFound": return kind === "ticket" ? "Ticket not found" : "GitHub has no PR at this link";
+    case "failed": return error.message || "Could not load it";
+    default: {
+      /** @type {never} */
+      const unknownReason = error.reason;
+      return unknownReason;
+    }
+  }
+};
+
 /** @param {{ hasSummary: boolean, hasLinks: boolean }} params */
 const getSendNote = ({ hasSummary, hasLinks }) => {
   if (!hasSummary) return "links only";
@@ -105,9 +151,10 @@ const getSendNote = ({ hasSummary, hasLinks }) => {
 };
 
 export class ContextView {
-  /** @param {{ getPullRequests: () => { branch: string, url: string, title: string }[] }} params */
-  constructor({ getPullRequests }) {
-    this.getPullRequests = getPullRequests;
+  // hub: the panel (main.js), whose rows, strips and lists the tab shares.
+  /** @param {{ hub: import("../main.js").default }} params */
+  constructor({ hub }) {
+    this.hub = hub;
     /** @type {{ key: string, transcript: import("./state.js").Transcript, links: AgentLinks } | null} */
     this.linksMemo = null;
   }
@@ -120,7 +167,7 @@ export class ContextView {
     if (!focusedTab || !address) return { focusedTab, address, links: null, transcript: NO_TRANSCRIPT, summaryKey: null };
     const labels = readLinkLabels(address);
     const transcript = state.transcripts[address] ?? NO_TRANSCRIPT;
-    const pullRequests = this.getPullRequests();
+    const pullRequests = this.hub.contextPullRequests();
     const key = JSON.stringify([address, labels, focusedTab.branch, pullRequests.map((p) => [p.url, p.title])]);
     if (this.linksMemo?.key !== key || this.linksMemo.transcript !== transcript) {
       this.linksMemo = { key, transcript, links: findLinks({ labels, ...transcript, branch: focusedTab.branch, pullRequests }) };
@@ -168,10 +215,10 @@ export class ContextView {
     }
     if (links.ticket) {
       const id = links.ticket.id;
-      this.fetchOnce({ cx, key: id, load: async () => { state.tickets[id] = await loadTicket(id); } });
+      this.fetchOnce({ cx, key: id, load: async () => { state.tickets[id] = await loadLinkedTicket({ id }); } });
     }
     for (const pr of links.pullRequests) {
-      this.fetchOnce({ cx, key: pr.url, load: async () => { state.pullRequests[pr.url] = await loadPullRequest(pr.url); } });
+      this.fetchOnce({ cx, key: pr.url, load: async () => { state.pullRequests[pr.url] = await loadLinkedPullRequest({ url: pr.url }); } });
     }
     this.readSlackThreads({ cx, links, transcript: state.transcripts[address] ?? NO_TRANSCRIPT });
   }
@@ -289,23 +336,144 @@ export class ContextView {
     else state.openSummaries.add(key);
   }
 
-  // The links, under ✦ Summary. An agent with a transcript but no links still gets its summary,
+  // The links, under ✦ Summary: a head per kind over its rows, all direct children of the list so the
+  // keyboard can scroll to a row. An agent with a transcript but no links still gets its summary,
   // above "No links yet"; with neither, only the empty state.
   render() {
     const { focusedTab, links, transcript, summaryKey } = this.focusedLinks();
+    this.hub.visible.context = [];
     if (!focusedTab || !links || !summaryKey) return this.empty();
-    const slackThreads = getSlackThreads({ links, transcript });
-    const sections = toLinkSections({ links, tickets: state.tickets, pullRequests: state.pullRequests, slackThreads });
     const hasTranscript = transcript.sessionId !== null;
-    if (sections.length === 0 && !hasTranscript) return this.empty();
+    const hasLinks = hasAnyLink(links);
+    if (!hasLinks && !hasTranscript) return this.empty();
     const gather = state.gathers[summaryKey] ?? null;
-    const hasLinks = sections.length > 0;
+    const runIn = focusedTab.agent;
+    const slackThreads = getSlackThreads({ links, transcript });
+    /** @type {{ kind: LinkKind, rows: OverviewRow[] }[]} */
+    const sections = [
+      { kind: "ticket", rows: links.ticket ? [this.ticketRow({ ticket: links.ticket, runIn })] : [] },
+      { kind: "pr", rows: links.pullRequests.map((link) => this.pullRequestRow({ link, runIn })) },
+      { kind: "slack", rows: links.slackThreads.map((thread) => this.linkRow({
+        kind: "slack", id: thread.url, url: thread.url, title: getSlackThreadTitle(slackThreads[thread.url]), ref: "thread",
+        facts: [formatClock({ at: thread.at, now: Date.now() })], holder: { tone: "neutral", icon: "slack", tip: "Slack thread" }, runIn,
+      })) },
+      { kind: "doc", rows: links.docs.map((doc) => this.linkRow({
+        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "linear", tip: "Linear doc" }, runIn,
+      })) },
+    ];
+    /** @type {any[]} */
+    const children = hasTranscript ? [this.summarySection({ key: summaryKey, links, transcript })] : [];
+    /** @type {(OverviewRow & { index: number })[]} */
+    const selectable = [];
+    for (const section of sections.filter((s) => s.rows.length > 0)) {
+      children.push(this.sectionHead({ kind: section.kind, count: section.rows.length }));
+      for (const row of section.rows) {
+        selectable.push({ ...row, index: children.length });
+        children.push(row.element);
+      }
+    }
+    this.hub.visible.context = selectable;
     return v_flex().id("context").flex_1().min_h(0)
-      .child(v_flex().id("context-body").flex_1().min_h(0).px(GUTTER).pt(12).pb(16).gap(14).overflow_y_scrollbar()
-        .when(hasTranscript, (el) => el.child(this.summarySection({ key: summaryKey, links, transcript })))
-        .when(hasLinks, (el) => el.children(sections.map((section) => this.section(section))))
+      .child(v_flex().id("context-body").flex_1().min_h(0).pt(12).pb(16).overflow_y_scrollbar().track_scroll(this.hub.scroll)
+        .on_mouse_down("left", () => this.hub.handle.focus())
+        .children(children)
         .when(!hasLinks, (el) => el.child(this.empty())))
       .when(hasLinks || Boolean(gather), (el) => el.child(this.sendFooter({ focusedTab, links, gather, hasLinks })));
+  }
+
+  // The ticket: the Linear tab's row once known (loaded here, else from the Linear list), its actions
+  // run in the agent. Without an agent, or before it is known, a link row that opens it.
+  /** @param {{ ticket: import("./state.js").TicketRef, runIn: AgentInfo | null }} params @returns {OverviewRow} */
+  ticketRow({ ticket, runIn }) {
+    const details = state.tickets[ticket.id];
+    const issue = details?.status === "success" ? details.issue : this.hub.findListedIssue(ticket.id);
+    if (issue && runIn) return this.hub.issueEntry({ issue, showAssignee: true, isOverview: true, runIn, rowId: toRowId(ticket.id) });
+    if (issue) {
+      return this.linkRow({
+        kind: "ticket", id: ticket.id, url: issue.url, title: issue.title, ref: issue.identifier, facts: [issue.state], runIn,
+        holder: { tone: "neutral", icon: "linear", tip: issue.state },
+      });
+    }
+    const error = details?.status === "error" ? getLoadErrorText({ kind: "ticket", error: details }) : null;
+    return this.linkRow({
+      kind: "ticket", id: ticket.id, url: ticket.url, title: ticket.id, ref: ticket.id, runIn, isLoading: error === null,
+      facts: [error ?? LOADING], holder: { tone: "neutral", icon: "linear", tip: "Ticket" },
+    });
+  }
+
+  // A PR: the GitHub tab's row while it is open (loaded here, else from a GitHub list), its actions run
+  // in the agent. Else a link row that opens it: with no agent, or saying it was merged or closed, or
+  // why it did not load.
+  /** @param {{ link: import("./state.js").PullRequestLink, runIn: AgentInfo | null }} params @returns {OverviewRow} */
+  pullRequestRow({ link, runIn }) {
+    const details = state.pullRequests[link.url];
+    const loaded = details?.status === "success" ? details : null;
+    const pr = loaded?.pr ?? this.hub.findListedPullRequest(link.url);
+    const ended = loaded?.state === "merged" || loaded?.state === "closed" ? loaded.state : null;
+    const group = pr && !ended ? this.hub.pullRequestGroupOf(pr) : null;
+    if (pr && group && runIn) return this.hub.pullRequestEntry({ pr, group, isOverview: true, runIn, rowId: toRowId(link.url) });
+    const fact = ended ?? group?.label ?? (details?.status === "error" ? getLoadErrorText({ kind: "pr", error: details }) : LOADING);
+    /** @returns {Holder} */
+    const getHolder = () => {
+      if (ended) return ENDED_PULL_REQUEST[ended];
+      return group ? { tone: group.tone, icon: "github", tip: group.label } : { tone: "neutral", icon: "github", tip: "Pull request" };
+    };
+    return this.linkRow({
+      kind: "pr", id: link.url, url: link.url, title: pr?.title ?? `${link.repo} #${link.number}`, ref: `#${link.number}`, facts: [fact], runIn, holder: getHolder(),
+    });
+  }
+
+  // A link with no case here (a Slack thread, a doc, a merged or closed PR, one that did not load, or a
+  // PR or ticket in a tab without an agent): a strip
+  // in the rows' look. Its button catches up in the agent (a Slack thread) or opens the page in its
+  // app; ▾ opens it or copies the link. It has no details. With no url yet (a bare ticket ID that
+  // loads or did not load) its button waits, dimmed, and it has no ▾.
+  /**
+   * @param {{ kind: LinkKind, id: string, url: string | null, title: string, ref: string, facts: string[], holder: Holder,
+   *   runIn: AgentInfo | null, isLoading?: boolean }} params
+   * @returns {OverviewRow}
+   */
+  linkRow({ kind, id, url, title, ref, facts, holder, runIn, isLoading = false }) {
+    const { main, sections } = getLinkRowActions({ kind, hasAgent: Boolean(runIn) });
+    const rowId = toRowId(id);
+    /** @param {{ action: LinkRowAction, cx: import("gpui-kit").Context }} params */
+    const runAction = ({ action, cx }) => {
+      if (!url) return;
+      switch (action) {
+        case "catchUp":
+          if (runIn) this.hub.sendToAgent({ agent: runIn, text: toCatchUpPrompt(url), what: "catch up", cx });
+          return;
+        case "open":
+          this.handleOpen({ cx, url });
+          return;
+        case "copy":
+          cx.write_to_clipboard(url);
+          notify({ title: "Copied the link", body: url, level: "info" });
+          return;
+        default: {
+          /** @type {never} */
+          const unknownAction = action;
+          return unknownAction;
+        }
+      }
+    };
+    /** @param {import("gpui-kit").Context} cx */
+    const run = (cx) => runAction({ action: main.id, cx });
+    const isWaiting = url === null;
+    const waitTip = isLoading ? "Loading…" : facts.join(" · ");
+    const primary = {
+      ...main, kind: /** @type {const} */ ("link"), isLoading: isWaiting && isLoading, isDisabled: isWaiting,
+      tip: isWaiting ? waitTip : main.tip, status: NO_STATUS, url, skill: NO_SKILL, run,
+    };
+    // No skills: the menu is only its own actions (main.js skillRows), run by the panel on this row.
+    /** @type {string[]} */
+    const skills = [];
+    const menu = isWaiting ? null : { skills, sections, tab: "context", listTab: "context", rowId };
+    const element = this.hub.strip({
+      id: rowId, holder, title, primary, menu, openDetails: () => {},
+      meta: this.hub.metaLine({ id: rowId, refs: [{ text: ref, url, tip: url ? `${holder.tip} · Open` : holder.tip, onOpen: (cx) => { if (url) this.handleOpen({ cx, url }); } }], facts }),
+    });
+    return { id: rowId, url: url ?? "", element, primary: run, actions: [], openDetails: () => {}, start: () => {}, runAction };
   }
 
   // ✦ in accent; while a summary runs, its glyphs cycle with a pulse.
@@ -331,7 +499,7 @@ export class ContextView {
       .child("SUMMARY")
       .child(div().flex_1())
       .when(Boolean(gather) && !isRunning, (el) => el.child(div().font_normal().text_color(t.dim).child(`gathered ${formatAgo({ at: gather?.gatheredAt ?? "", now: Date.now() })}`)));
-    const section = v_flex().id("context-summary").flex_none().gap(8).child(header);
+    const section = v_flex().id("context-summary").flex_none().px(GUTTER).gap(8).child(header);
     if (!isOpen) return section;
     return section.child(this.summaryBody({ key, gather, isRunning, onGather: (cx) => this.handleGather({ cx, key, links, transcript }) }));
   }
@@ -402,30 +570,15 @@ export class ContextView {
     notify({ title: `Pasted into ${focusedTab.tabName}`, body: "Press Enter there to send.", level: "success" });
   }
 
-  // One kind of link: its name and count over its rows.
-  /** @param {import("./state.js").LinkSection} section */
-  section({ kind, rows }) {
+  // A kind of link's head: its name and count over its rows.
+  /** @param {{ kind: LinkKind, count: number }} params */
+  sectionHead({ kind, count }) {
     const t = theme();
     const head = getSectionHead(kind);
-    return v_flex().id(`context-${kind}`).flex_none().gap(4)
-      .child(h_flex().gap(6).items_center().pb(2).text_size(11).font_semibold().text_color(t.muted)
-        .child(svg(icon(head.iconName)).size(12))
-        .child(head.title.toUpperCase())
-        .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(rows.length))))
-      .children(rows.map((row) => this.row(row)));
-  }
-
-  // A link: its key, its title, and a line under it; a click opens it in its app.
-  /** @param {import("./state.js").LinkRow} row */
-  row({ id, keyText, title, sub, url, at }) {
-    const t = theme();
-    const line = at === null ? sub : formatClock({ at, now: Date.now() });
-    return h_flex().id(`context-row-${id}`).flex_none().px(10).py(8).gap(10).items_start().rounded(6).bg(t.surface).border(1).border_color(t.border)
-      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(url ?? "").on_click((_e, cx) => { if (url) this.handleOpen({ cx, url }); }))
-      .child(div().w(64).flex_none().truncate().font_family(MONO_FONT).text_size(11.5).text_color(t.muted).child(keyText))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().text_size(12.5).text_color(t.foreground).child(title))
-        .when(Boolean(line), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(line))));
+    return h_flex().id(`context-${kind}`).flex_none().px(GUTTER).pt(12).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+      .child(svg(icon(head.iconName)).size(12))
+      .child(head.title.toUpperCase())
+      .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));
   }
 
   empty() {

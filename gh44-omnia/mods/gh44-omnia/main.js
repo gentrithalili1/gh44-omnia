@@ -10,10 +10,10 @@ import {
   filterPullRequests, filterIssues, groupIssuesByState, toOptions, getUserOptions, getTeamOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
   isAlreadyReviewed, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, removeWorktree, nudgeReviewers, loadAvatar } from "./github.js";
+import { PAGE_SIZE, removeWorktree, nudgeReviewers, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
 import {
   loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
-  loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, DEMO_STORE, isDemo,
+  loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
 } from "./data.js";
 import {
   icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT,
@@ -37,6 +37,7 @@ import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
 import { ContextView } from "./context/view.js";
+import { toAgentCommand } from "./context/state.js";
 import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, getFilterChips, suggestSetName } from "./saved-filters.js";
 import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
@@ -47,16 +48,21 @@ import {
 
 const NO_MENU_ROW = -1;
 const GITHUB_URL = "https://github.com";
+// A strip button that waits (an Overview ticket still loading, or one that did not load).
+const DISABLED_OPACITY = 0.5;
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
  * @typedef {import("./settings.js").PullRequestShape & import("./row-action.js").PullRequestFactsShape
- *   & { id: string, number: number, title: string, branch: string, url: string, labels: string[], requestedUsers: string[], failingChecks: string[], authorAvatarUrl?: string | null }} PullRequestItem
+ *   & { id: string, number: number, title: string, branch: string, url: string, labels: string[], requestedUsers: string[], failingChecks: string[], authorAvatarUrl?: string | null,
+ *   labelColors: Record<string, string>, requestedTeams: { value: string, label: string }[] }} PullRequestItem
  */
 /**
- * @typedef {{ id: string, identifier: string, title: string, state: string, stateType: string, isMyPullRequest: boolean, prUrl: string | null,
- *   branch: string | null, project: string | null, labels: string[], priority: number }} IssueItem
+ * @typedef {{ id: string, identifier: string, title: string, url: string, state: string, stateType: string, isMyPullRequest: boolean, prUrl: string | null,
+ *   branch: string | null, project: string | null, labels: string[], labelColors: Record<string, string>, priority: number, team: string, assignee: string | null }} IssueItem
  */
+// A strip button's main part: a row's main action, dimmed and not clickable when isDisabled.
+/** @typedef {ReturnType<Hub["primaryFor"]> & { isDisabled?: boolean }} StripPrimary */
 
 const STORE = {
   tab: "hub.tab",
@@ -221,14 +227,15 @@ let pendingStart = null;
 // A skill picked in a row's details, or a row whose details its menu asked for: the panel runs
 // it on that row (`gh44-omnia.row-start`, `gh44-omnia.details`), where the row's own start and data live. Same for
 // an On-call row's own action picked in its details (`gh44-omnia.row-action`).
-/** @type {{ tab: import("./settings.js").Tab, rowId: string, skill: string } | null} */
+// tab: the panel tab the row is on (an Overview row's is "context").
+/** @type {{ tab: import("./settings.js").PanelTab, rowId: string, skill: string } | null} */
 let pendingRowStart = null;
-/** @type {{ tab: import("./settings.js").Tab, rowId: string } | null} */
+/** @type {{ tab: import("./settings.js").PanelTab, rowId: string } | null} */
 let pendingDetails = null;
 // A row whose button Enter in its details ran (`gh44-omnia.row-run`).
-/** @type {{ tab: import("./settings.js").Tab, rowId: string } | null} */
+/** @type {{ tab: import("./settings.js").PanelTab, rowId: string } | null} */
 let pendingRowRun = null;
-/** @type {{ tab: import("./settings.js").Tab, rowId: string, action: import("./row-action.js").OncallMenuId } | null} */
+/** @type {{ tab: import("./settings.js").PanelTab, rowId: string, action: import("./row-action.js").OncallMenuId | import("./context/state.js").LinkRowAction } | null} */
 let pendingRowAction = null;
 // A case whose editor a row's details or menu asked for: the panel opens it (`gh44-omnia.edit-case`) with
 // the rows it matches now.
@@ -289,6 +296,35 @@ const getNudgeFailureText = ({ reason, detail }) => {
     case "notPullRequest": return `Not a GitHub PR: ${detail}`;
     case "auth": return "gh is not logged in: run gh auth login";
     case "failed": return detail.split("\n")[0];
+    default: {
+      /** @type {never} */
+      const unknownReason = reason;
+      return unknownReason;
+    }
+  }
+};
+
+// Why an Overview row's skill was not sent to its agent, for its toast.
+/** @param {"badSkill" | "badRef"} reason */
+const getRefusalText = (reason) => {
+  switch (reason) {
+    case "badSkill": return "Its skill name is not one a slash command takes.";
+    case "badRef": return "Its link is not a GitHub PR or a ticket ID.";
+    default: {
+      /** @type {never} */
+      const unknownReason = reason;
+      return unknownReason;
+    }
+  }
+};
+
+// Why nothing reached the agent, for its toast.
+/** @param {{ reason: import("./context/state.js").SendFailureReason, message: string }} params */
+const getSendFailureText = ({ reason, message }) => {
+  switch (reason) {
+    case "blocked": return "The agent is waiting for you; answer it first.";
+    case "notFound": return "Its terminal is gone.";
+    case "failed": return message;
     default: {
       /** @type {never} */
       const unknownReason = reason;
@@ -572,11 +608,11 @@ export default class Hub extends View {
       const details = props().details;
       this.rowDetailsDialog = new RowDetailsDialog({
         cx, details,
-        onRunMain: () => { pendingRowRun = { tab: details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
-        onStartSkill: (skill) => { pendingRowStart = { tab: details.tab, rowId: details.rowId, skill }; run("gh44-omnia.row-start"); },
+        onRunMain: () => { pendingRowRun = { tab: details.listTab ?? details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
+        onStartSkill: (skill) => { pendingRowStart = { tab: details.listTab ?? details.tab, rowId: details.rowId, skill }; run("gh44-omnia.row-start"); },
         onGoToAgent: () => { if (details.agentTab) focusAgent(details.agentTab); },
         onEditCase: () => { pendingCaseEdit = { tab: details.tab, situation: details.situation }; run("gh44-omnia.edit-case"); },
-        onRowAction: (action) => { pendingRowAction = { tab: details.tab, rowId: details.rowId, action }; run("gh44-omnia.row-action"); },
+        onRowAction: (action) => { pendingRowAction = { tab: details.listTab ?? details.tab, rowId: details.rowId, action }; run("gh44-omnia.row-action"); },
       });
       return;
     }
@@ -622,7 +658,7 @@ export default class Hub extends View {
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
-    // Context has no rows: its list stays empty, so the row keys do nothing there.
+    // Overview's rows (context/view.js) are its PRs, ticket, Slack threads and docs.
     this.visible = { github: [], linear: [], oncall: [], context: [] };
     this.isSearchFocused = false;
     this.isShowingReviewed = false;
@@ -642,7 +678,7 @@ export default class Hub extends View {
     this.lastGithub = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
-    this.contextView = new ContextView({ getPullRequests: () => this.contextPullRequests() });
+    this.contextView = new ContextView({ hub: this });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -703,7 +739,7 @@ export default class Hub extends View {
           const { tab, rowId, action } = pendingRowAction;
           pendingRowAction = null;
           const row = this.visible[tab].find((r) => r.id === rowId);
-          if (row?.runAction) cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await row.runAction(action); cx.notify(); });
+          if (row?.runAction) cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await row.runAction({ action, cx }); cx.notify(); });
         }
         if (command === "edit-case" && pendingCaseEdit) {
           const edit = pendingCaseEdit;
@@ -1010,7 +1046,7 @@ export default class Hub extends View {
       case "k": case "up": move(-1); break;
       case "enter": row?.primary(cx); break;
       case "space": row?.openDetails(); break;
-      case "o": if (row) cx.open_url(row.url); break;
+      case "o": if (row?.url) cx.open_url(row.url); break;
       case "/": this.searchFor(tab)?.focus(); break;
       case "1": if (getPanelSettings().shouldShowGithub) setShared(STORE.tab, "github"); break;
       case "2": if (getPanelSettings().shouldShowLinear) setShared(STORE.tab, "linear"); break;
@@ -1018,7 +1054,9 @@ export default class Hub extends View {
       case "4": if (getPanelSettings().shouldShowContext) setShared(STORE.tab, "context"); break;
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
-        const skill = row && tab !== "context" ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
+        // An Overview row's keys are its case's (a PR's GitHub ones, a ticket's Linear ones).
+        const keyTab = row?.caseTab ?? (tab === "context" ? null : tab);
+        const skill = row && keyTab ? getKeySkills({ skills: getRowSkills(), tab: keyTab, actions: row.actions })[e.key] : undefined;
         if (!skill) return;
         row.start({ skill, cx });
       }
@@ -1115,9 +1153,10 @@ export default class Hub extends View {
       .when(isOn, (el) => el.child(div().px(5).rounded(8).bg(t.accent).text_color(t.accent_foreground).text_size(10.5).child(String(count))));
   }
 
-  // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page.
+  // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page
+  // (onOpen, when given, opens it instead: an Overview link opens in its app).
   // `content` builds custom inner content; a function, since one chip can be drawn in two places.
-  chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null }) {
+  chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null, onOpen = null }) {
     const t = theme();
     const color = palette(t)[tone];
     return h_flex().id(`chip-${id}`).flex_none().max_w(220).h(20).px(6).gap(4).items_center().rounded(5).bg(t.raised)
@@ -1125,7 +1164,11 @@ export default class Hub extends View {
       .when(Boolean(tip), (el) => el.tooltip(tip))
       // Hover fills it one step stronger: t.hover sits below t.raised and would empty the chip.
       .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); }))
+        .on_mouse_down("left", stop).on_click((_e, cx) => {
+          cx.stop_propagation();
+          if (onOpen) onOpen(cx);
+          else cx.open_url(url);
+        }))
       .when(Boolean(iconName), (el) => el.child(svg(icon(iconName)).size(11).flex_none().text_color(color)))
       .child(content ? content() : div().truncate().when(isMono, (el) => el.font_family(MONO_FONT)).child(label));
   }
@@ -1148,7 +1191,7 @@ export default class Hub extends View {
 
   // A strip's one meta line: every item a chip, left to right (the author, the refs, the facts, the
   // labels), in importance order. As many as fit show; the rest show as "+N", and hovering it shows them.
-  /** @param {{ id: string, refs: { text: string, url: string, tip: string }[], facts: string[], labels?: string[], labelColors?: Record<string, string>, author?: { login: string, tip: string } | null }} params */
+  /** @param {{ id: string, refs: { text: string, url: string | null, tip: string, onOpen?: (cx: import("gpui-kit").Context) => void }[], facts: string[], labels?: string[], labelColors?: Record<string, string>, author?: { login: string, tip: string } | null }} params */
   metaLine({ id, refs, facts, labels = [], labelColors = {}, author = null }) {
     const t = theme();
     const colors = palette(t);
@@ -1163,7 +1206,7 @@ export default class Hub extends View {
       }] : []),
       ...refs.map((r) => ({
         key: `ref-${r.text}`, width: getChipWidth({ text: r.text }),
-        render: () => this.chip({ id: `${id}-ref-${r.text}`, label: r.text, isMono: true, tip: r.tip, url: r.url }),
+        render: () => this.chip({ id: `${id}-ref-${r.text}`, label: r.text, isMono: true, tip: r.tip, url: r.url, onOpen: r.onOpen ?? null }),
       })),
       ...facts.map((fact) => {
         const parts = getFactParts(fact);
@@ -1202,7 +1245,7 @@ export default class Hub extends View {
   // and the action column with the split button.
   /**
    * @param {{ id: string, holder: { tone: string, icon: string, tip: string }, title: string, isTitleDim?: boolean, meta: any,
-   *   primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any>, openDetails: () => void }} params
+   *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void }} params
    */
   strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
     const t = theme();
@@ -1235,7 +1278,8 @@ export default class Hub extends View {
   // Filled for a step to take, outlined for an agent or a link, red when an agent needs you.
   // The row's agent shows in the button itself: its mark leads (spinning while it works, a check
   // once done, a ring while idle) and how long it has worked or waited follows the label.
-  /** @param {{ id: string, primary: ReturnType<Hub["primaryFor"]>, menu: Record<string, any> }} params */
+  // isDisabled: dimmed and not clickable; no menu: no ▾.
+  /** @param {{ id: string, primary: StripPrimary, menu: Record<string, any> | null }} params */
   stripButton({ id, primary, menu }) {
     const t = theme();
     const look = splitButtonLook({ t, style: primary.style });
@@ -1256,17 +1300,19 @@ export default class Hub extends View {
     const tip = status ? `Agent ${status.text}${elapsed ? ` for ${elapsed}` : ""}. ${primary.tip}` : primary.tip;
     return h_flex().id(id).max_w_full().h(SPLIT_BUTTON_HEIGHT).flex_none().items_center().rounded(6).overflow_hidden()
       .bg(look.bg).border(1).border_color(look.border).text_size(12).font_medium().text_color(look.text)
-      .child(h_flex().id(`${id}-run`).min_w(0).h_full().pl(7).pr(6).gap(5).items_center().cursor_pointer()
-        .hover((s) => s.bg(look.hover)).tooltip(tip)
-        .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); })
+      .when(Boolean(primary.isDisabled), (el) => el.opacity(DISABLED_OPACITY))
+      .child(h_flex().id(`${id}-run`).min_w(0).h_full().pl(7).pr(6).gap(5).items_center().tooltip(tip)
+        .when(!primary.isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(look.hover))
+          .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); }))
         .child(getMark())
         .child(div().min_w(0).truncate().child(primary.label))
         .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().opacity(0.7).child(elapsed ?? ""))))
-      .child(div().w(1).h_full().flex_none().bg(look.divider))
-      .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
-        .hover((s) => s.bg(look.hover))
-        .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); openMenu(menu); })
-        .child(svg(icon("chevron")).size(12)));
+      .when(menu !== null, (el) => el
+        .child(div().w(1).h_full().flex_none().bg(look.divider))
+        .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
+          .hover((s) => s.bg(look.hover))
+          .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); if (menu) openMenu(menu); })
+          .child(svg(icon("chevron")).size(12))));
   }
 
   // A group's header: chevron, name and count, quiet above its strips (their holders carry the tone).
@@ -1361,14 +1407,14 @@ export default class Hub extends View {
    *   agent: ReturnType<typeof findAgentFor>, branch: string | null, skill: string | null, target: { ref: string, label: string, worktree?: string },
    *   link: { icon: string, label: string, url: string }, place: import("./row-action.js").RunPlace, isBackground?: boolean,
    *   isMergeReady?: boolean, afterDone?: import("./settings.js").AfterDone, links?: import("./row-action.js").RowLinkEntry[],
-   *   start: (params: { skill: string, cx: import("gpui-kit").Context }) => void,
+   *   start: (params: { skill: string, cx: import("gpui-kit").Context }) => void, runsInAgent?: boolean,
    * }} params
    */
-  primaryFor({ agent, branch, skill, target, link, place, isBackground = false, isMergeReady = false, afterDone = null, links = [], start }) {
+  primaryFor({ agent, branch, skill, target, link, place, isBackground = false, isMergeReady = false, afterDone = null, links = [], start, runsInAgent = false }) {
     const space = findSpaceOnBranch(branch);
     const action = getRowAction({
       isPreparing: preparing.has(target.label), agent: toRowAgent(agent),
-      spaceName: space?.name ?? null, isMergeReady, skill, link, place, isBackground, target, afterDone, links,
+      spaceName: space?.name ?? null, isMergeReady, skill, link, place, isBackground, target, afterDone, links, runsInAgent,
     });
     /** @returns {(cx: import("gpui-kit").Context) => void} */
     const toRun = () => {
@@ -1587,7 +1633,13 @@ export default class Hub extends View {
 
   // ---------- GitHub ----------
 
-  pullRequestEntry({ pr, group }) {
+  // isOverview: a row on the Overview tab, which starts nothing in a new tab: its actions go to runIn,
+  // the focused agent. rowId: Overview's own, the same while the PR loads and once it has.
+  /**
+   * @param {{ pr: PullRequestItem, group: { id: import("./row-action.js").PullRequestGroupId, label: string, tone: string },
+   *   isOverview?: boolean, runIn?: import("herdr").AgentInfo | null, rowId?: string }} params
+   */
+  pullRequestEntry({ pr, group, isOverview = false, runIn = null, rowId = pr.id }) {
     const skills = getRowSkills();
     const situation = getGithubSituation({ pr, login: session.login });
     const entryLinks = getPullRequestLinks({ pr, login: session.login });
@@ -1596,9 +1648,9 @@ export default class Hub extends View {
     const skill = rowActions.main;
     const actions = rowActions.suggested;
     const target = { ref: pr.url, label: `#${pr.number}`, folder: this.folder };
-    const agent = findAgentFor({ label: target.label, branch: pr.branch });
+    const agent = runIn ?? findAgentFor({ label: target.label, branch: pr.branch });
     // A link entry opens its page or nudges. Ready to merge: merging happens on GitHub. Else the case
-    // says where (reviews: a background tab, so several can start in a row).
+    // says where (reviews: a background tab, so several can start in a row), or its agent runs it.
     /** @param {{ skill: string, cx: import("gpui-kit").Context }} params */
     const start = ({ skill: s, cx }) => {
       if (isLinkEntry(s)) {
@@ -1607,37 +1659,43 @@ export default class Hub extends View {
         else if (entryLink) void nudgePullRequest(pr);
         return;
       }
+      if (isOverview) {
+        if (runIn) this.sendSkillToAgent({ agent: runIn, skill: s, ref: pr.url, cx });
+        return;
+      }
       const { place, isBackground } = getRunFor({ tab: "github", situation, skill: s, target });
       void runSkill({ skill: s, target, role: getRole(s), isWorktree: place === "worktree", isBackground });
     };
     // A reply to me: the row's Open goes to it, not the PR's top.
     const openUrl = entryLinks.find((l) => l.entry === OPEN_ENTRY)?.url ?? pr.url;
-    const runAt = skill && !isLinkEntry(skill) ? getRunFor({ tab: "github", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: true };
+    const runAt = skill && !isLinkEntry(skill) && !isOverview ? getRunFor({ tab: "github", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: !isOverview };
     const primary = this.primaryFor({
       agent, branch: pr.branch, skill, target, link: toGithubLink(openUrl), ...runAt, isMergeReady: group.id === "merge",
-      afterDone: getCaseRun({ skills, tab: "github", situation }).afterDone, links: entryLinks, start,
+      afterDone: getCaseRun({ skills, tab: "github", situation }).afterDone, links: entryLinks, start, runsInAgent: Boolean(runIn),
     });
     const holder = { tone: group.tone, icon: PR_GROUP_GLYPH[group.id] ?? "github", tip: group.label };
     const menu = this.rowMenu({
-      tab: "github", situation, suggested: actions, target, links: [toGithubLink(pr.url)], entryLinks, reason: rowActions.reason, agent, rowId: pr.id,
-      pullRequest: isMyPullRequest({ pr, login: session.login }) ? "mine" : "others",
+      tab: "github", situation, suggested: actions, target, links: [toGithubLink(pr.url)], entryLinks, reason: rowActions.reason, agent, rowId,
+      pullRequest: isMyPullRequest({ pr, login: session.login }) ? "mine" : "others", isInAgent: isOverview,
     });
     const openDetails = () => {
       const details = getRowDetails({
         row: { kind: "pullRequest", pr, groupId: group.id, login: session.login }, skills, menu: menu.sections, agent: toRowAgent(agent),
         worktree: this.worktreeFor(pr.branch), repoMain: this.repoMain(), main: primary.skill,
       });
-      const repo = repoNames.get(this.repoId);
+      // An Overview PR can be another repo's: its URL names it.
+      const repo = isOverview ? getPullRequestRepo(pr.url) : repoNames.get(this.repoId);
       openRowDetails({
-        ...details, tab: "github", rowId: pr.id, situation, holder, title: pr.title, agentTab: menu.agent,
+        ...details, tab: "github", listTab: menu.listTab, rowId, situation, holder, title: pr.title, agentTab: menu.agent,
         refs: [`#${pr.number}`, ...(repo ? [repo] : []), ...(details.owner ? [details.owner] : [])],
         caseLabel: getCaseLabel({ tab: "github", situation }),
       });
     };
     const element = this.strip({
-      id: pr.id, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails,
+      id: rowId, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails,
       meta: this.metaLine({
-        id: `pr-${pr.number}`,
+        // Overview's rows measure their own width, and its PRs may come from several repos.
+        id: isOverview ? `context-${pr.url}` : `pr-${pr.number}`,
         refs: [{ text: `#${pr.number}`, url: pr.url, tip: pr.branch ? `Open on GitHub · ${pr.branch}` : "Open on GitHub" }],
         facts: getPullRequestFacts({ pr, groupId: group.id, login: session.login }),
         labels: pr.labels, labelColors: pr.labelColors,
@@ -1645,7 +1703,7 @@ export default class Hub extends View {
       }),
     });
     return {
-      id: pr.id, url: pr.url, element, primary: primary.run, actions, openDetails, start,
+      id: rowId, url: pr.url, element, primary: primary.run, actions, openDetails, start, caseTab: /** @type {const} */ ("github"),
     };
   }
 
@@ -1733,7 +1791,10 @@ export default class Hub extends View {
 
   // ---------- Linear ----------
 
-  issueEntry({ issue, showAssignee }) {
+  // isOverview: a row on the Overview tab, which starts nothing in a new tab: its actions go to runIn,
+  // the focused agent. rowId: Overview's own, the same while the ticket loads and once it has.
+  /** @param {{ issue: IssueItem, showAssignee: boolean, isOverview?: boolean, runIn?: import("herdr").AgentInfo | null, rowId?: string }} params */
+  issueEntry({ issue, showAssignee, isOverview = false, runIn = null, rowId = issue.id }) {
     const situation = getLinearSituation(issue);
     const rowSkills = getRowSkills();
     const pullRequest = getTicketPullRequest(issue);
@@ -1748,14 +1809,25 @@ export default class Hub extends View {
       ref: issue.identifier, prRef: issue.prUrl, label: issue.identifier, branch, folderName: issue.identifier, main: this.repoMain(), issue,
       ...(worktree ? { worktree } : {}), ...(space ? { space: space.id } : {}),
     };
-    const agent = findAgentFor({ label: issue.identifier, branch });
+    const agent = runIn ?? findAgentFor({ label: issue.identifier, branch });
     const skills = rowActions.suggested;
     const link = toLinearLink(issue.url);
-    const menu = this.rowMenu({ tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId: issue.id });
-    const runAt = skill ? getRunFor({ tab: "linear", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: false };
+    const menu = this.rowMenu({
+      tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId, isInAgent: isOverview,
+    });
+    const runAt = skill && !isOverview ? getRunFor({ tab: "linear", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: false };
+    // On Overview its agent runs it (a review skill on the ticket's PR, by the PR's own URL), else the case says where.
+    /** @param {{ skill: string, cx: import("gpui-kit").Context }} params */
+    const start = ({ skill: s, cx }) => {
+      if (!isOverview) {
+        startTicketSkill({ skill: s, menu });
+        return;
+      }
+      const prUrl = getRole(s) === "review" && issue.prUrl ? toPullRequestUrl(issue.prUrl) : null;
+      if (runIn) this.sendSkillToAgent({ agent: runIn, skill: s, ref: prUrl ?? issue.identifier, cx });
+    };
     const primary = this.primaryFor({
-      agent, branch, skill, target, link, ...runAt, afterDone: getCaseRun({ skills: rowSkills, tab: "linear", situation }).afterDone,
-      start: ({ skill: s }) => startTicketSkill({ skill: s, menu }),
+      agent, branch, skill, target, link, ...runAt, afterDone: getCaseRun({ skills: rowSkills, tab: "linear", situation }).afterDone, start, runsInAgent: Boolean(runIn),
     });
     const priority = PRIORITY_OPTIONS.find((p) => p.value === issue.priority);
     const isPressing = issue.priority === URGENT || issue.priority === HIGH;
@@ -1765,16 +1837,16 @@ export default class Hub extends View {
         row: { kind: "issue", issue }, skills: rowSkills, menu: menu.sections, agent: toRowAgent(agent), worktree, repoMain: this.repoMain(), main: primary.skill,
       });
       openRowDetails({
-        ...details, tab: "linear", rowId: issue.id, situation, holder, title: issue.title, agentTab: menu.agent,
+        ...details, tab: "linear", listTab: menu.listTab, rowId, situation, holder, title: issue.title, agentTab: menu.agent,
         links: [...details.links, ...(issue.prUrl ? [{ ...toGithubLink(issue.prUrl), entry: null }] : [])],
         refs: [issue.identifier, ...(issue.team ? [issue.team] : []), ...(details.owner ? [details.owner] : [])],
         caseLabel: getCaseLabel({ tab: "linear", situation }),
       });
     };
     const element = this.strip({
-      id: issue.id, title: issue.title, primary, holder, openDetails,
+      id: rowId, title: issue.title, primary, holder, openDetails,
       meta: this.metaLine({
-        id: issue.identifier,
+        id: isOverview ? `context-${issue.identifier}` : issue.identifier,
         refs: [
           { text: issue.identifier, url: issue.url, tip: "Open in Linear" },
           ...(issue.prUrl ? [{ text: `#${issue.prUrl.split("/").pop()}`, url: issue.prUrl, tip: "Open on GitHub" }] : []),
@@ -1788,10 +1860,7 @@ export default class Hub extends View {
       }),
       menu,
     });
-    return {
-      id: issue.id, url: issue.url, element, primary: primary.run, actions: skills, openDetails,
-      start: (/** @type {string} */ s) => startTicketSkill({ skill: s, menu }),
-    };
+    return { id: rowId, url: issue.url, element, primary: primary.run, actions: skills, openDetails, start, caseTab: /** @type {const} */ ("linear") };
   }
 
   linearView() {
@@ -2106,6 +2175,15 @@ export default class Hub extends View {
       this.queueStart({ skill, target: menu.target, role: getRole(skill), isWorktree: place === "worktree", isBackground });
     };
     const close = () => closeOverlay(props().overlay);
+    // The panel tab the row is on: the panel finds the row there to run on it.
+    /** @type {import("./settings.js").PanelTab} */
+    const listTab = menu.listTab ?? menu.tab;
+    /** @param {string} skill */
+    const startOnRow = (skill) => {
+      pendingRowStart = { tab: listTab, rowId: menu.rowId, skill };
+      close();
+      run("gh44-omnia.row-start");
+    };
     /** @param {{ label: string, reason?: string | null }} params */
     const withReason = ({ label, reason }) => (reason ? `${label} · ${reason}` : label);
     /** @param {import("./row-action.js").RowMenuItem} item */
@@ -2117,6 +2195,13 @@ export default class Hub extends View {
             return this.menuRow({
               id: `skill-${item.skill}`, label: item.skill, actionIcon: "play", hint: item.key,
               onClick: () => { runSkillOnIssue({ skill: item.skill, ...menu.oncall }); close(); },
+            });
+          }
+          // An Overview row's skill goes to its agent: no worktree, tab or where to ask about.
+          if (menu.isInAgent) {
+            return this.menuRow({
+              id: `skill-${item.skill}`, label: withReason({ label: item.skill, reason: item.reason }), actionIcon: "play", hint: item.key,
+              onClick: () => startOnRow(item.skill),
             });
           }
           const { place, isBackground } = getRunFor({ tab: menu.tab, situation: menu.situation, skill: item.skill, target: menu.target });
@@ -2138,9 +2223,7 @@ export default class Hub extends View {
               close();
               return;
             }
-            pendingRowStart = { tab: menu.tab, rowId: menu.rowId, skill: item.entry };
-            close();
-            run("gh44-omnia.row-start");
+            startOnRow(item.entry);
           },
         });
         // A re-run writes a file first: the popup stays until it is written, or closing would cancel it.
@@ -2164,7 +2247,7 @@ export default class Hub extends View {
         });
         case "details": return this.menuRow({
           id: "details", label: "Details", actionIcon: "chevron-right", iconColor: t.muted, hint: "space",
-          onClick: () => { pendingDetails = { tab: menu.tab, rowId: menu.rowId }; close(); run("gh44-omnia.details"); },
+          onClick: () => { pendingDetails = { tab: listTab, rowId: menu.rowId }; close(); run("gh44-omnia.details"); },
         });
         case "editCase": return this.menuRow({
           id: "edit-case", label: "Edit this case", actionIcon: "settings", iconColor: t.muted,
@@ -2174,6 +2257,11 @@ export default class Hub extends View {
         case "command": return this.menuRow({
           id: `command-${item.id}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
           onClick: () => { close(); run(item.command); },
+        });
+        // An Overview link row's own action (open in its app, copy the link): the panel runs it on the row.
+        case "rowAction": return this.menuRow({
+          id: `row-action-${item.id}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
+          onClick: () => { pendingRowAction = { tab: listTab, rowId: menu.rowId, action: item.id }; close(); run("gh44-omnia.row-action"); },
         });
         default: {
           /** @type {never} */
@@ -2193,17 +2281,20 @@ export default class Hub extends View {
   }
 
   // A row's ▾ menu: its case's actions first, then the tab's other skills, links, Details and Edit this case.
+  // listTab: the shown tab, where the panel finds the row (Overview shows GitHub and Linear rows too).
+  // isInAgent: an Overview row with an agent: its skills go to that agent, which is shown already.
   /**
    * @param {{ tab: "github" | "linear", situation: import("./settings.js").Situation, suggested: string[], target: Record<string, any>,
    *   links: ReturnType<typeof toGithubLink>[], agent: ReturnType<typeof findAgentFor>, pullRequest: import("./settings.js").PullRequestOwner,
-   *   rowId: string, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null }} params
+   *   rowId: string, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null, isInAgent?: boolean }} params
    */
-  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, entryLinks = [], reason = null }) {
+  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, entryLinks = [], reason = null, isInAgent = false }) {
     const skills = getRowSkills();
+    const menuAgent = isInAgent ? null : agent;
     const sections = getRowMenu({
-      suggested, list: skills[tab].list, links, hasAgent: Boolean(agent), reviewSkills: getReviewSkills({ skills, tab }), pullRequest, entryLinks, reason,
+      suggested, list: skills[tab].list, links, hasAgent: Boolean(menuAgent), reviewSkills: getReviewSkills({ skills, tab }), pullRequest, entryLinks, reason,
     });
-    return { skills: suggested, sections, target, tab, situation, rowId, agent: agent ? { space: agent.space, tab: agent.tab } : null };
+    return { skills: suggested, sections, target, tab, listTab: currentTab(), isInAgent, situation, rowId, agent: menuAgent ? { space: menuAgent.space, tab: menuAgent.tab } : null };
   }
 
   // A ticket's first run: "THU-123 · where should plan run?": New worktree (its branch) / This space
@@ -2444,11 +2535,61 @@ export default class Hub extends View {
     }
   }
 
+  // ---------- Overview ----------
+
   // The current repo's loaded PRs, for Overview to find the PR on the agent's branch (and its title's ticket).
   /** @returns {{ branch: string, url: string, title: string }[]} */
   contextPullRequests() {
     const result = cache.get(this.githubKey)?.result;
     return result?.status === "success" ? result.items.map((/** @type {PullRequestItem} */ pr) => ({ branch: pr.branch, url: pr.url, title: pr.title })) : [];
+  }
+
+  // A PR's group in the GitHub tab's grouping, for an Overview row.
+  /** @param {PullRequestItem} pr */
+  pullRequestGroupOf(pr) {
+    const id = getPullRequestGroup({ pr, login: session.login });
+    return PULL_REQUEST_GROUPS.find((g) => g.id === id);
+  }
+
+  // A PR or ticket a GitHub or Linear list loaded already: an Overview row shows it until its own fetch lands.
+  /** @param {{ prefix: "gh|" | "ln|", isItem: (item: Record<string, any>) => boolean }} params */
+  findListed({ prefix, isItem }) {
+    for (const [key, entry] of cache) {
+      const item = key.startsWith(prefix) && entry.result?.status === "success" ? entry.result.items.find(isItem) : undefined;
+      if (item) return item;
+    }
+    return null;
+  }
+
+  /** @param {string} url @returns {PullRequestItem | null} */
+  findListedPullRequest(url) {
+    return this.findListed({ prefix: "gh|", isItem: (pr) => pr.url === url });
+  }
+
+  /** @param {string} identifier @returns {IssueItem | null} */
+  findListedIssue(identifier) {
+    return this.findListed({ prefix: "ln|", isItem: (issue) => issue.identifier === identifier });
+  }
+
+  // Sends an Overview row's skill to the focused agent as its slash command; a skill or ref that is not
+  // one is not sent, and a toast says why.
+  /** @param {{ agent: import("herdr").AgentInfo, skill: string, ref: string, cx: import("gpui-kit").Context }} params */
+  sendSkillToAgent({ agent, skill, ref, cx }) {
+    const command = toAgentCommand({ skill, ref });
+    if (command.status === "error") {
+      notify({ title: `Did not send ${shortSkill(skill)} to ${agent.tab_name}`, body: getRefusalText(command.reason), level: "warning" });
+      return;
+    }
+    this.sendToAgent({ agent, text: command.text, what: shortSkill(skill), cx });
+  }
+
+  // Sends an Overview row's action to the focused agent (context/client.js runInAgent); a failure says why.
+  /** @param {{ agent: import("herdr").AgentInfo, text: string, what: string, cx: import("gpui-kit").Context }} params */
+  sendToAgent({ agent, text, what, cx }) {
+    cx.spawn(async () => {
+      const r = await runInAgent({ terminal: agent.address, text });
+      if (r.status === "error") notify({ title: `Did not send ${what} to ${agent.tab_name}`, body: getSendFailureText(r), level: "warning" });
+    });
   }
 
   /** @param {import("./settings.js").PanelTab} tab */

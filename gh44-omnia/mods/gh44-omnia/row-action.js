@@ -62,9 +62,10 @@ const getAgentStatus = ({ agent, now }) => {
   }
 };
 
-// What the main button does with its skill, on hover.
-/** @param {{ skill: string, target: { worktree?: string }, place: RunPlace, isBackground: boolean }} params */
-const getSkillTip = ({ skill, target, place, isBackground }) => {
+// What the main button does with its skill, on hover. inAgent: the agent tab it is sent to (an Overview row).
+/** @param {{ skill: string, target: { worktree?: string }, place: RunPlace, isBackground: boolean, inAgent: string | null }} params */
+const getSkillTip = ({ skill, target, place, isBackground, inAgent }) => {
+  if (inAgent !== null) return skill === ASK_ACTION ? `Asks ${inAgent} to read it and wait for your questions` : `/${skill} in ${inAgent}`;
   if (skill === ASK_ACTION) return ASK_DESCRIPTION;
   if (place === "worktree") return target.worktree ? `/${skill} in this ticket's worktree (${target.worktree.split("/").pop()})` : `/${skill} in a new worktree`;
   if (place === "ask") return `/${skill}: asks first, new worktree or this space`;
@@ -107,12 +108,14 @@ const getAgentAction = ({ agent, isKeepingAgent }) => {
 // (afterDone: its main action when null, AFTER_DONE_NOTHING keeps the agent's tab), skips the space
 // and shows in the status line.
 // skill: a skill or a link entry. links: the row's link entries (getPullRequestLinks).
+// runsInAgent: an Overview row, whose agent is the focused one: its skill is sent to that agent, so only
+// an agent that needs you takes the button (and no space is resumed).
 // Returns, as skill, the skill or link entry the button runs (kind skill, link or nudge), else null.
 /**
  * @param {{
  *   isPreparing: boolean, agent: RowAgent | null, spaceName: string | null, isMergeReady: boolean, skill: string | null,
  *   link: RowLink, place: RunPlace, isBackground: boolean, target: { label: string, worktree?: string }, now?: number,
- *   afterDone?: import("./settings.js").AfterDone, links?: RowLinkEntry[],
+ *   afterDone?: import("./settings.js").AfterDone, links?: RowLinkEntry[], runsInAgent?: boolean,
  * }} params
  * @returns {RowAction & { skill: string | null }}
  */
@@ -125,19 +128,19 @@ export function getRowAction({ agent, now = Date.now(), afterDone = null, ...fac
 }
 
 /** @param {Omit<Parameters<typeof getRowAction>[0], "now" | "afterDone"> & { isKeepingAgent: boolean }} params @returns {RowAction} */
-function getMainAction({ isPreparing, agent, spaceName, isMergeReady, skill, link, place, isBackground, target, isKeepingAgent, links = [] }) {
+function getMainAction({ isPreparing, agent, spaceName, isMergeReady, skill, link, place, isBackground, target, isKeepingAgent, links = [], runsInAgent = false }) {
   if (isPreparing) return toAction({ kind: "preparing", label: "preparing", icon: "branch", isLoading: true, tip: `Preparing the ${target.label} worktree` });
-  const agentAction = getAgentAction({ agent, isKeepingAgent });
+  const agentAction = runsInAgent && agent?.status !== "blocked" ? null : getAgentAction({ agent, isKeepingAgent });
   if (agentAction) return agentAction;
   if (isMergeReady) return toAction({ kind: "merge", label: "merge", icon: "github", style: "suggested", tip: "Open on GitHub to merge" });
-  if (spaceName && agent?.status !== "done") return toAction({ kind: "resume", label: "resume", icon: "resume", tip: `Go to ${spaceName}` });
+  if (spaceName && !runsInAgent && agent?.status !== "done") return toAction({ kind: "resume", label: "resume", icon: "resume", tip: `Go to ${spaceName}` });
   const linkLook = skill ? getLinkEntry(skill) : null;
   const linkEntry = linkLook ? links.find((l) => l.entry === skill) : undefined;
   if (!skill || (linkLook && !linkEntry)) return toAction({ kind: "link", label: "open", icon: link.icon, tip: `${link.label} (no skill picked for this row in ⚙ settings)` });
   if (linkLook && linkEntry) return toAction({ kind: linkEntry.url ? "link" : "nudge", label: linkLook.short, icon: linkEntry.icon, tip: linkEntry.tip, url: linkEntry.url });
   return toAction({
     kind: "skill", label: shortSkill(skill), icon: place === "worktree" ? "branch" : "play", style: "suggested",
-    tip: getSkillTip({ skill, target, place, isBackground }),
+    tip: getSkillTip({ skill, target, place, isBackground, inAgent: runsInAgent && agent ? agent.tabName : null }),
   });
 }
 
@@ -233,7 +236,8 @@ export function getNewlyBlocked({ previous, rows }) {
  *   | { kind: "agent" }
  *   | { kind: "details" }
  *   | { kind: "editCase" }
- *   | { kind: "command", id: string, label: string, icon: string, command: string }} RowMenuItem
+ *   | { kind: "command", id: string, label: string, icon: string, command: string }
+ *   | { kind: "rowAction", id: import("./context/state.js").LinkRowAction, label: string, icon: string }} RowMenuItem
  */
 /** @typedef {{ id: "suggested" | "other" | "links" | "more", title: string | null, items: RowMenuItem[] }} RowMenuSection */
 

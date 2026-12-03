@@ -1,17 +1,20 @@
-// Overview I/O: the focused agent, its labels and Claude transcript (links), Linear's and gh's
-// answers about each link, opening a link in its app, the summary (service/gather.mjs, one run
-// per click) and sending to the agent.
-import { spaces, panes, agents, terminals, exec, home, appHome, readTextFile, writeTextFile, run } from "herdr";
-import { request as requestLinear } from "../linear.js";
+// Overview I/O: the focused agent, its labels and Claude transcript (links), opening a link in its
+// app, the summary (service/gather.mjs, one run per click), sending to the agent and running a row's
+// action in it. Each link's PR or ticket loads through github.js and linear.js, as the lists' rows do.
+import { spaces, panes, agents, terminals, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
-  toLinearContext, toPullRequestDetails, readTranscript, readSlackTeams, toAppUrl, readGather, NO_TRANSCRIPT,
-  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl,
+  readTranscript, readSlackTeams, toAppUrl, readGather, NO_TRANSCRIPT,
+  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure,
 } from "./state.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
-// terminal: the agent's address (isAgent), else the tab's terminal.
-/** @typedef {{ spaceId: string, tabId: string, tabName: string, branch: string | null, folder: string | null, terminal: string | null, isAgent: boolean }} FocusedTab */
+// terminal: the agent's address (isAgent), else the tab's terminal. agent: the one in the tab, whose
+// rows run their actions in it.
+/**
+ * @typedef {{ spaceId: string, tabId: string, tabName: string, branch: string | null, folder: string | null, terminal: string | null, isAgent: boolean,
+ *   agent: import("herdr").AgentInfo | null }} FocusedTab
+ */
 
 /** @returns {FocusedTab | null} */
 export function readFocusedTab() {
@@ -23,7 +26,7 @@ export function readFocusedTab() {
   const pane = tabPanes.find((p) => p.pane === agent?.pane) ?? tabPanes.find((p) => p.focused) ?? tabPanes[0];
   return {
     spaceId: space.id, tabId: tab.id, tabName: tab.name, branch: space.branch ?? pane?.branch ?? null,
-    folder: pane?.cwd ?? (space.folder || null), terminal: agent?.address ?? pane?.terminal ?? null, isAgent: Boolean(agent),
+    folder: pane?.cwd ?? (space.folder || null), terminal: agent?.address ?? pane?.terminal ?? null, isAgent: Boolean(agent), agent: agent ?? null,
   };
 }
 
@@ -106,36 +109,6 @@ export async function loadTranscript(address) {
   const transcript = same && size === same.size ? same.transcript : { ...readTranscript(lines.join("\n")), sessionId };
   transcripts.set(address, { path, foundAt, size, transcript });
   return transcript;
-}
-
-// ---------- what Linear and gh say ----------
-
-// What the links view and the summary need of a ticket.
-const TICKET_QUERY = `query($id: String!) {
-  issue(id: $id) {
-    identifier title url description
-    state { name }
-    comments(first: 20) { nodes { body createdAt user { name } } }
-  }
-}`;
-const PULL_REQUEST_FIELDS = "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,body";
-const GH_TIMEOUT_MS = 30_000;
-
-// One ticket from Linear's API, or why there is none.
-/** @param {string} id @returns {Promise<import("./state.js").LinearContext | import("./state.js").SourceError>} */
-export async function loadTicket(id) {
-  return toLinearContext(await requestLinear({ query: TICKET_QUERY, variables: { id } }));
-}
-
-// One PR from gh, by its URL (so any repo works, whatever the agent's folder).
-/** @param {string} url @returns {Promise<import("./state.js").PullRequestDetails | import("./state.js").SourceError>} */
-export async function loadPullRequest(url) {
-  try {
-    const r = await exec("gh", ["pr", "view", url, "--json", PULL_REQUEST_FIELDS], { timeout: GH_TIMEOUT_MS });
-    return toPullRequestDetails(r.code === 0 ? r.stdout : null);
-  } catch (error) {
-    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
-  }
 }
 
 // ---------- open in app ----------
@@ -331,4 +304,25 @@ export function pasteIntoAgent(focusedTab) {
   run(focusedTab.isAgent ? "agent.focus" : "pane.focus", { terminal: focusedTab.terminal });
   run("terminal.paste");
   return true;
+}
+
+// ---------- run in the agent ----------
+
+// An Overview row's action: the agent's terminal takes the focus, then hc types the text and presses
+// Enter, without the clipboard. A busy agent queues it. hc types nothing while the agent needs you
+// (reason "blocked") or once its terminal is gone (reason "notFound").
+/**
+ * @param {{ terminal: string, text: string }} params
+ * @returns {Promise<{ status: "success" } | { status: "error", reason: import("./state.js").SendFailureReason, message: string }>}
+ */
+export async function runInAgent({ terminal, text }) {
+  run("agent.focus", { terminal });
+  try {
+    const r = await hc(["send", "--json", terminal, text]);
+    if (r.code === 0) return { status: "success" };
+    const failure = readSendFailure(r.stderr || r.stdout);
+    return { status: "error", reason: failure.reason, message: failure.message || `hc send exited with ${r.code}` };
+  } catch (error) {
+    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
+  }
 }

@@ -36,7 +36,7 @@ const LINEAR_URL = "https://linear.app/orbit/issue";
  */
 const toPullRequest = ({ number, title, author, branch, age, ci = "passing", decision = null, isDraft = false, hasConflicts = false,
   labels = {}, reviewers = [], requestedUsers = [], additions, deletions, failingChecks = [], threads = NO_THREADS, reviewedAge = age / 2, committedAge = age }) => ({
-  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, author, assignees: [author], branch, isDraft, hasConflicts,
+  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, author, authorAvatarUrl: NO_TEXT, assignees: [author], branch, isDraft, hasConflicts,
   labels: Object.keys(labels), labelColors: labels, ci, failingChecks, requestedUsers, requestedTeams: NO_TEAMS, reviewers, decision,
   reviews: reviewers.map((login) => ({ author: login, state: decision === "APPROVED" ? "APPROVED" : "COMMENTED", submittedAt: ago(reviewedAge) })),
   headCommittedAt: ago(committedAge), additions, deletions, createdAt: ago(age), threads,
@@ -244,7 +244,6 @@ export const demoSettings = {
 // ---------- Overview tab ----------
 
 const DEMO_TICKET = "WEB-412";
-const DEMO_TICKET_URL = `${LINEAR_URL}/${DEMO_TICKET}`;
 const DEMO_PULL_REQUEST = `${PULL_URL}/1284`;
 const DEMO_SLACK = "https://orbit.slack.com/archives/C01CHECKOUT/p1796201000000100";
 
@@ -259,21 +258,20 @@ const DEMO_TRANSCRIPT = {
   slackReads: {},
 };
 
-/** @type {import("./context/state.js").LinearContext} */
-const DEMO_LINEAR_TICKET = {
+// The demo ticket and PR as the Overview loads them: the lists' rows, with their text for the summary.
+/** @type {import("./context/state.js").LinkedTicket} */
+const DEMO_LINKED_TICKET = {
   status: "success",
-  ticket: { id: DEMO_TICKET, title: "Checkout: keep the promo code after a failed payment", state: "In Progress", url: DEMO_TICKET_URL, description: "A failed 3DS challenge reloads the cart and drops the promo code." },
+  issue: ISSUES[0],
+  description: "A failed 3DS challenge reloads the cart and drops the promo code.",
   comments: [
     { author: "Lena (Product)", body: "Keep it for 30 min, same as the cart TTL.", createdAt: ago(2 * DAY_MS) },
     { author: "Marco (QA)", body: "Repro: Visa 3DS test card, cancel the challenge, the code is gone.", createdAt: ago(DAY_MS) },
   ],
 };
 
-/** @type {import("./context/state.js").PullRequestDetails} */
-const DEMO_PULL_REQUEST_DETAILS = {
-  status: "success", number: 1284, title: "Checkout: keep the promo code after a failed payment", url: DEMO_PULL_REQUEST,
-  state: "open", review: "reviewRequired", checks: "passing", body: "Keeps the promo code on the cart through a 3DS retry.",
-};
+/** @type {import("./context/state.js").LinkedPullRequest} */
+const DEMO_LINKED_PULL_REQUEST = { status: "success", pr: PULL_REQUESTS[0], state: "open", body: "Keeps the promo code on the cart through a 3DS retry." };
 
 // The demo summary of WEB-412, as haiku would answer it.
 /** @type {import("./context/state.js").Gather} */
@@ -295,8 +293,8 @@ export const demoContext = {
   toFocusedTab: (focusedTab) => (focusedTab ? { ...focusedTab, tabName: "plan", branch: "web-412-keep-promo-code", terminal: focusedTab.terminal ?? "demo" } : null),
   readLinkLabels: () => ({}),
   loadTranscript: async () => DEMO_TRANSCRIPT,
-  loadTicket: async () => DEMO_LINEAR_TICKET,
-  loadPullRequest: async () => DEMO_PULL_REQUEST_DETAILS,
+  loadLinkedTicket: async () => DEMO_LINKED_TICKET,
+  loadLinkedPullRequest: async () => DEMO_LINKED_PULL_REQUEST,
   // The demo thread, as the Slack read would find it.
   loadSlackCache: async () => ({}),
   /** @returns {Promise<import("./context/state.js").SlackReadEntry>} */

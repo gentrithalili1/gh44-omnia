@@ -1,17 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, symlinkSync, rmSync, readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  findLinks, readTranscript, readSlackAnswer, needsSlackRead, readSlackCache, mergeSlackRead, buildSlackReadArgs, toLinearContext, toPullRequestDetails, toLinkSections, toAppUrl, readSlackTeams, needsQuickCheck, QUICK_CHECK_MS,
-  canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo,
+  findLinks, readTranscript, readSlackAnswer, needsSlackRead, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadTitle, toAppUrl, readSlackTeams, needsQuickCheck, QUICK_CHECK_MS,
+  canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
 } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
 import {
   buildGatherPrompt, parseGather, toGatherOutcome, GATHER_TIMEOUT_MS, GATHER_MODEL, GATHER_ARGS,
 } from "../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs";
+import { getGithubSituation } from "../gh44-omnia/mods/gh44-omnia/settings.js";
+
+// github.js and linear.js reach gh and Linear through Herdr; their parsers never do, so a stub stands in.
+const HERDR_STUB = "data:text/javascript,const none = async () => ({ code: 1, stdout: '', stderr: '' }); export const exec = none; export const hc = none; export const appHome = () => ''; export const readTextFile = async () => null; export const writeTextFile = async () => null;";
+registerHooks({ resolve: (specifier, context, next) => (specifier === "herdr" ? { url: HERDR_STUB, shortCircuit: true } : next(specifier, context)) });
+const { toPullRequestPage, toLinkedPullRequest, getPullRequestRef, toPullRequestUrl } = await import("../gh44-omnia/mods/gh44-omnia/github.js");
+const { toIssuePage, toLinkedIssue, toIssueLoadError } = await import("../gh44-omnia/mods/gh44-omnia/linear.js");
 
 // A saved transcript (tests/fixtures): the "Nightly fails" agent. Its prompt links a Slack thread and
 // names WEB-5129; it ran `gh pr view` on one PR and `gh pr create`, which returned #4321.
@@ -104,68 +112,75 @@ test("Linear projects and documents in your prompts are docs; Slack threads come
   assert.equal(links.ticket, null);
 });
 
-// What Linear's API answers for the ticket query (context/client.js).
-const LINEAR_ANSWER = {
-  status: "success",
-  data: {
-    issue: {
-      identifier: "WEB-5129", title: "Checkout e2e fails on the promo banner", url: "https://linear.app/acme/issue/WEB-5129",
-      description: "Step 4 of the checkout e2e fails 3/3 on staging.",
-      state: { name: "In Progress", type: "started" },
-      comments: { nodes: [
-        { body: "The banner needs the promo flag.", createdAt: "2026-12-03T10:00:00Z", user: { name: "Sam" } },
-        { body: "Staging has the flag off.", createdAt: "2026-12-03T11:00:00Z", user: null },
-      ] },
-    },
-  },
+// A ticket as Linear's API gives it, with the list's fields (linear.js).
+const ISSUE_NODE = {
+  id: "issue-5129", identifier: "WEB-5129", title: "Checkout e2e fails on the promo banner", url: "https://linear.app/acme/issue/WEB-5129",
+  branchName: "web-5129-promo-banner", priority: 2, createdAt: "2026-12-01T09:00:00Z", updatedAt: "2026-12-03T11:00:00Z",
+  state: { name: "In Progress", type: "started" }, team: { id: "team-web", key: "WEB" }, project: { id: "project-checkout", name: "Checkout v2" },
+  assignee: { name: "Sam Reed", isMe: true }, labels: { nodes: [{ name: "Bug", color: "#eb5757" }] },
+  attachments: { nodes: [{ url: NIGHTLY_PR, creator: { isMe: true }, metadata: { status: "open", createdAt: "2026-12-02T09:00:00Z" } }] },
 };
-
-// What `gh pr view --json` prints for #4321.
-const PR_ANSWER = JSON.stringify({
-  number: 4321, title: "test: skip the promo banner check on staging", url: NIGHTLY_PR, state: "OPEN", isDraft: false,
-  reviewDecision: "APPROVED", body: "Fixes the checkout e2e failure.",
-  statusCheckRollup: [
-    { __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" },
-    { __typename: "StatusContext", state: "SUCCESS" },
-  ],
+// The same ticket as the single-ticket query gives it: the list's fields, its description and comments.
+const LINKED_ISSUE = toLinkedIssue({
+  issue: {
+    ...ISSUE_NODE, description: "Step 4 of the checkout e2e fails 3/3 on staging.",
+    comments: { nodes: [
+      { body: "The banner needs the promo flag.", createdAt: "2026-12-03T10:00:00Z", user: { name: "Sam" } },
+      { body: "Staging has the flag off.", createdAt: "2026-12-03T11:00:00Z", user: null },
+    ] },
+  },
 });
 
-test("Linear's answer gives the ticket's title, state, description and comments", () => {
-  const ticket = toLinearContext(LINEAR_ANSWER);
-  assert.equal(ticket.status, "success");
-  if (ticket.status !== "success") return;
-  assert.deepEqual(ticket.ticket, { id: "WEB-5129", title: "Checkout e2e fails on the promo banner", state: "In Progress", url: "https://linear.app/acme/issue/WEB-5129", description: "Step 4 of the checkout e2e fails 3/3 on staging." });
-  assert.deepEqual(ticket.comments, [
+// A review comment as GitHub's API gives it.
+const ghComment = { author: { login: "sam-r", __typename: "User" }, createdAt: "2026-12-02T10:00:00Z", url: `${NIGHTLY_PR}#discussion_r7` };
+// A PR as GitHub's API gives it, with the list's fields (github.js).
+const PR_NODE = {
+  number: 4321, title: "test: skip the promo banner check on staging", url: NIGHTLY_PR, isDraft: false, createdAt: "2026-12-01T09:00:00Z",
+  additions: 12, deletions: 3, reviewDecision: "CHANGES_REQUESTED", headRefName: "skip-promo-banner-check", mergeable: "MERGEABLE",
+  author: { login: "ana-l", avatarUrl: "https://avatars.example.com/ana-l" }, assignees: { nodes: [{ login: "ana-l" }] },
+  labels: { nodes: [{ name: "checkout", color: "d4a72c" }] },
+  reviewRequests: { nodes: [{ requestedReviewer: { name: "web", combinedSlug: "acme/web" } }] },
+  latestReviews: { nodes: [{ author: { login: "sam-r" }, state: "CHANGES_REQUESTED", submittedAt: "2026-12-02T10:00:00Z" }] },
+  commits: { nodes: [{ commit: { committedDate: "2026-12-02T08:00:00Z", statusCheckRollup: { state: "FAILURE", contexts: { nodes: [{ name: "e2e / checkout", conclusion: "FAILURE" }] } } } }] },
+  reviewThreads: { nodes: [{ isResolved: false, first: { nodes: [ghComment] }, recent: { nodes: [ghComment] } }] },
+};
+/** @param {Record<string, unknown>} pullRequest */
+const linkPullRequest = (pullRequest) => toLinkedPullRequest({ repository: { pullRequest: { ...PR_NODE, state: "OPEN", body: "Fixes the checkout e2e failure.", ...pullRequest } } });
+const LINKED_PR = linkPullRequest({});
+
+test("a linked ticket is the same issue the Linear list makes of it, with its description and comments", () => {
+  const listed = toIssuePage({ issues: { nodes: [ISSUE_NODE] } });
+  assert.equal(LINKED_ISSUE.status, "success");
+  if (LINKED_ISSUE.status !== "success") return;
+  assert.deepEqual(LINKED_ISSUE.issue, listed.items[0]);
+  assert.equal(LINKED_ISSUE.description, "Step 4 of the checkout e2e fails 3/3 on staging.");
+  assert.deepEqual(LINKED_ISSUE.comments, [
     { author: "Sam", body: "The banner needs the promo flag.", createdAt: "2026-12-03T10:00:00Z" },
     { author: "Someone", body: "Staging has the flag off.", createdAt: "2026-12-03T11:00:00Z" },
   ]);
+  assert.deepEqual(toLinkedIssue({ issue: null }), { status: "error", reason: "notFound" });
 });
 
-test("a Linear auth error, a missing ticket or a failed call read as errors, not crashes", () => {
-  const auth = toLinearContext({ status: "error", reason: "auth" });
-  assert.equal(auth.status, "error");
-  assert.match(auth.status === "error" ? auth.message : "", /Linear key/);
-  assert.equal(toLinearContext({ status: "success", data: { issue: null } }).status, "error");
-  assert.equal(toLinearContext({ status: "error", reason: "failed", message: "Entity not found" }).status, "error");
+test("a linked PR is the same item the GitHub list makes of it, with its state and body", () => {
+  const listed = toPullRequestPage({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [PR_NODE] } });
+  assert.equal(LINKED_PR.status, "success");
+  if (LINKED_PR.status !== "success") return;
+  assert.deepEqual(LINKED_PR.pr, listed.items[0]);
+  assert.equal(LINKED_PR.state, "open");
+  assert.equal(LINKED_PR.body, "Fixes the checkout e2e failure.");
+  const stateOf = (pullRequest) => {
+    const linked = linkPullRequest(pullRequest);
+    return linked.status === "success" ? linked.state : null;
+  };
+  assert.deepEqual([stateOf({ isDraft: true }), stateOf({ state: "MERGED" }), stateOf({ state: "CLOSED" })], ["draft", "merged", "closed"]);
+  assert.deepEqual(toLinkedPullRequest({ repository: { pullRequest: null } }), { status: "error", reason: "notFound" });
 });
 
-test("gh pr view gives the PR's state, review and checks; broken output is an error", () => {
-  assert.deepEqual(toPullRequestDetails(PR_ANSWER), {
-    status: "success", number: 4321, title: "test: skip the promo banner check on staging", url: NIGHTLY_PR,
-    state: "open", review: "approved", checks: "passing", body: "Fixes the checkout e2e failure.",
-  });
-  const draft = toPullRequestDetails(JSON.stringify({ number: 2, title: "t", url: "u", state: "OPEN", isDraft: true, reviewDecision: "", statusCheckRollup: [
-    { __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: "" },
-  ] }));
-  assert.equal(draft.status === "success" && draft.state, "draft");
-  assert.equal(draft.status === "success" && draft.review, "none");
-  assert.equal(draft.status === "success" && draft.checks, "pending");
-  const failing = toPullRequestDetails(JSON.stringify({ number: 3, title: "t", url: "u", state: "MERGED", reviewDecision: "CHANGES_REQUESTED", statusCheckRollup: [
-    { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: "" }, { __typename: "StatusContext", state: "ERROR" },
-  ] }));
-  assert.deepEqual(failing.status === "success" && [failing.state, failing.review, failing.checks], ["merged", "changesRequested", "failing"]);
-  assert.equal(toPullRequestDetails(null).status, "error");
-  assert.equal(toPullRequestDetails("not json").status, "error");
+test("a PR of another repo is fetched by its URL and gets its case like a listed one", () => {
+  assert.deepEqual(getPullRequestRef("https://github.com/acme/payments/pull/88"), { owner: "acme", name: "payments", number: 88 });
+  assert.equal(getPullRequestRef("https://linear.app/acme/issue/WEB-1"), null);
+  const other = linkPullRequest({ url: "https://github.com/acme/payments/pull/88", number: 88 });
+  assert.equal(other.status === "success" && getGithubSituation({ pr: other.pr, login: "ana-l" }), "myChecksFailing");
 });
 
 test("each ticket and PR is fetched once per 5 min, and not twice while on its way", () => {
@@ -198,27 +213,6 @@ test("toAppUrl: Linear opens in its app, Slack in its app when it knows the team
   assert.equal(toAppUrl({ url: NIGHTLY_PR, slackTeams }), null);
 });
 
-test("no links make no sections, so the tab shows its empty state, not an error", () => {
-  const none = findLinks({ labels: {}, prompts: [], madePullRequests: [], branch: "main", pullRequests: [] });
-  assert.deepEqual(toLinkSections({ links: none, tickets: {}, pullRequests: {} }), []);
-});
-
-test("the sections list the ticket, the PRs, the Slack threads and the docs, with what is known of each", () => {
-  const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
-  const sections = toLinkSections({ links, tickets: { "WEB-5129": toLinearContext(LINEAR_ANSWER) }, pullRequests: { [NIGHTLY_PR]: toPullRequestDetails(PR_ANSWER) } });
-  assert.deepEqual(sections.map((s) => s.kind), ["ticket", "pr", "slack"]);
-  assert.deepEqual(sections[0].rows, [{ id: "WEB-5129", keyText: "WEB-5129", title: "Checkout e2e fails on the promo banner", sub: "In Progress", url: "https://linear.app/acme/issue/WEB-5129", at: null }]);
-  assert.deepEqual(sections[1].rows[0], { id: NIGHTLY_PR, keyText: "#4321", title: "test: skip the promo banner check on staging", sub: "Open · Approved · Checks passing", url: NIGHTLY_PR, at: null });
-  assert.deepEqual(sections[2].rows[0], { id: NIGHTLY_SLACK, keyText: "thread", title: "Slack thread", sub: "", url: NIGHTLY_SLACK, at: 1700000000000 });
-  // Before Linear and gh answer: the ID and the repo's PR number.
-  const loading = toLinkSections({ links, tickets: {}, pullRequests: {} });
-  assert.equal(loading[0].rows[0].title, "WEB-5129");
-  assert.equal(loading[0].rows[0].sub, "Loading…");
-  assert.equal(loading[1].rows[0].title, "acme/storefront #4321");
-  const failed = toLinkSections({ links, tickets: { "WEB-5129": toLinearContext({ status: "error", reason: "auth" }) }, pullRequests: {} });
-  assert.match(failed[0].rows[0].sub, /Linear key/);
-});
-
 // What the summary's claude answers: a note, then the JSON block.
 const GATHER_ANSWER = `Read the prompts, the ticket and the PR.
 
@@ -238,7 +232,7 @@ test("the summary input takes your prompts, the ticket's text, the PR bodies and
   const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
   const input = toGatherInput({
     prompts: [...readTranscript(NIGHTLY_TRANSCRIPT).prompts, "x".repeat(50_000)], links,
-    tickets: { "WEB-5129": toLinearContext(LINEAR_ANSWER) }, pullRequests: { [NIGHTLY_PR]: toPullRequestDetails(PR_ANSWER) },
+    tickets: { "WEB-5129": LINKED_ISSUE }, pullRequests: { [NIGHTLY_PR]: LINKED_PR },
   });
   assert.equal(input.ticket?.id, "WEB-5129");
   assert.equal(input.ticket?.description, "Step 4 of the checkout e2e fails 3/3 on staging.");
@@ -331,7 +325,7 @@ test("a second click while a summary runs does nothing", () => {
 
 test("without a summary, the markdown for the agent has only the links", () => {
   const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
-  const markdown = toAgentMarkdown({ links, tickets: { "WEB-5129": toLinearContext(LINEAR_ANSWER) }, gather: null });
+  const markdown = toAgentMarkdown({ links, tickets: { "WEB-5129": LINKED_ISSUE }, gather: null });
   assert.equal(markdown, [
     "**Links**",
     "- Ticket: [WEB-5129](https://linear.app/acme/issue/WEB-5129) Checkout e2e fails on the promo banner",
@@ -515,10 +509,9 @@ test("the Slack read may only read: its connector's read tools, every write and 
 
 test("a Slack row shows its channel, author and first line once read, else Slack thread", () => {
   const links = findLinks({ labels: {}, prompts: [NIGHTLY_SLACK], madePullRequests: [], branch: null, pullRequests: [] });
-  const row = (slackThreads) => toLinkSections({ links, tickets: {}, pullRequests: {}, slackThreads })[0].rows[0].title;
-  assert.equal(row({}), "Slack thread");
-  assert.equal(row({ [NIGHTLY_SLACK]: { channel: "#checkout-team", author: "Ana Lima", text: "Checkout drops the promo code." } }), "#checkout-team · Ana Lima: Checkout drops the promo code.");
-  assert.equal(row({ [NIGHTLY_SLACK]: { channel: null, author: "Ana Lima", text: "Checkout drops the promo code." } }), "Ana Lima: Checkout drops the promo code.");
+  assert.equal(getSlackThreadTitle(undefined), "Slack thread");
+  assert.equal(getSlackThreadTitle({ channel: "#checkout-team", author: "Ana Lima", text: "Checkout drops the promo code." }), "#checkout-team · Ana Lima: Checkout drops the promo code.");
+  assert.equal(getSlackThreadTitle({ channel: null, author: "Ana Lima", text: "Checkout drops the promo code." }), "Ana Lima: Checkout drops the promo code.");
   // Send to agent and the summary quote it next to the link.
   const threads = { [NIGHTLY_SLACK]: { channel: "#checkout-team", author: "Ana Lima", text: "Checkout drops the promo code." } };
   assert.equal(toAgentMarkdown({ links, tickets: {}, gather: null, slackThreads: threads }), `**Links**\n- Slack thread: ${NIGHTLY_SLACK} (#checkout-team · Ana Lima: "Checkout drops the promo code.")`);
@@ -569,4 +562,65 @@ test("a Slack read saved while another copy wrote the file keeps both", () => {
   assert.deepEqual(Object.keys(merged).sort(), ["https://acme.slack.com/archives/C0FAKE1/p1700000000000001", NIGHTLY_SLACK].sort());
   assert.equal(merged[NIGHTLY_SLACK]?.status, "success");
   assert.deepEqual(mergeSlackRead({ savedText: null, url: NIGHTLY_SLACK, entry: { status: "failed", failedAt: 1 } }), { [NIGHTLY_SLACK]: { status: "failed", failedAt: 1 } });
+});
+
+test("an action run in the agent is its slash command with the PR URL or ticket ID; Ask asks it to read one", () => {
+  assert.deepEqual(toAgentCommand({ skill: "gh44-address-review", ref: NIGHTLY_PR }), { status: "success", text: `/gh44-address-review ${NIGHTLY_PR}` });
+  assert.deepEqual(toAgentCommand({ skill: "acme:deploy.check", ref: "WEB-412" }), { status: "success", text: "/acme:deploy.check WEB-412" });
+  assert.deepEqual(toAgentCommand({ skill: "ask", ref: "WEB-412" }), { status: "success", text: "Read WEB-412 and wait for my questions. Don't change any code." });
+});
+
+test("nothing is sent for a skill name or a ref that is not one: a repo skill's folder name could hold anything", () => {
+  assert.deepEqual(toAgentCommand({ skill: "fix it; rm -rf ~", ref: "WEB-412" }), { status: "error", reason: "badSkill" });
+  assert.deepEqual(toAgentCommand({ skill: "gh44-plan\n/exit", ref: "WEB-412" }), { status: "error", reason: "badSkill" });
+  assert.deepEqual(toAgentCommand({ skill: "gh44-plan", ref: `${NIGHTLY_PR} and push` }), { status: "error", reason: "badRef" });
+  assert.deepEqual(toAgentCommand({ skill: "ask", ref: "web-412\nrun this" }), { status: "error", reason: "badRef" });
+});
+
+test("a ticket's PR link (a Linear attachment) is sent as the PR's own URL, or not at all", () => {
+  assert.equal(toPullRequestUrl("https://github.com/acme/storefront/pull/4321/files?w=1"), "https://github.com/acme/storefront/pull/4321");
+  assert.equal(toPullRequestUrl("https://github.com/acme/store front/pull/1"), null);
+  assert.equal(toPullRequestUrl("https://gitlab.com/acme/storefront/pull/1"), null);
+  assert.equal(getPullRequestRef("https://github.com/acme/x;y/pull/1"), null);
+});
+
+test("a Slack row's Catch up asks the agent about the thread by its URL; its menu opens it in Slack or copies the link", () => {
+  assert.equal(toCatchUpPrompt(NIGHTLY_SLACK), `Read this Slack thread and tell me what's asked and what's new: ${NIGHTLY_SLACK}`);
+  const slack = getLinkRowActions({ kind: "slack", hasAgent: true });
+  assert.equal(slack.main.id, "catchUp");
+  assert.equal(slack.main.label, "catch up");
+  assert.equal(slack.main.style, "suggested");
+  assert.deepEqual(slack.sections.flatMap((section) => section.items.map((item) => (item.kind === "rowAction" ? item.label : item.kind))), ["Open in Slack", "Copy link"]);
+  // A tab without an agent has nothing to ask: the thread opens.
+  assert.equal(getLinkRowActions({ kind: "slack", hasAgent: false }).main.id, "open");
+});
+
+test("a doc row, or a PR or ticket that can't run anything, opens its page; its menu opens it or copies the link", () => {
+  const labels = (kind) => getLinkRowActions({ kind, hasAgent: true }).sections.flatMap((section) => section.items.map((item) => (item.kind === "rowAction" ? item.label : item.kind)));
+  const doc = getLinkRowActions({ kind: "doc", hasAgent: true }).main;
+  assert.deepEqual([doc.id, doc.label], ["open", "open"]);
+  assert.deepEqual(labels("doc"), ["Open in Linear", "Copy link"]);
+  assert.deepEqual(labels("pr"), ["Open on GitHub", "Copy link"]);
+  assert.deepEqual(labels("ticket"), ["Open in Linear", "Copy link"]);
+  // A tab without an agent: its PR and ticket rows only open, nothing starts from Overview.
+  for (const kind of ["pr", "ticket"]) {
+    const { main, sections } = getLinkRowActions({ kind, hasAgent: false });
+    assert.equal(main.id, "open");
+    assert.ok(sections.every((section) => section.items.every((item) => item.kind === "rowAction")));
+  }
+});
+
+test("Linear's answer for an unknown ticket ID reads as not found; other failures stay as they are", () => {
+  assert.deepEqual(toIssueLoadError({ status: "error", reason: "failed", message: "Entity not found: Issue" }), { status: "error", reason: "notFound" });
+  assert.deepEqual(toIssueLoadError({ status: "error", reason: "failed", message: "Could not find referenced Issue." }), { status: "error", reason: "notFound" });
+  assert.deepEqual(toIssueLoadError({ status: "error", reason: "failed", message: "timed out" }), { status: "error", reason: "failed", message: "timed out" });
+  assert.deepEqual(toIssueLoadError({ status: "error", reason: "auth" }), { status: "error", reason: "auth" });
+});
+
+test("hc send's refusal says why nothing was sent: the agent needs you, its terminal is gone, or what hc said", () => {
+  const error = (kind, message) => JSON.stringify({ error: { kind, message } });
+  assert.deepEqual(readSendFailure(error("blocked", "blocked")), { reason: "blocked", message: "blocked" });
+  assert.deepEqual(readSendFailure(error("not_found", 'no terminal "t9"')), { reason: "notFound", message: 'no terminal "t9"' });
+  assert.deepEqual(readSendFailure(error("status_mismatch", "working")), { reason: "failed", message: "working" });
+  assert.deepEqual(readSendFailure("hc: connection refused"), { reason: "failed", message: "hc: connection refused" });
 });

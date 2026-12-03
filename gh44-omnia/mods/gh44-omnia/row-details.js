@@ -21,10 +21,11 @@ const FOOTER_HEIGHT = 44;
 const FACT_LABEL_WIDTH = 96;
 
 // rowActions: an On-call row's own actions, run by the panel on the row. links: pages to open, or
-// (url null) a link entry the panel runs on the row, like a suggested one.
+// (url null) a link entry the panel runs on the row, like a suggested one. listTab: the panel tab the
+// row is on when not its case's tab (an Overview row).
 /**
  * @typedef {Omit<import("./row-action.js").RowDetails, "links"> & {
- *   tab: import("./settings.js").Tab, rowId: string, rowActions?: { id: import("./row-action.js").OncallMenuId, label: string, icon: string }[], situation: import("./settings.js").Situation, holder: { tone: string, icon: string, tip: string }, refs: string[], title: string,
+ *   tab: import("./settings.js").Tab, listTab?: import("./settings.js").PanelTab, rowId: string, rowActions?: { id: import("./row-action.js").OncallMenuId, label: string, icon: string }[], situation: import("./settings.js").Situation, holder: { tone: string, icon: string, tip: string }, refs: string[], title: string,
  *   caseLabel: string, links: { label: string, icon: string, url: string | null, entry?: string | null }[], agentTab: { space: string, tab: string } | null,
  * }} RowDetailsProps
  */

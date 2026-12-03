@@ -130,6 +130,29 @@ const BLOCK_ID = "agents";
 const WEIGHT_STORE = "omnia.section.weights";
 // The header's height plus the top border.
 const HEADER_PX = 34;
+// A rail cell's width, the same in every sidebar list.
+const RAIL_CELL = 32;
+// On the rail a list takes its cells' height, so the rail's lists stack from the top;
+// the list's own size comes back when the sidebar widens.
+const RAIL_SIZES = "omnia.rail.sizes";
+// A rail cell and the gap below it.
+const RAIL_STEP = 32;
+/** @param {string} id @param {{ px: number } | { weight: number }} size its size on the rail */
+function fitRail(id, size) {
+  const node = find(layout(), id);
+  if (!node) return;
+  const sizes = shared(RAIL_SIZES) ?? {};
+  if (narrow()) {
+    if (!(id in sizes)) setShared(RAIL_SIZES, { ...sizes, [id]: node.size ?? { weight: 1 } });
+    if (node.size?.px !== size.px || node.size?.weight !== size.weight) run("layout.resize", { id, ...size });
+    return;
+  }
+  if (!(id in sizes)) return;
+  const { [id]: saved, ...rest } = sizes;
+  setShared(RAIL_SIZES, rest);
+  run("layout.resize", { id, ...saved });
+}
+
 const FOLDED_PX = HEADER_PX + 1;
 const isSectionFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= FOLDED_PX;
 function toggleSectionFold() {
@@ -141,15 +164,6 @@ function toggleSectionFold() {
   const weight = find(layout(), BLOCK_ID)?.size?.weight;
   if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
-}
-
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
-function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
 }
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
@@ -494,6 +508,13 @@ export default class Agents extends View {
         .child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
   }
 
+  // The agent's icon with its status as a badge on the bottom right, as the rail and the rows show it.
+  agentBadge(t, a, { isLead = false, size = AGENT_ICON } = {}) {
+    return h_flex().relative().flex_none()
+      .child(this.agentIcon(t, { program: a?.program, isLead, size }))
+      .when(Boolean(a), (el) => el.child(div().absolute().right(-6).bottom(-6).child(this.status(t, a))));
+  }
+
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
   // Calm (a row that doesn't wait on me): fainter tint, its colour mixed toward the muted text.
   spaceTag(t, space, name, isCalm = false) {
@@ -607,7 +628,7 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
-      .child(this.agentIcon(t, { program: a?.program, isLead: isLeadRow }))
+      .child(this.agentBadge(t, a, { isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
@@ -619,8 +640,7 @@ export default class Agents extends View {
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
       // Its space's chip sits at the right, before the status, when the row is out of its space's group.
       .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
-      .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
-      .when(Boolean(a), (e) => e.child(this.status(t, a)));
+      .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })));
     return el;
   }
 
@@ -668,13 +688,12 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentIcon(t, { program: a?.program, isLead: true }))
+      .child(this.agentBadge(t, a, { isLead: true }))
       .child(div().id(`lh-name-${lead.address}`).flex_none().max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())
-      .child(this.spaceTag(t, lead.space, spaceName))
-      .when(Boolean(a), (e) => e.child(this.status(t, a)));
+      .child(this.spaceTag(t, lead.space, spaceName));
   }
 
   // A group and what is under it, as the view draws it.
@@ -737,10 +756,9 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentIcon(t, { program: k.program, size: SUB_AGENT_ICON })))
+      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
-      .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)))
-      .child(this.status(t, { status: st }));
+      .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }
 
   // ── Popups ──
@@ -1160,15 +1178,15 @@ export default class Agents extends View {
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
     const ctx = { model, now, shown };
 
-    const compactRow = (a, i) => h_flex()
-      .id(`ag-${a.address}`).h(26).mx(6).px(2).rounded(6).flex_none().items_center().gap(4)
+    const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
+      .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
-      .child(this.status(t, a));
+      .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
+    fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
-      ? order.map((address, i) => compactRow(byAddress.get(address), i))
+      ? order.map((address) => compactRow(byAddress.get(address)))
       : groups.flatMap((g) => this.groupTree(t, g, ctx));
     const viewLabel = AGENTS_LAYOUTS.find((l) => l.id === layoutId)?.label ?? "";
 
@@ -1176,9 +1194,8 @@ export default class Agents extends View {
       .id("agents-root")
       .size_full()
       .min_h(0)
-      .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
+      .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
+      .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
       .text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
         .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
@@ -1197,8 +1214,8 @@ export default class Agents extends View {
           .child(svg(icon("view")).size(14)))))
       .when(model.list.length === 0 && !collapsed && !isFolded, (el) =>
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
-      .when(!isFolded, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
-      .when(collapsed, (el) => el.child(h_flex().h(28).items_center().justify_center()
-        .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
+      .when(!isFolded && !collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
+      // The rail has no room for a scrollbar: it would push its cells off center.
+      .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(8).gap(2).overflow_y_scroll().children(rows)));
   }
 }

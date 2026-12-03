@@ -22,6 +22,8 @@ import {
 } from "./running.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
 
+// A rail cell's width, the same in every sidebar list.
+const RAIL_CELL = 32;
 const BLOCK_ID = "running";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
 const FILLS_STORE = "omnia.space.fills";
@@ -59,6 +61,24 @@ function find(node, id) {
 }
 
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+
+// On the rail the terminals fill what the lists above leave; their own size comes back when the sidebar widens.
+const RAIL_SIZES = "omnia.rail.sizes";
+/** @param {string} id @param {{ px: number } | { weight: number }} size its size on the rail */
+function fitRail(id, size) {
+  const node = find(layout(), id);
+  if (!node) return;
+  const sizes = shared(RAIL_SIZES) ?? {};
+  if (narrow()) {
+    if (!(id in sizes)) setShared(RAIL_SIZES, { ...sizes, [id]: node.size ?? { weight: 1 } });
+    if (node.size?.px !== size.px || node.size?.weight !== size.weight) run("layout.resize", { id, ...size });
+    return;
+  }
+  if (!(id in sizes)) return;
+  const { [id]: saved, ...rest } = sizes;
+  setShared(RAIL_SIZES, rest);
+  run("layout.resize", { id, ...saved });
+}
 const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= FOLDED_PX;
 
 /** @returns {Record<string, number>} */
@@ -436,11 +456,12 @@ export default class Running extends View {
 
   // The sidebar's rail: one icon per terminal, its tab on click.
   compactRow(t, r) {
-    return h_flex().id(`run-${r.pane}`).h(26).mx(6).rounded(6).flex_none().items_center().justify_center()
+    return h_flex().flex_none().justify_center().child(h_flex().id(`run-${r.pane}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover)).tooltip(r.title)
       .on_click(() => run("pane.focus", { pane: r.pane }))
-      .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted));
+      .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted))
+      .when(r.isRunning, (el) => el.child(div().absolute().right(4).bottom(5).size(6).rounded(3).bg(t.ansi2))));
   }
 
   // What an empty list says, per filter.
@@ -466,6 +487,7 @@ export default class Running extends View {
     if (props()?.viewMenu) return this.renderViewMenu(t);
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
+    fitRail("running", { weight: 1 });
     const all = getTerminalRows({ panes: panes(), spaces: spaces() });
     const saved = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
     // The rail has no room for scripts: it shows every terminal then.
@@ -493,8 +515,11 @@ export default class Running extends View {
       : rows.length === 0 && !collapsed
         ? [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))]
         : rows.map((r) => (collapsed ? this.compactRow(t, r) : this.row(t, r)));
-    return v_flex().id("running-root").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+    return v_flex().id("running-root").size_full().min_h(0).text_size(13)
+      .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
+      .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
       .when(!collapsed, (el) => el.child(header))
-      .when(!folded, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)));
+      .when(!folded && !collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)))
+      .when(collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pt(8).pb(10).gap(2).overflow_y_scroll().children(body)));
   }
 }

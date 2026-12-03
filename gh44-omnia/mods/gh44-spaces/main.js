@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
@@ -71,17 +71,43 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// On the rail a list takes its cells' height, so the rail's lists stack from the top;
+// the list's own size comes back when the sidebar widens.
+const RAIL_SIZES = "omnia.rail.sizes";
+// A rail cell and the gap below it.
+const RAIL_STEP = 32;
+/** @param {string} id @param {{ px: number } | { weight: number }} size its size on the rail */
+function fitRail(id, size) {
+  const node = find(layout(), id);
+  if (!node) return;
+  const sizes = shared(RAIL_SIZES) ?? {};
+  if (narrow()) {
+    if (!(id in sizes)) setShared(RAIL_SIZES, { ...sizes, [id]: node.size ?? { weight: 1 } });
+    if (node.size?.px !== size.px || node.size?.weight !== size.weight) run("layout.resize", { id, ...size });
+    return;
+  }
+  if (!(id in sizes)) return;
+  const { [id]: saved, ...rest } = sizes;
+  setShared(RAIL_SIZES, rest);
+  run("layout.resize", { id, ...saved });
+}
+
 // The header's chevron folds the list down to its header: the block's own size in the layout
 // (block id "spaces"), its weight kept to give back. The agents and running lists do the same.
 const BLOCK_ID = "spaces";
 const WEIGHT_STORE = "omnia.section.weights";
 const HEADER_PX = 31;
+// On the Flat rail the header is as tall as a pane's header, so its + sits on that row (Islands keeps 31).
+const FLAT_RAIL_HEADER_PX = 34;
+const getHeaderPx = () => (narrow() && layoutOptions().pane_style !== "islands" ? FLAT_RAIL_HEADER_PX : HEADER_PX);
 // On macOS the window buttons take the sidebar's top row, so the search field sits here, over the header
 // (as in Herdr's sheet layout); elsewhere and in full screen it is in the top row (sheet-side).
 const SEARCH_PX = 28;
+// Space above the search field, so it doesn't touch the card's top edge.
+const SEARCH_TOP_PX = 8;
 const SEARCH_HINT_MIN_WIDTH = 210;
 const isSearchShown = () => window()?.platform === "macos" && !window()?.fullscreen && !narrow();
-const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_PX : 0);
+const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_TOP_PX + SEARCH_PX : 0);
 const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= getFoldedPx();
 function toggleFold() {
   const weights = shared(WEIGHT_STORE) ?? {};
@@ -99,7 +125,7 @@ function toggleFold() {
 function searchField(t) {
   const hint = getShortcutLabel({ keys: keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, isMac: true });
   const width = find(layout(), "sidebar")?.size?.px ?? 0;
-  return h_flex().h(SEARCH_PX).flex_none().px(8).child(h_flex().id("spaces-search").h(SEARCH_PX).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
+  return h_flex().h(SEARCH_TOP_PX + SEARCH_PX).pt(SEARCH_TOP_PX).flex_none().px(8).child(h_flex().id("spaces-search").h(SEARCH_PX).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
     .bg(t.hover).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
     .on_mouse_down("left", stop).on_click(() => run("app.palette"))
     .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
@@ -467,6 +493,7 @@ export default class Spaces extends View {
       return rows.map(draw);
     }
     const machineNames = [null, ...remote];
+    this.machineNames = machineNames;
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
@@ -477,7 +504,7 @@ export default class Spaces extends View {
       const folded = this.folded.has(m);
       const machineIcon = svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
       // connected dot. Click folds; right-click: New space, New agent and Rename machine.
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
@@ -634,20 +661,35 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-  compact({ w, i }, t) {
+  compact({ w }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
-      .w(RAIL_CELL)
-      .h(26)
-      .rounded(6)
+      .size(RAIL_CELL - 2)
+      .rounded(7)
       .justify_center()
       .items_center()
+      .tooltip(w.name)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
+        .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
+      .child(div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
+  }
+
+  // Beside New space, as in Agents: folds every machine group, or opens them all when all are folded.
+  foldAllButton(t) {
+    const names = this.machineNames ?? [];
+    const isAllFolded = names.every((m) => this.folded.has(m));
+    return div().id("spaces-fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
+      .on_click((_e, cx) => {
+        for (const m of names) isAllFolded ? this.folded.delete(m) : this.folded.add(m);
+        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+        cx.notify();
+      })
+      .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
   }
 
   // The name and color box.
@@ -811,6 +853,7 @@ export default class Spaces extends View {
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(PARENTS_STORE) ?? {})) setShared(PARENTS_STORE, parents);
     const list = this.grouped(t, collapsed);
+    fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(s => s.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -818,18 +861,19 @@ export default class Spaces extends View {
       this.revealedAt = this.activeAt;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
-    return v_flex().id("spaces-root").size_full().min_h(0).bg(t.chrome).text_size(13)
+    return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
-      .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(getHeaderPx()).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleFold())
           .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child("Spaces")))
-        .child(div().id("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
+        .when(!collapsed && !folded && (this.machineNames?.length ?? 0) > 1, el => el.child(this.foldAllButton(t)))
+        .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
-      .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(collapsed ? 0 : 14).when(collapsed, el => el.gap(2)).overflow_y_scrollbar().mode(collapsed ? "hover" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .children(list)));

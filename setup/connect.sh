@@ -17,9 +17,10 @@ new_secret_file() {
 }
 
 # Who the key in this file is in Linear; empty when Linear turns it down or cannot be reached.
+# The header comes on stdin (-H @-): no path for a Windows curl to misread, and the key stays out of argv.
 linear_name() {
-  curl -sS --max-time "$REQUEST_TIMEOUT_SECONDS" "$LINEAR_API_URL" -H "Content-Type: application/json" -H "@$1" \
-    -d "$LINEAR_VIEWER_QUERY" 2> /dev/null | jq -r '.data.viewer.name // empty' 2> /dev/null || true
+  curl -sS --max-time "$REQUEST_TIMEOUT_SECONDS" "$LINEAR_API_URL" -H "Content-Type: application/json" -H @- \
+    -d "$LINEAR_VIEWER_QUERY" < "$1" 2> /dev/null | jq -r '.data.viewer.name // empty' 2> /dev/null || true
 }
 
 connect_linear() {
@@ -69,22 +70,22 @@ is_success() { [ "$(jq -r '.status // empty' <<< "$1" 2> /dev/null)" = success ]
 
 # The org and projects, picked and saved in hub/oncall/config.json beside what is there.
 pick_sentry_projects() {
-  local orgs=$1 config_file="$HUB/oncall/config.json" names=() name org projects slugs=() picked tmp
+  local orgs=$1 config_file="$HUB/oncall/config.json" names=() name org projects slugs=() picked saved_index
   while IFS= read -r name; do [ -n "$name" ] && names+=("$name"); done < <(jq -r '.orgs[].name' <<< "$orgs")
   if [ "${#names[@]}" = 0 ]; then
     ui_warn Sentry "the token sees no organization"
     return 1
   fi
-  ui_pick_one "Sentry organization" 0 "${names[@]}"
-  org=$(jq -c --arg name "$ANSWER" 'first(.orgs[] | select(.name == $name))' <<< "$orgs")
   mkdir -p "$HUB/oncall"
   chmod 700 "$HUB/oncall"
   [ -s "$config_file" ] || echo '{}' > "$config_file"
-  tmp=$(mktemp)
+  # The saved org comes first picked, so running again (or --yes) keeps it.
+  saved_index=$(jq -r --slurpfile config "$config_file" '[.orgs[].slug] | index($config[0].org.slug // "") // 0' <<< "$orgs")
+  ui_pick_one "Sentry organization" "$saved_index" "${names[@]}"
+  org=$(jq -c --arg name "$ANSWER" 'first(.orgs[] | select(.name == $name))' <<< "$orgs")
   # Another org's projects go; the same org keeps its picks.
-  jq --indent 2 --arg provider "$ONCALL_PROVIDER" --argjson org "$org" \
-    '.provider = $provider | (if .org.slug != $org.slug then .projects = [] else . end) | .org = $org' "$config_file" > "$tmp"
-  mv "$tmp" "$config_file"
+  update_json "$config_file" --arg provider "$ONCALL_PROVIDER" --argjson org "$org" \
+    '.provider = $provider | (if .org.slug != $org.slug then .projects = [] else . end) | .org = $org' || return 1
 
   projects=$(oncall_service projects)
   if ! is_success "$projects"; then
@@ -99,10 +100,8 @@ pick_sentry_projects() {
   fi
   ui_pick_many "Projects On-call watches" "${slugs[@]}"
   picked=$(printf '%s\n' ${ANSWERS[@]+"${ANSWERS[@]}"})
-  tmp=$(mktemp)
-  jq --indent 2 --argjson all "$projects" --arg picked "$picked" \
-    '($picked | split("\n") | map(select(. != ""))) as $slugs | .projects = [$all.projects[] | select(.slug | IN($slugs[]))]' "$config_file" > "$tmp"
-  mv "$tmp" "$config_file"
+  update_json "$config_file" --argjson all "$projects" --arg picked "$picked" \
+    '($picked | split("\n") | map(select(. != ""))) as $slugs | .projects = [$all.projects[] | select(.slug | IN($slugs[]))]'
 }
 
 connect_sentry() {

@@ -392,6 +392,14 @@ export const getSetupState = (settings) => ({
   skills: { github: getPlainSkills({ skills: settings.skills, tab: "github" }), linear: getPlainSkills({ skills: settings.skills, tab: "linear" }) },
 });
 
+// removeSkill, but a repo's own skill of that name stays: setup.sh only offers ~/.claude/skills.
+/** @param {{ skills: Skills, tab: Tab, skill: string }} params @returns {Skills} */
+const removePlainSkill = ({ skills, tab, skill }) => {
+  const current = skills[tab];
+  if (!current.list.some((e) => e.name === skill && !e.repo)) return skills;
+  return withTab({ skills, tab, tabSkills: keepSkills({ tabSkills: current, list: current.list.filter((e) => e.name !== skill || e.repo), tab }) });
+};
+
 // setup.sh's answers over the saved settings. Per tab, skills it offered but were not picked go,
 // and picked ones not listed yet are added; the rest of the tab stays as it was.
 /** @param {{ saved: unknown, answers: unknown, installedSkills: string[] | null }} params @returns {Record<string, unknown>} */
@@ -409,7 +417,7 @@ export function applySetupAnswers({ saved, answers, installedSkills }) {
     const answer = toRecord(answeredSkills[tab]);
     if (!Array.isArray(answer.picked)) continue;
     const picked = toNames(answer.picked).filter(isValidSkillName);
-    for (const skill of toNames(answer.offered)) if (!picked.includes(skill)) skills = removeSkill({ skills, tab, skill });
+    for (const skill of toNames(answer.offered)) if (!picked.includes(skill)) skills = removePlainSkill({ skills, tab, skill });
     for (const skill of picked) skills = addSkill({ skills, tab, skill });
     savedSkills[tab] = skills[tab];
     hasSkills = true;

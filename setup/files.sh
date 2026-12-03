@@ -23,6 +23,19 @@ place() {
   cp "$source" "$target"
 }
 
+# Runs jq on a file and writes the result back; the file stays as it was when jq fails.
+update_json() {
+  local file=$1 tmp
+  shift
+  tmp=$(mktemp)
+  if jq --indent 2 "$@" "$file" > "$tmp"; then
+    mv "$tmp" "$file"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
 # Herdr does not expand ~ or $HOME in these files, so the home folder is filled in.
 place_with_home() {
   local tmp
@@ -78,14 +91,14 @@ link_mods() {
       return 1
     fi
     ln -s "$mod" "$target"
-    check_mod "$target" || return 1
+    check_mod "$target"
   done
   ui_ok mods "linked: $(list_mods)"
 }
 
 # A copy replaces an earlier copy of Omnia's (it has the marker) and leaves a dev link alone.
 copy_mods() {
-  local mod name target is_blocked=0
+  local mod name target is_blocked=0 staging="$APP_HOME/.omnia-copy"
   for mod in "$ENTRY"/mods/*/; do
     target="$APP_HOME/mods/$(basename "$mod")"
     if [ -e "$target" ] && [ ! -L "$target" ] && [ ! -e "$target/$MOD_MARKER" ]; then
@@ -97,16 +110,21 @@ copy_mods() {
     ui_hint "Move those folders away, then run this again"
     return 1
   fi
+  mkdir -p "$staging"
   for mod in "$ENTRY"/mods/*/; do
     mod=${mod%/} name=$(basename "$mod") target="$APP_HOME/mods/$(basename "$mod")"
     if [ -L "$target" ]; then
       ui_warn "$name" "links to $(readlink "$target"), kept; ./setup.sh --dev updates it"
       continue
     fi
+    # Copied beside, then swapped in, so a failed copy or a hot reload never sees half a mod.
+    rm -rf "$staging/$name"
+    cp -R "$mod" "$staging/$name"
     rm -rf "$target"
-    cp -R "$mod" "$target"
-    check_mod "$target" || return 1
+    mv "$staging/$name" "$target"
+    check_mod "$target"
   done
+  rm -rf "$staging"
   ui_ok mods "copied: $(list_mods)"
 }
 
@@ -147,6 +165,7 @@ merge_layout_keys() {
   done 3< <(jq -r --arg section "$LAYOUT_KEYS" '.[$section] // {} | to_entries[] | "\(.key)\t\(.value)"' "$ours")
   tmp=$(mktemp)
   jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" '.[$section] = ((.[$section] // {}) + $picked)' "$keys_file" > "$tmp"
+  [ -s "$tmp" ] || return 1
   if [ "$is_new" = 1 ]; then cp "$tmp" "$keys_file"; else place "$tmp" "$keys_file"; fi
   rm -f "$tmp"
 }
@@ -157,8 +176,7 @@ install_layout() {
   place_with_home "$ENTRY/layouts/$LAYOUT.json" "$layout_file"
   # Your own tabbed-changes mod, when installed, takes the Changes slot. sync.sh puts Herdr's back.
   if [ -d "$APP_HOME/mods/tabbed-changes" ]; then
-    jq --indent 2 'walk(if type == "object" and .id == "changes" and .type == "block" then .content.mod = "tabbed-changes" else . end)' "$layout_file" > "$layout_file.tmp"
-    mv "$layout_file.tmp" "$layout_file"
+    update_json "$layout_file" 'walk(if type == "object" and .id == "changes" and .type == "block" then .content.mod = "tabbed-changes" else . end)'
     ui_ok "your tabbed-changes takes the Changes slot"
   fi
   for extra in $EXTRA_LAYOUTS; do place_with_home "$ENTRY/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
@@ -188,13 +206,13 @@ install_files() {
   remove_former_mods
   if [ "$IS_DEV" = 1 ]; then
     install_themes
-    link_mods || return 1
+    link_mods
     place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
     place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
     ui_ok "keys and settings" "the full ones from this checkout"
   else
-    copy_mods || return 1
-    merge_layout_keys || return 1
+    copy_mods
+    merge_layout_keys
   fi
   install_layout
   check_herdr_errors

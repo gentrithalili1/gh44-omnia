@@ -46,3 +46,10 @@ test("no answers change nothing; broken ones are ignored", () => {
   assert.deepEqual(apply({ answers: { tabs: { github: "yes" }, skills: { github: { picked: "x" }, oncall: { picked: [] } } } }), {});
   assert.deepEqual(apply({ answers: null }), {});
 });
+
+test("a skill left unpicked goes from the tab, but a repo's own skill of the same name stays", () => {
+  const { skills } = settingsOf({});
+  const withRepo = addSkill({ skills, tab: "github", skill: "my-review", repo: "acme/web" });
+  const next = apply({ saved: { skills: { github: withRepo.github } }, answers: { skills: { github: { offered: ["my-review"], picked: [] } } } });
+  assert.deepEqual(settingsOf(next).skills.github.list.filter((e) => e.name === "my-review"), [{ name: "my-review", key: null, repo: "acme/web" }]);
+});

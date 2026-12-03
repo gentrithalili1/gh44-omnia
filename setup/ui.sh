@@ -56,22 +56,8 @@ ui_hint() { printf '    %s%s%s\n' "$UI_DIM" "$1" "$UI_RESET"; }
 # The question, then the answer on one line once given: "  Tabs › GitHub, Linear".
 ui_answered() { printf '  %s %s›%s %s\n' "$1" "$UI_CYAN" "$UI_RESET" "$2"; }
 
-# Text with a default: ui_ask "Sentry org" "acme".
-ui_ask() {
-  local question=$1 default=${2:-} reply=''
-  if [ "$UI_MODE" = defaults ]; then
-    ANSWER=$default
-  else
-    printf '  %s%s%s ' "$question" "$UI_DIM" "${default:+ ($default)}"
-    printf '%s' "$UI_RESET"
-    IFS= read -r reply || true
-    ANSWER=${reply:-$default}
-    [ "$UI_MODE" = tty ] && printf '%s%s[2K' "${UI_ESC}[1A" "$UI_ESC"
-  fi
-  [ "$UI_MODE" = plain ] || ui_answered "$question" "${ANSWER:-none}"
-}
-
-# Hidden input, for keys and tokens. Empty: skipped. Never echoed back.
+# Hidden input, for keys and tokens. Empty: skipped. Never echoed back, also when the output is
+# piped (plain mode) but the keyboard is still a terminal.
 ui_secret() {
   local question=$1 reply=''
   if [ "$UI_MODE" = defaults ]; then
@@ -79,7 +65,7 @@ ui_secret() {
     return 0
   fi
   printf '  %s ' "$question"
-  if [ "$UI_MODE" = tty ]; then
+  if [ -t 0 ]; then
     IFS= read -rs reply || true
     printf '\n'
   else
@@ -142,6 +128,14 @@ ui_draw_list() {
   done
 }
 
+# How a list of $1 items is asked: arrow keys need it to fit the terminal, since the redraw moves
+# up over it; a taller one is asked as typed numbers.
+ui_list_mode() {
+  local rows
+  rows=$(stty size < /dev/tty 2> /dev/null | cut -d' ' -f1 || true)
+  if [ "$UI_MODE" = tty ] && [ -n "$rows" ] && [ "$(($1 + 2))" -ge "$rows" ]; then echo plain; else echo "$UI_MODE"; fi
+}
+
 # Moves the cursor back up over a drawn list of $1 lines.
 ui_redraw_from() { printf '%s[%sA' "$UI_ESC" "$1"; }
 
@@ -151,7 +145,7 @@ ui_pick_one() {
   shift 2
   local items=("$@")
   count=${#items[@]}
-  case "$UI_MODE" in
+  case "$(ui_list_mode "$count")" in
     defaults) ;;
     plain)
       printf '  %s\n' "$question"
@@ -197,7 +191,7 @@ ui_pick_many() {
     esac
   done
   count=${#items[@]}
-  case "$UI_MODE" in
+  case "$(ui_list_mode "$count")" in
     defaults) ;;
     plain)
       printf '  %s\n' "$question"

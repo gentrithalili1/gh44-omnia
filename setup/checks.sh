@@ -1,5 +1,6 @@
 # Step 1: the programs Omnia needs. A missing required one stops the setup; a missing optional
 # one only turns its feature off. Sets HAS_NODE and HAS_CURL for the later steps.
+# type -P looks for the program itself: setup.sh's jq() wrapper must not count as jq.
 
 # The On-call service runs on Node 22 or newer.
 NODE_MAJOR_MIN=22
@@ -19,7 +20,7 @@ check_programs() {
   local list=$1 is_required=$2 name note url status=0
   while IFS='|' read -r name note url; do
     [ -n "$name" ] || continue
-    if command -v "$name" > /dev/null 2>&1; then
+    if type -P "$name" > /dev/null; then
       ui_ok "$name" "$note"
     elif [ "$is_required" = 1 ]; then
       ui_fail "$name" "$note"
@@ -36,7 +37,7 @@ check_programs() {
 run_checks() {
   local is_missing=0 version major
   ui_section "Checking what Omnia needs"
-  if command -v herdr-app > /dev/null 2>&1; then
+  if type -P herdr-app > /dev/null; then
     ui_ok herdr-app "the Herdr app"
   else
     ui_fail herdr-app "the Herdr app"
@@ -55,10 +56,10 @@ run_checks() {
       is_missing=1
     fi
   fi
-  if command -v gh > /dev/null 2>&1; then
+  if type -P gh > /dev/null; then
     if gh auth status > /dev/null 2>&1; then ui_ok "gh is logged in"; else ui_warn "gh is not logged in, so the GitHub tab stays empty"; ui_hint "Run: gh auth login"; fi
   fi
-  if command -v node > /dev/null 2>&1; then
+  if type -P node > /dev/null; then
     version=$(node -p 'process.versions.node' 2> /dev/null || echo 0)
     major=${version%%.*}
     if [ "$major" -ge "$NODE_MAJOR_MIN" ] 2> /dev/null; then
@@ -67,7 +68,7 @@ run_checks() {
       ui_warn "Node $version is older than $NODE_MAJOR_MIN, so On-call stays off"
     fi
   fi
-  command -v curl > /dev/null 2>&1 && HAS_CURL=1
+  if type -P curl > /dev/null; then HAS_CURL=1; fi
 
   if [ "$is_missing" = 1 ]; then
     printf '\n  Fix the ✗ lines above, then run this again.\n'

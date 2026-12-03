@@ -62,7 +62,8 @@ show_summary() {
 
 ui_title "gh44-omnia" "tickets, code and the agents that work on them, in one Herdr window"
 run_checks || exit 1
-install_files || exit 1
+# Called plainly, so set -e stops the setup at the first failing command inside.
+install_files
 ask_settings
 connect_services
 show_summary

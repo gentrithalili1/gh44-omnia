@@ -379,14 +379,21 @@ const saveSkills = ({ tab, skills }) => {
   const savedSkills = "skills" in saved && saved.skills && typeof saved.skills === "object" ? saved.skills : {};
   patchSettings({ skills: { ...savedSkills, [tab]: skills[tab] } });
 };
-// setup.sh's answers and state files (setup-answers.js). A failure is told, the panel goes on.
+// setup.sh's answers and state files (setup-answers.js). setup.sh repeats its command until the
+// file shows, so a step already running skips the repeat. A failure is told, the panel goes on.
+let isSetupStepRunning = false;
+const SETUP_STEP_ERRORS = { apply: "setup.sh's answers were not applied", state: "The settings were not handed to setup.sh" };
 /** @param {"apply" | "state"} step */
 const runSetupStep = async (step) => {
+  if (isSetupStepRunning) return;
+  isSetupStepRunning = true;
   try {
     if (step === "apply") await applySetupAnswersFile({ readSaved: getSavedSettings, writeSaved: (next) => setShared(STORE.settings, next) });
     else await writeSetupState({ readSaved: getSavedSettings });
   } catch (error) {
-    notify({ title: "setup.sh's answers were not applied", body: String(error), level: "error" });
+    notify({ title: SETUP_STEP_ERRORS[step], body: String(error), level: "error" });
+  } finally {
+    isSetupStepRunning = false;
   }
 };
 // One render reads settings and the shown tab for every row; build them once per render.
@@ -662,7 +669,7 @@ export default class Hub extends View {
     }
     this.settingsView.loadSkillList(cx);
     // Answers setup.sh left before the panel started.
-    cx.spawn(async () => { await runSetupStep("apply"); });
+    cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await runSetupStep("apply"); cx.notify(); });
     this.settingsView.omniaUpdate.start(cx);
     if (!session.login) cx.spawn(async (cx) => { session.login = await loadGithubLogin(); cx.notify(); });
     if (session.meta.status !== "success" && getPanelSettings().shouldShowLinear) this.loadMeta(cx);

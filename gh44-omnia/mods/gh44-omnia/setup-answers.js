@@ -27,8 +27,14 @@ export async function writeSetupState({ readSaved }) {
     sidebar: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)),
   };
   const file = getStateFile();
+  const text = `${JSON.stringify(state, null, 2)}\n`;
   await exec("mkdir", ["-p", `${appHome()}/hub`]);
-  await writeTextFile(file, `${JSON.stringify(state, null, 2)}\n`, await readTextFile(file));
+  try {
+    await writeTextFile(file, text, await readTextFile(file));
+  } catch {
+    // Another panel (a second window) wrote it in between: write over what is there now.
+    await writeTextFile(file, text, await readTextFile(file));
+  }
 }
 
 // Applies setup.sh's answers when there are any, then writes the new state for it to read back.

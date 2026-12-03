@@ -24,12 +24,6 @@ test("lines show a mark, the name column and the note", () => {
   assert.equal(out, "  ✓ gh         GitHub CLI\n  ✗ jq\n  ! kept your cmd-k\n");
 });
 
-test("ask takes the typed text, or the default on enter", () => {
-  assert.equal(answerOf(runPrompt({ mode: "plain", script: 'ui_ask Org acme; echo "=>$ANSWER"', input: "orbit\n" })), "orbit");
-  assert.equal(answerOf(runPrompt({ mode: "plain", script: 'ui_ask Org acme; echo "=>$ANSWER"', input: "\n" })), "acme");
-  assert.equal(answerOf(runPrompt({ mode: "defaults", script: 'ui_ask Org acme; echo "=>$ANSWER"' })), "acme");
-});
-
 test("confirm returns yes or no, with the default on enter", () => {
   const confirm = 'if ui_confirm "Connect?" n; then echo "=>yes"; else echo "=>no"; fi';
   assert.equal(answerOf(runPrompt({ mode: "plain", script: confirm, input: "y\n" })), "yes");

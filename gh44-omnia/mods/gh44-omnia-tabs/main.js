@@ -11,7 +11,6 @@ const PANEL_BY_COMMAND = { files: "files", changes: "changes", work: "omnia" };
 const TAB_HEIGHT = 35;
 // Islands draws tabs as pills, the height of the panel buttons, centered in the bar.
 const PILL_HEIGHT = 28;
-const FOOT_SIZE = 9;
 const NARROW_TAB_WIDTH = 145;
 const COMPACT_ROW_ROOM = 90;
 
@@ -272,8 +271,6 @@ export default class Tabs extends View {
     const sheetColor = (onSheet.find(p => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
     const sheetInk = sheetColor && inkOn(sheetColor);
     const closeInk = sheetColor && mix({ background: sheetColor, foreground: sheetInk, weight: 0.78 });
-    /** @param {"left" | "right"} side */
-    const foot = side => svg(`mods/sheet-tabs/foot-${side}.svg`).size(FOOT_SIZE).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
@@ -282,7 +279,7 @@ export default class Tabs extends View {
       const ink = c.active ? (isPill ? t.foreground : sheetInk ?? t.foreground) : t.muted;
       const squeeze = c.active && narrowTab;
       const tab = h_flex().id(`tab-${c.id}`).h(isPill ? PILL_HEIGHT : TAB_HEIGHT).px(squeeze ? 4 : isPill ? 9 : 13).gap(squeeze ? 4 : isPill ? 6 : 7).items_center().flex_none().text_size(12.5)
-        .when(isPill, el => el.rounded(7)).when(!isPill, el => el.rounded_t(9))
+        .when(isPill, el => el.rounded(7))
         .when(c.active, el => el.bg(isPill ? t.selected : sheetColor ?? t.background).when(!isPill, el => el.font_medium())
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
@@ -303,15 +300,11 @@ export default class Tabs extends View {
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color((isPill ? null : closeInk) ?? t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
-      const hasFeet = c.active && !compact && !isPill;
       return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).flex_none()
         .when(isPill, el => el.h_full().items_center()).when(!isPill, el => el.items_start())
-        .when(hasFeet, el => el.px(FOOT_SIZE))
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
-        .child(tab)
-        .when(hasFeet, el => el.child(foot("left").left(0)))
-        .when(hasFeet, el => el.child(foot("right").right(0)));
+        .child(tab);
     };
     // isColored: the icon keeps its own colors (Omnia's planet) instead of the text color.
     /** @param {string} id @param {string} label @param {string} icon @param {boolean} [isColored] */

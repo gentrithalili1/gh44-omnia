@@ -71,6 +71,27 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// On the rail a list takes its cells' height, so the rail's lists stack from the top;
+// the list's own size comes back when the sidebar widens.
+const RAIL_SIZES = "omnia.rail.sizes";
+// A rail cell and the gap below it.
+const RAIL_STEP = 32;
+/** @param {string} id @param {{ px: number } | { weight: number }} size its size on the rail */
+function fitRail(id, size) {
+  const node = find(layout(), id);
+  if (!node) return;
+  const sizes = shared(RAIL_SIZES) ?? {};
+  if (narrow()) {
+    if (!(id in sizes)) setShared(RAIL_SIZES, { ...sizes, [id]: node.size ?? { weight: 1 } });
+    if (node.size?.px !== size.px || node.size?.weight !== size.weight) run("layout.resize", { id, ...size });
+    return;
+  }
+  if (!(id in sizes)) return;
+  const { [id]: saved, ...rest } = sizes;
+  setShared(RAIL_SIZES, rest);
+  run("layout.resize", { id, ...saved });
+}
+
 // The header's chevron folds the list down to its header: the block's own size in the layout
 // (block id "spaces"), its weight kept to give back. The agents and running lists do the same.
 const BLOCK_ID = "spaces";
@@ -634,20 +655,21 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-  compact({ w, i }, t) {
+  compact({ w }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
-      .w(RAIL_CELL)
-      .h(26)
-      .rounded(6)
+      .size(RAIL_CELL - 2)
+      .rounded(7)
       .justify_center()
       .items_center()
+      .tooltip(w.name)
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
+        .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
+      .child(div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
   // The name and color box.
@@ -811,6 +833,7 @@ export default class Spaces extends View {
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(PARENTS_STORE) ?? {})) setShared(PARENTS_STORE, parents);
     const list = this.grouped(t, collapsed);
+    fitRail("spaces", { px: HEADER_PX + list.length * RAIL_STEP + 6 });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(s => s.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -829,7 +852,7 @@ export default class Spaces extends View {
           .child("Spaces")))
         .child(div().id("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
-      .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(collapsed ? 0 : 14).when(collapsed, el => el.gap(2)).overflow_y_scrollbar().mode(collapsed ? "hover" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .children(list)));

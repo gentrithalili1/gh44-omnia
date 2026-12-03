@@ -132,6 +132,27 @@ const WEIGHT_STORE = "omnia.section.weights";
 const HEADER_PX = 34;
 // A rail cell's width, the same in every sidebar list.
 const RAIL_CELL = 32;
+// On the rail a list takes its cells' height, so the rail's lists stack from the top;
+// the list's own size comes back when the sidebar widens.
+const RAIL_SIZES = "omnia.rail.sizes";
+// A rail cell and the gap below it.
+const RAIL_STEP = 32;
+/** @param {string} id @param {{ px: number } | { weight: number }} size its size on the rail */
+function fitRail(id, size) {
+  const node = find(layout(), id);
+  if (!node) return;
+  const sizes = shared(RAIL_SIZES) ?? {};
+  if (narrow()) {
+    if (!(id in sizes)) setShared(RAIL_SIZES, { ...sizes, [id]: node.size ?? { weight: 1 } });
+    if (node.size?.px !== size.px || node.size?.weight !== size.weight) run("layout.resize", { id, ...size });
+    return;
+  }
+  if (!(id in sizes)) return;
+  const { [id]: saved, ...rest } = sizes;
+  setShared(RAIL_SIZES, rest);
+  run("layout.resize", { id, ...saved });
+}
+
 const FOLDED_PX = HEADER_PX + 1;
 const isSectionFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= FOLDED_PX;
 function toggleSectionFold() {
@@ -1153,15 +1174,16 @@ export default class Agents extends View {
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
     const ctx = { model, now, shown };
 
-    const compactRow = (a, i) => h_flex().flex_none().justify_center().child(h_flex()
-      .id(`ag-${a.address}`).w(RAIL_CELL).h(26).rounded(6).flex_none().items_center().justify_center().gap(2)
+    const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
+      .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(div().whitespace_nowrap().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
-      .child(this.status(t, a)));
+      .child(this.agentIcon(t, { program: a.program }))
+      .child(div().absolute().right(-2).bottom(-2).child(this.status(t, a))));
+    fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
-      ? order.map((address, i) => compactRow(byAddress.get(address), i))
+      ? order.map((address) => compactRow(byAddress.get(address)))
       : groups.flatMap((g) => this.groupTree(t, g, ctx));
     const viewLabel = AGENTS_LAYOUTS.find((l) => l.id === layoutId)?.label ?? "";
 
@@ -1169,8 +1191,8 @@ export default class Agents extends View {
       .id("agents-root")
       .size_full()
       .min_h(0)
-      .border_t(1)
-      .border_color(t.border)
+      .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
+      .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
       .text_size(13)
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
         .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
@@ -1191,6 +1213,6 @@ export default class Agents extends View {
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
       .when(!isFolded && !collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
       // The rail has no room for a scrollbar: it would push its cells off center.
-      .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).gap(2).overflow_y_scroll().children(rows)));
+      .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(8).gap(2).overflow_y_scroll().children(rows)));
   }
 }

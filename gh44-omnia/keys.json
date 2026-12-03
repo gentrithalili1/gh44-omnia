@@ -1,5 +1,6 @@
 {
   "layout:gh44-omnia": {
+    "cmd-1": "gh44-omnia-tabs.sidebar",
     "cmd-2": "gh44-omnia-tabs.files",
     "cmd-3": "gh44-omnia-tabs.changes",
     "cmd-4": "gh44-omnia-tabs.work",

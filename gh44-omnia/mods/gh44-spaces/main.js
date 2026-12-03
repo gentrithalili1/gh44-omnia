@@ -95,6 +95,7 @@ function toggleFold() {
 }
 
 // "Search or run": opens the command palette, with its key on the right when it fits.
+/** @param {Record<string, any>} t the theme */
 function searchField(t) {
   const hint = getShortcutLabel({ keys: keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, isMac: true });
   const width = find(layout(), "sidebar")?.size?.px ?? 0;

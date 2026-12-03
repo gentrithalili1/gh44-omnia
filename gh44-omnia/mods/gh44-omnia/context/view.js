@@ -37,6 +37,8 @@ import {
 /** @typedef {{ tone: string, icon: string, tip: string }} Holder */
 
 const BADGE_SIZE = 56;
+// The Send to agent footer is off for now; true brings it back.
+const IS_SEND_SHOWN = false;
 // The transcript is looked at again after this; it is read only when it grew.
 const TRANSCRIPT_CHECK_MS = 10_000;
 // The ✦ while a summary runs: its glyphs in turn, with a pulse.
@@ -389,7 +391,7 @@ export class ContextView {
         .on_mouse_down("left", () => this.hub.handle.focus())
         .children(children)
         .when(!hasLinks, (el) => el.child(this.empty())))
-      .when(hasLinks || Boolean(gather), (el) => el.child(this.sendFooter({ focusedTab, links, gather, hasLinks })));
+      .when(IS_SEND_SHOWN && (hasLinks || Boolean(gather)), (el) => el.child(this.sendFooter({ focusedTab, links, gather, hasLinks })));
   }
 
   // The ticket: the Linear tab's row once known (loaded here, else from the Linear list), its actions

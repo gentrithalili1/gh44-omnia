@@ -40,7 +40,9 @@ function closeTab(id = focused()?.tab) {
 }
 
 // Black or white text, whichever reads better on a program's background.
+/** @param {string} hex */
 function inkOn(hex) {
+  /** @param {number} v */
   const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -86,6 +88,8 @@ export default class Tabs extends View {
         const command = await nextCommand();
         // `gh44-omnia-tabs.closeTab` (cmd-w): close the tab, asking first when an agent runs in it.
         if (command === "closeTab") closeTab();
+        // `gh44-omnia-tabs.sidebar` (cmd-1): fold the sidebar to its rail and back, like its button.
+        if (command === "sidebar") toggleSidebar();
         const id = PANEL_BY_COMMAND[command];
         if (id) togglePanel(id);
         cx.notify();
@@ -192,6 +196,7 @@ export default class Tabs extends View {
 
 
   // Rail or hide, as the layout's Sidebar button option says (sheet-side's toggle reads the same).
+  /** @param {any} sidebar the layout's sidebar node */
   syncSidebar(sidebar) {
     const previous = this.sidebarMode;
     const mode = this.sidebarMode = sidebarMode();
@@ -237,7 +242,7 @@ export default class Tabs extends View {
     this.syncPanel(space, panel, body, enabled);
 
     const windows = w?.platform === "windows";
-    const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
+    const rowWidth = /** @type {number} */ (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
     const restore = sidebar?.hidden ? 28 : 0;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < COMPACT_ROW_ROOM;
@@ -254,6 +259,7 @@ export default class Tabs extends View {
     const narrowTab = tabWidth < NARROW_TAB_WIDTH;
 
     const stop = (_e, cx) => cx.stop_propagation();
+    /** @param {string} id @param {any} icon @param {string} label @param {(e: any, cx: any) => void} action @param {boolean} [round] @param {number} [size] */
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
@@ -263,6 +269,7 @@ export default class Tabs extends View {
     const sheetColor = (onSheet.find(p => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
     const sheetInk = sheetColor && inkOn(sheetColor);
     const closeInk = sheetColor && mix({ background: sheetColor, foreground: sheetInk, weight: 0.78 });
+    /** @param {"left" | "right"} side */
     const foot = side => svg(`mods/sheet-tabs/foot-${side}.svg`).size(FOOT_SIZE).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
@@ -301,6 +308,7 @@ export default class Tabs extends View {
         .when(c.active && !compact, el => el.child(foot("right").right(0)));
     };
     // isColored: the icon keeps its own colors (Omnia's planet) instead of the text color.
+    /** @param {string} id @param {string} label @param {string} icon @param {boolean} [isColored] */
     const panelButton = (id, label, icon, isColored = false) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
@@ -309,10 +317,11 @@ export default class Tabs extends View {
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => togglePanel(id)).child(isColored ? image(icon).size(14) : svg(icon).size(14)).when(panelLabels, el => el.child(label));
     };
+    /** @param {string} name */
     const windowIcon = name => svg(`mods/gh44-omnia-tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
     return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
-      .on_size_change(({ width }, cx) => {
+      .on_size_change((/** @type {{ width: number }} */ { width }, cx) => {
         if (width === this.rowWidth) return;
         this.rowWidth = width;
         cx.notify();

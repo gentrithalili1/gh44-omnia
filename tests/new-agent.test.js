@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getStartPlan, getQuickName, readNameReply, getNameArgs, getRepoChoices, DEFAULT_NAME } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
+import { getStartPlan, getQuickName, readNameReply, getNameArgs, DEFAULT_NAME } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 test("this space: a Claude tab there; opened on a machine: a new space there", () => {
   assert.deepEqual(getStartPlan({ task: "fix it", where: "space", space: "s1" }), { kind: "tab", space: "s1" });
@@ -19,16 +19,14 @@ test("auto with words next to a Linear link: Claude picks the repo", () => {
   assert.deepEqual(plan.kind === "work" && plan.args.slice(0, 7), ["--repo", "auto", "--branch", "THU-12", "--linear", "THU-12", "--extra"]);
 });
 
-test("a PR link: its repo and branch; a picked repo wins over the link's", () => {
-  const task = "review https://github.com/acme/frontend/pull/1207";
-  assert.deepEqual(getStartPlan({ task, where: "auto", space: null }).kind === "work" && getStartPlan({ task, where: "auto", space: null }).args.slice(0, 4), ["--repo", "frontend", "--pr", "1207"]);
-  const picked = getStartPlan({ task, where: "repo:/w/web", space: null });
-  assert.deepEqual(picked.kind === "work" && picked.args.slice(0, 2), ["--repo", "/w/web"]);
+test("a PR link: its repo and branch", () => {
+  const plan = getStartPlan({ task: "review https://github.com/acme/frontend/pull/1207", where: "auto", space: null });
+  assert.deepEqual(plan.kind === "work" && plan.args.slice(0, 4), ["--repo", "frontend", "--pr", "1207"]);
 });
 
-test("a picked repo with plain words: a new branch there", () => {
-  assert.deepEqual(getStartPlan({ task: "explore caching", where: "repo:/w/web", space: "s1" }), {
-    kind: "work", what: "Explore", how: "web · new branch", args: ["--repo", "/w/web", "--", "explore caching"],
+test("plain words on Auto: Claude picks the repo", () => {
+  assert.deepEqual(getStartPlan({ task: "explore caching", where: "auto", space: "s1" }), {
+    kind: "work", what: "New work", how: "Claude picks the repo", args: ["--repo", "auto", "--", "explore caching"],
   });
 });
 
@@ -55,13 +53,4 @@ test("the naming call is a bare Haiku call with the task last", () => {
   assert.deepEqual(args.slice(0, 3), ["-p", "--model", "haiku"]);
   assert.equal(args.at(-1), "fix it");
   assert.equal(args.includes("--strict-mcp-config"), true);
-});
-
-test("repo choices: each open space's repo on this computer once, the box's own space's first", () => {
-  const spaces = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }];
-  const at = (machine, dir) => JSON.stringify([machine, dir]);
-  const repoOf = { a: at(null, "/w/web/.git"), b: at(null, "/w/api/.git"), c: at(null, "/w/web/.git"), d: at(null, "/w/docs/.git"), e: at("vps", "/srv/x/.git") };
-  assert.deepEqual(getRepoChoices({ spaces, repoOf, space: "b", limit: 2 }), [{ id: "repo:/w/api", name: "api" }, { id: "repo:/w/web", name: "web" }]);
-  assert.deepEqual(getRepoChoices({ spaces, repoOf, space: null, limit: 5 }).map((r) => r.name), ["web", "api", "docs"]);
-  assert.deepEqual(getRepoChoices({ spaces, repoOf: { a: "not json" }, space: "a", limit: 5 }), []);
 });

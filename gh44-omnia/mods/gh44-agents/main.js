@@ -25,7 +25,7 @@ import {
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import { planMove } from "./moveAgent.js";
 import { getNextSelection } from "./selection.js";
-import { getStartPlan, getQuickName, getNameArgs, readNameReply, getRepoChoices, getRepoName, DEFAULT_NAME } from "./newAgent.js";
+import { getStartPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
 const PENDING_STORE = "omnia.leads.pending";
@@ -70,11 +70,17 @@ const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const MENU_BOX = { width: 240, height: 360 };
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 272, height: 112 };
-// Tall enough for a grown task and its /skill suggestions, the where and lead choices.
-const NEW_AGENT_BOX = { width: 420, height: 520 };
-// The New agent box offers at most this many repos and leads as chips.
-const REPO_CHOICES = 4;
-const LEAD_CHOICES = 4;
+// Tall enough for a grown task and its /skill suggestions, and the Space and Lead selects.
+const NEW_AGENT_BOX = { width: 440, height: 320 };
+// The New agent box's Space and Lead selects open the Omnia panel's own select menu (gh44-omnia's
+// props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
+const SPACE_PICK_STORE = "omnia.agents.new.space";
+const LEAD_PICK_STORE = "omnia.agents.new.lead";
+const AUTO_SPACE = "auto";
+const NO_LEAD_PICK = "none";
+const AS_LEAD_PICK = "asLead";
+// The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
+const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
 // herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new agent.
 const OPEN_WORK = "herdr-open-work";
 const OPEN_WORK_MS = 180_000;
@@ -1139,7 +1145,7 @@ export default class Agents extends View {
       cx.notify();
     };
     return v_flex().gap(4)
-      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("Task").child(this.skills.length ? `/ for ${this.skills.length} skills` : ""))
+      .child(div().text_size(10.5).text_color(t.dim).child("Task"))
       .child(div().px(8).py(5).rounded(6).border(1).border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
         .when(isOpen, (el) => el.key_context(SKILL_PICK_CONTEXT)
           .on_action("skill-prev", (_e, cx) => move(-1, cx))
@@ -1169,16 +1175,15 @@ export default class Agents extends View {
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
   }
 
-  // The new agent box: its task (several lines, / suggests skills), where it starts, its lead,
-  // and a name (optional: the task names it).
+  // The new agent box: its task (several lines, / suggests skills), its space (Auto: Claude picks
+  // the repo and opens a worktree, as Lasso's New work) and its lead. The task names it.
   /** @param {{ space: string | null, machine?: string | null, lead?: string | null, where?: string }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, lead = null, where = "space" }, cx) {
-    this.nameInput = InputState.new({ placeholder: "Named from the task" });
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
     this.taskInput.set_auto_grow(4, 8);
-    this.where = space || where !== "space" ? where : "auto";
-    this.lead = lead;
-    this.isLead = false;
+    setShared(SPACE_PICK_STORE, { value: space && where === "space" ? space : AUTO_SPACE });
+    setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD_PICK });
+    this.isTaskFocused = true;
     /** @type {string[]} */
     this.skills = [];
     /** @type {string | null} */
@@ -1187,18 +1192,16 @@ export default class Agents extends View {
     this.skillScroll = ScrollHandle.new();
     this.dismissedQuery = null;
     cx.bind_keys(SKILL_KEYS);
-    this.nameInput.on("change", (_e, cx) => cx.notify());
     // A new /word starts the list at its top.
     this.taskInput.on("change", (_e, cx) => {
       const key = this.queryKey();
       if (key !== this.lastQuery) { this.lastQuery = key; this.skillIndex = 0; this.skillScroll.scroll_to_item(0); }
       cx.notify();
     });
-    this.nameInput.on("submit", () => this.handleNewAgent());
     // Enter adds a line; ⌘↵ starts.
     this.taskInput.on("submit", (e) => { if (e.secondary) this.handleNewAgent(); });
-    this.nameInput.on("focus", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; cx.notify(); });
+    this.taskInput.on("blur", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.focus();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       this.skills = await loadSkills({ space, machine });
@@ -1231,62 +1234,88 @@ export default class Agents extends View {
     this.taskInput.focus();
   }
 
-  // What Start does now, or null while it can't: Auto and a repo need a task.
+  // The box's picks: the space (null: Auto) and the lead (asLead: it starts as one).
+  newAgentPicks() {
+    const space = shared(SPACE_PICK_STORE)?.value;
+    const lead = shared(LEAD_PICK_STORE)?.value;
+    const isSpace = typeof space === "string" && spaces().some((x) => x.id === space);
+    const isLeadAddress = typeof lead === "string" && lead !== NO_LEAD_PICK && lead !== AS_LEAD_PICK;
+    return { space: isSpace ? space : null, asLead: lead === AS_LEAD_PICK, lead: isLeadAddress ? lead : null };
+  }
+
+  // What Start does now, or null while it can't: Auto needs a task to pick the repo from.
   newAgentPlan() {
-    const { space, machine } = props().newAgent;
+    const { machine } = props().newAgent;
+    const { space } = this.newAgentPicks();
     const task = this.taskInput.value().trim();
-    const plan = getStartPlan({ task, where: this.where, space, machine });
+    const plan = getStartPlan({ task, where: space ? "space" : "auto", space, machine });
     return plan.kind === "work" && !task ? null : plan;
   }
 
   handleNewAgent() {
     if (!this.newAgentPlan()) return;
-    const { space, machine } = props().newAgent;
+    const { machine } = props().newAgent;
+    const { space, lead, asLead } = this.newAgentPicks();
     const task = this.taskInput.value().trim();
-    const typed = this.nameInput.value().trim();
     request({
-      kind: "newAgent", lead: this.isLead ? null : this.lead, asLead: this.isLead, space, machine, where: this.where,
-      name: typed || (task ? getQuickName(task) : DEFAULT_NAME), isNamed: Boolean(typed), task,
+      kind: "newAgent", lead, asLead, space, machine, where: space ? "space" : "auto",
+      name: task ? getQuickName(task) : DEFAULT_NAME, isNamed: !task, task,
     });
     closeOverlay(props().overlay);
   }
 
-  // A choice in a row of chips: on, it is filled.
-  chip(t, { id, label, isOn, mark = null, onPick }) {
-    return h_flex().id(id).h(24).px(8).gap(5).flex_none().items_center().rounded(6).border(1).text_size(12)
-      .border_color(isOn ? t.accent : t.border).bg(isOn ? `${t.accent}1F` : t.background).text_color(isOn ? t.foreground : t.muted)
-      .cursor_pointer().hover((s) => s.text_color(t.foreground))
-      .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { onPick(); cx.notify(); })
-      .when(Boolean(mark), (el) => el.child(mark))
-      .child(div().max_w(120).truncate().child(label));
+  // Opens the Omnia panel's select menu under the pressed button (its box from the mouse down).
+  openPick({ store, title, value, options, anchor }) {
+    setShared(store, { value });
+    const height = Math.min(PICK_MENU.max, options.length * PICK_MENU.row + PICK_MENU.padding + PICK_MENU.search);
+    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    openOverlay({
+      mod: "gh44-omnia", kind: "popup", width: PICK_MENU.width, height, at,
+      props: { menu: { store, groups: [{ title, field: "value", isMulti: false, options }], anchor, align: "left", height } },
+    });
   }
 
-  chipRow(t, { label, hint = "", chips }) {
-    return v_flex().gap(4)
-      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child(label).child(hint))
-      .child(h_flex().gap(5).flex_wrap().children(chips));
+  // A labelled select, as the Omnia panel draws one: a mark, its value and a chevron.
+  pickField(t, { id, label, text, mark = null, onOpen }) {
+    let anchor = null;
+    return v_flex().flex_1().min_w(0).gap(4)
+      .child(div().text_size(10.5).text_color(t.dim).child(label))
+      .child(h_flex().id(`pick-${id}`).h(28).px(8).gap(7).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", (e, cx) => {
+          anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+          cx.stop_propagation();
+        })
+        .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor); })
+        .when(Boolean(mark), (el) => el.child(mark))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(text))
+        .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
   }
 
   renderNewAgent(t) {
-    const { space, machine } = props().newAgent;
+    const { machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
-    const spaceName = spaces().find((s) => s.id === space)?.name ?? "";
     const model = readModel({ isCollapsed: false });
-    const task = this.taskInput.value().trim();
-    const typed = this.nameInput.value().trim();
+    const picks = this.newAgentPicks();
     const plan = this.newAgentPlan();
-    const repos = getRepoChoices({ spaces: spaces(), repoOf: shared(REPOS_STORE) ?? {}, space, limit: REPO_CHOICES });
-    const picked = this.where.startsWith("repo:") && !repos.some((r) => r.id === this.where) ? [{ id: this.where, name: getRepoName(this.where.slice(5)) }] : [];
-    // The lead it opened under first, then leads in its space, then the rest.
-    const leads = [...model.readyLeads].sort((x, y) => Number(y.address === this.lead) - Number(x.address === this.lead) || Number(y.space === space) - Number(x.space === space)).slice(0, LEAD_CHOICES);
-    const crown = svg(icon("crown")).size(11).text_color(t.ansi3);
+    const pickedSpace = spaces().find((x) => x.id === picks.space) ?? null;
+    const pickedLead = model.readyLeads.find((l) => l.address === picks.lead) ?? null;
+    const spaceOptions = [
+      { value: AUTO_SPACE, label: "Auto" },
+      ...spaces().map((x) => ({ value: x.id, label: x.machine ? `${x.name} · ${machineName(x.machine)}` : x.name })),
+    ];
+    const leadOptions = [
+      { value: NO_LEAD_PICK, label: "No lead" },
+      { value: AS_LEAD_PICK, label: "Start as lead" },
+      ...model.readyLeads.map((l) => ({ value: l.address, label: `Under ${l.name}` })),
+    ];
+    const crown = () => svg(icon("crown")).size(12).flex_none().text_color(t.ansi3);
     const preview = (() => {
-      if (!plan) return "Auto and a repo need a task";
+      if (!plan) return "Auto picks the repo from the task";
       switch (plan.kind) {
-        case "machine": return `A new space with Claude on ${machineName(machine || null)}`;
-        case "tab": return `A Claude tab in ${spaceName}`;
-        case "work": return `${plan.what} · ${plan.how} · a new worktree`;
+        case "machine": return `New space on ${machineName(machine || null)}`;
+        case "tab": return `New tab in ${pickedSpace?.name ?? ""}`;
+        case "work": return `${plan.what} · ${plan.how}, new worktree`;
         default: {
           /** @type {never} */
           const unknownPlan = plan;
@@ -1294,34 +1323,26 @@ export default class Agents extends View {
         }
       }
     })();
-    return v_flex().id("new-agent").size_full().p(12).gap(10).bg(t.popover).text_size(12.5)
-      .child(h_flex().gap(7).items_center()
-        .child(this.agentIcon(t, { isLead: this.isLead }))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(this.isLead ? "New lead" : "New agent"))
-        .child(div().flex_none().text_size(10.5).text_color(t.dim).child("esc")))
+    return v_flex().id("new-agent").size_full().p(14).gap(12).bg(t.popover).text_size(12.5)
+      .child(h_flex().gap(8).items_center()
+        // Claude's own icon, as a running Claude agent's row shows it.
+        .child(this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: picks.asLead }))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground)
+          .child(isMachine ? `New agent on ${machineName(machine || null)}` : "New agent")))
       .child(this.taskField(t))
-      .when(!isMachine, (el) => el.child(this.chipRow(t, {
-        label: "Where",
-        chips: [
-          this.chip(t, { id: "where-auto", label: "Auto", isOn: this.where === "auto", onPick: () => { this.where = "auto"; } }),
-          ...[...repos, ...picked].map((r) => this.chip(t, { id: `where-${r.name}`, label: r.name, isOn: this.where === r.id, onPick: () => { this.where = r.id; } })),
-          ...(space ? [this.chip(t, { id: "where-space", label: `This space · ${spaceName}`, isOn: this.where === "space", onPick: () => { this.where = "space"; } })] : []),
-        ],
-      })))
-      .child(this.chipRow(t, {
-        label: "Lead",
-        hint: this.isLead ? "it leads; drag agents onto it" : "",
-        chips: [
-          this.chip(t, { id: "lead-as", label: "Start as lead", mark: crown, isOn: this.isLead, onPick: () => { this.isLead = !this.isLead; } }),
-          ...(this.isLead ? [] : [
-            this.chip(t, { id: "lead-none", label: "No lead", isOn: !this.lead, onPick: () => { this.lead = null; } }),
-            ...leads.map((l) => this.chip(t, { id: `lead-${l.address}`, label: `Under ${l.name}`, isOn: this.lead === l.address, onPick: () => { this.lead = l.address; } })),
-          ]),
-        ],
-      }))
-      .child(this.field(t, { label: "Name", hint: typed ? "" : task ? `optional · auto: ${getQuickName(task)}, then Haiku's` : "optional", input: this.nameInput, isFocused: !this.isTaskFocused }))
+      .child(h_flex().gap(8)
+        .when(!isMachine, (el) => el.child(this.pickField(t, {
+          id: "space", label: "Space", text: pickedSpace?.name ?? "Auto",
+          mark: pickedSpace ? this.spaceMark(t, pickedSpace.id) : svg(chromeIcon("search")).size(12).flex_none().text_color(t.muted),
+          onOpen: (anchor) => this.openPick({ store: SPACE_PICK_STORE, title: "Space", value: picks.space ?? AUTO_SPACE, options: spaceOptions, anchor }),
+        })))
+        .child(this.pickField(t, {
+          id: "lead", label: "Lead", text: picks.asLead ? "Start as lead" : pickedLead ? `Under ${pickedLead.name}` : "No lead",
+          mark: picks.asLead || pickedLead ? crown() : null,
+          onOpen: (anchor) => this.openPick({ store: LEAD_PICK_STORE, title: "Lead", value: picks.asLead ? AS_LEAD_PICK : picks.lead ?? NO_LEAD_PICK, options: leadOptions, anchor }),
+        })))
       .child(div().flex_1())
-      .child(this.boxFooter(t, { hint: `⌘↵ start · ${preview}`, label: "Start", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
+      .child(this.boxFooter(t, { hint: preview, label: "Start ⌘↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }
 
   // ── The list ──

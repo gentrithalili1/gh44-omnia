@@ -1,5 +1,6 @@
 // Made-up data for README screenshots: a fictional "Orbit" storefront team. Nothing here comes
 // from GitHub, Linear or Sentry. Times are relative to now, so ages read the same on every run.
+import { toTicketContext } from "./context/state.js";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -240,4 +241,73 @@ export const demoSettings = {
   loadTrackerAccount: async () => ({ status: "success", user: "Mara K", orgs: [DEMO_ORG] }),
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
   refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
+};
+
+// ---------- Context tab ----------
+
+const DEMO_TICKET = "WEB-412";
+const DEMO_TICKET_URL = `${LINEAR_URL}/${DEMO_TICKET}`;
+
+// The Context tab's quick check of WEB-412, as Linear, gh and git would answer it.
+const toDemoTicketContext = () => toTicketContext({
+  id: DEMO_TICKET,
+  checkedAt: Date.now() - 12_000,
+  linear: {
+    status: "success",
+    ticket: { id: DEMO_TICKET, title: "Checkout: keep the promo code after a failed payment", state: "In Progress", stateType: "started", url: DEMO_TICKET_URL },
+    comments: [
+      { id: "c1", author: "Lena (Product)", body: "Keep it for 30 min, same as the cart TTL.", createdAt: ago(2 * DAY_MS), url: `${DEMO_TICKET_URL}#comment-c1` },
+      { id: "c2", author: "Marco (QA)", body: "Repro: Visa 3DS test card, cancel the challenge, the code is gone.", createdAt: ago(DAY_MS), url: `${DEMO_TICKET_URL}#comment-c2` },
+      { id: "c3", author: "Lena (Product)", body: "Same for PayPal returns, please check both.", createdAt: ago(HOUR_MS), url: `${DEMO_TICKET_URL}#comment-c3` },
+    ],
+    parent: { id: "WEB-400", title: "Checkout reliability", url: `${LINEAR_URL}/WEB-400`, state: "In Progress" },
+    related: [{ id: "WEB-398", title: "Cart drawer: skeleton while prices load", url: `${LINEAR_URL}/WEB-398`, state: "In Review" }],
+    attachments: [],
+    count: 5,
+  },
+  github: {
+    status: "success",
+    pullRequests: [{ number: 1284, title: "Checkout: keep the promo code after a failed payment", url: `${PULL_URL}/1284`, state: "OPEN", isDraft: false, branch: "web-412-keep-promo-code" }],
+    issues: [{ number: 1190, title: "Promo code lost after payment retry", url: `https://github.com/${DEMO_REPO}/issues/1190`, state: "OPEN" }],
+    commits: [{ sha: "a41c9e2f0b7d", subject: "WEB-412 keep the promo code on the cart", date: ago(5 * HOUR_MS) }],
+    branches: ["origin/web-412-keep-promo-code"],
+    count: 4,
+  },
+});
+
+// The demo gather of WEB-412: saw fewer Linear and GitHub items than the quick check has now.
+/** @type {import("./context/state.js").Gather} */
+const DEMO_GATHER = {
+  id: DEMO_TICKET,
+  gatheredAt: ago(2 * HOUR_MS),
+  summary: "The promo code is dropped when a 3DS challenge fails and checkout reloads the cart. Product wants it kept for 30 min, the cart TTL. QA has a repro with the Visa 3DS test card. PR #1284 keeps it on the cart; support already sees charged-without-discount cases.",
+  points: [
+    { kind: "decided", text: "Keep the code for 30 min, same as the cart TTL.", source: { kind: "linear", label: DEMO_TICKET, url: `${DEMO_TICKET_URL}#comment-c1` } },
+    { kind: "open", text: "Does a PayPal return hit the same path?", source: { kind: "linear", label: DEMO_TICKET, url: `${DEMO_TICKET_URL}#comment-c3` } },
+    { kind: "open", text: "Store it on the cart or in sessionStorage?", source: { kind: "github", label: "#1284", url: `${PULL_URL}/1284` } },
+    { kind: "risk", text: "Customers are charged without the discount today.", source: { kind: "slack", label: "#support-escalations", url: "https://orbit.slack.com/archives/C02/p1701" } },
+  ],
+  nextStep: "Move the code to the cart API, then cover PayPal returns in the e2e test.",
+  links: [
+    { kind: "linear", label: DEMO_TICKET, url: DEMO_TICKET_URL },
+    { kind: "github", label: "#1284", url: `${PULL_URL}/1284` },
+    { kind: "slack", label: "#checkout-team thread", url: "https://orbit.slack.com/archives/C01/p1700" },
+    { kind: "slack", label: "#support-escalations thread", url: "https://orbit.slack.com/archives/C02/p1701" },
+  ],
+  counts: { linear: 3, github: 3 },
+  costUsd: 0.01,
+};
+
+export const demoContext = {
+  // The demo agent works on WEB-412, whatever tab is shown.
+  /** @param {import("./context/client.js").FocusedTab | null} focusedTab */
+  toFocusedTab: (focusedTab) => (focusedTab ? { ...focusedTab, tabName: `${DEMO_TICKET} plan`, branch: "web-412-keep-promo-code" } : null),
+  loadQuickCheck: async () => toDemoTicketContext(),
+  // No gather until the first click; then the made-up one.
+  isGathered: false,
+  loadGather: async () => (demoContext.isGathered ? DEMO_GATHER : null),
+  gather: () => {
+    demoContext.isGathered = true;
+    return { status: "success", gather: DEMO_GATHER };
+  },
 };

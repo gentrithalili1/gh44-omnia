@@ -88,7 +88,7 @@ const parseJson = (text) => {
  * @param {{ query: string, variables?: object, keyFile?: string }} params
  * @returns {Promise<LinearError | { status: "success", data: any }>}
  */
-async function request({ query, variables, keyFile = getKeyFile() }) {
+export async function request({ query, variables, keyFile = getKeyFile() }) {
   try {
     if (!(await readTextFile(keyFile))) return { status: "error", reason: "auth" };
     const r = await exec("curl", [

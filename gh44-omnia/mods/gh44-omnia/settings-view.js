@@ -439,6 +439,7 @@ export class SettingsView {
           tabToggle({ id: "github", label: "Show the GitHub tab", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
+          toggleRow({ id: "context", label: "Show the Overview tab", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),

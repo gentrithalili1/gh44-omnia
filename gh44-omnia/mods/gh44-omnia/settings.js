@@ -38,10 +38,11 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
 /**
- * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowFilterChips: boolean, whereToRun: WhereToRun,
+ * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldShowFilterChips: boolean, whereToRun: WhereToRun,
  *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
-/** @typedef {Tab} PanelTab */
+// The header tabs: the skill tabs, and Context, which runs no skills.
+/** @typedef {Tab | "context"} PanelTab */
 
 // Ask: a built-in action, not a skill. Claude reads the PR or ticket and waits for questions.
 export const ASK_ACTION = "ask";
@@ -358,6 +359,7 @@ export function getSettings({ saved, installedSkills = null }) {
     shouldShowGithub: s.shouldShowGithub !== false || !shouldShowLinear,
     shouldShowLinear,
     shouldShowOncall: s.shouldShowOncall !== false,
+    shouldShowContext: s.shouldShowContext !== false,
     whereToRun: WHERE_TO_RUN.find((w) => w === s.whereToRun) ?? "ask",
     rowClick: ROW_CLICKS.find((c) => c === s.rowClick) ?? "details",
     shouldShowFilterChips: s.shouldShowFilterChips !== false,
@@ -377,6 +379,7 @@ export function getSettings({ saved, installedSkills = null }) {
 export function getShownTab({ saved, settings }) {
   if (saved === "linear" && settings.shouldShowLinear) return "linear";
   if (saved === "oncall" && settings.shouldShowOncall) return "oncall";
+  if (saved === "context" && settings.shouldShowContext) return "context";
   return settings.shouldShowGithub ? "github" : "linear";
 }
 
@@ -764,7 +767,7 @@ export function getRunnableSkills({ skills, installedSkills, repo = null }) {
 }
 
 /** @type {PanelTab[]} */
-const PANEL_TABS = ["github", "linear", "oncall"];
+const PANEL_TABS = ["github", "linear", "oncall", "context"];
 
 // The header's tab order: the saved one, without unknown or repeated tabs, then any it lacks.
 /** @param {unknown} saved @returns {PanelTab[]} */

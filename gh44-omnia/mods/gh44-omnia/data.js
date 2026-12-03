@@ -1,11 +1,12 @@
 // The panel's data loaders and settings writes: the real ones, or demo.js's made-up data while demo mode is on
 // (`herdr-app do gh44-omnia.demo-on`, then ./reload.sh; `gh44-omnia.demo-off` to leave). For README screenshots.
-import { shared } from "herdr";
+import { shared, exec } from "herdr";
 import * as github from "./github.js";
 import * as linear from "./linear.js";
 import * as oncall from "./oncall/client.js";
 import * as actions from "./actions.js";
-import { demo, demoSettings, findDemoAgent, toDemoOncallConfig } from "./demo.js";
+import * as context from "./context/client.js";
+import { demo, demoSettings, demoContext, findDemoAgent, toDemoOncallConfig } from "./demo.js";
 
 export const DEMO_STORE = "hub.demo";
 export const isDemo = () => shared(DEMO_STORE) === true;
@@ -34,6 +35,17 @@ export const loadServiceStatus = pick(oncall.loadServiceStatus, demo.loadService
 export const hasTrackerToken = pick(oncall.hasTrackerToken, demo.hasTrackerToken);
 export const loadOncallConfig = pick(oncall.loadOncallConfig, async () => toDemoOncallConfig(await oncall.loadOncallConfig()));
 export const findAgentFor = pick(actions.findAgentFor, findDemoAgent);
+export const readFocusedTab = pick(context.readFocusedTab, () => demoContext.toFocusedTab(context.readFocusedTab()));
+export const loadQuickCheck = pick(context.loadQuickCheck, demoContext.loadQuickCheck);
+export const loadGather = pick(context.loadGather, demoContext.loadGather);
+// Demo mode copies only: nothing is pasted into a real terminal.
+export const pasteIntoAgent = pick(context.pasteIntoAgent, () => false);
+// The demo gather takes a few seconds, so the running state shows.
+const DEMO_GATHER_SECONDS = "3";
+export const runGather = pick(context.runGather, async () => {
+  await exec("sleep", [DEMO_GATHER_SECONDS]);
+  return demoContext.gather();
+});
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.

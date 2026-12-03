@@ -39,7 +39,7 @@ const toEpochMs = (time) => (time < EPOCH_MS_FLOOR ? time * SECOND_MS : time);
 
 // "12m", "2h", "3d".
 /** @param {number} ms */
-const formatElapsed = (ms) => {
+export const formatElapsed = (ms) => {
   const minutes = Math.max(1, Math.floor(ms / MINUTE_MS));
   if (minutes < MINUTES_PER_HOUR) return `${minutes}m`;
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);

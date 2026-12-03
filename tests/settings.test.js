@@ -333,6 +333,15 @@ test("both tabs show by default, one always stays, and a hidden tab hands over t
   assert.equal(getShownTab({ saved: "github", settings: getSettings({ saved: { shouldShowGithub: false } }) }), "linear");
 });
 
+test("the Context tab shows by default, and once turned off the shown tab falls back to another one", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.equal(settings.shouldShowContext, true);
+  assert.equal(getShownTab({ saved: "context", settings }), "context");
+  const off = getSettings({ saved: { shouldShowContext: false } });
+  assert.equal(off.shouldShowContext, false);
+  assert.equal(getShownTab({ saved: "context", settings: off }), "github");
+});
+
 test("the suggested gh44 setup is today's full skill lists, keys and defaults for both tabs", () => {
   const setup = getGh44Setup();
   assert.deepEqual(getTabSkills({ skills: setup, tab: "github" }), ["gh44-code-review", "gh44-address-review", "gh44-resolve-conflicts", CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, ASK_ACTION]);
@@ -448,8 +457,8 @@ test("a saved On-call list from before Continue gets it back", () => {
 });
 
 test("the header tab order keeps known tabs once, adds missing ones, and moves a dropped tab", () => {
-  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall"]);
-  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear"]);
+  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall", "context"]);
+  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear", "context"]);
   const order = ["github", "linear", "oncall"];
   assert.deepEqual(moveTab({ order, tab: "oncall", to: 0 }), ["oncall", "github", "linear"]);
   assert.deepEqual(moveTab({ order, tab: "github", to: 3 }), ["linear", "oncall", "github"]);

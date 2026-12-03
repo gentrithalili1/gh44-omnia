@@ -36,6 +36,7 @@ import { resumeOncall, loadReport } from "./oncall/client.js";
 import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { ONCALL_FILTERS_STORE, ONCALL_DEFAULTS } from "./oncall/decisions.js";
+import { ContextView } from "./context/view.js";
 import { SAVED_FILTERS_STORE, getFilterSets, removeFilterSet, findActiveSet, getFilterChips, suggestSetName } from "./saved-filters.js";
 import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
@@ -481,10 +482,11 @@ function openMenu(menu) {
   // A row's menu: a line between sections, and their titles.
   const sectionHeight = Math.max(0, sections.length - 1) * MENU_SEPARATOR_HEIGHT + sections.filter((section) => section.title).length * MENU_SECTION_TITLE_HEIGHT;
   const listHeight = Math.max(1, rows) * MENU_ROW_HEIGHT + sectionHeight;
-  // A ticket's menu can switch in place to "where" (title, Back, the options), so it fits both.
-  const askHeight = menu.isTicket ? MENU_TITLE_HEIGHT + (WHERE_OPTIONS.length + 1) * MENU_ROW_HEIGHT + MENU_SEPARATOR_HEIGHT : 0;
+  // A ticket's "where" step (title, the options, Back) opens as its own popup, sized to it.
+  const askHeight = MENU_TITLE_HEIGHT + (WHERE_OPTIONS.length + 1) * MENU_ROW_HEIGHT + MENU_SEPARATOR_HEIGHT;
   const footerHeight = isMultiSelect(menu) ? MENU_FOOTER_HEIGHT : 0;
-  const height = Math.min(MENU_MAX_HEIGHT, Math.max(listHeight, askHeight) + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
+  const height = menu.askSkill ? askHeight + MENU_PADDING
+    : Math.min(MENU_MAX_HEIGHT, listHeight + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
   if (menu.isFilterList) {
     openOverlay({
       mod: "gh44-omnia", kind: "popup", frame: "none", width: FILTER_POPOVER_WIDTH, height: FILTER_POPOVER_HEIGHT,
@@ -608,14 +610,15 @@ export default class Hub extends View {
     // A header tab pressed (and, once moved onto another tab, dragged) and where it would land.
     /** @type {{ tab: import("./settings.js").PanelTab, to: number | null, isMoved: boolean } | null} */
     this.tabDrag = null;
-    this.selected = { github: null, linear: null, oncall: null };
+    this.selected = { github: null, linear: null, oncall: null, context: null };
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
     this.metaWidths = new Map();
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
-    this.visible = { github: [], linear: [], oncall: [] };
+    // Context has no rows: its list stays empty, so the row keys do nothing there.
+    this.visible = { github: [], linear: [], oncall: [], context: [] };
     this.isSearchFocused = false;
     this.isShowingReviewed = false;
     this.folder = undefined;
@@ -634,6 +637,7 @@ export default class Hub extends View {
     this.lastGithub = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
+    this.contextView = new ContextView({ hub: this, getPullRequests: () => this.contextPullRequests() });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -658,8 +662,8 @@ export default class Hub extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "focus") this.handle.focus();
-        // `herdr-app do gh44-omnia.github` / `gh44-omnia.linear`: show that tab (bindable in keys.json).
-        if (command === "github" || command === "linear") setShared(STORE.tab, command);
+        // `herdr-app do gh44-omnia.github` / `.linear` / `.context` (the Overview tab): show that tab (bindable in keys.json).
+        if (command === "github" || command === "linear" || command === "context") setShared(STORE.tab, command);
         // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
         if (command === "oncall") {
           setShared(STORE.tab, "oncall");
@@ -774,6 +778,7 @@ export default class Hub extends View {
     this.settingsView.tick(cx);
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
+    this.contextView.tick({ cx, isShown: isPanelShown() && currentTab() === "context" && !this.settingsView.isOpen });
     const folder = currentFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
@@ -969,6 +974,7 @@ export default class Hub extends View {
       if (entry) cacheSet(key, { ...entry, at: 0 });
     }
     if (getPanelSettings().shouldShowLinear) this.loadMeta(cx);
+    if (currentTab() === "context") this.contextView.refresh();
     this.tick(cx);
   }
 
@@ -1000,13 +1006,14 @@ export default class Hub extends View {
       case "enter": row?.primary(cx); break;
       case "space": row?.openDetails(); break;
       case "o": if (row) cx.open_url(row.url); break;
-      case "/": (tab === "github" ? this.githubSearch : tab === "linear" ? this.linearSearch : this.oncallView.search).focus(); break;
+      case "/": this.searchFor(tab)?.focus(); break;
       case "1": if (getPanelSettings().shouldShowGithub) setShared(STORE.tab, "github"); break;
       case "2": if (getPanelSettings().shouldShowLinear) setShared(STORE.tab, "linear"); break;
       case "3": if (getPanelSettings().shouldShowOncall) setShared(STORE.tab, "oncall"); break;
+      case "4": if (getPanelSettings().shouldShowContext) setShared(STORE.tab, "context"); break;
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
-        const skill = row ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
+        const skill = row && tab !== "context" ? getKeySkills({ skills: getRowSkills(), tab, actions: row.actions })[e.key] : undefined;
         if (!skill) return;
         row.start({ skill, cx });
       }
@@ -1736,7 +1743,7 @@ export default class Hub extends View {
     const agent = findAgentFor({ label: issue.identifier, branch });
     const skills = rowActions.suggested;
     const link = toLinearLink(issue.url);
-    const menu = this.rowMenu({ tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId: issue.id, isTicket: true });
+    const menu = this.rowMenu({ tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId: issue.id });
     const runAt = skill ? getRunFor({ tab: "linear", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: false };
     const primary = this.primaryFor({
       agent, branch, skill, target, link, ...runAt, afterDone: getCaseRun({ skills: rowSkills, tab: "linear", situation }).afterDone,
@@ -2082,12 +2089,10 @@ export default class Hub extends View {
   /** @param {Record<string, any>} menu */
   skillRows(menu) {
     const t = theme();
-    /** @param {{ skill: string, place: import("./row-action.js").RunPlace, isBackground: boolean, cx: import("gpui-kit").Context }} params */
-    const handleSkill = ({ skill, place, isBackground, cx }) => {
+    /** @param {{ skill: string, place: import("./row-action.js").RunPlace, isBackground: boolean }} params */
+    const handleSkill = ({ skill, place, isBackground }) => {
       if (place === "ask") {
-        this.askSkill = skill;
-        this.menuIndex = 0;
-        cx.notify();
+        this.switchMenuStep(skill);
         return;
       }
       this.queueStart({ skill, target: menu.target, role: getRole(skill), isWorktree: place === "worktree", isBackground });
@@ -2109,7 +2114,7 @@ export default class Hub extends View {
           const { place, isBackground } = getRunFor({ tab: menu.tab, situation: menu.situation, skill: item.skill, target: menu.target });
           return this.menuRow({
             id: `skill-${item.skill}`, label: withReason({ label: item.skill, reason: item.reason }), actionIcon: place === "worktree" ? "branch" : "play", hint: item.key,
-            onClick: (cx) => handleSkill({ skill: item.skill, place, isBackground, cx }),
+            onClick: () => handleSkill({ skill: item.skill, place, isBackground }),
           });
         }
         case "link": return this.menuRow({
@@ -2183,14 +2188,14 @@ export default class Hub extends View {
   /**
    * @param {{ tab: "github" | "linear", situation: import("./settings.js").Situation, suggested: string[], target: Record<string, any>,
    *   links: ReturnType<typeof toGithubLink>[], agent: ReturnType<typeof findAgentFor>, pullRequest: import("./settings.js").PullRequestOwner,
-   *   rowId: string, isTicket?: boolean, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null }} params
+   *   rowId: string, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null }} params
    */
-  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, isTicket = false, entryLinks = [], reason = null }) {
+  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, entryLinks = [], reason = null }) {
     const skills = getRowSkills();
     const sections = getRowMenu({
       suggested, list: skills[tab].list, links, hasAgent: Boolean(agent), reviewSkills: getReviewSkills({ skills, tab }), pullRequest, entryLinks, reason,
     });
-    return { skills: suggested, sections, target, tab, situation, rowId, isTicket, agent: agent ? { space: agent.space, tab: agent.tab } : null };
+    return { skills: suggested, sections, target, tab, situation, rowId, agent: agent ? { space: agent.space, tab: agent.tab } : null };
   }
 
   // A ticket's first run: "THU-123 · where should plan run?": New worktree (its branch) / This space
@@ -2201,7 +2206,7 @@ export default class Hub extends View {
       .child(`${target.label} · where should ${shortSkill(skill)} run?`);
     const back = this.menuRow({
       id: "where-back", label: "Back", actionIcon: "chevron-left", iconColor: t.muted,
-      onClick: (cx) => { this.askSkill = null; this.menuIndex = NO_MENU_ROW; cx.notify(); },
+      onClick: () => this.switchMenuStep(null),
     });
     /** @type {Record<string, string | null>} */
     const hints = { worktree: target.folderName ?? target.branch ?? null, here: spaces().find((sp) => sp.active)?.name ?? null };
@@ -2209,6 +2214,14 @@ export default class Hub extends View {
       id: `where-${o.id}`, label: o.label, actionIcon: o.icon, hint: hints[o.id],
       onClick: () => this.queueStart({ skill, target, role: getRole(skill), isWorktree: o.isWorktree }),
     })), this.menuSeparator("back"), back];
+  }
+
+  // A popup cannot resize, so the skill list and "where" reopen as their own popup, each sized to fit.
+  /** @param {string | null} askSkill */
+  switchMenuStep(askSkill) {
+    const menu = props().menu;
+    closeOverlay(props().overlay);
+    openMenu({ ...menu, askSkill });
   }
 
   menuSeparator(id) {
@@ -2382,6 +2395,7 @@ export default class Hub extends View {
         case "github": return settings.shouldShowGithub;
         case "linear": return settings.shouldShowLinear;
         case "oncall": return settings.shouldShowOncall;
+        case "context": return settings.shouldShowContext;
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -2395,6 +2409,7 @@ export default class Hub extends View {
         case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), isAlert: false };
         case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
+        case "context": return { label: "Overview", iconName: "context", count: null, isAlert: false };
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -2405,11 +2420,43 @@ export default class Hub extends View {
     return shown.map((id, index) => this.tabButton({ id, ...details(id), isOn: tab === id, index, order: shown }));
   }
 
+  // The search box "/" focuses on a tab; Context has none.
+  /** @param {import("./settings.js").PanelTab} tab */
+  searchFor(tab) {
+    switch (tab) {
+      case "github": return this.githubSearch;
+      case "linear": return this.linearSearch;
+      case "oncall": return this.oncallView.search;
+      case "context": return null;
+      default: {
+        /** @type {never} */
+        const unknownTab = tab;
+        return unknownTab;
+      }
+    }
+  }
+
+  // The current repo's loaded PRs, for the Context tab to find a PR tab's ticket.
+  /** @returns {import("./context/state.js").PullRequestRef[]} */
+  contextPullRequests() {
+    const result = cache.get(this.githubKey)?.result;
+    return result?.status === "success" ? result.items.map((/** @type {PullRequestItem} */ pr) => ({ number: pr.number, branch: pr.branch, title: pr.title })) : [];
+  }
+
   /** @param {import("./settings.js").PanelTab} tab */
   mainView(tab) {
     if (this.settingsView.isOpen) return this.settingsView.render();
-    if (tab === "oncall") return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
-    return tab === "github" ? this.githubView() : this.linearView();
+    switch (tab) {
+      case "github": return this.githubView();
+      case "linear": return this.linearView();
+      case "oncall": return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
+      case "context": return this.contextView.render();
+      default: {
+        /** @type {never} */
+        const unknownTab = tab;
+        return unknownTab;
+      }
+    }
   }
 
   render(cx) {

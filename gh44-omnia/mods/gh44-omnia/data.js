@@ -36,16 +36,26 @@ export const hasTrackerToken = pick(oncall.hasTrackerToken, demo.hasTrackerToken
 export const loadOncallConfig = pick(oncall.loadOncallConfig, async () => toDemoOncallConfig(await oncall.loadOncallConfig()));
 export const findAgentFor = pick(actions.findAgentFor, findDemoAgent);
 export const readFocusedTab = pick(context.readFocusedTab, () => demoContext.toFocusedTab(context.readFocusedTab()));
-export const loadQuickCheck = pick(context.loadQuickCheck, demoContext.loadQuickCheck);
+export const readLinkLabels = pick(context.readLinkLabels, demoContext.readLinkLabels);
+export const loadTranscript = pick(context.loadTranscript, demoContext.loadTranscript);
+export const forgetTranscript = pick(context.forgetTranscript, () => {});
+export const loadTicket = pick(context.loadTicket, demoContext.loadTicket);
+export const loadPullRequest = pick(context.loadPullRequest, demoContext.loadPullRequest);
+export const loadSlackCache = pick(context.loadSlackCache, demoContext.loadSlackCache);
+// Demo mode saves nothing.
+export const saveSlackRead = pick(context.saveSlackRead, async ({ cache, url, entry }) => ({ ...cache, [url]: entry }));
+export const readSlackThread = pick(context.readSlackThread, demoContext.readSlackThread);
 export const loadGather = pick(context.loadGather, demoContext.loadGather);
-// Demo mode copies only: nothing is pasted into a real terminal.
-export const pasteIntoAgent = pick(context.pasteIntoAgent, () => false);
-// The demo gather takes a few seconds, so the running state shows.
+// The demo summary takes a few seconds, so the running state shows.
 const DEMO_GATHER_SECONDS = "3";
 export const runGather = pick(context.runGather, async () => {
   await exec("sleep", [DEMO_GATHER_SECONDS]);
   return demoContext.gather();
 });
+// Demo links are made up: nothing opens.
+export const openLink = pick(context.openLink, async () => true);
+// Demo mode copies only: nothing is pasted into a real terminal.
+export const pasteIntoAgent = pick(context.pasteIntoAgent, () => false);
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.

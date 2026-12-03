@@ -637,7 +637,7 @@ export default class Hub extends View {
     this.lastGithub = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
-    this.contextView = new ContextView({ hub: this, getPullRequests: () => this.contextPullRequests() });
+    this.contextView = new ContextView({ getPullRequests: () => this.contextPullRequests() });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -2436,11 +2436,11 @@ export default class Hub extends View {
     }
   }
 
-  // The current repo's loaded PRs, for the Context tab to find a PR tab's ticket.
-  /** @returns {import("./context/state.js").PullRequestRef[]} */
+  // The current repo's loaded PRs, for Overview to find the PR on the agent's branch (and its title's ticket).
+  /** @returns {{ branch: string, url: string, title: string }[]} */
   contextPullRequests() {
     const result = cache.get(this.githubKey)?.result;
-    return result?.status === "success" ? result.items.map((/** @type {PullRequestItem} */ pr) => ({ number: pr.number, branch: pr.branch, title: pr.title })) : [];
+    return result?.status === "success" ? result.items.map((/** @type {PullRequestItem} */ pr) => ({ branch: pr.branch, url: pr.url, title: pr.title })) : [];
   }
 
   /** @param {import("./settings.js").PanelTab} tab */

@@ -69,6 +69,18 @@ echo "mods: $(cd "$ENTRY/mods" && ls -d */ | tr -d / | tr '\n' ' ')"
 # The files panel clone earlier versions built; the layout uses Herdr's own files panel now.
 rm -rf "$APP_HOME/mods/gh44-files"
 
+# 2b. Claude skills the mods start (gh44-make-lead: Make lead), linked into ~/.claude/skills.
+SKILLS_HOME="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}"
+mkdir -p "$SKILLS_HOME"
+for skill in "$ENTRY"/skills/*/; do
+  skill="${skill%/}" target="$SKILLS_HOME/$(basename "$skill")"
+  if [ -L "$target" ]; then rm "$target"
+  elif [ -e "$target" ]; then die "$target exists and is not a link; move it away first"
+  fi
+  ln -s "$skill" "$target"
+done
+echo "skills: $(cd "$ENTRY/skills" && ls -d */ | tr -d / | tr '\n' ' ')"
+
 # 3. Keys, settings and the layout. They write the home folder as $HOME (Herdr does not
 # expand ~ or $HOME), so it is filled in here.
 place_with_home() {

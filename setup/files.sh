@@ -55,13 +55,16 @@ short_path() {
 
 list_mods() { (cd "$ENTRY/mods" && ls -d -- */ | tr -d / | paste -sd ' ' -); }
 
-# Mods renamed here, and links left by a mod renamed or removed: gone, but only when ours.
+# Mods renamed here, and links left by a mod renamed or removed: gone, but only when ours. A link
+# into the old mods/ at this repo's top (before gh44-omnia/, auto-title too) goes even when it resolves.
 remove_former_mods() {
   local link former target
   for link in "$APP_HOME"/mods/*; do
-    if [ -L "$link" ] && [ ! -e "$link" ]; then
-      case "$(readlink "$link")" in */gh44-herdr/mods/* | "$HERE"/mods/* | "$ENTRY"/mods/*) rm "$link" ;; esac
-    fi
+    [ -L "$link" ] || continue
+    case "$(readlink "$link")" in
+      */gh44-herdr/mods/* | "$HERE"/mods/*) rm "$link" ;;
+      "$ENTRY"/mods/*) [ -e "$link" ] || rm "$link" ;;
+    esac
   done
   for former in $FORMER_MODS; do
     target="$APP_HOME/mods/$former"

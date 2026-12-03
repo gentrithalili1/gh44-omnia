@@ -208,10 +208,15 @@ install_layout() {
   ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"
 }
 
-# Nothing Herdr reports in error once it is all in place.
+# Nothing Herdr reports in error once it is all in place. A remote machine that needs
+# `hc machine login` is not Omnia's error: a warning, and the setup goes on.
 check_herdr_errors() {
-  local errors file
-  errors=$(herdr-app status | jq -c '.errors')
+  local status errors item file
+  status=$(herdr-app status)
+  while IFS= read -r item; do
+    [ -n "$item" ] && ui_warn "$item"
+  done < <(jq -r '.errors[] | select(test("needs login"))' <<< "$status")
+  errors=$(jq -c '[.errors[] | select(test("needs login") | not)]' <<< "$status")
   if [ "$errors" != "[]" ]; then
     ui_fail "herdr-app status reports errors: $errors"
     return 1

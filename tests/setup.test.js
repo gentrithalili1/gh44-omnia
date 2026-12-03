@@ -14,7 +14,7 @@ const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta
 const HERDR_STUB = `#!/usr/bin/env bash
 hub="$HERDR_APP_HOME/hub"
 case "$1" in
-  status) echo '{"errors":[]}' ;;
+  status) echo '{"errors":'"\${STUB_ERRORS:-[]}"'}' ;;
   --version) echo 'Herdr 0.1.18' ;;
   check) exit 0 ;;
   do)
@@ -44,10 +44,10 @@ const makeHome = ({ keys, skills = [], blockingMod } = {}) => {
   return { root, appHome, bin };
 };
 
-/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string }} params */
-const runSetup = ({ home, args = [], input = "", mode }) => {
+/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string, errors?: string[] }} params */
+const runSetup = ({ home, args = [], input = "", mode, errors = [] }) => {
   const env = {
-    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"),
+    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), STUB_ERRORS: JSON.stringify(errors),
     PATH: `${home.bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`, NO_COLOR: "1",
   };
   if (mode) env.UI_MODE = mode;
@@ -83,6 +83,19 @@ test("a key you bound in the Omnia layout stays yours unless you say so", () => 
   assert.equal(keys["layout:gh44-omnia"]["cmd-3"], "gh44-omnia-tabs.changes");
   assert.match(r.stdout, /kept yours/);
   assert.ok(readdirSync(home.appHome).some((name) => name.startsWith("keys.json.bak-")), "the old keys.json is kept");
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a remote machine that needs a login is a warning; any other Herdr error stops the setup", () => {
+  const home = makeHome();
+  const login = "layout coolify: coolify needs login; run hc machine login coolify";
+  const r = runSetup({ home, args: ["--yes"], errors: [login] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /coolify needs login/);
+  assert.ok(existsSync(join(home.appHome, "hub", "applied.json")));
+  const broken = runSetup({ home, args: ["--yes"], errors: [login, "mod gh44-agents: main.js failed"] });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /reports errors: \["mod gh44-agents: main.js failed"\]/);
   rmSync(home.root, { recursive: true, force: true });
 });
 

@@ -9,7 +9,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
@@ -97,6 +97,9 @@ function fitRail(id, size) {
 const BLOCK_ID = "spaces";
 const WEIGHT_STORE = "omnia.section.weights";
 const HEADER_PX = 31;
+// On the Flat rail the header is as tall as a pane's header, so its + sits on that row (Islands keeps 31).
+const FLAT_RAIL_HEADER_PX = 34;
+const getHeaderPx = () => (narrow() && layoutOptions().pane_style !== "islands" ? FLAT_RAIL_HEADER_PX : HEADER_PX);
 // On macOS the window buttons take the sidebar's top row, so the search field sits here, over the header
 // (as in Herdr's sheet layout); elsewhere and in full screen it is in the top row (sheet-side).
 const SEARCH_PX = 28;
@@ -848,7 +851,7 @@ export default class Spaces extends View {
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(PARENTS_STORE) ?? {})) setShared(PARENTS_STORE, parents);
     const list = this.grouped(t, collapsed);
-    fitRail("spaces", { px: HEADER_PX + list.length * RAIL_STEP + 6 });
+    fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(s => s.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -859,7 +862,7 @@ export default class Spaces extends View {
     return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
-      .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(getHeaderPx()).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleFold())

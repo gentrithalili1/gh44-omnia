@@ -1417,7 +1417,7 @@ export default class Hub extends View {
     return this.repoId?.endsWith("/.git") ? this.repoId.slice(0, -"/.git".length) : null;
   }
 
-  // Merged worktrees, at the top of both lists: a banner with Clean up all and ✕, which expands
+  // Merged worktrees, at the top of the GitHub list: a banner with Clean up all and ✕, which expands
   // to one row per worktree with its own Remove. ✕ hides it until another worktree merges.
   cleanupNote() {
     const t = theme();
@@ -1809,7 +1809,7 @@ export default class Hub extends View {
       hasFilters: defs.some((def) => countPicked({ store, def }) > 0) || search.trim() !== "",
     });
     // Notes, headers and rows side by side, so a row's child index is known for scrolling.
-    const notes = [...this.skillsBanner("linear"), ...this.cleanupNote()];
+    const notes = this.skillsBanner("linear");
     const elements = [...notes];
     const selectable = [];
     this.followShownTab({ tab: "linear", items: shown, label: (issue) => issue.identifier });

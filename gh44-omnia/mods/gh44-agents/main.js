@@ -7,7 +7,7 @@
 // Start as lead runs /gh44-make-lead with the task, which starts the work as its children. Any agent
 // can be renamed (names.js): its pen or right-click › Rename.
 // One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
+// (props().agentMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -263,7 +263,7 @@ export default class Agents extends View {
       this.handle.focus();
       return;
     }
-    if (p.agentMenu) return;
+    if (p.agentMenu || p.groupMenu) return;
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -411,14 +411,6 @@ export default class Agents extends View {
     return h_flex().w(14).flex_none().items_center().justify_center().child(mark);
   }
 
-  iconButton({ t, id, name, tip, onClick }) {
-    return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
-      .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-      .child(svg(icon(name)).size(12));
-  }
-
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
   // wears a gold crown on its top right.
   agentIcon(t, { program = null, isLead = false, color = null }) {
@@ -456,53 +448,31 @@ export default class Agents extends View {
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
 
-  // A row's hover: the pen, pin and close show on the hovered one.
-  handleRowHover({ address, isOn, cx }) {
-    if (isOn) this.hovered = address;
-    else if (this.hovered === address) this.hovered = null;
-    cx.notify();
-  }
-
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
-  // agents carry the weight.
-  header(t, g, { mark, isMachine = false, newIn = null, newOn = undefined }) {
-    const hasNew = Boolean(newIn) || newOn !== undefined;
+  // agents carry the weight. A space's or machine's right-click: New agent there (and Close space).
+  /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string }} options */
+  header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined }) {
+    const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const isOpen = !this.folded.has(g.id);
-    const hoverId = `header:${g.id}`;
-    const isHovered = hasNew && this.hovered === hoverId;
-    const el = h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
-      .when(hasNew, (e) => e.on_hover((isOn, cx) => this.handleRowHover({ address: hoverId, isOn, cx })))
+      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
       .child(div().min_w(0).truncate().child(g.title))
-      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)))
-      // + starts a new agent: in a space's own folder, or on a machine in a new space; shown on hover.
-      .when(isHovered, (e) => e.child(div().flex_1()).child(this.iconButton({ t, id: `new-${g.id}`, name: "plus",
-        tip: newIn ? "New agent in this space" : "New Claude session on this machine",
-        onClick: () => this.openNewAgent(newIn ? { space: newIn } : { machine: newOn }) })))
-      // x closes the space; shown on hover.
-      .when(isHovered && Boolean(newIn), (e) => e.child(this.iconButton({ t, id: `close-${g.id}`, name: "x", tip: "Close space",
-        onClick: (cx) => { run("space.close", { id: newIn }); this.hovered = null; cx.notify(); } })));
-    return el;
+      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)));
   }
 
   spaceMark(t, space) {
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
   }
 
-  // A row's end, also the By lead header's: the status, and on hover Rename, Pin (By status only)
-  // and Close before it.
-  rowEnd(t, { a, address, isHovered }) {
-    if (!a) return [];
-    const agentButtons = [
-      ...(isPinnable() ? [this.iconButton({ t, id: `pin-${address}`, name: "pin", tip: a.pinned ? "Unpin" : "Pin to the top", onClick: (cx) => { run("terminal.pin", { terminal: address, pinned: !a.pinned }); this.hovered = null; cx.notify(); } })] : []),
-      this.iconButton({ t, id: `close-${address}`, name: "x", tip: "Close", onClick: (cx) => { closeAgent(a); this.hovered = null; cx.notify(); } }),
-    ];
-    const hoverButtons = [this.iconButton({ t, id: `rename-${address}`, name: "pen", tip: "Rename", onClick: () => this.openRename(address) }), ...agentButtons];
-    return [...(isHovered ? hoverButtons : []), this.status(t, a)];
+  // An agent's right-click menu: Rename, Pin (By status only) and Close.
+  /** @param {string} address */
+  openAgentMenu(address) {
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address } } });
   }
 
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
@@ -530,9 +500,7 @@ export default class Agents extends View {
     const address = isLeadRow ? lead.address : a.address;
     const space = isLeadRow ? lead.space : a.space;
     const spaceName = spaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
-    const isHovered = this.hovered === address;
     const name = isLeadRow ? lead.name : model.words(a);
-    const end = this.rowEnd(t, { a, address, isHovered });
     // A lead with agents under it folds them; folded, it says how many it hides and their most urgent status.
     const foldKey = `fold:${address}`;
     const isFoldable = isLeadRow && r.children.length > 0;
@@ -543,10 +511,9 @@ export default class Agents extends View {
     const el = this.rowBox(`row-${address}`, hasGutter)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_hover((isOn, cx) => this.handleRowHover({ address, isOn, cx }))
       .when(Boolean(a), (e) => e
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address } } })))
+        .on_mouse_down("right", () => this.openAgentMenu(address)))
       .when(isFoldable, (e) => e.child(div().id(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
         .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
         .on_mouse_down("left", stop)
@@ -559,12 +526,13 @@ export default class Agents extends View {
           .text_color(isLoud || a?.focused ? t.foreground : t.muted).when(isLoud, (e) => e.font_semibold())
           .child(name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(hidden.length))))
-        .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
         .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
+      // Its space's chip sits at the right, before the status, when the row is out of its space's group.
+      .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
       .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
-      .children(end);
+      .when(Boolean(a), (e) => e.child(this.status(t, a)));
     return el;
   }
 
@@ -595,13 +563,11 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    const isHovered = this.hovered === lead.address;
     return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address: lead.address } } })))
-      .on_hover((isOn, cx) => this.handleRowHover({ address: lead.address, isOn, cx }))
+        .on_mouse_down("right", () => this.openAgentMenu(lead.address)))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
@@ -610,9 +576,9 @@ export default class Agents extends View {
       .child(div().id(`lh-name-${lead.address}`).flex_none().max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
-      .child(this.spaceTag(t, lead.space, spaceName))
       .child(div().flex_1())
-      .children(this.rowEnd(t, { a, address: lead.address, isHovered }));
+      .child(this.spaceTag(t, lead.space, spaceName))
+      .when(Boolean(a), (e) => e.child(this.status(t, a)));
   }
 
   // A group and what is under it, as the view draws it.
@@ -629,13 +595,13 @@ export default class Agents extends View {
       }
       case "machine": {
         const mark = svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
-        return [this.header(t, g, { mark, isMachine: true, newOn: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
+        return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
       }
       case "space": {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
         const mark = g.isWorktree ? svg(chromeIcon("branch")).size(12).flex_none().text_color(color) : this.spaceMark(t, g.space);
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID))];
-        return [this.header(t, g, { mark, newIn: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
+        return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
         return [this.header(t, g, { mark: svg(icon("crown")).size(12).flex_none().text_color(t.ansi3) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
@@ -702,22 +668,39 @@ export default class Agents extends View {
         .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))));
   }
 
-  // Right-click on an agent: Rename, and Pin (By status only).
+  // A right-click menu's item: its icon, its label; isApart puts a line above it.
+  /** @param {any} t @param {{ id: string, label: string, iconName: string, onPick: () => void, isApart?: boolean }} item */
+  menuItem(t, { id, label, iconName, onPick, isApart = false }) {
+    return v_flex()
+      .when(isApart, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+      .child(h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
+        .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click(() => { closeOverlay(props().overlay); onPick(); })
+        .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(iconName)).size(13).text_color(t.dim)))
+        .child(div().flex_1().truncate().child(label)));
+  }
+
+  // Right-click on an agent: Rename, Pin (By status only) and Close.
   renderMenu(t) {
-    const p = props();
     const model = readModel({ isCollapsed: false });
-    const first = model.list.find((a) => a.address === p.agentMenu.address);
-    const close = () => closeOverlay(p.overlay);
-    if (!first) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
-    const item = ({ id, label, mark, onPick }) => h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
-      .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click(() => onPick())
-      .child(h_flex().w(14).flex_none().justify_center().child(mark))
-      .child(div().flex_1().truncate().child(label));
-    const glyph = (name) => svg(icon(name)).size(13).text_color(t.dim);
+    const a = model.list.find((x) => x.address === props().agentMenu.address);
+    if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(item({ id: "rename", label: "Rename", mark: glyph("pen"), onPick: () => { close(); this.openRename(first.address); } }))
-      .when(isPinnable(), (el) => el.child(item({ id: "pin", label: first.pinned ? "Unpin" : "Pin to the top", mark: glyph("pin"), onPick: () => { run("terminal.pin", { terminal: first.address, pinned: !first.pinned }); close(); } })));
+      .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", onPick: () => this.openRename(a.address) }))
+      .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
+        onPick: () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned }) })))
+      .child(this.menuItem(t, { id: "close", label: "Close", iconName: "x", isApart: true, onPick: () => closeAgent(a) }));
+  }
+
+  // Right-click on a space's or machine's header: New agent there; a space also Close space.
+  /** @param {any} t */
+  renderGroupMenu(t) {
+    const { space, machine } = props().groupMenu;
+    return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .child(this.menuItem(t, { id: "new", label: space ? "New agent here" : "New Claude session here", iconName: "plus",
+        onPick: () => this.openNewAgent(space ? { space } : { machine }) }))
+      .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
+        onPick: () => run("space.close", { id: space }) })));
   }
 
   // The rename box: the machine name box's look, one name field.
@@ -992,6 +975,7 @@ export default class Agents extends View {
     if (p.newAgent) return this.renderNewAgent(t);
     if (p.viewMenu) return this.renderViewMenu(t);
     if (p.agentMenu) return this.renderMenu(t);
+    if (p.groupMenu) return this.renderGroupMenu(t);
     const collapsed = narrow();
     const isFolded = !collapsed && isSectionFolded();
     const layoutId = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));

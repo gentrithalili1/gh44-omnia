@@ -1183,7 +1183,7 @@ export default class Agents extends View {
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(this.agentBadge(t, a)));
+      .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
     fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
       ? order.map((address) => compactRow(byAddress.get(address)))

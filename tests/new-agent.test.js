@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getStartPlan, getQuickName, readNameReply, getNameArgs, DEFAULT_NAME } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
+import { getStartPlan, getChildPlan, getQuickName, readNameReply, getNameArgs, DEFAULT_NAME } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 test("this space: a Claude tab there; opened on a machine: a new space there", () => {
   assert.deepEqual(getStartPlan({ task: "fix it", where: "space", space: "s1" }), { kind: "tab", space: "s1" });
@@ -53,4 +53,11 @@ test("the naming call is a bare Haiku call with the task last", () => {
   assert.deepEqual(args.slice(0, 3), ["-p", "--model", "haiku"]);
   assert.equal(args.at(-1), "fix it");
   assert.equal(args.includes("--strict-mcp-config"), true);
+});
+
+test("a child of a lead: a ticket in the task gets its own worktree on the ticket's branch, else the lead's checkout", () => {
+  assert.deepEqual(getChildPlan({ task: "/gh44-implement THU-4890" }), { branch: "thu-4890", how: "worktree thu-4890" });
+  assert.deepEqual(getChildPlan({ task: "https://linear.app/join/issue/THU-12/x fix it" }), { branch: "thu-12", how: "worktree thu-12" });
+  assert.deepEqual(getChildPlan({ task: "check the logs" }), { branch: null, how: "the lead's checkout" });
+  assert.deepEqual(getChildPlan({ task: "" }), { branch: null, how: "the lead's checkout" });
 });

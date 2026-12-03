@@ -52,6 +52,17 @@ export const getStartPlan = ({ task, where, space, machine = null }) => {
   return { kind: "work", what: "New work", how: "Claude picks the repo", args: ["--repo", "auto", ...tail] };
 };
 
+// A child of a lead (herdr-child, a pane in the lead's tab): a ticket in its task gets its own
+// worktree on the ticket's branch (lowercased, as Omnia's ticket rows name it); else it works in
+// the lead's checkout.
+/** @param {{ task: string }} params @returns {{ branch: string | null, how: string }} */
+export const getChildPlan = ({ task }) => {
+  const ticket = getTicket(task);
+  if (!ticket) return { branch: null, how: "the lead's checkout" };
+  const branch = ticket.toLowerCase();
+  return { branch, how: `worktree ${branch}` };
+};
+
 // A first clause of 2 to n+1 words wins: "Herdr UI, auto-run and sandbox" -> "Herdr UI".
 /** @param {{ text: string, n: number }} params */
 const firstWords = ({ text, n }) => {

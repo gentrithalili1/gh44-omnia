@@ -19,7 +19,7 @@ import {
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import { getLeadModel, getLeadPrompt } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
-import { getStartPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
+import { getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -69,6 +69,15 @@ const NEW_AGENT_BOX = { width: 440, height: 320 };
 // props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
 const SPACE_PICK_STORE = "omnia.agents.new.space";
 const AUTO_SPACE = "auto";
+// The Lead select: none, start as a lead, or a lead's address (the new agent starts as its child).
+const LEAD_PICK_STORE = "omnia.agents.new.lead";
+const NO_LEAD = "none";
+const AS_LEAD = "asLead";
+// herdr-child starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab.
+const START_CHILD = 'lead=$1 cwd=$2 branch=$3; shift 3; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; '
+  + 'if [ -n "$branch" ]; then repo=$(git rev-parse --show-toplevel) || exit 1; exec herdr-child --worktree "$repo" "$branch" "$@"; fi; '
+  + 'exec herdr-child "$@"';
+const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
 // herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new tab.
@@ -176,6 +185,9 @@ const mixHex = (a, b, w) => {
   const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
   return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
 };
+// An agent on this computer (a remote one's address is machine/terminal): herdr-child runs here.
+/** @param {string} address */
+const isLocal = (address) => !address.includes("/");
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
 const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];
 const spaceFill = (space, t) => (shared(FILLS_STORE) ?? {})[space] ?? t.dim;
@@ -287,7 +299,15 @@ export default class Agents extends View {
       for (;;) {
         const command = await nextCommand();
         // ⌘⇧N (gh44-omnia/keys.json): the New agent box, in the focused space, the repo on Auto.
-        if (command === "new") this.openNewAgent({ space: focused()?.space ?? null, where: "auto", isDialog: true });
+        // ⌘⇧N on a lead, or on one of its children: the new agent starts under that lead. Read fresh:
+        // the copy that gets the command may never have rendered.
+        if (command === "new") {
+          const model = readModel({ isCollapsed: false });
+          const at = focused()?.agent ?? "";
+          const leadAddress = model.leads.some((l) => l.address === at) ? at : model.leadOf.get(at) ?? null;
+          const lead = leadAddress && isLocal(leadAddress) ? leadAddress : null;
+          this.openNewAgent({ space: focused()?.space ?? null, where: "auto", isDialog: true, lead });
+        }
         cx.notify();
       }
     });
@@ -352,7 +372,11 @@ export default class Agents extends View {
   // A new agent: a Claude tab in its space, a new space on a machine, or (Auto) a worktree that
   // herdr-open-work opens. A lead's first message is /gh44-make-lead with the task, so it leads from
   // the start. A tab starts with the task's first words as its name; Haiku names it a moment later.
-  startNewAgent({ asLead = false, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
+  startNewAgent({ asLead = false, lead = null, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
+    if (lead) {
+      void this.startChild({ lead, name, task });
+      return;
+    }
     const plan = getStartPlan({ task, where, space, machine });
     const first = asLead ? getLeadPrompt({ task }) : task;
     switch (plan.kind) {
@@ -375,6 +399,22 @@ export default class Agents extends View {
         return unknownPlan;
       }
     }
+  }
+
+  // A child of a lead: herdr-child, run as if from the lead's terminal, in the lead's folder (or a
+  // new worktree of its repo when the task names a ticket). Its pane opens in the lead's tab.
+  /** @param {{ lead: string, name: string, task: string }} params */
+  async startChild({ lead, name, task }) {
+    const cwd = panes().find((p) => p.terminal === lead)?.cwd;
+    if (!cwd) {
+      notify({ title: `${name} did not start`, body: "Its lead's folder is unknown.", level: "error" });
+      return;
+    }
+    const { branch } = getChildPlan({ task });
+    const args = [lead, cwd, branch ?? "", "--name", name, ...(task ? [task] : [])];
+    const r = await exec("zsh", ["-lc", START_CHILD, "herdr-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
+    if (r?.code === 0) return;
+    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "herdr-child is not on your PATH", level: "error" });
   }
 
   // Runs herdr-open-work in a login shell (for its PATH). It opens the space and Claude itself.
@@ -496,8 +536,10 @@ export default class Agents extends View {
   // An agent's right-click menu: Rename, Pin (By status only) and Close.
   /** @param {string} address */
   openAgentMenu(address) {
-    // Rename, (Pin), Close; one line.
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: isPinnable() ? 3 : 2, lines: 1 }), props: { agentMenu: { address } } });
+    // (New agent, for a lead on this computer), Rename, (Pin), Close.
+    const isLead = readModel({ isCollapsed: false }).leads.some((l) => l.address === address) && isLocal(address);
+    const box = getMenuBox({ rows: (isLead ? 1 : 0) + (isPinnable() ? 3 : 2), lines: isLead ? 2 : 1 });
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { agentMenu: { address } } });
   }
 
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
@@ -512,8 +554,8 @@ export default class Agents extends View {
 
   // The New agent box: from ⌘⇧N (a dialog, Auto, the focused space at hand) or a space's or
   // machine's + (there).
-  openNewAgent({ space = null, machine = null, where = "space", isDialog = false }) {
-    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where } } });
+  openNewAgent({ space = null, machine = null, where = "space", isDialog = false, lead = null }) {
+    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
   }
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
@@ -719,13 +761,16 @@ export default class Agents extends View {
         .child(div().flex_1().truncate().child(label)));
   }
 
-  // Right-click on an agent: Rename, Pin (By status only) and Close.
+  // Right-click on an agent: New agent (a lead: one under it), Rename, Pin (By status only) and Close.
   renderMenu(t) {
     const model = readModel({ isCollapsed: false });
     const a = model.list.find((x) => x.address === props().agentMenu.address);
     if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
+    const isLead = model.leads.some((l) => l.address === a.address) && isLocal(a.address);
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", onPick: () => this.openRename(a.address) }))
+      .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent", iconName: "plus",
+        onPick: () => this.openNewAgent({ space: a.space, lead: a.address }) })))
+      .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
       .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
         onPick: () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned }) })))
       .child(this.menuItem(t, { id: "close", label: "Close", iconName: "x", isApart: true, onPick: () => closeAgent(a) }));
@@ -825,12 +870,12 @@ export default class Agents extends View {
 
   // The new agent box: its task (several lines, / suggests skills), its space (Auto: Claude picks
   // the repo and opens a worktree, as Lasso's New work) and Start as lead. The task names it.
-  /** @param {{ space: string | null, machine?: string | null, where?: string }} params @param {import("gpui-kit").Context} cx */
-  initNewAgent({ space, machine, where = "space" }, cx) {
+  /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null }} params @param {import("gpui-kit").Context} cx */
+  initNewAgent({ space, machine, where = "space", lead = null }, cx) {
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
     this.taskInput.set_auto_grow(4, 8);
     setShared(SPACE_PICK_STORE, { value: space && where === "space" ? space : AUTO_SPACE });
-    this.isLead = false;
+    setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD });
     this.isTaskFocused = true;
     /** @type {string[]} */
     this.skills = [];
@@ -884,6 +929,18 @@ export default class Agents extends View {
 
   // Where it starts: the picked space, or on Auto Claude picks the repo for a worktree. A lead plans
   // and starts the worktrees itself, so a lead on Auto opens in the box's own space (the focused one).
+  // The Lead select: none, start as a lead, or a lead on this computer to start under.
+  newAgentLead() {
+    const value = /** @type {{ value?: string } | undefined} */ (shared(LEAD_PICK_STORE))?.value;
+    const under = this.model?.leads ?? readModel({ isCollapsed: false }).leads;
+    const lead = under.find((l) => l.address === value && isLocal(l.address)) ?? null;
+    return { asLead: value === AS_LEAD, lead };
+  }
+
+  get isLead() {
+    return this.newAgentLead().asLead;
+  }
+
   newAgentWhere() {
     const picked = shared(SPACE_PICK_STORE)?.value;
     const space = typeof picked === "string" && spaces().some((x) => x.id === picked) ? picked : null;
@@ -896,6 +953,7 @@ export default class Agents extends View {
   // What Start does now, or null while it can't: Auto and a lead need a task.
   newAgentPlan() {
     const { machine } = props().newAgent;
+    if (this.newAgentLead().lead) return { kind: /** @type {const} */ ("child") };
     const task = this.taskInput.value().trim();
     const plan = getStartPlan({ task, ...this.newAgentWhere(), machine });
     return (plan.kind === "work" || this.isLead) && !task ? null : plan;
@@ -905,8 +963,9 @@ export default class Agents extends View {
     if (!this.newAgentPlan()) return;
     const { machine } = props().newAgent;
     const task = this.taskInput.value().trim();
+    const { asLead, lead } = this.newAgentLead();
     request({
-      kind: "newAgent", asLead: this.isLead, machine, ...this.newAgentWhere(),
+      kind: "newAgent", asLead, lead: lead?.address ?? null, machine, ...this.newAgentWhere(),
       name: task ? getQuickName(task) : DEFAULT_NAME, isNamed: !task, task,
     });
     closeOverlay(props().overlay);
@@ -940,26 +999,32 @@ export default class Agents extends View {
         .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
   }
 
-  // Start as lead: it runs /gh44-make-lead with the task, plans the work and starts its agents as
-  // children (the crown shows once it has some).
-  leadSwitch(t) {
-    return v_flex().flex_1().min_w(0).gap(4)
-      .child(div().text_size(10.5).text_color(t.dim).child("Lead"))
-      .child(h_flex().id("lead-switch").h(28).px(8).gap(7).items_center().rounded(6).border(1)
-        .border_color(this.isLead ? t.accent : t.input).bg(this.isLead ? `${t.accent}1F` : t.background)
-        .cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_mouse_down("left", stop)
-        .on_click((_e, cx) => { this.isLead = !this.isLead; cx.notify(); })
-        .child(svg(icon("crown")).size(12).flex_none().text_color(this.isLead ? t.ansi3 : t.muted))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child("Start as lead"))
-        .when(this.isLead, (el) => el.child(svg(icon("tick")).size(12).flex_none().text_color(t.accent))));
+  // The Lead select: No lead, Start as lead (it runs /gh44-make-lead with the task and starts its
+  // agents as children), or Under a lead (a child of it: a pane in its tab).
+  /** @param {any} t */
+  leadField(t) {
+    const { asLead, lead } = this.newAgentLead();
+    const leads = (this.model?.leads ?? []).filter((l) => isLocal(l.address));
+    const options = [
+      { value: NO_LEAD, label: "No lead" },
+      { value: AS_LEAD, label: "Start as lead" },
+      ...leads.map((l) => ({ value: l.address, label: `Under ${l.name}` })),
+    ];
+    const text = asLead ? "Start as lead" : lead ? `Under ${lead.name}` : "No lead";
+    return this.pickField(t, {
+      id: "lead", label: "Lead", text,
+      mark: svg(icon("crown")).size(12).flex_none().text_color(asLead || lead ? t.ansi3 : t.muted),
+      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: LEAD_PICK_STORE, title: "Lead", value: asLead ? AS_LEAD : lead?.address ?? NO_LEAD, options, anchor }),
+    });
   }
 
   renderNewAgent(t) {
     const { machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
     const model = readModel({ isCollapsed: false });
+    this.model = model;
     const plan = this.newAgentPlan();
+    const under = this.newAgentLead().lead;
     const picked = shared(SPACE_PICK_STORE)?.value;
     const pickedSpace = spaces().find((x) => x.id === picked) ?? null;
     const startSpace = spaces().find((x) => x.id === this.newAgentWhere().space) ?? null;
@@ -973,6 +1038,7 @@ export default class Agents extends View {
         case "machine": return `New space on ${machineName(machine || null)}`;
         case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${startSpace?.name ?? ""}`;
         case "work": return `${plan.what} · ${plan.how}, new worktree`;
+        case "child": return `A pane beside its lead · ${getChildPlan({ task: this.taskInput.value() }).how}`;
         default: {
           /** @type {never} */
           const unknownPlan = plan;
@@ -988,12 +1054,12 @@ export default class Agents extends View {
           .child(isMachine ? `New agent on ${machineName(machine || null)}` : "New agent")))
       .child(this.taskField(t))
       .child(h_flex().gap(8)
-        .when(!isMachine, (el) => el.child(this.pickField(t, {
+        .when(!isMachine && !under, (el) => el.child(this.pickField(t, {
           id: "space", label: "Space", text: pickedSpace?.name ?? "Auto",
           mark: pickedSpace ? this.spaceMark(t, pickedSpace.id) : svg(chromeIcon("search")).size(12).flex_none().text_color(t.muted),
           onOpen: (anchor) => this.openPick({ store: SPACE_PICK_STORE, title: "Space", value: pickedSpace?.id ?? AUTO_SPACE, options: spaceOptions, anchor }),
         })))
-        .child(this.leadSwitch(t)))
+        .child(this.leadField(t)))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: preview, label: "Start ⌘↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }

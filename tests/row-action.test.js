@@ -148,16 +148,16 @@ const inAgent = ({ status, since = null, ...params }) => action({
   skill: "gh44-address-review", now: NOW, runsInAgent: true, agent: { status, tabName: "WEB-412 implement", since }, ...params,
 });
 
-test("a row that runs in its agent: a working or idle agent gives the case's skill, with the agent's status", () => {
+test("a row that runs in its agent: a working agent shows working and runs nothing; an idle one gives the case's skill", () => {
   const working = inAgent({ status: "working", since: NOW - 12 * MINUTE });
-  assert.equal(working.kind, "skill");
-  assert.equal(working.label, "address-review");
-  assert.equal(working.skill, "gh44-address-review");
-  assert.equal(working.style, "suggested");
-  assert.equal(working.tip, "/gh44-address-review in WEB-412 implement");
+  assert.equal(working.kind, "agent");
+  assert.equal(working.label, "working");
+  assert.equal(working.skill, null);
   assert.deepEqual(working.status, { tone: "working", text: "working", elapsed: "12m" });
   const idle = inAgent({ status: "idle" });
   assert.equal(idle.kind, "skill");
+  assert.equal(idle.label, "address-review");
+  assert.equal(idle.tip, "/gh44-address-review in WEB-412 implement");
   assert.deepEqual(idle.status, { tone: "idle", text: "idle", elapsed: null });
 });
 

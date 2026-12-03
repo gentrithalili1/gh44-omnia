@@ -109,7 +109,7 @@ const getAgentAction = ({ agent, isKeepingAgent }) => {
 // and shows in the status line.
 // skill: a skill or a link entry. links: the row's link entries (getPullRequestLinks).
 // runsInAgent: an Overview row, whose agent is the focused one: its skill is sent to that agent, so only
-// an agent that needs you takes the button (and no space is resumed).
+// an agent that needs you or is at work takes the button (and no space is resumed).
 // Returns, as skill, the skill or link entry the button runs (kind skill, link or nudge), else null.
 /**
  * @param {{
@@ -130,7 +130,8 @@ export function getRowAction({ agent, now = Date.now(), afterDone = null, ...fac
 /** @param {Omit<Parameters<typeof getRowAction>[0], "now" | "afterDone"> & { isKeepingAgent: boolean }} params @returns {RowAction} */
 function getMainAction({ isPreparing, agent, spaceName, isMergeReady, skill, link, place, isBackground, target, isKeepingAgent, links = [], runsInAgent = false }) {
   if (isPreparing) return toAction({ kind: "preparing", label: "preparing", icon: "branch", isLoading: true, tip: `Preparing the ${target.label} worktree` });
-  const agentAction = runsInAgent && agent?.status !== "blocked" ? null : getAgentAction({ agent, isKeepingAgent });
+  const isAgentBusy = agent?.status === "blocked" || agent?.status === "working";
+  const agentAction = runsInAgent && !isAgentBusy ? null : getAgentAction({ agent, isKeepingAgent });
   if (agentAction) return agentAction;
   if (isMergeReady) return toAction({ kind: "merge", label: "merge", icon: "github", style: "suggested", tip: "Open on GitHub to merge" });
   if (spaceName && !runsInAgent && agent?.status !== "done") return toAction({ kind: "resume", label: "resume", icon: "resume", tip: `Go to ${spaceName}` });

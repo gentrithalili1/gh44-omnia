@@ -1358,8 +1358,9 @@ export default class Hub extends View {
 
   // [▶ review | ▾] in a strip: the main part runs the row's main action, ▾ opens its menu.
   // Filled for a step to take, outlined for an agent or a link, red when an agent needs you.
-  // The row's agent shows in the button itself: its mark leads (spinning while it works, a check
-  // once done, a ring while idle) and how long it has worked or waited follows the label.
+  // The row's agent shows in an agent's button itself: its mark leads (spinning while it works, a check
+  // once done, a ring while idle) and how long it has worked or waited follows the label. A filled
+  // button (a step to take) keeps its own icon; the tooltip still says the agent's status.
   // isDisabled: dimmed and not clickable; no menu: no ▾.
   /** @param {{ id: string, primary: StripPrimary, menu: Record<string, any> | null }} params */
   stripButton({ id, primary, menu }) {
@@ -1368,9 +1369,10 @@ export default class Hub extends View {
     const status = primary.status;
     // On a filled button the mark takes the button's ink; on a quiet one, the agent's color.
     const statusColor = status && primary.style === "quiet" ? t[status.tone] ?? look.text : look.text;
+    const isAgentMark = primary.style === "quiet" || status?.tone === "blocked";
     const getMark = () => {
       if (primary.isLoading) return svg(SPINNER_ICON).size(11).flex_none().text_color(look.text).spin(SPINNER_PERIOD_MS);
-      switch (status?.tone) {
+      switch (isAgentMark ? status?.tone : undefined) {
         case "working": return svg(SPINNER_ICON).size(11).flex_none().text_color(statusColor).spin(SPINNER_PERIOD_MS);
         case "blocked": return svg(icon("alert")).size(11).flex_none().text_color(statusColor);
         case "done": return svg(icon("check")).size(11).flex_none().text_color(statusColor);
@@ -1378,8 +1380,8 @@ export default class Hub extends View {
         default: return svg(icon(primary.icon)).size(11).flex_none().text_color(look.text);
       }
     };
-    const elapsed = status?.elapsed ?? null;
-    const tip = status ? `Agent ${status.text}${elapsed ? ` for ${elapsed}` : ""}. ${primary.tip}` : primary.tip;
+    const elapsed = isAgentMark ? status?.elapsed ?? null : null;
+    const tip = status ? `Agent ${status.text}${status.elapsed ? ` for ${status.elapsed}` : ""}. ${primary.tip}` : primary.tip;
     return h_flex().id(id).max_w_full().h(SPLIT_BUTTON_HEIGHT).flex_none().items_center().rounded(6).overflow_hidden()
       .bg(look.bg).border(1).border_color(look.border).text_size(12).font_medium().text_color(look.text)
       .when(Boolean(primary.isDisabled), (el) => el.opacity(DISABLED_OPACITY))

@@ -2353,7 +2353,7 @@ export default class Hub extends View {
     const isDragging = Boolean(drag?.isMoved);
     const isLineBefore = isDragging && drag?.to === index;
     const isLineAfter = isDragging && drag?.to === order.length && index === order.length - 1;
-    return v_flex().id(`tab-${id}`).relative().h_full().px(4).cursor_pointer()
+    return v_flex().id(`tab-${id}`).relative().flex_none().h_full().px(4).cursor_pointer()
       .when(isDragging && drag?.tab === id, (el) => el.opacity(0.5))
       .when(isLineBefore || isLineAfter, (el) => el.child(div().absolute().top(6).bottom(6).w(2).rounded(1).bg(t.accent)
         .when(isLineBefore, (line) => line.left(-1))
@@ -2501,13 +2501,14 @@ export default class Hub extends View {
       .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.surface).border_b(1).border_color(t.border)
         // Let go anywhere else in the bar: the drag ends where it was.
         .on_mouse_up("left", (_e, cx) => { if (this.tabDrag) { this.tabDrag = null; cx.notify(); } })
-        .children(this.headerTabs({ tab, settings, countOf }))
-        .child(div().flex_1())
-        .child(div().id("hub-refresh").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+        // Tabs scroll sideways in a narrow panel; refresh and settings stay pinned on the right.
+        .child(h_flex().id("hub-tab-list").flex_1().min_w(0).h_full().gap(2).items_end().overflow_x_scroll()
+          .children(this.headerTabs({ tab, settings, countOf })))
+        .child(div().id("hub-refresh").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover)).tooltip("Refresh")
           .on_click((_e, cx) => this.handleRefresh(cx))
           .child(isLoading ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900) : svg(icon("refresh")).size(14)))
-        .child(div().id("hub-settings").self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+        .child(div().id("hub-settings").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
           .tooltip(this.settingsView.isOpen ? "Close settings" : "Settings")
           .on_click((_e, cx) => {

@@ -281,9 +281,9 @@ export default class Tabs extends View {
       const programSheet = c.active && sheetColor && !isPill;
       const ink = c.active ? (isPill ? t.foreground : sheetInk ?? t.foreground) : t.muted;
       const squeeze = c.active && narrowTab;
-      const tab = h_flex().id(`tab-${c.id}`).h(isPill ? PILL_HEIGHT : TAB_HEIGHT).px(squeeze ? 4 : isPill ? 10 : 13).gap(squeeze ? 4 : 7).items_center().flex_none().text_size(12.5)
+      const tab = h_flex().id(`tab-${c.id}`).h(isPill ? PILL_HEIGHT : TAB_HEIGHT).px(squeeze ? 4 : isPill ? 9 : 13).gap(squeeze ? 4 : isPill ? 6 : 7).items_center().flex_none().text_size(12.5)
         .when(isPill, el => el.rounded(7)).when(!isPill, el => el.rounded_t(9))
-        .when(c.active, el => el.bg(isPill ? t.selected : sheetColor ?? t.background).font_medium()
+        .when(c.active, el => el.bg(isPill ? t.selected : sheetColor ?? t.background).when(!isPill, el => el.font_medium())
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
         .text_color(ink)
@@ -341,7 +341,7 @@ export default class Tabs extends View {
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)))))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center().gap(4)).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center()).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))

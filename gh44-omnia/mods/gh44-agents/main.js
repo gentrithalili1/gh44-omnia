@@ -697,7 +697,7 @@ export default class Agents extends View {
   renderGroupMenu(t) {
     const { space, machine } = props().groupMenu;
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(this.menuItem(t, { id: "new", label: space ? "New agent here" : "New Claude session here", iconName: "plus",
+      .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
         onPick: () => this.openNewAgent(space ? { space } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));

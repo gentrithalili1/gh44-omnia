@@ -710,21 +710,21 @@ export default class Spaces extends View {
           .on_click(() => this.handleSave()).child("Save")));
   }
 
-  // The space's menu: the name and color box, a new tab, its worktrees, close.
+  // The space's menu: what to start there (an agent, a tab, worktrees), then its name and color, then close.
   renderMenu(t) {
     const { id, isRepo, isWorktree } = props().spaceMenu;
     const w = spaces().find((s) => s.id === id);
     const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { space: id, action } });
     const items = [
       { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null } } }) },
-      { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w) },
-      { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }), isApart: true },
+      { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
       ...(isRepo ? [
         { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
         { id: "worktree-open", label: "Open worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("open") },
       ] : []),
-      ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove") }] : []),
-      { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: true },
+      { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w), isApart: true },
+      ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove"), isApart: true }] : []),
+      { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: !isWorktree },
     ];
     return this.menuList(t, "space-menu", items);
   }
@@ -733,10 +733,9 @@ export default class Spaces extends View {
   /** @param {any} t */
   renderMachineMenu(t) {
     const { machine } = props().machineMenu;
-    const name = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine }).name;
     return this.menuList(t, "machine-menu", [
-      { id: "space-new", label: `New space on ${name}`, iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
-      { id: "agent-new", label: "New agent there", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
+      { id: "space-new", label: "New space", iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
       { id: "rename", label: "Rename machine", iconPath: icon("pen"), onPick: () => this.openMachineEdit(machine), isApart: true },
     ]);
   }

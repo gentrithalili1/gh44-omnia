@@ -92,6 +92,7 @@
     "cmd-2": "gh44-omnia-tabs.files",
     "cmd-3": "gh44-omnia-tabs.changes",
     "cmd-4": "gh44-omnia-tabs.work",
-    "cmd-shift-n": "gh44-agents.new"
+    "cmd-shift-n": "gh44-agents.new",
+    "cmd-1": "gh44-omnia-tabs.sidebar"
   }
 }

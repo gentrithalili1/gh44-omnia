@@ -90,7 +90,7 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | `gh44-omnia/` | The gallery entry, laid out like `~/.config/herdr-app` |
 | `gh44-omnia/layouts/gh44-omnia.json` | The layout |
 | `gh44-omnia/mods/` | `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the sidebar: spaces, agents and leads, running dev servers), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications) |
-| `gh44-omnia/keys.json` | The Omnia keys: cmd-2/3/4, cmd-w |
+| `gh44-omnia/keys.json` | The Omnia keys: cmd-1/2/3/4, cmd-w |
 | `gh44-omnia/RECIPE.md`, `preview.png` | The gallery brief and card |
 | `keys.json`, `settings.json` | Full keys and settings, for `install.sh` |
 | `setup.sh`, `setup/` | The terminal setup: checks, install, settings and connections |

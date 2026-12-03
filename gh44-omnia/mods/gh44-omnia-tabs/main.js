@@ -86,6 +86,8 @@ export default class Tabs extends View {
         const command = await nextCommand();
         // `gh44-omnia-tabs.closeTab` (cmd-w): close the tab, asking first when an agent runs in it.
         if (command === "closeTab") closeTab();
+        // `gh44-omnia-tabs.sidebar` (cmd-1): fold the sidebar to its rail and back, like its button.
+        if (command === "sidebar") toggleSidebar();
         const id = PANEL_BY_COMMAND[command];
         if (id) togglePanel(id);
         cx.notify();

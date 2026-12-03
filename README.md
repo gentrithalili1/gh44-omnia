@@ -42,6 +42,17 @@ It copies the layout and mods, merges the Omnia keys (asking before it replaces 
 2. Add a Linear API key in the Omnia panel's ⚙ settings › Linear for the Linear tab.
 3. Pick the skills each row runs in ⚙ settings, or install the gh44 ones from ⚙ › General › gh44 setup.
 
+### From a clone
+
+With the Herdr app open, `./setup.sh` does the same in the terminal and asks for the rest:
+
+1. **Checks** what Omnia needs: the Herdr app open, `jq` and `git`, then `gh` (logged in), `claude`, `curl` and Node 22+, each only turning its part off when missing.
+2. **Installs** a copy of the mods and the layout, and adds the Omnia keys to your `keys.json`. A key you bound in the Omnia layout stays yours unless you say otherwise; the old file is kept as `keys.json.bak-<time>`.
+3. **Asks** which tabs to show, whether the Omnia sidebar is on, and which skills the GitHub and Linear rows offer, from `~/.claude/skills`.
+4. **Connects**, if you want, Linear (API key) and Sentry (token, org and projects) for On-call. Keys are typed hidden, checked first and kept in `~/.config/herdr-app/hub/`.
+
+Run it again any time: each question starts from what is set. `--yes` asks nothing and keeps what is set. It runs in macOS's bash and Git Bash on Windows.
+
 ### Needs
 
 - [Claude Code](https://claude.com/claude-code) (`claude` on the PATH): every row starts a skill with it.
@@ -62,7 +73,7 @@ cd gh44-omnia
 ./install.sh
 ```
 
-It links the mods from `gh44-omnia/mods`, so edits are live (`./reload.sh` reloads them), and installs the full keys, settings and layout. Your old files are kept as `<name>.bak-<time>`. A linked install updates with `git pull`. `./uninstall.sh` removes it.
+It runs `./setup.sh --dev`: it links the mods from `gh44-omnia/mods`, so edits are live (`./reload.sh` reloads them), and installs the full keys, settings, gh44 themes and layout, then asks the same questions. Your old files are kept as `<name>.bak-<time>`. A linked install updates with `git pull`. `./uninstall.sh` removes it.
 
 ### Release
 
@@ -82,7 +93,8 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | `gh44-omnia/keys.json` | The Omnia keys: cmd-2/3/4, cmd-w |
 | `gh44-omnia/RECIPE.md`, `preview.png` | The gallery brief and card |
 | `keys.json`, `settings.json` | Full keys and settings, for `install.sh` |
-| `install.sh`, `uninstall.sh` | Link the setup on this machine, and remove it |
+| `setup.sh`, `setup/` | The terminal setup: checks, install, settings and connections |
+| `install.sh`, `uninstall.sh` | `setup.sh --dev` (link the setup on this machine), and remove it |
 | `sync.sh` | Copies the live layout, keys and settings back here |
 | `reload.sh` | Reloads the linked mods |
 | `docs/` | Banner, screenshots and the gallery card's source |

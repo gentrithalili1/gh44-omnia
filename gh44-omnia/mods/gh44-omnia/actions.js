@@ -1,6 +1,7 @@
 // Starting a gh44 skill in a new Claude tab: here, in the background, or in the ticket's worktree.
-// Also Ask, and the gh44 installs and uninstall.
-import { run, spaces, agents, appHome, home, notify, exec, readTextFile } from "herdr";
+// Also Ask, the gh44 installs and uninstall, and the Omnia sidebar switch.
+import { run, spaces, agents, appHome, home, notify, exec, readTextFile, layout, setShared } from "herdr";
+import { OMNIA_SIDEBAR_STORE, getSidebarLayout } from "./omnia-sidebar.js";
 import { getWorktreesRoot, getWorktreePath } from "./worktree-path.js";
 import { getCheckoutFolder, getGh44ReposFolder } from "./gh44-folder.js";
 import { moveIssueToInProgress } from "./linear.js";
@@ -109,6 +110,14 @@ export async function uninstallGh44Omnia() {
   } catch (error) {
     return { status: "failed", reason: "start", message: String(error) };
   }
+}
+
+// Puts the omnia or Herdr's own mods in the shown layout's sidebar blocks, and keeps the choice.
+/** @param {boolean} isOmnia */
+export function setOmniaSidebar(isOmnia) {
+  const next = getSidebarLayout({ layout: layout(), isOmnia });
+  if (next) run("layout.set", { layout: next });
+  setShared(OMNIA_SIDEBAR_STORE, isOmnia);
 }
 
 // The skills in ~/.claude/skills: its folders and symlinks, not plain files.

@@ -33,7 +33,9 @@ echo "mods: removed"
 SKILLS_HOME="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}"
 for skill in "$ENTRY"/skills/*/; do
   skill="${skill%/}" target="$SKILLS_HOME/$(basename "$skill")"
-  [ -L "$target" ] && [ "$(readlink "$target")" = "$skill" ] && rm "$target"
+  if [ -L "$target" ]; then [ "$(readlink "$target")" = "$skill" ] && rm "$target"
+  elif [ -e "$target/.gh44-omnia" ]; then rm -rf "$target"
+  fi
 done
 echo "skills: removed"
 

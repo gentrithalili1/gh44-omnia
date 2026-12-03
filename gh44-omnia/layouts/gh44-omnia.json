@@ -25,6 +25,15 @@
           }
         },
         {
+          "id": "sidebar-top-gap",
+          "type": "row",
+          "size": {
+            "px": 4
+          },
+          "hidden": true,
+          "children": []
+        },
+        {
           "id": "sidebar-card",
           "type": "column",
           "padding": 0,
@@ -123,6 +132,15 @@
             "px": 46
           },
           "window_drag": true
+        },
+        {
+          "id": "work-top-gap",
+          "type": "row",
+          "size": {
+            "px": 4
+          },
+          "hidden": true,
+          "children": []
         },
         {
           "id": "work-body",
@@ -379,6 +397,16 @@
             "size": {
               "px": 4
             }
+          },
+          "sidebar-top-gap": {
+            "size": {
+              "px": 4
+            }
+          },
+          "work-top-gap": {
+            "size": {
+              "px": 4
+            }
           }
         },
         "6": {
@@ -448,6 +476,16 @@
             "size": {
               "px": 6
             }
+          },
+          "sidebar-top-gap": {
+            "size": {
+              "px": 6
+            }
+          },
+          "work-top-gap": {
+            "size": {
+              "px": 6
+            }
           }
         },
         "8": {
@@ -514,6 +552,16 @@
             }
           },
           "sheet-left-margin": {
+            "size": {
+              "px": 8
+            }
+          },
+          "sidebar-top-gap": {
+            "size": {
+              "px": 8
+            }
+          },
+          "work-top-gap": {
             "size": {
               "px": 8
             }
@@ -612,6 +660,12 @@
             "size": {
               "px": 28
             }
+          },
+          "sidebar-top-gap": {
+            "hidden": true
+          },
+          "work-top-gap": {
+            "hidden": true
           }
         },
         "islands": {
@@ -657,6 +711,12 @@
             "size": {
               "px": 32
             }
+          },
+          "sidebar-top-gap": {
+            "hidden": false
+          },
+          "work-top-gap": {
+            "hidden": false
           }
         }
       }

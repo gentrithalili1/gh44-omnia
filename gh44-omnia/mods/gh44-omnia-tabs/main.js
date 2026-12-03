@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, focused, run, openOverlay, theme, window, shared, setShared, layout, settings, exec, nextCommand } from "herdr";
+import { spaces, panes, agents, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, exec, nextCommand } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 // How often spaces without a known repo are looked up; idle once all are known.
@@ -9,6 +9,8 @@ const REPO_LOOKUP_MS = 300;
 const PANEL_BY_COMMAND = { files: "files", changes: "changes", work: "omnia" };
 // The sheet look (Herdr's sheet-tabs): the active tab is a part of the sheet under it, with a foot curving into it.
 const TAB_HEIGHT = 35;
+// Islands draws tabs as pills, the height of the panel buttons, centered in the bar.
+const PILL_HEIGHT = 28;
 const FOOT_SIZE = 9;
 const NARROW_TAB_WIDTH = 145;
 const COMPACT_ROW_ROOM = 90;
@@ -259,6 +261,7 @@ export default class Tabs extends View {
     const narrowTab = tabWidth < NARROW_TAB_WIDTH;
 
     const stop = (_e, cx) => cx.stop_propagation();
+    const isPill = layoutOptions().pane_style === "islands";
     /** @param {string} id @param {any} icon @param {string} label @param {(e: any, cx: any) => void} action @param {boolean} [round] @param {number} [size] */
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -275,11 +278,12 @@ export default class Tabs extends View {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      const programSheet = c.active && sheetColor;
-      const ink = c.active ? sheetInk ?? t.foreground : t.muted;
+      const programSheet = c.active && sheetColor && !isPill;
+      const ink = c.active ? (isPill ? t.foreground : sheetInk ?? t.foreground) : t.muted;
       const squeeze = c.active && narrowTab;
-      const tab = h_flex().id(`tab-${c.id}`).h(TAB_HEIGHT).px(squeeze ? 4 : 13).gap(squeeze ? 4 : 7).rounded_t(9).items_center().flex_none().text_size(12.5)
-        .when(c.active, el => el.bg(sheetColor ?? t.background).font_medium()
+      const tab = h_flex().id(`tab-${c.id}`).h(isPill ? PILL_HEIGHT : TAB_HEIGHT).px(squeeze ? 4 : isPill ? 10 : 13).gap(squeeze ? 4 : 7).items_center().flex_none().text_size(12.5)
+        .when(isPill, el => el.rounded(7)).when(!isPill, el => el.rounded_t(9))
+        .when(c.active, el => el.bg(isPill ? t.selected : sheetColor ?? t.background).font_medium()
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
         .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
         .text_color(ink)
@@ -296,16 +300,18 @@ export default class Tabs extends View {
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
+        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color((isPill ? null : closeInk) ?? t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
-      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()
-        .when(c.active && !compact, el => el.px(FOOT_SIZE))
+      const hasFeet = c.active && !compact && !isPill;
+      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).flex_none()
+        .when(isPill, el => el.h_full().items_center()).when(!isPill, el => el.items_start())
+        .when(hasFeet, el => el.px(FOOT_SIZE))
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .child(tab)
-        .when(c.active && !compact, el => el.child(foot("left").left(0)))
-        .when(c.active && !compact, el => el.child(foot("right").right(0)));
+        .when(hasFeet, el => el.child(foot("left").left(0)))
+        .when(hasFeet, el => el.child(foot("right").right(0)));
     };
     // isColored: the icon keeps its own colors (Omnia's planet) instead of the text color.
     /** @param {string} id @param {string} label @param {string} icon @param {boolean} [isColored] */
@@ -329,20 +335,20 @@ export default class Tabs extends View {
       .on_window_mouse_move(e => { if (e.pressed_button !== "left") this.pressed = null; })
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
-      .when(Boolean(sidebar?.hidden), el => el.child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+      .when(Boolean(sidebar?.hidden), el => el.child(h_flex().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center()).flex_none().items_center()
         .child(Button.new("restore-sidebar").size(28).flex_none().flex().items_center().justify_center().rounded(6)
           .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.selected))
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)))))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().items_end().overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center().gap(4)).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
-      .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
+      .child(div().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center().ml(4)).flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
-      .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
+      .child(h_flex().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center()).flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(panelIcons, el => el.child(panelButton("omnia", "Omnia", "mods/gh44-omnia/icons/omnia.svg", true)))

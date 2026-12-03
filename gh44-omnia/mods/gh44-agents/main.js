@@ -33,10 +33,10 @@ const MACHINE_NAMES_STORE = "omnia.machine.names";
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
-// A row's agent icon (a lead's too); its sub-agents' a little smaller. The crown sits in its middle.
+// A row's agent icon (a lead's too); its sub-agents' a little smaller. A lead's crown sits on top of it.
 const AGENT_ICON = 15;
 const SUB_AGENT_ICON = 13;
-const LEAD_CROWN = 9;
+const LEAD_CROWN = 10;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
 // The left gutter rows get in a group where a lead folds: room for its chevron, icons stay aligned.
@@ -427,7 +427,8 @@ export default class Agents extends View {
       ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
       : svg(icon("agent")).size(size).text_color(color ?? t.unknown);
     return box.child(glyph)
-      .when(isLead, (el) => el.child(h_flex().absolute().inset_0().items_center().justify_center()
+      // The crown sits on the icon's head: centred above it, its base just over the glyph's top.
+      .when(isLead, (el) => el.child(h_flex().absolute().left(-4).right(-4).top(-LEAD_CROWN + 2).justify_center()
         .child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
   }
 

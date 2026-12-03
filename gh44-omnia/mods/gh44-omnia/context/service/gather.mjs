@@ -10,6 +10,7 @@
 // <dir> is the Omnia mod's data folder (hub).
 import { writeFile, rename, mkdir, chmod } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -200,8 +201,9 @@ async function main() {
   return outcome;
 }
 
-// Run as a script, not when the tests import it.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Run as a script, not when the tests import it. argv[1] goes through realpath: Herdr starts it
+// through the symlinked mod folder, while import.meta.url is already resolved.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.stdout.write(`${JSON.stringify(await main())}\n`);
   } catch (error) {

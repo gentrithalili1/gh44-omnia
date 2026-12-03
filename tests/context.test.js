@@ -1,5 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, symlinkSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   getContextTicketId, toLinearContext, toGithubContext, toTicketContext, needsQuickCheck, getQuickCheckKey, QUICK_CHECK_MS,
   canStartGather, readGather, getNewSinceGather, toAgentMarkdown, formatAgo, isTicketId,
@@ -125,6 +130,15 @@ test("Linear without the ticket, broken gh output and a failed gh read as errors
   assert.equal(broken.status, "error");
   const notRepo = toGithubContext({ id: "WEB-412", pullRequests: null, issues: null, commits: "", branches: "" });
   assert.equal(notRepo.status, "error");
+});
+
+// join-com/frontend has GitHub issues turned off: gh issue list exits 1 there, gh pr list works.
+test("a repo with issues turned off still shows its PRs, with no issues", () => {
+  const pr = { number: 7, title: "WEB-412 cart", url: "https://github.com/a/b/pull/7", state: "OPEN", isDraft: false, headRefName: "web-412-cart" };
+  const context = toGithubContext({ id: "WEB-412", pullRequests: JSON.stringify([pr]), issues: null, commits: "", branches: "" });
+  assert.equal(context.status, "success");
+  assert.equal(context.status === "success" && context.pullRequests.length, 1);
+  assert.deepEqual(context.status === "success" && context.issues, []);
 });
 
 test("switching between two agents within 5 min doesn't fetch again; older than that, it does", () => {
@@ -342,4 +356,19 @@ test("only a whole ticket ID is one", () => {
   assert.equal(isTicketId("web-412"), false);
   assert.equal(isTicketId("WEB-412; rm -rf"), false);
   assert.equal(isTicketId("../WEB-1"), false);
+});
+
+// Herdr loads mods through a symlink (~/.config/herdr-app/mods/gh44-omnia -> the repo), so the
+// panel runs gather.mjs by its symlinked path. It must still run, not exit 0 silently.
+test("gather.mjs runs when started through a symlinked mod folder", () => {
+  const scriptsFolder = fileURLToPath(new URL("../gh44-omnia/mods/gh44-omnia", import.meta.url));
+  const tempFolder = mkdtempSync(join(tmpdir(), "gather-link-"));
+  const linkedMod = join(tempFolder, "gh44-omnia");
+  symlinkSync(scriptsFolder, linkedMod);
+  try {
+    const r = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(linkedMod, "context/service/gather.mjs"), "--id", "x"], { encoding: "utf8" });
+    assert.deepEqual(JSON.parse(r.stdout.trim()), { status: "error", reason: "failed", message: "--id, --cwd and --home are required" });
+  } finally {
+    rmSync(tempFolder, { recursive: true, force: true });
+  }
 });

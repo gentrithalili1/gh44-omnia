@@ -126,12 +126,13 @@ const parseList = (text) => {
 };
 
 // gh's PRs and issues found by the ticket ID, git's commits naming it and the remote branches with it.
-// pullRequests or issues null: gh failed (not a GitHub repo, not logged in).
+// pullRequests null: gh failed (not a GitHub repo, not logged in). issues null alone: the repo
+// has issues turned off, so it has none.
 /** @param {{ id: string, pullRequests: string | null, issues: string | null, commits: string, branches: string }} params @returns {GithubContext | SourceError} */
 export function toGithubContext({ id, pullRequests, issues, commits, branches }) {
   const prList = parseList(pullRequests);
-  const issueList = parseList(issues);
-  if (!prList || !issueList) return { status: "error", reason: "failed", message: "gh could not search this repo. Is it a GitHub repo, and are you logged in to gh?" };
+  const issueList = parseList(issues) ?? [];
+  if (!prList) return { status: "error", reason: "failed", message: "gh could not search this repo. Is it a GitHub repo, and are you logged in to gh?" };
   const prs = prList.map((p) => {
     const r = toRecord(p);
     return { number: Number(r.number), title: toText(r.title), url: toText(r.url), state: toText(r.state), isDraft: r.isDraft === true, branch: toText(r.headRefName) };

@@ -678,16 +678,16 @@
             "padding": 0
           },
           "sidebar-lists": {
-            "background": "background"
+            "background": "chrome"
           },
           "spaces": {
-            "background": "background"
+            "background": "chrome"
           },
           "agents": {
-            "background": "background"
+            "background": "chrome"
           },
           "running": {
-            "background": "background"
+            "background": "chrome"
           },
           "sidebar-bottom-gap": {
             "hidden": false

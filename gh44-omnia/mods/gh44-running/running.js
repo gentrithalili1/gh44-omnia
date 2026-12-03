@@ -1,14 +1,27 @@
-// What the Running list shows: terminals that run a program in front of their shell (a dev server,
-// docker, a watcher), not agents and not idle shells, and the TCP ports each one listens on.
-// Pure, so tests/ can load it without Herdr.
+// What the Terminals list shows: every terminal that is not an agent, running a program in front of
+// its shell (a dev server, docker, a watcher) or idle at its prompt, and the TCP ports each one
+// listens on. Pure, so tests/ can load it without Herdr.
 
 /** @typedef {{ key?: string, name?: string, icon?: string | null, tint?: boolean, shell?: boolean, agent?: boolean }} RunningProgram */
 /** @typedef {{ pane: string, terminal: string | null, mod?: string, tab: string, title: string, name: string | null, cwd: string | null, status: string | null, program?: RunningProgram, focused?: boolean }} RunningPane */
 /** @typedef {{ id: string, name: string, machine: string | null, tabs: { id: string, name: string }[] }} RunningSpace */
 /**
  * @typedef {{ pane: string, terminal: string, tab: string, tabName: string, space: string, spaceName: string,
- *   machine: string | null, title: string, cwd: string | null, program: RunningProgram, isFocused: boolean }} RunningRow
+ *   machine: string | null, title: string, cwd: string | null, program: RunningProgram, isFocused: boolean, isRunning: boolean }} RunningRow
  */
+/** @typedef {"all" | "running" | "idle" | "scripts"} TerminalFilter */
+
+// The view menu beside "Terminals": which terminals show, or the project's scripts.
+export const TERMINAL_FILTER_STORE = "terminals.filter";
+/** @type {{ id: TerminalFilter, label: string }[]} */
+export const TERMINAL_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "running", label: "Running" },
+  { id: "idle", label: "Idle" },
+  { id: "scripts", label: "Scripts" },
+];
+/** @param {unknown} saved @returns {TerminalFilter} */
+export const getTerminalFilter = (saved) => TERMINAL_FILTERS.find((f) => f.id === saved)?.id ?? "all";
 
 // Drops a leading status glyph or spinner a program puts before its title ("⠋ pnpm dev").
 const cleanTitle = (/** @type {string} */ s) => (s ?? "").replace(/^[^\p{L}\p{N}~/.[(]+/u, "").trim();
@@ -17,13 +30,18 @@ const cleanTitle = (/** @type {string} */ s) => (s ?? "").replace(/^[^\p{L}\p{N}
 // ("pnpm run dev", not "pnpm" or "t15x").
 const getTellingTitle = (/** @type {RunningPane} */ p) => {
   const title = cleanTitle(p.title);
-  return title && title !== p.program?.name && title !== p.program?.key && title !== p.terminal ? title : "";
+  // A shell's prompt title ("me@my-mac") names the user and host, not the terminal.
+  const isPromptTitle = Boolean(p.program?.shell) && /^[^\s@]+@\S+/.test(title);
+  return title && !isPromptTitle && title !== p.program?.name && title !== p.program?.key && title !== p.terminal ? title : "";
 };
 
-// Running terminals in space, then tab, then pane order. A pane counts while a program that is
-// neither a shell nor an agent is in front.
+// An idle shell without a telling title goes by its folder's name ("frontend" for /r/frontend).
+const getFolderName = (/** @type {RunningPane} */ p) => (p.program?.shell && p.cwd ? p.cwd.replace(/\/+$/, "").split("/").pop() ?? "" : "");
+
+// Every terminal but agents and mod panes, in space, then tab, then pane order. A terminal runs
+// while a program that is not its shell is in front; else it is idle.
 /** @param {{ panes: RunningPane[], spaces: RunningSpace[] }} params @returns {RunningRow[]} */
-export const getRunningRows = ({ panes, spaces }) => {
+export const getTerminalRows = ({ panes, spaces }) => {
   /** @type {Map<string, { space: RunningSpace, tabName: string }>} */
   const tabs = new Map();
   for (const space of spaces) for (const tab of space.tabs ?? []) tabs.set(tab.id, { space, tabName: tab.name });
@@ -31,16 +49,32 @@ export const getRunningRows = ({ panes, spaces }) => {
   const rows = [];
   for (const p of panes) {
     const at = tabs.get(p.tab);
-    if (!p.terminal || p.mod || !at || p.status || p.program?.agent || p.program?.shell) continue;
+    if (!p.terminal || p.mod || !at || p.status || p.program?.agent) continue;
     rows.push({
       pane: p.pane, terminal: p.terminal, tab: p.tab, tabName: at.tabName,
       space: at.space.id, spaceName: at.space.name, machine: at.space.machine ?? null,
-      title: p.name || getTellingTitle(p) || at.tabName,
-      cwd: p.cwd, program: p.program ?? {}, isFocused: Boolean(p.focused),
+      title: p.name || getTellingTitle(p) || getFolderName(p) || at.tabName,
+      cwd: p.cwd, program: p.program ?? {}, isFocused: Boolean(p.focused), isRunning: !p.program?.shell,
     });
   }
   const order = new Map(spaces.map((s, i) => [s.id, i]));
   return rows.sort((a, b) => (order.get(a.space) ?? 0) - (order.get(b.space) ?? 0));
+};
+
+// The rows a filter shows; Scripts shows no terminals.
+/** @param {{ rows: RunningRow[], filter: TerminalFilter }} params @returns {RunningRow[]} */
+export const filterTerminalRows = ({ rows, filter }) => {
+  switch (filter) {
+    case "all": return rows;
+    case "running": return rows.filter((r) => r.isRunning);
+    case "idle": return rows.filter((r) => !r.isRunning);
+    case "scripts": return [];
+    default: {
+      /** @type {never} */
+      const unknown = filter;
+      throw new Error(`Unknown terminal filter: ${unknown}`);
+    }
+  }
 };
 
 // `ps -axo pid=,ppid=`: each process's parent.

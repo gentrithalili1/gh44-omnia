@@ -12,7 +12,7 @@ Left to right:
   - Herdr's brand bar (`workspace-chrome`), 46px.
   - **Spaces** (`gh44-spaces`): a header per machine, then one row per space: a color tile, the name, how far its branch is behind, a `!` when an agent there needs you, and its agent count. Worktrees sit under their checkout.
   - **Agents** (`gh44-agents`): every agent, grouped By status, By space, By lead or By machine (menu beside the title). Rows sit on a guide line in their space's color. A lead's icon has a gold crown.
-  - **Running** (`gh44-running`), half the height of the others: every terminal running a program in front of its shell, with its space and the TCP ports it listens on. Its **Scripts** view lists the `package.json` scripts of the shown space's project, recently run first.
+  - **Terminals** (`gh44-running`), half the height of the others: every terminal that is not an agent, running a program (with its space and the TCP ports it listens on) or idle at its prompt. The menu beside the title shows All, Running, Idle or **Scripts**: the `package.json` scripts of the shown space's project, recently run first.
   - Herdr's sidebar footer, 69px.
 - **Work column**:
   - **Tab bar** (`gh44-omnia-tabs`), 42px: the tabs, a `+`, then three panel buttons: Files, Changes and Omnia (planet icon).
@@ -31,7 +31,7 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 - **Space** on a row opens its details; a click does what ⚙ › General › Rows says.
 - **When an agent needs you**, a notification names the row; clicking it goes to the agent.
 - **Leads**: ⌘/shift-click agents, then Create lead; drag an agent onto a lead; a lead's `+` starts an agent under it.
-- **Running**: click a row to go to its tab, a port to open `localhost:<port>`, the stop button to send ctrl+c.
+- **Terminals**: click a row to go to its tab, a port to open `localhost:<port>`, right-click › Stop to send ctrl+c.
 - **Keys**, in this layout only: cmd-2 / cmd-3 / cmd-4 toggle Files / Changes / Omnia in the side panel; cmd-w closes the tab. The side panel opens on Omnia.
 - **⚙ settings**: General (tabs, rows, the Omnia sidebar on or off, gh44 setup, Updates), GitHub and Linear (which skills each kind of row offers), On-call (Sentry token, org, projects, your domain).
 - **Updates**: once a day the panel checks the repo's newest `vX.Y.Z` tag. A newer one shows a notification once and an **Update** button in ⚙ › General › Updates, which replaces the mod folders with the release's. Only folders that carry the empty `.gh44-omnia` marker are replaced, and none are added. The layout, keys and settings stay as they are.
@@ -59,9 +59,9 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 
 ## Done when
 
-- The sidebar shows Spaces, Agents and Running; the tab bar shows Files, Changes and Omnia buttons; cmd-4 opens the Omnia panel.
+- The sidebar shows Spaces, Agents and Terminals; the tab bar shows Files, Changes and Omnia buttons; cmd-4 opens the Omnia panel.
 - With `gh` logged in and a repo focused, the GitHub tab lists its PRs in groups, and a row's button opens a Claude tab named after the row and skill.
 - With a Linear key saved, the Linear tab lists your tickets by state.
 - `herdr-app do gh44-omnia.demo-on` shows demo rows on all three tabs.
-- A dev server started in a terminal shows in Running with its port.
+- A dev server started in a terminal shows in Terminals with its port.
 - ⚙ › General › Updates shows `Omnia v<version>` and Check now.

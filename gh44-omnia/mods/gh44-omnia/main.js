@@ -481,10 +481,11 @@ function openMenu(menu) {
   // A row's menu: a line between sections, and their titles.
   const sectionHeight = Math.max(0, sections.length - 1) * MENU_SEPARATOR_HEIGHT + sections.filter((section) => section.title).length * MENU_SECTION_TITLE_HEIGHT;
   const listHeight = Math.max(1, rows) * MENU_ROW_HEIGHT + sectionHeight;
-  // A ticket's menu can switch in place to "where" (title, Back, the options), so it fits both.
-  const askHeight = menu.isTicket ? MENU_TITLE_HEIGHT + (WHERE_OPTIONS.length + 1) * MENU_ROW_HEIGHT + MENU_SEPARATOR_HEIGHT : 0;
+  // A ticket's "where" step (title, the options, Back) opens as its own popup, sized to it.
+  const askHeight = MENU_TITLE_HEIGHT + (WHERE_OPTIONS.length + 1) * MENU_ROW_HEIGHT + MENU_SEPARATOR_HEIGHT;
   const footerHeight = isMultiSelect(menu) ? MENU_FOOTER_HEIGHT : 0;
-  const height = Math.min(MENU_MAX_HEIGHT, Math.max(listHeight, askHeight) + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
+  const height = menu.askSkill ? askHeight + MENU_PADDING
+    : Math.min(MENU_MAX_HEIGHT, listHeight + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
   if (menu.isFilterList) {
     openOverlay({
       mod: "gh44-omnia", kind: "popup", frame: "none", width: FILTER_POPOVER_WIDTH, height: FILTER_POPOVER_HEIGHT,
@@ -1736,7 +1737,7 @@ export default class Hub extends View {
     const agent = findAgentFor({ label: issue.identifier, branch });
     const skills = rowActions.suggested;
     const link = toLinearLink(issue.url);
-    const menu = this.rowMenu({ tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId: issue.id, isTicket: true });
+    const menu = this.rowMenu({ tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId: issue.id });
     const runAt = skill ? getRunFor({ tab: "linear", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: false };
     const primary = this.primaryFor({
       agent, branch, skill, target, link, ...runAt, afterDone: getCaseRun({ skills: rowSkills, tab: "linear", situation }).afterDone,
@@ -2082,12 +2083,10 @@ export default class Hub extends View {
   /** @param {Record<string, any>} menu */
   skillRows(menu) {
     const t = theme();
-    /** @param {{ skill: string, place: import("./row-action.js").RunPlace, isBackground: boolean, cx: import("gpui-kit").Context }} params */
-    const handleSkill = ({ skill, place, isBackground, cx }) => {
+    /** @param {{ skill: string, place: import("./row-action.js").RunPlace, isBackground: boolean }} params */
+    const handleSkill = ({ skill, place, isBackground }) => {
       if (place === "ask") {
-        this.askSkill = skill;
-        this.menuIndex = 0;
-        cx.notify();
+        this.switchMenuStep(skill);
         return;
       }
       this.queueStart({ skill, target: menu.target, role: getRole(skill), isWorktree: place === "worktree", isBackground });
@@ -2109,7 +2108,7 @@ export default class Hub extends View {
           const { place, isBackground } = getRunFor({ tab: menu.tab, situation: menu.situation, skill: item.skill, target: menu.target });
           return this.menuRow({
             id: `skill-${item.skill}`, label: withReason({ label: item.skill, reason: item.reason }), actionIcon: place === "worktree" ? "branch" : "play", hint: item.key,
-            onClick: (cx) => handleSkill({ skill: item.skill, place, isBackground, cx }),
+            onClick: () => handleSkill({ skill: item.skill, place, isBackground }),
           });
         }
         case "link": return this.menuRow({
@@ -2183,14 +2182,14 @@ export default class Hub extends View {
   /**
    * @param {{ tab: "github" | "linear", situation: import("./settings.js").Situation, suggested: string[], target: Record<string, any>,
    *   links: ReturnType<typeof toGithubLink>[], agent: ReturnType<typeof findAgentFor>, pullRequest: import("./settings.js").PullRequestOwner,
-   *   rowId: string, isTicket?: boolean, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null }} params
+   *   rowId: string, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null }} params
    */
-  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, isTicket = false, entryLinks = [], reason = null }) {
+  rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, entryLinks = [], reason = null }) {
     const skills = getRowSkills();
     const sections = getRowMenu({
       suggested, list: skills[tab].list, links, hasAgent: Boolean(agent), reviewSkills: getReviewSkills({ skills, tab }), pullRequest, entryLinks, reason,
     });
-    return { skills: suggested, sections, target, tab, situation, rowId, isTicket, agent: agent ? { space: agent.space, tab: agent.tab } : null };
+    return { skills: suggested, sections, target, tab, situation, rowId, agent: agent ? { space: agent.space, tab: agent.tab } : null };
   }
 
   // A ticket's first run: "THU-123 · where should plan run?": New worktree (its branch) / This space
@@ -2201,7 +2200,7 @@ export default class Hub extends View {
       .child(`${target.label} · where should ${shortSkill(skill)} run?`);
     const back = this.menuRow({
       id: "where-back", label: "Back", actionIcon: "chevron-left", iconColor: t.muted,
-      onClick: (cx) => { this.askSkill = null; this.menuIndex = NO_MENU_ROW; cx.notify(); },
+      onClick: () => this.switchMenuStep(null),
     });
     /** @type {Record<string, string | null>} */
     const hints = { worktree: target.folderName ?? target.branch ?? null, here: spaces().find((sp) => sp.active)?.name ?? null };
@@ -2209,6 +2208,14 @@ export default class Hub extends View {
       id: `where-${o.id}`, label: o.label, actionIcon: o.icon, hint: hints[o.id],
       onClick: () => this.queueStart({ skill, target, role: getRole(skill), isWorktree: o.isWorktree }),
     })), this.menuSeparator("back"), back];
+  }
+
+  // A popup cannot resize, so the skill list and "where" reopen as their own popup, each sized to fit.
+  /** @param {string | null} askSkill */
+  switchMenuStep(askSkill) {
+    const menu = props().menu;
+    closeOverlay(props().overlay);
+    openMenu({ ...menu, askSkill });
   }
 
   menuSeparator(id) {

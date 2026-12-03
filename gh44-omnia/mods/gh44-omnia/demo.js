@@ -1,6 +1,5 @@
 // Made-up data for README screenshots: a fictional "Orbit" storefront team. Nothing here comes
 // from GitHub, Linear or Sentry. Times are relative to now, so ages read the same on every run.
-
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -37,7 +36,7 @@ const LINEAR_URL = "https://linear.app/orbit/issue";
  */
 const toPullRequest = ({ number, title, author, branch, age, ci = "passing", decision = null, isDraft = false, hasConflicts = false,
   labels = {}, reviewers = [], requestedUsers = [], additions, deletions, failingChecks = [], threads = NO_THREADS, reviewedAge = age / 2, committedAge = age }) => ({
-  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, author, assignees: [author], branch, isDraft, hasConflicts,
+  id: `${PULL_URL}/${number}`, number, title, url: `${PULL_URL}/${number}`, author, authorAvatarUrl: NO_TEXT, assignees: [author], branch, isDraft, hasConflicts,
   labels: Object.keys(labels), labelColors: labels, ci, failingChecks, requestedUsers, requestedTeams: NO_TEAMS, reviewers, decision,
   reviews: reviewers.map((login) => ({ author: login, state: decision === "APPROVED" ? "APPROVED" : "COMMENTED", submittedAt: ago(reviewedAge) })),
   headCommittedAt: ago(committedAge), additions, deletions, createdAt: ago(age), threads,
@@ -240,4 +239,71 @@ export const demoSettings = {
   loadTrackerAccount: async () => ({ status: "success", user: "Mara K", orgs: [DEMO_ORG] }),
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
   refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
+};
+
+// ---------- Overview tab ----------
+
+const DEMO_TICKET = "WEB-412";
+const DEMO_PULL_REQUEST = `${PULL_URL}/1284`;
+const DEMO_SLACK = "https://orbit.slack.com/archives/C01CHECKOUT/p1796201000000100";
+
+// What the demo agent's transcript tells: your first prompt, and the PR the session opened.
+/** @type {import("./context/state.js").AgentTranscript} */
+const DEMO_TRANSCRIPT = {
+  sessionId: "demo",
+  prompts: [
+    `Pick up ${DEMO_TICKET}: the promo code is lost after a failed 3DS payment. Context in ${DEMO_SLACK} and the plan in https://linear.app/orbit/document/checkout-retry-plan-3f2a1b9c0d12`,
+  ],
+  madePullRequests: [DEMO_PULL_REQUEST],
+  slackReads: {},
+};
+
+// The demo ticket and PR as the Overview loads them: the lists' rows, with their text for the summary.
+/** @type {import("./context/state.js").LinkedTicket} */
+const DEMO_LINKED_TICKET = {
+  status: "success",
+  issue: ISSUES[0],
+  description: "A failed 3DS challenge reloads the cart and drops the promo code.",
+  comments: [
+    { author: "Lena (Product)", body: "Keep it for 30 min, same as the cart TTL.", createdAt: ago(2 * DAY_MS) },
+    { author: "Marco (QA)", body: "Repro: Visa 3DS test card, cancel the challenge, the code is gone.", createdAt: ago(DAY_MS) },
+  ],
+};
+
+/** @type {import("./context/state.js").LinkedPullRequest} */
+const DEMO_LINKED_PULL_REQUEST = { status: "success", pr: PULL_REQUESTS[0], state: "open", body: "Keeps the promo code on the cart through a 3DS retry." };
+
+// The demo summary of WEB-412, as haiku would answer it.
+/** @type {import("./context/state.js").Gather} */
+const DEMO_GATHER = {
+  key: "agent-demo",
+  gatheredAt: ago(2 * HOUR_MS),
+  summary: [
+    "A failed 3DS challenge reloads the cart and drops the promo code; Product wants it kept for 30 min.",
+    "PR #1284 keeps the code on the cart and waits for review; checks pass.",
+    "Open: PayPal returns may hit the same path (Slack thread).",
+  ],
+  nextStep: "Cover PayPal returns in the e2e test, then ask for review on #1284.",
+  costUsd: 0.002,
+};
+
+export const demoContext = {
+  // The demo agent works on WEB-412, whatever tab is shown.
+  /** @param {import("./context/client.js").FocusedTab | null} focusedTab */
+  toFocusedTab: (focusedTab) => (focusedTab ? { ...focusedTab, tabName: "plan", branch: "web-412-keep-promo-code", terminal: focusedTab.terminal ?? "demo" } : null),
+  readLinkLabels: () => ({}),
+  loadTranscript: async () => DEMO_TRANSCRIPT,
+  loadLinkedTicket: async () => DEMO_LINKED_TICKET,
+  loadLinkedPullRequest: async () => DEMO_LINKED_PULL_REQUEST,
+  // The demo thread, as the Slack read would find it.
+  loadSlackCache: async () => ({}),
+  /** @returns {Promise<import("./context/state.js").SlackReadEntry>} */
+  readSlackThread: async () => ({ status: "success", channel: "#checkout-team", author: "Lena (Product)", text: "PayPal returns may hit the same path, can you check both?" }),
+  // No summary until the first click; then the made-up one.
+  isGathered: false,
+  loadGather: async () => (demoContext.isGathered ? DEMO_GATHER : null),
+  gather: () => {
+    demoContext.isGathered = true;
+    return { status: "success", gather: DEMO_GATHER };
+  },
 };

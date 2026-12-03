@@ -88,6 +88,7 @@ export function getMyReviewState({ pr, login }) {
 }
 
 // Whose move a PR is, in list order: mine first, then what others ask of me, drafts last.
+/** @type {{ id: import("./row-action.js").PullRequestGroupId, label: string, tone: string }[]} */
 export const PULL_REQUEST_GROUPS = [
   { id: "fix", label: "Needs fixing", tone: "danger" },
   { id: "merge", label: "Ready to merge", tone: "success" },

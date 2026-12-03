@@ -37,11 +37,13 @@ is_in() {
   return 1
 }
 
-# The skills in ~/.claude/skills: folders and links, not dot files. One per line, sorted.
+# The skills in ~/.claude/skills: folders and links, not dot files. One per line, sorted. Omnia's
+# own skills (gh44-make-lead) are left out: New agent starts them, rows don't.
 list_installed_skills() {
-  local folder="$HOME/.claude/skills"
+  local folder="$HOME/.claude/skills" own
   [ -d "$folder" ] || return 0
-  find "$folder" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) ! -name '.*' -exec basename {} \; | sort
+  own=$(cd "$ENTRY/skills" 2> /dev/null && ls -d -- */ | tr -d /)
+  find "$folder" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) ! -name '.*' -exec basename {} \; | sort | { if [ -n "$own" ]; then grep -vxF -- "$own" || true; else cat; fi; }
 }
 
 # One tab's skills: the ones it lists now come checked, then every other installed skill.

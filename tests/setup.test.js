@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SETUP_FILE = fileURLToPath(new URL("../setup.sh", import.meta.url));
+const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta.url)));
 
 // A stand-in for the Herdr app: always open, every mod passes its check, and the Omnia panel
@@ -14,7 +15,7 @@ const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta
 const HERDR_STUB = `#!/usr/bin/env bash
 hub="$HERDR_APP_HOME/hub"
 case "$1" in
-  status) echo '{"errors":[]}' ;;
+  status) echo '{"errors":'"\${STUB_ERRORS:-[]}"'}' ;;
   --version) echo 'Herdr 0.1.18' ;;
   check) exit 0 ;;
   do)
@@ -44,10 +45,10 @@ const makeHome = ({ keys, skills = [], blockingMod } = {}) => {
   return { root, appHome, bin };
 };
 
-/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string }} params */
-const runSetup = ({ home, args = [], input = "", mode }) => {
+/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string, errors?: string[] }} params */
+const runSetup = ({ home, args = [], input = "", mode, errors = [] }) => {
   const env = {
-    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"),
+    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), STUB_ERRORS: JSON.stringify(errors),
     PATH: `${home.bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`, NO_COLOR: "1",
   };
   if (mode) env.UI_MODE = mode;
@@ -86,6 +87,19 @@ test("a key you bound in the Omnia layout stays yours unless you say so", () => 
   rmSync(home.root, { recursive: true, force: true });
 });
 
+test("a remote machine that needs a login is a warning; any other Herdr error stops the setup", () => {
+  const home = makeHome();
+  const login = "layout coolify: coolify needs login; run hc machine login coolify";
+  const r = runSetup({ home, args: ["--yes"], errors: [login] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /coolify needs login/);
+  assert.ok(existsSync(join(home.appHome, "hub", "applied.json")));
+  const broken = runSetup({ home, args: ["--yes"], errors: [login, "mod gh44-agents: main.js failed"] });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /reports errors: \["mod gh44-agents: main.js failed"\]/);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
 test("a mod folder that is not Omnia's stops the setup before anything is copied", () => {
   const home = makeHome({ blockingMod: MODS[0] });
   const r = runSetup({ home, args: ["--yes"] });
@@ -112,4 +126,17 @@ test("unknown flags stop with the usage", () => {
   const r = spawnSync("bash", [SETUP_FILE, "--nope"], { encoding: "utf8" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /Usage: \.\/setup\.sh/);
+});
+
+test("links into the old mods/ at the repo's top go, even when they resolve; someone else's links stay", () => {
+  const home = makeHome();
+  const elsewhere = join(home.root, "their-mod");
+  mkdirSync(elsewhere);
+  symlinkSync(join(REPO, "mods", "auto-title"), join(home.appHome, "mods", "auto-title"));
+  symlinkSync(elsewhere, join(home.appHome, "mods", "their-mod"));
+  const r = runSetup({ home, args: ["--yes"] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.throws(() => lstatSync(join(home.appHome, "mods", "auto-title")));
+  assert.ok(lstatSync(join(home.appHome, "mods", "their-mod")).isSymbolicLink());
+  rmSync(home.root, { recursive: true, force: true });
 });

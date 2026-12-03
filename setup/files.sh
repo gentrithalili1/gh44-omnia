@@ -55,13 +55,16 @@ short_path() {
 
 list_mods() { (cd "$ENTRY/mods" && ls -d -- */ | tr -d / | paste -sd ' ' -); }
 
-# Mods renamed here, and links left by a mod renamed or removed: gone, but only when ours.
+# Mods renamed here, and links left by a mod renamed or removed: gone, but only when ours. A link
+# into the old mods/ at this repo's top (before gh44-omnia/, auto-title too) goes even when it resolves.
 remove_former_mods() {
   local link former target
   for link in "$APP_HOME"/mods/*; do
-    if [ -L "$link" ] && [ ! -e "$link" ]; then
-      case "$(readlink "$link")" in */gh44-herdr/mods/* | "$HERE"/mods/* | "$ENTRY"/mods/*) rm "$link" ;; esac
-    fi
+    [ -L "$link" ] || continue
+    case "$(readlink "$link")" in
+      */gh44-herdr/mods/* | "$HERE"/mods/*) rm "$link" ;;
+      "$ENTRY"/mods/*) [ -e "$link" ] || rm "$link" ;;
+    esac
   done
   for former in $FORMER_MODS; do
     target="$APP_HOME/mods/$former"
@@ -128,6 +131,29 @@ copy_mods() {
   ui_ok mods "copied: $(list_mods)"
 }
 
+# Claude skills the mods start (gh44-make-lead: New agent's Start as lead), in ~/.claude/skills:
+# linked with --dev, else copied. A folder that is not a link or our copy is left alone.
+install_skills() {
+  local skills_home="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}" skill name target
+  mkdir -p "$skills_home"
+  for skill in "$ENTRY"/skills/*/; do
+    skill=${skill%/} name=$(basename "$skill") target="$skills_home/$name"
+    if [ -e "$target" ] && [ ! -L "$target" ] && [ ! -e "$target/$MOD_MARKER" ]; then
+      ui_fail "$name" "$target is not Omnia's"
+      ui_hint "Move it away, then run this again"
+      return 1
+    fi
+    rm -rf "$target"
+    if [ "$IS_DEV" = 1 ]; then
+      ln -s "$skill" "$target"
+    else
+      cp -R "$skill" "$target"
+      touch "$target/$MOD_MARKER"
+    fi
+  done
+  ui_ok skills "$( [ "$IS_DEV" = 1 ] && echo linked || echo copied ): $(cd "$ENTRY/skills" && ls -d -- */ | tr -d / | paste -sd ' ' -)"
+}
+
 install_themes() {
   local theme_repo="$HERE/../gh44-theme" theme
   if [ ! -d "$theme_repo/herdr" ]; then
@@ -185,10 +211,15 @@ install_layout() {
   ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"
 }
 
-# Nothing Herdr reports in error once it is all in place.
+# Nothing Herdr reports in error once it is all in place. A remote machine that needs
+# `hc machine login` is not Omnia's error: a warning, and the setup goes on.
 check_herdr_errors() {
-  local errors file
-  errors=$(herdr-app status | jq -c '.errors')
+  local status errors item file
+  status=$(herdr-app status)
+  while IFS= read -r item; do
+    [ -n "$item" ] && ui_warn "$item"
+  done < <(jq -r '.errors[] | select(test("needs login"))' <<< "$status")
+  errors=$(jq -c '[.errors[] | select(test("needs login") | not)]' <<< "$status")
   if [ "$errors" != "[]" ]; then
     ui_fail "herdr-app status reports errors: $errors"
     return 1
@@ -208,12 +239,16 @@ install_files() {
     install_themes
     link_mods
     place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
+    # Omnia's layout keys (gh44-omnia/keys.json) win over the full keys' copy of that section.
+    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" \
+      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {}))'
     place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
     ui_ok "keys and settings" "the full ones from this checkout"
   else
     copy_mods
     merge_layout_keys
   fi
+  install_skills
   install_layout
   check_herdr_errors
 }

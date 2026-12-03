@@ -1,22 +1,25 @@
-// Omnia running: the sidebar's third list, under Agents. Every terminal that runs a program in
-// front of its shell (a dev server, docker, a watcher), in any space or machine, with the TCP
-// ports it listens on (running.js). Click a row to go to its tab, a port to open it in the
-// browser, the pen to rename it, the x to close it (as an agent row's x); right-click for those
-// and Stop (ctrl+c, the program ends, its shell stays). Idle shells and agents stay out.
+// Omnia terminals: the sidebar's third list, under Agents. Every terminal that is not an agent, in
+// any space or machine: running a program in front of its shell (a dev server, docker, a watcher),
+// with the TCP ports it listens on, or idle at its prompt (running.js). Click a row to go to its
+// tab, a port to open it in the browser, the pen to rename it, the x to close it (as an agent
+// row's x); right-click for those and, while it runs, Stop (ctrl+c, the program ends, its shell stays).
 // Ports come from `ps` and `lsof` on this computer, so rows on another machine show none.
-// Two views, picked in the header: Running, and Scripts (scripts.js): the package.json scripts of
-// the shown space's project (the focused folder's package and the ones above it); a click on one
-// runs it in a new tab of that space. Running shows by default while something runs.
+// The view menu beside "Terminals" picks All, Running, Idle or Scripts (scripts.js): the
+// package.json scripts of the shown space's project (the focused folder's package and the ones
+// above it); a click on one runs it in a new tab of that space.
 // The header's chevron folds the list down to its header (the block's own size in the layout).
-// One mod, three copies: the list, the rename box (props().renameRunning) and the row menu
-// (props().runningMenu).
+// One mod, four copies: the list, the view menu (props().viewMenu), the rename box
+// (props().renameRunning) and the row menu (props().runningMenu).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
   panes, spaces, focused, run, hc, exec, readTextFile, theme, shared, setShared, window, layout, openOverlay, closeOverlay, props, notify,
 } from "herdr";
-import { getRunningRows, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS } from "./running.js";
+import {
+  getTerminalRows, filterTerminalRows, getTerminalFilter, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS,
+  TERMINAL_FILTERS, TERMINAL_FILTER_STORE,
+} from "./running.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
 
 const BLOCK_ID = "running";
@@ -36,7 +39,8 @@ const FALLBACK_SHELL = "/bin/sh";
 // A script's new pane is looked for this often, this many times, to give it the script's name.
 const NEW_PANE_MS = 200;
 const NEW_PANE_TRIES = 25;
-/** @typedef {"running" | "scripts"} RunningView */
+// A title and one 26px item per filter, in 4px padding.
+const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 272, height: 112 };
 // The row menu: 4px padding around 28px items and one 9px divider.
 const MENU_WIDTH = 220;
@@ -74,9 +78,9 @@ function toggleFold() {
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
 }
 
-// The program's icon from the app's program table, else a small server.
+// The program's icon from the app's program table, else a small server (an idle shell: a terminal).
 function programIcon(program, color) {
-  if (!program?.icon) return svg(icon("server")).size(12).flex_none().text_color(color);
+  if (!program?.icon) return svg(icon(program?.shell ? "terminal" : "server")).size(12).flex_none().text_color(color);
   return program.tint ? svg(program.icon).size(12).flex_none().text_color(color) : image(program.icon).w(12).h(12).flex_none();
 }
 
@@ -125,10 +129,12 @@ export default class Running extends View {
     const p = props() ?? {};
     if (p.renameRunning) return this.initRename(p.renameRunning);
     if (p.runningMenu) return;
+    if (p.viewMenu) {
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      return;
+    }
     this.hovered = null;
-    /** @type {RunningView | null} */
-    this.view = null; // picked in the header; null: Running while something runs, else Scripts
-    this.runningCount = -1; // a new run or one ending puts the view back on its default
     this.projectKey = null;
     // The shown project's packages, nearest first: { dir, label, scripts }; null while reading.
     this.packages = null;
@@ -148,7 +154,7 @@ export default class Running extends View {
   // Looks only while the window is in front, the list is open and something local runs.
   async refreshPorts(cx) {
     if (!window().active || isFolded()) return;
-    const local = getRunningRows({ panes: panes(), spaces: spaces() }).filter((r) => !r.machine);
+    const local = getTerminalRows({ panes: panes(), spaces: spaces() }).filter((r) => r.isRunning && !r.machine);
     if (!local.length) {
       if (Object.keys(this.ports).length) { this.ports = {}; cx.notify(); }
       return;
@@ -260,13 +266,13 @@ export default class Running extends View {
   // Ports come from the list (the menu's copy doesn't look them up).
   openMenu(r) {
     const ports = this.ports[r.terminal] ?? [];
-    const height = MENU_CHROME_PX + MENU_ITEM_PX * (3 + ports.length);
-    openOverlay({ mod: "gh44-running", kind: "popup", width: MENU_WIDTH, height, props: { runningMenu: { pane: r.pane, terminal: r.terminal, ports } } });
+    const height = MENU_CHROME_PX + MENU_ITEM_PX * ((r.isRunning ? 3 : 2) + ports.length);
+    openOverlay({ mod: "gh44-running", kind: "popup", width: MENU_WIDTH, height, props: { runningMenu: { pane: r.pane, terminal: r.terminal, ports, isRunning: r.isRunning } } });
   }
 
   renderMenu(t) {
     const p = props();
-    const { pane, terminal, ports } = p.runningMenu;
+    const { pane, terminal, ports, isRunning } = p.runningMenu;
     const close = () => closeOverlay(p.overlay);
     if (!panes().some((x) => x.pane === pane)) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That terminal is gone.");
     const item = ({ id, label, name, onPick }) => h_flex().id(`menu-${id}`).h(MENU_ITEM_PX).px(8).gap(8).rounded(5).items_center()
@@ -278,7 +284,7 @@ export default class Running extends View {
       .child(item({ id: "rename", label: "Rename", name: "pen", onPick: () => this.openRename(pane) }))
       .children(ports.map((port) => item({ id: `open-${port}`, label: `Open localhost:${port}`, name: "server", onPick: () => { void exec("open", [`http://localhost:${port}`]); } })))
       .child(div().my(4).h(1).bg(t.border))
-      .child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", onPick: () => { void stopRunning(terminal); } }))
+      .when(isRunning, (el) => el.child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", onPick: () => { void stopRunning(terminal); } })))
       .child(item({ id: "close", label: "Close", name: "x", onPick: () => closeRunning(pane) }));
   }
 
@@ -343,7 +349,7 @@ export default class Running extends View {
       .on_mouse_down("right", () => this.openMenu(r))
       .child(div().size(8).rounded(2).flex_none().bg(fill))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : t.muted).child(r.title))
+      .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
       .child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName))
       .children(this.portChips(t, r))
       .when(isHovered, (el) => el
@@ -396,24 +402,39 @@ export default class Running extends View {
     ];
   }
 
-  // Header tab: a view's name and its count; the shown one stands out.
-  viewTab(t, { view, label, count, shown }) {
-    const isOn = view === shown;
-    return h_flex().id(`view-${view}`).h(22).px(6).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
-      .when(isOn, (el) => el.bg(t.hover))
-      .hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop)
-      .on_click((_e, cx) => {
+  // The view menu, as the agents list's: a titled list, a check on the current filter.
+  // ⌃1 to ⌃4 pick one while it is open.
+  renderViewMenu(t) {
+    const current = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
+    const pick = (id) => {
+      setShared(TERMINAL_FILTER_STORE, id);
+      if (isFolded()) toggleFold();
+      closeOverlay(props().overlay);
+    };
+    return v_flex().id("view-menu").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => {
+        const n = Number(e.key);
+        if (e.key === "escape") closeOverlay(props().overlay);
+        else if (n >= 1 && n <= TERMINAL_FILTERS.length) pick(TERMINAL_FILTERS[n - 1].id);
         cx.stop_propagation();
-        this.view = view;
-        if (isFolded()) toggleFold();
-        cx.notify();
       })
-      .child(div().text_size(11.5).font_medium().text_color(isOn ? t.foreground : t.dim).child(label))
-      .when(count !== null, (el) => el.child(div().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(count))));
+      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Show"))
+      .children(TERMINAL_FILTERS.map((f, i) => h_flex().id(`view-${f.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+        .cursor_pointer().hover((x) => x.bg(t.hover))
+        .on_click(() => pick(f.id))
+        .child(h_flex().w(14).flex_none().justify_center().when(f.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
+        .child(div().flex_1().child(f.label))
+        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))));
   }
 
-  // The sidebar's rail: one icon per running program, its tab on click.
+  // Opens the view menu under the view button (its box comes from its mouse down).
+  openViewMenu() {
+    const box = this.viewAnchor;
+    const at = box ? { x: Math.max(0, box.left + box.width - VIEW_MENU_BOX.width), y: box.top + box.height + 4 } : "pointer";
+    openOverlay({ mod: "gh44-running", kind: "popup", ...VIEW_MENU_BOX, at, props: { viewMenu: true } });
+  }
+
+  // The sidebar's rail: one icon per terminal, its tab on click.
   compactRow(t, r) {
     return h_flex().id(`run-${r.pane}`).h(26).mx(6).rounded(6).flex_none().items_center().justify_center()
       .when(r.isFocused, (el) => el.bg(t.selected))
@@ -422,26 +443,55 @@ export default class Running extends View {
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted));
   }
 
+  // What an empty list says, per filter.
+  /** @param {import("./running.js").TerminalFilter} filter */
+  emptyText(filter) {
+    switch (filter) {
+      case "all": return "No terminals open. Shells and the programs you start in them show up here.";
+      case "running": return "Nothing running. Dev servers and other programs you start in a terminal show up here.";
+      case "idle": return "No idle terminals.";
+      case "scripts": return "";
+      default: {
+        /** @type {never} */
+        const unknown = filter;
+        return String(unknown);
+      }
+    }
+  }
+
   render() {
     const t = theme();
     if (props()?.renameRunning) return this.renderRename(t);
     if (props()?.runningMenu) return this.renderMenu(t);
+    if (props()?.viewMenu) return this.renderViewMenu(t);
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
-    const rows = getRunningRows({ panes: panes(), spaces: spaces() });
-    if (rows.length !== this.runningCount) { this.runningCount = rows.length; this.view = null; }
-    /** @type {RunningView} */
-    const shown = collapsed ? "running" : (this.view ?? (rows.length ? "running" : "scripts"));
-    const scriptCount = this.packages?.reduce((n, pkg) => n + pkg.scripts.length, 0) ?? null;
-    const header = h_flex().id("running-header").h(HEADER_PX).flex_none().pl(10).pr(10).gap(2).items_center().cursor_pointer()
-      .on_click(() => toggleFold())
-      .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().mr(2).text_color(t.unknown))
-      .child(this.viewTab(t, { view: "running", label: "Running", count: rows.length, shown }))
-      .child(this.viewTab(t, { view: "scripts", label: "Scripts", count: scriptCount, shown }));
-    const body = shown === "scripts"
-      ? this.scriptsView(t, rows)
+    const all = getTerminalRows({ panes: panes(), spaces: spaces() });
+    const saved = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
+    // The rail has no room for scripts: it shows every terminal then.
+    const filter = collapsed && saved === "scripts" ? "all" : saved;
+    const rows = filterTerminalRows({ rows: all, filter });
+    const label = TERMINAL_FILTERS.find((f) => f.id === filter)?.label ?? "";
+    const count = filter === "scripts" ? this.packages?.reduce((n, pkg) => n + pkg.scripts.length, 0) ?? null : rows.length;
+    const header = h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center()
+      .child(h_flex().id("running-header").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
+        .on_click(() => toggleFold())
+        .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
+        .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Terminals"))
+        .child(div().flex_none().text_size(11.5).text_color(t.unknown).child(`· ${label}`))
+        .when(count !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(count)))))
+      .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Show terminals")
+        .on_mouse_down("left", (e, cx) => {
+          this.viewAnchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+          cx.stop_propagation();
+        })
+        .on_click(() => this.openViewMenu())
+        .child(svg(icon("view")).size(14)));
+    const body = filter === "scripts"
+      ? this.scriptsView(t, all.filter((r) => r.isRunning))
       : rows.length === 0 && !collapsed
-        ? [div().px(16).pt(2).text_size(12).text_color(t.dim).child("Nothing running. Dev servers and other programs you start in a terminal show up here.")]
+        ? [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))]
         : rows.map((r) => (collapsed ? this.compactRow(t, r) : this.row(t, r)));
     return v_flex().id("running-root").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
       .when(!collapsed, (el) => el.child(header))

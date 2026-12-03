@@ -5,7 +5,7 @@
 // switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
 // drag to reorder within a machine.
 // One mod, four copies: the list, the name and color box (props().edit), the machine name box
-// (props().machineEdit) and the space menu (props().spaceMenu).
+// (props().machineEdit), the space menu (props().spaceMenu) and the machine menu (props().machineMenu).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
@@ -28,9 +28,15 @@ const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const EDIT_BOX = { width: 272, height: 188 };
 const MACHINE_EDIT_BOX = { width: 272, height: 112 };
-const MENU_BOX = { width: 208, height: 200 };
+const MENU_WIDTH = 208;
+// A menu's popup fits its items: rows of 30, a line of 9 between groups, 5 of padding each side, and the border.
+const MENU_ROW = 30;
+const MENU_LINE = 9;
+const MENU_FRAME = 12;
+/** @param {{ rows: number, lines: number }} params */
+const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // The agents mod's New agent box: it owns the form and starts Claude.
-const NEW_AGENT_BOX = { width: 340, height: 440 };
+const NEW_AGENT_BOX = { width: 440, height: 320 };
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -136,7 +142,7 @@ export default class Spaces extends View {
     const p = props() ?? {};
     if (p.edit) return this.initEdit(p.edit);
     if (p.machineEdit) return this.initMachineEdit(p.machineEdit.machine);
-    if (p.spaceMenu) return;
+    if (p.spaceMenu || p.machineMenu) return;
     this.hovered = null;
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
@@ -362,7 +368,11 @@ export default class Spaces extends View {
   // A popup is as tall as its items; height is only the most.
   menu(w) {
     const g = this.git[where(w, panes())] ?? null;
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...MENU_BOX, props: { spaceMenu: { id: w.id, isRepo: Boolean(g), isWorktree: Boolean(g?.linked) } } });
+    const isRepo = Boolean(g);
+    const isWorktree = Boolean(g?.linked);
+    // New agent, New tab, (two worktree items), Rename, (Remove worktree), Close; two lines.
+    const box = getMenuBox({ rows: 4 + (isRepo ? 2 : 0) + (isWorktree ? 1 : 0), lines: 2 });
+    openOverlay({ mod: "gh44-spaces", kind: "popup", ...box, props: { spaceMenu: { id: w.id, isRepo, isWorktree } } });
   }
 
   openEdit(w) {
@@ -448,19 +458,14 @@ export default class Spaces extends View {
       const machineIcon = svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
-      const isHeadHovered = this.hoveredMachine === (m ?? "");
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
-      // connected dot; on hover a pen that names it and a + for a new space there. Click folds.
+      // connected dot. Click folds; right-click: New space, New agent and Rename machine.
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
         .text_size(12).text_color(t.muted)
         .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
         .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
         .cursor_pointer()
-        .on_hover((hovered, cx) => {
-          if (hovered) this.hoveredMachine = m ?? "";
-          else if (this.hoveredMachine === (m ?? "")) this.hoveredMachine = null;
-          cx.notify();
-        })
+        .on_mouse_down("right", () => openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: 3, lines: 1 }), props: { machineMenu: { machine: m } } }))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);
@@ -485,17 +490,7 @@ export default class Spaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
-          .child(div().flex_1())
-          .when(isHeadHovered, el => el.child(div().id(`machine-rename-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
-            .text_color(t.dim).tooltip("Rename machine").hover(s => s.bg(t.raised).text_color(t.foreground))
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { cx.stop_propagation(); this.openMachineEdit(m); })
-            .child(svg(icon("pen")).size(12))))
-          .when(isHeadHovered, el => el.child(div().id(`machine-space-new-${m ?? "local"}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
-            .text_color(t.dim).tooltip(`New space on ${label.name}`).hover(s => s.bg(t.raised).text_color(t.foreground))
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); })
-            .child(svg(chromeIcon("plus")).size(13)))));
+          .child(div().flex_1()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 28).gap(7).items_center().rounded(6)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
@@ -533,20 +528,6 @@ export default class Spaces extends View {
   bang(t) {
     return div().size(14).flex_none().flex().items_center().justify_center().rounded(4).bg(`${t.blocked}2B`)
       .text_size(10).font_bold().text_color(t.blocked).child("!");
-  }
-
-  // On hover, in place of the meta: a new Claude session, Rename, the space's menu and Close.
-  actions(w, t) {
-    const button = ({ id, iconPath, tip, onClick }) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
-      .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
-      .child(svg(iconPath).size(12));
-    return h_flex().flex_none().gap(1).items_center()
-      .child(button({ id: "space-agent-new", iconPath: chromeIcon("plus"), tip: "New Claude session in this space", onClick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { lead: null, space: w.id, machine: null, leadName: null } } }) }))
-      .child(button({ id: "space-rename", iconPath: icon("pen"), tip: "Rename and color", onClick: () => this.openEdit(w) }))
-      .child(button({ id: "space-more", iconPath: icon("dots"), tip: "More", onClick: () => this.menu(w) }))
-      .child(button({ id: "space-close", iconPath: chromeIcon("x"), tip: "Close", onClick: () => run("space.close", { id: w.id }) }));
   }
 
   row({ w, g, tree, summary, order }, t) {
@@ -608,7 +589,7 @@ export default class Spaces extends View {
         .when(tree, (el) => el.text_size(11.5).text_color(isOn ? t.foreground : t.dim))
         .when(!tree, (el) => el.text_color(t.foreground).font_medium())
         .child(w.name))
-      .child(isHovered ? this.actions(w, t) : this.meta({ g, summary }, t));
+      .child(this.meta({ g, summary }, t));
   }
 
   // The left button's release anywhere in the window (so a drag let go outside the list ends too).
@@ -739,22 +720,39 @@ export default class Spaces extends View {
           .on_click(() => this.handleSave()).child("Save")));
   }
 
-  // The space's menu: the name and color box, a new tab, its worktrees, close.
+  // The space's menu: what to start there (an agent, a tab, worktrees), then its name and color, then close.
   renderMenu(t) {
     const { id, isRepo, isWorktree } = props().spaceMenu;
     const w = spaces().find((s) => s.id === id);
     const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { space: id, action } });
     const items = [
-      { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null } } }) },
       { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
       ...(isRepo ? [
         { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
         { id: "worktree-open", label: "Open worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("open") },
       ] : []),
-      ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove") }] : []),
-      { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: true },
+      { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w), isApart: true },
+      ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove"), isApart: true }] : []),
+      { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: !isWorktree },
     ];
-    return v_flex().id("space-menu").w_full().p(5).bg(t.popover).text_size(12.8)
+    return this.menuList(t, "space-menu", items);
+  }
+
+  // A machine's right-click menu: a new space or agent there, and its name.
+  /** @param {any} t */
+  renderMachineMenu(t) {
+    const { machine } = props().machineMenu;
+    return this.menuList(t, "machine-menu", [
+      { id: "space-new", label: "New space", iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
+      { id: "rename", label: "Rename machine", iconPath: icon("pen"), onPick: () => this.openMachineEdit(machine), isApart: true },
+    ]);
+  }
+
+  /** @param {any} t @param {string} id @param {{ id: string, label: string, iconPath: string, onPick: () => void, isApart?: boolean }[]} items */
+  menuList(t, id, items) {
+    return v_flex().id(id).w_full().p(5).bg(t.popover).text_size(12.8)
       .children(items.map((it) => v_flex()
         .when(Boolean(it.isApart), (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
         .child(h_flex().id(`space-menu-${it.id}`).h(30).px(8).gap(9).rounded(7).items_center().text_color(t.foreground)
@@ -770,6 +768,7 @@ export default class Spaces extends View {
     if (p.edit) return this.renderEdit(t);
     if (p.machineEdit) return this.renderMachineEdit(t);
     if (p.spaceMenu) return this.renderMenu(t);
+    if (p.machineMenu) return this.renderMachineMenu(t);
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
     const sp = spaces();

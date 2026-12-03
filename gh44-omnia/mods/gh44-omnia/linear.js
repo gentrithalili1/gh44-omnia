@@ -6,18 +6,22 @@ import { buildIssueFilter } from "./filters.js";
 
 const ISSUE_LIMIT = 100;
 
+// What a row reads of an issue.
+const ISSUE_FIELDS = `id identifier title url branchName priority createdAt updatedAt
+  state { name type }
+  team { id key }
+  project { id name }
+  assignee { name isMe }
+  labels { nodes { name color } }
+  attachments(first: 10) { nodes { url creator { isMe } metadata } }`;
+
 const ISSUES_QUERY = `query($filter: IssueFilter, $first: Int) {
-  issues(filter: $filter, first: $first, orderBy: updatedAt) {
-    nodes {
-      id identifier title url branchName priority createdAt updatedAt
-      state { name type }
-      team { id key }
-      project { id name }
-      assignee { name isMe }
-      labels { nodes { name color } }
-      attachments(first: 10) { nodes { url creator { isMe } metadata } }
-    }
-  }
+  issues(filter: $filter, first: $first, orderBy: updatedAt) { nodes { ${ISSUE_FIELDS} } }
+}`;
+
+// One issue, as an Overview row: what a list row reads, and its description and comments for the summary.
+const ISSUE_QUERY = `query($id: String!) {
+  issue(id: $id) { ${ISSUE_FIELDS} description comments(first: 20) { nodes { body createdAt user { name } } } }
 }`;
 
 const META_QUERY = `query {
@@ -43,6 +47,8 @@ function toPullRequest({ attachments, isAssignedToMe }) {
   return { prUrl: pr.url, isMyPullRequest: pr.creator ? Boolean(pr.creator.isMe) : isAssignedToMe };
 }
 
+/** @typedef {ReturnType<typeof toIssue>} Issue */
+/** @param {Record<string, any>} n */
 const toIssue = (n) => ({
   id: n.id,
   identifier: n.identifier,
@@ -88,7 +94,7 @@ const parseJson = (text) => {
  * @param {{ query: string, variables?: object, keyFile?: string }} params
  * @returns {Promise<LinearError | { status: "success", data: any }>}
  */
-async function request({ query, variables, keyFile = getKeyFile() }) {
+export async function request({ query, variables, keyFile = getKeyFile() }) {
   try {
     if (!(await readTextFile(keyFile))) return { status: "error", reason: "auth" };
     const r = await exec("curl", [
@@ -158,10 +164,52 @@ export async function removeLinearKey() {
   return r.code === 0 ? { status: "success" } : { status: "error", reason: "failed", message: r.stderr.trim() };
 }
 
+// The issues query's answer (its data) as the list's items.
+/** @param {Record<string, any>} data */
+export function toIssuePage(data) {
+  return { status: /** @type {const} */ ("success"), items: data.issues.nodes.map(toIssue), isCapped: data.issues.nodes.length >= ISSUE_LIMIT };
+}
+
 export async function loadIssues(filters) {
   const r = await request({ query: ISSUES_QUERY, variables: { filter: buildIssueFilter(filters), first: ISSUE_LIMIT } });
   if (r.status !== "success") return r;
-  return { status: "success", items: r.data.issues.nodes.map(toIssue), isCapped: r.data.issues.nodes.length >= ISSUE_LIMIT };
+  return toIssuePage(r.data);
+}
+
+// A comment without its author's name (a removed user, an integration).
+const NO_AUTHOR = "Someone";
+
+// The single-issue query's answer (its data): the list's issue, its description and comments.
+/**
+ * @param {Record<string, any>} data
+ * @returns {import("./context/state.js").LinkedTicket | { status: "error", reason: "notFound" }}
+ */
+export function toLinkedIssue(data) {
+  const n = data?.issue;
+  if (!n) return { status: "error", reason: "notFound" };
+  /** @type {{ body?: string, createdAt?: string, user?: { name?: string } | null }[]} */
+  const comments = n.comments?.nodes ?? [];
+  return {
+    status: "success", issue: toIssue(n), description: n.description ?? "",
+    comments: comments.map((c) => ({ author: c.user?.name || NO_AUTHOR, body: c.body ?? "", createdAt: c.createdAt ?? "" })),
+  };
+}
+
+// Linear answers an unknown ID with an error, not a null issue.
+const NOT_FOUND_MESSAGE = /entity not found|could not find/i;
+
+// A failed single-issue query: an unknown ID reads as notFound; any other failure as it is.
+/** @param {LinearError} error @returns {LinearError | { status: "error", reason: "notFound" }} */
+export function toIssueLoadError(error) {
+  return error.reason === "failed" && NOT_FOUND_MESSAGE.test(error.message ?? "") ? { status: "error", reason: "notFound" } : error;
+}
+
+// One issue by its ID ("WEB-412"), in the list's shape, for an Overview row.
+/** @param {{ id: string }} params @returns {Promise<import("./context/state.js").LinkedTicketResult>} */
+export async function loadIssue({ id }) {
+  const r = await request({ query: ISSUE_QUERY, variables: { id } });
+  if (r.status !== "success") return toIssueLoadError(r);
+  return toLinkedIssue(r.data);
 }
 
 // Teams and open projects for the filter menus.

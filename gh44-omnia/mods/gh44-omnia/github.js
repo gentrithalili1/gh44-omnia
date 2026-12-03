@@ -11,33 +11,36 @@ const THREADS_FETCHED = 50;
 const THREAD_LAST_COMMENTS_FETCHED = 5;
 const GH_TIMEOUT_MS = 60_000;
 
-// One CI state per PR (the last commit's rollup) and the names and results of its first checks, for
-// the case rules on a failing check's name. Each review thread's state, first and last comments, for
-// the comments to address and the replies to my reviews. When the head commit and each latest review
-// were made, for whether there is something new to approve.
+// What a row reads of a PR. One CI state per PR (the last commit's rollup) and the names and results
+// of its first checks, for the case rules on a failing check's name. Each review thread's state, first
+// and last comments, for the comments to address and the replies to my reviews. When the head commit
+// and each latest review were made, for whether there is something new to approve.
+const PULL_REQUEST_FIELDS = `number title url isDraft createdAt additions deletions reviewDecision headRefName mergeable
+  author { login avatarUrl(size: 40) }
+  assignees(first: 5) { nodes { login } }
+  labels(first: 5) { nodes { name color } }
+  reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name combinedSlug } } } }
+  latestReviews(first: 10) { nodes { author { login } state submittedAt } }
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: ${CHECKS_FETCHED}) { nodes {
+    ... on CheckRun { name conclusion } ... on StatusContext { context state }
+  } } } } } }
+  reviewThreads(last: ${THREADS_FETCHED}) { nodes {
+    isResolved
+    first: comments(first: 1) { nodes { author { login __typename } createdAt url } }
+    recent: comments(last: ${THREAD_LAST_COMMENTS_FETCHED}) { nodes { author { login __typename } createdAt url } }
+  } }`;
+
 const SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
   search(query: $q, type: ISSUE_ADVANCED, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
-    nodes {
-      ... on PullRequest {
-        number title url isDraft createdAt additions deletions reviewDecision headRefName mergeable
-        author { login avatarUrl(size: 40) }
-        assignees(first: 5) { nodes { login } }
-        labels(first: 5) { nodes { name color } }
-        reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } ... on Team { name combinedSlug } } } }
-        latestReviews(first: 10) { nodes { author { login } state submittedAt } }
-        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: ${CHECKS_FETCHED}) { nodes {
-          ... on CheckRun { name conclusion } ... on StatusContext { context state }
-        } } } } } }
-        reviewThreads(last: ${THREADS_FETCHED}) { nodes {
-          isResolved
-          first: comments(first: 1) { nodes { author { login __typename } createdAt url } }
-          recent: comments(last: ${THREAD_LAST_COMMENTS_FETCHED}) { nodes { author { login __typename } createdAt url } }
-        } }
-      }
-    }
+    nodes { ... on PullRequest { ${PULL_REQUEST_FIELDS} } }
   }
+}`;
+
+// One PR, as an Overview row: what a list row reads, its state (merged or closed too) and its body for the summary.
+const PULL_REQUEST_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PULL_REQUEST_FIELDS} state body } }
 }`;
 
 const CI_BY_ROLLUP = { SUCCESS: "passing", FAILURE: "failing", ERROR: "failing", PENDING: "pending", EXPECTED: "pending" };
@@ -83,6 +86,8 @@ const toReviewThread = (t) => {
 const toReviews = (reviews) => (reviews?.nodes ?? []).filter((r) => r.author?.login)
   .map((r) => ({ author: r.author.login, state: r.state ?? "", submittedAt: r.submittedAt ?? "" }));
 
+/** @typedef {ReturnType<typeof toPullRequest>} PullRequest */
+/** @param {Record<string, any>} pr */
 export const toPullRequest = (pr) => {
   const requested = (pr.reviewRequests?.nodes ?? []).map((r) => r.requestedReviewer).filter(Boolean);
   return {
@@ -264,8 +269,27 @@ export async function removeWorktree({ main, path, branch, machine }) {
   return { status: "removed" };
 }
 
-// owner/name from a PR's URL: https://github.com/o/n/pull/15.
-const PULL_REQUEST_REPO = /github\.com\/([^/]+\/[^/]+)\/pull\//;
+// Which PR a URL names (https://github.com/o/n/pull/15); null for a URL that is not a PR's.
+const PULL_REQUEST_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+/** @param {string} url @returns {{ owner: string, name: string, number: number } | null} */
+export function getPullRequestRef(url) {
+  const match = PULL_REQUEST_URL.exec(url);
+  return match ? { owner: match[1], name: match[2], number: Number(match[3]) } : null;
+}
+
+// The PR's own URL, rebuilt from what a link names (a Linear attachment's may carry more); null when it names none.
+/** @param {string} url */
+export function toPullRequestUrl(url) {
+  const ref = getPullRequestRef(url);
+  return ref ? `https://github.com/${ref.owner}/${ref.name}/pull/${ref.number}` : null;
+}
+
+// owner/name from a PR's URL.
+/** @param {string} url @returns {string | null} */
+export const getPullRequestRepo = (url) => {
+  const ref = getPullRequestRef(url);
+  return ref ? `${ref.owner}/${ref.name}` : null;
+};
 
 // Asks a PR's reviewers to review it again: GitHub requests their review anew. An error's detail is
 // gh's raw output (or the bad URL); the caller picks the copy.
@@ -275,7 +299,7 @@ const PULL_REQUEST_REPO = /github\.com\/([^/]+\/[^/]+)\/pull\//;
  * @returns {Promise<{ status: "success" } | { status: "error", reason: NudgeFailure, detail: string }>}
  */
 export async function nudgeReviewers({ pr, reviewers }) {
-  const repo = pr.url.match(PULL_REQUEST_REPO)?.[1];
+  const repo = getPullRequestRepo(pr.url);
   if (!repo) return { status: "error", reason: "notPullRequest", detail: pr.url };
   try {
     const r = await exec("gh", ["pr", "edit", String(pr.number), "--repo", repo, "--add-reviewer", reviewers.join(",")], { timeout: GH_TIMEOUT_MS });
@@ -324,21 +348,65 @@ export async function loadGithubLogin() {
   return r.code === 0 ? r.stdout.trim() : null;
 }
 
+// A page of the search's answer (its data) as the list's items.
+/**
+ * @param {Record<string, any>} data
+ * @returns {{ status: "success", items: PullRequest[], total: number, cursor: string | null, hasMore: boolean }}
+ */
+export function toPullRequestPage(data) {
+  const search = data.search;
+  return {
+    status: "success",
+    items: search.nodes.filter((n) => n.number).map(toPullRequest),
+    total: search.issueCount,
+    cursor: search.pageInfo.endCursor,
+    hasMore: search.pageInfo.hasNextPage,
+  };
+}
+
 // One page of PRs for a search query. `after` is the previous page's cursor.
 export async function loadPullRequests({ query, after = null }) {
   try {
     const args = ["api", "graphql", "-f", `query=${SEARCH_QUERY}`, "-f", `q=${query}`, "-F", `first=${PAGE_SIZE}`, ...(after ? ["-f", `after=${after}`] : [])];
     const r = await exec("gh", args, { timeout: GH_TIMEOUT_MS });
     if (r.code !== 0) return toFailure(r.stderr || r.stdout);
-    const search = JSON.parse(r.stdout).data.search;
-    return {
-      status: "success",
-      items: search.nodes.filter((n) => n.number).map(toPullRequest),
-      total: search.issueCount,
-      cursor: search.pageInfo.endCursor,
-      hasMore: search.pageInfo.hasNextPage,
-    };
+    return toPullRequestPage(JSON.parse(r.stdout).data);
   } catch (error) {
-    return { status: "error", reason: "failed", message: String(error?.message ?? error) };
+    return { status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("failed"), message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** @typedef {import("./context/state.js").PullRequestState} PullRequestState */
+
+// A PR's own state: merged and closed ones too, a draft as its own.
+/** @param {{ state?: string, isDraft?: boolean }} pr @returns {PullRequestState} */
+const toPullRequestState = (pr) => {
+  if (pr.state === "MERGED") return "merged";
+  if (pr.state === "CLOSED") return "closed";
+  return pr.isDraft ? "draft" : "open";
+};
+
+// The single-PR query's answer (its data): the list's item, its state and body.
+/**
+ * @param {Record<string, any>} data
+ * @returns {import("./context/state.js").LinkedPullRequest | { status: "error", reason: "notFound" }}
+ */
+export function toLinkedPullRequest(data) {
+  const pr = data?.repository?.pullRequest;
+  if (!pr) return { status: "error", reason: "notFound" };
+  return { status: "success", pr: toPullRequest(pr), state: toPullRequestState(pr), body: pr.body ?? "" };
+}
+
+// One PR by its URL (any repo), in the list's shape, for an Overview row.
+/** @param {{ url: string }} params @returns {Promise<import("./context/state.js").LinkedPullRequestResult>} */
+export async function loadPullRequest({ url }) {
+  const ref = getPullRequestRef(url);
+  if (!ref) return { status: "error", reason: "notFound" };
+  try {
+    const r = await exec("gh", ["api", "graphql", "-f", `query=${PULL_REQUEST_QUERY}`, "-f", `owner=${ref.owner}`, "-f", `name=${ref.name}`, "-F", `number=${ref.number}`], { timeout: GH_TIMEOUT_MS });
+    if (r.code !== 0) return toFailure(r.stderr || r.stdout);
+    return toLinkedPullRequest(JSON.parse(r.stdout).data);
+  } catch (error) {
+    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
   }
 }

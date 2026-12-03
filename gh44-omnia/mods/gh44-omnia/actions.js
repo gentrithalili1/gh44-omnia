@@ -1,6 +1,6 @@
 // Starting a gh44 skill in a new Claude tab: here, in the background, or in the ticket's worktree.
 // Also Ask, the gh44 installs and uninstall, and the Omnia sidebar switch.
-import { run, spaces, agents, appHome, home, notify, exec, readTextFile, layout, setShared } from "herdr";
+import { run, spaces, agents, panes, appHome, home, notify, exec, readTextFile, layout, setShared } from "herdr";
 import { OMNIA_SIDEBAR_STORE, getSidebarLayout } from "./omnia-sidebar.js";
 import { getWorktreesRoot, getWorktreePath } from "./worktree-path.js";
 import { getCheckoutFolder, getGh44ReposFolder } from "./gh44-folder.js";
@@ -166,11 +166,18 @@ const STATUS_RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 // "#123 code-review"), or anywhere in a space on its branch. The most urgent one wins.
 export function findAgentFor({ label, branch }) {
   const branchSpaces = new Set(spaces().filter((s) => branch && s.branch === branch).map((s) => s.id));
-  const matches = agents().filter((a) => a.tab_name?.startsWith(`${label} `) || branchSpaces.has(a.space));
+  // A pane checked out on the branch too: a lead's child in its worktree sits in the lead's tab.
+  const branchPanes = new Set(panes().filter((p) => branch && p.branch === branch).map((p) => p.pane));
+  const matches = agents().filter((a) => a.tab_name?.startsWith(`${label} `) || branchSpaces.has(a.space) || branchPanes.has(a.pane));
   return matches.sort((a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9) || b.seq - a.seq)[0] ?? null;
 }
 
+// Its own pane, so a child in a lead's tab gets the focus, not the lead.
 export function focusAgent(agent) {
+  if (agent.pane) {
+    run("pane.focus", { pane: agent.pane });
+    return;
+  }
   run("space.select", { id: agent.space });
   run("tab.select", { id: agent.tab });
 }
@@ -182,19 +189,20 @@ export function focusAgent(agent) {
 // isBackground: open the tab without switching to it (reviews). isWorktree: in the ticket's worktree.
 // shouldMoveToInProgress: the Linear setting that lets a work skill move the ticket.
 // Ask runs as startAsk. Resolves once a new worktree's branch is ready and its dialog is open.
+// From the New agent box: prompt is the task as edited there, space the space picked for a new tab.
 /**
  * @param {{ skill: string, target: { ref: string, label: string } & Record<string, any>, role?: import("./settings.js").SkillRole, isWorktree?: boolean, isBackground?: boolean,
- *   shouldMoveToInProgress?: boolean }} params
+ *   shouldMoveToInProgress?: boolean, prompt?: string | null, space?: string | null }} params
  */
-export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true }) {
+export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true, prompt: edited = null, space: pickedSpace = null }) {
   if (skill === ASK_ACTION) {
     startAsk(target);
     return;
   }
   const ref = role === "review" && target.prRef ? target.prRef : target.ref;
-  const prompt = `/${skill} ${ref}`;
+  const prompt = edited || `/${skill} ${ref}`;
   const name = `${target.label} ${shortSkill(skill)}`;
-  const space = spaces().find((s) => s.active);
+  const space = spaces().find((s) => (pickedSpace ? s.id === pickedSpace : s.active));
   if (shouldMoveIssue({ isOn: shouldMoveToInProgress, role, issue: target.issue })) void startIssue(target.issue);
   if (isWorktree && target.space) {
     run("tab.new", { name, space: target.space, folder: target.worktree, argv: ["claude", prompt], focus: !isBackground });
@@ -205,7 +213,7 @@ export async function startSkill({ skill, target, role = "other", isWorktree = f
     await startInWorktree({ target, name, prompt });
     return;
   }
-  run("tab.new", { name, space: space?.id, argv: ["claude", prompt], focus: !isBackground, ...(target.folder ? { folder: target.folder } : {}) });
+  run("tab.new", { name, space: space?.id, argv: ["claude", prompt], focus: !isBackground, ...(target.folder && !pickedSpace ? { folder: target.folder } : {}) });
   if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
 }
 

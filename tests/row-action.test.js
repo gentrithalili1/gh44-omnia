@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
+import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getFocusedLead, getRowBoxStart } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
 const githubLink = { label: "Open in GitHub", icon: "github" };
@@ -143,6 +143,38 @@ test("a done agent: done, and the button is the case's main action again", () =>
   assert.equal(action({ isMergeReady: true, agent: { status: "done", tabName: "#14 plan", since: null } }).kind, "merge");
 });
 
+// An Overview row: its agent is the focused one, so the button runs the case's skill there.
+const inAgent = ({ status, since = null, ...params }) => action({
+  skill: "gh44-address-review", now: NOW, runsInAgent: true, agent: { status, tabName: "WEB-412 implement", since }, ...params,
+});
+
+test("a row that runs in its agent: a working agent shows working and runs nothing; an idle one gives the case's skill", () => {
+  const working = inAgent({ status: "working", since: NOW - 12 * MINUTE });
+  assert.equal(working.kind, "agent");
+  assert.equal(working.label, "working");
+  assert.equal(working.skill, null);
+  assert.deepEqual(working.status, { tone: "working", text: "working", elapsed: "12m" });
+  const idle = inAgent({ status: "idle" });
+  assert.equal(idle.kind, "skill");
+  assert.equal(idle.label, "address-review");
+  assert.equal(idle.tip, "/gh44-address-review in WEB-412 implement");
+  assert.deepEqual(idle.status, { tone: "idle", text: "idle", elapsed: null });
+});
+
+test("a row that runs in its agent: a done agent hands the button to its case's after done, like the GitHub tab", () => {
+  const done = inAgent({ status: "done", afterDone: "gh44-code-review" });
+  assert.equal(done.kind, "skill");
+  assert.equal(done.skill, "gh44-code-review");
+  assert.deepEqual(done.status, { tone: "done", text: "done", elapsed: null });
+  assert.equal(inAgent({ status: "done" }).skill, "gh44-address-review");
+});
+
+test("a row that runs in its agent: one that needs you is answered first; a space on its branch is not resumed", () => {
+  assert.equal(inAgent({ status: "blocked" }).label, "answer");
+  assert.equal(inAgent({ status: "idle", spaceName: "web-412" }).kind, "skill");
+  assert.equal(inAgent({ status: "idle", skill: "ask" }).tip, "Asks WEB-412 implement to read it and wait for your questions");
+});
+
 test("no start time from Herdr: no elapsed time", () => {
   assert.equal(agentOn({ status: "working" }).status.elapsed, null);
   assert.equal(action({ skill: "gh44-plan" }).status, null);
@@ -239,6 +271,7 @@ test("details: a PR's status is its merge state, checks, review decision, size a
     ["Merge", "conflicts", "danger"],
     ["Checks", "failing", "danger"],
     ["Review", "changes requested", "danger"],
+    ["Author", "me", null],
     ["Size", "+44 −6", null],
     ["Branch", "install-no-sudo", null],
   ]);
@@ -252,6 +285,30 @@ test("details: a PR's status is its merge state, checks, review decision, size a
 const ticket = (params) => ({
   identifier: "THU-1", state: "In Progress", stateType: "started", priority: 2, project: "Omnia", assignee: "Gentrit",
   prUrl: null, isMyPullRequest: true, branch: "thu-1-strip-bay", ...params,
+});
+
+test("details: a PR's status names failing checks, reviewers, requested reviews, open threads, age, last commit and labels", () => {
+  const d = details({ row: prRow({
+    ci: "failing", failingChecks: ["lint", "e2e"],
+    reviews: [{ author: "bo", state: "APPROVED", submittedAt: "" }, { author: "cy", state: "CHANGES_REQUESTED", submittedAt: "" }],
+    requestedUsers: ["dee"], requestedTeams: [{ value: "o/fe", label: "FE" }],
+    threads: [{ isResolved: false, authors: ["bo"], last: null }, { isResolved: true, authors: ["bo"], last: null }],
+    createdAt: "2026-11-22T12:00:00Z", headCommittedAt: "2026-11-25T10:00:00Z", labels: ["bug", "ui"],
+  }) });
+  const rows = Object.fromEntries(d.status.map((r) => [r.label, r.value]));
+  assert.equal(rows.Checks, "failing · lint, e2e");
+  assert.equal(rows.Reviewers, "bo approved, cy changes");
+  assert.equal(rows.Requested, "dee, FE");
+  assert.equal(rows.Threads, "1 open");
+  assert.equal(rows.Opened, "3d ago");
+  assert.equal(rows["Last commit"], "2h ago");
+  assert.equal(rows.Labels, "bug, ui");
+});
+
+test("details: a ticket's status adds its team, labels, created and updated when known", () => {
+  const d = details({ row: { kind: "issue", issue: ticket({ team: "THU", labels: ["bug"], createdAt: "2026-11-20T12:00:00Z", updatedAt: "2026-11-25T11:30:00Z" }) } });
+  const rows = Object.fromEntries(d.status.map((r) => [r.label, r.value]));
+  assert.deepEqual([rows.Team, rows.Labels, rows.Created, rows.Updated], ["THU", "bug", "5d ago", "30m ago"]);
 });
 
 test("details: a ticket's status is its state, priority, project, assignee, PR and branch; unknown ones leave", () => {
@@ -597,4 +654,37 @@ test("a PR's rule facts: its failing checks, labels, author and lines changed; a
   assert.deepEqual(getPullRequestRuleFacts({ failingChecks: ["lint"], labels: ["bug"], author: "ana", additions: 400, deletions: 120 }),
     { failingChecks: ["lint"], labels: ["bug"], author: "ana", size: 520, priority: null });
   assert.deepEqual(getIssueRuleFacts({ labels: ["bug"], priority: 1 }), { failingChecks: [], labels: ["bug"], author: null, size: null, priority: 1 });
+});
+
+test("the focused lead: the focused agent when it has live children, else the lead of the focused child; only on this computer", () => {
+  const terminals = [{ address: "t1" }, { address: "t2", parent: "t1", state: "live" }, { address: "t3", parent: "t1", state: "exited" }, { address: "t4" }, { address: "vps/t5" }, { address: "vps/t6", parent: "vps/t5", state: "live" }];
+  assert.equal(getFocusedLead({ agent: "t1", terminals }), "t1");
+  assert.equal(getFocusedLead({ agent: "t2", terminals }), "t1");
+  assert.equal(getFocusedLead({ agent: "t3", terminals }), null);
+  assert.equal(getFocusedLead({ agent: "t4", terminals }), null);
+  assert.equal(getFocusedLead({ agent: null, terminals }), null);
+  assert.equal(getFocusedLead({ agent: "vps/t5", terminals }), null);
+});
+
+test("a row's New agent box: the case's worktree on the row's branch, else the repo's space, else the focused one", () => {
+  const ticket = { ref: "THU-5022", branch: "thu-5022", main: "/repo", folderName: "THU-5022" };
+  const box = (params) => getRowBoxStart({ skill: "gh44-plan", role: "work", place: "here", target: ticket, repoSpace: "s-repo", focusedSpace: "s-other", ...params });
+  assert.deepEqual(box({ place: "worktree" }), {
+    task: "/gh44-plan THU-5022", branch: "thu-5022", repo: "/repo", canWorktree: true, worktreeName: "THU-5022", where: "worktree", space: null,
+  });
+  assert.equal(box({ place: "ask" }).where, "worktree");
+  assert.deepEqual([box({}).where, box({}).space], ["space", "s-repo"]);
+  // The repo has no space open: a worktree, not the focused space of another repo.
+  assert.equal(box({ repoSpace: null }).where, "worktree");
+  // No branch to make a worktree on: the focused space.
+  const noBranch = box({ target: { ref: "THU-1", folder: "/repo" }, repoSpace: null, place: "worktree" });
+  assert.deepEqual([noBranch.where, noBranch.space, noBranch.canWorktree], ["space", "s-other", false]);
+});
+
+test("a row's New agent box: a review skill gets the PR, and a PR's branch names its worktree", () => {
+  const pr = { ref: "https://x/pull/41", prRef: "https://x/pull/41", folder: "/repo", prBranch: "omnia/context-tab" };
+  const start = getRowBoxStart({ skill: "gh44-code-review", role: "review", place: "here", target: pr, repoSpace: "s1", focusedSpace: null });
+  assert.equal(start.task, "/gh44-code-review https://x/pull/41");
+  assert.equal(start.branch, "omnia/context-tab");
+  assert.equal(start.canWorktree, false);
 });

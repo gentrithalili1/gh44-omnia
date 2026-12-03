@@ -16,13 +16,13 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
-## Running
+## Terminals
 
-The sidebar's **Running** list, under Agents, shows every terminal that runs a program in front of its shell (a dev server, docker, a watcher), in any space. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or the stop button to press ctrl+c. Idle shells and agents stay out. Ports are read on this computer only.
+The sidebar's **Terminals** list, under Agents, shows every terminal that is not an agent, in any space: the ones running a program in front of their shell (a dev server, docker, a watcher) and the idle ones at their prompt. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or right-click › Stop to press ctrl+c. Ports are read on this computer only. The menu beside the title shows All, Running, Idle or Scripts.
 
-Its **Scripts** view lists the `package.json` scripts of the shown space's project: the focused folder's package and the ones above it, recently run first, with a filter. The play button runs a script with the project's package manager in a new tab named after it. Running shows by default while something runs; otherwise Scripts does.
+**Scripts** lists the `package.json` scripts of the shown space's project: the focused folder's package and the ones above it, recently run first, with a filter. The play button runs a script with the project's package manager in a new tab named after it.
 
-Spaces, Agents and Running fold to their header with the chevron beside their name.
+Spaces, Agents and Terminals fold to their header with the chevron beside their name.
 
 ## On-call
 

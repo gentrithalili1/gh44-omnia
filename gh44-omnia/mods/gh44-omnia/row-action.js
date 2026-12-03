@@ -39,7 +39,7 @@ const toEpochMs = (time) => (time < EPOCH_MS_FLOOR ? time * SECOND_MS : time);
 
 // "12m", "2h", "3d".
 /** @param {number} ms */
-const formatElapsed = (ms) => {
+export const formatElapsed = (ms) => {
   const minutes = Math.max(1, Math.floor(ms / MINUTE_MS));
   if (minutes < MINUTES_PER_HOUR) return `${minutes}m`;
   const hours = Math.floor(minutes / MINUTES_PER_HOUR);
@@ -62,9 +62,10 @@ const getAgentStatus = ({ agent, now }) => {
   }
 };
 
-// What the main button does with its skill, on hover.
-/** @param {{ skill: string, target: { worktree?: string }, place: RunPlace, isBackground: boolean }} params */
-const getSkillTip = ({ skill, target, place, isBackground }) => {
+// What the main button does with its skill, on hover. inAgent: the agent tab it is sent to (an Overview row).
+/** @param {{ skill: string, target: { worktree?: string }, place: RunPlace, isBackground: boolean, inAgent: string | null }} params */
+const getSkillTip = ({ skill, target, place, isBackground, inAgent }) => {
+  if (inAgent !== null) return skill === ASK_ACTION ? `Asks ${inAgent} to read it and wait for your questions` : `/${skill} in ${inAgent}`;
   if (skill === ASK_ACTION) return ASK_DESCRIPTION;
   if (place === "worktree") return target.worktree ? `/${skill} in this ticket's worktree (${target.worktree.split("/").pop()})` : `/${skill} in a new worktree`;
   if (place === "ask") return `/${skill}: asks first, new worktree or this space`;
@@ -107,12 +108,14 @@ const getAgentAction = ({ agent, isKeepingAgent }) => {
 // (afterDone: its main action when null, AFTER_DONE_NOTHING keeps the agent's tab), skips the space
 // and shows in the status line.
 // skill: a skill or a link entry. links: the row's link entries (getPullRequestLinks).
+// runsInAgent: an Overview row, whose agent is the focused one: its skill is sent to that agent, so only
+// an agent that needs you or is at work takes the button (and no space is resumed).
 // Returns, as skill, the skill or link entry the button runs (kind skill, link or nudge), else null.
 /**
  * @param {{
  *   isPreparing: boolean, agent: RowAgent | null, spaceName: string | null, isMergeReady: boolean, skill: string | null,
  *   link: RowLink, place: RunPlace, isBackground: boolean, target: { label: string, worktree?: string }, now?: number,
- *   afterDone?: import("./settings.js").AfterDone, links?: RowLinkEntry[],
+ *   afterDone?: import("./settings.js").AfterDone, links?: RowLinkEntry[], runsInAgent?: boolean,
  * }} params
  * @returns {RowAction & { skill: string | null }}
  */
@@ -125,19 +128,20 @@ export function getRowAction({ agent, now = Date.now(), afterDone = null, ...fac
 }
 
 /** @param {Omit<Parameters<typeof getRowAction>[0], "now" | "afterDone"> & { isKeepingAgent: boolean }} params @returns {RowAction} */
-function getMainAction({ isPreparing, agent, spaceName, isMergeReady, skill, link, place, isBackground, target, isKeepingAgent, links = [] }) {
+function getMainAction({ isPreparing, agent, spaceName, isMergeReady, skill, link, place, isBackground, target, isKeepingAgent, links = [], runsInAgent = false }) {
   if (isPreparing) return toAction({ kind: "preparing", label: "preparing", icon: "branch", isLoading: true, tip: `Preparing the ${target.label} worktree` });
-  const agentAction = getAgentAction({ agent, isKeepingAgent });
+  const isAgentBusy = agent?.status === "blocked" || agent?.status === "working";
+  const agentAction = runsInAgent && !isAgentBusy ? null : getAgentAction({ agent, isKeepingAgent });
   if (agentAction) return agentAction;
   if (isMergeReady) return toAction({ kind: "merge", label: "merge", icon: "github", style: "suggested", tip: "Open on GitHub to merge" });
-  if (spaceName && agent?.status !== "done") return toAction({ kind: "resume", label: "resume", icon: "resume", tip: `Go to ${spaceName}` });
+  if (spaceName && !runsInAgent && agent?.status !== "done") return toAction({ kind: "resume", label: "resume", icon: "resume", tip: `Go to ${spaceName}` });
   const linkLook = skill ? getLinkEntry(skill) : null;
   const linkEntry = linkLook ? links.find((l) => l.entry === skill) : undefined;
   if (!skill || (linkLook && !linkEntry)) return toAction({ kind: "link", label: "open", icon: link.icon, tip: `${link.label} (no skill picked for this row in ⚙ settings)` });
   if (linkLook && linkEntry) return toAction({ kind: linkEntry.url ? "link" : "nudge", label: linkLook.short, icon: linkEntry.icon, tip: linkEntry.tip, url: linkEntry.url });
   return toAction({
     kind: "skill", label: shortSkill(skill), icon: place === "worktree" ? "branch" : "play", style: "suggested",
-    tip: getSkillTip({ skill, target, place, isBackground }),
+    tip: getSkillTip({ skill, target, place, isBackground, inAgent: runsInAgent && agent ? agent.tabName : null }),
   });
 }
 
@@ -233,7 +237,8 @@ export function getNewlyBlocked({ previous, rows }) {
  *   | { kind: "agent" }
  *   | { kind: "details" }
  *   | { kind: "editCase" }
- *   | { kind: "command", id: string, label: string, icon: string, command: string }} RowMenuItem
+ *   | { kind: "command", id: string, label: string, icon: string, command: string }
+ *   | { kind: "rowAction", id: import("./context/state.js").LinkRowAction, label: string, icon: string }} RowMenuItem
  */
 /** @typedef {{ id: "suggested" | "other" | "links" | "more", title: string | null, items: RowMenuItem[] }} RowMenuSection */
 
@@ -569,9 +574,10 @@ export function getTicketActions({ skills, issue }) {
 // owner: whose PR it is ("my PR"), null for a ticket without one. agent: null when no agent or worktree is known.
 /** @typedef {{ owner: string | null, suggested: DetailSuggestion[], links: DetailLink[], status: DetailRow[], agent: DetailRow[] | null }} RowDetails */
 /**
- * @typedef {PullRequestFactsShape & { branch: string, isDraft: boolean, requestedUsers: string[], requestedTeams: unknown[] }} DetailPullRequest
+ * @typedef {PullRequestFactsShape & { branch: string, isDraft: boolean, requestedUsers: string[], requestedTeams: ({ label: string } | unknown)[],
+ *   reviews?: import("./filters.js").Review[], failingChecks?: string[], labels?: string[], headCommittedAt?: string | null }} DetailPullRequest
  * @typedef {{ state: string, stateType: string, priority: number, project: string | null, assignee: string | null, prUrl: string | null,
- *   isMyPullRequest: boolean, branch: string | null }} DetailIssue
+ *   isMyPullRequest: boolean, branch: string | null, team?: string, labels?: string[], createdAt?: string, updatedAt?: string }} DetailIssue
  * @typedef {{ kind: "pullRequest", pr: DetailPullRequest, groupId: PullRequestGroupId, login: string | null } | { kind: "issue", issue: DetailIssue }
  *   | { kind: "decision", decision: Decision }} DetailRowSource
  */
@@ -653,14 +659,54 @@ const REVIEW_STATUS = {
   REVIEW_REQUIRED: { value: "review required", tone: "warning" },
 };
 
-/** @param {DetailPullRequest} pr @returns {DetailRow[]} */
-const getPullRequestStatus = (pr) => [
-  toRow({ text: "Merge", value: pr.hasConflicts ? "conflicts" : "no conflicts", tone: pr.hasConflicts ? "danger" : "success" }),
-  toRow({ text: "Checks", ...(CHECKS_STATUS[pr.ci] ?? NO_CHECKS) }),
-  toRow({ text: "Review", ...((pr.decision ? REVIEW_STATUS[pr.decision] : null) ?? { value: "no decision", tone: "dim" }) }),
-  toRow({ text: "Size", value: `+${pr.additions} −${pr.deletions}`, parts: getFactParts(`+${pr.additions} −${pr.deletions}`) }),
-  ...(pr.branch ? [toRow({ text: "Branch", value: pr.branch, isMono: true })] : []),
-];
+/** @type {Record<string, string>} */
+const REVIEW_STATE_TEXT = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented", DISMISSED: "dismissed" };
+
+// "3d ago". null: no or a bad date.
+/** @param {{ iso: string | null | undefined, now: number }} params */
+const formatAgo = ({ iso, now }) => {
+  const at = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(at) ? `${formatElapsed(now - at)} ago` : null;
+};
+
+// "ana approved, bo changes": each reviewer's latest review.
+/** @param {import("./filters.js").Review[]} reviews */
+const formatReviews = (reviews) => reviews.map((r) => `${r.author} ${REVIEW_STATE_TEXT[r.state] ?? r.state.toLowerCase()}`).join(", ");
+
+/** @param {unknown} team @returns {string | null} */
+const getTeamLabel = (team) => (team && typeof team === "object" && "label" in team && typeof team.label === "string" ? team.label : null);
+
+// The checks' state, with the failing ones named.
+/** @param {DetailPullRequest} pr */
+const getChecksRow = (pr) => {
+  const checks = CHECKS_STATUS[pr.ci] ?? NO_CHECKS;
+  const failing = pr.ci === "failing" ? pr.failingChecks ?? [] : [];
+  return toRow({ text: "Checks", value: failing.length > 0 ? `${checks.value} · ${failing.join(", ")}` : checks.value, tone: checks.tone });
+};
+
+// Merge state, checks and review first, then who reviews, open threads, who and when, size, labels, branch. Unknown ones leave.
+/** @param {{ pr: DetailPullRequest, now: number }} params @returns {DetailRow[]} */
+const getPullRequestStatus = ({ pr, now }) => {
+  const requested = [...pr.requestedUsers, ...pr.requestedTeams.map(getTeamLabel).filter((label) => label !== null)];
+  const openThreads = (pr.threads ?? []).filter((t) => !t.isResolved).length;
+  const opened = formatAgo({ iso: pr.createdAt, now });
+  const lastCommit = formatAgo({ iso: pr.headCommittedAt, now });
+  const labels = pr.labels ?? [];
+  return [
+    toRow({ text: "Merge", value: pr.hasConflicts ? "conflicts" : "no conflicts", tone: pr.hasConflicts ? "danger" : "success" }),
+    getChecksRow(pr),
+    toRow({ text: "Review", ...((pr.decision ? REVIEW_STATUS[pr.decision] : null) ?? { value: "no decision", tone: "dim" }) }),
+    ...((pr.reviews ?? []).length > 0 ? [toRow({ text: "Reviewers", value: formatReviews(pr.reviews ?? []) })] : []),
+    ...(requested.length > 0 ? [toRow({ text: "Requested", value: requested.join(", ") })] : []),
+    ...(openThreads > 0 ? [toRow({ text: "Threads", value: `${openThreads} open`, tone: "warning" })] : []),
+    ...(pr.author ? [toRow({ text: "Author", value: pr.author })] : []),
+    ...(opened ? [toRow({ text: "Opened", value: opened })] : []),
+    ...(lastCommit ? [toRow({ text: "Last commit", value: lastCommit })] : []),
+    toRow({ text: "Size", value: `+${pr.additions} −${pr.deletions}`, parts: getFactParts(`+${pr.additions} −${pr.deletions}`) }),
+    ...(labels.length > 0 ? [toRow({ text: "Labels", value: labels.join(", ") })] : []),
+    ...(pr.branch ? [toRow({ text: "Branch", value: pr.branch, isMono: true })] : []),
+  ];
+};
 
 // A Linear state's tone by its type: started amber, done green, canceled dim, the rest plain.
 /** @type {Record<string, FactTone>} */
@@ -669,15 +715,22 @@ const STATE_TONE = { started: "warning", completed: "success", canceled: "dim" }
 /** @type {Record<number, FactTone>} */
 const PRIORITY_TONE = { 0: "dim", 1: "danger", 2: "warning" };
 
-/** @param {DetailIssue} issue @returns {DetailRow[]} */
-const getIssueStatus = (issue) => {
+/** @param {{ issue: DetailIssue, now: number }} params @returns {DetailRow[]} */
+const getIssueStatus = ({ issue, now }) => {
   const priority = PRIORITY_OPTIONS.find((p) => p.value === issue.priority);
+  const labels = issue.labels ?? [];
+  const created = formatAgo({ iso: issue.createdAt, now });
+  const updated = formatAgo({ iso: issue.updatedAt, now });
   return [
     toRow({ text: "State", value: issue.state, tone: STATE_TONE[issue.stateType] ?? null }),
     ...(priority ? [toRow({ text: "Priority", value: priority.label, tone: PRIORITY_TONE[priority.value] ?? null })] : []),
     ...(issue.project ? [toRow({ text: "Project", value: issue.project })] : []),
+    ...(issue.team ? [toRow({ text: "Team", value: issue.team })] : []),
     toRow({ text: "Assignee", value: issue.assignee ?? UNASSIGNED, tone: issue.assignee ? null : "dim" }),
+    ...(labels.length > 0 ? [toRow({ text: "Labels", value: labels.join(", ") })] : []),
     ...(issue.prUrl ? [toRow({ text: "PR", value: `#${issue.prUrl.split("/").pop()}`, isMono: true, url: issue.prUrl })] : []),
+    ...(created ? [toRow({ text: "Created", value: created })] : []),
+    ...(updated ? [toRow({ text: "Updated", value: updated })] : []),
     ...(issue.branch ? [toRow({ text: "Branch", value: issue.branch, isMono: true })] : []),
   ];
 };
@@ -755,13 +808,13 @@ const getRowFacts = ({ row, now }) => {
     case "pullRequest": return {
       tab: /** @type {const} */ ("github"),
       facts: getPullRequestCaseFacts(row),
-      status: getPullRequestStatus(row.pr),
+      status: getPullRequestStatus({ pr: row.pr, now }),
       owner: isMyPullRequest({ pr: row.pr, login: row.login }) ? "my PR" : "someone else's PR",
     };
     case "issue": return {
       tab: /** @type {const} */ ("linear"),
       facts: getIssueCaseFacts(row.issue),
-      status: getIssueStatus(row.issue),
+      status: getIssueStatus({ issue: row.issue, now }),
       owner: row.issue.prUrl ? (row.issue.isMyPullRequest ? "my PR" : "someone else's PR") : null,
     };
     case "decision": return {
@@ -807,3 +860,37 @@ export function getRowDetails({ row, skills, menu, agent, worktree, repoMain, ma
   });
   return { owner, suggested, links, status, agent: getAgentRows({ agent, worktree, repoMain, now }) };
 }
+
+// The lead the focused agent belongs to: itself when it has live children (herdr-child), else the
+// parent of a focused child. Only on this computer: herdr-child starts children here. A row's skill
+// then starts under that lead, through the New agent box.
+/**
+ * @param {{ agent: string | null, terminals: { address: string, parent?: string | null, state?: string }[] }} params
+ * @returns {string | null}
+ */
+export const getFocusedLead = ({ agent, terminals }) => {
+  if (!agent || agent.includes("/")) return null;
+  const isLive = (/** @type {{ state?: string }} */ t) => !t.state || t.state === "live";
+  if (terminals.some((t) => t.parent === agent && isLive(t))) return agent;
+  const self = terminals.find((t) => t.address === agent);
+  return self?.parent && isLive(self) && !self.parent.includes("/") ? self.parent : null;
+};
+
+// Where a row's New agent box starts: a new worktree on the row's branch when the case runs there
+// (or asks), or when the repo has no space open; else the repo's own space, then the focused one.
+// The task is the skill on the row's ref (a review skill gets the PR's).
+/**
+ * @param {{ skill: string, role: import("./settings.js").SkillRole, place: string,
+ *   target: { ref: string, prRef?: string, main?: string, folder?: string, branch?: string, prBranch?: string, worktree?: string, folderName?: string },
+ *   repoSpace: string | null, focusedSpace: string | null }} params
+ */
+export const getRowBoxStart = ({ skill, role, place, target, repoSpace, focusedSpace }) => {
+  const ref = role === "review" && target.prRef ? target.prRef : target.ref;
+  const branch = target.branch ?? target.prBranch ?? null;
+  const canWorktree = Boolean(target.worktree || (target.branch && target.main));
+  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  return {
+    task: `/${skill} ${ref}`, branch, repo: target.main ?? target.folder ?? null, canWorktree, worktreeName: target.folderName ?? branch,
+    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : repoSpace ?? focusedSpace,
+  };
+};

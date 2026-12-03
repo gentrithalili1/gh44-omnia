@@ -1,7 +1,8 @@
 // A row's details: the Omnia mod opened as a dialog (props().dialog === ROW_DETAILS_DIALOG) when a
-// row is clicked, or on Space. Its case's suggestions with a reason each, its links and own actions
-// (an On-call row's report, Continue, re-run), the row's status, its agent and worktree
-// (row-action.js getRowDetails), and Edit this case, which opens the case editor.
+// row is clicked, or on Space. The row's status, its agent and worktree (row-action.js getRowDetails),
+// and Edit this case, which opens the case editor. An On-call row also lists its case's suggestions,
+// links and own actions (report, Continue, re-run); a PR's or ticket's are on the row's button and menu,
+// and its dialog lists only its pages to open (GitHub, Linear), also opened by its ref in the header.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay } from "herdr";
@@ -20,20 +21,31 @@ const FOOTER_HEIGHT = 44;
 const FACT_LABEL_WIDTH = 96;
 
 // rowActions: an On-call row's own actions, run by the panel on the row. links: pages to open, or
-// (url null) a link entry the panel runs on the row, like a suggested one.
+// (url null) a link entry the panel runs on the row, like a suggested one. listTab: the panel tab the
+// row is on when not its case's tab (an Overview row).
 /**
  * @typedef {Omit<import("./row-action.js").RowDetails, "links"> & {
- *   tab: import("./settings.js").Tab, rowId: string, rowActions?: { id: import("./row-action.js").OncallMenuId, label: string, icon: string }[], situation: import("./settings.js").Situation, holder: { tone: string, icon: string, tip: string }, refs: string[], title: string,
+ *   tab: import("./settings.js").Tab, listTab?: import("./settings.js").PanelTab, rowId: string, rowActions?: { id: import("./row-action.js").OncallMenuId, label: string, icon: string }[], situation: import("./settings.js").Situation, holder: { tone: string, icon: string, tip: string }, refs: string[], title: string,
  *   caseLabel: string, links: { label: string, icon: string, url: string | null, entry?: string | null }[], agentTab: { space: string, tab: string } | null,
  * }} RowDetailsProps
  */
 
+// Only an On-call row lists its actions here.
+/** @param {RowDetailsProps} details */
+const hasActions = (details) => details.tab === "oncall";
+
+// A PR's or ticket's pages to open: its links with a url.
+/** @param {RowDetailsProps} details @returns {(RowDetailsProps["links"][number] & { url: string })[]} */
+const getPageLinks = (details) => details.links.flatMap((link) => (link.url ? [{ ...link, url: link.url }] : []));
+
 // Tall enough for every row it shows; past DIALOG_MAX_HEIGHT the sections scroll.
 /** @param {RowDetailsProps} details */
 const getDialogHeight = (details) => {
-  const actions = details.suggested.length + details.links.length + (details.rowActions ?? []).length + Number(details.agentTab !== null);
+  const actions = hasActions(details)
+    ? details.suggested.length + details.links.length + (details.rowActions ?? []).length + Number(details.agentTab !== null)
+    : getPageLinks(details).length;
   const sections = [details.status.length, ...(details.agent ? [details.agent.length] : [])];
-  const height = HEADER_HEIGHT + SECTION_CHROME_HEIGHT + actions * ACTION_ROW_HEIGHT
+  const height = HEADER_HEIGHT + (actions > 0 ? SECTION_CHROME_HEIGHT + actions * ACTION_ROW_HEIGHT : 0)
     + sections.reduce((sum, rows) => sum + SECTION_CHROME_HEIGHT + rows * FACT_ROW_HEIGHT, 0) + FOOTER_HEIGHT;
   return Math.min(DIALOG_MAX_HEIGHT, height);
 };
@@ -88,10 +100,14 @@ export class RowDetailsDialog {
     const t = theme();
     const { holder, refs, title, caseLabel } = this.details;
     const [ref, ...rest] = refs;
+    const [page] = hasActions(this.details) ? [] : getPageLinks(this.details);
     return dialogHeader({
       tone: holder.tone, iconName: holder.icon, tip: holder.tip, title,
       kicker: h_flex().min_w(0).gap(5).items_center().text_size(12).text_color(t.dim)
-        .child(div().flex_none().font_family(MONO_FONT).text_color(t.muted).child(ref))
+        .child(div().id("details-ref").flex_none().font_family(MONO_FONT).text_color(page ? t.accent : t.muted)
+          .when(Boolean(page), (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).tooltip(page?.label ?? "")
+            .on_click((_e, cx) => cx.open_url(page?.url ?? "")))
+          .child(ref))
         .children(rest.map((part) => div().min_w(0).truncate().child(`· ${part}`))),
       subtitle: h_flex().gap(4).text_size(12).text_color(t.dim)
         .child("Case:")
@@ -101,15 +117,29 @@ export class RowDetailsDialog {
 
   // [▶ skill · reason      key]: the first is the case's main one (a link entry shows as its link).
   // Then the links, the row's own actions and the agent tab.
-  actionRows() {
+  /** @param {{ id: string, iconName: string, iconColor: string, isMain?: boolean, onClick: (cx: import("gpui-kit").Context) => void }} params */
+  actionRow({ id, iconName, iconColor, isMain = false, onClick }) {
     const t = theme();
-    /** @param {{ id: string, iconName: string, iconColor: string, isMain?: boolean, onClick: (cx: import("gpui-kit").Context) => void }} params */
-    const row = ({ id, iconName, iconColor, isMain = false, onClick }) => h_flex().id(`details-action-${id}`).h(ACTION_ROW_HEIGHT).flex_none().px(8).gap(8)
+    return h_flex().id(`details-action-${id}`).h(ACTION_ROW_HEIGHT).flex_none().px(8).gap(8)
       .items_center().rounded(5).cursor_pointer().text_size(12.5).text_color(t.foreground)
       .when(isMain, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.handleAction(() => onClick(cx)))
       .child(svg(icon(iconName)).size(11).flex_none().text_color(iconColor));
+  }
+
+  // A PR's or ticket's pages: [GitHub  Open in GitHub  ↗].
+  pageRows() {
+    const t = theme();
+    return getPageLinks(this.details).map((link) => this.actionRow({ id: link.label, iconName: link.icon, iconColor: t.muted, onClick: (cx) => cx.open_url(link.url) })
+      .child(div().flex_1().child(link.label))
+      .child(svg(icon("link")).size(11).flex_none().text_color(t.dim)));
+  }
+
+  actionRows() {
+    const t = theme();
+    /** @param {Parameters<RowDetailsDialog["actionRow"]>[0]} params */
+    const row = (params) => this.actionRow(params);
     const skills = this.details.suggested.map((s) => {
       const link = getLinkEntry(s.skill);
       return row({ id: s.skill, iconName: link?.icon ?? "play", iconColor: link ? t.muted : t.accent, isMain: s.isMain, onClick: () => this.onStartSkill(s.skill) })
@@ -171,7 +201,8 @@ export class RowDetailsDialog {
     return v_flex().id("row-details").track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx)).size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
       .child(this.header())
       .child(v_flex().id("row-details-body").flex_1().min_h(0).overflow_y_scrollbar()
-        .child(dialogSection({ id: "details-suggested", title: "Suggested", children: this.actionRows() }))
+        .when(hasActions(this.details), (el) => el.child(dialogSection({ id: "details-suggested", title: "Suggested", children: this.actionRows() })))
+        .when(!hasActions(this.details) && getPageLinks(this.details).length > 0, (el) => el.child(dialogSection({ id: "details-links", title: "Open", children: this.pageRows() })))
         .child(dialogSection({ id: "details-status", title: "Status", children: status.map((fact) => this.factRow(fact)) }))
         .when(agent !== null, (el) => el.child(dialogSection({ id: "details-agent", title: "Agent", children: (agent ?? []).map((fact) => this.factRow(fact)) }))))
       .child(this.footer());

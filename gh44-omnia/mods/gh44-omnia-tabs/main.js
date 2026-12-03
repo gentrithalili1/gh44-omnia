@@ -8,10 +8,9 @@ const REPO_LOOKUP_MS = 300;
 
 const PANEL_BY_COMMAND = { files: "files", changes: "changes", work: "omnia" };
 // The sheet look (Herdr's sheet-tabs): the active tab is a part of the sheet under it, with a foot curving into it.
-const TAB_HEIGHT = 35;
-// Islands draws tabs as pills, the height of the panel buttons, centered in the bar.
+// Tabs are pills, the height of the panel buttons.
 const PILL_HEIGHT = 28;
-// Islands: pills sit centered on the sidebar's search field, 11 px down from the bar's top (Herdr's sheet-side top row).
+// Pills sit centered on the sidebar's search field, 11 px down from the bar's top (Herdr's sheet-side top row).
 const PILL_TOP = 11;
 const PILL_GAP = 4;
 const NARROW_TAB_WIDTH = 145;
@@ -41,25 +40,6 @@ function closeTab(id = focused()?.tab) {
       command: { name: "tab.close", args: { id, confirmed: true } },
     },
   });
-}
-
-// Black or white text, whichever reads better on a program's background.
-/** @param {string} hex */
-function inkOn(hex) {
-  /** @param {number} v */
-  const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16)));
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
-}
-
-/** @param {{ background: string, foreground: string, weight: number }} params */
-function mix({ background, foreground, weight }) {
-  return "#" + [1, 3, 5].map(i => {
-    const base = parseInt(background.slice(i, i + 2), 16);
-    const ink = parseInt(foreground.slice(i, i + 2), 16);
-    return Math.round(base + (ink - base) * weight).toString(16).padStart(2, "0");
-  }).join("");
 }
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -249,12 +229,12 @@ export default class Tabs extends View {
     const rowWidth = /** @type {number} */ (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
     const restore = sidebar?.hidden ? 28 : 0;
-    const isPill = layoutOptions().pane_style === "islands";
-    // Islands: the first tab and the last panel button meet the cards' edges below, a pane gap in from the window.
+    const isIslands = layoutOptions().pane_style === "islands";
+    // The first tab and the last panel button sit a pane gap in; on Islands the sidebar card's own gap is already left of the tabs.
     const paneGap = Number(layoutOptions().pane_gaps) || 4;
     const compact = rowWidth - Math.max(11, lightsPadding) - 12 - captions - restore - 28 < COMPACT_ROW_ROOM;
-    const left = isPill ? Math.max(sidebar?.hidden ? paneGap : 0, lightsPadding) : Math.max(compact ? 4 : 11, lightsPadding);
-    const right = isPill ? paneGap : compact ? 4 : 12;
+    const left = Math.max(isIslands && !sidebar?.hidden ? 0 : paneGap, lightsPadding);
+    const right = paneGap;
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panel buttons: labels, then icons only.
@@ -270,24 +250,17 @@ export default class Tabs extends View {
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
-    // A full-screen program that paints its own background (black, say) fills the sheet under the
-    // active tab: the tab takes that color too, so it still reads as part of the sheet.
-    const onSheet = allPanes.filter(p => p.tab === selected);
-    const sheetColor = (onSheet.find(p => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background ?? null;
-    const sheetInk = sheetColor && inkOn(sheetColor);
-    const closeInk = sheetColor && mix({ background: sheetColor, foreground: sheetInk, weight: 0.78 });
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
-      const programSheet = c.active && sheetColor && !isPill;
-      const ink = c.active ? (isPill ? t.foreground : sheetInk ?? t.foreground) : t.muted;
+      const ink = c.active ? t.foreground : t.muted;
       const squeeze = c.active && narrowTab;
-      const tab = h_flex().id(`tab-${c.id}`).h(isPill ? PILL_HEIGHT : TAB_HEIGHT).px(squeeze ? 4 : isPill ? 9 : 13).gap(squeeze ? 4 : isPill ? 6 : 7).items_center().flex_none().text_size(12.5)
-        .when(isPill, el => el.rounded(7))
-        .when(c.active, el => el.bg(isPill ? t.selected : sheetColor ?? t.background).when(!isPill, el => el.font_medium())
+      const tab = h_flex().id(`tab-${c.id}`).h(PILL_HEIGHT).px(squeeze ? 4 : 9).gap(squeeze ? 4 : 6).items_center().flex_none().text_size(12.5)
+        .rounded(7)
+        .when(c.active, el => el.bg(t.selected)
           .when(Number.isFinite(tabWidth), tab => tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name)))
-        .when(!programSheet, el => el.hover(s => s.bg(t.hover)))
+        .hover(s => s.bg(t.hover))
         .text_color(ink)
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
@@ -302,11 +275,10 @@ export default class Tabs extends View {
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color((isPill ? null : closeInk) ?? t.dim).hover(s => s.text_color(ink))
+        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
-      return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).flex_none()
-        .when(isPill, el => el.h_full().items_center()).when(!isPill, el => el.items_start())
+      return h_flex().id(`tab-slot-${c.id}`).relative().h_full().items_center().flex_none()
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .child(tab);
@@ -324,7 +296,7 @@ export default class Tabs extends View {
     /** @param {string} name */
     const windowIcon = name => svg(`mods/gh44-omnia-tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
-    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right).when(isPill, el => el.pt(PILL_TOP))
+    return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right).pt(PILL_TOP)
       .on_size_change((/** @type {{ width: number }} */ { width }, cx) => {
         if (width === this.rowWidth) return;
         this.rowWidth = width;
@@ -333,20 +305,20 @@ export default class Tabs extends View {
       .on_window_mouse_move(e => { if (e.pressed_button !== "left") this.pressed = null; })
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
-      .when(Boolean(sidebar?.hidden), el => el.child(h_flex().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center()).flex_none().items_center()
+      .when(Boolean(sidebar?.hidden), el => el.child(h_flex().self_center().flex_none().items_center()
         .child(Button.new("restore-sidebar").size(28).flex_none().flex().items_center().justify_center().rounded(6)
           .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).focus(s => s.bg(t.selected))
           .accessibility_label("Show sidebar").tooltip("Show sidebar").on_mouse_down("left", stop)
           .on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)))))
       .child(div().relative().flex_initial().min_w(0).h_full()
-        .child(h_flex().id("tab-scroll").h_full().when(isPill, el => el.items_center().gap(PILL_GAP)).when(!isPill, el => el.items_end()).overflow_x_scroll().track_scroll(this.scroll)
+        .child(h_flex().id("tab-scroll").h_full().items_center().gap(PILL_GAP).overflow_x_scroll().track_scroll(this.scroll)
           .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
-      .child(div().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center().ml(4)).flex_none().flex().items_center()
+      .child(div().self_center().ml(4).flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
-      .child(h_flex().h(TAB_HEIGHT).self_end().when(isPill, el => el.self_center()).flex_none().items_center()
+      .child(h_flex().self_center().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(panelIcons, el => el.child(panelButton("omnia", "Omnia", "mods/gh44-omnia/icons/omnia.svg", true)))

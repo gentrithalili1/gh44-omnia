@@ -176,6 +176,8 @@ const mixHex = (a, b, w) => {
   const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
   return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
 };
+// The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
+const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];
 const spaceFill = (space, t) => (shared(FILLS_STORE) ?? {})[space] ?? t.dim;
 // A machine's name as the omnia spaces list shows it (its machineNames.js getMachineLabel; mods
 // can't import each other's files).
@@ -242,7 +244,10 @@ function readModel({ isCollapsed }) {
   // Its own title; a name someone gave it (omnia.name) wins.
   const autoWords = (a) => detail.get(a.address) ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
   const words = (a) => getDisplayName({ labels: labelsOf.get(a.address), fallback: autoWords(a) });
-  const model = getLeadModel({ agents: list.map((a) => ({ address: a.address, space: a.space, title: words(a) })), terminals: all });
+  // A lead's tab holds its children's panes too, so its tab title follows whichever one shows:
+  // a lead is named by its own session's title instead.
+  const ownWords = (a) => getDisplayName({ labels: labelsOf.get(a.address), fallback: a.title || autoWords(a) });
+  const model = getLeadModel({ agents: list.map((a) => ({ address: a.address, space: a.space, title: ownWords(a) })), terminals: all });
   return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads: model.leads, leadOf: model.leadOf };
 }
 
@@ -443,6 +448,15 @@ export default class Agents extends View {
       .child(div().min_w(0).truncate().child(name));
   }
 
+  // A worktree's tag: ⑂ and its branch in that branch's colour, on a sub-agent's row.
+  /** @param {any} t @param {string} branch @param {string} tone */
+  branchTag(t, branch, tone) {
+    return h_flex().flex_none().max_w(130).ml(8).h(16).px(5).gap(3).items_center().rounded(4).bg(/^#[0-9a-f]{6}$/i.test(tone) ? `${tone}1F` : t.hover)
+      .text_size(11).text_color(tone)
+      .child(svg(chromeIcon("branch")).size(10).flex_none())
+      .child(div().min_w(0).truncate().child(branch));
+  }
+
   // One child of a tree: its elements, and where its elbow meets it.
   node(els, mid = ROW_MID) {
     return { els, mid };
@@ -569,8 +583,15 @@ export default class Agents extends View {
   }
 
   // The sub-agents an agent or a lead started (readModel leaves them out of the list for this).
+  // A sub-agent on its own branch (a worktree) shows it; one on its lead's branch shows none. The
+  // other branches under one lead take colours in order, so siblings never share one.
   subRows(t, address, ctx) {
-    return ctx.model.tree(address).map((s) => this.subRow(t, s, ctx.shown, ctx.model));
+    const branchOf = (/** @type {string} */ terminal) => panes().find((p) => p.terminal === terminal)?.branch ?? null;
+    const own = branchOf(address);
+    const tree = ctx.model.tree(address).map((s) => ({ s, branch: branchOf(s.t.address) }));
+    const others = [...new Set(tree.map((x) => x.branch).filter((b) => b && b !== own))];
+    return tree.map(({ s, branch }) => this.subRow(t, s, ctx.shown, ctx.model,
+      branch && branch !== own ? { branch, tone: t[BRANCH_TONES[others.indexOf(branch) % BRANCH_TONES.length]] ?? t.dim } : null));
   }
 
   // By lead: the lead is the group header. A click opens its terminal; its chevron folds it.
@@ -635,7 +656,8 @@ export default class Agents extends View {
     }
   }
 
-  subRow(t, s, shown, model) {
+  /** @param {any} t @param {any} s @param {string | undefined} shown @param {any} model @param {{ branch: string, tone: string } | null} worktree */
+  subRow(t, s, shown, model, worktree = null) {
     const k = s.t;
     const st = kidStatus(k, model.listed);
     const on = k.address === shown;
@@ -658,6 +680,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
       .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentIcon(t, { program: k.program, size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
+      .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)))
       .child(this.status(t, { status: st }));
   }
 

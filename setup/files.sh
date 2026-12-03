@@ -231,6 +231,9 @@ install_files() {
     install_themes
     link_mods
     place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
+    # Omnia's layout keys (gh44-omnia/keys.json) win over the full keys' copy of that section.
+    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" \
+      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {}))'
     place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
     ui_ok "keys and settings" "the full ones from this checkout"
   else

@@ -13,7 +13,7 @@ export function getShortcutLabel({ keys, isMac }) {
     ["secondary", isMac ? "platform" : "control"],
   ]);
   const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
-  const lowerAscii = (text) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const lowerAscii = (/** @type {string} */ text) => text.replace(/[A-Z]/g, (/** @type {string} */ letter) => letter.toLowerCase());
 
   return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map((stroke) => {
     const parts = stroke.split("-");
@@ -46,6 +46,6 @@ export function getShortcutLabel({ keys, isMac }) {
     }
     const first = [...key][0] ?? "";
     const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-    return [...Object.keys(labels).filter((mod) => held.has(mod)).map((mod) => labels[mod]), label].join(isMac ? "" : " ");
+    return [...Object.keys(labels).filter((mod) => held.has(mod)).map((mod) => labels[/** @type {keyof typeof labels} */ (mod)]), label].join(isMac ? "" : " ");
   }).join(", ");
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
+import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getFocusedLead } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
 const githubLink = { label: "Open in GitHub", icon: "github" };
@@ -654,4 +654,14 @@ test("a PR's rule facts: its failing checks, labels, author and lines changed; a
   assert.deepEqual(getPullRequestRuleFacts({ failingChecks: ["lint"], labels: ["bug"], author: "ana", additions: 400, deletions: 120 }),
     { failingChecks: ["lint"], labels: ["bug"], author: "ana", size: 520, priority: null });
   assert.deepEqual(getIssueRuleFacts({ labels: ["bug"], priority: 1 }), { failingChecks: [], labels: ["bug"], author: null, size: null, priority: 1 });
+});
+
+test("the focused lead: the focused agent when it has live children, else the lead of the focused child; only on this computer", () => {
+  const terminals = [{ address: "t1" }, { address: "t2", parent: "t1", state: "live" }, { address: "t3", parent: "t1", state: "exited" }, { address: "t4" }, { address: "vps/t5" }, { address: "vps/t6", parent: "vps/t5", state: "live" }];
+  assert.equal(getFocusedLead({ agent: "t1", terminals }), "t1");
+  assert.equal(getFocusedLead({ agent: "t2", terminals }), "t1");
+  assert.equal(getFocusedLead({ agent: "t3", terminals }), null);
+  assert.equal(getFocusedLead({ agent: "t4", terminals }), null);
+  assert.equal(getFocusedLead({ agent: null, terminals }), null);
+  assert.equal(getFocusedLead({ agent: "vps/t5", terminals }), null);
 });

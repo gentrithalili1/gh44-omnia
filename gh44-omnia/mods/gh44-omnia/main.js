@@ -3,7 +3,7 @@
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
+import { theme, settings, run, focused, layout, spaces, panes, terminals, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
@@ -26,7 +26,7 @@ import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions,
-  getTicketActions, formatNames,
+  getTicketActions, formatNames, getFocusedLead,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
@@ -592,8 +592,52 @@ const agentSince = (agent) => {
 /** @param {ReturnType<typeof findAgentFor>} agent @returns {import("./row-action.js").RowAgent | null} */
 const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
+// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent, here under a lead.
+const NEW_AGENT_BOX = { width: 440, height: 320 };
+
+// The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
+// worktree and moves the ticket, as a row's own start does.
+const ROW_START_STORE = "omnia.agents.rowStart";
+
+// The space whose folder is this repo's main checkout (or shows it in a pane): the right repo.
+/** @param {string | null} folder @returns {string | null} */
+const findRepoSpace = (folder) => {
+  if (!folder) return null;
+  const byFolder = spaces().find((sp) => sp.folder === folder);
+  if (byFolder) return byFolder.id;
+  const tab = panes().find((p) => p.cwd === folder)?.tab;
+  return spaces().find((sp) => sp.tabs.some((tb) => tb.id === tab))?.id ?? null;
+};
+
+// A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
+// the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
+// repo's own space) and, with a lead focused, under that lead. false: start as before (demo, Ask).
+/** @param {{ skill: string, target: Record<string, any>, place: string, isBackground?: boolean }} params */
+const openRowBox = ({ skill, target, place, isBackground = false }) => {
+  if (skill === ASK_ACTION || isDemo()) return false;
+  const known = terminals().map((t) => ({ address: String(t.address ?? ""), parent: typeof t.parent === "string" ? t.parent : null, state: typeof t.state === "string" ? t.state : undefined }));
+  const lead = getFocusedLead({ agent: focused()?.agent ?? null, terminals: known });
+  const role = getRole(skill);
+  const ref = role === "review" && target.prRef ? target.prRef : target.ref;
+  const repo = target.main ?? target.folder ?? null;
+  const branch = target.branch ?? target.prBranch ?? null;
+  const canWorktree = Boolean(target.worktree || (target.branch && target.main));
+  const repoSpace = target.space ?? findRepoSpace(repo);
+  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  openOverlay({
+    mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
+    props: { newAgent: {
+      space: isWorktree ? null : repoSpace ?? focused()?.space ?? null, machine: null, where: isWorktree ? "worktree" : "space", lead,
+      task: `/${skill} ${ref}`, branch, repo,
+      row: { skill, target, role, isBackground, canWorktree, worktreeName: target.folderName ?? branch, store: ROW_START_STORE },
+    } },
+  });
+  return true;
+};
+
 function startTicketSkill({ skill, menu }) {
   const { place, isBackground } = getRunFor({ tab: "linear", situation: menu.situation, skill, target: menu.target });
+  if (openRowBox({ skill, target: menu.target, place, isBackground })) return;
   if (place === "ask") {
     openMenu({ ...menu, askSkill: skill });
     return;
@@ -780,6 +824,21 @@ export default class Hub extends View {
           const { tab, rowId } = pendingDetails;
           pendingDetails = null;
           this.visible[tab].find((r) => r.id === rowId)?.openDetails();
+        }
+        // The New agent box's Start for a row, without a lead: its pick, run as the row's own start.
+        if (command === "start-row" && shared(ROW_START_STORE)) {
+          const start = /** @type {Parameters<typeof runSkill>[0]} */ (shared(ROW_START_STORE));
+          setShared(ROW_START_STORE, null);
+          cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+            preparing.add(start.target.label);
+            cx.notify();
+            try {
+              await runSkill(start);
+            } finally {
+              preparing.delete(start.target.label);
+              cx.notify();
+            }
+          });
         }
         if (command === "start" && pendingStart) {
           const start = pendingStart;
@@ -1670,7 +1729,8 @@ export default class Hub extends View {
     const rowActions = getPullRequestActions({ skills, pr, login: session.login, links: entryLinks });
     const skill = rowActions.main;
     const actions = rowActions.suggested;
-    const target = { ref: pr.url, label: `#${pr.number}`, folder: this.folder };
+    // prBranch: only for the New agent box (openRowBox), so worktree starts stay as they are.
+    const target = { ref: pr.url, label: `#${pr.number}`, folder: this.folder, prBranch: pr.branch };
     const agent = runIn ?? findAgentFor({ label: target.label, branch: pr.branch });
     // A link entry opens its page or nudges. Ready to merge: merging happens on GitHub. Else the case
     // says where (reviews: a background tab, so several can start in a row), or its agent runs it.
@@ -1687,6 +1747,7 @@ export default class Hub extends View {
         return;
       }
       const { place, isBackground } = getRunFor({ tab: "github", situation, skill: s, target });
+      if (openRowBox({ skill: s, target, place, isBackground })) return;
       void runSkill({ skill: s, target, role: getRole(s), isWorktree: place === "worktree", isBackground });
     };
     // A reply to me: the row's Open goes to it, not the PR's top.
@@ -2191,6 +2252,10 @@ export default class Hub extends View {
     const t = theme();
     /** @param {{ skill: string, place: import("./row-action.js").RunPlace, isBackground: boolean }} params */
     const handleSkill = ({ skill, place, isBackground }) => {
+      if (openRowBox({ skill, target: menu.target, place, isBackground })) {
+        closeOverlay(props().overlay);
+        return;
+      }
       if (place === "ask") {
         this.switchMenuStep(skill);
         return;

@@ -859,3 +859,18 @@ export function getRowDetails({ row, skills, menu, agent, worktree, repoMain, ma
   });
   return { owner, suggested, links, status, agent: getAgentRows({ agent, worktree, repoMain, now }) };
 }
+
+// The lead the focused agent belongs to: itself when it has live children (herdr-child), else the
+// parent of a focused child. Only on this computer: herdr-child starts children here. A row's skill
+// then starts under that lead, through the New agent box.
+/**
+ * @param {{ agent: string | null, terminals: { address: string, parent?: string | null, state?: string }[] }} params
+ * @returns {string | null}
+ */
+export const getFocusedLead = ({ agent, terminals }) => {
+  if (!agent || agent.includes("/")) return null;
+  const isLive = (/** @type {{ state?: string }} */ t) => !t.state || t.state === "live";
+  if (terminals.some((t) => t.parent === agent && isLive(t))) return agent;
+  const self = terminals.find((t) => t.address === agent);
+  return self?.parent && isLive(self) && !self.parent.includes("/") ? self.parent : null;
+};

@@ -239,6 +239,7 @@ test("details: a PR's status is its merge state, checks, review decision, size a
     ["Merge", "conflicts", "danger"],
     ["Checks", "failing", "danger"],
     ["Review", "changes requested", "danger"],
+    ["Author", "me", null],
     ["Size", "+44 −6", null],
     ["Branch", "install-no-sudo", null],
   ]);
@@ -252,6 +253,30 @@ test("details: a PR's status is its merge state, checks, review decision, size a
 const ticket = (params) => ({
   identifier: "THU-1", state: "In Progress", stateType: "started", priority: 2, project: "Omnia", assignee: "Gentrit",
   prUrl: null, isMyPullRequest: true, branch: "thu-1-strip-bay", ...params,
+});
+
+test("details: a PR's status names failing checks, reviewers, requested reviews, open threads, age, last commit and labels", () => {
+  const d = details({ row: prRow({
+    ci: "failing", failingChecks: ["lint", "e2e"],
+    reviews: [{ author: "bo", state: "APPROVED", submittedAt: "" }, { author: "cy", state: "CHANGES_REQUESTED", submittedAt: "" }],
+    requestedUsers: ["dee"], requestedTeams: [{ value: "o/fe", label: "FE" }],
+    threads: [{ isResolved: false, authors: ["bo"], last: null }, { isResolved: true, authors: ["bo"], last: null }],
+    createdAt: "2026-11-22T12:00:00Z", headCommittedAt: "2026-11-25T10:00:00Z", labels: ["bug", "ui"],
+  }) });
+  const rows = Object.fromEntries(d.status.map((r) => [r.label, r.value]));
+  assert.equal(rows.Checks, "failing · lint, e2e");
+  assert.equal(rows.Reviewers, "bo approved, cy changes");
+  assert.equal(rows.Requested, "dee, FE");
+  assert.equal(rows.Threads, "1 open");
+  assert.equal(rows.Opened, "3d ago");
+  assert.equal(rows["Last commit"], "2h ago");
+  assert.equal(rows.Labels, "bug, ui");
+});
+
+test("details: a ticket's status adds its team, labels, created and updated when known", () => {
+  const d = details({ row: { kind: "issue", issue: ticket({ team: "THU", labels: ["bug"], createdAt: "2026-11-20T12:00:00Z", updatedAt: "2026-11-25T11:30:00Z" }) } });
+  const rows = Object.fromEntries(d.status.map((r) => [r.label, r.value]));
+  assert.deepEqual([rows.Team, rows.Labels, rows.Created, rows.Updated], ["THU", "bug", "5d ago", "30m ago"]);
 });
 
 test("details: a ticket's status is its state, priority, project, assignee, PR and branch; unknown ones leave", () => {

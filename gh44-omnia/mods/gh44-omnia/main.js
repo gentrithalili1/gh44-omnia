@@ -46,6 +46,7 @@ import {
 } from "./settings.js";
 
 const NO_MENU_ROW = -1;
+const GITHUB_URL = "https://github.com";
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
@@ -198,13 +199,17 @@ function avatarChip({ id, login, tip }) {
 }
 
 // A person as a pill, the way GitHub shows an author: avatar and login, their full name on hover.
+// A click opens their GitHub profile; hover fills it like a ref chip.
 /** @param {{ id: string, login: string, tip: string }} params */
 function personChip({ id, login, tip }) {
   const t = theme();
   return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(7).gap(5).items_center().rounded_full()
-    .border_1().border_color(t.border).bg(t.raised).tooltip(tip)
+    .border_1().border_color(t.border).bg(t.raised).text_size(11.5).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
+    .cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
+    .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(`${GITHUB_URL}/${login}`); })
     .child(avatarChip({ id: `${id}-avatar`, login, tip }))
-    .child(div().text_size(11.5).text_color(t.muted).child(login));
+    // The login takes the pill's color, so hover lights it like a ref chip's text.
+    .child(div().child(login));
 }
 // The merged worktrees the open Clean up dialog is about; its confirm runs `gh44-omnia.cleanup`.
 let pendingCleanup = null;
@@ -1204,12 +1209,15 @@ export default class Hub extends View {
     const tab = currentTab();
     const isSelected = this.selected[tab] === id;
     const look = holderLook({ t, tone: holder.tone });
+    const isClickOpening = getPanelSettings().rowClick === "details";
     return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
       .bg(t.popover).border(1).border_color(isSelected ? t.input : t.border)
+      // A click opens the row's details: it shows as clickable.
+      .when(isClickOpening, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => {
         this.selected[tab] = id;
         this.handle.focus();
-        if (getPanelSettings().rowClick === "details") openDetails();
+        if (isClickOpening) openDetails();
         cx.notify();
       })
       .child(div().w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg).tooltip(holder.tip)
@@ -1646,7 +1654,7 @@ export default class Hub extends View {
     const t = theme();
     return h_flex().px(GUTTER - 6).pt(10).pb(2).child(h_flex().id("repo-link").min_w(0).px(6).py(3).gap(6).items_center().rounded(5).cursor_pointer()
       .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open on GitHub")
-      .on_click((_e, cx) => cx.open_url(`https://github.com/${repo}`))
+      .on_click((_e, cx) => cx.open_url(`${GITHUB_URL}/${repo}`))
       .child(svg(icon("github")).size(13).flex_none())
       .child(div().truncate().child(repo)));
   }

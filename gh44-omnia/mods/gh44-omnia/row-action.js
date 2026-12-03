@@ -569,9 +569,10 @@ export function getTicketActions({ skills, issue }) {
 // owner: whose PR it is ("my PR"), null for a ticket without one. agent: null when no agent or worktree is known.
 /** @typedef {{ owner: string | null, suggested: DetailSuggestion[], links: DetailLink[], status: DetailRow[], agent: DetailRow[] | null }} RowDetails */
 /**
- * @typedef {PullRequestFactsShape & { branch: string, isDraft: boolean, requestedUsers: string[], requestedTeams: unknown[] }} DetailPullRequest
+ * @typedef {PullRequestFactsShape & { branch: string, isDraft: boolean, requestedUsers: string[], requestedTeams: ({ label: string } | unknown)[],
+ *   reviews?: import("./filters.js").Review[], failingChecks?: string[], labels?: string[], headCommittedAt?: string | null }} DetailPullRequest
  * @typedef {{ state: string, stateType: string, priority: number, project: string | null, assignee: string | null, prUrl: string | null,
- *   isMyPullRequest: boolean, branch: string | null }} DetailIssue
+ *   isMyPullRequest: boolean, branch: string | null, team?: string, labels?: string[], createdAt?: string, updatedAt?: string }} DetailIssue
  * @typedef {{ kind: "pullRequest", pr: DetailPullRequest, groupId: PullRequestGroupId, login: string | null } | { kind: "issue", issue: DetailIssue }
  *   | { kind: "decision", decision: Decision }} DetailRowSource
  */
@@ -653,14 +654,54 @@ const REVIEW_STATUS = {
   REVIEW_REQUIRED: { value: "review required", tone: "warning" },
 };
 
-/** @param {DetailPullRequest} pr @returns {DetailRow[]} */
-const getPullRequestStatus = (pr) => [
-  toRow({ text: "Merge", value: pr.hasConflicts ? "conflicts" : "no conflicts", tone: pr.hasConflicts ? "danger" : "success" }),
-  toRow({ text: "Checks", ...(CHECKS_STATUS[pr.ci] ?? NO_CHECKS) }),
-  toRow({ text: "Review", ...((pr.decision ? REVIEW_STATUS[pr.decision] : null) ?? { value: "no decision", tone: "dim" }) }),
-  toRow({ text: "Size", value: `+${pr.additions} −${pr.deletions}`, parts: getFactParts(`+${pr.additions} −${pr.deletions}`) }),
-  ...(pr.branch ? [toRow({ text: "Branch", value: pr.branch, isMono: true })] : []),
-];
+/** @type {Record<string, string>} */
+const REVIEW_STATE_TEXT = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "commented", DISMISSED: "dismissed" };
+
+// "3d ago". null: no or a bad date.
+/** @param {{ iso: string | null | undefined, now: number }} params */
+const formatAgo = ({ iso, now }) => {
+  const at = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(at) ? `${formatElapsed(now - at)} ago` : null;
+};
+
+// "ana approved, bo changes": each reviewer's latest review.
+/** @param {import("./filters.js").Review[]} reviews */
+const formatReviews = (reviews) => reviews.map((r) => `${r.author} ${REVIEW_STATE_TEXT[r.state] ?? r.state.toLowerCase()}`).join(", ");
+
+/** @param {unknown} team @returns {string | null} */
+const getTeamLabel = (team) => (team && typeof team === "object" && "label" in team && typeof team.label === "string" ? team.label : null);
+
+// The checks' state, with the failing ones named.
+/** @param {DetailPullRequest} pr */
+const getChecksRow = (pr) => {
+  const checks = CHECKS_STATUS[pr.ci] ?? NO_CHECKS;
+  const failing = pr.ci === "failing" ? pr.failingChecks ?? [] : [];
+  return toRow({ text: "Checks", value: failing.length > 0 ? `${checks.value} · ${failing.join(", ")}` : checks.value, tone: checks.tone });
+};
+
+// Merge state, checks and review first, then who reviews, open threads, who and when, size, labels, branch. Unknown ones leave.
+/** @param {{ pr: DetailPullRequest, now: number }} params @returns {DetailRow[]} */
+const getPullRequestStatus = ({ pr, now }) => {
+  const requested = [...pr.requestedUsers, ...pr.requestedTeams.map(getTeamLabel).filter((label) => label !== null)];
+  const openThreads = (pr.threads ?? []).filter((t) => !t.isResolved).length;
+  const opened = formatAgo({ iso: pr.createdAt, now });
+  const lastCommit = formatAgo({ iso: pr.headCommittedAt, now });
+  const labels = pr.labels ?? [];
+  return [
+    toRow({ text: "Merge", value: pr.hasConflicts ? "conflicts" : "no conflicts", tone: pr.hasConflicts ? "danger" : "success" }),
+    getChecksRow(pr),
+    toRow({ text: "Review", ...((pr.decision ? REVIEW_STATUS[pr.decision] : null) ?? { value: "no decision", tone: "dim" }) }),
+    ...((pr.reviews ?? []).length > 0 ? [toRow({ text: "Reviewers", value: formatReviews(pr.reviews ?? []) })] : []),
+    ...(requested.length > 0 ? [toRow({ text: "Requested", value: requested.join(", ") })] : []),
+    ...(openThreads > 0 ? [toRow({ text: "Threads", value: `${openThreads} open`, tone: "warning" })] : []),
+    ...(pr.author ? [toRow({ text: "Author", value: pr.author })] : []),
+    ...(opened ? [toRow({ text: "Opened", value: opened })] : []),
+    ...(lastCommit ? [toRow({ text: "Last commit", value: lastCommit })] : []),
+    toRow({ text: "Size", value: `+${pr.additions} −${pr.deletions}`, parts: getFactParts(`+${pr.additions} −${pr.deletions}`) }),
+    ...(labels.length > 0 ? [toRow({ text: "Labels", value: labels.join(", ") })] : []),
+    ...(pr.branch ? [toRow({ text: "Branch", value: pr.branch, isMono: true })] : []),
+  ];
+};
 
 // A Linear state's tone by its type: started amber, done green, canceled dim, the rest plain.
 /** @type {Record<string, FactTone>} */
@@ -669,15 +710,22 @@ const STATE_TONE = { started: "warning", completed: "success", canceled: "dim" }
 /** @type {Record<number, FactTone>} */
 const PRIORITY_TONE = { 0: "dim", 1: "danger", 2: "warning" };
 
-/** @param {DetailIssue} issue @returns {DetailRow[]} */
-const getIssueStatus = (issue) => {
+/** @param {{ issue: DetailIssue, now: number }} params @returns {DetailRow[]} */
+const getIssueStatus = ({ issue, now }) => {
   const priority = PRIORITY_OPTIONS.find((p) => p.value === issue.priority);
+  const labels = issue.labels ?? [];
+  const created = formatAgo({ iso: issue.createdAt, now });
+  const updated = formatAgo({ iso: issue.updatedAt, now });
   return [
     toRow({ text: "State", value: issue.state, tone: STATE_TONE[issue.stateType] ?? null }),
     ...(priority ? [toRow({ text: "Priority", value: priority.label, tone: PRIORITY_TONE[priority.value] ?? null })] : []),
     ...(issue.project ? [toRow({ text: "Project", value: issue.project })] : []),
+    ...(issue.team ? [toRow({ text: "Team", value: issue.team })] : []),
     toRow({ text: "Assignee", value: issue.assignee ?? UNASSIGNED, tone: issue.assignee ? null : "dim" }),
+    ...(labels.length > 0 ? [toRow({ text: "Labels", value: labels.join(", ") })] : []),
     ...(issue.prUrl ? [toRow({ text: "PR", value: `#${issue.prUrl.split("/").pop()}`, isMono: true, url: issue.prUrl })] : []),
+    ...(created ? [toRow({ text: "Created", value: created })] : []),
+    ...(updated ? [toRow({ text: "Updated", value: updated })] : []),
     ...(issue.branch ? [toRow({ text: "Branch", value: issue.branch, isMono: true })] : []),
   ];
 };
@@ -755,13 +803,13 @@ const getRowFacts = ({ row, now }) => {
     case "pullRequest": return {
       tab: /** @type {const} */ ("github"),
       facts: getPullRequestCaseFacts(row),
-      status: getPullRequestStatus(row.pr),
+      status: getPullRequestStatus({ pr: row.pr, now }),
       owner: isMyPullRequest({ pr: row.pr, login: row.login }) ? "my PR" : "someone else's PR",
     };
     case "issue": return {
       tab: /** @type {const} */ ("linear"),
       facts: getIssueCaseFacts(row.issue),
-      status: getIssueStatus(row.issue),
+      status: getIssueStatus({ issue: row.issue, now }),
       owner: row.issue.prUrl ? (row.issue.isMyPullRequest ? "my PR" : "someone else's PR") : null,
     };
     case "decision": return {

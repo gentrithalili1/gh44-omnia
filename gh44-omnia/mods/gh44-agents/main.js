@@ -33,8 +33,10 @@ const MACHINE_NAMES_STORE = "omnia.machine.names";
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
-const AGENT_ICON = 16;
-const LEAD_CROWN = 10;
+// A row's agent icon (a lead's too); its sub-agents' a little smaller. The crown sits in its middle.
+const AGENT_ICON = 15;
+const SUB_AGENT_ICON = 13;
+const LEAD_CROWN = 9;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
 // The left gutter rows get in a group where a lead folds: room for its chevron, icons stay aligned.
@@ -419,13 +421,14 @@ export default class Agents extends View {
 
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
   // wears a gold crown on its top right.
-  agentIcon(t, { program = null, isLead = false, color = null }) {
-    const box = h_flex().w(AGENT_ICON).h(AGENT_ICON).flex_none().relative().items_center().justify_center();
+  agentIcon(t, { program = null, isLead = false, color = null, size = AGENT_ICON }) {
+    const box = h_flex().w(size).h(size).flex_none().relative().items_center().justify_center();
     const glyph = program?.icon
-      ? (program.tint ? svg(program.icon).size(AGENT_ICON).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(AGENT_ICON).h(AGENT_ICON))
-      : svg(icon("agent")).size(AGENT_ICON).text_color(color ?? t.unknown);
+      ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
+      : svg(icon("agent")).size(size).text_color(color ?? t.unknown);
     return box.child(glyph)
-      .when(isLead, (el) => el.child(div().absolute().right(-4).top(-5).child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
+      .when(isLead, (el) => el.child(h_flex().absolute().inset_0().items_center().justify_center()
+        .child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
   }
 
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
@@ -508,13 +511,17 @@ export default class Agents extends View {
     const space = isLeadRow ? lead.space : a.space;
     const spaceName = spaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
     const name = isLeadRow ? lead.name : model.words(a);
-    // A lead with agents under it folds them; folded, it says how many it hides and their most urgent status.
+    // A lead folds what is under it: its sub-agents and the agents it follows here. Folded, it says
+    // how many it hides and their most urgent status.
     const foldKey = `fold:${address}`;
-    const isFoldable = isLeadRow && r.children.length > 0;
+    const subs = isLeadRow ? model.tree(address) : [];
+    const isFoldable = isLeadRow && (r.children.length > 0 || subs.length > 0);
     const isFolded = isFoldable && this.folded.has(foldKey);
     const isLoud = a?.status === "blocked" || a?.status === "done";
     const hidden = isLeadRow ? r.children : [];
-    const top = hidden.filter((c) => c.kind === "agent").map((c) => c.agent).reduce((m, f) => ((STATUS_RANK[f.status] ?? 0) > (STATUS_RANK[m] ?? 0) ? f.status : m), null);
+    const hiddenStatuses = [...hidden.filter((c) => c.kind === "agent").map((c) => c.agent.status), ...subs.map((sub) => kidStatus(sub.t, model.listed))];
+    const hiddenCount = hidden.length + subs.length;
+    const top = hiddenStatuses.reduce((m, st) => ((STATUS_RANK[st] ?? 0) > (STATUS_RANK[m] ?? 0) ? st : m), null);
     const el = this.rowBox(`row-${address}`, hasGutter)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -532,7 +539,7 @@ export default class Agents extends View {
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
           .text_color(isLoud || a?.focused ? t.foreground : t.muted).when(isLoud, (e) => e.font_semibold())
           .child(name))
-        .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(hidden.length))))
+        .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(hiddenCount))))
         .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
@@ -545,8 +552,9 @@ export default class Agents extends View {
 
   // A row with its sub-agents under it; under a lead (By space, By machine), its agents too.
   rowTree(t, r, ctx) {
-    const built = [this.row(t, r, ctx), ...this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx)];
-    if (r.kind === "lead" && r.children.length && !this.folded.has(`fold:${r.lead.address}`)) {
+    const isFolded = r.kind === "lead" && this.folded.has(`fold:${r.lead.address}`);
+    const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx))];
+    if (r.kind === "lead" && r.children.length && !isFolded) {
       const inner = { ...ctx, hasGutter: false };
       built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, inner))), { color: spaceFill(r.lead.space, t), indent: 14 + (ctx.hasGutter ? FOLD_GUTTER : 0) }));
     }
@@ -555,7 +563,7 @@ export default class Agents extends View {
 
   // A group's rows; when a lead in it folds, every row gets the chevron's gutter.
   groupRows(t, rows, ctx) {
-    const hasGutter = rows.some((r) => r.kind === "lead" && r.children.length > 0);
+    const hasGutter = rows.some((r) => r.kind === "lead" && (r.children.length > 0 || ctx.model.tree(r.lead.address).length > 0));
     return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter })));
   }
 
@@ -647,7 +655,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(div().mr(8).child(this.agentIcon(t, { program: k.program })))
+      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentIcon(t, { program: k.program, size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .child(this.status(t, { status: st }));
   }

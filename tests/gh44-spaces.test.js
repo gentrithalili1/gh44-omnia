@@ -85,3 +85,10 @@ test("a linked worktree's parent is its repo's main checkout space", () => {
   ] });
   assert.deepEqual(parents, { wt: "main" });
 });
+
+test("the search field's key reads as the menus show it", async () => {
+  const { getShortcutLabel } = await import("../gh44-omnia/mods/gh44-spaces/shortcut.js");
+  assert.equal(getShortcutLabel({ keys: "shift-cmd-p", isMac: true }), "⇧⌘P");
+  assert.equal(getShortcutLabel({ keys: "secondary-k", isMac: false }), "Ctrl K");
+  assert.equal(getShortcutLabel({ keys: undefined, isMac: true }), "");
+});

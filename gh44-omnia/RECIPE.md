@@ -9,14 +9,14 @@ One window for tickets, code and the agents that work on them. The **Omnia panel
 Left to right:
 
 - **Sidebar**, 326px wide, top to bottom:
-  - Herdr's brand bar (`workspace-chrome`), 46px.
+  - Herdr's sheet top row (`sheet-side`, part `top`), 46px: the sidebar button, and a **Search or run** field that opens the command palette. On macOS the window buttons take that row, so the field sits at the top of Spaces instead.
   - **Spaces** (`gh44-spaces`): a header per machine, then one row per space: a color tile, the name, how far its branch is behind, a `!` when an agent there needs you, and its agent count. Worktrees sit under their checkout.
   - **Agents** (`gh44-agents`): every agent, grouped By status, By space, By lead or By machine (menu beside the title). Rows sit on a guide line in their space's color. A lead's icon has a gold crown.
   - **Terminals** (`gh44-running`), half the height of the others: every terminal that is not an agent, running a program (with its space and the TCP ports it listens on) or idle at its prompt. The menu beside the title shows All, Running, Idle or **Scripts**: the `package.json` scripts of the shown space's project, recently run first.
-  - Herdr's sidebar footer, 69px.
+  - Herdr's sheet footer (`sheet-side`, part `foot`), 32px: the machine picker and settings.
 - **Work column**:
-  - **Tab bar** (`gh44-omnia-tabs`), 42px: the tabs, a `+`, then three panel buttons: Files, Changes and Omnia (planet icon).
-  - The terminal area, with the **side panel** at 497px on its right: a stack of Herdr's `files`, Herdr's `changes` and the **Omnia panel** (`gh44-omnia`).
+  - **Tab bar** (`gh44-omnia-tabs`), 46px, in Herdr's sheet look: the active tab is part of the sheet under it, with a curved foot on each side. Then a `+` and three panel buttons: Files, Changes and Omnia (planet icon), icons only when the row is narrow.
+  - The **sheet**: a rounded card with 8px margins holding the terminal area (pane headers by `sheet-pane`) and the **side panel** at 497px on its right: a stack of Herdr's `files`, Herdr's `changes` and the **Omnia panel** (`gh44-omnia`).
   - Herdr's status bar, 28px.
 - **Notifications** (`gh44-toasts`): a stack in the top right corner, newest on top.
 
@@ -40,8 +40,8 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 
 ## Built from
 
-- **Layout** `layouts/gh44-omnia.json`: root row → `sidebar` column (`brand` block `workspace-chrome`, `sidebar-lists` column of `spaces` / `agents` / `running`, `sidebar-footer` block `workspace-chrome` with `props.footer`) and `work` column (`tabs` block, `work-body` row of `main` and the `panel` column holding the `panel-body` stack of `files` / `changes` / `omnia`, then `status` block `workspace-status`). `toasts` floats on the root.
-- **Mods**: `gh44-omnia` (Omnia panel, also opened as its own dialogs and popups via `props`), `gh44-spaces`, `gh44-agents`, `gh44-running` (copies of Herdr's `spaces` / `agents` lists, changed), `gh44-omnia-tabs` (a clone of Herdr's `tabs`), `gh44-toasts`. Shipped mods used: `workspace-chrome`, `workspace-status`, `files`, `changes`, `confirm`, `new-menu`, `pane`.
+- **Layout** `layouts/gh44-omnia.json`: cloned from Herdr's `main` (sheet) layout. Root row → `sidebar` column (`sidebar-top` block `sheet-side` part `top`, `sidebar-lists` column of `spaces` / `agents` / `running`, `sidebar-footer` block `sheet-side` part `foot`) and `work` column (`tabs` block, `work-body` row of `sheet-left-margin` (shown while the sidebar is hidden), the rounded `sheet` row of `main` and the `panel` column holding the `panel-body` stack of `files` / `changes` / `omnia`, and `sheet-right-margin`, then `status` block `workspace-status`). Options: Pane gaps and Sidebar button (fold to rail or hide). `toasts` floats on the root.
+- **Mods**: `gh44-omnia` (Omnia panel, also opened as its own dialogs and popups via `props`), `gh44-spaces`, `gh44-agents`, `gh44-running` (copies of Herdr's `spaces` / `agents` lists, changed), `gh44-omnia-tabs` (a clone of Herdr's `sheet-tabs`), `gh44-toasts`. Shipped mods used: `sheet-side`, `sheet-pane`, `sheet-tabs` (its tab feet), `workspace-chrome` (icons), `workspace-status`, `files`, `changes`, `confirm`, `new-menu`, `pane`.
 - **herdr** calls: `run` (`tab.new`, `space.new`, `layout.select`, `layout.show`), `shared` / `setShared` for state, `openOverlay`, `notify`, `exec`, `nextCommand`.
 - **Programs it runs**: `gh` and `git` (PRs, worktrees, releases, gh44-brain), `claude` (each skill), `node` (the On-call service), `curl` (avatars, updates) and `tar` (updates), `ps` and `lsof` (ports), `sh`, `find`, `mktemp`, `readlink`, `open`, `afplay`.
 - **Network**: GitHub through `gh` and `git`, `api.linear.app` with your Linear API key, `sentry.io` with your Sentry token, `codeload.github.com` for updates.

@@ -7,13 +7,14 @@
 // One mod, four copies: the list, the name and color box (props().edit), the machine name box
 // (props().machineEdit), the space menu (props().spaceMenu) and the machine menu (props().machineMenu).
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { MACHINE_NAMES_STORE, getMachineLabel, setMachineName } from "./machineNames.js";
+import { getShortcutLabel } from "./shortcut.js";
 
 const COLORS_STORE = "space.colors";
 // Each space's tile color as drawn here, for the gh44-agents mod.
@@ -75,7 +76,13 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const BLOCK_ID = "spaces";
 const WEIGHT_STORE = "omnia.section.weights";
 const HEADER_PX = 31;
-const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= HEADER_PX;
+// On macOS the window buttons take the sidebar's top row, so the search field sits here, over the header
+// (as in Herdr's sheet layout); elsewhere and in full screen it is in the top row (sheet-side).
+const SEARCH_PX = 28;
+const SEARCH_HINT_MIN_WIDTH = 210;
+const isSearchShown = () => window()?.platform === "macos" && !window()?.fullscreen && !narrow();
+const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_PX : 0);
+const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= getFoldedPx();
 function toggleFold() {
   const weights = shared(WEIGHT_STORE) ?? {};
   if (isFolded()) {
@@ -84,7 +91,19 @@ function toggleFold() {
   }
   const weight = find(layout(), BLOCK_ID)?.size?.weight;
   if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
-  run("layout.resize", { id: BLOCK_ID, px: HEADER_PX });
+  run("layout.resize", { id: BLOCK_ID, px: getFoldedPx() });
+}
+
+// "Search or run": opens the command palette, with its key on the right when it fits.
+function searchField(t) {
+  const hint = getShortcutLabel({ keys: keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, isMac: true });
+  const width = find(layout(), "sidebar")?.size?.px ?? 0;
+  return h_flex().h(SEARCH_PX).flex_none().px(8).child(h_flex().id("spaces-search").h(SEARCH_PX).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
+    .bg(t.hover).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
+    .on_mouse_down("left", stop).on_click(() => run("app.palette"))
+    .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
+    .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
+    .when(Boolean(hint) && width >= SEARCH_HINT_MIN_WIDTH, (el) => el.child(div().flex_none().text_size(11).child(hint))));
 }
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -800,6 +819,7 @@ export default class Spaces extends View {
     }
     return v_flex().id("spaces-root").size_full().min_h(0).bg(t.chrome).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
+      .when(isSearchShown(), (el) => el.child(searchField(t)))
       .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()

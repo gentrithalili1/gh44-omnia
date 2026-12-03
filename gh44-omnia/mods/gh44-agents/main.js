@@ -20,11 +20,12 @@ import {
 } from "herdr";
 import { groupAgents, getAgentsLayout, getMoveTargets, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import {
-  getLeadModel, getPendingStep, getStopLabels, getNewAgentLabels, getPendingAgents, getPromotePlan, FOLLOW_LABEL,
+  getLeadModel, getPendingStep, getStopLabels, getNewAgentLabels, getPendingAgents, getPromotePlan, getLeadPrompt, FOLLOW_LABEL,
 } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import { planMove } from "./moveAgent.js";
 import { getNextSelection } from "./selection.js";
+import { getStartPlan, getQuickName, getNameArgs, readNameReply, getRepoChoices, getRepoName, DEFAULT_NAME } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
 const PENDING_STORE = "omnia.leads.pending";
@@ -69,8 +70,15 @@ const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const MENU_BOX = { width: 240, height: 360 };
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 272, height: 112 };
-// Tall enough for a grown first task and its /skill suggestions.
-const NEW_AGENT_BOX = { width: 340, height: 440 };
+// Tall enough for a grown task and its /skill suggestions, the where and lead choices.
+const NEW_AGENT_BOX = { width: 420, height: 520 };
+// The New agent box offers at most this many repos and leads as chips.
+const REPO_CHOICES = 4;
+const LEAD_CHOICES = 4;
+// herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new agent.
+const OPEN_WORK = "herdr-open-work";
+const OPEN_WORK_MS = 180_000;
+const NAME_MS = 60_000;
 // Matches listed at most (the list scrolls), and the rows it shows at once.
 const SKILL_SUGGESTIONS = 100;
 const SKILL_ROWS = 5;
@@ -86,7 +94,7 @@ const SKILL_KEYS = [
   { keystroke: "escape", action: "skill-dismiss" },
 ].map((k) => ({ ...k, context: `${SKILL_PICK_CONTEXT} > Input` }));
 /** @type {Record<string, string>} */
-const FAILURE = { noTab: "the tab did not open", closed: "its tab closed", noAgent: "Claude did not start", noLabel: "its labels could not be set" };
+const FAILURE = { noTab: "the tab did not open", closed: "its tab closed", noAgent: "Claude did not start", noLabel: "its labels could not be set", noWork: "herdr-open-work failed" };
 
 const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -292,6 +300,8 @@ export default class Agents extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "undo") await this.handleUndo();
+        // ⌘⇧N (gh44-omnia/keys.json): the New agent box, in the focused space, the repo on Auto.
+        if (command === "new") this.openNewAgent({ space: focused()?.space ?? null, where: "auto", isDialog: true });
         cx.notify();
       }
     });
@@ -380,12 +390,17 @@ export default class Agents extends View {
     if (r.status === "failed") notify({ title: "Could not undo the move", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
   }
 
-  // Records a start for advancePending. The space's tabs from before are kept, so only a new tab
-  // is taken for it, whatever its name.
-  newPending({ space, ...entry }) {
+  // Records a start for advancePending; returns its id. The tabs and terminals from before are
+  // kept, so only a new one is taken for it, whatever its name.
+  newPending({ space = null, ...entry }) {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
     const knownTabs = spaces().find((s) => s.id === space)?.tabs.map((t) => t.id) ?? [];
     writePending([...readPending(), { id, space, status: "starting", startedAt: Date.now(), terminal: null, knownTabs, ...entry }]);
+    return id;
+  }
+
+  patchPending(id, change) {
+    writePending(readPending().map((x) => (x.id === id ? { ...x, ...change } : x)));
   }
 
   // One agent made a lead: the session itself gets the lead's labels and the skill's message.
@@ -405,20 +420,56 @@ export default class Agents extends View {
     else notify({ title: `${name} is now a lead`, level: "success", action: { name: "pane.focus", args: { terminal: address } } });
   }
 
-  // A new agent under a lead: its own tab, labeled to follow the lead once it shows.
-  startNewAgent({ lead, space, machine = null, name, task }) {
-    // On a machine: a new space running Claude; it shows up once it reports its status.
-    if (machine !== null && machine !== undefined) {
-      run("space.new", { name, machine, argv: ["claude"], ...(task ? { task } : {}), focus: false });
+  // A new agent: a Claude tab in its space, a new space on a machine, or (Auto, a repo) a worktree
+  // that herdr-open-work opens. Once its terminal shows, advancePending labels it: its name, its
+  // lead, a lead's own labels.
+  startNewAgent({ lead = null, asLead = false, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
+    const plan = getStartPlan({ task, where, space, machine });
+    const entry = { lead: asLead ? null : lead, asLead, name, isNamed, task, where };
+    switch (plan.kind) {
+      case "machine":
+        // It shows up once it reports its status; a new space on another machine has no tab to wait for.
+        run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(task ? { task } : {}), focus: false });
+        return;
+      case "tab":
+        this.newPending({ ...entry, space: plan.space });
+        run("tab.new", { space: plan.space, name, argv: ["claude"], ...(task ? { task } : {}), focus: false });
+        return;
+      case "work": {
+        const id = this.newPending({ ...entry, folder: null, status: "opening", knownTerminals: terminals().map((x) => x.address) });
+        notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
+        void this.openWork({ id, name, args: plan.args });
+        return;
+      }
+      default: {
+        /** @type {never} */
+        const unknownPlan = plan;
+        return unknownPlan;
+      }
+    }
+  }
+
+  // Runs herdr-open-work (in a login shell, for its PATH); its last line is the folder it opened.
+  async openWork({ id, name, args }) {
+    const r = await exec("zsh", ["-lc", `${OPEN_WORK} "$@"`, OPEN_WORK, ...args], { timeout: OPEN_WORK_MS }).catch(() => null);
+    if (!readPending().some((x) => x.id === id)) return;
+    const folder = r?.code === 0 ? r.stdout.trim().split("\n").pop()?.trim() : "";
+    if (folder) {
+      this.patchPending(id, { folder, status: "starting", startedAt: Date.now() });
       return;
     }
-    // No lead: a plain Claude tab; it shows up once it reports its status.
-    if (!lead) {
-      run("tab.new", { space, name, argv: ["claude"], ...(task ? { task } : {}), focus: false });
-      return;
-    }
-    this.newPending({ space, kind: "agent", lead, task: task || "", name });
-    run("tab.new", { space, name, argv: ["claude"], ...(task ? { task } : {}), focus: false });
+    this.patchPending(id, { status: "failed", reason: "noWork" });
+    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH (Lasso's bin)`, level: "error" });
+  }
+
+  // Haiku names a new agent from its task, unless someone named it meanwhile (its name is still `from`).
+  async autoName({ terminal, from, task }) {
+    const r = await exec("zsh", ["-lc", 'claude "$@" </dev/null', "claude", ...getNameArgs(task)], { timeout: NAME_MS }).catch(() => null);
+    const name = r?.code === 0 ? readNameReply(r.stdout) : null;
+    if (!name || name === from) return;
+    const now = terminals().find((x) => x.address === terminal)?.labels?.[AGENT_NAME_LABEL];
+    if (now !== from) return;
+    await this.renameAgent({ address: terminal, name });
   }
 
   // Starts a failed new agent again.
@@ -426,7 +477,7 @@ export default class Agents extends View {
     const p = readPending().find((x) => x.id === pendingId);
     if (!p) return;
     this.removePending(p.id);
-    this.startNewAgent({ lead: p.lead, space: p.space, name: p.name, task: p.task });
+    this.startNewAgent({ lead: p.lead, asLead: p.asLead, space: p.space, where: p.where ?? "space", name: p.name, isNamed: p.isNamed ?? true, task: p.task });
   }
 
   // The name on its terminal (empty: its own title again), and on its tab so the tab bar matches.
@@ -455,13 +506,16 @@ export default class Agents extends View {
 
   // Takes a pending entry's labels off its terminal: the new agent keeps running as a plain agent.
   async stripPending(p, terminal) {
-    await applyLabels([{ terminal, labels: [`${FOLLOW_LABEL}=`, `${AGENT_NAME_LABEL}=`] }]);
+    await applyLabels([
+      { terminal, labels: [`${FOLLOW_LABEL}=`, `${AGENT_NAME_LABEL}=`] },
+      ...(p.asLead ? getStopLabels({ lead: { address: terminal, followers: [] } }) : []),
+    ]);
   }
 
   advancePending(cx) {
     const pending = readPending();
     // Failed ones with a terminal too: one that came up after all is ready.
-    if (!pending.some((p) => p.status === "starting" || p.terminal) || this.isAdvancing) return;
+    if (!pending.some((p) => p.status === "starting" || (p.status === "failed" && p.terminal)) || this.isAdvancing) return;
     this.isAdvancing = true;
     cx.spawn(async (cx) => {
       const { readyLeads, list } = readModel({ isCollapsed: false });
@@ -476,28 +530,35 @@ export default class Agents extends View {
         const step = getPendingStep({ pending: p, now, spaces: spaces(), panes: panes(), agentAddresses, claimed });
         switch (step.kind) {
           case "label": {
-            const r = await applyLabels(getNewAgentLabels({ terminal: step.terminal, lead: p.lead, name: p.name }));
+            const r = await applyLabels(getNewAgentLabels({ terminal: step.terminal, lead: p.lead, name: p.name, asLead: p.asLead }));
             claimed.add(step.terminal);
             // Removed while its labels were set: take them off again.
             if (!readPending().some((x) => x.id === p.id)) {
               await this.stripPending(p, step.terminal);
               break;
             }
-            if (r.status === "done") patches.set(p.id, { terminal: step.terminal });
-            else {
+            if (r.status === "done") {
+              patches.set(p.id, { terminal: step.terminal });
+              if (!p.isNamed && p.task) void this.autoName({ terminal: step.terminal, from: p.name, task: p.task });
+            } else {
               patches.set(p.id, { status: "failed", reason: "noLabel" });
               notify({ title: `${p.name} did not start`, body: `${FAILURE.noLabel}: hc label failed for ${r.failed.join(", ")}`, level: "error" });
             }
             break;
           }
-          case "ready":
+          case "ready": {
             patches.set(p.id, null);
+            // A lead: its skill comes after the task, as Make lead sends it to a running session.
+            const leadName = p.asLead ? (terminals().find((x) => x.address === p.terminal)?.labels?.[AGENT_NAME_LABEL] || p.name) : null;
+            const sent = leadName ? await hc(["send", p.terminal, getLeadPrompt({ name: leadName })]).catch(() => null) : null;
+            if (leadName && (!sent || sent.code !== 0)) notify({ title: `${leadName} started, but the lead skill did not reach it`, body: `Run ${getLeadPrompt({ name: leadName })} in its tab.`, level: "warning" });
             notify({
               title: `${p.name} is ready`,
-              body: `Under ${readyLeads.find((l) => l.address === p.lead)?.name ?? "its lead"}`,
+              body: p.asLead ? "A lead" : p.lead ? `Under ${readyLeads.find((l) => l.address === p.lead)?.name ?? "its lead"}` : "",
               level: "success", action: { name: "pane.focus", args: { terminal: p.terminal } },
             });
             break;
+          }
           case "fail":
             patches.set(p.id, { status: "failed", reason: step.reason });
             notify({ title: `${p.name} did not start`, body: FAILURE[step.reason] ?? "", level: "error" });
@@ -737,9 +798,10 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...RENAME_BOX, props: { renameAgent: { address } } });
   }
 
-  // The New agent box: under a lead, or (space only) on its own in that space.
-  openNewAgent({ lead = null, space = lead?.space ?? null, machine = null }) {
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { lead: lead?.address ?? null, space, machine, leadName: lead?.name ?? null } } });
+  // The New agent box: from ⌘⇧N (a dialog, Auto), a lead's + (under it, in its space) or a space's
+  // or machine's + (there).
+  openNewAgent({ lead = null, space = lead?.space ?? null, machine = null, where = "space", isDialog = false }) {
+    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { lead: lead?.address ?? null, space, machine, where } } });
   }
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
@@ -1077,7 +1139,7 @@ export default class Agents extends View {
       cx.notify();
     };
     return v_flex().gap(4)
-      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("First task").child(this.skills.length ? `optional · / for ${this.skills.length} skills` : "optional"))
+      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("Task").child(this.skills.length ? `/ for ${this.skills.length} skills` : ""))
       .child(div().px(8).py(5).rounded(6).border(1).border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
         .when(isOpen, (el) => el.key_context(SKILL_PICK_CONTEXT)
           .on_action("skill-prev", (_e, cx) => move(-1, cx))
@@ -1107,12 +1169,16 @@ export default class Agents extends View {
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
   }
 
-  // The new agent box: its name (needed) and a first task (optional, several lines, / suggests skills).
-  /** @param {{ space: string | null, machine?: string | null }} params @param {import("gpui-kit").Context} cx */
-  initNewAgent({ space, machine }, cx) {
-    this.nameInput = InputState.new({ placeholder: "Checkout bug" });
-    this.taskInput = TextareaState.new({ placeholder: "Optional: what it does first. / for skills" });
-    this.taskInput.set_auto_grow(4, 6);
+  // The new agent box: its task (several lines, / suggests skills), where it starts, its lead,
+  // and a name (optional: the task names it).
+  /** @param {{ space: string | null, machine?: string | null, lead?: string | null, where?: string }} params @param {import("gpui-kit").Context} cx */
+  initNewAgent({ space, machine, lead = null, where = "space" }, cx) {
+    this.nameInput = InputState.new({ placeholder: "Named from the task" });
+    this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
+    this.taskInput.set_auto_grow(4, 8);
+    this.where = space || where !== "space" ? where : "auto";
+    this.lead = lead;
+    this.isLead = false;
     /** @type {string[]} */
     this.skills = [];
     /** @type {string | null} */
@@ -1133,7 +1199,7 @@ export default class Agents extends View {
     this.taskInput.on("submit", (e) => { if (e.secondary) this.handleNewAgent(); });
     this.nameInput.on("focus", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; cx.notify(); });
-    this.nameInput.focus();
+    this.taskInput.focus();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       this.skills = await loadSkills({ space, machine });
       cx.notify();
@@ -1165,26 +1231,97 @@ export default class Agents extends View {
     this.taskInput.focus();
   }
 
+  // What Start does now, or null while it can't: Auto and a repo need a task.
+  newAgentPlan() {
+    const { space, machine } = props().newAgent;
+    const task = this.taskInput.value().trim();
+    const plan = getStartPlan({ task, where: this.where, space, machine });
+    return plan.kind === "work" && !task ? null : plan;
+  }
+
   handleNewAgent() {
-    const name = this.nameInput.value().trim();
-    if (!name) return;
-    const { lead, space, machine } = props().newAgent;
-    request({ kind: "newAgent", lead, space, machine, name, task: this.taskInput.value().trim() });
+    if (!this.newAgentPlan()) return;
+    const { space, machine } = props().newAgent;
+    const task = this.taskInput.value().trim();
+    const typed = this.nameInput.value().trim();
+    request({
+      kind: "newAgent", lead: this.isLead ? null : this.lead, asLead: this.isLead, space, machine, where: this.where,
+      name: typed || (task ? getQuickName(task) : DEFAULT_NAME), isNamed: Boolean(typed), task,
+    });
     closeOverlay(props().overlay);
   }
 
+  // A choice in a row of chips: on, it is filled.
+  chip(t, { id, label, isOn, mark = null, onPick }) {
+    return h_flex().id(id).h(24).px(8).gap(5).flex_none().items_center().rounded(6).border(1).text_size(12)
+      .border_color(isOn ? t.accent : t.border).bg(isOn ? `${t.accent}1F` : t.background).text_color(isOn ? t.foreground : t.muted)
+      .cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { onPick(); cx.notify(); })
+      .when(Boolean(mark), (el) => el.child(mark))
+      .child(div().max_w(120).truncate().child(label));
+  }
+
+  chipRow(t, { label, hint = "", chips }) {
+    return v_flex().gap(4)
+      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child(label).child(hint))
+      .child(h_flex().gap(5).flex_wrap().children(chips));
+  }
+
   renderNewAgent(t) {
-    const { space, machine, leadName } = props().newAgent;
+    const { space, machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
     const spaceName = spaces().find((s) => s.id === space)?.name ?? "";
-    return v_flex().id("new-agent").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
-      .child(h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim)
-        .child(this.agentIcon(t, { isLead: Boolean(leadName) }))
-        .child(div().min_w(0).truncate().child(leadName ? `New agent under ${leadName}` : isMachine ? `New Claude session on ${machineName(machine || null)}` : `New agent in ${spaceName}`)))
-      .child(this.field(t, { label: "Name", hint: "needed", input: this.nameInput, isFocused: !this.isTaskFocused }))
+    const model = readModel({ isCollapsed: false });
+    const task = this.taskInput.value().trim();
+    const typed = this.nameInput.value().trim();
+    const plan = this.newAgentPlan();
+    const repos = getRepoChoices({ spaces: spaces(), repoOf: shared(REPOS_STORE) ?? {}, space, limit: REPO_CHOICES });
+    const picked = this.where.startsWith("repo:") && !repos.some((r) => r.id === this.where) ? [{ id: this.where, name: getRepoName(this.where.slice(5)) }] : [];
+    // The lead it opened under first, then leads in its space, then the rest.
+    const leads = [...model.readyLeads].sort((x, y) => Number(y.address === this.lead) - Number(x.address === this.lead) || Number(y.space === space) - Number(x.space === space)).slice(0, LEAD_CHOICES);
+    const crown = svg(icon("crown")).size(11).text_color(t.ansi3);
+    const preview = (() => {
+      if (!plan) return "Auto and a repo need a task";
+      switch (plan.kind) {
+        case "machine": return `A new space with Claude on ${machineName(machine || null)}`;
+        case "tab": return `A Claude tab in ${spaceName}`;
+        case "work": return `${plan.what} · ${plan.how} · a new worktree`;
+        default: {
+          /** @type {never} */
+          const unknownPlan = plan;
+          return unknownPlan;
+        }
+      }
+    })();
+    return v_flex().id("new-agent").size_full().p(12).gap(10).bg(t.popover).text_size(12.5)
+      .child(h_flex().gap(7).items_center()
+        .child(this.agentIcon(t, { isLead: this.isLead }))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(this.isLead ? "New lead" : "New agent"))
+        .child(div().flex_none().text_size(10.5).text_color(t.dim).child("esc")))
       .child(this.taskField(t))
+      .when(!isMachine, (el) => el.child(this.chipRow(t, {
+        label: "Where",
+        chips: [
+          this.chip(t, { id: "where-auto", label: "Auto", isOn: this.where === "auto", onPick: () => { this.where = "auto"; } }),
+          ...[...repos, ...picked].map((r) => this.chip(t, { id: `where-${r.name}`, label: r.name, isOn: this.where === r.id, onPick: () => { this.where = r.id; } })),
+          ...(space ? [this.chip(t, { id: "where-space", label: `This space · ${spaceName}`, isOn: this.where === "space", onPick: () => { this.where = "space"; } })] : []),
+        ],
+      })))
+      .child(this.chipRow(t, {
+        label: "Lead",
+        hint: this.isLead ? "it leads; drag agents onto it" : "",
+        chips: [
+          this.chip(t, { id: "lead-as", label: "Start as lead", mark: crown, isOn: this.isLead, onPick: () => { this.isLead = !this.isLead; } }),
+          ...(this.isLead ? [] : [
+            this.chip(t, { id: "lead-none", label: "No lead", isOn: !this.lead, onPick: () => { this.lead = null; } }),
+            ...leads.map((l) => this.chip(t, { id: `lead-${l.address}`, label: `Under ${l.name}`, isOn: this.lead === l.address, onPick: () => { this.lead = l.address; } })),
+          ]),
+        ],
+      }))
+      .child(this.field(t, { label: "Name", hint: typed ? "" : task ? `optional · auto: ${getQuickName(task)}, then Haiku's` : "optional", input: this.nameInput, isFocused: !this.isTaskFocused }))
       .child(div().flex_1())
-      .child(this.boxFooter(t, { hint: `⌘↵ start · ${isMachine ? "a new space with Claude there" : `a Claude tab in ${spaceName}`}`, label: "Start", isReady: Boolean(this.nameInput.value().trim()), onSave: () => this.handleNewAgent() }));
+      .child(this.boxFooter(t, { hint: `⌘↵ start · ${preview}`, label: "Start", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }
 
   // ── The list ──

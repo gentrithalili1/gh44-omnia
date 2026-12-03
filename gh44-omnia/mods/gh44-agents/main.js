@@ -1,7 +1,7 @@
 // Omnia agents: Herdr's agents list (copied from its `agents` mod, then changed) with leads.
 // Four views (By status, By space, By lead, By machine; groupAgents.js) picked from the view menu
 // beside "Agents". The space is the container: rows sit under their group on a guide line in the
-// space's color, and rows out of their space's group name it. One icon, a small terminal; a lead's
+// space's color, and rows out of their space's group name it. Each row shows its program's icon (Claude); a lead's
 // has a gold crown. Groups fold and stay folded. A lead is a Claude session that follows agents
 // in any space or machine (leads.js): ⌘/shift-click agents, then Create lead; drag an agent onto a lead (or
 // No lead), or right-click › Move to lead. A lead's + starts a new agent under it. Any agent can be
@@ -12,7 +12,7 @@
 // (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
@@ -41,6 +41,9 @@ const REPOS_STORE = "omnia.space.repos";
 // Each worktree space's main checkout space, as the omnia spaces list knows it (it writes them).
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
+// The agent icon in a row, and the crown a lead wears on it.
+const AGENT_ICON = 16;
+const LEAD_CROWN = 10;
 const UNDO_COMMAND = "gh44-agents.undo";
 // How often a lead being started is looked at.
 const PENDING_MS = 1_000;
@@ -53,7 +56,7 @@ const NO_LEAD = "noLead";
 const FOLD_GUTTER = 14;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
-const ROW_MID = 13;
+const ROW_MID = 14;
 const HEADER_MID = 18;
 const ELBOW_W = 7;
 const ELBOW_RADIUS = 7;
@@ -164,14 +167,6 @@ const kidStatus = (k, listed) => {
   const s = k.status;
   return s === "error" ? "blocked" : s === "done" ? "idle" : s;
 };
-
-function duration(ms) {
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "<1m";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
-}
 
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -295,7 +290,6 @@ export default class Agents extends View {
     this.press = null; // { address, x, y } while the left button is down on a row
     this.drag = null; // { addresses, space, over } once that press moves
     this.handled = shared(REQUEST_STORE)?.id ?? null;
-    cx.timer.every(30000, (cx) => cx.notify());
     cx.timer.every(PENDING_MS, (cx) => this.advancePending(cx));
     cx.timer.every(REQUEST_MS, (cx) => this.handleRequest(shared(REQUEST_STORE), cx));
     cx.spawn(async (cx) => {
@@ -601,16 +595,16 @@ export default class Agents extends View {
       .child(svg(icon(name)).size(12));
   }
 
-  // One icon for every agent, a small terminal; a lead is the same terminal under a small purple
-  // crown; a picked agent shows a sky check instead.
-  agentIcon(t, { isLead = false, isPicked = false, color = null }) {
-    const box = h_flex().w(14).h(14).flex_none().relative().items_center().justify_center();
-    if (isPicked) return box.child(h_flex().size(11).rounded(3).bg(t.accent).items_center().justify_center().child(svg(icon("tick")).size(9).text_color(t.background)));
-    if (!isLead) return box.child(svg(icon("agent")).size(14).text_color(color ?? t.unknown));
-    return box
-      .child(svg(icon("lead-terminal")).size(14).text_color(color ?? t.unknown))
-      // The crown is drawn 10% over the terminal's size, nudged left so it stays centred.
-      .child(div().absolute().left(-0.7).top(0).child(svg(icon("lead-crown")).size(15.4).text_color(t.ansi3)));
+  // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
+  // wears a gold crown on its top right; a picked agent shows a sky check instead.
+  agentIcon(t, { program = null, isLead = false, isPicked = false, color = null }) {
+    const box = h_flex().w(AGENT_ICON).h(AGENT_ICON).flex_none().relative().items_center().justify_center();
+    if (isPicked) return box.child(h_flex().size(13).rounded(3).bg(t.accent).items_center().justify_center().child(svg(icon("tick")).size(10).text_color(t.background)));
+    const glyph = program?.icon
+      ? (program.tint ? svg(program.icon).size(AGENT_ICON).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(AGENT_ICON).h(AGENT_ICON))
+      : svg(icon("agent")).size(AGENT_ICON).text_color(color ?? t.unknown);
+    return box.child(glyph)
+      .when(isLead, (el) => el.child(div().absolute().right(-4).top(-5).child(svg(icon("crown")).size(LEAD_CROWN).text_color(t.ansi3))));
   }
 
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
@@ -707,10 +701,9 @@ export default class Agents extends View {
   }
 
   // A row's end, also the By lead header's: a failed lead's Retry and Remove, a starting lead's
-  // spinner, else the time (on hover Stop leading, or Pin in By status and Close) and the status.
-  rowEnd(t, { lead, a, address, now, isHovered }) {
+  // spinner, else the status (on hover Stop leading, or Pin in By status and Close, before it).
+  rowEnd(t, { lead, a, address, isHovered }) {
     if (lead?.state === "failed" || lead?.state === "starting") return this.pendingEnd(t, { pending: lead, address });
-    const when = a ? this.since(a) : 0;
     const agentButtons = [
       ...(isPinnable() ? [this.iconButton({ t, id: `pin-${address}`, name: "pin", tip: a.pinned ? "Unpin" : "Pin to the top", onClick: (cx) => { run("terminal.pin", { terminal: address, pinned: !a.pinned }); this.hovered = null; cx.notify(); } })] : []),
       this.iconButton({ t, id: `close-${address}`, name: "x", tip: "Close", onClick: (cx) => { closeAgent(a); this.hovered = null; cx.notify(); } }),
@@ -723,7 +716,7 @@ export default class Agents extends View {
         : agentButtons),
     ];
     return [
-      ...(isHovered ? hoverButtons : [div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(when ? duration(now - when) : "")]),
+      ...(isHovered ? hoverButtons : []),
       ...(a ? [this.status(t, a)] : []),
     ];
   }
@@ -749,7 +742,7 @@ export default class Agents extends View {
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
   // fold chevron, given to every row of that group so their icons line up.
   rowBox(id, hasGutter = false) {
-    return h_flex().id(id).relative().h(26).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
+    return h_flex().id(id).relative().h(28).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
   }
 
   // A new agent being started under its lead: its name and "starting", or why it failed.
@@ -774,7 +767,7 @@ export default class Agents extends View {
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
   // tab, sky + check = picked. A lead's row looks like any row but for its crown.
-  row(t, r, { model, now, shownSpaces, hasGutter = false }) {
+  row(t, r, { model, shownSpaces, hasGutter = false }) {
     const isLeadRow = r.kind === "lead";
     const lead = isLeadRow ? r.lead : null;
     const a = isLeadRow ? (model.list.find((x) => x.address === lead.address) ?? null) : r.agent;
@@ -787,7 +780,7 @@ export default class Agents extends View {
     const isFailed = lead?.state === "failed";
     const isStarting = lead?.state === "starting";
     const name = isLeadRow ? lead.name : model.words(a);
-    const end = this.rowEnd(t, { lead, a, address, now, isHovered });
+    const end = this.rowEnd(t, { lead, a, address, isHovered });
     // A lead with agents under it folds them; folded, it says how many it hides and their most urgent status.
     const foldKey = `fold:${address}`;
     const isFoldable = isLeadRow && r.children.length > 0;
@@ -810,7 +803,7 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
-      .child(this.agentIcon(t, { isLead: isLeadRow, isPicked, color: isFailed ? t.blocked : null }))
+      .child(this.agentIcon(t, { program: a?.program, isLead: isLeadRow, isPicked, color: isFailed ? t.blocked : null }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
@@ -858,7 +851,7 @@ export default class Agents extends View {
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
     const isFailed = lead.state === "failed";
     const isHovered = this.hovered === lead.address && !this.drag;
-    const el = h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    const el = h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
@@ -868,13 +861,13 @@ export default class Agents extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentIcon(t, { isLead: true, color: isFailed ? t.blocked : null }))
+      .child(this.agentIcon(t, { program: a?.program, isLead: true, color: isFailed ? t.blocked : null }))
       .child(div().id(`lh-name-${lead.address}`).flex_none().max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(this.spaceTag(t, lead.space, lead.state === "ready" ? spaceName : this.pendingNote(lead)))
       .child(div().flex_1())
-      .children(this.rowEnd(t, { lead, a, address: lead.address, now: ctx.now, isHovered }));
+      .children(this.rowEnd(t, { lead, a, address: lead.address, isHovered }));
     return lead.state === "ready" ? this.dropTarget(el, lead.address, { ownsHover: true }) : el;
   }
 
@@ -941,7 +934,7 @@ export default class Agents extends View {
       .pr(10)
       .mr(6)
       .rounded(6)
-      .h(24)
+      .h(26)
       .flex_none()
       .items_center()
       .text_size(12)
@@ -951,7 +944,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(div().mr(8).child(this.agentIcon(t, {})))
+      .child(div().mr(8).child(this.agentIcon(t, { program: k.program })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .child(this.status(t, { status: st }));
   }

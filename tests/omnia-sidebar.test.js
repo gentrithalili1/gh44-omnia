@@ -20,9 +20,12 @@ const layout = {
   ],
 };
 
-test("off puts Herdr's spaces and agents in the two sidebar blocks; on puts the omnia ones back; the rest stays", () => {
+test("off puts Herdr's sheet-side spaces and agents in the two sidebar blocks; on puts the omnia ones back; the rest stays", () => {
   const off = getSidebarLayout({ layout, isOmnia: false });
-  assert.deepEqual(off.children[0].children.map((b) => b.content.mod), ["spaces", "agents"]);
+  assert.deepEqual(off.children[0].children.map((b) => b.content), [
+    { mod: "sheet-side", props: { part: "spaces" } },
+    { mod: "sheet-side", props: { part: "agents" } },
+  ]);
   assert.deepEqual(off.children[0].children[0].size, { weight: 1 });
   assert.equal(off.children[0].children[1].min, 90);
   assert.deepEqual(off.children[1], layout.children[1]);

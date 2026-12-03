@@ -666,10 +666,8 @@ export default class Hub extends View {
       this.rowDetailsDialog = new RowDetailsDialog({
         cx, details,
         onRunMain: () => { pendingRowRun = { tab: details.listTab ?? details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
-        onStartSkill: (skill) => { pendingRowStart = { tab: details.listTab ?? details.tab, rowId: details.rowId, skill }; run("gh44-omnia.row-start"); },
-        onGoToAgent: () => { if (details.agentTab) focusAgent(details.agentTab); },
         onEditCase: () => { pendingCaseEdit = { tab: details.tab, situation: details.situation }; run("gh44-omnia.edit-case"); },
-        onRowAction: (action) => { pendingRowAction = { tab: details.listTab ?? details.tab, rowId: details.rowId, action }; run("gh44-omnia.row-action"); },
+        loadReport,
       });
       return;
     }
@@ -1767,7 +1765,7 @@ export default class Hub extends View {
       // An Overview PR can be another repo's: its URL names it.
       const repo = isOverview ? getPullRequestRepo(pr.url) : repoNames.get(this.repoId);
       openRowDetails({
-        ...details, tab: "github", listTab: menu.listTab, rowId, situation, holder, title: pr.title, agentTab: menu.agent,
+        ...details, tab: "github", listTab: menu.listTab, rowId, situation, holder, title: pr.title,
         refs: [`#${pr.number}`, ...(repo ? [repo] : []), ...(details.owner ? [details.owner] : [])],
         caseLabel: getCaseLabel({ tab: "github", situation }),
       });
@@ -1918,7 +1916,7 @@ export default class Hub extends View {
         row: { kind: "issue", issue }, skills: rowSkills, menu: menu.sections, agent: toRowAgent(agent), worktree, repoMain: this.repoMain(), main: primary.skill,
       });
       openRowDetails({
-        ...details, tab: "linear", listTab: menu.listTab, rowId, situation, holder, title: issue.title, agentTab: menu.agent,
+        ...details, tab: "linear", listTab: menu.listTab, rowId, situation, holder, title: issue.title,
         links: [...details.links, ...(issue.prUrl ? [{ ...toGithubLink(issue.prUrl), entry: null }] : [])],
         refs: [issue.identifier, ...(issue.team ? [issue.team] : []), ...(details.owner ? [details.owner] : [])],
         caseLabel: getCaseLabel({ tab: "linear", situation }),

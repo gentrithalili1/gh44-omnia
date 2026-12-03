@@ -2,7 +2,7 @@
 // It reads the files the background service writes, toasts new nudges, and keeps the service's
 // heartbeat fresh so alerts show in Herdr while it is open. Rows are the panel's strips.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, TextView } from "gpui-base";
+import { h_flex, v_flex, InputState } from "gpui-base";
 import { theme, shared, setShared, notify, run, spaces } from "herdr";
 import { icon, palette, GUTTER, MONO_FONT } from "../ui.js";
 import { bay, button, statusLine } from "../controls.js";
@@ -12,9 +12,10 @@ import { getOncallSituation, getCaseActions, getDefaultSkill, getCaseRun, ASK_AC
 import { getOncallRowAction, getOncallRowMenu, getDecisionFacts, getRowDetails, getCaseRunPlace } from "../row-action.js";
 import { getCaseLook, getCaseLabel } from "../case-editor.js";
 import { openRowDetails } from "../row-details.js";
+import { reportBody } from "./report-body.js";
 import { focusAgent } from "../actions.js";
 import {
-  ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending, splitReport,
+  ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending,
 } from "./decisions.js";
 import { touchHeartbeat, playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
@@ -517,9 +518,8 @@ export class OncallView {
     const runAction = ({ action: actionId }) => runOncallAction({ action: actionId, decision: d, config: runConfig });
     const openDetails = () => {
       const details = getRowDetails({ row: { kind: "decision", decision: d }, skills: rowSkills, menu: sections, agent: rowAgent, worktree: null, repoMain: null, main: action.skill, now });
-      const rowActions = sections.flatMap((section) => section.items).flatMap((item) => (item.kind === "oncall" ? [{ id: item.id, ...ONCALL_MENU_ITEMS[item.id] }] : []));
       openRowDetails({
-        ...details, tab: "oncall", rowId: id, situation, holder, title: d.title, links: [trackerLink], agentTab: menu.agent, rowActions,
+        ...details, tab: "oncall", rowId: id, situation, holder, title: d.title, links: [trackerLink], reportPath: d.reportPath ?? null,
         refs: [d.shortId, ...(d.project ? [d.project] : [])], caseLabel: getCaseLabel({ tab: "oncall", situation }),
       });
     };
@@ -594,44 +594,7 @@ export class ReportView {
         .child(div().id("report-tracker").h(24).px(10).flex().items_center().rounded(6).border(1).border_color(t.border).text_size(12)
           .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(this.report.url)).child(`Open in ${this.report.trackerName ?? "tracker"}`)))
       .child(div().id("oncall-report-body").flex_1().min_h(0).overflow_y_scrollbar().px(18).py(14).text_size(13)
-        .child(this.text === null ? div().text_color(t.dim).child("Loading the report…") : this.body(this.text)));
+        .child(this.text === null ? div().text_color(t.dim).child("Loading the report…") : reportBody({ id: "oncall-report", text: this.text })));
   }
 
-  // The markdown, with each diff block drawn as a coloured diff.
-  /** @param {string} text */
-  body(text) {
-    return v_flex().gap(10).children(splitReport(text).map((part, i) => (part.kind === "markdown"
-      ? TextView.markdown(`oncall-report-md-${i}`, part.text)
-      : this.diffBlock({ id: `oncall-report-diff-${i}`, lines: part.lines }))));
-  }
-
-  // Removed lines on red, added on green, file and hunk lines dimmed; one line per row, scrolling sideways.
-  /** @param {{ id: string, lines: { kind: import("./decisions.js").DiffLineKind, text: string }[] }} params */
-  diffBlock({ id, lines }) {
-    const t = theme();
-    const colors = palette(t);
-    /** @param {import("./decisions.js").DiffLineKind} kind */
-    const look = (kind) => {
-      switch (kind) {
-        case "add": return { bg: `${colors.success}26`, color: colors.success };
-        case "remove": return { bg: `${colors.danger}26`, color: colors.danger };
-        case "file": return { bg: null, color: t.dim };
-        case "hunk": return { bg: null, color: t.muted };
-        case "context": return { bg: null, color: t.foreground };
-        default: {
-          /** @type {never} */
-          const unknownKind = kind;
-          return unknownKind;
-        }
-      }
-    };
-    return v_flex().id(id).flex_none().py(6).rounded(6).border(1).border_color(t.border).bg(t.surface).overflow_x_scrollbar()
-      .font_family(MONO_FONT).text_size(12)
-      .children(lines.map((line, i) => {
-        const { bg, color } = look(line.kind);
-        return div().id(`${id}-${i}`).flex_none().min_w_full().px(12).py(1).whitespace_nowrap().text_color(color)
-          .when(Boolean(bg), (el) => el.bg(bg ?? ""))
-          .child(line.text || " ");
-      }));
-  }
 }

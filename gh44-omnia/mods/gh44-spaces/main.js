@@ -477,7 +477,7 @@ export default class Spaces extends View {
       const folded = this.folded.has(m);
       const machineIcon = svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
       // connected dot. Click folds; right-click: New space, New agent and Rename machine.
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
@@ -818,7 +818,7 @@ export default class Spaces extends View {
       this.revealedAt = this.activeAt;
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
-    return v_flex().id("spaces-root").size_full().min_h(0).bg(t.chrome).text_size(13)
+    return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
       .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)

@@ -493,7 +493,7 @@ export default class Running extends View {
       : rows.length === 0 && !collapsed
         ? [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))]
         : rows.map((r) => (collapsed ? this.compactRow(t, r) : this.row(t, r)));
-    return v_flex().id("running-root").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+    return v_flex().id("running-root").size_full().min_h(0).border_t(1).border_color(t.border).text_size(13)
       .when(!collapsed, (el) => el.child(header))
       .when(!folded, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)));
   }

@@ -86,38 +86,6 @@ test("By machine: machine, its spaces, their agents with leads first", () => {
   ]);
 });
 
-test("a lead being started shows with the agents it will follow, and its new tab is never a second row", () => {
-  const starting = lead("pending:p1", "a", ["t1"], "starting", { terminal: "t9", knownTabs: ["tab-old"] });
-  const withTab = [...agents, agent("t9", "a", { tab: "tab-t9" }), agent("t8", "a", { tab: "tab-new", tabName: "Lead · lead pending:p1" })];
-  const grouped = group({ agents: withTab, layout: "space", leads: [starting] });
-  assert.deepEqual(shape(grouped.groups)[0], ["space:a", "A", 4, [["👑pending:p1", ["t1"]], "t2", "t3"]]);
-  assert.equal(grouped.order.includes("t9") || grouped.order.includes("t8"), false);
-});
-
-test("an older tab with the lead's name, or one next to a failed lead, is a real agent and shows", () => {
-  const old = agent("t8", "a", { tab: "tab-old", tabName: "Lead · lead pending:p1" });
-  const starting = lead("pending:p1", "a", [], "starting", { terminal: null, knownTabs: ["tab-old"] });
-  assert.equal(group({ agents: [old], layout: "space", leads: [starting] }).order.includes("t8"), true);
-  const failed = lead("pending:p1", "a", [], "failed", { terminal: "t8", knownTabs: [] });
-  assert.equal(group({ agents: [old], layout: "space", leads: [failed] }).order.includes("t8"), true);
-});
-
-test("an agent follows one lead only: a lead being started takes it from the one it had", () => {
-  const ready = lead("t3", "a", ["t1"]);
-  const starting = lead("pending:p1", "a", ["t1"], "starting");
-  const grouped = group({ layout: "space", leads: [ready, starting] });
-  assert.deepEqual(shape(grouped.groups)[0][3], ["👑t3", ["👑pending:p1", ["t1"]], "t2"]);
-  assert.equal(grouped.order.filter((a) => a === "t1").length, 1);
-});
-
-test("agents a failed lead would have followed are free again", () => {
-  const failed = lead("pending:p1", "a", ["t1"], "failed");
-  assert.deepEqual(shape(group({ agents: agents.slice(0, 1), layout: "lead", leads: [failed] }).groups), [
-    ["lead:pending:p1", "lead pending:p1", 0, []],
-    ["noLead", "No lead", 1, ["t1+"]],
-  ]);
-});
-
 test("navigation follows what is shown, top to bottom, leads included where they show", () => {
   const leads = [lead("t3", "a", ["t1"])];
   assert.deepEqual(group({ layout: "status", leads }).order, ["t3", "t2", "t4", "t1", "t5"]);

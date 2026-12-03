@@ -5,11 +5,9 @@
 // - lead: a group per lead (the lead is its header) with the agents it follows, wherever they
 //   are; then No lead.
 // - machine: a group per machine holding its spaces as in By space.
-// A lead's own tab never shows a second time as an agent row. `order` is what agent.next /
+// `order` is what agent.next /
 // agent.prev walk: the shown agents and leads, top to bottom.
 // Pure, so tests/ can load it without Herdr.
-import { getLeadTabName } from "./leads.js";
-
 /** @typedef {"status" | "space" | "lead" | "machine"} AgentsLayout */
 /** @typedef {"blocked" | "done" | "working" | "idle"} AgentStatus */
 /** @typedef {{ address: string, space: string, status: AgentStatus, pinned: boolean, tab: string, tab_name: string }} GroupAgent */
@@ -75,11 +73,11 @@ export const getMoveTargets = ({ space, leads, spaces, repoOf }) => {
     .filter((section) => section.leads.length);
 };
 
-// A lead or new agent being started already has a tab: its terminal, or a new tab in its space
-// with the name it looks for. Tabs that were there before the start (knownTabs) are other sessions and stay.
-/** @param {{ agent: GroupAgent, starting: { state: string, terminal?: string | null, space: string, knownTabs?: string[] }, tabName: string }} params */
-const isStartingTab = ({ agent, starting, tabName }) => starting.state === "starting" && (starting.terminal === agent.address
-  || (starting.space === agent.space && agent.tab_name === tabName && !(starting.knownTabs ?? []).includes(agent.tab)));
+// A new agent being started already has a tab: its terminal, or a new tab in its space with its
+// name. Tabs that were there before the start (knownTabs) are other sessions and stay.
+/** @param {{ agent: GroupAgent, starting: PendingAgent }} params */
+const isStartingTab = ({ agent, starting }) => starting.state === "starting" && (starting.terminal === agent.address
+  || (starting.space === agent.space && agent.tab_name === starting.name && !(starting.knownTabs ?? []).includes(agent.tab)));
 
 /**
  * spaces: Herdr's spaces in order (their names and machines). pendingAgents: new agents being started.
@@ -90,17 +88,13 @@ export const groupAgents = ({ agents: listed, layout, leads, pendingAgents: allP
   // A new agent that came up (even after failing) is a listed agent now: its row is the agent's.
   const listedAddresses = new Set(listed.map((a) => a.address));
   const pendingAgents = allPending.filter((p) => !p.terminal || !listedAddresses.has(p.terminal) || p.state === "starting");
-  const agents = listed.filter((agent) => !leads.some((lead) => isStartingTab({ agent, starting: lead, tabName: getLeadTabName(lead.name) }))
-    && !pendingAgents.some((p) => isStartingTab({ agent, starting: p, tabName: p.name })));
+  const agents = listed.filter((agent) => !pendingAgents.some((p) => isStartingTab({ agent, starting: p })));
   const leadAddresses = new Set(leads.map((l) => l.address));
   const workers = agents.filter((a) => !leadAddresses.has(a.address));
-  // Each agent follows one lead: a lead being started takes it from the one it had. A failed lead
-  // follows nobody, so its agents are free again.
+  // Each agent follows one lead.
   /** @type {Map<string, string>} */
   const ownerOf = new Map();
-  for (const l of [...leads.filter((x) => x.state === "starting"), ...leads.filter((x) => x.state === "ready")]) {
-    for (const f of l.followers) if (!ownerOf.has(f)) ownerOf.set(f, l.address);
-  }
+  for (const l of leads) for (const f of l.followers) if (!ownerOf.has(f)) ownerOf.set(f, l.address);
   const followersOf = (/** @type {GroupLead} */ lead) => workers.filter((a) => ownerOf.get(a.address) === lead.address);
   /** @param {GroupLead} lead @returns {AgentRow[]} */
   const pendingRows = (lead) => pendingAgents.filter((p) => p.lead === lead.address).map((p) => /** @type {AgentRow} */ ({ kind: "pending", pending: p, isCross: false }));

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getLeadModel, getLeadTabName, getLeadPrompt, getStartLabels, getStopLabels, withPendingLeads, getPendingStep, getPendingTabName, getNewAgentLabels, getPendingAgents, getPromotePlan, getRelativeAddress, resolveRelativeAddress,
+  getLeadModel, getLeadPrompt, getStopLabels, getPendingStep, getNewAgentLabels, getPendingAgents, getPromotePlan, getRelativeAddress, resolveRelativeAddress,
 } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
@@ -90,16 +90,36 @@ test("a lead without a name label is called by its title, and never follows a le
   assert.equal(leadOf.size, 0);
 });
 
-test("starting a lead: its tab name, the skill it runs with its followers, and the labels set after", () => {
-  assert.equal(getLeadTabName("THU sprint"), "Lead · THU sprint");
-  assert.equal(getLeadPrompt({ name: "THU sprint", followers: ["t3", "vps/t4"] }), '/gh44-make-lead "THU sprint" t3 vps/t4');
-  assert.equal(getLeadPrompt({ name: 'say "hi"', followers: [] }), '/gh44-make-lead "say hi"');
-  assert.deepEqual(getStartLabels({ lead: "vps/t1", name: "THU sprint", followers: ["vps/t3", "t4"] }), [
-    { terminal: "vps/t1", labels: ["omnia.role=lead", "omnia.lead.name=THU sprint"] },
-    { terminal: "vps/t3", labels: ["omnia.lead=t1"] },
-    { terminal: "t4", labels: ["omnia.lead=vps/t1"] },
-  ]);
-  assert.equal(getLeadPrompt({ name: "THU sprint", followers: ["vps/t3", "t4"], machine: "vps" }), '/gh44-make-lead "THU sprint" t3 local/t4');
+test("a lead's first message is the skill with its name, quotes dropped", () => {
+  assert.equal(getLeadPrompt({ name: "THU sprint" }), '/gh44-make-lead "THU sprint"');
+  assert.equal(getLeadPrompt({ name: 'say "hi"' }), '/gh44-make-lead "say hi"');
+});
+
+test("an agent with live sub-agents is a lead on its own; its children follow it", () => {
+  const { leads, leadOf } = getLeadModel({
+    agents: [agent("t1", "a", "Checkout"), agent("t2", "a")],
+    terminals: [terminal("t1"), terminal("t2"), { address: "t5", parent: "t1", state: "live" }, { address: "t6", parent: "t1", state: "exited" }],
+  });
+  assert.deepEqual(leads, [{ address: "t1", space: "a", name: "Checkout", state: "ready", followers: ["t5"], isAuto: true }]);
+  assert.equal(leadOf.get("t5"), "t1");
+  assert.equal(leadOf.has("t6"), false);
+});
+
+test("a label wins over a parent: a child moved to another lead follows that one", () => {
+  const { leads, leadOf } = getLeadModel({
+    agents: [agent("t1", "a"), agent("t2", "a"), agent("t5", "a")],
+    terminals: [terminal("t1"), terminal("t2", { "omnia.role": "lead" }), { address: "t5", parent: "t1", state: "live", labels: { "omnia.lead": "t2" } }],
+  });
+  assert.equal(leadOf.get("t5"), "t2");
+  assert.deepEqual(leads.map((l) => [l.address, l.followers, Boolean(l.isAuto)]), [["t1", [], true], ["t2", ["t5"], false]]);
+});
+
+test("agents dragged onto an automatic lead follow it next to its children", () => {
+  const { leads } = getLeadModel({
+    agents: [agent("t1", "a"), agent("t3", "b")],
+    terminals: [terminal("t1"), terminal("t3", { "omnia.lead": "t1" }), { address: "t5", parent: "t1", state: "live" }],
+  });
+  assert.deepEqual(leads[0].followers, ["t3", "t5"]);
 });
 
 test("stop leading takes the labels off the lead and its followers only", () => {
@@ -109,86 +129,61 @@ test("stop leading takes the labels off the lead and its followers only", () => 
   ]);
 });
 
-const pending = { id: "p1", name: "THU sprint", space: "a", followers: ["t3"], status: "starting", startedAt: 0, terminal: null, knownTabs: [] };
+const newAgent = { id: "p2", lead: "t1", name: "Checkout bug", space: "a", status: "starting", startedAt: 0, terminal: null, knownTabs: ["tb2"] };
+const step = (over) => getPendingStep({ pending: newAgent, now: 1_000, spaces: [], panes: [], agentAddresses: new Set(), ...over });
 
-test("a lead being started shows as a starting lead until the model has it", () => {
-  const ready = { address: "t1", space: "a", name: "One", state: "ready", followers: [] };
-  assert.deepEqual(withPendingLeads({ leads: [ready], pending: [pending] }).map((l) => [l.address, l.state, l.followers]), [
-    ["t1", "ready", []],
-    ["pending:p1", "starting", ["t3"]],
-  ]);
-  assert.deepEqual(withPendingLeads({ leads: [ready], pending: [{ ...pending, terminal: "t1" }] }).map((l) => l.address), ["t1"]);
-  assert.equal(withPendingLeads({ leads: [], pending: [{ ...pending, status: "failed", reason: "noTab" }] })[0].state, "failed");
-  assert.equal(withPendingLeads({ leads: [], pending: [{ ...pending, terminal: "t9" }] })[0].terminal, "t9");
-  assert.deepEqual(withPendingLeads({ leads: [], pending: [{ ...pending, knownTabs: ["tb1"] }] })[0].knownTabs, ["tb1"]);
-});
-
-const space = { id: "a", tabs: [{ id: "tb1", name: "Lead · THU sprint" }, { id: "tb2", name: "2" }] };
-const step = (over) => getPendingStep({
-  pending, now: 1_000, spaces: [space], panes: [{ tab: "tb1", terminal: "t9" }], leadAddresses: new Set(), ...over,
-});
-
-test("a starting lead is labeled once its tab shows, ready once it is a lead", () => {
-  assert.deepEqual(step({}), { kind: "label", terminal: "t9" });
-  assert.deepEqual(step({ pending: { ...pending, terminal: "t9" } }), { kind: "wait" });
-  assert.deepEqual(step({ pending: { ...pending, terminal: "t9" }, leadAddresses: new Set(["t9"]) }), { kind: "ready" });
-});
-
-test("a starting lead fails when its tab never shows, its tab closes, or Claude never reports", () => {
-  assert.deepEqual(step({ spaces: [{ id: "a", tabs: [] }], now: 1_000 }), { kind: "wait" });
-  assert.deepEqual(step({ spaces: [{ id: "a", tabs: [] }], now: 30_000 }), { kind: "fail", reason: "noTab" });
-  assert.deepEqual(step({ pending: { ...pending, terminal: "t9" }, panes: [] }), { kind: "fail", reason: "closed" });
-  assert.deepEqual(step({ pending: { ...pending, terminal: "t9" }, now: 120_000 }), { kind: "fail", reason: "noAgent" });
-  assert.deepEqual(step({ pending: { ...pending, status: "failed", reason: "noTab" } }), { kind: "wait" });
-});
-
-test("a tab that was there before the start is never taken for the new lead's, even with the same name", () => {
-  const twoTabs = { id: "a", tabs: [{ id: "old", name: "Lead · THU sprint" }, { id: "new", name: "Lead · THU sprint" }] };
-  const panes = [{ tab: "old", terminal: "t8" }, { tab: "new", terminal: "t9" }];
-  assert.deepEqual(step({ spaces: [twoTabs], panes, pending: { ...pending, knownTabs: ["old"] } }), { kind: "label", terminal: "t9" });
-  assert.deepEqual(step({ spaces: [{ id: "a", tabs: [twoTabs.tabs[0]] }], panes, pending: { ...pending, knownTabs: ["old"] } }), { kind: "wait" });
-});
-
-const newAgent = { ...pending, id: "p2", kind: "agent", lead: "t1", name: "Checkout bug", followers: [], knownTabs: ["tb2"] };
-
-test("a new agent under a lead is found by its own tab name in a new tab, and is ready once it is an agent", () => {
+test("a new agent is found by its own tab name in a new tab, and is ready once it is an agent", () => {
   const space = { id: "a", tabs: [{ id: "tb2", name: "Checkout bug" }, { id: "tb3", name: "Checkout bug" }] };
   const panes = [{ tab: "tb2", terminal: "t8" }, { tab: "tb3", terminal: "t9" }];
-  assert.equal(getPendingTabName(newAgent), "Checkout bug");
-  assert.equal(getPendingTabName(pending), "Lead · THU sprint");
-  assert.deepEqual(getPendingStep({ pending: newAgent, now: 1_000, spaces: [space], panes, leadAddresses: new Set() }), { kind: "label", terminal: "t9" });
+  assert.deepEqual(step({ spaces: [space], panes }), { kind: "label", terminal: "t9" });
   const labeled = { ...newAgent, terminal: "t9" };
-  assert.deepEqual(getPendingStep({ pending: labeled, now: 1_000, spaces: [space], panes, leadAddresses: new Set(["t9"]) }), { kind: "wait" });
-  assert.deepEqual(getPendingStep({ pending: labeled, now: 1_000, spaces: [space], panes, leadAddresses: new Set(), agentAddresses: new Set(["t9"]) }), { kind: "ready" });
+  assert.deepEqual(step({ pending: labeled, spaces: [space], panes }), { kind: "wait" });
+  assert.deepEqual(step({ pending: labeled, spaces: [space], panes, agentAddresses: new Set(["t9"]) }), { kind: "ready" });
 });
 
-test("a new agent's labels name its lead (bare id) and the agent", () => {
+test("a new agent opened in a folder is the first new pane there; it waits while the folder is unknown", () => {
+  const inFolder = { ...newAgent, space: null, folder: "/w/repo-paris", knownTerminals: ["t8"] };
+  const panes = [{ tab: "x", terminal: "t8", cwd: "/w/repo-paris" }, { tab: "y", terminal: "t7", cwd: "/w/repo-parisian" }, { tab: "z", terminal: "t9", cwd: "/w/repo-paris/src" }];
+  assert.deepEqual(step({ pending: inFolder, panes }), { kind: "label", terminal: "t9" });
+  assert.deepEqual(step({ pending: { ...inFolder, folder: null, status: "opening" }, panes, now: 999_000 }), { kind: "wait" });
+});
+
+test("a new agent fails when its tab never shows, its tab closes, or Claude never reports", () => {
+  assert.deepEqual(step({ spaces: [{ id: "a", tabs: [] }] }), { kind: "wait" });
+  assert.deepEqual(step({ spaces: [{ id: "a", tabs: [] }], now: 40_000 }), { kind: "fail", reason: "noTab" });
+  assert.deepEqual(step({ pending: { ...newAgent, terminal: "t9" } }), { kind: "fail", reason: "closed" });
+  assert.deepEqual(step({ pending: { ...newAgent, terminal: "t9" }, panes: [{ tab: "x", terminal: "t9" }], now: 120_000 }), { kind: "fail", reason: "noAgent" });
+  assert.deepEqual(step({ pending: { ...newAgent, status: "failed", reason: "noTab" } }), { kind: "wait" });
+});
+
+test("a new agent's labels: its lead (bare id) and name; started as a lead, a lead's own labels instead", () => {
   assert.deepEqual(getNewAgentLabels({ terminal: "vps/t9", lead: "vps/t1", name: "Checkout bug" }), [
     { terminal: "vps/t9", labels: ["omnia.lead=t1", "omnia.name=Checkout bug"] },
   ]);
+  assert.deepEqual(getNewAgentLabels({ terminal: "t9", name: "Checkout bug" }), [{ terminal: "t9", labels: ["omnia.name=Checkout bug"] }]);
+  assert.deepEqual(getNewAgentLabels({ terminal: "t9", lead: "t1", name: "Sprint", asLead: true }), [
+    { terminal: "t9", labels: ["omnia.role=lead", "omnia.lead.name=Sprint", "omnia.name=Sprint"] },
+  ]);
 });
 
-test("new agents being started are not leads; they show as starting agents under their lead", () => {
-  assert.deepEqual(withPendingLeads({ leads: [], pending: [newAgent] }), []);
-  assert.deepEqual(getPendingAgents({ pending: [pending, { ...newAgent, status: "failed", reason: "noTab" }] }).map((p) => [p.address, p.lead, p.name, p.state, p.reason]), [
+test("only new agents under a lead show as starting rows under it", () => {
+  assert.deepEqual(getPendingAgents({ pending: [{ ...newAgent, lead: null }, { ...newAgent, status: "failed", reason: "noTab" }] }).map((p) => [p.address, p.lead, p.name, p.state, p.reason]), [
     ["pending:p2", "t1", "Checkout bug", "failed", "noTab"],
   ]);
 });
 
-test("a failed lead or new agent that came up after all is done waiting", () => {
-  const failedAgent = { ...newAgent, status: "failed", reason: "noAgent", terminal: "t9" };
-  const panes = [{ tab: "tb3", terminal: "t9" }];
-  assert.deepEqual(getPendingStep({ pending: failedAgent, now: 1_000, spaces: [], panes, leadAddresses: new Set(), agentAddresses: new Set(["t9"]) }), { kind: "ready" });
-  assert.deepEqual(getPendingStep({ pending: failedAgent, now: 1_000, spaces: [], panes, leadAddresses: new Set(), agentAddresses: new Set() }), { kind: "wait" });
-  assert.deepEqual(getPendingStep({ pending: { ...failedAgent, terminal: null }, now: 1_000, spaces: [], panes, leadAddresses: new Set(), agentAddresses: new Set(["t9"]) }), { kind: "wait" });
+test("a failed new agent that came up after all is done waiting", () => {
+  const failed = { ...newAgent, status: "failed", reason: "noAgent", terminal: "t9" };
+  assert.deepEqual(step({ pending: failed, agentAddresses: new Set(["t9"]) }), { kind: "ready" });
+  assert.deepEqual(step({ pending: failed }), { kind: "wait" });
+  assert.deepEqual(step({ pending: { ...failed, terminal: null }, agentAddresses: new Set(["t9"]) }), { kind: "wait" });
 });
 
 test("two starts with the same name never take the same new tab", () => {
   const space = { id: "a", tabs: [{ id: "tb3", name: "Checkout bug" }, { id: "tb4", name: "Checkout bug" }] };
   const panes = [{ tab: "tb3", terminal: "t9" }, { tab: "tb4", terminal: "t10" }];
-  const at = (claimed) => getPendingStep({ pending: newAgent, now: 1_000, spaces: [space], panes, leadAddresses: new Set(), claimed });
-  assert.deepEqual(at(new Set(["t9"])), { kind: "label", terminal: "t10" });
-  assert.deepEqual(at(new Set(["t9", "t10"])), { kind: "wait" });
+  assert.deepEqual(step({ spaces: [space], panes, claimed: new Set(["t9"]) }), { kind: "label", terminal: "t10" });
+  assert.deepEqual(step({ spaces: [space], panes, claimed: new Set(["t9", "t10"]) }), { kind: "wait" });
 });
 
 test("making one agent a lead labels that session itself, drops the lead it followed, and loads the skill there", () => {

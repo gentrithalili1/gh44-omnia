@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SETUP_FILE = fileURLToPath(new URL("../setup.sh", import.meta.url));
+const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta.url)));
+
+// A stand-in for the Herdr app: always open, every mod passes its check, and the Omnia panel
+// answers setup.sh's two commands the way setup-answers.js does.
+const HERDR_STUB = `#!/usr/bin/env bash
+hub="$HERDR_APP_HOME/hub"
+case "$1" in
+  status) echo '{"errors":[]}' ;;
+  --version) echo 'Herdr 0.1.18' ;;
+  check) exit 0 ;;
+  do)
+    case "$2" in
+      gh44-omnia.setup-state) mkdir -p "$hub"; cp "$STUB_STATE" "$hub/setup-state.json" ;;
+      gh44-omnia.setup-apply) [ -f "$hub/setup-answers.json" ] && mv "$hub/setup-answers.json" "$hub/applied.json" ;;
+    esac
+    ;;
+esac
+exit 0
+`;
+
+const STATE = { tabs: { github: true, linear: true, oncall: false }, skills: { github: ["gh44-code-review"], linear: ["gh44-plan"] }, sidebar: true };
+
+/** @param {{ keys?: object, skills?: string[], blockingMod?: string }} params */
+const makeHome = ({ keys, skills = [], blockingMod } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), "omnia-setup-"));
+  const appHome = join(root, "herdr-app");
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "herdr-app"), HERDR_STUB, { mode: 0o755 });
+  writeFileSync(join(root, "state.json"), JSON.stringify(STATE));
+  mkdirSync(join(appHome, "mods"), { recursive: true });
+  if (keys) writeFileSync(join(appHome, "keys.json"), JSON.stringify(keys));
+  if (blockingMod) mkdirSync(join(appHome, "mods", blockingMod));
+  for (const skill of skills) mkdirSync(join(root, ".claude", "skills", skill), { recursive: true });
+  return { root, appHome, bin };
+};
+
+/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string }} params */
+const runSetup = ({ home, args = [], input = "", mode }) => {
+  const env = {
+    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"),
+    PATH: `${home.bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`, NO_COLOR: "1",
+  };
+  if (mode) env.UI_MODE = mode;
+  return spawnSync("bash", [SETUP_FILE, ...args], { input, encoding: "utf8", env });
+};
+/** @param {string} file */
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+test("--yes copies the mods and layout, merges the layout keys and hands the current settings back", () => {
+  const home = makeHome({ keys: { global: { "cmd-t": "tab.new" } } });
+  const r = runSetup({ home, args: ["--yes"] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const mod of MODS) assert.ok(existsSync(join(home.appHome, "mods", mod, ".gh44-omnia")), mod);
+  assert.ok(existsSync(join(home.appHome, "layouts", "gh44-omnia.json")));
+  const keys = readJson(join(home.appHome, "keys.json"));
+  assert.deepEqual(keys.global, { "cmd-t": "tab.new" });
+  assert.equal(keys["layout:gh44-omnia"]["cmd-2"], "gh44-omnia-tabs.files");
+  const applied = readJson(join(home.appHome, "hub", "applied.json"));
+  assert.deepEqual(applied.tabs, STATE.tabs);
+  assert.equal(applied.sidebar, true);
+  assert.deepEqual(applied.skills.github, { offered: ["gh44-code-review"], picked: ["gh44-code-review"] });
+  assert.match(r.stdout, /▸ Checking what Omnia needs/);
+  assert.match(r.stdout, /Linear: ⚙ › Linear/);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a key you bound in the Omnia layout stays yours unless you say so", () => {
+  const home = makeHome({ keys: { "layout:gh44-omnia": { "cmd-2": "my.panel" } } });
+  const r = runSetup({ home, args: ["--yes"] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const keys = readJson(join(home.appHome, "keys.json"));
+  assert.equal(keys["layout:gh44-omnia"]["cmd-2"], "my.panel");
+  assert.equal(keys["layout:gh44-omnia"]["cmd-3"], "gh44-omnia-tabs.changes");
+  assert.match(r.stdout, /kept yours/);
+  assert.ok(readdirSync(home.appHome).some((name) => name.startsWith("keys.json.bak-")), "the old keys.json is kept");
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a mod folder that is not Omnia's stops the setup before anything is copied", () => {
+  const home = makeHome({ blockingMod: MODS[0] });
+  const r = runSetup({ home, args: ["--yes"] });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /is not Omnia's/);
+  assert.equal(readdirSync(join(home.appHome, "mods")).length, 1);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("typed answers pick the tabs, the sidebar and the skills the rows offer", () => {
+  const home = makeHome({ skills: ["gh44-code-review", "my-review"] });
+  // Tabs: GitHub only. Sidebar: off. GitHub skills: my-review only.
+  const r = runSetup({ home, mode: "plain", input: "1\n2\n2\n" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const applied = readJson(join(home.appHome, "hub", "applied.json"));
+  assert.deepEqual(applied.tabs, { github: true, linear: false, oncall: false });
+  assert.equal(applied.sidebar, false);
+  assert.deepEqual(applied.skills, { github: { offered: ["gh44-code-review", "my-review"], picked: ["my-review"] } });
+  assert.doesNotMatch(r.stdout, /Connecting/, "no Linear or On-call tab, nothing to connect");
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("unknown flags stop with the usage", () => {
+  const r = spawnSync("bash", [SETUP_FILE, "--nope"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Usage: \.\/setup\.sh/);
+});

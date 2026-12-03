@@ -1,0 +1,219 @@
+# Step 2: Omnia's files in the Herdr app's folder. A copy of the mods by default; with --dev,
+# links to this checkout plus the full keys, settings and the gh44 themes (what install.sh did).
+
+LAYOUT=gh44-omnia
+# The keys section Omnia's keys go in: they work in its layout only.
+LAYOUT_KEYS="layout:$LAYOUT"
+# Names this setup had before (it was gh44-herdr), and the Omnia panel's former mod: removed.
+FORMER_LAYOUTS="gh44-herdr"
+FORMER_MODS="hub"
+# Other layouts, kept beside the main one; ctrl-shift-l switches to them.
+EXTRA_LAYOUTS=""
+# Every Omnia mod folder holds this empty file; a folder without it is someone else's.
+MOD_MARKER=".gh44-omnia"
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+# A file that differs from ours is kept aside, never lost.
+place() {
+  local source=$1 target=$2
+  if [ -f "$target" ] && ! cmp -s "$source" "$target"; then
+    mv "$target" "$target.bak-$STAMP"
+    ui_ok "kept your $(basename "$target") as $(basename "$target").bak-$STAMP"
+  fi
+  cp "$source" "$target"
+}
+
+# Runs jq on a file and writes the result back; the file stays as it was when jq fails.
+update_json() {
+  local file=$1 tmp
+  shift
+  tmp=$(mktemp)
+  if jq --indent 2 "$@" "$file" > "$tmp"; then
+    mv "$tmp" "$file"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+# Herdr does not expand ~ or $HOME in these files, so the home folder is filled in.
+place_with_home() {
+  local tmp
+  tmp=$(mktemp)
+  sed "s#\$HOME#$HOME#g" "$1" > "$tmp"
+  place "$tmp" "$2"
+  rm -f "$tmp"
+}
+
+# ~ for the home folder, as people write it.
+short_path() {
+  case "$1" in
+    "$HOME"*) printf '~%s' "${1#"$HOME"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+list_mods() { (cd "$ENTRY/mods" && ls -d -- */ | tr -d / | paste -sd ' ' -); }
+
+# Mods renamed here, and links left by a mod renamed or removed: gone, but only when ours.
+remove_former_mods() {
+  local link former target
+  for link in "$APP_HOME"/mods/*; do
+    if [ -L "$link" ] && [ ! -e "$link" ]; then
+      case "$(readlink "$link")" in */gh44-herdr/mods/* | "$HERE"/mods/* | "$ENTRY"/mods/*) rm "$link" ;; esac
+    fi
+  done
+  for former in $FORMER_MODS; do
+    target="$APP_HOME/mods/$former"
+    if [ -L "$target" ] || [ -f "$target/gh44-dialog.js" ]; then rm -rf "$target"; fi
+  done
+  # The files panel clone earlier versions built; the layout uses Herdr's own files panel now.
+  rm -rf "$APP_HOME/mods/gh44-files"
+}
+
+check_mod() {
+  herdr-app check "$1" > /dev/null 2>&1 && return 0
+  ui_fail "$(basename "$1")" "herdr-app check failed"
+  ui_hint "Run: herdr-app check $1"
+  return 1
+}
+
+link_mods() {
+  local mod target
+  for mod in "$ENTRY"/mods/*/; do
+    mod=${mod%/} target="$APP_HOME/mods/$(basename "$mod")"
+    if [ -L "$target" ]; then
+      [ "$(readlink "$target")" = "$mod" ] && continue
+      rm "$target"
+    elif [ -e "$target" ]; then
+      ui_fail "$(basename "$mod")" "$target is a copy, not a link to this checkout"
+      ui_hint "Move it away, then run this again"
+      return 1
+    fi
+    ln -s "$mod" "$target"
+    check_mod "$target"
+  done
+  ui_ok mods "linked: $(list_mods)"
+}
+
+# A copy replaces an earlier copy of Omnia's (it has the marker) and leaves a dev link alone.
+copy_mods() {
+  local mod name target is_blocked=0 staging="$APP_HOME/.omnia-copy"
+  for mod in "$ENTRY"/mods/*/; do
+    target="$APP_HOME/mods/$(basename "$mod")"
+    if [ -e "$target" ] && [ ! -L "$target" ] && [ ! -e "$target/$MOD_MARKER" ]; then
+      ui_fail "$(basename "$mod")" "$target is not Omnia's"
+      is_blocked=1
+    fi
+  done
+  if [ "$is_blocked" = 1 ]; then
+    ui_hint "Move those folders away, then run this again"
+    return 1
+  fi
+  mkdir -p "$staging"
+  for mod in "$ENTRY"/mods/*/; do
+    mod=${mod%/} name=$(basename "$mod") target="$APP_HOME/mods/$(basename "$mod")"
+    if [ -L "$target" ]; then
+      ui_warn "$name" "links to $(readlink "$target"), kept; ./setup.sh --dev updates it"
+      continue
+    fi
+    # Copied beside, then swapped in, so a failed copy or a hot reload never sees half a mod.
+    rm -rf "$staging/$name"
+    cp -R "$mod" "$staging/$name"
+    rm -rf "$target"
+    mv "$staging/$name" "$target"
+    check_mod "$target"
+  done
+  rm -rf "$staging"
+  ui_ok mods "copied: $(list_mods)"
+}
+
+install_themes() {
+  local theme_repo="$HERE/../gh44-theme" theme
+  if [ ! -d "$theme_repo/herdr" ]; then
+    ui_warn themes "skipped: clone gh44-theme next to gh44-omnia for them"
+    return 0
+  fi
+  mkdir -p "$APP_HOME/themes"
+  for theme in "$theme_repo"/herdr/*.json; do place "$theme" "$APP_HOME/themes/$(basename "$theme")"; done
+  ui_ok themes "from gh44-theme"
+}
+
+# Omnia's layout keys go into your keys.json. A key you bound in this layout already stays yours
+# unless you say otherwise.
+merge_layout_keys() {
+  local keys_file="$APP_HOME/keys.json" ours="$ENTRY/keys.json" tmp key command theirs picked='{}'
+  local is_new=0
+  if [ ! -f "$keys_file" ]; then echo "{}" > "$keys_file"; is_new=1; fi
+  if ! jq -e 'type == "object"' "$keys_file" > /dev/null 2>&1; then
+    ui_fail keys "$keys_file is not valid JSON"
+    ui_hint "Fix or move it, then run this again"
+    return 1
+  fi
+  # The keys come in on fd 3, so a question in the loop still reads the keyboard.
+  while IFS=$'\t' read -r key command <&3; do
+    [ -n "$key" ] || continue
+    theirs=$(jq -c --arg section "$LAYOUT_KEYS" --arg key "$key" '.[$section][$key] // empty' "$keys_file")
+    if [ -z "$theirs" ] || [ "$theirs" = "\"$command\"" ]; then
+      picked=$(jq -c --arg key "$key" --arg command "$command" '.[$key] = $command' <<< "$picked")
+      ui_ok "$key" "$command"
+    elif ui_confirm "Your $key in this layout runs $theirs. Use Omnia's $command instead?" n; then
+      picked=$(jq -c --arg key "$key" --arg command "$command" '.[$key] = $command' <<< "$picked")
+    else
+      ui_warn "$key" "kept yours ($theirs); Omnia's $command has no key"
+    fi
+  done 3< <(jq -r --arg section "$LAYOUT_KEYS" '.[$section] // {} | to_entries[] | "\(.key)\t\(.value)"' "$ours")
+  tmp=$(mktemp)
+  jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" '.[$section] = ((.[$section] // {}) + $picked)' "$keys_file" > "$tmp"
+  [ -s "$tmp" ] || return 1
+  if [ "$is_new" = 1 ]; then cp "$tmp" "$keys_file"; else place "$tmp" "$keys_file"; fi
+  rm -f "$tmp"
+}
+
+install_layout() {
+  local layout_file="$APP_HOME/layouts/$LAYOUT.json" extra former
+  mkdir -p "$APP_HOME/layouts"
+  place_with_home "$ENTRY/layouts/$LAYOUT.json" "$layout_file"
+  # Your own tabbed-changes mod, when installed, takes the Changes slot. sync.sh puts Herdr's back.
+  if [ -d "$APP_HOME/mods/tabbed-changes" ]; then
+    update_json "$layout_file" 'walk(if type == "object" and .id == "changes" and .type == "block" then .content.mod = "tabbed-changes" else . end)'
+    ui_ok "your tabbed-changes takes the Changes slot"
+  fi
+  for extra in $EXTRA_LAYOUTS; do place_with_home "$ENTRY/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
+  herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
+  for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
+  ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"
+}
+
+# Nothing Herdr reports in error once it is all in place.
+check_herdr_errors() {
+  local errors file
+  errors=$(herdr-app status | jq -c '.errors')
+  if [ "$errors" != "[]" ]; then
+    ui_fail "herdr-app status reports errors: $errors"
+    return 1
+  fi
+  for file in "$APP_HOME"/*.error "$APP_HOME"/layouts/*.error; do
+    [ -e "$file" ] || continue
+    ui_fail "$(basename "$file")" "$(cat "$file")"
+    return 1
+  done
+}
+
+install_files() {
+  ui_section "Installing Omnia into $(short_path "$APP_HOME")"
+  mkdir -p "$APP_HOME/mods"
+  remove_former_mods
+  if [ "$IS_DEV" = 1 ]; then
+    install_themes
+    link_mods
+    place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
+    place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
+    ui_ok "keys and settings" "the full ones from this checkout"
+  else
+    copy_mods
+    merge_layout_keys
+  fi
+  install_layout
+  check_herdr_errors
+}

@@ -372,6 +372,59 @@ export function getSettings({ saved, installedSkills = null }) {
   };
 }
 
+// setup.sh's questions: the tabs shown, and the skills the GitHub and Linear rows offer.
+/** @typedef {"github" | "linear"} SetupSkillTab */
+/** @typedef {{ tabs: Record<Tab, boolean>, skills: Record<SetupSkillTab, string[]> }} SetupState */
+/** @type {SetupSkillTab[]} */
+const SETUP_SKILL_TABS = ["github", "linear"];
+/** @type {[Tab, "shouldShowGithub" | "shouldShowLinear" | "shouldShowOncall"][]} */
+const SETUP_TAB_KEYS = [["github", "shouldShowGithub"], ["linear", "shouldShowLinear"], ["oncall", "shouldShowOncall"]];
+
+// A tab's own skills: no built-in actions, link entries or repo skills, which setup.sh leaves alone.
+/** @param {{ skills: Skills, tab: Tab }} params */
+const getPlainSkills = ({ skills, tab }) => skills[tab].list
+  .filter((e) => !e.repo && isValidSkillName(e.name) && !BUILT_IN_ACTIONS.includes(e.name)).map((e) => e.name);
+
+// What setup.sh pre-fills its questions with.
+/** @param {Settings} settings @returns {SetupState} */
+export const getSetupState = (settings) => ({
+  tabs: { github: settings.shouldShowGithub, linear: settings.shouldShowLinear, oncall: settings.shouldShowOncall },
+  skills: { github: getPlainSkills({ skills: settings.skills, tab: "github" }), linear: getPlainSkills({ skills: settings.skills, tab: "linear" }) },
+});
+
+// removeSkill, but a repo's own skill of that name stays: setup.sh only offers ~/.claude/skills.
+/** @param {{ skills: Skills, tab: Tab, skill: string }} params @returns {Skills} */
+const removePlainSkill = ({ skills, tab, skill }) => {
+  const current = skills[tab];
+  if (!current.list.some((e) => e.name === skill && !e.repo)) return skills;
+  return withTab({ skills, tab, tabSkills: keepSkills({ tabSkills: current, list: current.list.filter((e) => e.name !== skill || e.repo), tab }) });
+};
+
+// setup.sh's answers over the saved settings. Per tab, skills it offered but were not picked go,
+// and picked ones not listed yet are added; the rest of the tab stays as it was.
+/** @param {{ saved: unknown, answers: unknown, installedSkills: string[] | null }} params @returns {Record<string, unknown>} */
+export function applySetupAnswers({ saved, answers, installedSkills }) {
+  const s = toRecord(saved);
+  const a = toRecord(answers);
+  const tabs = toRecord(a.tabs);
+  const answeredSkills = toRecord(a.skills);
+  const next = { ...s };
+  for (const [tab, key] of SETUP_TAB_KEYS) if (typeof tabs[tab] === "boolean") next[key] = tabs[tab];
+  let skills = getSettings({ saved: s, installedSkills }).skills;
+  const savedSkills = toRecord(s.skills);
+  let hasSkills = "skills" in s;
+  for (const tab of SETUP_SKILL_TABS) {
+    const answer = toRecord(answeredSkills[tab]);
+    if (!Array.isArray(answer.picked)) continue;
+    const picked = toNames(answer.picked).filter(isValidSkillName);
+    for (const skill of toNames(answer.offered)) if (!picked.includes(skill)) skills = removePlainSkill({ skills, tab, skill });
+    for (const skill of picked) skills = addSkill({ skills, tab, skill });
+    savedSkills[tab] = skills[tab];
+    hasSkills = true;
+  }
+  return hasSkills ? { ...next, skills: savedSkills } : next;
+}
+
 // The tab to show: the saved one while it is shown, else the other.
 /** @param {{ saved: unknown, settings: Settings }} params @returns {PanelTab} */
 export function getShownTab({ saved, settings }) {

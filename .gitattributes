@@ -1,0 +1,2 @@
+# Bash reads CRLF as part of each line, so scripts stay LF on Windows checkouts too.
+*.sh text eol=lf

@@ -30,8 +30,8 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 - **A row's button** starts its skill in a new Claude tab, in the ticket's worktree (created under Herdr's worktrees folder if missing), in the background or here, per the row's case. While the agent runs, the button shows its state and opens the tab. The chevron lists the other skills.
 - **Space** on a row opens its details; a click does what ⚙ › General › Rows says.
 - **When an agent needs you**, a notification names the row; clicking it goes to the agent.
-- **New agent** (⌘⇧N, or a space's, machine's or lead's `+`): a task, a Space select (Auto, the default: `herdr-open-work` picks the repo and opens a worktree space; or an open space: a Claude tab there) and a Lead select (No lead, Start as lead, Under a lead). The task names the agent at once; Haiku renames it a few seconds later.
-- **Leads**: an agent that started sub-agents is a lead on its own (crown). Make lead (right-click, or Start as lead) makes any agent one and loads `/gh44-make-lead`. Drag agents onto a lead; a lead's `+` starts an agent under it.
+- **New agent** (⌘⇧N, or a space's, machine's or lead's `+`): a task, a Space select (Auto, the default: `herdr-open-work` picks the repo and opens a worktree space; or an open space: a Claude tab there) and Start as lead. The task names the agent at once; Haiku renames it a few seconds later.
+- **Leads**: an agent with live `herdr-child` children is a lead (crown), its children under it. Start as lead opens a Claude tab whose first message is `/gh44-make-lead <task>`; on Auto it opens in the focused space, since the lead starts the worktrees itself.
 - **Running**: click a row to go to its tab, a port to open `localhost:<port>`, the stop button to send ctrl+c.
 - **Keys**, in this layout only: cmd-2 / cmd-3 / cmd-4 toggle Files / Changes / Omnia in the side panel; cmd-w closes the tab; cmd-shift-n opens New agent. The side panel opens on Omnia.
 - **⚙ settings**: General (tabs, rows, the Omnia sidebar on or off, gh44 setup, Updates), GitHub and Linear (which skills each kind of row offers), On-call (Sentry token, org, projects, your domain).

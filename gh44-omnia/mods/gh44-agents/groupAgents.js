@@ -14,14 +14,12 @@
 /** @typedef {{ id: string, name: string, machine: string | null, parent?: string | null }} GroupSpace */
 // parent: a worktree space's main checkout space; By space and By machine nest it there.
 /** @typedef {import("./leads.js").Lead & { terminal?: string | null }} GroupLead */
-/** @typedef {import("./leads.js").PendingAgent} PendingAgent */
 // isCross: the row is out of its space's group, so it names its space. A lead's children are the
 // rows under it; followers: every agent it follows, wherever it is. An agent's lead: set when its
-// lead is in another space, so the row names it. pending: a new agent being started under its lead.
+// lead is in another space, so the row names it.
 /**
  * @typedef {{ kind: "lead", lead: GroupLead, isCross: boolean, children: AgentRow[], followers: GroupAgent[] }
- *   | { kind: "agent", agent: GroupAgent, isCross: boolean, lead?: GroupLead | null }
- *   | { kind: "pending", pending: PendingAgent, isCross: false }} AgentRow
+ *   | { kind: "agent", agent: GroupAgent, isCross: boolean, lead?: GroupLead | null }} AgentRow
  */
 /** @typedef {"leads" | "pinned" | "status" | "space" | "lead" | "noLead" | "machine"} GroupKind */
 /**
@@ -57,38 +55,12 @@ const group = ({ rows = [], groups = [], count = rows.length, status = null, spa
 /** @param {GroupAgent} agent @returns {AgentRow} */
 const agentRow = (agent, isCross = false, lead = null) => ({ kind: "agent", agent, isCross, lead });
 
-// Move to: the leads by space, the agent's own space first, then the spaces of its repo (its
-// checkout's worktrees, or its checkout), then the rest in Herdr's order. Ready leads only.
 /**
- * @param {{ space: string, leads: GroupLead[], spaces: GroupSpace[], repoOf: Record<string, string> }} params
- * @returns {{ space: string, name: string, leads: GroupLead[] }[]}
- */
-export const getMoveTargets = ({ space, leads, spaces, repoOf }) => {
-  const repo = repoOf[space];
-  const rank = (/** @type {string} */ id) => (id === space ? 0 : repo && repoOf[id] === repo ? 1 : 2);
-  return spaces
-    .map((s, i) => ({ s, i }))
-    .sort((x, y) => rank(x.s.id) - rank(y.s.id) || x.i - y.i)
-    .map(({ s }) => ({ space: s.id, name: s.name, leads: leads.filter((l) => l.state === "ready" && l.space === s.id) }))
-    .filter((section) => section.leads.length);
-};
-
-// A new agent being started already has a tab: its terminal, or a new tab in its space with its
-// name. Tabs that were there before the start (knownTabs) are other sessions and stay.
-/** @param {{ agent: GroupAgent, starting: PendingAgent }} params */
-const isStartingTab = ({ agent, starting }) => starting.state === "starting" && (starting.terminal === agent.address
-  || (starting.space === agent.space && agent.tab_name === starting.name && !(starting.knownTabs ?? []).includes(agent.tab)));
-
-/**
- * spaces: Herdr's spaces in order (their names and machines). pendingAgents: new agents being started.
- * @param {{ agents: GroupAgent[], layout: AgentsLayout, leads: GroupLead[], pendingAgents?: PendingAgent[], spaces: GroupSpace[], machines: { id: string | null, name: string }[] }} params
+ * spaces: Herdr's spaces in order (their names and machines).
+ * @param {{ agents: GroupAgent[], layout: AgentsLayout, leads: GroupLead[], spaces: GroupSpace[], machines: { id: string | null, name: string }[] }} params
  * @returns {{ groups: AgentGroup[], order: string[] }}
  */
-export const groupAgents = ({ agents: listed, layout, leads, pendingAgents: allPending = [], spaces: allSpaces, machines }) => {
-  // A new agent that came up (even after failing) is a listed agent now: its row is the agent's.
-  const listedAddresses = new Set(listed.map((a) => a.address));
-  const pendingAgents = allPending.filter((p) => !p.terminal || !listedAddresses.has(p.terminal) || p.state === "starting");
-  const agents = listed.filter((agent) => !pendingAgents.some((p) => isStartingTab({ agent, starting: p })));
+export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines }) => {
   const leadAddresses = new Set(leads.map((l) => l.address));
   const workers = agents.filter((a) => !leadAddresses.has(a.address));
   // Each agent follows one lead.
@@ -96,18 +68,15 @@ export const groupAgents = ({ agents: listed, layout, leads, pendingAgents: allP
   const ownerOf = new Map();
   for (const l of leads) for (const f of l.followers) if (!ownerOf.has(f)) ownerOf.set(f, l.address);
   const followersOf = (/** @type {GroupLead} */ lead) => workers.filter((a) => ownerOf.get(a.address) === lead.address);
-  /** @param {GroupLead} lead @returns {AgentRow[]} */
-  const pendingRows = (lead) => pendingAgents.filter((p) => p.lead === lead.address).map((p) => /** @type {AgentRow} */ ({ kind: "pending", pending: p, isCross: false }));
   const followed = new Set(workers.filter((a) => ownerOf.has(a.address)).map((a) => a.address));
   const leadOf = (/** @type {GroupAgent} */ a) => leads.find((l) => l.address === ownerOf.get(a.address)) ?? null;
   // Nested under its lead: a follower in the lead's own space.
   const isNested = (/** @type {GroupAgent} */ a) => leadOf(a)?.space === a.space;
-  // Under its lead's row: its followers of that space; out of its space (Leads in By status), only
-  // the new agents it is starting.
+  // Under its lead's row: its followers of that space; none out of its space (Leads in By status).
   /** @param {GroupLead} lead @returns {AgentRow} */
   const leadRow = (lead, isCross = false) => ({
     kind: "lead", lead, isCross, followers: followersOf(lead),
-    children: [...(isCross ? [] : followersOf(lead).filter((a) => a.space === lead.space).map((a) => agentRow(a))), ...pendingRows(lead)],
+    children: isCross ? [] : followersOf(lead).filter((a) => a.space === lead.space).map((a) => agentRow(a)),
   });
 
   // The spaces with an agent or a lead in them, in Herdr's order.
@@ -153,7 +122,7 @@ export const groupAgents = ({ agents: listed, layout, leads, pendingAgents: allP
       break;
     case "lead":
       for (const l of leads) {
-        groups.push(group({ id: `lead:${l.address}`, kind: "lead", title: l.name, space: l.space, lead: l, rows: [...followersOf(l).map((a) => agentRow(a, true)), ...pendingRows(l)] }));
+        groups.push(group({ id: `lead:${l.address}`, kind: "lead", title: l.name, space: l.space, lead: l, rows: followersOf(l).map((a) => agentRow(a, true)) }));
       }
       groups.push(group({ id: "noLead", kind: "noLead", title: "No lead", rows: workers.filter((a) => !followed.has(a.address)).map((a) => agentRow(a, true)) }));
       break;
@@ -177,7 +146,6 @@ export const groupAgents = ({ agents: listed, layout, leads, pendingAgents: allP
     switch (r.kind) {
       case "lead": return [r.lead.address, ...r.children.flatMap(rowOrder)];
       case "agent": return [r.agent.address];
-      case "pending": return [];
       default: {
         /** @type {never} */
         const unknownRow = r;

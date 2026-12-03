@@ -3,13 +3,11 @@
 // beside "Agents". The space is the container: rows sit under their group on a guide line in the
 // space's color, and rows out of their space's group name it. Each row shows its program's icon (Claude); a lead's
 // has a gold crown. Groups fold and stay folded. A lead is a Claude session that follows agents
-// in any space or machine (leads.js): an agent that started sub-agents is one on its own; Make lead
-// (right-click, or the New agent box) makes any agent one. Drag agents onto a lead (or No lead), or
-// right-click › Move to lead. A lead's + starts a new agent under it. Any agent can be renamed
-// (names.js): its pen or right-click › Rename.
-// One mod, six copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), the Move to menu (props().moveMenu), the rename box (props().renameAgent)
-// and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
+// in any space or machine (leads.js): an agent with live herdr-child children. The New agent box's
+// Start as lead runs /gh44-make-lead with the task, which starts the work as its children. Any agent
+// can be renamed (names.js): its pen or right-click › Rename.
+// One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
+// (props().agentMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -18,40 +16,27 @@ import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
   openOverlay, closeOverlay, props, window, layout, exec,
 } from "herdr";
-import { groupAgents, getAgentsLayout, getMoveTargets, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
-import {
-  getLeadModel, getPendingStep, getStopLabels, getNewAgentLabels, getPendingAgents, getPromotePlan, getLeadPrompt, FOLLOW_LABEL,
-} from "./leads.js";
+import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
+import { getLeadModel, getLeadPrompt } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
-import { planMove } from "./moveAgent.js";
-import { getNextSelection } from "./selection.js";
 import { getStartPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
-const PENDING_STORE = "omnia.leads.pending";
 const REQUEST_STORE = "omnia.agents.request";
-const UNDO_STORE = "omnia.agents.undo";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
 const FILLS_STORE = "omnia.space.fills";
 // Names given to machines in the omnia spaces list, keyed by Herdr's name ("" for this computer).
 const MACHINE_NAMES_STORE = "omnia.machine.names";
 // Each space's repo (its git folder), as the omnia spaces list knows it (it writes them): Move to
 // lists an agent's checkout and worktree spaces right after its own.
-const REPOS_STORE = "omnia.space.repos";
 // Each worktree space's main checkout space, as the omnia spaces list knows it (it writes them).
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
 const AGENT_ICON = 16;
 const LEAD_CROWN = 10;
-const UNDO_COMMAND = "gh44-agents.undo";
-// How often a new agent being started is looked at.
-const PENDING_MS = 1_000;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
-// A press becomes a drag after the pointer moves this far (window px).
-const DRAG_PX = 4;
-const NO_LEAD = "noLead";
 // The left gutter rows get in a group where a lead folds: room for its chevron, icons stay aligned.
 const FOLD_GUTTER = 14;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
@@ -75,13 +60,10 @@ const NEW_AGENT_BOX = { width: 440, height: 320 };
 // The New agent box's Space and Lead selects open the Omnia panel's own select menu (gh44-omnia's
 // props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
 const SPACE_PICK_STORE = "omnia.agents.new.space";
-const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const AUTO_SPACE = "auto";
-const NO_LEAD_PICK = "none";
-const AS_LEAD_PICK = "asLead";
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
-// herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new agent.
+// herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new tab.
 const OPEN_WORK = "herdr-open-work";
 const OPEN_WORK_MS = 180_000;
 const NAME_MS = 60_000;
@@ -99,8 +81,6 @@ const SKILL_KEYS = [
   { keystroke: "tab", action: "skill-pick" },
   { keystroke: "escape", action: "skill-dismiss" },
 ].map((k) => ({ ...k, context: `${SKILL_PICK_CONTEXT} > Input` }));
-/** @type {Record<string, string>} */
-const FAILURE = { noTab: "the tab did not open", closed: "its tab closed", noAgent: "Claude did not start", noLabel: "its labels could not be set", noWork: "herdr-open-work failed" };
 
 const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -195,10 +175,6 @@ const machineName = (machine) => {
   const own = (shared(MACHINE_NAMES_STORE) ?? {})[machine ?? ""];
   return typeof own === "string" && own ? own : machine ?? "This computer";
 };
-const readList = (key) => (Array.isArray(shared(key)) ? shared(key) : []);
-// Leads started in their own tab (an older version) are left out.
-const readPending = () => readList(PENDING_STORE).filter((p) => p && typeof p.id === "string" && p.kind !== "lead");
-const writePending = (list) => setShared(PENDING_STORE, list);
 // Pinning only shows in By status, the one view with a Pinned group.
 const isPinnable = () => getAgentsLayout(shared(AGENTS_LAYOUT_STORE)) === "status";
 
@@ -259,8 +235,7 @@ function readModel({ isCollapsed }) {
   const autoWords = (a) => detail.get(a.address) ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
   const words = (a) => getDisplayName({ labels: labelsOf.get(a.address), fallback: autoWords(a) });
   const model = getLeadModel({ agents: list.map((a) => ({ address: a.address, space: a.space, title: words(a) })), terminals: all });
-  const pendingAgents = getPendingAgents({ pending: readPending() });
-  return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads: model.leads, pendingAgents, readyLeads: model.leads, leadOf: model.leadOf };
+  return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads: model.leads, leadOf: model.leadOf };
 }
 
 // The skills a new agent can run: ~/.claude's and its space's repo's, on its machine; [] when they can't be listed.
@@ -288,24 +263,16 @@ export default class Agents extends View {
       this.handle.focus();
       return;
     }
-    if (p.agentMenu || p.moveMenu) {
-      this.isMoveOpen = Boolean(p.moveMenu);
-      return;
-    }
+    if (p.agentMenu) return;
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
-    this.selection = { selected: [], anchor: null };
-    this.press = null; // { address, x, y } while the left button is down on a row
-    this.drag = null; // { addresses, space, over } once that press moves
     this.handled = shared(REQUEST_STORE)?.id ?? null;
-    cx.timer.every(PENDING_MS, (cx) => this.advancePending(cx));
     cx.timer.every(REQUEST_MS, (cx) => this.handleRequest(shared(REQUEST_STORE), cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "undo") await this.handleUndo();
         // ⌘⇧N (gh44-omnia/keys.json): the New agent box, in the focused space, the repo on Auto.
         if (command === "new") this.openNewAgent({ space: focused()?.space ?? null, where: "auto", isDialog: true });
         cx.notify();
@@ -363,90 +330,32 @@ export default class Agents extends View {
     if (!req?.id || req.id === this.handled) return;
     this.handled = req.id;
     switch (req.kind) {
-      case "move": cx.spawn(async (cx) => { await this.handleMove({ addresses: req.addresses, to: req.to }); cx.notify(); }); break;
       case "newAgent": this.startNewAgent(req); break;
-      case "promote": cx.spawn(async (cx) => { await this.promote(req.address); cx.notify(); }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
-      case "stopLead": cx.spawn(async (cx) => { await this.stopLead(req.lead); cx.notify(); }); break;
       default: break;
     }
   }
 
-  async handleMove({ addresses, to }) {
-    const { list, readyLeads, leadOf, words } = readModel({ isCollapsed: false });
-    const plan = planMove({ agents: list, leads: readyLeads, leadOf, addresses, to });
-    if (plan.status === "refused") return;
-    const r = await applyLabels(plan.labels);
-    if (r.status === "failed") {
-      notify({ title: "Could not move every agent", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
-      return;
-    }
-    setShared(UNDO_STORE, { id: `${Date.now()}`, labels: plan.undo });
-    const one = plan.moved.length === 1 ? list.find((a) => a.address === plan.moved[0]) : null;
-    const what = one ? words(one) : `${plan.moved.length} agents`;
-    notify({ title: plan.leadName ? `Moved ${what} to ${plan.leadName}` : `${what} has no lead now`, body: "Click to undo", level: "info", action: { name: UNDO_COMMAND } });
-    this.selection = { selected: [], anchor: null };
-  }
-
-  async handleUndo() {
-    const undo = shared(UNDO_STORE);
-    if (!undo || !Array.isArray(undo.labels)) return;
-    setShared(UNDO_STORE, null);
-    const r = await applyLabels(undo.labels);
-    if (r.status === "failed") notify({ title: "Could not undo the move", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
-  }
-
-  // Records a start for advancePending; returns its id. The tabs and terminals from before are
-  // kept, so only a new one is taken for it, whatever its name.
-  newPending({ space = null, ...entry }) {
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-    const knownTabs = spaces().find((s) => s.id === space)?.tabs.map((t) => t.id) ?? [];
-    writePending([...readPending(), { id, space, status: "starting", startedAt: Date.now(), terminal: null, knownTabs, ...entry }]);
-    return id;
-  }
-
-  patchPending(id, change) {
-    writePending(readPending().map((x) => (x.id === id ? { ...x, ...change } : x)));
-  }
-
-  // One agent made a lead: the session itself gets the lead's labels and the skill's message.
-  async promote(address) {
-    const model = readModel({ isCollapsed: false });
-    const a = model.list.find((x) => x.address === address);
-    if (!a) return;
-    const name = model.words(a);
-    const plan = getPromotePlan({ terminal: address, name });
-    const r = await applyLabels(plan.labels);
-    if (r.status === "failed") {
-      notify({ title: `Could not make ${name} a lead`, body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
-      return;
-    }
-    const sent = await hc(["send", address, plan.message]).catch(() => null);
-    if (!sent || sent.code !== 0) notify({ title: `${name} is a lead, but the skill did not reach it`, body: `Run ${plan.message} in its tab.`, level: "warning" });
-    else notify({ title: `${name} is now a lead`, level: "success", action: { name: "pane.focus", args: { terminal: address } } });
-  }
-
-  // A new agent: a Claude tab in its space, a new space on a machine, or (Auto, a repo) a worktree
-  // that herdr-open-work opens. Once its terminal shows, advancePending labels it: its name, its
-  // lead, a lead's own labels.
-  startNewAgent({ lead = null, asLead = false, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
+  // A new agent: a Claude tab in its space, a new space on a machine, or (Auto) a worktree that
+  // herdr-open-work opens. A lead's first message is /gh44-make-lead with the task, so it leads from
+  // the start. A tab starts with the task's first words as its name; Haiku names it a moment later.
+  startNewAgent({ asLead = false, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
     const plan = getStartPlan({ task, where, space, machine });
-    const entry = { lead: asLead ? null : lead, asLead, name, isNamed, task, where };
+    const first = asLead ? getLeadPrompt({ task }) : task;
     switch (plan.kind) {
       case "machine":
-        // It shows up once it reports its status; a new space on another machine has no tab to wait for.
-        run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(task ? { task } : {}), focus: false });
+        run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
         return;
-      case "tab":
-        this.newPending({ ...entry, space: plan.space });
-        run("tab.new", { space: plan.space, name, argv: ["claude"], ...(task ? { task } : {}), focus: false });
-        return;
-      case "work": {
-        const id = this.newPending({ ...entry, folder: null, status: "opening", knownTerminals: terminals().map((x) => x.address) });
-        notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        void this.openWork({ id, name, args: plan.args });
+      case "tab": {
+        const knownTabs = spaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
+        run("tab.new", { space: plan.space, name, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
+        if (!isNamed && task) void this.autoName({ space: plan.space, knownTabs, from: name, task });
         return;
       }
+      case "work":
+        notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
+        void this.openWork({ name, args: plan.args });
+        return;
       default: {
         /** @type {never} */
         const unknownPlan = plan;
@@ -455,35 +364,24 @@ export default class Agents extends View {
     }
   }
 
-  // Runs herdr-open-work (in a login shell, for its PATH); its last line is the folder it opened.
-  async openWork({ id, name, args }) {
+  // Runs herdr-open-work in a login shell (for its PATH). It opens the space and Claude itself.
+  async openWork({ name, args }) {
     const r = await exec("zsh", ["-lc", `${OPEN_WORK} "$@"`, OPEN_WORK, ...args], { timeout: OPEN_WORK_MS }).catch(() => null);
-    if (!readPending().some((x) => x.id === id)) return;
-    const folder = r?.code === 0 ? r.stdout.trim().split("\n").pop()?.trim() : "";
-    if (folder) {
-      this.patchPending(id, { folder, status: "starting", startedAt: Date.now() });
-      return;
-    }
-    this.patchPending(id, { status: "failed", reason: "noWork" });
+    if (r?.code === 0) return;
     notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH (Lasso's bin)`, level: "error" });
   }
 
-  // Haiku names a new agent from its task, unless someone named it meanwhile (its name is still `from`).
-  async autoName({ terminal, from, task }) {
+  // Haiku names a new tab from its task: the new tab in its space still called `from` (not one
+  // that was there before, nor one someone renamed meanwhile) gets the name, and its agent too.
+  async autoName({ space, knownTabs, from, task }) {
     const r = await exec("zsh", ["-lc", 'claude "$@" </dev/null', "claude", ...getNameArgs(task)], { timeout: NAME_MS }).catch(() => null);
     const name = r?.code === 0 ? readNameReply(r.stdout) : null;
     if (!name || name === from) return;
-    const now = terminals().find((x) => x.address === terminal)?.labels?.[AGENT_NAME_LABEL];
-    if (now !== from) return;
-    await this.renameAgent({ address: terminal, name });
-  }
-
-  // Starts a failed new agent again.
-  retryPending(pendingId) {
-    const p = readPending().find((x) => x.id === pendingId);
-    if (!p) return;
-    this.removePending(p.id);
-    this.startNewAgent({ lead: p.lead, asLead: p.asLead, space: p.space, where: p.where ?? "space", name: p.name, isNamed: p.isNamed ?? true, task: p.task });
+    const tab = spaces().find((x) => x.id === space)?.tabs.find((x) => !knownTabs.includes(x.id) && x.name === from);
+    if (!tab) return;
+    const agent = agents().find((a) => a.tab === tab.id);
+    if (agent) await this.renameAgent({ address: agent.address, name });
+    else run("tab.rename", { id: tab.id, name });
   }
 
   // The name on its terminal (empty: its own title again), and on its tab so the tab bar matches.
@@ -496,125 +394,6 @@ export default class Agents extends View {
     }
     // The tab bar follows only when the tab is this agent's alone.
     if (a && panes().filter((x) => x.tab === a.tab && x.terminal).length === 1) run("tab.rename", { id: a.tab, name: name.trim() });
-  }
-
-  async stopLead(lead) {
-    const r = await applyLabels(getStopLabels({ lead }));
-    if (r.status === "failed") notify({ title: `Could not stop ${lead.name} leading`, body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
-    else notify({ title: `${lead.name} stopped leading`, body: "Its session keeps running.", level: "info" });
-  }
-
-  removePending(pendingId) {
-    const p = readPending().find((x) => x.id === pendingId);
-    writePending(readPending().filter((x) => x.id !== pendingId));
-    if (p?.terminal) void this.stripPending(p, p.terminal);
-  }
-
-  // Takes a pending entry's labels off its terminal: the new agent keeps running as a plain agent.
-  async stripPending(p, terminal) {
-    await applyLabels([
-      { terminal, labels: [`${FOLLOW_LABEL}=`, `${AGENT_NAME_LABEL}=`] },
-      ...(p.asLead ? getStopLabels({ lead: { address: terminal, followers: [] } }) : []),
-    ]);
-  }
-
-  advancePending(cx) {
-    const pending = readPending();
-    // Failed ones with a terminal too: one that came up after all is ready.
-    if (!pending.some((p) => p.status === "starting" || (p.status === "failed" && p.terminal)) || this.isAdvancing) return;
-    this.isAdvancing = true;
-    cx.spawn(async (cx) => {
-      const { readyLeads, list } = readModel({ isCollapsed: false });
-      const agentAddresses = new Set(list.map((a) => a.address));
-      const now = Date.now();
-      // id -> what changes, null: gone. Applied to a fresh read, so agents started, retried or
-      // removed while the labels were set stay as they are.
-      const patches = new Map();
-      // Terminals other entries took: two starts with the same name never take the same tab.
-      const claimed = new Set(pending.map((x) => x.terminal).filter(Boolean));
-      for (const p of pending) {
-        const step = getPendingStep({ pending: p, now, spaces: spaces(), panes: panes(), agentAddresses, claimed });
-        switch (step.kind) {
-          case "label": {
-            const r = await applyLabels(getNewAgentLabels({ terminal: step.terminal, lead: p.lead, name: p.name, asLead: p.asLead }));
-            claimed.add(step.terminal);
-            // Removed while its labels were set: take them off again.
-            if (!readPending().some((x) => x.id === p.id)) {
-              await this.stripPending(p, step.terminal);
-              break;
-            }
-            if (r.status === "done") {
-              patches.set(p.id, { terminal: step.terminal });
-              if (!p.isNamed && p.task) void this.autoName({ terminal: step.terminal, from: p.name, task: p.task });
-            } else {
-              patches.set(p.id, { status: "failed", reason: "noLabel" });
-              notify({ title: `${p.name} did not start`, body: `${FAILURE.noLabel}: hc label failed for ${r.failed.join(", ")}`, level: "error" });
-            }
-            break;
-          }
-          case "ready": {
-            patches.set(p.id, null);
-            // A lead: its skill comes after the task, as Make lead sends it to a running session.
-            const leadName = p.asLead ? (terminals().find((x) => x.address === p.terminal)?.labels?.[AGENT_NAME_LABEL] || p.name) : null;
-            const sent = leadName ? await hc(["send", p.terminal, getLeadPrompt({ name: leadName })]).catch(() => null) : null;
-            if (leadName && (!sent || sent.code !== 0)) notify({ title: `${leadName} started, but the lead skill did not reach it`, body: `Run ${getLeadPrompt({ name: leadName })} in its tab.`, level: "warning" });
-            notify({
-              title: `${p.name} is ready`,
-              body: p.asLead ? "A lead" : p.lead ? `Under ${readyLeads.find((l) => l.address === p.lead)?.name ?? "its lead"}` : "",
-              level: "success", action: { name: "pane.focus", args: { terminal: p.terminal } },
-            });
-            break;
-          }
-          case "fail":
-            patches.set(p.id, { status: "failed", reason: step.reason });
-            notify({ title: `${p.name} did not start`, body: FAILURE[step.reason] ?? "", level: "error" });
-            break;
-          case "wait":
-            break;
-          default: {
-            /** @type {never} */
-            const unknownStep = step;
-            return unknownStep;
-          }
-        }
-      }
-      writePending(readPending().flatMap((x) => {
-        if (!patches.has(x.id)) return [x];
-        const change = patches.get(x.id);
-        return change === null ? [] : [{ ...x, ...change }];
-      }));
-      this.isAdvancing = false;
-      cx.notify();
-    });
-  }
-
-  // ── Drag an agent onto a lead ──
-
-  // What dropping these agents on `over` (a lead's address or NO_LEAD) would do.
-  dropPlan({ addresses, over }) {
-    const { list, readyLeads, leadOf } = this.model;
-    return planMove({ agents: list, leads: readyLeads, leadOf, addresses, to: over === NO_LEAD ? null : over });
-  }
-
-  handleWindowMove(e, cx) {
-    if (!this.press) return;
-    if (e.pressed_button !== "left") { this.press = null; this.drag = null; cx.notify(); return; }
-    if (this.drag) return;
-    if (Math.hypot(e.position.x - this.press.x, e.position.y - this.press.y) < DRAG_PX) return;
-    const picked = this.selection.selected.includes(this.press.address) ? this.selection.selected : [this.press.address];
-    this.drag = { addresses: picked, over: null };
-    cx.notify();
-  }
-
-  handleWindowRelease(cx) {
-    const drag = this.drag;
-    this.press = null;
-    this.drag = null;
-    if (drag?.over) {
-      const plan = this.dropPlan(drag);
-      if (plan?.status === "moved") cx.spawn(async (cx) => { await this.handleMove({ addresses: drag.addresses, to: drag.over === NO_LEAD ? null : drag.over }); cx.notify(); });
-    }
-    if (drag) cx.notify();
   }
 
   // ── Pieces ──
@@ -641,10 +420,9 @@ export default class Agents extends View {
   }
 
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
-  // wears a gold crown on its top right; a picked agent shows a sky check instead.
-  agentIcon(t, { program = null, isLead = false, isPicked = false, color = null }) {
+  // wears a gold crown on its top right.
+  agentIcon(t, { program = null, isLead = false, color = null }) {
     const box = h_flex().w(AGENT_ICON).h(AGENT_ICON).flex_none().relative().items_center().justify_center();
-    if (isPicked) return box.child(h_flex().size(13).rounded(3).bg(t.accent).items_center().justify_center().child(svg(icon("tick")).size(10).text_color(t.background)));
     const glyph = program?.icon
       ? (program.tint ? svg(program.icon).size(AGENT_ICON).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(AGENT_ICON).h(AGENT_ICON))
       : svg(icon("agent")).size(AGENT_ICON).text_color(color ?? t.unknown);
@@ -678,50 +456,20 @@ export default class Agents extends View {
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
 
-  // While dragging: what this row or header does with the dragged agents (a lead's address or NO_LEAD).
-  dropState(to) {
-    if (!this.drag || to === null) return this.drag ? "dim" : "none";
-    return this.dropPlan({ addresses: this.drag.addresses, over: to })?.status === "moved" ? "target" : "dim";
-  }
-
-  // The pointer left a drop target: nothing is under it any more.
-  leaveDrop(to) {
-    if (this.drag?.over === to) this.drag.over = null;
-  }
-
-  // A row's hover: its own hovered state, and the drop target it is.
+  // A row's hover: the pen, pin and close show on the hovered one.
   handleRowHover({ address, isOn, cx }) {
     if (isOn) this.hovered = address;
-    else {
-      if (this.hovered === address) this.hovered = null;
-      this.leaveDrop(address);
-    }
+    else if (this.hovered === address) this.hovered = null;
     cx.notify();
-  }
-
-  // A drop target: lavender with "Move here" while the pointer is on it; dimmed when it can't take
-  // them. ownsHover: the element has its own on_hover, which calls leaveDrop (GPUI keeps one).
-  dropTarget(el, to, { ownsHover = false } = {}) {
-    if (!this.drag) return el;
-    const t = theme();
-    const state = this.dropState(to);
-    const isOver = state === "target" && this.drag.over === to;
-    return el
-      .on_mouse_move((_e, cx) => { if (this.drag && this.drag.over !== to) { this.drag.over = to; cx.notify(); } })
-      .when(!ownsHover, (e) => e.on_hover((hovered, cx) => { if (!hovered) { this.leaveDrop(to); cx.notify(); } }))
-      .when(state === "dim", (e) => e.opacity(0.45))
-      .when(state === "target", (e) => e.bg(`${t.ansi5}1F`))
-      .when(isOver, (e) => e.border(1).border_color(`${t.ansi5}8C`)
-        .child(div().absolute().right(8).px(4).text_size(11).text_color(t.ansi5).bg(t.chrome).child("Move here")));
   }
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
   // agents carry the weight.
-  header(t, g, { mark, isMachine = false, dropTo = null, newIn = null, newOn = undefined }) {
+  header(t, g, { mark, isMachine = false, newIn = null, newOn = undefined }) {
     const hasNew = Boolean(newIn) || newOn !== undefined;
     const isOpen = !this.folded.has(g.id);
     const hoverId = `header:${g.id}`;
-    const isHovered = hasNew && this.hovered === hoverId && !this.drag;
+    const isHovered = hasNew && this.hovered === hoverId;
     const el = h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -738,49 +486,23 @@ export default class Agents extends View {
       // x closes the space; shown on hover.
       .when(isHovered && Boolean(newIn), (e) => e.child(this.iconButton({ t, id: `close-${g.id}`, name: "x", tip: "Close space",
         onClick: (cx) => { run("space.close", { id: newIn }); this.hovered = null; cx.notify(); } })));
-    return dropTo ? this.dropTarget(el, dropTo) : (this.drag ? el.opacity(0.45) : el);
+    return el;
   }
 
   spaceMark(t, space) {
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
   }
 
-  // A row's end, also the By lead header's: the status (on hover Stop leading, or Pin in By
-  // status and Close, before it). An automatic lead stops leading once its sub-agents are gone.
-  rowEnd(t, { lead, a, address, isHovered }) {
+  // A row's end, also the By lead header's: the status, and on hover Rename, Pin (By status only)
+  // and Close before it.
+  rowEnd(t, { a, address, isHovered }) {
+    if (!a) return [];
     const agentButtons = [
       ...(isPinnable() ? [this.iconButton({ t, id: `pin-${address}`, name: "pin", tip: a.pinned ? "Unpin" : "Pin to the top", onClick: (cx) => { run("terminal.pin", { terminal: address, pinned: !a.pinned }); this.hovered = null; cx.notify(); } })] : []),
       this.iconButton({ t, id: `close-${address}`, name: "x", tip: "Close", onClick: (cx) => { closeAgent(a); this.hovered = null; cx.notify(); } }),
     ];
-    const hoverButtons = [
-      ...(lead ? [this.iconButton({ t, id: `lead-new-${address}`, name: "plus", tip: "New agent under this lead", onClick: () => this.openNewAgent({ lead }) })] : []),
-      ...(a ? [this.iconButton({ t, id: `rename-${address}`, name: "pen", tip: "Rename", onClick: () => this.openRename(address) })] : []),
-      ...(lead?.isAuto ? agentButtons : lead
-        ? [this.iconButton({ t, id: `lead-stop-${address}`, name: "x", tip: "Stop leading (the session keeps running)", onClick: (cx) => cx.spawn(async (cx) => { await this.stopLead(lead); cx.notify(); }) })]
-        : agentButtons),
-    ];
-    return [
-      ...(isHovered ? hoverButtons : []),
-      ...(a ? [this.status(t, a)] : []),
-    ];
-  }
-
-  // A new agent being started: a spinner; failed: Retry and Remove.
-  pendingEnd(t, { pending, address }) {
-    if (pending.state === "starting") return [h_flex().w(14).flex_none().justify_center().child(svg(chromeIcon("spinner")).size(10).text_color(t.ansi5).spin(900))];
-    return [
-      this.iconButton({ t, id: `pending-retry-${address}`, name: "retry", tip: "Retry", onClick: (cx) => { this.retryPending(pending.pendingId); cx.notify(); } }),
-      this.iconButton({ t, id: `pending-remove-${address}`, name: "x", tip: "Remove", onClick: (cx) => { this.removePending(pending.pendingId); cx.notify(); } }),
-    ];
-  }
-
-  // What a new agent being started says: "starting", or why it failed.
-  pendingNote(p) {
-    return p.state === "starting" ? "starting" : (FAILURE[p.reason] ?? "failed");
-  }
-
-  pendingNoteEl(t, p) {
-    return div().flex_none().ml(6).text_size(11.5).text_color(p.state === "failed" ? t.blocked : t.unknown).child(this.pendingNote(p));
+    const hoverButtons = [this.iconButton({ t, id: `rename-${address}`, name: "pen", tip: "Rename", onClick: () => this.openRename(address) }), ...agentButtons];
+    return [...(isHovered ? hoverButtons : []), this.status(t, a)];
   }
 
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
@@ -789,41 +511,28 @@ export default class Agents extends View {
     return h_flex().id(id).relative().h(28).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
   }
 
-  // A new agent being started under its lead: its name and "starting", or why it failed.
-  pendingRow(t, p, hasGutter = false) {
-    return this.rowBox(`row-${p.address}`, hasGutter)
-      .when(Boolean(this.drag), (e) => e.opacity(0.45))
-      .child(this.agentIcon(t, { color: p.state === "failed" ? t.blocked : null }))
-      .child(h_flex().flex_1().min_w(0).items_center()
-        .child(div().flex_initial().min_w(0).truncate().text_color(t.foreground).child(p.name))
-        .child(this.pendingNoteEl(t, p)))
-      .children(this.pendingEnd(t, { pending: p, address: p.address }));
-  }
-
   openRename(address) {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...RENAME_BOX, props: { renameAgent: { address } } });
   }
 
-  // The New agent box: from ⌘⇧N (a dialog, Auto), a lead's + (under it, in its space) or a space's
-  // or machine's + (there).
-  openNewAgent({ lead = null, space = lead?.space ?? null, machine = null, where = "space", isDialog = false }) {
-    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { lead: lead?.address ?? null, space, machine, where } } });
+  // The New agent box: from ⌘⇧N (a dialog, Auto, the focused space at hand) or a space's or
+  // machine's + (there).
+  openNewAgent({ space = null, machine = null, where = "space", isDialog = false }) {
+    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where } } });
   }
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
   // tab, sky + check = picked. A lead's row looks like any row but for its crown.
-  row(t, r, { model, shownSpaces, hasGutter = false }) {
+  row(t, r, { model, hasGutter = false }) {
     const isLeadRow = r.kind === "lead";
     const lead = isLeadRow ? r.lead : null;
     const a = isLeadRow ? (model.list.find((x) => x.address === lead.address) ?? null) : r.agent;
     const address = isLeadRow ? lead.address : a.address;
     const space = isLeadRow ? lead.space : a.space;
     const spaceName = spaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
-    const isPicked = !isLeadRow && this.selection.selected.includes(address);
-    const isDragged = Boolean(this.drag?.addresses.includes(address));
-    const isHovered = this.hovered === address && !this.drag;
+    const isHovered = this.hovered === address;
     const name = isLeadRow ? lead.name : model.words(a);
-    const end = this.rowEnd(t, { lead, a, address, isHovered });
+    const end = this.rowEnd(t, { a, address, isHovered });
     // A lead with agents under it folds them; folded, it says how many it hides and their most urgent status.
     const foldKey = `fold:${address}`;
     const isFoldable = isLeadRow && r.children.length > 0;
@@ -833,20 +542,17 @@ export default class Agents extends View {
     const top = hidden.filter((c) => c.kind === "agent").map((c) => c.agent).reduce((m, f) => ((STATUS_RANK[f.status] ?? 0) > (STATUS_RANK[m] ?? 0) ? f.status : m), null);
     const el = this.rowBox(`row-${address}`, hasGutter)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .when(isPicked, (e) => e.bg(`${t.accent}1F`))
-      .when(isDragged, (e) => e.opacity(0.4))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_hover((isOn, cx) => this.handleRowHover({ address, isOn, cx }))
-      .when(!isLeadRow, (e) => e.on_mouse_down("left", (ev) => { this.press = { address, x: ev.position.x, y: ev.position.y }; }))
       .when(Boolean(a), (e) => e
-        .on_click((ev, cx) => this.handleAgentClick({ a, isLead: isLeadRow, e: ev, shownSpaces, cx }))
+        .on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { agentMenu: { address } } })))
       .when(isFoldable, (e) => e.child(div().id(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
         .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
-      .child(this.agentIcon(t, { program: a?.program, isLead: isLeadRow, isPicked }))
+      .child(this.agentIcon(t, { program: a?.program, isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
@@ -859,13 +565,11 @@ export default class Agents extends View {
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
       .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
       .children(end);
-    if (isLeadRow) return this.dropTarget(el, address, { ownsHover: true });
-    return this.drag && !isDragged ? el.opacity(0.45) : el;
+    return el;
   }
 
   // A row with its sub-agents under it; under a lead (By space, By machine), its agents too.
   rowTree(t, r, ctx) {
-    if (r.kind === "pending") return [this.pendingRow(t, r.pending, ctx.hasGutter)];
     const built = [this.row(t, r, ctx), ...this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx)];
     if (r.kind === "lead" && r.children.length && !this.folded.has(`fold:${r.lead.address}`)) {
       const inner = { ...ctx, hasGutter: false };
@@ -891,8 +595,8 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    const isHovered = this.hovered === lead.address && !this.drag;
-    const el = h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    const isHovered = this.hovered === lead.address;
+    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
@@ -908,8 +612,7 @@ export default class Agents extends View {
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(this.spaceTag(t, lead.space, spaceName))
       .child(div().flex_1())
-      .children(this.rowEnd(t, { lead, a, address: lead.address, isHovered }));
-    return this.dropTarget(el, lead.address, { ownsHover: true });
+      .children(this.rowEnd(t, { a, address: lead.address, isHovered }));
   }
 
   // A group and what is under it, as the view draws it.
@@ -921,9 +624,8 @@ export default class Agents extends View {
       case "lead": {
         const head = this.leadHeader(t, g, ctx);
         if (!isOpen) return [head];
-        return [head, ...this.subRows(t, g.lead.address, ctx), g.rows.length
-          ? this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })
-          : div().pl(34).pr(16).pt(4).pb(6).text_size(11.5).text_color(t.unknown).child("No agents yet. Drag one here.")];
+        return [head, ...this.subRows(t, g.lead.address, ctx),
+          ...(g.rows.length ? [this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })] : [])];
       }
       case "machine": {
         const mark = svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
@@ -940,7 +642,7 @@ export default class Agents extends View {
       case "status":
         return [this.header(t, g, { mark: this.status(t, { status: g.status }) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "noLead":
-        return [this.header(t, g, { mark: svg(icon("agent")).size(12).flex_none().text_color(t.unknown), dropTo: NO_LEAD }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
         return [this.header(t, g, { mark: null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       default: {
@@ -949,19 +651,6 @@ export default class Agents extends View {
         return unknownKind;
       }
     }
-  }
-
-  // Click: show it. ⌘-click / shift-click: pick it, in any space. A lead is never picked.
-  handleAgentClick({ a, isLead, e, shownSpaces, cx }) {
-    const mode = e.modifiers?.platform ? "toggle" : e.modifiers?.shift ? "range" : null;
-    if (mode && isLead) return;
-    if (!mode) {
-      this.selection = { selected: [], anchor: a.address };
-      run("pane.focus", { pane: a.pane });
-    } else {
-      this.selection = getNextSelection({ ...this.selection, shown: shownSpaces, address: a.address, mode });
-    }
-    cx.notify();
   }
 
   subRow(t, s, shown, model) {
@@ -990,32 +679,6 @@ export default class Agents extends View {
       .child(this.status(t, { status: st }));
   }
 
-  // n selected in <space> (or in n spaces): Make lead (one picked), Move to, ✕.
-  selectionBar(t, model) {
-    // A lead never follows another lead.
-    const picked = this.selection.selected.filter((a) => !model.leads.some((l) => l.address === a));
-    const first = model.list.find((a) => a.address === picked[0]);
-    const space = first?.space ?? null;
-    const pickedSpaces = new Set(picked.map((address) => model.list.find((a) => a.address === address)?.space).filter(Boolean));
-    const button = ({ id, label, isLead = false, iconName = null, onClick }) => h_flex().id(id).h(22).px(9).gap(5).items_center().rounded(6).text_size(12).font_medium()
-      .bg(isLead ? `${t.ansi5}1F` : t.raised).text_color(isLead ? t.ansi5 : t.foreground)
-      .cursor_pointer().hover((s) => s.bg(isLead ? `${t.ansi5}33` : t.input))
-      .on_click((e, cx) => onClick(e, cx))
-      .when(Boolean(iconName), (el) => el.child(svg(icon(iconName)).size(12)))
-      .child(label);
-    return h_flex().mx(8).mb(8).pl(10).pr(6).py(6).flex_none().gap(6).items_center().rounded(9).bg(t.popover).border(1).border_color(t.input).text_size(12)
-      .child(div().flex_none().font_semibold().text_color(t.foreground).child(String(picked.length)))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(pickedSpaces.size > 1
-        ? `selected in ${pickedSpaces.size} spaces`
-        : `selected in ${first ? (spaces().find((s) => s.id === space)?.name ?? first.space_name) : ""}`))
-      // One picked: that session becomes the lead.
-      .when(picked.length === 1, (el) => el.child(button({ id: "sel-lead", label: "Make lead", isLead: true, iconName: "crown", onClick: (_e, cx) => { this.selection = { selected: [], anchor: null }; cx.spawn(async (cx) => { await this.promote(picked[0]); cx.notify(); }); } })))
-      .child(button({ id: "sel-move", label: "Move to", onClick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...MENU_BOX, props: { moveMenu: { addresses: picked } } }) }))
-      .child(div().id("sel-clear").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Clear selection")
-        .on_click((_e, cx) => { this.selection = { selected: [], anchor: null }; cx.notify(); }).child(svg(icon("x")).size(12)));
-  }
-
   // ── Popups ──
 
   // The view menu, as the Omnia panel's menus: a titled list, a check on the current view.
@@ -1039,58 +702,21 @@ export default class Agents extends View {
         .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))));
   }
 
-  // Right-click on an agent: Move to lead ▸ (every lead: its own space first, then its repo's
-  // spaces, then the rest; and No lead), Make lead, Pin (By status only), and for a lead Stop leading. Move to from
-  // the selection bar opens the lead list itself.
+  // Right-click on an agent: Rename, and Pin (By status only).
   renderMenu(t) {
     const p = props();
-    const addresses = p.moveMenu ? p.moveMenu.addresses : [p.agentMenu.address];
     const model = readModel({ isCollapsed: false });
-    const first = model.list.find((a) => a.address === addresses[0]);
+    const first = model.list.find((a) => a.address === p.agentMenu.address);
     const close = () => closeOverlay(p.overlay);
     if (!first) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
-    const lead = model.readyLeads.find((l) => l.address === first.address) ?? null;
-    const targets = getMoveTargets({
-      space: first.space, leads: model.readyLeads.filter((l) => !addresses.includes(l.address)),
-      spaces: spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null })), repoOf: shared(REPOS_STORE) ?? {},
-    });
-    const current = addresses.length === 1 ? (model.leadOf.get(first.address) ?? null) : undefined;
-    const item = ({ id, label, mark = null, isChecked = false, isMuted = false, trailing = null, onPick }) => h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
-      .text_color(isMuted ? t.dim : t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => onPick(cx))
-      .child(h_flex().w(14).flex_none().justify_center().when(Boolean(mark), (el) => el.child(mark)))
-      .child(div().flex_1().truncate().child(label))
-      .when(isChecked, (el) => el.child(svg(icon("tick")).size(13).flex_none().text_color(t.accent)))
-      .when(Boolean(trailing), (el) => el.child(div().flex_none().text_color(t.dim).child(trailing)));
-    const crown = () => svg(icon("crown")).size(13).text_color(t.ansi3);
+    const item = ({ id, label, mark, onPick }) => h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
+      .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click(() => onPick())
+      .child(h_flex().w(14).flex_none().justify_center().child(mark))
+      .child(div().flex_1().truncate().child(label));
     const glyph = (name) => svg(icon(name)).size(13).text_color(t.dim);
-    const move = (to) => { request({ kind: "move", addresses, to }); close(); };
-    if (this.isMoveOpen) {
-      return v_flex().id("agent-move-menu").size_full().p(4).bg(t.popover).text_size(12.5)
-        .child(h_flex().id("menu-back").h(24).px(8).gap(6).items_center().text_size(11).font_medium().text_color(t.unknown)
-          .when(Boolean(p.agentMenu), (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.isMoveOpen = false; cx.notify(); }).child("‹"))
-          .child(`Move ${addresses.length === 1 ? "to lead" : `${addresses.length} agents to`}`))
-        .child(v_flex().id("move-targets").flex_1().min_h(0).overflow_y_scrollbar()
-          .children(targets.flatMap((section) => [
-            div().px(8).pt(6).pb(2).text_size(10.5).text_color(t.unknown).truncate().child(section.name),
-            ...section.leads.map((l) => item({ id: `lead-${l.address}`, label: l.name, mark: crown(), isChecked: current === l.address, onPick: () => move(l.address) })),
-          ])))
-        .child(div().my(4).h(1).bg(t.border))
-        .child(item({ id: "no-lead", label: "No lead", mark: glyph("agent"), isMuted: true, isChecked: current === null, onPick: () => move(null) }));
-    }
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .when(!lead, (el) => el.child(item({
-        id: "move", label: "Move to lead", mark: crown(), trailing: "▸",
-        onPick: (cx) => { this.isMoveOpen = true; cx.notify(); },
-      })))
-      .when(!lead || Boolean(lead.isAuto), (el) => el.child(item({
-        id: "make-lead", label: "Make lead", mark: crown(),
-        onPick: () => { request({ kind: "promote", address: first.address }); close(); },
-      })))
-      .when(Boolean(lead), (el) => el.child(item({ id: "new-agent", label: "New agent under this lead", mark: glyph("plus"), onPick: () => { close(); this.openNewAgent({ lead }); } })))
-      .when(Boolean(lead) && !lead?.isAuto, (el) => el.child(item({ id: "stop", label: "Stop leading", mark: glyph("x"), onPick: () => { request({ kind: "stopLead", lead }); close(); } })))
-      .when(addresses.length === 1, (el) => el.child(item({ id: "rename", label: "Rename", mark: glyph("pen"), onPick: () => { close(); this.openRename(first.address); } })))
-      .child(div().my(4).h(1).bg(t.border))
+      .child(item({ id: "rename", label: "Rename", mark: glyph("pen"), onPick: () => { close(); this.openRename(first.address); } }))
       .when(isPinnable(), (el) => el.child(item({ id: "pin", label: first.pinned ? "Unpin" : "Pin to the top", mark: glyph("pin"), onPick: () => { run("terminal.pin", { terminal: first.address, pinned: !first.pinned }); close(); } })));
   }
 
@@ -1176,13 +802,13 @@ export default class Agents extends View {
   }
 
   // The new agent box: its task (several lines, / suggests skills), its space (Auto: Claude picks
-  // the repo and opens a worktree, as Lasso's New work) and its lead. The task names it.
-  /** @param {{ space: string | null, machine?: string | null, lead?: string | null, where?: string }} params @param {import("gpui-kit").Context} cx */
-  initNewAgent({ space, machine, lead = null, where = "space" }, cx) {
+  // the repo and opens a worktree, as Lasso's New work) and Start as lead. The task names it.
+  /** @param {{ space: string | null, machine?: string | null, where?: string }} params @param {import("gpui-kit").Context} cx */
+  initNewAgent({ space, machine, where = "space" }, cx) {
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
     this.taskInput.set_auto_grow(4, 8);
     setShared(SPACE_PICK_STORE, { value: space && where === "space" ? space : AUTO_SPACE });
-    setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD_PICK });
+    this.isLead = false;
     this.isTaskFocused = true;
     /** @type {string[]} */
     this.skills = [];
@@ -1234,31 +860,31 @@ export default class Agents extends View {
     this.taskInput.focus();
   }
 
-  // The box's picks: the space (null: Auto) and the lead (asLead: it starts as one).
-  newAgentPicks() {
-    const space = shared(SPACE_PICK_STORE)?.value;
-    const lead = shared(LEAD_PICK_STORE)?.value;
-    const isSpace = typeof space === "string" && spaces().some((x) => x.id === space);
-    const isLeadAddress = typeof lead === "string" && lead !== NO_LEAD_PICK && lead !== AS_LEAD_PICK;
-    return { space: isSpace ? space : null, asLead: lead === AS_LEAD_PICK, lead: isLeadAddress ? lead : null };
+  // Where it starts: the picked space, or on Auto Claude picks the repo for a worktree. A lead plans
+  // and starts the worktrees itself, so a lead on Auto opens in the box's own space (the focused one).
+  newAgentWhere() {
+    const picked = shared(SPACE_PICK_STORE)?.value;
+    const space = typeof picked === "string" && spaces().some((x) => x.id === picked) ? picked : null;
+    const own = props().newAgent.space;
+    if (space) return { where: /** @type {const} */ ("space"), space };
+    if (this.isLead && own) return { where: /** @type {const} */ ("space"), space: own };
+    return { where: /** @type {const} */ ("auto"), space: null };
   }
 
-  // What Start does now, or null while it can't: Auto needs a task to pick the repo from.
+  // What Start does now, or null while it can't: Auto and a lead need a task.
   newAgentPlan() {
     const { machine } = props().newAgent;
-    const { space } = this.newAgentPicks();
     const task = this.taskInput.value().trim();
-    const plan = getStartPlan({ task, where: space ? "space" : "auto", space, machine });
-    return plan.kind === "work" && !task ? null : plan;
+    const plan = getStartPlan({ task, ...this.newAgentWhere(), machine });
+    return (plan.kind === "work" || this.isLead) && !task ? null : plan;
   }
 
   handleNewAgent() {
     if (!this.newAgentPlan()) return;
     const { machine } = props().newAgent;
-    const { space, lead, asLead } = this.newAgentPicks();
     const task = this.taskInput.value().trim();
     request({
-      kind: "newAgent", lead, asLead, space, machine, where: space ? "space" : "auto",
+      kind: "newAgent", asLead: this.isLead, machine, ...this.newAgentWhere(),
       name: task ? getQuickName(task) : DEFAULT_NAME, isNamed: !task, task,
     });
     closeOverlay(props().overlay);
@@ -1292,29 +918,38 @@ export default class Agents extends View {
         .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
   }
 
+  // Start as lead: it runs /gh44-make-lead with the task, plans the work and starts its agents as
+  // children (the crown shows once it has some).
+  leadSwitch(t) {
+    return v_flex().flex_1().min_w(0).gap(4)
+      .child(div().text_size(10.5).text_color(t.dim).child("Lead"))
+      .child(h_flex().id("lead-switch").h(28).px(8).gap(7).items_center().rounded(6).border(1)
+        .border_color(this.isLead ? t.accent : t.input).bg(this.isLead ? `${t.accent}1F` : t.background)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => { this.isLead = !this.isLead; cx.notify(); })
+        .child(svg(icon("crown")).size(12).flex_none().text_color(this.isLead ? t.ansi3 : t.muted))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child("Start as lead"))
+        .when(this.isLead, (el) => el.child(svg(icon("tick")).size(12).flex_none().text_color(t.accent))));
+  }
+
   renderNewAgent(t) {
     const { machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
     const model = readModel({ isCollapsed: false });
-    const picks = this.newAgentPicks();
     const plan = this.newAgentPlan();
-    const pickedSpace = spaces().find((x) => x.id === picks.space) ?? null;
-    const pickedLead = model.readyLeads.find((l) => l.address === picks.lead) ?? null;
+    const picked = shared(SPACE_PICK_STORE)?.value;
+    const pickedSpace = spaces().find((x) => x.id === picked) ?? null;
+    const startSpace = spaces().find((x) => x.id === this.newAgentWhere().space) ?? null;
     const spaceOptions = [
       { value: AUTO_SPACE, label: "Auto" },
       ...spaces().map((x) => ({ value: x.id, label: x.machine ? `${x.name} · ${machineName(x.machine)}` : x.name })),
     ];
-    const leadOptions = [
-      { value: NO_LEAD_PICK, label: "No lead" },
-      { value: AS_LEAD_PICK, label: "Start as lead" },
-      ...model.readyLeads.map((l) => ({ value: l.address, label: `Under ${l.name}` })),
-    ];
-    const crown = () => svg(icon("crown")).size(12).flex_none().text_color(t.ansi3);
     const preview = (() => {
-      if (!plan) return "Auto picks the repo from the task";
+      if (!plan) return this.isLead ? "A lead needs a task" : "Auto picks the repo from the task";
       switch (plan.kind) {
         case "machine": return `New space on ${machineName(machine || null)}`;
-        case "tab": return `New tab in ${pickedSpace?.name ?? ""}`;
+        case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${startSpace?.name ?? ""}`;
         case "work": return `${plan.what} · ${plan.how}, new worktree`;
         default: {
           /** @type {never} */
@@ -1326,7 +961,7 @@ export default class Agents extends View {
     return v_flex().id("new-agent").size_full().p(14).gap(12).bg(t.popover).text_size(12.5)
       .child(h_flex().gap(8).items_center()
         // Claude's own icon, as a running Claude agent's row shows it.
-        .child(this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: picks.asLead }))
+        .child(this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }))
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground)
           .child(isMachine ? `New agent on ${machineName(machine || null)}` : "New agent")))
       .child(this.taskField(t))
@@ -1334,13 +969,9 @@ export default class Agents extends View {
         .when(!isMachine, (el) => el.child(this.pickField(t, {
           id: "space", label: "Space", text: pickedSpace?.name ?? "Auto",
           mark: pickedSpace ? this.spaceMark(t, pickedSpace.id) : svg(chromeIcon("search")).size(12).flex_none().text_color(t.muted),
-          onOpen: (anchor) => this.openPick({ store: SPACE_PICK_STORE, title: "Space", value: picks.space ?? AUTO_SPACE, options: spaceOptions, anchor }),
+          onOpen: (anchor) => this.openPick({ store: SPACE_PICK_STORE, title: "Space", value: pickedSpace?.id ?? AUTO_SPACE, options: spaceOptions, anchor }),
         })))
-        .child(this.pickField(t, {
-          id: "lead", label: "Lead", text: picks.asLead ? "Start as lead" : pickedLead ? `Under ${pickedLead.name}` : "No lead",
-          mark: picks.asLead || pickedLead ? crown() : null,
-          onOpen: (anchor) => this.openPick({ store: LEAD_PICK_STORE, title: "Lead", value: picks.asLead ? AS_LEAD_PICK : picks.lead ?? NO_LEAD_PICK, options: leadOptions, anchor }),
-        })))
+        .child(this.leadSwitch(t)))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: preview, label: "Start ⌘↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }
@@ -1360,7 +991,7 @@ export default class Agents extends View {
     if (p.renameAgent) return this.renderRename(t);
     if (p.newAgent) return this.renderNewAgent(t);
     if (p.viewMenu) return this.renderViewMenu(t);
-    if (p.agentMenu || p.moveMenu) return this.renderMenu(t);
+    if (p.agentMenu) return this.renderMenu(t);
     const collapsed = narrow();
     const isFolded = !collapsed && isSectionFolded();
     const layoutId = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));
@@ -1370,20 +1001,16 @@ export default class Agents extends View {
     const now = Date.now();
     this.track(model.list, now);
     const listed = new Set(model.list.map((a) => a.address));
-    if (this.selection.selected.some((a) => !listed.has(a))) this.selection = { ...this.selection, selected: this.selection.selected.filter((a) => listed.has(a)) };
     // By status walks the stock priority order: most recently changed first.
     const byRecent = layoutId === "status" ? [...model.list].sort((x, y) => this.since(y) - this.since(x) || y.seq - x.seq) : model.list;
     const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
     const { groups, order } = groupAgents({
-      agents: byRecent, layout: layoutId, leads: model.leads, pendingAgents: model.pendingAgents, machines,
+      agents: byRecent, layout: layoutId, leads: model.leads, machines,
       spaces: spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(PARENTS_STORE) ?? {})[s.id] ?? null })),
     });
     setAgentOrder(order);
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
-    // What a shift-click range walks: the shown agents, leads left out (a lead follows nobody).
-    const leadAddresses = new Set(model.leads.map((l) => l.address));
-    const shownSpaces = order.filter((address) => !leadAddresses.has(address)).map((address) => ({ address, space: byAddress.get(address)?.space ?? "" }));
-    const ctx = { model, now, shown, shownSpaces };
+    const ctx = { model, now, shown };
 
     const compactRow = (a, i) => h_flex()
       .id(`ag-${a.address}`).h(26).mx(6).px(2).rounded(6).flex_none().items_center().gap(4)
@@ -1405,8 +1032,6 @@ export default class Agents extends View {
       .border_t(1)
       .border_color(t.border)
       .text_size(13)
-      .on_window_mouse_move((e, cx) => this.handleWindowMove(e, cx))
-      .on_window_mouse_up("left", (_e, cx) => this.handleWindowRelease(cx))
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
         .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleSectionFold())
@@ -1425,7 +1050,6 @@ export default class Agents extends View {
       .when(model.list.length === 0 && !collapsed && !isFolded, (el) =>
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
       .when(!isFolded, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(rows)))
-      .when(!collapsed && !isFolded && this.selection.selected.length > 0, (el) => el.child(this.selectionBar(t, model)))
       .when(collapsed, (el) => el.child(h_flex().h(28).items_center().justify_center()
         .child(div().id("collapse").text_size(13).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click(toggleSidebar).child("»"))));
   }

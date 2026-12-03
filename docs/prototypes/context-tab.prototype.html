@@ -1,0 +1,501 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Lives on branch prototype/context-tab only.
+  Question: what should the Omnia "Context" tab look like?
+  Three layouts (?variant=A|B|C) x five states (?state=empty|quick|gathering|gathered|stale).
+  Keys: left/right = layout, 1-5 = state. Open the file in a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Omnia Context tab</title>
+<style>
+  :root {
+    --bg: #0f1012; --panel: #131416; --card: #1a1b1e; --card-hi: #202125; --border: #2a2c30; --border-hi: #3a3d42;
+    --text: #e6e8ea; --muted: #8d9197; --faint: #5e6268;
+    --blue: #79aee0; --blue-ink: #0e1a26; --yellow: #d8b55a; --green: #8fbf7f; --red: #e5534b; --purple: #b49be8;
+    --ai: #c3a6ff; --ai-2: #79c7e0;
+    --sans: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); display: flex; justify-content: center; align-items: stretch; padding: 24px 24px 84px; gap: 0; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  a { color: inherit; text-decoration: none; }
+  .mono { font-family: var(--mono); }
+
+  /* Fake window: agent terminal + Omnia panel */
+  .window { display: flex; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.5); max-height: 900px; }
+  .term { width: 560px; background: #0c0d0f; border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .term-tab { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .term-tab b { color: var(--text); font-weight: 500; }
+  .term-tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); }
+  .term-body { flex: 1; padding: 16px; font: 12px/1.6 var(--mono); color: #b9bdc2; overflow: auto; white-space: pre-wrap; }
+  .term-body .dim { color: var(--faint); } .term-body .acc { color: var(--ai); }
+  .term-input { margin: 0 12px 12px; border: 1px solid var(--border-hi); border-radius: 8px; padding: 10px 12px; font: 12px/1.55 var(--mono); color: var(--text); min-height: 42px; white-space: pre-wrap; max-height: 260px; overflow: auto; transition: border-color .3s, box-shadow .3s; }
+  .term-input.flash { border-color: var(--ai); box-shadow: 0 0 0 3px rgba(195,166,255,.15); }
+  .term-input .caret { display: inline-block; width: 7px; height: 14px; background: var(--text); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .panel { width: 470px; background: var(--panel); display: flex; flex-direction: column; position: relative; }
+  .tabs { height: 52px; display: flex; align-items: stretch; padding: 0 10px; border-bottom: 1px solid var(--border); gap: 2px; }
+  .tab { display: flex; align-items: center; gap: 7px; padding: 0 9px; white-space: nowrap; color: var(--muted); font-weight: 500; position: relative; }
+  .tab .n { font-size: 11px; padding: 1px 6px; border-radius: 9px; background: #2a2c30; color: var(--muted); }
+  .tab.on { color: var(--text); }
+  .tab.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--blue); border-radius: 2px; }
+  .tab .n.red { background: var(--red); color: #fff; }
+  .tabs .sp { flex: 1; }
+  .tabs .ico { width: 28px; display: grid; place-items: center; color: var(--muted); }
+  .body { flex: 1; overflow: auto; padding: 12px 12px 0; display: flex; flex-direction: column; gap: 10px; }
+  .foot { padding: 10px 12px 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; align-items: center; background: var(--panel); }
+
+  /* Shared bits */
+  .follow { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 11.5px; }
+  .follow .pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); }
+  .follow .pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--yellow); }
+  .hdr { display: flex; gap: 10px; align-items: flex-start; }
+  .hdr .state { width: 26px; height: 26px; flex: none; border-radius: 6px; background: var(--yellow); display: grid; place-items: center; color: #2a2107; margin-top: 2px; }
+  .hdr h2 { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+  .hdr .meta { color: var(--muted); font-size: 12px; margin-top: 2px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .hdr .meta .mono { color: var(--text); }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 4px; background: #24262a; font-size: 11px; color: var(--muted); }
+  .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-hi); background: var(--card-hi); font-weight: 500; white-space: nowrap; }
+  .btn:hover { border-color: #4a4e55; }
+  .btn.primary { background: var(--blue); color: var(--blue-ink); border-color: var(--blue); }
+  .btn.ghost { background: none; }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .btn.wide { flex: 1; }
+  .new { font: 600 9.5px var(--sans); letter-spacing: .5px; text-transform: uppercase; color: var(--blue-ink); background: var(--blue); padding: 1px 5px; border-radius: 4px; }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  .src-ico { width: 16px; height: 16px; flex: none; color: var(--muted); }
+  .lock { color: var(--faint); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+  /* AI: sparkle button and summary */
+  .ai-btn { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 6px; font-weight: 600; color: #fff;
+    background: linear-gradient(#1d1a26, #1d1a26) padding-box, linear-gradient(110deg, var(--ai), var(--ai-2), var(--ai)) border-box; border: 1px solid transparent; background-size: 100% 100%, 200% 100%; }
+  .ai-btn:hover { box-shadow: 0 0 18px rgba(195,166,255,.25); }
+  .ai-btn.big { height: 38px; padding: 0 16px; font-size: 13.5px; width: 100%; justify-content: center; }
+  .ai-btn.icon { width: 30px; padding: 0; justify-content: center; }
+  .ai-btn.running { animation: border-flow 1.6s linear infinite; cursor: default; }
+  .ai-btn .cost { font: 500 11px var(--mono); color: var(--muted); }
+  @keyframes border-flow { to { background-position: 0 0, -200% 0; } }
+  .spark { display: inline-block; width: 1em; text-align: center; color: var(--ai); font-size: 14px; line-height: 1; }
+  .running .spark { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .shimmer { background: linear-gradient(90deg, var(--muted) 0%, #fff 45%, var(--muted) 90%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .stale-dot { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 2px var(--panel); }
+  .ai-card { padding: 12px; border-radius: 8px; position: relative; background: linear-gradient(180deg, rgba(195,166,255,.07), rgba(121,199,224,.02)); border: 1px solid rgba(195,166,255,.22); }
+  .ai-card .top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .ai-card .label { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--ai); display: flex; gap: 6px; align-items: center; }
+  .ai-card .when { color: var(--faint); font-size: 11.5px; margin-left: auto; }
+  .ai-card p { color: #d4d7da; line-height: 1.55; }
+  .ai-card p b { color: var(--text); font-weight: 600; }
+  .stale-note { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; background: rgba(121,174,224,.1); border: 1px solid rgba(121,174,224,.28); color: var(--blue); font-size: 12px; margin-top: 10px; }
+  .stale-note button { margin-left: auto; color: var(--text); font-weight: 600; }
+  .skel { height: 10px; border-radius: 4px; background: linear-gradient(90deg, #24252a, #302f3a, #24252a); background-size: 200% 100%; animation: shimmer 1.3s linear infinite; margin: 7px 0; }
+  .cite { display: inline-flex; align-items: center; padding: 0 5px; margin-left: 3px; border-radius: 4px; background: #26272c; color: var(--muted); font: 500 10.5px var(--mono); vertical-align: 1px; }
+  .cite:hover { color: var(--text); }
+
+  /* A: Brief */
+  .sec { border-top: 1px solid var(--border); padding-top: 8px; }
+  .sec-h { display: flex; align-items: center; gap: 8px; padding: 2px 2px 6px; font-weight: 600; font-size: 12.5px; }
+  .sec-h .n { color: var(--muted); font-weight: 500; }
+  .sec-h .chev { color: var(--faint); width: 12px; }
+  .sec-h .free { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11px; }
+  .row { display: flex; gap: 10px; padding: 7px 8px; border-radius: 6px; align-items: flex-start; }
+  .row:hover { background: var(--card); }
+  .row .k { font: 500 11px var(--mono); color: var(--muted); width: 54px; flex: none; padding-top: 1px; }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t .l1 { display: flex; gap: 6px; align-items: center; }
+  .row .t .l1 span.title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t .l2 { color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .row.ai { box-shadow: inset 2px 0 0 rgba(195,166,255,.5); }
+  .ci { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  /* B: Timeline */
+  .tldr { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; }
+  .tldr p { flex: 1; color: #d4d7da; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .chip.on { background: #262830; color: var(--text); border-color: var(--border-hi); }
+  .chip .lockico { color: var(--faint); }
+  .day { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--faint); margin: 6px 2px 2px; }
+  .ev { display: flex; gap: 10px; padding: 8px 4px; position: relative; }
+  .ev .rail { width: 22px; flex: none; display: flex; flex-direction: column; align-items: center; }
+  .ev .rail .ico { width: 22px; height: 22px; border-radius: 50%; background: var(--card-hi); border: 1px solid var(--border); display: grid; place-items: center; }
+  .ev .rail .ico svg { width: 12px; height: 12px; }
+  .ev .rail .line { flex: 1; width: 1px; background: var(--border); margin-top: 4px; }
+  .ev .c { flex: 1; min-width: 0; }
+  .ev .who { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .ev .who b { color: var(--text); font-weight: 500; }
+  .ev .who .time { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+  .ev .txt { margin-top: 2px; }
+  .ev .quote { margin-top: 4px; padding: 6px 9px; border-left: 2px solid var(--border-hi); color: #c9ccd0; background: #17181b; border-radius: 0 6px 6px 0; }
+
+  /* C: Key points */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .tile { padding: 8px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); text-align: left; display: flex; flex-direction: column; gap: 3px; position: relative; }
+  .tile .num { font: 600 18px var(--mono); line-height: 1.1; }
+  .tile .lbl { font-size: 11.5px; color: var(--muted); display: flex; gap: 5px; align-items: center; }
+  .tile.on { border-color: var(--blue); background: #182029; }
+  .tile.ai-tile.on { border-color: var(--ai); background: #1d1a26; }
+  .tile .newdot { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .kp { display: flex; flex-direction: column; gap: 8px; }
+  .kp-g h4 { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--faint); margin: 4px 2px 4px; display: flex; gap: 6px; align-items: center; }
+  .kp-g h4 i { width: 7px; height: 7px; border-radius: 2px; }
+  .kp-i { display: flex; gap: 9px; padding: 8px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 7px; margin-bottom: 5px; }
+  .kp-i .b { color: #d4d7da; flex: 1; }
+  .next { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 8px; border: 1px dashed var(--border-hi); }
+  .next .b { flex: 1; } .next .b small { display: block; color: var(--faint); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; font-weight: 600; }
+
+  /* Empty */
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 40px 28px; color: var(--muted); }
+  .empty .big { font-size: 28px; color: var(--faint); }
+  .empty h3 { color: var(--text); font-size: 14px; font-weight: 600; }
+  .empty code { font-family: var(--mono); color: var(--text); background: #24262a; padding: 0 5px; border-radius: 4px; }
+
+  /* Toast */
+  .toast { position: absolute; left: 12px; right: 12px; bottom: 62px; padding: 9px 12px; border-radius: 8px; background: #222329; border: 1px solid var(--border-hi); box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 12.5px; display: flex; gap: 8px; align-items: center; opacity: 0; transform: translateY(6px); transition: .2s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: none; }
+  .toast kbd { font: 11px var(--mono); border: 1px solid var(--border-hi); border-radius: 4px; padding: 0 5px; }
+
+  /* Prototype switcher (not part of the design) */
+  .proto { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 22px; background: #f2f2f2; color: #111; box-shadow: 0 8px 30px rgba(0,0,0,.6); font: 12.5px var(--sans); z-index: 10; }
+  .proto button { padding: 5px 11px; border-radius: 16px; color: #111; }
+  .proto button:hover { background: #ddd; }
+  .proto .on { background: #111; color: #fff; }
+  .proto .on:hover { background: #111; }
+  .proto .lbl { padding: 0 8px; font-weight: 600; min-width: 150px; text-align: center; }
+  .proto .sep { width: 1px; height: 20px; background: #ccc; margin: 0 4px; }
+  .proto-tag { position: fixed; top: 10px; left: 12px; font: 600 11px var(--mono); color: #f2c94c; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div class="proto-tag">PROTOTYPE · throwaway</div>
+<div class="window">
+  <section class="term">
+    <div class="term-tab"><span class="dot"></span><b>plan · WEB-412</b><span>~/code/storefront/WEB-412</span></div>
+    <div class="term-body" id="termBody"></div>
+    <div class="term-input" id="termInput"><span class="caret"></span></div>
+  </section>
+  <section class="panel">
+    <div class="tabs"></div>
+    <div class="body" id="body"></div>
+    <div class="foot" id="foot"></div>
+    <div class="toast" id="toast"></div>
+  </section>
+</div>
+<div class="proto" id="proto"></div>
+
+<script>
+const VARIANTS = { A: "Brief", B: "Timeline", C: "Key points" };
+const STATES = ["empty", "quick", "gathering", "gathered", "stale"];
+const GATHER_MS = 3200;
+
+const I = {
+  gh: '<svg class="src-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>',
+  ln: '<svg class="src-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.3"/><path d="M3.5 9.6 6.4 12.5M3.2 7 9 12.8M4.4 4.6l7 7M6.9 3.2l5.9 5.9"/></svg>',
+  sl: '<svg class="src-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 2.5 4.8 13.5M11.2 2.5 10 13.5M2.8 5.8h11M2.2 10.2h11"/></svg>',
+  fire: '<svg class="src-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 14.5c-2.7 0-4.5-1.8-4.5-4.3C3.5 6.8 7 5.6 7 1.8c2.2 1.3 3.2 3.4 3 5.4.7-.3 1.3-1 1.5-1.8 1 1 1.5 2.4 1.5 3.8 0 3-2.3 5.3-5 5.3Z"/></svg>',
+  pr: '<svg class="src-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="12.5" r="1.6"/><path d="M4 5.1v5.8M12 10.9V6.5c0-1.4-.8-2.2-2.2-2.2H7.5m1.6-1.8L7.3 4.3l1.8 1.8"/></svg>',
+  lock: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7.5" rx="1.5"/><path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2"/></svg>',
+  send: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 8 14 2l-3.5 12-2.7-5L2 8Z"/></svg>',
+  chev: '<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 6 4 4 4-4"/></svg>',
+  half: '<svg width="13" height="13" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12Z" fill="currentColor"/></svg>',
+};
+
+const TICKET = { id: "WEB-412", pr: "#1284", title: "Checkout: keep the promo code after a failed payment", state: "In Progress", priority: "urgent", project: "Checkout" };
+
+// Quick check (free): Linear API + gh. Slack needs the AI gather.
+const LINEAR = [
+  { k: "parent", title: "WEB-400 Checkout reliability", sub: "Project parent · 6 of 11 done", when: "", day: "Older" },
+  { k: "related", title: "WEB-398 Cart drawer: skeleton while pricing loads", sub: "Related · In Review", when: "", day: "Older" },
+  { k: "comment", who: "Lena (Product)", title: "Keep it for 30 min, same as the cart TTL.", sub: "Comment", when: "2d", day: "This week" },
+  { k: "comment", who: "Marco (QA)", title: "Repro: Visa 3DS test card, cancel the challenge, code is gone.", sub: "Comment", when: "1d", day: "Yesterday" },
+  { k: "comment", who: "Lena (Product)", title: "Same for PayPal returns, please check both.", sub: "Comment", when: "1h", day: "Today", isNew: true },
+];
+const GITHUB = [
+  { k: "#1284", title: "Keep promo code through 3DS retry", sub: "Draft PR · you · CI failing", ci: "var(--red)", when: "5h", day: "Today" },
+  { k: "review", who: "Aylin", title: "Store it on the cart, not in sessionStorage. It must survive a tab switch.", sub: "Review comment on #1284", when: "30m", day: "Today", isNew: true },
+  { k: "#1190", title: "Promo code lost after payment retry", sub: "Issue · open · 3 👍", when: "6d", day: "This week" },
+];
+const SLACK = [
+  { k: "#checkout", who: "Marco", title: "Promo code disappears after 3DS, anyone seen this?", sub: "Thread · 6 replies · #checkout-team", when: "3d", day: "This week" },
+  { k: "#support", who: "Support bot", title: "Customer charged without discount after card retry", sub: "Escalation · 2 replies · #support-escalations", when: "4d", day: "This week" },
+];
+const SUMMARY = `The promo code is dropped when a 3DS challenge fails and checkout reloads the cart. <b>Product wants it kept for 30 min</b>, the cart TTL<span class="cite">WEB-412</span>. QA has a repro with the Visa 3DS test card<span class="cite">#checkout</span>. Draft PR <b>#1284</b> stores it in sessionStorage; support already sees charged-without-discount cases<span class="cite">#support</span>.`;
+const SUMMARY_LINE = "Promo code drops after a failed 3DS. Keep it 30 min. Draft #1284 uses sessionStorage.";
+const POINTS = [
+  { g: "Decided", c: "var(--green)", items: [["Keep the code for 30 min, same as the cart TTL.", "WEB-412"]] },
+  { g: "Open", c: "var(--yellow)", items: [["Does PayPal return hit the same path?", "WEB-412"], ["sessionStorage or the cart API?", "#1284"]] },
+  { g: "Risk", c: "var(--red)", items: [["Customers are charged without the discount today.", "#support"]] },
+];
+const STALE_ITEMS = ["Lena: PayPal returns too", "Aylin: use the cart, not sessionStorage"];
+
+const params = new URLSearchParams(location.search);
+let variant = VARIANTS[params.get("variant")] ? params.get("variant") : "A";
+let state = STATES.includes(params.get("state")) ? params.get("state") : "quick";
+let filter = "all";
+let tile = "ai";
+let gatherTimer = null;
+
+const isAi = () => state === "gathered" || state === "stale";
+const isStale = () => state === "stale";
+const newBadge = (it) => (isStale() && it.isNew ? '<span class="new">new</span>' : "");
+
+function setState(next) {
+  state = next;
+  clearTimeout(gatherTimer);
+  if (next === "gathering") gatherTimer = setTimeout(() => setState("gathered"), GATHER_MS);
+  sync();
+}
+
+function sync() {
+  const p = new URLSearchParams({ variant, state });
+  history.replaceState(null, "", `?${p}`);
+  render();
+}
+
+// Sparkle glyph cycle, shared clock like Herdr's .frames().
+const FRAMES = ["✦", "✧", "✶", "✧"];
+let frame = 0;
+setInterval(() => {
+  frame = (frame + 1) % FRAMES.length;
+  document.querySelectorAll(".running .spark").forEach((el) => { el.textContent = FRAMES[frame]; });
+}, 180);
+
+function aiButton({ size }) {
+  if (state === "gathering") {
+    return `<button class="ai-btn running ${size === "big" ? "big" : ""}"><span class="spark">✦</span><span class="shimmer">Gathering context…</span></button>`;
+  }
+  if (!isAi()) {
+    return `<button class="ai-btn ${size === "big" ? "big" : ""}" data-act="gather"><span class="spark">✦</span>Gather context<span class="cost">haiku · ~$0.01</span></button>`;
+  }
+  const dot = isStale() ? '<span class="stale-dot"></span>' : "";
+  const tip = isStale() ? "2 new since last gather. Gather again" : "Gather again";
+  return `<button class="ai-btn icon" title="${tip}" data-act="gather"><span class="spark">✦</span>${dot}</button>`;
+}
+
+function header({ compact }) {
+  return `
+    <div class="follow">Following <span class="pill"><i></i>plan · WEB-412</span> the focused agent</div>
+    <div class="hdr">
+      <div class="state">${I.half}</div>
+      <div>
+        <h2>${TICKET.title}</h2>
+        ${compact ? "" : `<div class="meta"><span class="mono">${TICKET.id}</span>· <span class="mono">${TICKET.pr}</span>· ${TICKET.state} · ${TICKET.priority}<span class="tag">Bug</span></div>`}
+      </div>
+    </div>`;
+}
+
+function staleNote() {
+  if (!isStale()) return "";
+  return `<div class="stale-note"><span class="spark" style="color:var(--blue)">●</span>2 new since last gather <button data-act="gather">Gather again</button></div>`;
+}
+
+function aiCard() {
+  if (state === "quick") {
+    return `<div class="ai-card"><div class="top"><span class="label"><span class="spark">✦</span>AI summary</span></div>
+      <p class="muted" style="margin-bottom:10px">Reads Linear, GitHub and Slack, then sums it up. Runs only when you ask.</p>${aiButton({ size: "big" })}</div>`;
+  }
+  if (state === "gathering") {
+    return `<div class="ai-card"><div class="top"><span class="label running"><span class="spark">✦</span><span class="shimmer">Gathering</span></span><span class="when">Slack · searching WEB-412</span></div>
+      <div class="skel" style="width:96%"></div><div class="skel" style="width:88%"></div><div class="skel" style="width:70%"></div></div>`;
+  }
+  return `<div class="ai-card"><div class="top"><span class="label"><span class="spark">✦</span>AI summary</span><span class="when">gathered 2h ago</span>${aiButton({})}</div>
+    <p>${SUMMARY}</p>${staleNote()}</div>`;
+}
+
+/* ---------- A: Brief ---------- */
+function rowsA(list, { isAiSource }) {
+  return list.map((it) => `
+    <a class="row ${isAiSource ? "ai" : ""}" href="#">
+      <span class="k">${it.ci ? `<span class="ci" style="background:${it.ci}"></span> ` : ""}${it.k}</span>
+      <span class="t"><span class="l1"><span class="title">${it.who ? `<span class="muted">${it.who}:</span> ` : ""}${it.title}</span>${newBadge(it)}</span>
+      <span class="l2">${it.sub}${it.when ? ` · ${it.when}` : ""}</span></span>
+    </a>`).join("");
+}
+function sectionA({ icon, name, list, isAiSource }) {
+  let content;
+  if (isAiSource && !isAi()) {
+    content = state === "gathering"
+      ? `<div class="row"><span class="k"></span><span class="t shimmer">Searching mentions…</span></div>`
+      : `<div class="row lock"><span class="k"></span>${I.lock} Found by the AI gather</div>`;
+  } else content = rowsA(list, { isAiSource });
+  const n = isAiSource && !isAi() ? "—" : list.length;
+  const free = isAiSource ? '<span class="free">✦ AI</span>' : '<span class="free">free · 12s ago</span>';
+  return `<div class="sec"><div class="sec-h"><span class="chev">${I.chev}</span>${icon}${name}<span class="n">${n}</span>${free}</div>${content}</div>`;
+}
+function renderA() {
+  return `${header({})}${aiCard()}
+    ${sectionA({ icon: I.ln, name: "Linear", list: LINEAR })}
+    ${sectionA({ icon: I.gh, name: "GitHub", list: GITHUB })}
+    ${sectionA({ icon: I.sl, name: "Slack", list: SLACK, isAiSource: true })}
+    <div style="height:6px"></div>`;
+}
+
+/* ---------- B: Timeline ---------- */
+const AGE_UNIT_MIN = { m: 1, h: 60, d: 1440 };
+const ageMin = (when) => Number.parseInt(when, 10) * (AGE_UNIT_MIN[when.slice(-1)] ?? 0);
+function renderB() {
+  const all = [
+    ...LINEAR.filter((i) => i.k === "comment").map((i) => ({ ...i, src: "linear" })),
+    ...GITHUB.map((i) => ({ ...i, src: "github" })),
+    ...(isAi() ? SLACK.map((i) => ({ ...i, src: "slack" })) : []),
+  ];
+  const ico = { linear: I.ln, github: I.gh, slack: I.sl };
+  const shown = filter === "all" ? all : all.filter((i) => i.src === filter);
+  const days = ["Today", "Yesterday", "This week"];
+  const slackChip = isAi()
+    ? `<button class="chip ${filter === "slack" ? "on" : ""}" data-filter="slack">${I.sl} 2</button>`
+    : `<button class="chip" title="Found by the AI gather">${I.sl}<span class="lockico">${state === "gathering" ? '<span class="shimmer">…</span>' : I.lock}</span></button>`;
+
+  let tldr;
+  if (state === "quick") tldr = `<div class="card tldr" style="align-items:center"><p class="muted">No summary yet. Gather reads Slack too.</p>${aiButton({})}</div>`;
+  else if (state === "gathering") tldr = `<div class="card tldr"><div style="flex:1"><div class="skel" style="width:92%"></div><div class="skel" style="width:60%"></div></div>${aiButton({})}</div>`;
+  else tldr = `<div class="ai-card tldr" style="padding:10px 12px"><p><span class="spark">✦</span> ${SUMMARY_LINE} <span class="faint">· 2h ago</span></p>${aiButton({})}</div>`;
+
+  const feed = days.map((d) => {
+    const evs = shown.filter((i) => i.day === d).sort((a, b) => ageMin(a.when) - ageMin(b.when));
+    if (!evs.length) return "";
+    return `<div class="day">${d}</div>` + evs.map((e, idx) => `
+      <div class="ev">
+        <div class="rail"><span class="ico">${ico[e.src]}</span>${idx < evs.length - 1 ? '<span class="line"></span>' : ""}</div>
+        <div class="c">
+          <div class="who"><b>${e.who ?? e.k}</b> ${e.sub.split(" · ")[0].toLowerCase()} ${newBadge(e)}<span class="time">${e.when}</span></div>
+          ${e.k === "comment" || e.k === "review" || e.src === "slack" ? `<div class="quote">${e.title}</div>` : `<div class="txt">${e.ci ? `<span class="ci" style="background:${e.ci}"></span> ` : ""}${e.title}</div>`}
+        </div>
+      </div>`).join("");
+  }).join("");
+
+  return `${header({ compact: true })}${tldr}
+    <div class="chips">
+      <button class="chip ${filter === "all" ? "on" : ""}" data-filter="all">All ${all.length}</button>
+      <button class="chip ${filter === "linear" ? "on" : ""}" data-filter="linear">${I.ln} 3</button>
+      <button class="chip ${filter === "github" ? "on" : ""}" data-filter="github">${I.gh} 3</button>
+      ${slackChip}
+      <span class="faint" style="margin-left:auto;font-size:11px;align-self:center">+2 links · parent, related</span>
+    </div>
+    <div>${feed}</div>`;
+}
+
+/* ---------- C: Key points ---------- */
+function renderC() {
+  const t = (id, label, num, { isNew, icon } = {}) =>
+    `<button class="tile ${tile === id ? "on" : ""} ${id === "ai" ? "ai-tile" : ""}" data-tile="${id}">${isNew ? '<span class="newdot"></span>' : ""}<span class="num">${num}</span><span class="lbl">${icon ?? ""}${label}</span></button>`;
+  const slackNum = isAi() ? "2" : state === "gathering" ? '<span class="shimmer">…</span>' : `<span class="faint">${I.lock}</span>`;
+  const tiles = `<div class="tiles">
+    ${t("ai", "Key points", '<span class="spark" style="font-size:17px">✦</span>')}
+    ${t("linear", "Linear", LINEAR.length, { icon: I.ln, isNew: isStale() })}
+    ${t("github", "GitHub", GITHUB.length, { icon: I.gh, isNew: isStale() })}
+    ${t("slack", "Slack", slackNum, { icon: I.sl })}</div>`;
+
+  let main;
+  if (tile === "ai") {
+    if (state === "quick") {
+      main = `<div class="ai-card"><p style="margin-bottom:10px">Get decisions, open questions and risks across Linear, GitHub and Slack.</p>${aiButton({ size: "big" })}<p class="faint" style="font-size:11.5px;margin-top:8px">Runs only when you ask. Saved for this ticket.</p></div>`;
+    } else if (state === "gathering") {
+      main = `<div class="kp">${["Decided", "Open", "Risk"].map((g) => `<div class="kp-g"><h4>${g}</h4><div class="kp-i"><div style="flex:1"><div class="skel" style="width:90%"></div><div class="skel" style="width:55%"></div></div></div></div>`).join("")}
+        <div class="ai-card" style="padding:9px 12px"><div class="top" style="margin:0">${aiButton({})}<span class="when" style="margin-left:6px">GitHub done · Slack searching</span></div></div></div>`;
+    } else {
+      main = `<div class="kp">
+        <div class="ai-card" style="padding:9px 12px"><div class="top" style="margin:0"><span class="label"><span class="spark">✦</span>Key points</span><span class="when">gathered 2h ago</span>${aiButton({})}</div>${staleNote()}</div>
+        ${POINTS.map((g) => `<div class="kp-g"><h4><i style="background:${g.c}"></i>${g.g}</h4>${g.items.map(([txt, src]) => `<div class="kp-i"><span class="b">${txt}<span class="cite">${src}</span></span></div>`).join("")}</div>`).join("")}
+        <div class="next"><div class="b"><small>Suggested next step</small>Move the code to the cart API, then cover PayPal returns.</div><button class="btn" data-act="send">${I.send}</button></div>
+      </div>`;
+    }
+  } else {
+    const list = { linear: LINEAR, github: GITHUB, slack: SLACK }[tile];
+    main = tile === "slack" && !isAi()
+      ? `<div class="empty" style="padding:30px"><span class="big">${I.lock}</span><p>Slack mentions come from the AI gather.</p>${aiButton({})}</div>`
+      : `<div>${rowsA(list, { isAiSource: tile === "slack" })}</div>`;
+  }
+  return `${header({})}${tiles}${main}`;
+}
+
+/* ---------- Frame ---------- */
+function render() {
+  const tabs = document.querySelector(".tabs");
+  tabs.innerHTML = `
+    <div class="tab">${I.gh} GitHub <span class="n">6</span></div>
+    <div class="tab">${I.ln} Linear <span class="n">5</span></div>
+    <div class="tab">${I.fire} On-call <span class="n red">2</span></div>
+    <div class="tab on"><span class="spark" style="font-size:13px">✦</span> Context ${isStale() ? '<span class="n" style="background:var(--blue);color:var(--blue-ink)">2</span>' : ""}</div>
+    <span class="sp"></span><span class="ico">⟳</span><span class="ico">⚙</span>`;
+
+  const body = document.getElementById("body");
+  const foot = document.getElementById("foot");
+  if (state === "empty") {
+    body.innerHTML = `<div class="empty"><span class="big">✦</span><h3>This agent has no ticket</h3>
+      <p>Context follows the focused agent. Start an agent from a Linear or GitHub row, or put a ticket ID like <code>WEB-412</code> in its tab name.</p></div>`;
+    foot.innerHTML = `<button class="btn wide" disabled>${I.send} Send to agent</button>`;
+  } else {
+    body.innerHTML = { A: renderA, B: renderB, C: renderC }[variant]();
+    const label = isAi() ? "Send to agent" : "Send links to agent";
+    const hint = isAi() ? "summary + links" : "no summary yet";
+    foot.innerHTML = `<button class="btn primary wide" data-act="send" ${state === "gathering" ? "disabled" : ""}>${I.send} ${label}</button><span class="faint" style="font-size:11.5px">${hint}</span>`;
+  }
+  document.querySelector("#proto").innerHTML = `
+    <button data-nav="-1">←</button><span class="lbl">${variant} · ${VARIANTS[variant]}</span><button data-nav="1">→</button><span class="sep"></span>
+    ${STATES.map((s, i) => `<button class="${s === state ? "on" : ""}" data-state="${s}">${i + 1} ${s}</button>`).join("")}`;
+}
+
+function sendToAgent() {
+  const text = isAi()
+    ? `Context for WEB-412 (gathered 2h ago):\n- Promo code drops after a failed 3DS; keep it 30 min (Product, WEB-412)\n- Repro: Visa 3DS test card, cancel the challenge (#checkout-team)\n- Draft #1284 uses sessionStorage; review asks for the cart API\n- Open: PayPal returns too?\nLinks: linear.app/…/WEB-412, github.com/…/pull/1284, slack …/p1701`
+    : `Context for WEB-412 (links only):\n- linear.app/…/WEB-412 (4 comments)\n- github.com/…/pull/1284 (draft, CI failing)\n- github.com/…/issues/1190`;
+  const input = document.getElementById("termInput");
+  input.innerHTML = `${text.replace(/</g, "&lt;")}<span class="caret"></span>`;
+  input.classList.add("flash");
+  setTimeout(() => input.classList.remove("flash"), 900);
+  const toast = document.getElementById("toast");
+  toast.innerHTML = `${I.send} Pasted into <b>plan · WEB-412</b>. Press <kbd>Enter</kbd> there to send.`;
+  toast.classList.add("show");
+  setTimeout(() => toast.classList.remove("show"), 2400);
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act],[data-state],[data-nav],[data-filter],[data-tile],a");
+  if (!el) return;
+  if (el.tagName === "A") { e.preventDefault(); return; }
+  const d = el.dataset;
+  if (d.act === "gather" && state !== "gathering") setState("gathering");
+  if (d.act === "send") sendToAgent();
+  if (d.state) setState(d.state);
+  if (d.filter) { filter = d.filter; render(); }
+  if (d.tile) { tile = d.tile; render(); }
+  if (d.nav) cycle(Number(d.nav));
+});
+function cycle(step) {
+  const keys = Object.keys(VARIANTS);
+  variant = keys[(keys.indexOf(variant) + step + keys.length) % keys.length];
+  sync();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input,textarea,[contenteditable]")) return;
+  if (e.key === "ArrowLeft") cycle(-1);
+  if (e.key === "ArrowRight") cycle(1);
+  const n = Number(e.key);
+  if (n >= 1 && n <= STATES.length) setState(STATES[n - 1]);
+});
+
+document.getElementById("termBody").innerHTML =
+`<span class="acc">✻</span> /gh44-plan WEB-412
+
+<span class="dim">⏺ Reading the ticket and the checkout code…</span>
+  Read src/checkout/usePromoCode.ts
+  Read src/checkout/PaymentStep.tsx
+  Grep "promoCode" in src/cart
+
+<span class="dim">⏺ The code is held in component state, so the
+  cart reload after a failed 3DS clears it.</span>
+
+<span class="acc">✻</span> Waiting for your input`;
+
+if (state === "gathering") setState("gathering"); else render();
+</script>
+</body>
+</html>

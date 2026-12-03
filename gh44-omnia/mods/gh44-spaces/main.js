@@ -103,9 +103,11 @@ const getHeaderPx = () => (narrow() && layoutOptions().pane_style !== "islands" 
 // On macOS the window buttons take the sidebar's top row, so the search field sits here, over the header
 // (as in Herdr's sheet layout); elsewhere and in full screen it is in the top row (sheet-side).
 const SEARCH_PX = 28;
+// Space above the search field, so it doesn't touch the card's top edge.
+const SEARCH_TOP_PX = 8;
 const SEARCH_HINT_MIN_WIDTH = 210;
 const isSearchShown = () => window()?.platform === "macos" && !window()?.fullscreen && !narrow();
-const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_PX : 0);
+const getFoldedPx = () => HEADER_PX + (isSearchShown() ? SEARCH_TOP_PX + SEARCH_PX : 0);
 const isFolded = () => (find(layout(), BLOCK_ID)?.size?.px ?? Infinity) <= getFoldedPx();
 function toggleFold() {
   const weights = shared(WEIGHT_STORE) ?? {};
@@ -123,7 +125,7 @@ function toggleFold() {
 function searchField(t) {
   const hint = getShortcutLabel({ keys: keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, isMac: true });
   const width = find(layout(), "sidebar")?.size?.px ?? 0;
-  return h_flex().h(SEARCH_PX).flex_none().px(8).child(h_flex().id("spaces-search").h(SEARCH_PX).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
+  return h_flex().h(SEARCH_TOP_PX + SEARCH_PX).pt(SEARCH_TOP_PX).flex_none().px(8).child(h_flex().id("spaces-search").h(SEARCH_PX).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
     .bg(t.hover).text_color(t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
     .on_mouse_down("left", stop).on_click(() => run("app.palette"))
     .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())

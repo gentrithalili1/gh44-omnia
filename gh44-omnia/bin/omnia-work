@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] -- <task>
+# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] -- <task>
+# omnia-work --list-repos
 #
-# New agent's Auto (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
+# The New agent box (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
 # (auto mode) on <task>. Prints the folder; a failure prints its reason and exits 1.
 #   --repo auto  Claude picks the repo from your repos folder (⚙ › General › Repos folder):
 #                from the ticket (--linear, read in Linear) or the task (--extra: your own words).
 #                No clear repo: Claude opens in the repos folder and asks you which.
 #   --repo <r>   a folder, or a repo name in the repos folder
 #   --pr <n>     the PR's branch; --branch a branch; else one named from the task
+#   --no-worktree  no worktree: a new space in the repo's main checkout
+#   --list-repos   print the repos in your repos folder, one per line (the box's Repo select)
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -16,7 +19,7 @@ LINEAR_TOOL=mcp__claude_ai_Linear__get_issue
 BRANCH_WORDS=5
 BRANCH_MAX=40
 
-repo='' branch='' pr='' linear='' is_extra=0
+repo='' branch='' pr='' linear='' is_extra=0 is_worktree=1
 while [ $# -gt 0 ]; do
   case $1 in
     --repo) need_value "$@"; repo=$2; shift 2 ;;
@@ -24,6 +27,8 @@ while [ $# -gt 0 ]; do
     --pr) need_value "$@"; pr=$2; shift 2 ;;
     --linear) need_value "$@"; linear=$2; shift 2 ;;
     --extra) is_extra=1; shift ;;
+    --no-worktree) is_worktree=0; shift ;;
+    --list-repos) list_repos; exit 0 ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;
     *) break ;;
@@ -71,6 +76,11 @@ No single repo was picked: ask me which repo before you change code." > /dev/nul
 fi
 
 main=$(repo_dir "$repo") || fail "No repo $repo in ${root:-the repos folder (⚙ › General › Repos folder)}."
+if [ "$is_worktree" = 0 ]; then
+  open_space "$main" "${OMNIA_CLAUDE[@]}" ${task:+"$task"} > /dev/null || fail "Could not open Claude in $main."
+  printf '%s\n' "$main"
+  exit 0
+fi
 if [ -n "$pr" ]; then
   github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
   branch=$(gh pr view "$pr" --repo "$github" --json headRefName -q .headRefName) || fail "No PR $pr in $github."

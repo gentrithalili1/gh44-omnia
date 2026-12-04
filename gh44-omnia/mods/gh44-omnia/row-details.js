@@ -11,11 +11,11 @@ import { dialogHeader, dialogSection, dialogFooter, toneText } from "./controls.
 import { reportBody } from "./oncall/report-body.js";
 
 export const ROW_DETAILS_DIALOG = "row-details";
-const DIALOG_WIDTH = 460;
-const DIALOG_MAX_HEIGHT = 620;
+const DIALOG_WIDTH = 540;
+const DIALOG_MAX_HEIGHT = 700;
 // A row with a report opens wide and tall, for the report to read.
-const REPORT_DIALOG_WIDTH = 680;
-const REPORT_DIALOG_HEIGHT = 760;
+const REPORT_DIALOG_WIDTH = 760;
+const REPORT_DIALOG_HEIGHT = 800;
 const HEADER_HEIGHT = 84;
 const SECTION_CHROME_HEIGHT = 38;
 const ACTION_ROW_HEIGHT = 32;

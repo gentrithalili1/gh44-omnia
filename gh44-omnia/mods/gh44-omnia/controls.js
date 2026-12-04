@@ -3,7 +3,7 @@
 // a holder strip adds a holder end in a tone. Presentational only: state lives in the views.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme, props, closeOverlay } from "herdr";
 import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
@@ -16,6 +16,7 @@ const BUTTON_HEIGHT = 26;
 const KEY_CELL_SIZE = 22;
 const DISABLED_OPACITY = 0.5;
 const HOLDER_GLYPH_SIZE = 12;
+const CLOSE_SIZE = 26;
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 
@@ -262,7 +263,8 @@ export const actionChip = ({ id, label, isMain }) => {
 
 // ---------- dialog shell ----------
 
-// A dialog's header: a holder end in a tone, a small kicker line, the title and a line under it.
+// A dialog's header: a holder end in a tone, a small kicker line, the title and a line under it,
+// and a close button on the right (Esc closes the dialog too).
 /**
  * @param {{ tone: string, iconName: string, tip?: string | null, kicker?: string | Element | null, title: string, subtitle?: string | Element | null }} params
  */
@@ -277,7 +279,13 @@ export const dialogHeader = ({ tone, iconName, tip = null, kicker = null, title,
     .child(v_flex().flex_1().min_w(0).px(12).py(10).gap(3)
       .when(kicker !== null, (el) => el.child(line(kicker ?? "")))
       .child(div().truncate().text_size(15).font_semibold().text_color(t.foreground).child(title))
-      .when(subtitle !== null, (el) => el.child(line(subtitle ?? ""))));
+      .when(subtitle !== null, (el) => el.child(line(subtitle ?? ""))))
+    .child(h_flex().flex_none().pt(8).pr(8).items_start()
+      .child(div().id("dialog-close").role("button").accessibility_label("Close").tooltip("Close").size(CLOSE_SIZE).flex()
+        .items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => closeOverlay(props().overlay))
+        .child(svg(icon("x")).size(14))));
 };
 
 // A dialog section: an uppercase title and its rows.

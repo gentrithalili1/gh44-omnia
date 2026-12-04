@@ -10,7 +10,7 @@ import { loadInstalledSkills, loadHasGh44Theme, installGh44Brain, installGh44The
 import { getGh44Setup, isUsingGh44Setup, countInstalledSkills, shortSkill, isLinkEntry, ASK_ACTION, CONTINUE_ACTION } from "./settings.js";
 
 export const GH44_DIALOG = "gh44";
-const DIALOG_SIZE = { width: 480, height: 300 };
+const DIALOG_SIZE = { width: 560, height: 380 };
 const FACT_LABEL_WIDTH = 110;
 /** @typedef {"brain" | "theme"} Gh44Repo */
 /** @type {Record<Gh44Repo, { name: string, install: () => Promise<import("./actions.js").InstallOutcome> }>} */

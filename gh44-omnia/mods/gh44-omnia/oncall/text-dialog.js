@@ -11,7 +11,7 @@ import { loadOncallConfig, saveOncallConfig } from "../data.js";
 export const ONCALL_TEXT_DIALOG = "oncall-text";
 // Set to the save time after a save, so the open settings read the config again.
 export const ONCALL_TEXT_SAVED_STORE = "hub.oncall.textSavedAt";
-const DIALOG_SIZE = { width: 640, height: 520 };
+const DIALOG_SIZE = { width: 720, height: 600 };
 
 /** @typedef {"domain" | "summary"} OncallTextField */
 /** @typedef {import("./config.js").OncallConfig} OncallConfig */

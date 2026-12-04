@@ -37,8 +37,8 @@ import { PRIORITY_OPTIONS } from "./filters.js";
 /** @typedef {{ tab: Tab, situation: Situation, matches: { count: number, refs: string[] } | null, preview: CasePreview | null }} CaseEditorProps */
 
 export const CASE_EDITOR_DIALOG = "case-editor";
-const DIALOG_WIDTH = 480;
-const DIALOG_MAX_HEIGHT = 640;
+const DIALOG_WIDTH = 560;
+const DIALOG_MAX_HEIGHT = 720;
 const HEADER_HEIGHT = 84;
 const SECTION_CHROME_HEIGHT = 38;
 const ENTRY_ROW_HEIGHT = 30;

@@ -3,7 +3,7 @@
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { theme, settings, run, focused, layout, spaces, panes, terminals, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
+import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
@@ -26,7 +26,7 @@ import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions, getRowBoxStart,
-  getTicketActions, formatNames, getFocusedLead,
+  getTicketActions, formatNames,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
@@ -592,8 +592,8 @@ const agentSince = (agent) => {
 /** @param {ReturnType<typeof findAgentFor>} agent @returns {import("./row-action.js").RowAgent | null} */
 const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
-// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent, here under a lead.
-const NEW_AGENT_BOX = { width: 560, height: 500 };
+// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent.
+const NEW_AGENT_BOX = { width: 560 };
 
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
@@ -611,19 +611,17 @@ const findRepoSpace = (folder) => {
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
-// repo's own space) and, with a lead focused, under that lead. false: start as before (demo, Ask).
+// repo's own space). Only a lead's own menu starts under a lead. false: start as before (demo, Ask).
 /** @param {{ skill: string, target: { ref: string } & Record<string, any>, place: string, isBackground?: boolean }} params */
 const openRowBox = ({ skill, target, place, isBackground = false }) => {
   if (skill === ASK_ACTION || isDemo()) return false;
-  const known = terminals().map((t) => ({ address: String(t.address ?? ""), parent: typeof t.parent === "string" ? t.parent : null, state: typeof t.state === "string" ? t.state : undefined }));
-  const lead = getFocusedLead({ agent: focused()?.agent ?? null, terminals: known });
   const role = getRole(skill);
   const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
   const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
   openOverlay({
     mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
     props: { newAgent: {
-      space: start.space, machine: null, where: start.where, lead, task: start.task, branch: start.branch, repo: start.repo,
+      space: start.space, machine: null, where: start.where, task: start.task, branch: start.branch, repo: start.repo,
       row: { skill, target, role, isBackground, canWorktree: start.canWorktree, worktreeName: start.worktreeName, store: ROW_START_STORE },
     } },
   });

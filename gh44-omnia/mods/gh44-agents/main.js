@@ -14,14 +14,15 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
-  openOverlay, closeOverlay, props, window, layout, exec, appHome, readTextFile,
+  openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
-  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoGroups, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
-  AUTO_REPO, DEFAULT_NAME,
+  getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
+  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadGroups, readWorktreeList, readWorktreeValue,
+  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
@@ -67,28 +68,31 @@ const MENU_FRAME = 10;
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 360, height: 150 };
-// Tall enough for the task at its tallest, the Lead and Repo selects and New worktree; the task
-// shrinks (to its min) while its /skill suggestions show.
-const NEW_AGENT_BOX = { width: 560, height: 500 };
+// Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
+const NEW_AGENT_BOX = { width: 560 };
+// The repo menu: a search, then a list that scrolls.
+const REPO_MENU_BOX = { width: 280, height: 380 };
+// Recent repos the box shows (newAgent.js keeps RECENT_MAX).
+const RECENT_SHOWN = 4;
 // The task's height in px: dragged by its bottom edge, between min and max.
-const TASK_HEIGHT = { initial: 96, min: 56, max: 200 };
+const TASK_HEIGHT = { initial: 190, min: 56, max: 300 };
 const TASK_GRIP_PX = 8;
-// The New agent box's Repo and Lead selects open the Omnia panel's own select menu (gh44-omnia's
-// props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
+// The New agent box's menus hand their pick back in shared(store) = { value, box }: the repo from this
+// mod's repo menu, the checkout and where it opens from the Omnia panel's own select menu
+// (gh44-omnia's props().menu popup). box is the box's id: a box takes only its own menus' picks.
 const REPO_PICK_STORE = "omnia.agents.new.repo";
-// The Lead select: none, start as a lead, or a lead's address (the new agent starts as its child).
+// Where it opens: on its own, as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const NO_LEAD = "none";
-// A select or check that doesn't apply now: shown dimmed, not hidden.
-const DISABLED_OPACITY = 0.5;
+const CHECKOUT_PICK_STORE = "omnia.agents.new.checkout";
+// hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
+const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
 const WORKTREE_WHERE = "worktree";
 const AS_LEAD = "asLead";
-// omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab.
-// With a branch: a worktree of the given repo (the row's), else of the repo the lead is in.
-const START_CHILD = 'lead=$1 cwd=$2 branch=$3 repo=$4; shift 4; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; '
-  + 'if [ -n "$branch" ]; then [ -n "$repo" ] || repo=$(git rev-parse --show-toplevel) || exit 1; exec omnia-child --notify-lead --worktree "$repo" "$branch" "$@"; fi; '
-  + 'exec omnia-child --notify-lead "$@"';
+// omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab,
+// working in the lead's folder unless its options (getChildArgs) name another.
+const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 // A titled group adds its title's row; an untitled one, in a menu of several, a line.
@@ -343,11 +347,48 @@ async function loadSkills({ space, machine }) {
   }
 }
 
+const getNewAgentFile = () => `${appHome()}/hub/new-agent.json`;
+
+// The New agent settings as last read or written; empty until the file is read.
+/** @returns {import("./newAgent.js").NewAgentSettings} */
+const getNewAgentSettings = () => /** @type {any} */ (shared(NEW_AGENT_SETTINGS_STORE)) ?? readNewAgentSettings(null);
+
+// Reads hub/new-agent.json; with no recent list yet, seeds one from the open spaces' repos.
+/** @returns {Promise<import("./newAgent.js").NewAgentSettings>} */
+async function loadNewAgentSettings() {
+  const settings = readNewAgentSettings(await readTextFile(getNewAgentFile()).catch(() => null));
+  setShared(NEW_AGENT_SETTINGS_STORE, settings);
+  if (settings.hasRecent) return settings;
+  const repos = getSeedRecent({ spaceRepos: readSpaceRepos(), agents: agents() });
+  if (repos.length === 0) return settings;
+  await changeNewAgentFile({ kind: "seedRecent", repos });
+  return getNewAgentSettings();
+}
+
+// Writes a change to hub/new-agent.json (omnia-work and setup.sh read its repos folder too).
+/** @param {import("./newAgent.js").SettingsChange} change */
+async function changeNewAgentFile(change) {
+  try {
+    await exec("mkdir", ["-p", `${appHome()}/hub`]);
+    const before = await readTextFile(getNewAgentFile());
+    const next = changeNewAgentSettings({ text: before, change });
+    await writeTextFile(getNewAgentFile(), next, before);
+    setShared(NEW_AGENT_SETTINGS_STORE, readNewAgentSettings(next));
+  } catch (error) {
+    notify({ title: "Could not save the New agent settings", body: String(error), level: "warning" });
+  }
+}
+
+// A repo's name from its main checkout's folder: "/c/web" -> web, "/c/web.git" -> web.
+/** @param {string} folder */
+const repoNameOf = (folder) => (folder.replace(/\/+$/, "").split("/").pop() ?? "").replace(/\.git$/, "");
+
 export default class Agents extends View {
   init(_props, cx) {
     const p = props() ?? {};
     if (p.renameAgent) return this.initRename(p.renameAgent);
     if (p.newAgent) return this.initNewAgent(p.newAgent, cx);
+    if (p.repoMenu) return this.initRepoMenu(cx);
     if (p.viewMenu) {
       this.handle = cx.focus_handle();
       this.handle.focus();
@@ -363,16 +404,9 @@ export default class Agents extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        // ⌘⇧N (gh44-omnia/keys.json): the New agent box, the focused space's repo picked.
-        // ⌘⇧N on a lead, or on one of its children: the new agent starts under that lead. Read fresh:
-        // the copy that gets the command may never have rendered.
-        if (command === "new") {
-          const model = readModel({ isCollapsed: false });
-          const at = focused()?.agent ?? "";
-          const leadAddress = model.leads.some((l) => l.address === at) ? at : model.leadOf.get(at) ?? null;
-          const lead = leadAddress && isLocal(leadAddress) ? leadAddress : null;
-          this.openNewAgent({ space: focused()?.space ?? null, lead });
-        }
+        // ⌘⇧N (gh44-omnia/keys.json): the New agent box on the focused space's repo, else the last
+        // used one; never a lead (a lead's own menu has New agent for that).
+        if (command === "new") this.openNewAgent({ space: focused()?.space ?? null });
         cx.notify();
       }
     });
@@ -435,13 +469,13 @@ export default class Agents extends View {
   }
 
   // A new agent: a Claude tab in its space, a new space on a machine, or a new space (a worktree,
-  // or the repo's main checkout) that omnia-work opens. The box worked out the plan. A lead's first
-  // message is the lead brief with the task, so it leads from the start. A tab starts with the
-  // task's first words as its name; Haiku names it a moment later.
-  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, branch?: string | null, repo?: string | null, folder?: string | null, name: string, isNamed?: boolean, task?: string }} params */
-  startNewAgent({ plan = null, asLead = false, lead = null, branch = null, repo = null, folder = null, name, isNamed = true, task = "" }) {
+  // or the repo's main checkout) that omnia-work opens; or a lead's child. The box worked out the
+  // plan. A lead's first message is the lead brief with the task, so it leads from the start. A tab
+  // starts with the task's first words as its name; Haiku names it a moment later.
+  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string }} params */
+  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "" }) {
     if (lead) {
-      void this.startChild({ lead, name, task, branch, repo, folder });
+      void this.startChild({ lead, name, task, childArgs });
       return;
     }
     if (!plan) return;
@@ -468,18 +502,16 @@ export default class Agents extends View {
     }
   }
 
-  // A child of a lead: omnia-child, run as if from the lead's terminal, in the lead's folder (or a
-  // new worktree of its repo when the task names a ticket). Its pane opens in the lead's tab.
-  // A row of the Omnia panel hands its own branch and repo; else a ticket in the task names the branch.
-  /** @param {{ lead: string, name: string, task: string, branch?: string | null, repo?: string | null, folder?: string | null }} params */
-  async startChild({ lead, name, task, branch = null, repo = null, folder = null }) {
-    const cwd = folder || panes().find((p) => p.terminal === lead)?.cwd;
+  // A child of a lead: omnia-child, run as if from the lead's terminal. Its pane opens in the lead's
+  // tab; childArgs say where it works (the lead's folder, another repo's checkout, a worktree).
+  /** @param {{ lead: string, name: string, task: string, childArgs: string[] }} params */
+  async startChild({ lead, name, task, childArgs }) {
+    const cwd = panes().find((p) => p.terminal === lead)?.cwd;
     if (!cwd) {
       notify({ title: `${name} did not start`, body: "Its lead's folder is unknown.", level: "error" });
       return;
     }
-    const worktree = branch ?? (folder ? null : getChildPlan({ task }).branch);
-    const args = [lead, cwd, worktree ?? "", worktree ? repo ?? "" : "", "--name", name, ...(task ? ["--", task] : [])];
+    const args = [lead, cwd, ...childArgs, "--name", name, ...(task ? ["--", task] : [])];
     const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
     if (r?.code === 0) return;
     notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });
@@ -973,11 +1005,6 @@ export default class Agents extends View {
     this.taskHeight = Math.min(TASK_HEIGHT.max, Math.max(TASK_HEIGHT.min, startHeight + y - startY));
   }
 
-  // A labelled group of fields.
-  /** @param {any} t @param {{ title: string }} params */
-  section(t, { title }) {
-    return v_flex().gap(8).child(div().text_size(10.5).font_medium().text_color(t.dim).child(title));
-  }
 
   renderRename(t) {
     const { address } = props().renameAgent;
@@ -988,36 +1015,66 @@ export default class Agents extends View {
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
   }
 
-  // The new agent box: its task (several lines, / suggests skills), its repo (the focused space's,
-  // or Auto: Claude picks), New worktree and its lead. The task names it.
-  // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in, and the row's
-  // repo is fixed: New worktree, or its repo's space.
+  // The new agent box: its task (several lines, / suggests skills), then where it starts as one line,
+  // repo / checkout → where it opens, each a pick, with the folder under it, then the recent repos.
+  // Prefilled from where it was opened (newAgent.js has the rules); a hint says where each came from.
+  // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in; the repo stays pickable.
+  // The repo (where it works) and the lead (who it reports to) are independent picks.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null }, cx) {
-    this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
+    this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a ticket or PR link. / for skills" });
     this.taskHeight = TASK_HEIGHT.initial;
     // A drag of the task's bottom edge: where the pointer and the height were at its press.
     /** @type {{ startY: number, startHeight: number } | null} */
     this.taskDrag = null;
     // An Omnia row: its start, handed back to the panel when no lead takes it (gh44-omnia openRowBox).
     this.rowStart = row;
-    // The lead brief, read fresh each time the box opens, for Start as lead's first message.
+    // The lead brief, read fresh each time the box opens, for a lead's first message.
     /** @type {string | null} */
     this.leadBrief = null;
     void readTextFile(`${appHome()}/${LEAD_BRIEF_FILE}`).then((text) => { this.leadBrief = text; })
       // Unreadable: getLeadPrompt falls back to its short brief.
       .catch(() => { this.leadBrief = null; });
-    // The Repo select starts on the space's repo; a pick of another one wins over a ticket's own.
-    this.defaultRepo = getDefaultRepo({ space, spaceRepos: readSpaceRepos() });
-    setShared(REPO_PICK_STORE, { value: this.defaultRepo });
     /** @type {string[]} */
     this.listedRepos = [];
-    // New worktree: null follows the task (on for a ticket or PR link); a click sets it for good.
-    /** @type {boolean | null} */
-    this.worktreeChoice = row ? where === WORKTREE_WHERE && Boolean(row.canWorktree) : null;
-    setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD });
     this.rowBranch = branch;
+    // The row's repo: its main checkout's folder, and the name the repo pick shows.
     this.rowRepo = repo;
+    this.rowRepoName = repo ? repoNameOf(repo) : null;
+    // A row whose case runs in a new worktree: the checkout defaults to one.
+    this.rowWorktree = Boolean(row) && where === WORKTREE_WHERE && Boolean(row?.canWorktree);
+    // The box's picks live here, fresh on each open. The pick menus hand theirs back through shared
+    // stores, tagged with this box's id, so an older box's menu never changes this one (syncPicks).
+    this.boxId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    /** @type {Record<"repo" | "lead" | "checkout", string | null>} */
+    this.taken = { repo: null, lead: null, checkout: null };
+    const spaceRepos = readSpaceRepos();
+    const leadRow = lead ? readModel({ isCollapsed: false }).leads.find((l) => l.address === lead && isLocal(l.address)) ?? null : null;
+    const prefill = (() => {
+      if (row && this.rowRepoName) return { repo: this.rowRepoName, why: `${row.target?.label ?? "the row"}'s repo` };
+      if (leadRow) {
+        const leadRepo = getDefaultRepo({ space: leadRow.space, spaceRepos }).repo;
+        if (leadRepo !== AUTO_REPO) return { repo: leadRepo, why: "lead's repo" };
+      }
+      return getDefaultRepo({ space, spaceRepos, recent: getNewAgentSettings().recent });
+    })();
+    this.repo = prefill.repo;
+    /** @type {string | null} */
+    this.repoWhy = prefill.why;
+    this.isRepoPicked = Boolean(row || leadRow);
+    // Where it opens: on its own (a new tab or space), as a lead, or a lead's address.
+    this.leadValue = lead ?? NO_LEAD;
+    // The checkout picked; null follows getDefaultCheckout.
+    /** @type {string | null} */
+    this.checkoutPick = null;
+    // Each repo's worktrees (by its main checkout), read when the checkout picker opens.
+    /** @type {Map<string, import("./newAgent.js").RepoWorktree[]>} */
+    this.worktreeCache = new Map();
+    // A new worktree's branch: the suggested one (a row's, a ticket's) until you type your own.
+    this.branchInput = InputState.new({ placeholder: "branch (empty: named for you)" });
+    this.branchSuggested = "";
+    this.isBranchEdited = false;
+    this.branchInput.on("change", (_e, cx) => { this.isBranchEdited = this.branchInput.value() !== this.branchSuggested; cx.notify(); });
     if (task) {
       this.taskInput.set_value(task);
       this.taskInput.set_selected_range({ start: task.length, end: task.length });
@@ -1046,12 +1103,17 @@ export default class Agents extends View {
       this.skills = await loadSkills({ space, machine });
       cx.notify();
     });
-    if (!machine && !row) {
-      cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-        this.listedRepos = await loadRepos();
-        cx.notify();
-      });
-    }
+    if (machine) return;
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const settings = await loadNewAgentSettings();
+      // Nothing to go on but the last used repo, read only now: it fills in, unless you picked one.
+      if (!this.isRepoPicked && this.repo === AUTO_REPO && settings.recent[0]) this.setRepo({ repo: settings.recent[0], why: "last used" });
+      cx.notify();
+    });
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      this.listedRepos = await loadRepos();
+      cx.notify();
+    });
   }
 
   // The /word at the cursor of the first task, as a key: where it starts and what is typed; null for none.
@@ -1079,80 +1141,212 @@ export default class Agents extends View {
     this.taskInput.focus();
   }
 
-  // The Lead select: none, start as a lead, or a lead on this computer to start under.
+  /** @param {{ repo: string, why: string | null }} params */
+  setRepo({ repo, why }) {
+    this.repo = repo;
+    this.repoWhy = why;
+  }
+
+  // A lead's repo: its space's, else Auto.
+  /** @param {{ space: string }} lead */
+  leadRepo(lead) {
+    return getDefaultRepo({ space: lead.space, spaceRepos: readSpaceRepos() }).repo;
+  }
+
+  // Picks this box's menus made since the last render. Each only sets its own part: a repo never
+  // drops the lead, a lead never changes the repo.
+  syncPicks() {
+    /** @param {{ store: string, key: "repo" | "lead" | "checkout" }} params */
+    const take = ({ store, key }) => {
+      const pick = /** @type {{ value?: unknown, box?: unknown } | undefined} */ (shared(store));
+      if (pick?.box !== this.boxId || typeof pick.value !== "string" || pick.value === this.taken[key]) return null;
+      this.taken[key] = pick.value;
+      return pick.value;
+    };
+    const repo = take({ store: REPO_PICK_STORE, key: "repo" });
+    if (repo) {
+      this.setRepo({ repo, why: null });
+      this.isRepoPicked = true;
+    }
+    const lead = take({ store: LEAD_PICK_STORE, key: "lead" });
+    if (lead) this.leadValue = lead;
+    const checkout = take({ store: CHECKOUT_PICK_STORE, key: "checkout" });
+    if (checkout) this.checkoutPick = checkout;
+  }
+
+  // Where it opens: on its own, as a lead, or beside a lead on this computer (a pane in its tab).
   newAgentLead() {
-    const value = /** @type {{ value?: string } | undefined} */ (shared(LEAD_PICK_STORE))?.value;
     const under = this.model?.leads ?? readModel({ isCollapsed: false }).leads;
-    const lead = under.find((l) => l.address === value && isLocal(l.address)) ?? null;
-    return { asLead: value === AS_LEAD, lead };
+    const lead = under.find((l) => l.address === this.leadValue && isLocal(l.address)) ?? null;
+    return { asLead: this.leadValue === AS_LEAD, lead };
   }
 
   get isLead() {
     return this.newAgentLead().asLead;
   }
 
-  // The Repo select's value: a repo name or Auto.
+  // The repo: a repo name or Auto.
   newAgentRepo() {
-    const value = /** @type {{ value?: unknown } | undefined} */ (shared(REPO_PICK_STORE))?.value;
-    return typeof value === "string" && value ? value : AUTO_REPO;
+    return this.repo || AUTO_REPO;
   }
 
-  // New worktree: never for a lead (it starts its children's worktrees itself); a row's only when its
-  // ticket can have one; else the click, or on for a ticket or PR link.
-  isWorktreeOn() {
-    if (this.isLead) return false;
-    if (this.rowStart) return Boolean(this.rowStart.canWorktree) && this.worktreeChoice === true;
-    return this.worktreeChoice ?? hasWorkLink(this.taskInput.value());
+  // Why a new worktree is the default: the row's case, or a ticket or PR link in the task.
+  worktreeReason() {
+    if (this.rowStart) return this.rowWorktree ? `${this.rowStart.target?.label ?? "the row"}` : null;
+    return getWorkLinkReason(this.taskInput.value());
   }
 
-  // What Start does now, or null while it can't: a lead needs a task. A new space starts without one
-  // (omnia-work names a worktree's branch work-<id>; Auto with no task asks you for the repo).
+  // The checkout: the picked one while it still applies, else the default; its options, the lead's
+  // repo (null when not beside a lead) and the repo's main checkout.
+  checkoutState() {
+    const repo = this.newAgentRepo();
+    const { lead } = this.newAgentLead();
+    const leadRepo = lead ? this.leadRepo(lead) : null;
+    const mainFolder = repo === AUTO_REPO ? null : this.repoFolder(repo);
+    const worktrees = mainFolder ? this.worktreeCache.get(mainFolder) ?? [] : [];
+    const openFolders = spaces().map((s) => s.folder);
+    const all = getCheckoutOptions({ repo, leadRepo, worktrees, openFolders });
+    // A row without a branch to work on can't get a new worktree.
+    const options = this.rowStart && !this.rowStart.canWorktree ? all.filter((o) => o.value !== NEW_WORKTREE) : all;
+    const fallback = getDefaultCheckout({ repo, leadRepo, hasWorkLink: this.worktreeReason() !== null });
+    const value = keepCheckout({ value: this.checkoutPick, options, fallback: options.some((o) => o.value === fallback) ? fallback : MAIN_CHECKOUT });
+    const worktree = worktrees.find((w) => w.folder === readWorktreeValue(value)) ?? null;
+    return { value, options, leadRepo, mainFolder, worktree };
+  }
+
+  // The branch a new worktree would get by default: the row's, the ticket's; "" for none.
+  suggestedBranch() {
+    const rowBranch = this.rowStart ? this.rowStart.worktreeName ?? this.rowBranch : null;
+    return getSuggestedBranch({ task: this.taskInput.value(), rowBranch, isUnderLead: Boolean(this.newAgentLead().lead) }) ?? "";
+  }
+
+  // The branch field follows the suggestion until you type in it.
+  syncBranch() {
+    const suggested = this.suggestedBranch();
+    if (this.isBranchEdited || suggested === this.branchSuggested) return;
+    this.branchSuggested = suggested;
+    this.branchInput.set_value(suggested);
+  }
+
+  newAgentBranch() {
+    return this.branchInput.value().trim() || null;
+  }
+
+  // The row's start goes to another repo than its own: picked in the box.
+  isRowRepoChanged() {
+    return Boolean(this.rowStart) && this.newAgentRepo() !== this.rowRepoName;
+  }
+
+  /** @param {string} folder */
+  folderSpace(folder) {
+    return spaces().find((s) => s.folder === folder)?.id ?? null;
+  }
+
+  // The checkout as getStartPlan takes it (not beside a lead).
+  /** @param {ReturnType<typeof this.checkoutState>} checkout @returns {import("./newAgent.js").StartCheckout} */
+  startCheckout(checkout) {
+    if (checkout.worktree) return { kind: "existing", branch: checkout.worktree.branch, space: this.folderSpace(checkout.worktree.folder) };
+    if (checkout.value === NEW_WORKTREE) return { kind: "new", branch: this.newAgentBranch() };
+    return { kind: "main" };
+  }
+
+  // What Start does now, or null while it can't (newAgentBlock says why). A new space starts without
+  // a task (omnia-work names a worktree's branch work-<id>; Auto with no task asks you for the repo).
   newAgentPlan() {
+    if (this.newAgentBlock()) return null;
     const { machine, space } = props().newAgent;
     const { asLead, lead } = this.newAgentLead();
     if (lead) return { kind: /** @type {const} */ ("child") };
-    // An Omnia row not under a lead: the panel starts it (as a lead too), in its new worktree or its repo's space.
-    if (this.rowStart && (this.isWorktreeOn() || space)) return { kind: /** @type {const} */ ("row") };
-    const task = this.taskInput.value().trim();
-    const repo = this.newAgentRepo();
-    const plan = getStartPlan({
-      task, repo, isRepoPicked: repo !== this.defaultRepo, isWorktree: this.isWorktreeOn(), isLead: asLead,
+    // An Omnia row not under a lead: the panel starts it (as a lead too), in its checkout.
+    if (this.rowStart) return { kind: /** @type {const} */ ("row") };
+    return getStartPlan({
+      task: this.taskInput.value().trim(), repo: this.newAgentRepo(), checkout: this.startCheckout(this.checkoutState()), isLead: asLead,
       spaceRepos: readSpaceRepos(), ownSpace: space ?? null, machine,
     });
-    return asLead && !task ? null : plan;
+  }
+
+  // Why Start can't go yet: a lead needs a task; a lead's child or a row needs its new worktree's branch.
+  newAgentBlock() {
+    const { asLead, lead } = this.newAgentLead();
+    if (asLead && !this.taskInput.value().trim()) return "A lead needs a task";
+    if (props().newAgent.machine) return null;
+    const needsBranch = Boolean(lead || this.rowStart) && this.checkoutState().value === NEW_WORKTREE && !this.newAgentBranch();
+    return needsBranch ? "Name the new worktree's branch" : null;
+  }
+
+  // The repo's main checkout folder: the row's own, an open space's, or in the repos folder.
+  /** @param {string} repo */
+  repoFolder(repo) {
+    if (this.rowStart && repo === this.rowRepoName && this.rowRepo) return this.rowRepo;
+    return getRepoFolder({ repo, spaceRepos: readSpaceRepos(), listed: this.listedRepos, reposFolder: getNewAgentSettings().reposFolder, userHome: home() });
+  }
+
+  // The open space of the repo's main checkout.
+  /** @param {string} repo */
+  repoSpace(repo) {
+    return readSpaceRepos().find((s) => s.repo === repo && !s.isWorktree)?.space ?? null;
+  }
+
+  // The repo's worktrees, read fresh (git worktree list); [] when git can't list them.
+  /** @param {string} mainFolder */
+  async loadWorktrees(mainFolder) {
+    const r = await exec("git", ["worktree", "list", "--porcelain"], { cwd: mainFolder }).catch(() => null);
+    this.worktreeCache.set(mainFolder, r?.code === 0 ? readWorktreeList(r.stdout) : []);
   }
 
   handleNewAgent() {
     const plan = this.newAgentPlan();
     if (!plan) return;
-    const { space } = props().newAgent;
+    const { space, machine } = props().newAgent;
     const task = this.taskInput.value().trim();
     const { asLead, lead } = this.newAgentLead();
-    const isWorktree = this.isWorktreeOn();
+    const repo = this.newAgentRepo();
+    const checkout = this.checkoutState();
+    const branch = this.newAgentBranch();
+    const name = task ? getQuickName(task) : DEFAULT_NAME;
+    if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo });
+    if (lead) {
+      // On Auto the child works in its lead's repo: omnia-child can't pick one.
+      const leadCwd = panes().find((p) => p.terminal === lead.address)?.cwd ?? null;
+      const childArgs = getChildArgs({ checkout: checkout.value, repo: repo === AUTO_REPO ? leadCwd ?? "" : repo, mainFolder: checkout.mainFolder, branch });
+      if (!childArgs) {
+        notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
+        return;
+      }
+      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task });
+      closeOverlay(props().overlay);
+      return;
+    }
     if (plan.kind === "row" && this.rowStart) {
-      const { skill, target, role, isBackground, store } = this.rowStart;
-      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: isWorktree ? null : space });
+      const { skill, role, isBackground, store, target: base } = this.rowStart;
+      const isRowRepo = !this.isRowRepoChanged();
+      const main = isRowRepo ? this.rowRepo ?? base.main ?? checkout.mainFolder : checkout.mainFolder;
+      if (!main) {
+        notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
+        return;
+      }
+      const isWorktree = checkout.value !== MAIN_CHECKOUT;
+      const target = (() => {
+        if (checkout.worktree) return { ...base, main, worktree: checkout.worktree.folder, space: this.folderSpace(checkout.worktree.folder) ?? undefined };
+        if (isWorktree) return { ...base, main, branch, worktree: undefined, space: undefined, folderName: isRowRepo && branch === this.branchSuggested ? base.folderName : undefined };
+        return isRowRepo ? base : { ...base, main, folder: main, worktree: undefined, space: undefined, folderName: undefined };
+      })();
+      const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
+      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: pickedSpace });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
     }
-    // Under a lead: in a new worktree on the row's (or the task's ticket's) branch, else in the
-    // row's space's folder, else in the lead's checkout.
-    const isRowWorktree = Boolean(this.rowStart) && isWorktree;
-    const folder = this.rowStart && space ? spaceFolder(space) : null;
-    request({
-      kind: "newAgent", asLead, lead: lead?.address ?? null, plan: plan.kind === "child" ? null : plan,
-      branch: lead && isRowWorktree ? this.rowBranch : null, repo: lead ? this.rowRepo : null, folder: lead && !isRowWorktree ? folder : null,
-      name: task ? getQuickName(task) : DEFAULT_NAME, isNamed: !task, task,
-    });
+    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task });
     closeOverlay(props().overlay);
   }
 
-  // Opens the Omnia panel's select menu under the pressed button (its box from the mouse down).
-  // groups: several, each with its title (or none: a line before it); else one, titled title.
-  /** @param {{ store: string, title: string, value: string, options?: { value: string, label: string }[], groups?: { title: string, options: { value: string, label: string }[] }[], anchor: any }} params */
-  openPick({ store, title, value, options = [], groups = [{ title, options }], anchor }) {
-    setShared(store, { value });
+  // Opens the Omnia panel's select menu under the pressed part (its box from the mouse down). Its
+  // pick comes back in store, tagged with this box (syncPicks).
+  /** @param {{ store: string, key: "repo" | "lead" | "checkout", title: string, value: string, options?: { value: string, label: string }[], groups?: { title: string, options: { value: string, label: string }[] }[], anchor: any }} params */
+  openPick({ store, key, title, value, options = [], groups = [{ title, options }], anchor }) {
+    setShared(store, { value, box: this.boxId });
+    this.taken[key] = value;
     const extra = groups.length > 1 ? groups.reduce((sum, g) => sum + (g.title ? PICK_MENU.title : PICK_MENU.line), 0) : 0;
     const rows = groups.reduce((sum, g) => sum + g.options.length, 0);
     const height = Math.min(PICK_MENU.max, rows * PICK_MENU.row + extra + PICK_MENU.padding + PICK_MENU.search);
@@ -1163,120 +1357,196 @@ export default class Agents extends View {
     });
   }
 
-  // A labelled select, as the Omnia panel draws one: a mark, its value and a chevron. Disabled: dimmed,
-  // its reason as a tooltip, and a click does nothing.
-  pickField(t, { id, label, text, mark = null, onOpen, disabledReason = null }) {
+  // The repo menu: this mod's own popup (pins and folders that fold), under the pressed part.
+  /** @param {any} anchor */
+  openRepoMenu(anchor) {
+    const value = this.newAgentRepo();
+    setShared(REPO_PICK_STORE, { value, box: this.boxId });
+    this.taken.repo = value;
+    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...REPO_MENU_BOX, at, props: { repoMenu: { value, listed: this.listedRepos, box: this.boxId } } });
+  }
+
+  // A part of the destination line: an icon, its text and, when it is a pick, a chevron. The repo's
+  // is boxed. onOpen gets the part's box from its mouse down.
+  /** @param {any} t @param {{ id: string, iconPath: string, text: string, color?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
+  destPart(t, { id, iconPath, text, color = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
     let anchor = null;
-    const isDisabled = disabledReason !== null;
-    return v_flex().flex_1().min_w(0).gap(4)
-      .child(div().text_size(10.5).text_color(t.dim).child(label))
-      .child(h_flex().id(`pick-${id}`).h(28).px(8).gap(7).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
+    return h_flex().id(`dest-${id}`).h(26).px(8).gap(6).items_center().rounded(6)
+      .when(isShrinking, (el) => el.flex_shrink(1).min_w(0))
+      .when(!isShrinking, (el) => el.flex_none())
+      .when(isBoxed, (el) => el.border(1).border_color(t.input).bg(t.background).font_medium())
+      .when(Boolean(onOpen), (el) => el.cursor_pointer().hover((s) => (isBoxed ? s.border_color(t.muted) : s.bg(t.selected)))
         .on_mouse_down("left", (e, cx) => {
           anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
           cx.stop_propagation();
         })
-        .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY).tooltip(disabledReason ?? ""))
-        .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor); }))
-        .when(Boolean(mark), (el) => el.child(mark))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(text))
-        .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
+        .on_click((_e, cx) => { cx.stop_propagation(); onOpen?.(anchor, cx); }))
+      .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
+      .child(svg(iconPath).size(13).flex_none().text_color(color ?? t.dim))
+      .child(div().min_w(0).truncate().text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
+      .when(Boolean(onOpen), (el) => el.child(svg(icon("chevron")).size(10).flex_none().text_color(t.unknown)));
   }
 
-  // The Lead select: No lead, Start as lead (it gets the lead brief with the task and starts its
-  // agents as children), or Under a lead (a child of it: a pane in its tab).
   /** @param {any} t */
-  leadField(t) {
-    const { asLead, lead } = this.newAgentLead();
-    const leads = (this.model?.leads ?? []).filter((l) => isLocal(l.address));
-    const options = [
-      { value: NO_LEAD, label: "No lead" },
-      { value: AS_LEAD, label: "Start as lead" },
-      ...leads.map((l) => ({ value: l.address, label: `Under ${l.name}` })),
-    ];
-    const text = asLead ? "Start as lead" : lead ? `Under ${lead.name}` : "No lead";
-    return this.pickField(t, {
-      id: "lead", label: "Lead", text,
-      mark: svg(icon("crown")).size(12).flex_none().text_color(asLead || lead ? t.ansi3 : t.muted),
-      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: LEAD_PICK_STORE, title: "Lead", value: asLead ? AS_LEAD : lead?.address ?? NO_LEAD, options, anchor }),
+  destSep(t, text) {
+    return div().flex_none().px(1).text_size(12).text_color(t.unknown).child(text);
+  }
+
+  // The checkout picker, with the repo's worktrees read fresh first.
+  /** @param {{ anchor: any, cx: import("gpui-kit").Context }} params */
+  openCheckoutPick({ anchor, cx }) {
+    const { mainFolder } = this.checkoutState();
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      if (mainFolder) await this.loadWorktrees(mainFolder);
+      const { value, options } = this.checkoutState();
+      this.openPick({ store: CHECKOUT_PICK_STORE, key: "checkout", title: "Checkout", value, options, anchor });
+      cx.notify();
     });
   }
 
-  // The Repo select: Auto (Claude picks), then the repos folder's repos by folder and open spaces'. Locked
-  // (shown, not pickable) under a lead, on its repo, and for an Omnia row, on the row's.
-  /** @param {any} t @param {{ lockedRepo: string | null, disabledReason: string | null }} params */
-  repoField(t, { lockedRepo, disabledReason }) {
-    const repo = lockedRepo ?? this.newAgentRepo();
+  // The checkout part: the lead's, the main checkout or an existing worktree as a pick; a new
+  // worktree as its branch, typed in place, with the pick beside it.
+  /** @param {any} t @param {{ value: string, worktree: import("./newAgent.js").RepoWorktree | null }} checkout */
+  checkoutPart(t, { value, worktree }) {
+    /** @param {any} anchor @param {import("gpui-kit").Context} cx */
+    const onOpen = (anchor, cx) => this.openCheckoutPick({ anchor, cx });
+    if (value === NEW_WORKTREE) {
+      let anchor = null;
+      return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_none().items_center().rounded(6).bg(`${t.accent}1F`)
+        .child(svg(chromeIcon("git-branch")).size(13).flex_none().text_color(t.accent))
+        .child(div().w(150).on_mouse_down("left", stop)
+          .child(Input.new(this.branchInput).w_full().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground)))
+        .child(div().id("worktree-pick").role("button").accessibility_label("Checkout").tooltip("Checkout")
+          .size(20).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.selected).text_color(t.foreground))
+          .on_mouse_down("left", (e, cx) => {
+            anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+            cx.stop_propagation();
+          })
+          .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor, cx); })
+          .child(svg(icon("chevron")).size(10)));
+    }
+    if (worktree) return this.destPart(t, { id: "checkout", iconPath: chromeIcon("git-branch"), text: worktree.branch, isMono: true, isShrinking: true, onOpen });
+    return this.destPart(t, { id: "checkout", iconPath: chromeIcon("folder"), text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen });
+  }
+
+  // Where it starts: repo / checkout → where it opens, then the folder and why each part is what it is.
+  /** @param {any} t */
+  destination(t) {
+    const { machine, space } = props().newAgent;
+    const plan = this.newAgentPlan();
+    const repo = this.newAgentRepo();
     const isAuto = repo === AUTO_REPO;
-    const repoSpace = readSpaceRepos().find((s) => s.repo === repo)?.space ?? null;
-    const groups = [
-      { title: "", options: [{ value: AUTO_REPO, label: "Auto: Claude picks" }] },
-      ...getRepoGroups({ listed: this.listedRepos, spaceRepos: readSpaceRepos() })
-        .map((g) => ({ title: g.title, options: g.repos.map((name) => ({ value: name, label: name })) })),
-    ];
-    return this.pickField(t, {
-      id: "repo", label: "Repo", text: isAuto ? (lockedRepo ? "The lead's repo" : "Auto: Claude picks") : repo,
-      mark: repoSpace ? this.spaceMark(t, repoSpace) : svg(chromeIcon(isAuto ? "search" : "branch")).size(12).flex_none().text_color(t.muted),
-      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: REPO_PICK_STORE, title: "Repo", value: repo, groups, anchor }),
-      disabledReason,
+    const { asLead, lead } = this.newAgentLead();
+    const checkout = this.checkoutState();
+    const isWorktree = checkout.value !== MAIN_CHECKOUT && checkout.value !== LEAD_CHECKOUT;
+    const spaceName = (/** @type {string | null} */ id) => spaces().find((x) => x.id === id)?.name ?? null;
+    const opensKind = plan?.kind ?? (lead ? "child" : this.rowStart ? "row" : "work");
+    const rowSpace = this.rowStart ? (this.isRowRepoChanged() ? this.repoSpace(repo) : space) : null;
+    const opens = getOpensLabel({
+      kind: opensKind, leadName: lead?.name ?? null, machineName: machine ? machineName(machine) : null, isLead: asLead, isWorktree,
+      spaceName: opensKind === "tab" && plan?.kind === "tab" ? spaceName(plan.space) : opensKind === "row" ? spaceName(rowSpace) ?? spaceName(focused()?.space ?? null) : null,
     });
+    const leadColor = asLead || lead ? t.ansi3 : null;
+    const opensIcon = lead ? chromeIcon("panel-right") : asLead ? icon("crown") : opensKind === "tab" || (opensKind === "row" && !isWorktree) ? chromeIcon("terminal") : chromeIcon("folder-plus");
+    // On its own: where it would open without a lead.
+    const ownPlan = machine || this.rowStart ? null : getStartPlan({
+      task: this.taskInput.value().trim(), repo, checkout: this.startCheckout({ ...checkout, value: checkout.value === LEAD_CHECKOUT ? MAIN_CHECKOUT : checkout.value }),
+      spaceRepos: readSpaceRepos(), ownSpace: space ?? null,
+    });
+    const options = [
+      { value: NO_LEAD, label: ownPlan?.kind === "tab" ? getOpensLabel({ kind: "tab", spaceName: spaceName(ownPlan.space) }) : getOpensLabel({ kind: "work" }) },
+      { value: AS_LEAD, label: "As a lead" },
+    ];
+    const leads = (this.model?.leads ?? []).filter((l) => isLocal(l.address)).map((l) => ({ address: l.address, name: l.name, repo: this.leadRepo(l) }));
+    const leadValue = asLead ? AS_LEAD : lead?.address ?? NO_LEAD;
+    const opensPart = this.destPart(t, {
+      id: "opens", iconPath: opensIcon, text: opens, color: leadColor, isShrinking: true,
+      onOpen: machine ? null : (anchor) => this.openPick({
+        store: LEAD_PICK_STORE, key: "lead", title: "Opens as", value: leadValue, anchor,
+        groups: [{ title: "", options }, ...getLeadGroups({ repo, leads })],
+      }),
+    });
+    if (machine) {
+      return v_flex().flex_none().p(10).rounded(8).border(1).border_color(t.border).bg(t.hover).child(h_flex().items_center().child(opensPart));
+    }
+    const leadCwd = lead ? panes().find((p) => p.terminal === lead.address)?.cwd ?? null : null;
+    const folder = checkout.value === LEAD_CHECKOUT ? leadCwd : checkout.worktree?.folder ?? (isAuto ? leadCwd : checkout.mainFolder);
+    const path = isAuto && !lead ? "Claude picks the repo from the task" : folder ? shortenHome({ path: folder, userHome: home() }) : "";
+    const reason = this.worktreeReason();
+    const hints = [this.repoWhy && `repo: ${this.repoWhy}`, checkout.value === NEW_WORKTREE && this.checkoutPick === null && reason && `worktree: ${reason}`].filter(Boolean).join(" · ");
+    // A raised surface, lighter than the box, so the destination reads as one thing.
+    return v_flex().flex_none().px(12).py(10).gap(6).rounded(8).border(1).border_color(t.border).bg(t.hover)
+      .child(h_flex().gap(4).items_center().min_w(0)
+        .child(this.destPart(t, {
+          id: "repo", iconPath: chromeIcon(isAuto ? "search" : "folder"), text: isAuto ? "Auto" : repo, isBoxed: true,
+          onOpen: (anchor) => this.openRepoMenu(anchor), tip: isAuto ? "Claude picks the repo from the task" : null,
+        }))
+        .child(this.destSep(t, "/"))
+        .child(this.checkoutPart(t, checkout))
+        .child(this.destSep(t, "→"))
+        .child(opensPart))
+      .child(h_flex().gap(10).pl(2).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).truncate().font_family(MONO_FONT).text_size(11).text_color(t.dim)
+          .child(checkout.value === NEW_WORKTREE && folder ? `new worktree of ${path}` : path))
+        .when(Boolean(hints), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.unknown).child(hints))));
   }
 
-  // New worktree: a check with its label; a click sets it for good. Disabled: dimmed, off, its reason as a tooltip.
-  /** @param {any} t @param {{ isOn: boolean, label: string, disabledReason?: string | null }} params */
-  worktreeCheck(t, { isOn, label, disabledReason = null }) {
-    const isDisabled = disabledReason !== null;
-    return h_flex().id("new-worktree").role("check_box").accessibility_label("New worktree").h(24).gap(7).items_center().self_start()
-      .text_size(12.5).text_color(t.foreground)
-      .on_mouse_down("left", stop)
-      .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY).tooltip(disabledReason ?? ""))
-      .when(!isDisabled, (el) => el.cursor_pointer().on_click((_e, cx) => { this.worktreeChoice = !isOn; cx.notify(); }))
-      .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(4).border(1)
-        .border_color(isOn ? t.accent : t.input).bg(isOn ? t.accent : t.background)
-        .when(isOn, (el) => el.child(svg(icon("tick")).size(10).text_color(t.accent_foreground))))
-      .child(div().min_w(0).truncate().child(label));
+  // A repo's mark: its first letters on a tint of a theme color picked by its name.
+  /** @param {any} t @param {string} repo */
+  repoMonogram(t, repo) {
+    const hues = [t.ansi4, t.ansi2, t.ansi3, t.ansi5, t.ansi6, t.ansi1];
+    const color = hues[[...repo].reduce((n, c) => n + c.charCodeAt(0), 0) % hues.length];
+    const parts = repo.split(/[-_.]/).filter(Boolean);
+    const letters = (parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : repo.slice(0, 2)).toUpperCase();
+    return div().size(16).flex_none().flex().items_center().justify_center().rounded(4).bg(`${color}2E`)
+      .font_family(MONO_FONT).text_size(8.5).font_semibold().text_color(color).child(letters);
+  }
+
+  // The recent repos, a section of its own: a click picks one, × forgets it, Clear forgets them all.
+  /** @param {any} t */
+  recentRepos(t) {
+    const recent = getNewAgentSettings().recent.slice(0, RECENT_SHOWN);
+    if (recent.length === 0) return null;
+    const current = this.newAgentRepo();
+    const open = new Set(readSpaceRepos().map((s) => s.repo));
+    return v_flex().flex_none().gap(6)
+      .child(h_flex().items_center().text_size(10.5)
+        .child(div().flex_1().text_color(t.dim).child("Recent"))
+        .child(div().id("recent-clear").px(4).rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => { void changeNewAgentFile({ kind: "clearRecent" }).then(() => cx.notify()); })
+          .child("Clear")))
+      .child(h_flex().gap(6).items_center().min_w(0)
+        .children(recent.map((repo) => {
+          const isOn = repo === current;
+          return h_flex().id(`recent-${repo}`).h(26).pl(5).pr(2).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).border(1)
+            .border_color(isOn ? t.input : t.border).bg(isOn ? t.selected : t.popover).cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .on_mouse_down("left", stop)
+            .on_click((_e, cx) => { this.setRepo({ repo, why: null }); this.isRepoPicked = true; cx.notify(); })
+            .child(this.repoMonogram(t, repo))
+            .child(div().min_w(0).max_w(150).truncate().text_size(12).text_color(isOn ? t.foreground : t.muted).child(repo))
+            .when(open.has(repo), (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done)))
+            .child(div().id(`recent-x-${repo}`).role("button").accessibility_label(`Forget ${repo}`).tooltip("Forget")
+              .size(18).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.unknown)
+              .hover((s) => s.bg(t.raised).text_color(t.foreground))
+              .on_mouse_down("left", stop)
+              .on_click((_e, cx) => { cx.stop_propagation(); void changeNewAgentFile({ kind: "removeRecent", repo }).then(() => cx.notify()); })
+              .child(svg(icon("x")).size(9)));
+        })));
   }
 
   renderNewAgent(t) {
-    const { machine, space } = props().newAgent;
+    const { machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
     const model = readModel({ isCollapsed: false });
     this.model = model;
-    const plan = this.newAgentPlan();
-    const under = this.newAgentLead().lead;
-    const isWorktree = this.isWorktreeOn();
-    const rowSpace = spaces().find((x) => x.id === space) ?? null;
-    const worktreeName = this.rowStart?.worktreeName ?? "";
-    // The repo and New worktree: not on another machine (opened on this computer: ""). Shown but
-    // disabled, with the reason, where they don't apply: under a lead (its pane opens beside it, in
-    // its repo), a row's fixed repo, and a lead's worktree (it starts its children's itself).
-    const isRemote = Boolean(machine);
-    const leadRepo = under ? getDefaultRepo({ space: under.space, spaceRepos: readSpaceRepos() }) : null;
-    const repoLock = getRepoLock({ leadRepo, isLeadPicked: Boolean(under), rowRepo: this.rowStart ? this.rowRepo ?? this.newAgentRepo() : null });
-    const worktreeOff = getWorktreeOffReason({ isLead: this.isLead, isUnderLead: Boolean(under), row: this.rowStart });
-    const preview = (() => {
-      if (!plan) return "A lead needs a task";
-      switch (plan.kind) {
-        case "machine": return `New space on ${machineName(machine || null)}`;
-        case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${spaces().find((x) => x.id === plan.space)?.name ?? ""}`;
-        case "work": return `${plan.what} · ${plan.how}`;
-        case "child": {
-          if (this.rowStart && isWorktree && this.rowBranch) return `A pane beside its lead · worktree ${this.rowBranch}`;
-          if (this.rowStart && rowSpace) return `A pane beside its lead · in ${rowSpace.name}'s folder`;
-          return `A pane beside its lead · ${getChildPlan({ task: this.taskInput.value() }).how}`;
-        }
-        case "row": {
-          const what = this.isLead ? "Lead" : "New tab";
-          return isWorktree ? `${what} in a new worktree ${worktreeName}` : `${what} in ${rowSpace?.name ?? ""}`;
-        }
-        default: {
-          /** @type {never} */
-          const unknownPlan = plan;
-          return unknownPlan;
-        }
-      }
-    })();
-    return v_flex().id("new-agent").size_full().p(16).gap(14).bg(t.popover).text_size(12.5)
+    this.syncPicks();
+    this.syncBranch();
+    const block = this.newAgentBlock();
+    return v_flex().id("new-agent").w_full().p(16).gap(12).bg(t.popover).text_size(12.5)
       .on_window_mouse_move((e, cx) => {
         if (!this.taskDrag) return;
         if (e.pressed_button !== "left") { this.taskDrag = null; cx.notify(); return; }
@@ -1290,19 +1560,97 @@ export default class Agents extends View {
         mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
       }))
       .child(this.taskField(t))
-      // Where it starts, in the order one decides it: the Lead first (under a lead, Repo and New
-      // worktree follow from it), then the Repo and, under it, New worktree.
-      .child(this.section(t, { title: "Where it starts" }).flex_none()
-        .child(h_flex().gap(10)
-          .child(this.leadField(t))
-          .when(!isRemote, (el) => el.child(this.repoField(t, repoLock))))
-        .when(!isRemote, (el) => el.child(this.worktreeCheck(t, {
-          isOn: worktreeOff === null && isWorktree,
-          label: this.rowStart ? `New worktree · ${worktreeName}` : "New worktree",
-          disabledReason: worktreeOff,
-        }))))
-      .child(div().flex_1())
-      .child(this.boxFooter(t, { hint: preview, label: "Start ↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
+      .child(this.destination(t))
+      .when(!machine, (el) => {
+        const recent = this.recentRepos(t);
+        return recent ? el.child(recent.mt(4)) : el;
+      })
+      .child(this.boxFooter(t, { hint: block ?? "", label: "Start ↵", isReady: !block, onSave: () => this.handleNewAgent() }));
+  }
+
+  // The repo menu (props().repoMenu): Auto first, the pinned repos, then each folder's, which folds.
+  // A search shows every match, folded or not; ↵ picks the first. The pin on a row pins it.
+  /** @param {import("gpui-kit").Context} cx */
+  initRepoMenu(cx) {
+    this.repoSearch = InputState.new({ placeholder: "Search repos" });
+    this.repoSearch.on("change", (_e, cx) => cx.notify());
+    this.repoSearch.on("submit", () => {
+      const first = this.repoMenuRepos()[0];
+      if (first) this.handlePickRepo(first);
+    });
+    this.repoSearch.focus();
+    this.repoMenuScroll = ScrollHandle.new();
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      await loadNewAgentSettings();
+      cx.notify();
+    });
+  }
+
+  // The repos a search shows, in menu order.
+  repoMenuRepos() {
+    const query = this.repoSearch.value().trim().toLowerCase();
+    const { listed } = props().repoMenu;
+    const { pinned } = getNewAgentSettings();
+    const groups = getRepoMenu({ listed, spaceRepos: readSpaceRepos(), pinned, collapsed: [] });
+    const all = [AUTO_REPO, ...groups.flatMap((g) => g.repos)];
+    return query ? all.filter((r) => (r === AUTO_REPO ? "auto" : r).toLowerCase().includes(query)) : all;
+  }
+
+  /** @param {string} repo */
+  handlePickRepo(repo) {
+    setShared(REPO_PICK_STORE, { value: repo, box: props().repoMenu.box });
+    closeOverlay(props().overlay);
+  }
+
+  /** @param {any} t @param {{ repo: string, isPinned: boolean, isOpen: boolean }} params */
+  repoMenuRow(t, { repo, isPinned, isOpen }) {
+    const isAuto = repo === AUTO_REPO;
+    const isOn = repo === props().repoMenu.value;
+    return h_flex().id(`repo-${repo}`).h(28).flex_none().pl(9).pr(4).gap(8).items_center().rounded(6).cursor_pointer()
+      .bg(isOn ? t.selected : t.popover).hover((s) => s.bg(t.selected))
+      .on_click(() => this.handlePickRepo(repo))
+      .child(svg(chromeIcon(isAuto ? "search" : "folder")).size(12).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(isAuto ? "Auto" : repo))
+      .when(isAuto, (el) => el.child(div().flex_none().pr(5).text_size(10.5).text_color(t.dim).child("Claude picks")))
+      .when(isOpen, (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done).mr(2)))
+      .when(!isAuto, (el) => el.child(div().id(`pin-${repo}`).role("button").accessibility_label(isPinned ? `Unpin ${repo}` : `Pin ${repo}`)
+        .tooltip(isPinned ? "Unpin" : "Pin").size(22).flex_none().flex().items_center().justify_center().rounded(5)
+        .text_color(isPinned ? t.accent : t.unknown).hover((s) => s.bg(t.hover).text_color(isPinned ? t.accent : t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); void changeNewAgentFile({ kind: "togglePin", repo }).then(() => cx.notify()); })
+        .child(svg(icon("pin")).size(12))));
+  }
+
+  /** @param {any} t */
+  renderRepoMenu(t) {
+    const query = this.repoSearch.value().trim();
+    const { listed } = props().repoMenu;
+    const { pinned, collapsed } = getNewAgentSettings();
+    const spaceRepos = readSpaceRepos();
+    const open = new Set(spaceRepos.map((s) => s.repo));
+    const matches = new Set(this.repoMenuRepos());
+    const groups = getRepoMenu({ listed, spaceRepos, pinned, collapsed });
+    const rows = [
+      ...(matches.has(AUTO_REPO) ? [this.repoMenuRow(t, { repo: AUTO_REPO, isPinned: false, isOpen: false })] : []),
+      ...groups.flatMap((g) => {
+        const shown = g.repos.filter((r) => matches.has(r));
+        if (shown.length === 0) return [];
+        const isFolded = g.isCollapsed && !query;
+        const header = h_flex().id(`group-${g.title}`).h(24).flex_none().mt(4).px(9).gap(5).items_center().rounded(5).text_size(10.5).text_color(t.dim)
+          .when(g.isFolder, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => { void changeNewAgentFile({ kind: "toggleFolder", folder: g.title }).then(() => cx.notify()); }))
+          .when(g.isFolder, (el) => el.child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10).flex_none()))
+          .when(!g.isFolder, (el) => el.child(svg(icon("pin")).size(10).flex_none()))
+          .child(div().flex_1().min_w(0).truncate().child(g.title))
+          .when(isFolded, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_color(t.unknown).child(String(shown.length))));
+        return [header, ...(isFolded ? [] : shown.map((repo) => this.repoMenuRow(t, { repo, isPinned: pinned.includes(repo), isOpen: open.has(repo) })))];
+      }),
+    ];
+    return v_flex().id("repo-menu").size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
+      .child(h_flex().h(30).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
+        .child(svg(chromeIcon("search")).size(13).text_color(t.dim))
+        .child(Input.new(this.repoSearch).flex_1().text_size(12).text_color(t.foreground)))
+      .child(v_flex().id("repo-list").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.repoMenuScroll)
+        .children(rows.length ? rows : [div().px(9).py(6).text_color(t.dim).child("No repo matches")]));
   }
 
   // ── The list ──
@@ -1319,6 +1667,7 @@ export default class Agents extends View {
     const p = props() ?? {};
     if (p.renameAgent) return this.renderRename(t);
     if (p.newAgent) return this.renderNewAgent(t);
+    if (p.repoMenu) return this.renderRepoMenu(t);
     if (p.viewMenu) return this.renderViewMenu(t);
     if (p.agentMenu) return this.renderMenu(t);
     if (p.groupMenu) return this.renderGroupMenu(t);

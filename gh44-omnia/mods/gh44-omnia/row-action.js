@@ -861,8 +861,8 @@ export function getRowDetails({ row, skills, menu, agent, worktree, repoMain, ma
   return { owner, suggested, links, status, agent: getAgentRows({ agent, worktree, repoMain, now }) };
 }
 
-// The lead the focused agent belongs to: itself when it has live children (herdr-child), else the
-// parent of a focused child. Only on this computer: herdr-child starts children here. A row's skill
+// The lead the focused agent belongs to: itself when it has live children (omnia-child), else the
+// parent of a focused child. Only on this computer: omnia-child starts children here. A row's skill
 // then starts under that lead, through the New agent box.
 /**
  * @param {{ agent: string | null, terminals: { address: string, parent?: string | null, state?: string }[] }} params

@@ -74,6 +74,20 @@ ui_secret() {
   ANSWER=$reply
 }
 
+# A line of text, with a default an empty answer keeps. In ANSWER.
+ui_text() {
+  local question=$1 default=${2:-} reply=''
+  if [ "$UI_MODE" = defaults ]; then
+    ANSWER=$default
+    return 0
+  fi
+  printf '  %s %s%s%s ' "$question" "$UI_DIM" "${default:+[$default]}" "$UI_RESET"
+  IFS= read -r reply || true
+  ANSWER=${reply:-$default}
+  [ "$UI_MODE" = tty ] && printf '%s%s[2K' "${UI_ESC}[1A" "$UI_ESC"
+  [ "$UI_MODE" = plain ] || ui_answered "$question" "$ANSWER"
+}
+
 # Yes or no; returns 0 for yes. default: y or n.
 ui_confirm() {
   local question=$1 default=${2:-n} reply='' hint='[y/N]'

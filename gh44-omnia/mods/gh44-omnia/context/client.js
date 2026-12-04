@@ -32,7 +32,7 @@ export function readFocusedTab() {
 
 // ---------- links ----------
 
-// The agent's link.* labels (herdr-link), read live: a link set by hand shows at once.
+// The agent's link.* labels (hc label <agent> link.pr=<url>), read live: a link set by hand shows at once.
 /** @param {string} address @returns {Record<string, string>} */
 export function readLinkLabels(address) {
   const labels = terminals().find((t) => t.address === address)?.labels;
@@ -40,7 +40,7 @@ export function readLinkLabels(address) {
   return Object.fromEntries(Object.entries(labels).filter(([key, value]) => key.startsWith("link.") && typeof value === "string"));
 }
 
-// The interactive Claude Code session in a Herdr terminal, as lasso-transcript finds it: Claude
+// The interactive Claude Code session in a Herdr terminal: Claude
 // Code keeps sessions/<pid>.json, and its process has HC_TERMINAL_ID in its environment.
 // Prints the transcript's path, or nothing.
 const FIND_TRANSCRIPT = `dir=\${CLAUDE_CONFIG_DIR:-$HOME/.claude}
@@ -53,8 +53,7 @@ for f in "$dir"/sessions/*.json; do
   [ -n "$sid" ] && ls "$dir"/projects/*/"$sid".jsonl 2>/dev/null | head -1
   exit 0
 done`;
-// Its size, then (when the size changed) only the lines links come from, as lasso-session and
-// lasso-session-prs read them: your prompts, the calls that open a PR, tool results with a PR URL,
+// Its size, then (when the size changed) only the lines links come from: your prompts, the calls that open a PR, tool results with a PR URL,
 // and the agent's slack_read_thread calls and answers.
 const READ_TRANSCRIPT = `size=$(wc -c < "$1" | tr -d ' ')
 echo "$size"
@@ -133,7 +132,7 @@ const openTarget = async (target) => {
   }
 };
 
-// Opens a link in its app when installed (Linear, Slack: lasso-open's way), else in the browser.
+// Opens a link in its app when installed (Linear, Slack), else in the browser.
 // `open` fails when no app takes the link: then the browser does. false: nothing opened it.
 /** @param {string} url @returns {Promise<boolean>} */
 export async function openLink(url) {
@@ -190,7 +189,7 @@ async function writeSlackCache({ cache, expected }) {
 
 // One read of a thread's first message through Claude's Slack connector (haiku, read tools only),
 // in a fresh empty folder in the 700 data folder, removed after. stdin is closed (claude waits for
-// piped input otherwise) and the connector's tools load on demand, as lasso-ask runs it.
+// piped input otherwise) and the connector's tools load on demand.
 // A failure is kept as one, so the thread waits a day.
 /** @param {string} url @returns {Promise<import("./state.js").SlackReadEntry>} */
 export async function readSlackThread(url) {

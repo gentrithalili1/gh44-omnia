@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] -- <task>
+#
+# New agent's Auto (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
+# (auto mode) on <task>. Prints the folder; a failure prints its reason and exits 1.
+#   --repo auto  Claude picks the repo from your repos folder (⚙ › General › Repos folder):
+#                from the ticket (--linear, read in Linear) or the task (--extra: your own words).
+#                No clear repo: Claude opens in the repos folder and asks you which.
+#   --repo <r>   a folder, or a repo name in the repos folder
+#   --pr <n>     the PR's branch; --branch a branch; else one named from the task
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+PICK_MODEL=haiku
+LINEAR_TOOL=mcp__claude_ai_Linear__get_issue
+BRANCH_WORDS=5
+BRANCH_MAX=40
+
+repo='' branch='' pr='' linear='' is_extra=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --repo) need_value "$@"; repo=$2; shift 2 ;;
+    --branch) need_value "$@"; branch=$2; shift 2 ;;
+    --pr) need_value "$@"; pr=$2; shift 2 ;;
+    --linear) need_value "$@"; linear=$2; shift 2 ;;
+    --extra) is_extra=1; shift ;;
+    --) shift; break ;;
+    -*) fail "unknown option $1 (see --help)" ;;
+    *) break ;;
+  esac
+done
+task="$*"
+[ -n "$repo" ] || fail "no --repo (see --help)"
+root=$(repos_folder)
+
+# Claude's pick: one repo name from the list, or none.
+pick_repo() {
+  local repos prompt reply tools=()
+  repos=$(list_repos | paste -sd ' ' -)
+  [ -n "$repos" ] || return 0
+  prompt="Pick the ONE repo this work starts in. Repos: $repos."
+  if [ -n "$linear" ]; then
+    tools=(--allowedTools "$LINEAR_TOOL")
+    prompt+=" Read Linear ticket $linear with $LINEAR_TOOL (its labels, title and description) to decide."
+  fi
+  if [ "$is_extra" = 1 ] || [ -z "$linear" ]; then prompt+=" The task: <task>$task</task>"; fi
+  prompt+=" Reply with only the repo name, or none when it is not clear, spans several repos or is not about code."
+  reply=$(claude -p --model "$PICK_MODEL" ${tools[@]+"${tools[@]}"} "$prompt" < /dev/null 2> /dev/null | tail -1 | tr -d '[:space:]`' || true)
+  grep -qxF -- "$reply" <<< "$(list_repos)" && printf '%s\n' "$reply"
+  return 0
+}
+
+# A branch named from the task's first words: "Fix the login redirect" -> fix-the-login-redirect.
+branch_from_task() {
+  local words
+  words=$(printf '%s' "$task" | sed -E 's#https?://[^ ]+##g' | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' ' ' \
+    | awk -v n="$BRANCH_WORDS" '{ for (i = 1; i <= NF && i <= n; i++) printf "%s%s", (i > 1 ? "-" : ""), $i }')
+  words=$(printf '%s' "$words" | cut -c1-"$BRANCH_MAX" | sed -E 's/-+$//')
+  printf '%s\n' "${words:-work-$(openssl rand -hex 3)}"
+}
+
+[ "$repo" = auto ] && repo=$(pick_repo)
+
+if [ -z "$repo" ]; then
+  [ -d "$root" ] || fail "Set the repos folder in the Omnia panel: ⚙ › General › Repos folder."
+  open_space "$root" "${OMNIA_CLAUDE[@]}" "$task
+
+No single repo was picked: ask me which repo before you change code." > /dev/null || fail "Could not open Claude in $root."
+  printf '%s\n' "$root"
+  exit 0
+fi
+
+main=$(repo_dir "$repo") || fail "No repo $repo in ${root:-the repos folder (⚙ › General › Repos folder)}."
+if [ -n "$pr" ]; then
+  github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+  branch=$(gh pr view "$pr" --repo "$github" --json headRefName -q .headRefName) || fail "No PR $pr in $github."
+fi
+[ -n "$branch" ] || branch=$(branch_from_task)
+folder=$(make_worktree "$main" "$branch") || fail "Could not make the worktree $branch in $(basename "$main")."
+open_space "$folder" "${OMNIA_CLAUDE[@]}" ${task:+"$task"} > /dev/null || fail "Could not open Claude in $folder."
+printf '%s\n' "$folder"

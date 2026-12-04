@@ -31,13 +31,29 @@ done
 rm -rf "$APP_HOME/mods/gh44-files"
 echo "mods: removed"
 SKILLS_HOME="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}"
-for skill in "$ENTRY"/skills/*/; do
-  skill="${skill%/}" target="$SKILLS_HOME/$(basename "$skill")"
-  if [ -L "$target" ]; then [ "$(readlink "$target")" = "$skill" ] && rm "$target"
+# The lead skill earlier versions installed, when ours.
+for former in gh44-make-lead make-lead; do
+  target="$SKILLS_HOME/$former"
+  if [ -L "$target" ]; then case "$(readlink "$target")" in */gh44-omnia/skills/*) rm "$target" ;; esac
   elif [ -e "$target/.gh44-omnia" ]; then rm -rf "$target"
   fi
 done
 echo "skills: removed"
+BIN_HOME="${OMNIA_BIN_HOME:-$HOME/.local/bin}"
+for command in "$BIN_HOME"/omnia-*; do
+  [ -L "$command" ] || continue
+  case "$(readlink "$command")" in "$ENTRY"/bin/* | */gh44-omnia/bin/*) rm "$command" ;; esac
+done
+rm -rf "${OMNIA_SHARE_HOME:-$HOME/.local/share/gh44-omnia}"
+echo "commands: removed"
+RULES_HOME="${CLAUDE_RULES_HOME:-$HOME/.claude/rules}"
+for rule in "$ENTRY"/rules/*.md; do
+  target="$RULES_HOME/$(basename "$rule")"
+  if [ -L "$target" ]; then [ "$(readlink "$target")" = "$rule" ] && rm "$target"
+  elif grep -qs "^# Omnia" "$target"; then rm "$target"
+  fi
+done
+echo "rules: removed"
 
 # 3. Keys and settings: the newest backup, or none for Herdr's defaults.
 for name in keys.json settings.json; do

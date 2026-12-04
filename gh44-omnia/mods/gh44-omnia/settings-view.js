@@ -4,7 +4,7 @@
 // count a case's rows and open its editor.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, notify, shared } from "herdr";
+import { theme, notify, shared, pickFolder } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
   bay, controlRow, toggleRow, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
@@ -16,6 +16,7 @@ import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
+import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
@@ -131,6 +132,10 @@ export class SettingsView {
     /** @type {{ status: "idle" | "confirming" | "starting", confirmedAt?: number }} */
     this.uninstall = { status: "idle" };
     this.omniaUpdate = new OmniaUpdate();
+    // New agent's repos folder (hub/new-agent.json), loaded each time the settings open (setup.sh
+    // may write it meanwhile); null until set.
+    /** @type {string | null} */
+    this.reposFolder = null;
     this.gh44 = new Gh44Setup({ getSettings, patchSettings });
     this.linearKeyInput = InputState.new({ placeholder: "lin_api_…" });
     this.linearKeyInput.set_masked(true);
@@ -203,6 +208,7 @@ export class SettingsView {
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
+    this.reloadReposFolder(cx);
     if (!this.getSettings().shouldShowLinear || this.session.linearAccount.status === "checking") return;
     this.session.linearAccount = { status: "checking" };
     cx.spawn(async (cx) => {
@@ -446,6 +452,13 @@ export class SettingsView {
         })],
       }),
       bay({
+        title: "New agent", description: "Where Auto and lead children find your repos by name.",
+        children: [controlRow({
+          id: "repos-folder", label: "Repos folder", help: this.reposFolder ?? "Not set: Auto cannot pick a repo",
+          control: button({ id: "repos-folder-pick", label: this.reposFolder ? "Change…" : "Pick folder…", onClick: (cx) => this.handlePickReposFolder(cx) }),
+        })],
+      }),
+      bay({
         title: "Rows", description: "What a GitHub or Linear row does. Space opens its details either way.",
         children: [
           controlRow({ id: "row-click", label: "Click on a row", control: this.rowClickSelect(settings) }),
@@ -469,6 +482,30 @@ export class SettingsView {
         })],
       })] : []),
     ];
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  reloadReposFolder(cx) {
+    cx.spawn(async (cx) => {
+      this.reposFolder = await loadReposFolder();
+      cx.notify();
+    });
+  }
+
+  // The system folder picker; the pick is saved for New agent and Omnia's agent commands.
+  /** @param {import("gpui-kit").Context} cx */
+  handlePickReposFolder(cx) {
+    cx.spawn(async (cx) => {
+      const folder = await pickFolder({ prompt: "Use this repos folder" });
+      if (!folder) return;
+      const saved = await saveReposFolder(folder);
+      if (saved.status === "failed") {
+        notify({ title: "Could not save the repos folder", body: saved.message, level: "warning" });
+        return;
+      }
+      this.reposFolder = await loadReposFolder();
+      cx.notify();
+    });
   }
 
   /** @param {import("./settings.js").Settings} settings */

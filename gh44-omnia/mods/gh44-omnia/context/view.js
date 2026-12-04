@@ -1,5 +1,5 @@
-// The Overview tab (id: context): every link the focused agent works with, found the way Lasso
-// finds them (its link.* labels, its Claude transcript, its branch). Free and instant: no AI and
+// The Overview tab (id: context): every link the focused agent works with, found from
+// its own data (its link.* labels, its Claude transcript, its branch). Free and instant: no AI and
 // no search. Its PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry,
 // issueEntry), loaded in their shape and kept QUICK_CHECK_MS per link; their actions run in the agent.
 // Slack threads and docs are rows in the same look. ✦ Summary, collapsed by default, runs haiku
@@ -604,6 +604,6 @@ export class ContextView {
         .child(svg(icon("context")).size(24).text_color(t.accent)))
       .child(div().text_size(16).font_bold().text_color(t.foreground).child("No links yet"))
       .child(div().text_size(12).text_color(t.dim).text_center()
-        .child("Overview follows the focused agent. It shows the ticket, PRs and Slack threads its prompts name, the PRs it opens, and links set with herdr-link."));
+        .child("Overview follows the focused agent. It shows the ticket, PRs and Slack threads its prompts name, the PRs it opens, and links set with hc label (link.ticket, link.pr, link.slack)."));
   }
 }

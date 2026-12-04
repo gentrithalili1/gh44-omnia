@@ -37,13 +37,11 @@ is_in() {
   return 1
 }
 
-# The skills in ~/.claude/skills: folders and links, not dot files. One per line, sorted. Omnia's
-# own skills (gh44-make-lead) are left out: New agent starts them, rows don't.
+# The skills in ~/.claude/skills: folders and links, not dot files. One per line, sorted.
 list_installed_skills() {
-  local folder="$HOME/.claude/skills" own
+  local folder="$HOME/.claude/skills"
   [ -d "$folder" ] || return 0
-  own=$(cd "$ENTRY/skills" 2> /dev/null && ls -d -- */ | tr -d /)
-  find "$folder" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) ! -name '.*' -exec basename {} \; | sort | { if [ -n "$own" ]; then grep -vxF -- "$own" || true; else cat; fi; }
+  find "$folder" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) ! -name '.*' -exec basename {} \; | sort
 }
 
 # One tab's skills: the ones it lists now come checked, then every other installed skill.
@@ -69,10 +67,31 @@ ask_tab_skills() {
     '{ offered: ($offered | split("\n") | map(select(. != ""))), picked: ($picked | split("\n") | map(select(. != ""))) }')
 }
 
+# New agent's repos folder: where Auto (omnia-work) and omnia-child --worktree find repos by
+# name. Saved in hub/new-agent.json, which the panel's ⚙ › General edits too.
+DEFAULT_REPOS_FOLDER="~/Programming"
+ask_repos_folder() {
+  local file="$HUB/new-agent.json" current folder
+  current=$(jq -r '.reposFolder // empty' "$file" 2> /dev/null || true)
+  ui_text "Repos folder (where your git repos live)" "${current:-$DEFAULT_REPOS_FOLDER}"
+  folder=$ANSWER
+  # shellcheck disable=SC2088
+  case $folder in "~") folder="~" ;; "$HOME"/*) folder="~/${folder#"$HOME"/}" ;; esac
+  if [ ! -d "${folder/#\~/$HOME}" ]; then
+    ui_warn "repos folder" "$folder does not exist yet"
+  fi
+  mkdir -p "$HUB"
+  jq -n --arg folder "$folder" '{ reposFolder: $folder }' > "$file.tmp"
+  if [ -f "$file" ]; then jq -s '.[0] * .[1]' "$file" "$file.tmp" > "$file.new" && mv "$file.new" "$file"; else mv "$file.tmp" "$file"; fi
+  rm -f "$file.tmp"
+  ui_ok "repos folder" "$folder"
+}
+
 ask_settings() {
   local state_file="$HUB/setup-state.json" answers_file="$HUB/setup-answers.json" tabs sidebar_default=0 is_sidebar answers
   local shows_github=0 skills='{}'
   ui_section "Your settings"
+  ask_repos_folder
   mkdir -p "$HUB"
   rm -f "$state_file"
   if ! wait_for_panel setup-state "$state_file" present; then

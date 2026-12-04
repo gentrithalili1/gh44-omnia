@@ -1,8 +1,8 @@
 // The New agent box (⌘⇧N): what a start does and what the new agent is called. Pure, so tests/
 // can load it without Herdr.
 // Where it starts:
-// - "auto": herdr-open-work --repo auto. A Linear ticket's label names the repo, else Claude
-//   picks it from the task; a worktree as a new space (as Lasso's New work).
+// - "auto": omnia-work --repo auto. Claude picks the repo in your repos folder from the ticket or
+//   the task; a worktree as a new space.
 // - "space": a Claude tab in the picked space (or, opened on a machine, a new space there).
 // Its name: a few words of the task at once, then Haiku's short title.
 
@@ -52,7 +52,7 @@ export const getStartPlan = ({ task, where, space, machine = null }) => {
   return { kind: "work", what: "New work", how: "Claude picks the repo", args: ["--repo", "auto", ...tail] };
 };
 
-// A child of a lead (herdr-child, a pane in the lead's tab): a ticket in its task gets its own
+// A child of a lead (omnia-child, a pane in the lead's tab): a ticket in its task gets its own
 // worktree on the ticket's branch (lowercased, as Omnia's ticket rows name it); else it works in
 // the lead's checkout.
 /** @param {{ task: string }} params @returns {{ branch: string | null, how: string }} */

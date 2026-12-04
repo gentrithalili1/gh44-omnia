@@ -131,27 +131,58 @@ copy_mods() {
   ui_ok mods "copied: $(list_mods)"
 }
 
-# Claude skills the mods start (gh44-make-lead: New agent's Start as lead), in ~/.claude/skills:
-# linked with --dev, else copied. A folder that is not a link or our copy is left alone.
-install_skills() {
-  local skills_home="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}" skill name target
-  mkdir -p "$skills_home"
-  for skill in "$ENTRY"/skills/*/; do
-    skill=${skill%/} name=$(basename "$skill") target="$skills_home/$name"
-    if [ -e "$target" ] && [ ! -L "$target" ] && [ ! -e "$target/$MOD_MARKER" ]; then
-      ui_fail "$name" "$target is not Omnia's"
+# The lead skill earlier versions put in ~/.claude/skills (gh44-make-lead, then make-lead): gone,
+# but only when ours. A lead gets its brief from Omnia now (mods/gh44-agents/lead-brief.md).
+FORMER_SKILLS="gh44-make-lead make-lead"
+remove_former_skills() {
+  local skills_home="${CLAUDE_SKILLS_HOME:-$HOME/.claude/skills}" former target
+  for former in $FORMER_SKILLS; do
+    target="$skills_home/$former"
+    if [ -L "$target" ]; then case "$(readlink "$target")" in */gh44-omnia/skills/*) rm "$target" ;; esac
+    elif [ -e "$target/$MOD_MARKER" ]; then rm -rf "$target"
+    fi
+  done
+}
+
+# Omnia's agent commands (omnia-child, omnia-work) in ~/.local/bin, linked to this checkout with
+# --dev, else to a copy in ~/.local/share/gh44-omnia/bin. They find omnia-lib.sh beside them.
+install_commands() {
+  local bin_home="${OMNIA_BIN_HOME:-$HOME/.local/bin}" from="$ENTRY/bin" command target
+  if [ "$IS_DEV" != 1 ]; then
+    from="${OMNIA_SHARE_HOME:-$HOME/.local/share/gh44-omnia}/bin"
+    rm -rf "$from"
+    mkdir -p "$(dirname "$from")"
+    cp -R "$ENTRY/bin" "$from"
+  fi
+  mkdir -p "$bin_home"
+  for command in "$from"/omnia-*; do
+    [ "$(basename "$command")" = omnia-lib.sh ] && continue
+    target="$bin_home/$(basename "$command")"
+    if [ -e "$target" ] && [ ! -L "$target" ]; then
+      ui_fail "$(basename "$command")" "$target is not Omnia's"
       ui_hint "Move it away, then run this again"
       return 1
     fi
-    rm -rf "$target"
-    if [ "$IS_DEV" = 1 ]; then
-      ln -s "$skill" "$target"
-    else
-      cp -R "$skill" "$target"
-      touch "$target/$MOD_MARKER"
-    fi
+    ln -sfn "$command" "$target"
   done
-  ui_ok skills "$( [ "$IS_DEV" = 1 ] && echo linked || echo copied ): $(cd "$ENTRY/skills" && ls -d -- */ | tr -d / | paste -sd ' ' -)"
+  case ":$PATH:" in *":$bin_home:"*) ;; *) ui_warn commands "$(short_path "$bin_home") is not on your PATH" ;; esac
+  ui_ok commands "$(cd "$from" && ls omnia-* | grep -v lib | paste -sd ' ' -)"
+}
+
+# Omnia's rule for agents in Herdr (child agents, new work, leads) in ~/.claude/rules.
+install_rules() {
+  local rules_home="${CLAUDE_RULES_HOME:-$HOME/.claude/rules}" rule target
+  mkdir -p "$rules_home"
+  for rule in "$ENTRY"/rules/*.md; do
+    target="$rules_home/$(basename "$rule")"
+    if [ -e "$target" ] && [ ! -L "$target" ] && ! grep -q "^# Omnia" "$target"; then
+      ui_fail "$(basename "$rule")" "$target is not Omnia's"
+      return 1
+    fi
+    rm -f "$target"
+    if [ "$IS_DEV" = 1 ]; then ln -s "$rule" "$target"; else cp "$rule" "$target"; fi
+  done
+  ui_ok rules "$(cd "$ENTRY/rules" && ls | paste -sd ' ' -)"
 }
 
 install_themes() {
@@ -248,7 +279,9 @@ install_files() {
     copy_mods
     merge_layout_keys
   fi
-  install_skills
+  remove_former_skills
+  install_commands
+  install_rules
   install_layout
   check_herdr_errors
 }

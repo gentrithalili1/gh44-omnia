@@ -3,8 +3,8 @@
 // beside "Agents". The space is the container: rows sit under their group on a guide line in the
 // space's color, and rows out of their space's group name it. Each row shows its program's icon (Claude); a lead's
 // has a gold crown. Groups fold and stay folded. A lead is a Claude session that follows agents
-// in any space or machine (leads.js): an agent with live herdr-child children. The New agent box's
-// Start as lead runs /gh44-make-lead with the task, which starts the work as its children. Any agent
+// in any space or machine (leads.js): an agent with live omnia-child children. The New agent box's
+// Start as lead sends the lead brief (lead-brief.md) with the task, which starts the work as its children. Any agent
 // can be renamed (names.js): its pen or right-click › Rename.
 // One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
 // (props().agentMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
@@ -14,10 +14,10 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
-  openOverlay, closeOverlay, props, window, layout, exec,
+  openOverlay, closeOverlay, props, window, layout, exec, appHome, readTextFile,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
-import { getLeadModel, getLeadPrompt } from "./leads.js";
+import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import { getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
@@ -75,16 +75,16 @@ const NO_LEAD = "none";
 // The Space select's "New worktree" (opened from an Omnia row whose ticket can have one).
 const WORKTREE_PICK = "worktree";
 const AS_LEAD = "asLead";
-// herdr-child starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab.
+// omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab.
 // With a branch: a worktree of the given repo (the row's), else of the repo the lead is in.
 const START_CHILD = 'lead=$1 cwd=$2 branch=$3 repo=$4; shift 4; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; '
-  + 'if [ -n "$branch" ]; then [ -n "$repo" ] || repo=$(git rev-parse --show-toplevel) || exit 1; exec herdr-child --worktree "$repo" "$branch" "$@"; fi; '
-  + 'exec herdr-child "$@"';
+  + 'if [ -n "$branch" ]; then [ -n "$repo" ] || repo=$(git rev-parse --show-toplevel) || exit 1; exec omnia-child --notify-lead --worktree "$repo" "$branch" "$@"; fi; '
+  + 'exec omnia-child --notify-lead "$@"';
 const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
-// herdr-open-work (Lasso's bin) makes the worktree and opens Claude there; Haiku names a new tab.
-const OPEN_WORK = "herdr-open-work";
+// omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
+const OPEN_WORK = "omnia-work";
 const OPEN_WORK_MS = 180_000;
 const NAME_MS = 60_000;
 // Matches listed at most (the list scrolls), and the rows it shows at once.
@@ -208,7 +208,7 @@ const mixHex = (a, b, w) => {
   const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
   return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
 };
-// An agent on this computer (a remote one's address is machine/terminal): herdr-child runs here.
+// An agent on this computer (a remote one's address is machine/terminal): omnia-child runs here.
 /** @param {string} address */
 const isLocal = (address) => !address.includes("/");
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
@@ -400,7 +400,7 @@ export default class Agents extends View {
   }
 
   // A new agent: a Claude tab in its space, a new space on a machine, or (Auto) a worktree that
-  // herdr-open-work opens. A lead's first message is /gh44-make-lead with the task, so it leads from
+  // omnia-work opens. A lead's first message is the lead brief with the task, so it leads from
   // the start. A tab starts with the task's first words as its name; Haiku names it a moment later.
   startNewAgent({ asLead = false, lead = null, branch = null, repo = null, folder = null, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
     if (lead) {
@@ -408,7 +408,7 @@ export default class Agents extends View {
       return;
     }
     const plan = getStartPlan({ task, where, space, machine });
-    const first = asLead ? getLeadPrompt({ task }) : task;
+    const first = asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task;
     switch (plan.kind) {
       case "machine":
         run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
@@ -431,7 +431,7 @@ export default class Agents extends View {
     }
   }
 
-  // A child of a lead: herdr-child, run as if from the lead's terminal, in the lead's folder (or a
+  // A child of a lead: omnia-child, run as if from the lead's terminal, in the lead's folder (or a
   // new worktree of its repo when the task names a ticket). Its pane opens in the lead's tab.
   // A row of the Omnia panel hands its own branch and repo; else a ticket in the task names the branch.
   /** @param {{ lead: string, name: string, task: string, branch?: string | null, repo?: string | null, folder?: string | null }} params */
@@ -442,17 +442,17 @@ export default class Agents extends View {
       return;
     }
     const worktree = branch ?? (folder ? null : getChildPlan({ task }).branch);
-    const args = [lead, cwd, worktree ?? "", worktree ? repo ?? "" : "", "--name", name, ...(task ? [task] : [])];
-    const r = await exec("zsh", ["-lc", START_CHILD, "herdr-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
+    const args = [lead, cwd, worktree ?? "", worktree ? repo ?? "" : "", "--name", name, ...(task ? ["--", task] : [])];
+    const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
     if (r?.code === 0) return;
-    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "herdr-child is not on your PATH", level: "error" });
+    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });
   }
 
-  // Runs herdr-open-work in a login shell (for its PATH). It opens the space and Claude itself.
+  // Runs omnia-work in a login shell (for its PATH). It opens the space and Claude itself.
   async openWork({ name, args }) {
     const r = await exec("zsh", ["-lc", `${OPEN_WORK} "$@"`, OPEN_WORK, ...args], { timeout: OPEN_WORK_MS }).catch(() => null);
     if (r?.code === 0) return;
-    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH (Lasso's bin)`, level: "error" });
+    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH: run ./setup.sh`, level: "error" });
   }
 
   // Haiku names a new tab from its task: the new tab in its space still called `from` (not one
@@ -907,7 +907,7 @@ export default class Agents extends View {
   }
 
   // The new agent box: its task (several lines, / suggests skills), its space (Auto: Claude picks
-  // the repo and opens a worktree, as Lasso's New work) and Start as lead. The task names it.
+  // the repo and opens a worktree) and Start as lead. The task names it.
   // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null }, cx) {
@@ -915,6 +915,12 @@ export default class Agents extends View {
     this.taskInput.set_auto_grow(4, 8);
     // An Omnia row: its start, handed back to the panel when no lead takes it (gh44-omnia openRowBox).
     this.rowStart = row;
+    // The lead brief, read fresh each time the box opens, for Start as lead's first message.
+    /** @type {string | null} */
+    this.leadBrief = null;
+    void readTextFile(`${appHome()}/${LEAD_BRIEF_FILE}`).then((text) => { this.leadBrief = text; })
+      // Unreadable: getLeadPrompt falls back to its short brief.
+      .catch(() => { this.leadBrief = null; });
     setShared(SPACE_PICK_STORE, { value: where === WORKTREE_PICK && row?.canWorktree ? WORKTREE_PICK : space && where === "space" ? space : AUTO_SPACE });
     setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD });
     this.rowBranch = branch;
@@ -1019,7 +1025,7 @@ export default class Agents extends View {
     const where = this.newAgentWhere();
     if (this.newAgentPlan()?.kind === "row" && this.rowStart) {
       const { skill, target, role, isBackground, store } = this.rowStart;
-      setShared(store, { skill, target, role, isBackground, isWorktree: where.where === "worktree", prompt: asLead ? getLeadPrompt({ task }) : task, space: where.space });
+      setShared(store, { skill, target, role, isBackground, isWorktree: where.where === "worktree", prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: where.space });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
@@ -1065,7 +1071,7 @@ export default class Agents extends View {
         .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
   }
 
-  // The Lead select: No lead, Start as lead (it runs /gh44-make-lead with the task and starts its
+  // The Lead select: No lead, Start as lead (it gets the lead brief with the task and starts its
   // agents as children), or Under a lead (a child of it: a pane in its tab).
   /** @param {any} t */
   leadField(t) {

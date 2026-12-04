@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getLeadPrompt } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadModel, getLeadPrompt, getLeadMove, getMoveNotes, getParentOf } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -43,4 +43,65 @@ test("the lead brief file says to delegate and to report as a table", () => {
   assert.match(brief, /Never do the work yourself/);
   assert.match(brief, /omnia-child --name/);
   assert.match(brief, /\| \| PR \| Ticket \| What \| Status \/ next step \|/);
+});
+
+test("a lead label moves an agent under that lead; none takes it from its hc parent", () => {
+  const { leads, leadOf } = getLeadModel({
+    agents: [agent("t1", "a"), agent("t2", "b")],
+    terminals: [
+      { address: "t3", parent: "t1", state: "live" },
+      { address: "t4", parent: "t1", state: "live", labels: { "omnia.lead": "t2" } },
+      { address: "t5", state: "live", labels: { "omnia.lead": "t2" } },
+      { address: "t6", parent: "t1", state: "live", labels: { "omnia.lead": "none" } },
+    ],
+  });
+  assert.deepEqual(leads.map((l) => [l.address, l.followers]), [["t1", ["t3"]], ["t2", ["t4", "t5"]]]);
+  assert.equal(leadOf.has("t6"), false);
+});
+
+test("an agent's lead: the label, else its hc parent", () => {
+  assert.equal(getParentOf({ address: "t3", parent: "t1" }), "t1");
+  assert.equal(getParentOf({ address: "t3", parent: "t1", labels: { "omnia.lead": "t2" } }), "t2");
+  assert.equal(getParentOf({ address: "t3", parent: "t1", labels: { "omnia.lead": "none" } }), null);
+  assert.equal(getParentOf({ address: "t3", labels: { "omnia.lead": "" } }), null);
+});
+
+test("moving under a lead sets the label, or clears it back under its hc parent", () => {
+  const terminals = [{ address: "t1" }, { address: "t2" }, { address: "t3", parent: "t1" }, { address: "t4", labels: { "omnia.lead": "t2" } }];
+  assert.deepEqual(getLeadMove({ terminals, agent: "t3", to: "t2" }), { status: "move", from: "t1", label: "omnia.lead=t2" });
+  assert.deepEqual(getLeadMove({ terminals: [{ address: "t1" }, { address: "t3", parent: "t1", labels: { "omnia.lead": "t2" } }], agent: "t3", to: "t1" }),
+    { status: "move", from: "t2", label: "omnia.lead=" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t3", to: "t1" }), { status: "same" });
+});
+
+test("moving out of a lead: none from its hc parent, no label without one", () => {
+  const terminals = [{ address: "t1" }, { address: "t3", parent: "t1" }, { address: "t4", labels: { "omnia.lead": "t1" } }, { address: "t5" }];
+  assert.deepEqual(getLeadMove({ terminals, agent: "t3", to: null }), { status: "move", from: "t1", label: "omnia.lead=none" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t4", to: null }), { status: "move", from: "t1", label: "omnia.lead=" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t5", to: null }), { status: "same" });
+});
+
+test("a lead can't go under itself or its own agents, and moves stay on this computer", () => {
+  const terminals = [{ address: "t1" }, { address: "t3", parent: "t1" }, { address: "t7", labels: { "omnia.lead": "t3" } }];
+  assert.deepEqual(getLeadMove({ terminals, agent: "t1", to: "t1" }), { status: "cycle" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t1", to: "t7" }), { status: "cycle" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "box/t3", to: "t1" }), { status: "remote" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t3", to: "box/t1" }), { status: "remote" });
+  assert.deepEqual(getLeadMove({ terminals, agent: "t9", to: "t1" }), { status: "unknown" });
+});
+
+test("a move tells the agent, its new lead and its old one", () => {
+  const notes = getMoveNotes({ agent: { address: "t3", name: "fix-login" }, to: { address: "t2", name: 'Ship "auth"' }, from: { address: "t1", name: "t1" } });
+  assert.deepEqual(notes.map((n) => n.terminal), ["t3", "t2", "t1"]);
+  assert.match(notes[0].text, /^<hc from="t2 \(Ship 'auth'\)" reach="hc send t2 when done or stuck">You now report to t2/);
+  assert.match(notes[1].text, /t3 \(fix-login\) now reports to you, moved from t1\./);
+  assert.match(notes[1].text, /hc wait --children skips it/);
+  assert.match(notes[2].text, /no longer reports to you; it now reports to t2/);
+  for (const n of notes) assert.match(n.text, /<\/hc>$/);
+});
+
+test("moving out tells the agent and its old lead", () => {
+  const notes = getMoveNotes({ agent: { address: "t3", name: "x" }, to: null, from: { address: "t1", name: "Lead" } });
+  assert.deepEqual(notes.map((n) => n.terminal), ["t3", "t1"]);
+  assert.match(notes[0].text, /You no longer report to t1 \(Lead\)/);
 });

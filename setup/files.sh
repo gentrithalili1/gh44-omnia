@@ -2,6 +2,7 @@
 # links to this checkout plus the full keys, settings and the gh44 themes (what install.sh did).
 
 LAYOUT=gh44-omnia
+RELOAD_LAYOUT=main
 # The keys section Omnia's keys go in: they work in its layout only.
 LAYOUT_KEYS="layout:$LAYOUT"
 # Names this setup had before (it was gh44-herdr), and the Omnia panel's former mod: removed.
@@ -237,6 +238,11 @@ install_layout() {
     ui_ok "your tabbed-changes takes the Changes slot"
   fi
   for extra in $EXTRA_LAYOUTS; do place_with_home "$ENTRY/layouts/$extra.json" "$APP_HOME/layouts/$extra.json"; done
+  # Herdr's hot reload does not follow the mod links, and switching to the layout already shown
+  # changes nothing: switch away first, so a relinked mod loads fresh and its old errors clear.
+  if [ "$(herdr-app status | jq -r '.layout // empty')" = "$LAYOUT" ]; then
+    herdr-app do layout.switch "{\"name\":\"$RELOAD_LAYOUT\"}" > /dev/null
+  fi
   herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
   for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
   ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"

@@ -363,7 +363,7 @@ export default class Agents extends View {
           const at = focused()?.agent ?? "";
           const leadAddress = model.leads.some((l) => l.address === at) ? at : model.leadOf.get(at) ?? null;
           const lead = leadAddress && isLocal(leadAddress) ? leadAddress : null;
-          this.openNewAgent({ space: focused()?.space ?? null, isDialog: true, lead });
+          this.openNewAgent({ space: focused()?.space ?? null, lead });
         }
         cx.notify();
       }
@@ -619,10 +619,10 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...RENAME_BOX, props: { renameAgent: { address } } });
   }
 
-  // The New agent box: from ⌘⇧N (a dialog, the focused space's repo picked) or a space's or
-  // machine's + (there).
-  openNewAgent({ space = null, machine = null, where = "space", isDialog = false, lead = null }) {
-    openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
+  // The New agent box, always centered (a dialog): from ⌘⇧N (the focused space's repo picked) or a
+  // space's, machine's or lead's menu (there).
+  openNewAgent({ space = null, machine = null, where = "space", lead = null }) {
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
   }
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused

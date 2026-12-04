@@ -19,10 +19,10 @@ BRANCH_MAX=40
 repo='' branch='' pr='' linear='' is_extra=0
 while [ $# -gt 0 ]; do
   case $1 in
-    --repo) repo=$2; shift 2 ;;
-    --branch) branch=$2; shift 2 ;;
-    --pr) pr=$2; shift 2 ;;
-    --linear) linear=$2; shift 2 ;;
+    --repo) need_value "$@"; repo=$2; shift 2 ;;
+    --branch) need_value "$@"; branch=$2; shift 2 ;;
+    --pr) need_value "$@"; pr=$2; shift 2 ;;
+    --linear) need_value "$@"; linear=$2; shift 2 ;;
     --extra) is_extra=1; shift ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;

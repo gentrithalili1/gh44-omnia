@@ -442,7 +442,7 @@ export default class Agents extends View {
       return;
     }
     const worktree = branch ?? (folder ? null : getChildPlan({ task }).branch);
-    const args = [lead, cwd, worktree ?? "", worktree ? repo ?? "" : "", "--name", name, ...(task ? [task] : [])];
+    const args = [lead, cwd, worktree ?? "", worktree ? repo ?? "" : "", "--name", name, ...(task ? ["--", task] : [])];
     const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
     if (r?.code === 0) return;
     notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });

@@ -132,10 +132,10 @@ export class SettingsView {
     /** @type {{ status: "idle" | "confirming" | "starting", confirmedAt?: number }} */
     this.uninstall = { status: "idle" };
     this.omniaUpdate = new OmniaUpdate();
-    // New agent's repos folder (hub/new-agent.json), loaded once; null until set.
+    // New agent's repos folder (hub/new-agent.json), loaded each time the settings open (setup.sh
+    // may write it meanwhile); null until set.
     /** @type {string | null} */
     this.reposFolder = null;
-    void loadReposFolder().then((folder) => { this.reposFolder = folder; });
     this.gh44 = new Gh44Setup({ getSettings, patchSettings });
     this.linearKeyInput = InputState.new({ placeholder: "lin_api_…" });
     this.linearKeyInput.set_masked(true);
@@ -208,6 +208,7 @@ export class SettingsView {
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
+    this.reloadReposFolder(cx);
     if (!this.getSettings().shouldShowLinear || this.session.linearAccount.status === "checking") return;
     this.session.linearAccount = { status: "checking" };
     cx.spawn(async (cx) => {
@@ -481,6 +482,14 @@ export class SettingsView {
         })],
       })] : []),
     ];
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  reloadReposFolder(cx) {
+    cx.spawn(async (cx) => {
+      this.reposFolder = await loadReposFolder();
+      cx.notify();
+    });
   }
 
   // The system folder picker; the pick is saved for New agent and Omnia's agent commands.

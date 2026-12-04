@@ -20,7 +20,7 @@ import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT
 import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
-  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoChoices, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
+  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoGroups, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
   AUTO_REPO, DEFAULT_NAME,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
@@ -87,7 +87,8 @@ const START_CHILD = 'lead=$1 cwd=$2 branch=$3 repo=$4; shift 4; cd "$cwd" || exi
   + 'exec omnia-child --notify-lead "$@"';
 const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
-const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
+// A titled group adds its title's row; an untitled one, in a menu of several, a line.
+const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5, title: 24, line: 7 };
 // omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
 // It lists the repos folder's repos for the Repo select too.
 const OPEN_WORK = "omnia-work";
@@ -312,7 +313,8 @@ function readSpaceRepos() {
   });
 }
 
-// The repos in the repos folder (omnia-work --list-repos, in a login shell for its PATH); [] when it can't list them.
+// The repos in the repos folder, as paths relative to it (omnia-work --list-repos, in a login shell
+// for its PATH); [] when it can't list them.
 /** @returns {Promise<string[]>} */
 async function loadRepos() {
   try {
@@ -1111,13 +1113,17 @@ export default class Agents extends View {
   }
 
   // Opens the Omnia panel's select menu under the pressed button (its box from the mouse down).
-  openPick({ store, title, value, options, anchor }) {
+  // groups: several, each with its title (or none: a line before it); else one, titled title.
+  /** @param {{ store: string, title: string, value: string, options?: { value: string, label: string }[], groups?: { title: string, options: { value: string, label: string }[] }[], anchor: any }} params */
+  openPick({ store, title, value, options = [], groups = [{ title, options }], anchor }) {
     setShared(store, { value });
-    const height = Math.min(PICK_MENU.max, options.length * PICK_MENU.row + PICK_MENU.padding + PICK_MENU.search);
+    const extra = groups.length > 1 ? groups.reduce((sum, g) => sum + (g.title ? PICK_MENU.title : PICK_MENU.line), 0) : 0;
+    const rows = groups.reduce((sum, g) => sum + g.options.length, 0);
+    const height = Math.min(PICK_MENU.max, rows * PICK_MENU.row + extra + PICK_MENU.padding + PICK_MENU.search);
     const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
     openOverlay({
       mod: "gh44-omnia", kind: "popup", width: PICK_MENU.width, height, at,
-      props: { menu: { store, groups: [{ title, field: "value", isMulti: false, options }], anchor, align: "left", height } },
+      props: { menu: { store, groups: groups.map((g) => ({ ...g, field: "value", isMulti: false })), anchor, align: "left", height } },
     });
   }
 
@@ -1160,21 +1166,22 @@ export default class Agents extends View {
     });
   }
 
-  // The Repo select: Auto (Claude picks), then the repos folder's repos and open spaces'. Locked
+  // The Repo select: Auto (Claude picks), then the repos folder's repos by folder and open spaces'. Locked
   // (shown, not pickable) under a lead, on its repo, and for an Omnia row, on the row's.
   /** @param {any} t @param {{ lockedRepo: string | null, disabledReason: string | null }} params */
   repoField(t, { lockedRepo, disabledReason }) {
     const repo = lockedRepo ?? this.newAgentRepo();
     const isAuto = repo === AUTO_REPO;
     const repoSpace = readSpaceRepos().find((s) => s.repo === repo)?.space ?? null;
-    const options = [
-      { value: AUTO_REPO, label: "Auto: Claude picks" },
-      ...getRepoChoices({ listed: this.listedRepos, spaceRepos: readSpaceRepos() }).map((name) => ({ value: name, label: name })),
+    const groups = [
+      { title: "", options: [{ value: AUTO_REPO, label: "Auto: Claude picks" }] },
+      ...getRepoGroups({ listed: this.listedRepos, spaceRepos: readSpaceRepos() })
+        .map((g) => ({ title: g.title, options: g.repos.map((name) => ({ value: name, label: name })) })),
     ];
     return this.pickField(t, {
       id: "repo", label: "Repo", text: isAuto ? (lockedRepo ? "The lead's repo" : "Auto: Claude picks") : repo,
       mark: repoSpace ? this.spaceMark(t, repoSpace) : svg(chromeIcon(isAuto ? "search" : "branch")).size(12).flex_none().text_color(t.muted),
-      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: REPO_PICK_STORE, title: "Repo", value: repo, options, anchor }),
+      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: REPO_PICK_STORE, title: "Repo", value: repo, groups, anchor }),
       disabledReason,
     });
   }

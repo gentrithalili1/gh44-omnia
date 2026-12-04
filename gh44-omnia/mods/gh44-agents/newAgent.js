@@ -49,10 +49,29 @@ export const readSpaceRepo = (value) => {
   return repo ? { repo, main } : null;
 };
 
-// The repos the Repo select lists: the repos folder's, and those of open spaces, sorted.
-/** @param {{ listed: string[], spaceRepos: SpaceRepo[] }} params @returns {string[]} */
-export const getRepoChoices = ({ listed, spaceRepos }) =>
-  [...new Set([...listed, ...spaceRepos.map((s) => s.repo)].filter(Boolean))].sort((x, y) => x.localeCompare(y));
+const TOP_FOLDER = "Repos folder";
+const OPEN_SPACES = "Open spaces";
+
+// The Repo select's groups: the repos folder's repos (omnia-work --list-repos: paths relative to
+// it) under their parent folder, its own top level first; then open spaces' repos it doesn't hold.
+// A name in two folders shows once, as omnia-work finds repos by name.
+/** @param {{ listed: string[], spaceRepos: SpaceRepo[] }} params @returns {{ title: string, repos: string[] }[]} */
+export const getRepoGroups = ({ listed, spaceRepos }) => {
+  /** @type {Map<string, string>} */
+  const folderOf = new Map();
+  for (const path of [...listed].sort((x, y) => x.localeCompare(y))) {
+    const parts = path.split("/").filter(Boolean);
+    const name = parts.pop();
+    if (name && !folderOf.has(name)) folderOf.set(name, parts.join("/") || TOP_FOLDER);
+  }
+  for (const s of spaceRepos) if (s.repo && !folderOf.has(s.repo)) folderOf.set(s.repo, OPEN_SPACES);
+  const rank = (/** @type {string} */ title) => (title === TOP_FOLDER ? 0 : title === OPEN_SPACES ? 2 : 1);
+  const titles = [...new Set(folderOf.values())].sort((x, y) => rank(x) - rank(y) || x.localeCompare(y));
+  return titles.map((title) => ({
+    title,
+    repos: [...folderOf].filter(([, folder]) => folder === title).map(([name]) => name).sort((x, y) => x.localeCompare(y)),
+  }));
+};
 
 // The select's default: the focused (or the box's own) space's repo, else Auto.
 /** @param {{ space: string | null, spaceRepos: SpaceRepo[] }} params */

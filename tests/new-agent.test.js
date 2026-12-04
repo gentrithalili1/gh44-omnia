@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getStartPlan, getChildPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoChoices, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
+  getStartPlan, getChildPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
   AUTO_REPO, DEFAULT_NAME,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
@@ -77,8 +77,14 @@ test("a space's repo from the spaces list's store: this computer's only, bare re
   assert.equal(readSpaceRepo(undefined), null);
 });
 
-test("the Repo select: the repos folder's and open spaces' repos, sorted once; the space's repo by default", () => {
-  assert.deepEqual(getRepoChoices({ listed: ["web", "docs"], spaceRepos: SPACE_REPOS }), ["api", "docs", "web"]);
+test("the Repo select: repos grouped by parent folder, top level first, open spaces' others last; the space's repo by default", () => {
+  assert.deepEqual(getRepoGroups({ listed: ["web", "docs", "Work/billing", "Personal/gh44/omnia", "Work/web"], spaceRepos: SPACE_REPOS }), [
+    { title: "Repos folder", repos: ["docs", "web"] },
+    { title: "Personal/gh44", repos: ["omnia"] },
+    { title: "Work", repos: ["billing"] },
+    { title: "Open spaces", repos: ["api"] },
+  ]);
+  assert.deepEqual(getRepoGroups({ listed: [], spaceRepos: [] }), []);
   assert.equal(getDefaultRepo({ space: "wt", spaceRepos: SPACE_REPOS }), "web");
   assert.equal(getDefaultRepo({ space: null, spaceRepos: SPACE_REPOS }), AUTO_REPO);
 });

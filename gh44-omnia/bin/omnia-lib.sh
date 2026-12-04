@@ -33,12 +33,21 @@ repos_folder() {
   return 0
 }
 
-# The repos in the repos folder, one name per line: its folders with a .git, 1 to 3 deep.
-list_repos() {
-  local root
+# The repos in the repos folder, one path per line relative to it: its folders with a .git, 1 to 3 deep.
+list_repo_paths() {
+  local root path
   root=$(repos_folder)
+  root=${root%/}
   [ -d "$root" ] || return 0
-  find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2> /dev/null | sed -E 's#/\.git$##; s#.*/##' | sort -u
+  find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2> /dev/null | while IFS= read -r path; do
+    path=${path%/.git}
+    printf '%s\n' "${path#"$root"/}"
+  done | sort -u
+}
+
+# The repos in the repos folder, one name per line.
+list_repos() {
+  list_repo_paths | sed -E 's#.*/##' | sort -u
 }
 
 # A folder's main checkout; fails when the folder is not in a git repo.

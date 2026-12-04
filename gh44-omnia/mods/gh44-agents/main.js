@@ -67,8 +67,12 @@ const MENU_FRAME = 10;
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 360, height: 150 };
-// Tall enough for a grown task and its /skill suggestions, the Repo and Lead selects and New worktree.
-const NEW_AGENT_BOX = { width: 560, height: 420 };
+// Tall enough for the task at its tallest, the Lead and Repo selects and New worktree; the task
+// shrinks (to its min) while its /skill suggestions show.
+const NEW_AGENT_BOX = { width: 560, height: 500 };
+// The task's height in px: dragged by its bottom edge, between min and max.
+const TASK_HEIGHT = { initial: 96, min: 56, max: 200 };
+const TASK_GRIP_PX = 8;
 // The New agent box's Repo and Lead selects open the Omnia panel's own select menu (gh44-omnia's
 // props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
 const REPO_PICK_STORE = "omnia.agents.new.repo";
@@ -919,9 +923,11 @@ export default class Agents extends View {
       this.skillScroll.scroll_to_item(this.skillIndex);
       cx.notify();
     };
-    return v_flex().gap(4)
-      .child(div().text_size(10.5).text_color(t.dim).child("Task"))
-      .child(div().px(8).py(5).rounded(6).border(1).border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
+    return v_flex().gap(4).min_h(0).flex_shrink(1)
+      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim)
+        .child("Task").child("↵ start · ⇧↵ new line · / skills"))
+      .child(v_flex().relative().h(this.taskHeight).min_h(TASK_HEIGHT.min).flex_shrink(1).px(8).py(5).rounded(6).border(1)
+        .border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
         .when(!isOpen, (el) => el.key_context(TASK_CONTEXT)
           .on_action("task-start", () => this.handleNewAgent())
           .on_action("task-newline", (_e, cx) => { this.taskInput.replace("\n"); cx.notify(); }))
@@ -930,7 +936,8 @@ export default class Agents extends View {
           .on_action("skill-next", (_e, cx) => move(1, cx))
           .on_action("skill-pick", (_e, cx) => { this.handlePickSkill(matches[picked]); cx.notify(); })
           .on_action("skill-dismiss", (_e, cx) => { this.dismissedQuery = this.queryKey(); cx.notify(); }))
-        .child(Textarea.new(this.taskInput).w_full().text_size(12.5).text_color(t.foreground)))
+        .child(Textarea.new(this.taskInput).size_full().text_size(12.5).text_color(t.foreground))
+        .child(this.taskGrip(t)))
       .when(isOpen, (el) => el.child(v_flex().p(3).rounded(6).border(1).border_color(t.border).bg(t.popover)
         // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
         .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
@@ -944,6 +951,32 @@ export default class Agents extends View {
             .child(div().flex_1().min_w(0).truncate().child(`/${name}`)))))
           .when(matches.length > SKILL_ROWS, (list) => list.child(Scrollbar.vertical("skill-list").absolute().inset_0())))
         .child(div().px(6).pt(3).text_size(10).text_color(t.dim).child(`${matches.length} ${matches.length === 1 ? "skill" : "skills"} · ↑↓ move · ↵ or tab pick · esc hide`))));
+  }
+
+  // The task's bottom edge: drag it to make the task taller or shorter. The box follows the pointer
+  // anywhere in the window until the button goes up.
+  /** @param {Record<string, `#${string}`>} t The theme colors. */
+  taskGrip(t) {
+    return h_flex().id("task-grip").absolute().left(0).right(0).bottom(0).h(TASK_GRIP_PX).justify_center().items_end().pb(2)
+      .cursor_ns_resize().tooltip("Drag to resize")
+      .on_mouse_down("left", (e, cx) => {
+        this.taskDrag = { startY: e.position.y, startHeight: this.taskHeight };
+        cx.stop_propagation();
+      })
+      .child(div().w(28).h(3).rounded(2).bg(this.taskDrag ? t.accent : t.border));
+  }
+
+  /** @param {{ y: number }} params */
+  handleTaskDrag({ y }) {
+    if (!this.taskDrag) return;
+    const { startY, startHeight } = this.taskDrag;
+    this.taskHeight = Math.min(TASK_HEIGHT.max, Math.max(TASK_HEIGHT.min, startHeight + y - startY));
+  }
+
+  // A labelled group of fields.
+  /** @param {any} t @param {{ title: string }} params */
+  section(t, { title }) {
+    return v_flex().gap(8).child(div().text_size(10.5).font_medium().text_color(t.dim).child(title));
   }
 
   renderRename(t) {
@@ -962,7 +995,10 @@ export default class Agents extends View {
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null }, cx) {
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
-    this.taskInput.set_auto_grow(4, 8);
+    this.taskHeight = TASK_HEIGHT.initial;
+    // A drag of the task's bottom edge: where the pointer and the height were at its press.
+    /** @type {{ startY: number, startHeight: number } | null} */
+    this.taskDrag = null;
     // An Omnia row: its start, handed back to the panel when no lead takes it (gh44-omnia openRowBox).
     this.rowStart = row;
     // The lead brief, read fresh each time the box opens, for Start as lead's first message.
@@ -1241,20 +1277,30 @@ export default class Agents extends View {
       }
     })();
     return v_flex().id("new-agent").size_full().p(16).gap(14).bg(t.popover).text_size(12.5)
+      .on_window_mouse_move((e, cx) => {
+        if (!this.taskDrag) return;
+        if (e.pressed_button !== "left") { this.taskDrag = null; cx.notify(); return; }
+        this.handleTaskDrag({ y: e.position.y });
+        cx.notify();
+      })
+      .on_window_mouse_up("left", (_e, cx) => { if (this.taskDrag) { this.taskDrag = null; cx.notify(); } })
       .child(this.boxHeader(t, {
         title: isMachine ? `New agent on ${machineName(machine || null)}` : "New agent",
         // Claude's own icon, as a running Claude agent's row shows it.
         mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
       }))
       .child(this.taskField(t))
-      .child(h_flex().gap(10)
-        .when(!isRemote, (el) => el.child(this.repoField(t, repoLock)))
-        .child(this.leadField(t)))
-      .when(!isRemote, (el) => el.child(this.worktreeCheck(t, {
-        isOn: worktreeOff === null && isWorktree,
-        label: this.rowStart ? `New worktree · ${worktreeName}` : "New worktree",
-        disabledReason: worktreeOff,
-      })))
+      // Where it starts, in the order one decides it: the Lead first (under a lead, Repo and New
+      // worktree follow from it), then the Repo and, under it, New worktree.
+      .child(this.section(t, { title: "Where it starts" }).flex_none()
+        .child(h_flex().gap(10)
+          .child(this.leadField(t))
+          .when(!isRemote, (el) => el.child(this.repoField(t, repoLock))))
+        .when(!isRemote, (el) => el.child(this.worktreeCheck(t, {
+          isOn: worktreeOff === null && isWorktree,
+          label: this.rowStart ? `New worktree · ${worktreeName}` : "New worktree",
+          disabledReason: worktreeOff,
+        }))))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: preview, label: "Start ↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }

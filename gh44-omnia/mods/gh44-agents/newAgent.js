@@ -58,6 +58,25 @@ export const getRepoChoices = ({ listed, spaceRepos }) =>
 /** @param {{ space: string | null, spaceRepos: SpaceRepo[] }} params */
 export const getDefaultRepo = ({ space, spaceRepos }) => spaceRepos.find((s) => s.space === space)?.repo ?? AUTO_REPO;
 
+// The Repo select, locked (shown, not pickable): an Omnia row's on its own repo, else under a lead
+// on the lead's repo (its child starts in the lead's checkout); null where it's free to pick.
+/** @param {{ leadRepo: string | null, isLeadPicked: boolean, rowRepo: string | null }} params */
+export const getRepoLock = ({ leadRepo, isLeadPicked, rowRepo }) => {
+  if (rowRepo !== null) return { lockedRepo: rowRepo, disabledReason: "A row starts in its own repo" };
+  if (isLeadPicked) return { lockedRepo: leadRepo ?? AUTO_REPO, disabledReason: "Under a lead: it starts in the lead's repo" };
+  return { lockedRepo: null, disabledReason: null };
+};
+
+// Why New worktree is off and can't be picked, or null where it can: a lead starts its children's
+// worktrees itself; a row only when its ticket can have one; under a lead a ticket in the task decides.
+/** @param {{ isLead: boolean, isUnderLead: boolean, row: { canWorktree?: boolean } | null }} params @returns {string | null} */
+export const getWorktreeOffReason = ({ isLead, isUnderLead, row }) => {
+  if (isLead) return "A lead starts its children's worktrees itself";
+  if (row) return row.canWorktree ? null : "This row's ticket gets no worktree";
+  if (isUnderLead) return "Under a lead: a ticket in the task gets its own worktree";
+  return null;
+};
+
 // New worktree's default: on for a ticket or PR link, off for plain words.
 /** @param {string} task */
 export const hasWorkLink = (task) => PR.test(task) || getTicket(task) !== null;

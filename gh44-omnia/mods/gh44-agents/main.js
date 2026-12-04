@@ -20,7 +20,7 @@ import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT
 import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
-  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoChoices, getDefaultRepo, hasWorkLink,
+  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoChoices, getDefaultRepo, hasWorkLink, getRepoLock, getWorktreeOffReason,
   AUTO_REPO, DEFAULT_NAME,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
@@ -75,6 +75,8 @@ const REPO_PICK_STORE = "omnia.agents.new.repo";
 // The Lead select: none, start as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const NO_LEAD = "none";
+// A select or check that doesn't apply now: shown dimmed, not hidden.
+const DISABLED_OPACITY = 0.5;
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
 const WORKTREE_WHERE = "worktree";
 const AS_LEAD = "asLead";
@@ -1118,18 +1120,21 @@ export default class Agents extends View {
     });
   }
 
-  // A labelled select, as the Omnia panel draws one: a mark, its value and a chevron.
-  pickField(t, { id, label, text, mark = null, onOpen }) {
+  // A labelled select, as the Omnia panel draws one: a mark, its value and a chevron. Disabled: dimmed,
+  // its reason as a tooltip, and a click does nothing.
+  pickField(t, { id, label, text, mark = null, onOpen, disabledReason = null }) {
     let anchor = null;
+    const isDisabled = disabledReason !== null;
     return v_flex().flex_1().min_w(0).gap(4)
       .child(div().text_size(10.5).text_color(t.dim).child(label))
       .child(h_flex().id(`pick-${id}`).h(28).px(8).gap(7).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
-        .cursor_pointer().hover((s) => s.bg(t.hover))
         .on_mouse_down("left", (e, cx) => {
           anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
           cx.stop_propagation();
         })
-        .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor); })
+        .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY).tooltip(disabledReason ?? ""))
+        .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor); }))
         .when(Boolean(mark), (el) => el.child(mark))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(text))
         .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted)));
@@ -1154,10 +1159,11 @@ export default class Agents extends View {
     });
   }
 
-  // The Repo select: Auto (Claude picks), then the repos folder's repos and open spaces'.
-  /** @param {any} t */
-  repoField(t) {
-    const repo = this.newAgentRepo();
+  // The Repo select: Auto (Claude picks), then the repos folder's repos and open spaces'. Locked
+  // (shown, not pickable) under a lead, on its repo, and for an Omnia row, on the row's.
+  /** @param {any} t @param {{ lockedRepo: string | null, disabledReason: string | null }} params */
+  repoField(t, { lockedRepo, disabledReason }) {
+    const repo = lockedRepo ?? this.newAgentRepo();
     const isAuto = repo === AUTO_REPO;
     const repoSpace = readSpaceRepos().find((s) => s.repo === repo)?.space ?? null;
     const options = [
@@ -1165,19 +1171,22 @@ export default class Agents extends View {
       ...getRepoChoices({ listed: this.listedRepos, spaceRepos: readSpaceRepos() }).map((name) => ({ value: name, label: name })),
     ];
     return this.pickField(t, {
-      id: "repo", label: "Repo", text: isAuto ? "Auto: Claude picks" : repo,
+      id: "repo", label: "Repo", text: isAuto ? (lockedRepo ? "The lead's repo" : "Auto: Claude picks") : repo,
       mark: repoSpace ? this.spaceMark(t, repoSpace) : svg(chromeIcon(isAuto ? "search" : "branch")).size(12).flex_none().text_color(t.muted),
       onOpen: (/** @type {any} */ anchor) => this.openPick({ store: REPO_PICK_STORE, title: "Repo", value: repo, options, anchor }),
+      disabledReason,
     });
   }
 
-  // New worktree: a check with its label; a click sets it for good.
-  /** @param {any} t @param {{ isOn: boolean, label: string }} params */
-  worktreeCheck(t, { isOn, label }) {
+  // New worktree: a check with its label; a click sets it for good. Disabled: dimmed, off, its reason as a tooltip.
+  /** @param {any} t @param {{ isOn: boolean, label: string, disabledReason?: string | null }} params */
+  worktreeCheck(t, { isOn, label, disabledReason = null }) {
+    const isDisabled = disabledReason !== null;
     return h_flex().id("new-worktree").role("check_box").accessibility_label("New worktree").h(24).gap(7).items_center().self_start()
-      .cursor_pointer().text_size(12.5).text_color(t.foreground)
+      .text_size(12.5).text_color(t.foreground)
       .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { this.worktreeChoice = !isOn; cx.notify(); })
+      .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY).tooltip(disabledReason ?? ""))
+      .when(!isDisabled, (el) => el.cursor_pointer().on_click((_e, cx) => { this.worktreeChoice = !isOn; cx.notify(); }))
       .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(4).border(1)
         .border_color(isOn ? t.accent : t.input).bg(isOn ? t.accent : t.background)
         .when(isOn, (el) => el.child(svg(icon("tick")).size(10).text_color(t.accent_foreground))))
@@ -1194,11 +1203,13 @@ export default class Agents extends View {
     const isWorktree = this.isWorktreeOn();
     const rowSpace = spaces().find((x) => x.id === space) ?? null;
     const worktreeName = this.rowStart?.worktreeName ?? "";
-    // The repo and New worktree: not on another machine (opened on this computer: ""), nor under a
-    // lead (its pane opens beside it), and a row's repo is fixed. A lead gets no worktree.
+    // The repo and New worktree: not on another machine (opened on this computer: ""). Shown but
+    // disabled, with the reason, where they don't apply: under a lead (its pane opens beside it, in
+    // its repo), a row's fixed repo, and a lead's worktree (it starts its children's itself).
     const isRemote = Boolean(machine);
-    const hasRepo = !isRemote && !under && !this.rowStart;
-    const hasWorktree = !isRemote && !this.isLead && (this.rowStart ? Boolean(this.rowStart.canWorktree) : !under);
+    const leadRepo = under ? getDefaultRepo({ space: under.space, spaceRepos: readSpaceRepos() }) : null;
+    const repoLock = getRepoLock({ leadRepo, isLeadPicked: Boolean(under), rowRepo: this.rowStart ? this.rowRepo ?? this.newAgentRepo() : null });
+    const worktreeOff = getWorktreeOffReason({ isLead: this.isLead, isUnderLead: Boolean(under), row: this.rowStart });
     const preview = (() => {
       if (!plan) return this.isLead ? "A lead needs a task" : "A new space needs a task";
       switch (plan.kind) {
@@ -1229,11 +1240,12 @@ export default class Agents extends View {
       }))
       .child(this.taskField(t))
       .child(h_flex().gap(10)
-        .when(hasRepo, (el) => el.child(this.repoField(t)))
+        .when(!isRemote, (el) => el.child(this.repoField(t, repoLock)))
         .child(this.leadField(t)))
-      .when(hasWorktree, (el) => el.child(this.worktreeCheck(t, {
-        isOn: isWorktree,
+      .when(!isRemote, (el) => el.child(this.worktreeCheck(t, {
+        isOn: worktreeOff === null && isWorktree,
         label: this.rowStart ? `New worktree · ${worktreeName}` : "New worktree",
+        disabledReason: worktreeOff,
       })))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: preview, label: "Start ↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));

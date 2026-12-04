@@ -1067,7 +1067,8 @@ export default class Agents extends View {
     return this.worktreeChoice ?? hasWorkLink(this.taskInput.value());
   }
 
-  // What Start does now, or null while it can't: a new space and a lead need a task.
+  // What Start does now, or null while it can't: a lead needs a task. A new space starts without one
+  // (omnia-work names a worktree's branch work-<id>; Auto with no task asks you for the repo).
   newAgentPlan() {
     const { machine, space } = props().newAgent;
     const { asLead, lead } = this.newAgentLead();
@@ -1080,7 +1081,7 @@ export default class Agents extends View {
       task, repo, isRepoPicked: repo !== this.defaultRepo, isWorktree: this.isWorktreeOn(), isLead: asLead,
       spaceRepos: readSpaceRepos(), ownSpace: space ?? null, machine,
     });
-    return (plan.kind === "work" || asLead) && !task ? null : plan;
+    return asLead && !task ? null : plan;
   }
 
   handleNewAgent() {
@@ -1211,7 +1212,7 @@ export default class Agents extends View {
     const repoLock = getRepoLock({ leadRepo, isLeadPicked: Boolean(under), rowRepo: this.rowStart ? this.rowRepo ?? this.newAgentRepo() : null });
     const worktreeOff = getWorktreeOffReason({ isLead: this.isLead, isUnderLead: Boolean(under), row: this.rowStart });
     const preview = (() => {
-      if (!plan) return this.isLead ? "A lead needs a task" : "A new space needs a task";
+      if (!plan) return "A lead needs a task";
       switch (plan.kind) {
         case "machine": return `New space on ${machineName(machine || null)}`;
         case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${spaces().find((x) => x.id === plan.space)?.name ?? ""}`;

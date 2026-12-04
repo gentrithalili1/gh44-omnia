@@ -1,18 +1,23 @@
 // The New agent box (⌘⇧N): what a start does and what the new agent is called. Pure, so tests/
 // can load it without Herdr.
-// Where it starts:
-// - "auto": omnia-work --repo auto. Claude picks the repo in your repos folder from the ticket or
-//   the task; a worktree as a new space.
-// - "space": a Claude tab in the picked space (or, opened on a machine, a new space there).
+// Where it starts: the Repo select (a repo in your repos folder, the focused space's by default, or
+// Auto: Claude picks) and the New worktree check (on by default for a ticket or PR link).
+// - New worktree: omnia-work makes a worktree of the repo and opens it as a new space.
+// - No worktree: a Claude tab in an open space of the repo, else omnia-work --no-worktree opens a
+//   new space in the repo's main checkout.
+// A PR link always starts in its own repo; a ticket picks its repo (Claude reads it) unless you
+// picked one in the select. A lead never gets a worktree: it starts its children's itself.
 // Its name: a few words of the task at once, then Haiku's short title.
 
-/** @typedef {"auto" | "space"} StartWhere */
 /**
  * @typedef {{ kind: "tab", space: string }
  *   | { kind: "machine", machine: string }
  *   | { kind: "work", args: string[], what: string, how: string }} StartPlan
  */
+// A local space's repo, as the omnia spaces list knows it: its name and main checkout.
+/** @typedef {{ space: string, repo: string, main: string, isWorktree: boolean }} SpaceRepo */
 
+export const AUTO_REPO = "auto";
 const PR = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/;
 const LINEAR = /linear\.app\/[\w-]+\/issue\/([A-Za-z]+-\d+)/;
 // Capitals only: in pasted prose, "covid-19" is no ticket.
@@ -30,26 +35,68 @@ export const DEFAULT_NAME = "New agent";
 /** @param {string} text */
 const getTicket = (text) => (text.match(LINEAR)?.[1] ?? text.match(TICKET)?.[1])?.toUpperCase() ?? null;
 
+// A space's repo from the omnia spaces list's store (omnia.space.repos): [machine, git common
+// dir]. Only this computer's, since the repos folder is here. "/c/web/.git" -> web in /c/web;
+// a bare "/c/web.git" or "/c/web/.bare" -> web.
+/** @param {unknown} value @returns {{ repo: string, main: string } | null} */
+export const readSpaceRepo = (value) => {
+  let parsed = value;
+  try { parsed = typeof value === "string" ? JSON.parse(value) : value; } catch { return null; }
+  if (!Array.isArray(parsed) || parsed[0] || typeof parsed[1] !== "string") return null;
+  const common = parsed[1].replace(/\/+$/, "");
+  const main = common.replace(/\/(\.git|\.bare)$/, "");
+  const repo = (main.split("/").pop() ?? "").replace(/\.git$/, "");
+  return repo ? { repo, main } : null;
+};
+
+// The repos the Repo select lists: the repos folder's, and those of open spaces, sorted.
+/** @param {{ listed: string[], spaceRepos: SpaceRepo[] }} params @returns {string[]} */
+export const getRepoChoices = ({ listed, spaceRepos }) =>
+  [...new Set([...listed, ...spaceRepos.map((s) => s.repo)].filter(Boolean))].sort((x, y) => x.localeCompare(y));
+
+// The select's default: the focused (or the box's own) space's repo, else Auto.
+/** @param {{ space: string | null, spaceRepos: SpaceRepo[] }} params */
+export const getDefaultRepo = ({ space, spaceRepos }) => spaceRepos.find((s) => s.space === space)?.repo ?? AUTO_REPO;
+
+// New worktree's default: on for a ticket or PR link, off for plain words.
+/** @param {string} task */
+export const hasWorkLink = (task) => PR.test(task) || getTicket(task) !== null;
+
+// An open space of the repo: the box's own when it is one, else its main checkout's, else a worktree's.
+/** @param {{ repo: string, spaceRepos: SpaceRepo[], ownSpace: string | null }} params @returns {string | null} */
+const findRepoSpace = ({ repo, spaceRepos, ownSpace }) => {
+  const open = spaceRepos.filter((s) => s.repo === repo);
+  return (open.find((s) => s.space === ownSpace) ?? open.find((s) => !s.isWorktree) ?? open[0])?.space ?? null;
+};
+
 /**
- * @param {{ task: string, where: StartWhere, space: string | null, machine?: string | null }} params
+ * What Start does. args go to omnia-work, before "--" and the first message.
+ * @param {{ task: string, repo?: string, isRepoPicked?: boolean, isWorktree?: boolean, isLead?: boolean,
+ *   spaceRepos?: SpaceRepo[], ownSpace?: string | null, machine?: string | null }} params
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ task, where, space, machine = null }) => {
+export const getStartPlan = ({ task, repo = AUTO_REPO, isRepoPicked = false, isWorktree = false, isLead = false, spaceRepos = [], ownSpace = null, machine = null }) => {
   if (machine) return { kind: "machine", machine };
-  if (where === "space" && space) return { kind: "tab", space };
   const pr = task.match(PR);
   const ticket = getTicket(task);
-  // Your own words next to the links: Claude picks the repo, not the ticket's label.
+  const target = pr ? pr[1] : ticket && !isRepoPicked ? AUTO_REPO : repo;
+  const isAuto = target === AUTO_REPO;
+  // omnia-work takes a folder too: an open space's main checkout finds a repo outside the repos folder.
+  const repoArg = spaceRepos.find((s) => s.repo === target)?.main ?? target;
+  // Your own words next to a ticket: Claude picks the repo from them too, not only the ticket's label.
   const hasWords = /[A-Za-z]{2,}/.test(task.replace(URL, " ").replace(TICKET, " "));
-  const tail = ["--", task];
-  if (pr) return { kind: "work", what: `PR #${pr[2]}`, how: "the PR's branch", args: ["--repo", pr[1], "--pr", pr[2], ...tail] };
-  if (ticket) {
-    return {
-      kind: "work", what: `Ticket ${ticket}`, how: hasWords ? "Claude picks the repo" : "repo from the ticket",
-      args: ["--repo", "auto", "--branch", ticket, "--linear", ticket, ...(hasWords ? ["--extra"] : []), ...tail],
-    };
+  const linear = ticket && isAuto ? ["--linear", ticket, ...(hasWords ? ["--extra"] : [])] : [];
+  const what = pr ? `PR #${pr[2]}` : ticket ? `Ticket ${ticket}` : "New work";
+  const picks = ticket && isAuto ? (hasWords ? "Claude picks the repo" : "repo from the ticket") : isAuto ? "Claude picks the repo" : target;
+  if (!isWorktree || isLead) {
+    const space = isAuto ? (isLead ? ownSpace : null) : findRepoSpace({ repo: target, spaceRepos, ownSpace });
+    if (space) return { kind: "tab", space };
+    return { kind: "work", what, how: `${picks}, its main checkout`, args: ["--repo", repoArg, ...linear, "--no-worktree"] };
   }
-  return { kind: "work", what: "New work", how: "Claude picks the repo", args: ["--repo", "auto", ...tail] };
+  const how = `${picks}, new worktree`;
+  if (pr) return { kind: "work", what, how: `${target}, the PR's branch`, args: ["--repo", repoArg, "--pr", pr[2]] };
+  if (ticket) return { kind: "work", what, how, args: ["--repo", repoArg, "--branch", ticket, ...linear] };
+  return { kind: "work", what, how, args: ["--repo", repoArg] };
 };
 
 // A child of a lead (omnia-child, a pane in the lead's tab): a ticket in its task gets its own

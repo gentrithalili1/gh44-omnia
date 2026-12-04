@@ -19,7 +19,10 @@ import {
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
-import { getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, DEFAULT_NAME } from "./newAgent.js";
+import {
+  getStartPlan, getChildPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getRepoChoices, getDefaultRepo, hasWorkLink,
+  AUTO_REPO, DEFAULT_NAME,
+} from "./newAgent.js";
 import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -27,8 +30,9 @@ const REQUEST_STORE = "omnia.agents.request";
 const FILLS_STORE = "omnia.space.fills";
 // Names given to machines in the omnia spaces list, keyed by Herdr's name ("" for this computer).
 const MACHINE_NAMES_STORE = "omnia.machine.names";
-// Each space's repo (its git folder), as the omnia spaces list knows it (it writes them): Move to
-// lists an agent's checkout and worktree spaces right after its own.
+// Each space's repo ([machine, git common dir]), as the omnia spaces list knows it (it writes them):
+// the New agent box's Repo select defaults to the focused space's and starts in an open space of it.
+const REPOS_STORE = "omnia.space.repos";
 // Each worktree space's main checkout space, as the omnia spaces list knows it (it writes them).
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
@@ -62,18 +66,17 @@ const MENU_FRAME = 10;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 const VIEW_MENU_BOX = { width: 196, height: 138 };
-const RENAME_BOX = { width: 272, height: 112 };
-// Tall enough for a grown task and its /skill suggestions, and the Space and Lead selects.
-const NEW_AGENT_BOX = { width: 440, height: 320 };
-// The New agent box's Space and Lead selects open the Omnia panel's own select menu (gh44-omnia's
+const RENAME_BOX = { width: 360, height: 150 };
+// Tall enough for a grown task and its /skill suggestions, the Repo and Lead selects and New worktree.
+const NEW_AGENT_BOX = { width: 560, height: 420 };
+// The New agent box's Repo and Lead selects open the Omnia panel's own select menu (gh44-omnia's
 // props().menu popup, as its settings' openSelect does): the pick lands in shared(store).value.
-const SPACE_PICK_STORE = "omnia.agents.new.space";
-const AUTO_SPACE = "auto";
+const REPO_PICK_STORE = "omnia.agents.new.repo";
 // The Lead select: none, start as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const NO_LEAD = "none";
-// The Space select's "New worktree" (opened from an Omnia row whose ticket can have one).
-const WORKTREE_PICK = "worktree";
+// An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
+const WORKTREE_WHERE = "worktree";
 const AS_LEAD = "asLead";
 // omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab.
 // With a branch: a worktree of the given repo (the row's), else of the repo the lead is in.
@@ -84,8 +87,10 @@ const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5 };
 // omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
+// It lists the repos folder's repos for the Repo select too.
 const OPEN_WORK = "omnia-work";
 const OPEN_WORK_MS = 180_000;
+const LIST_REPOS_MS = 10_000;
 const NAME_MS = 60_000;
 // Matches listed at most (the list scrolls), and the rows it shows at once.
 const SKILL_SUGGESTIONS = 100;
@@ -294,6 +299,28 @@ function spaceFolder(space) {
   return (s && (panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder)) || "";
 }
 
+// This computer's spaces' repos (the omnia spaces list's store); a worktree space has a parent.
+/** @returns {import("./newAgent.js").SpaceRepo[]} */
+function readSpaceRepos() {
+  const repos = /** @type {Record<string, unknown>} */ (shared(REPOS_STORE) ?? {});
+  const parents = /** @type {Record<string, string>} */ (shared(PARENTS_STORE) ?? {});
+  return spaces().filter((s) => !s.machine).flatMap((s) => {
+    const known = readSpaceRepo(repos[s.id]);
+    return known ? [{ space: s.id, ...known, isWorktree: s.id in parents }] : [];
+  });
+}
+
+// The repos in the repos folder (omnia-work --list-repos, in a login shell for its PATH); [] when it can't list them.
+/** @returns {Promise<string[]>} */
+async function loadRepos() {
+  try {
+    const r = await exec("zsh", ["-lc", `${OPEN_WORK} --list-repos`], { timeout: LIST_REPOS_MS });
+    return r.code === 0 ? r.stdout.split("\n").map((line) => line.trim()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
 // The skills a new agent can run: ~/.claude's and its space's repo's, on its machine; [] when they can't be listed.
 /** @param {{ space: string | null, machine: string | null | undefined }} params @returns {Promise<string[]>} */
 async function loadSkills({ space, machine }) {
@@ -328,7 +355,7 @@ export default class Agents extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        // ⌘⇧N (gh44-omnia/keys.json): the New agent box, in the focused space, the repo on Auto.
+        // ⌘⇧N (gh44-omnia/keys.json): the New agent box, the focused space's repo picked.
         // ⌘⇧N on a lead, or on one of its children: the new agent starts under that lead. Read fresh:
         // the copy that gets the command may never have rendered.
         if (command === "new") {
@@ -336,7 +363,7 @@ export default class Agents extends View {
           const at = focused()?.agent ?? "";
           const leadAddress = model.leads.some((l) => l.address === at) ? at : model.leadOf.get(at) ?? null;
           const lead = leadAddress && isLocal(leadAddress) ? leadAddress : null;
-          this.openNewAgent({ space: focused()?.space ?? null, where: "auto", isDialog: true, lead });
+          this.openNewAgent({ space: focused()?.space ?? null, isDialog: true, lead });
         }
         cx.notify();
       }
@@ -399,15 +426,17 @@ export default class Agents extends View {
     }
   }
 
-  // A new agent: a Claude tab in its space, a new space on a machine, or (Auto) a worktree that
-  // omnia-work opens. A lead's first message is the lead brief with the task, so it leads from
-  // the start. A tab starts with the task's first words as its name; Haiku names it a moment later.
-  startNewAgent({ asLead = false, lead = null, branch = null, repo = null, folder = null, space = null, machine = null, where = "space", name, isNamed = true, task = "" }) {
+  // A new agent: a Claude tab in its space, a new space on a machine, or a new space (a worktree,
+  // or the repo's main checkout) that omnia-work opens. The box worked out the plan. A lead's first
+  // message is the lead brief with the task, so it leads from the start. A tab starts with the
+  // task's first words as its name; Haiku names it a moment later.
+  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, branch?: string | null, repo?: string | null, folder?: string | null, name: string, isNamed?: boolean, task?: string }} params */
+  startNewAgent({ plan = null, asLead = false, lead = null, branch = null, repo = null, folder = null, name, isNamed = true, task = "" }) {
     if (lead) {
       void this.startChild({ lead, name, task, branch, repo, folder });
       return;
     }
-    const plan = getStartPlan({ task, where, space, machine });
+    if (!plan) return;
     const first = asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task;
     switch (plan.kind) {
       case "machine":
@@ -421,7 +450,7 @@ export default class Agents extends View {
       }
       case "work":
         notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        void this.openWork({ name, args: plan.args });
+        void this.openWork({ name, args: [...plan.args, "--", ...(first ? [first] : [])] });
         return;
       default: {
         /** @type {never} */
@@ -590,7 +619,7 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...RENAME_BOX, props: { renameAgent: { address } } });
   }
 
-  // The New agent box: from ⌘⇧N (a dialog, Auto, the focused space at hand) or a space's or
+  // The New agent box: from ⌘⇧N (a dialog, the focused space's repo picked) or a space's or
   // machine's + (there).
   openNewAgent({ space = null, machine = null, where = "space", isDialog = false, lead = null }) {
     openOverlay({ mod: "gh44-agents", kind: isDialog ? "dialog" : "popup", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
@@ -839,6 +868,20 @@ export default class Agents extends View {
     closeOverlay(props().overlay);
   }
 
+  // A box's header: an optional mark, its title and a close button (Esc closes it too).
+  /** @param {any} t @param {{ title: string, mark?: any }} params */
+  boxHeader(t, { title, mark = null }) {
+    return h_flex().flex_none().gap(8).items_center()
+      .when(Boolean(mark), (el) => el.child(mark))
+      .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(title))
+      .child(div().id("box-close").role("button").accessibility_label("Close").tooltip("Close").size(24).flex_none().flex()
+        .items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stop)
+        .on_click(() => closeOverlay(props().overlay))
+        .child(svg(icon("x")).size(14)));
+  }
+
   // A small box's footer: a hint, Cancel and the main button (off until it can run).
   boxFooter(t, { hint, label, isReady = true, onSave }) {
     return h_flex().mt(2).gap(6).items_center()
@@ -901,14 +944,17 @@ export default class Agents extends View {
 
   renderRename(t) {
     const { address } = props().renameAgent;
-    return v_flex().id("rename-agent").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
+    return v_flex().id("rename-agent").size_full().p(14).gap(12).bg(t.popover).text_size(12.5)
+      .child(this.boxHeader(t, { title: "Rename agent" }))
       .child(this.field(t, { label: "Agent name", hint: address, input: this.nameInput }))
+      .child(div().flex_1())
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
   }
 
-  // The new agent box: its task (several lines, / suggests skills), its space (Auto: Claude picks
-  // the repo and opens a worktree) and Start as lead. The task names it.
-  // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in.
+  // The new agent box: its task (several lines, / suggests skills), its repo (the focused space's,
+  // or Auto: Claude picks), New worktree and its lead. The task names it.
+  // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in, and the row's
+  // repo is fixed: New worktree, or its repo's space.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null }, cx) {
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a Linear ticket or a PR link. / for skills" });
@@ -921,7 +967,14 @@ export default class Agents extends View {
     void readTextFile(`${appHome()}/${LEAD_BRIEF_FILE}`).then((text) => { this.leadBrief = text; })
       // Unreadable: getLeadPrompt falls back to its short brief.
       .catch(() => { this.leadBrief = null; });
-    setShared(SPACE_PICK_STORE, { value: where === WORKTREE_PICK && row?.canWorktree ? WORKTREE_PICK : space && where === "space" ? space : AUTO_SPACE });
+    // The Repo select starts on the space's repo; a pick of another one wins over a ticket's own.
+    this.defaultRepo = getDefaultRepo({ space, spaceRepos: readSpaceRepos() });
+    setShared(REPO_PICK_STORE, { value: this.defaultRepo });
+    /** @type {string[]} */
+    this.listedRepos = [];
+    // New worktree: null follows the task (on for a ticket or PR link); a click sets it for good.
+    /** @type {boolean | null} */
+    this.worktreeChoice = row ? where === WORKTREE_WHERE && Boolean(row.canWorktree) : null;
     setShared(LEAD_PICK_STORE, { value: lead ?? NO_LEAD });
     this.rowBranch = branch;
     this.rowRepo = repo;
@@ -953,6 +1006,12 @@ export default class Agents extends View {
       this.skills = await loadSkills({ space, machine });
       cx.notify();
     });
+    if (!machine && !row) {
+      cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+        this.listedRepos = await loadRepos();
+        cx.notify();
+      });
+    }
   }
 
   // The /word at the cursor of the first task, as a key: where it starts and what is typed; null for none.
@@ -980,8 +1039,6 @@ export default class Agents extends View {
     this.taskInput.focus();
   }
 
-  // Where it starts: the picked space, or on Auto Claude picks the repo for a worktree. A lead plans
-  // and starts the worktrees itself, so a lead on Auto opens in the box's own space (the focused one).
   // The Lead select: none, start as a lead, or a lead on this computer to start under.
   newAgentLead() {
     const value = /** @type {{ value?: string } | undefined} */ (shared(LEAD_PICK_STORE))?.value;
@@ -994,50 +1051,57 @@ export default class Agents extends View {
     return this.newAgentLead().asLead;
   }
 
-  newAgentWhere() {
-    const picked = shared(SPACE_PICK_STORE)?.value;
-    if (picked === WORKTREE_PICK && this.rowStart?.canWorktree) return { where: /** @type {const} */ ("worktree"), space: null };
-    const space = typeof picked === "string" && spaces().some((x) => x.id === picked) ? picked : null;
-    const own = props().newAgent.space;
-    if (space) return { where: /** @type {const} */ ("space"), space };
-    if (this.isLead && own) return { where: /** @type {const} */ ("space"), space: own };
-    return { where: /** @type {const} */ ("auto"), space: null };
+  // The Repo select's value: a repo name or Auto.
+  newAgentRepo() {
+    const value = /** @type {{ value?: unknown } | undefined} */ (shared(REPO_PICK_STORE))?.value;
+    return typeof value === "string" && value ? value : AUTO_REPO;
   }
 
-  // What Start does now, or null while it can't: Auto and a lead need a task.
+  // New worktree: never for a lead (it starts its children's worktrees itself); a row's only when its
+  // ticket can have one; else the click, or on for a ticket or PR link.
+  isWorktreeOn() {
+    if (this.isLead) return false;
+    if (this.rowStart) return Boolean(this.rowStart.canWorktree) && this.worktreeChoice === true;
+    return this.worktreeChoice ?? hasWorkLink(this.taskInput.value());
+  }
+
+  // What Start does now, or null while it can't: a new space and a lead need a task.
   newAgentPlan() {
-    const { machine } = props().newAgent;
+    const { machine, space } = props().newAgent;
     const { asLead, lead } = this.newAgentLead();
     if (lead) return { kind: /** @type {const} */ ("child") };
-    const where = this.newAgentWhere();
-    // An Omnia row not under a lead: the panel starts it (as a lead too), in its new worktree or the picked space.
-    if (this.rowStart && where.where !== "auto") return { kind: /** @type {const} */ ("row") };
+    // An Omnia row not under a lead: the panel starts it (as a lead too), in its new worktree or its repo's space.
+    if (this.rowStart && (this.isWorktreeOn() || space)) return { kind: /** @type {const} */ ("row") };
     const task = this.taskInput.value().trim();
-    const plan = getStartPlan({ task, where: where.where === "worktree" ? "auto" : where.where, space: where.space, machine });
-    return (plan.kind === "work" || this.isLead) && !task ? null : plan;
+    const repo = this.newAgentRepo();
+    const plan = getStartPlan({
+      task, repo, isRepoPicked: repo !== this.defaultRepo, isWorktree: this.isWorktreeOn(), isLead: asLead,
+      spaceRepos: readSpaceRepos(), ownSpace: space ?? null, machine,
+    });
+    return (plan.kind === "work" || asLead) && !task ? null : plan;
   }
 
   handleNewAgent() {
-    if (!this.newAgentPlan()) return;
-    const { machine } = props().newAgent;
+    const plan = this.newAgentPlan();
+    if (!plan) return;
+    const { space } = props().newAgent;
     const task = this.taskInput.value().trim();
     const { asLead, lead } = this.newAgentLead();
-    const where = this.newAgentWhere();
-    if (this.newAgentPlan()?.kind === "row" && this.rowStart) {
+    const isWorktree = this.isWorktreeOn();
+    if (plan.kind === "row" && this.rowStart) {
       const { skill, target, role, isBackground, store } = this.rowStart;
-      setShared(store, { skill, target, role, isBackground, isWorktree: where.where === "worktree", prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: where.space });
+      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: isWorktree ? null : space });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
     }
     // Under a lead: in a new worktree on the row's (or the task's ticket's) branch, else in the
-    // picked space's folder, else in the lead's checkout.
-    const isRowWorktree = where.where === "worktree";
-    const folder = where.space ? spaceFolder(where.space) : null;
+    // row's space's folder, else in the lead's checkout.
+    const isRowWorktree = Boolean(this.rowStart) && isWorktree;
+    const folder = this.rowStart && space ? spaceFolder(space) : null;
     request({
-      kind: "newAgent", asLead, lead: lead?.address ?? null,
+      kind: "newAgent", asLead, lead: lead?.address ?? null, plan: plan.kind === "child" ? null : plan,
       branch: lead && isRowWorktree ? this.rowBranch : null, repo: lead ? this.rowRepo : null, folder: lead && !isRowWorktree ? folder : null,
-      machine, where: where.where === "worktree" ? "auto" : where.where, space: where.space,
       name: task ? getQuickName(task) : DEFAULT_NAME, isNamed: !task, task,
     });
     closeOverlay(props().overlay);
@@ -1090,37 +1154,65 @@ export default class Agents extends View {
     });
   }
 
+  // The Repo select: Auto (Claude picks), then the repos folder's repos and open spaces'.
+  /** @param {any} t */
+  repoField(t) {
+    const repo = this.newAgentRepo();
+    const isAuto = repo === AUTO_REPO;
+    const repoSpace = readSpaceRepos().find((s) => s.repo === repo)?.space ?? null;
+    const options = [
+      { value: AUTO_REPO, label: "Auto: Claude picks" },
+      ...getRepoChoices({ listed: this.listedRepos, spaceRepos: readSpaceRepos() }).map((name) => ({ value: name, label: name })),
+    ];
+    return this.pickField(t, {
+      id: "repo", label: "Repo", text: isAuto ? "Auto: Claude picks" : repo,
+      mark: repoSpace ? this.spaceMark(t, repoSpace) : svg(chromeIcon(isAuto ? "search" : "branch")).size(12).flex_none().text_color(t.muted),
+      onOpen: (/** @type {any} */ anchor) => this.openPick({ store: REPO_PICK_STORE, title: "Repo", value: repo, options, anchor }),
+    });
+  }
+
+  // New worktree: a check with its label; a click sets it for good.
+  /** @param {any} t @param {{ isOn: boolean, label: string }} params */
+  worktreeCheck(t, { isOn, label }) {
+    return h_flex().id("new-worktree").role("check_box").accessibility_label("New worktree").h(24).gap(7).items_center().self_start()
+      .cursor_pointer().text_size(12.5).text_color(t.foreground)
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { this.worktreeChoice = !isOn; cx.notify(); })
+      .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(4).border(1)
+        .border_color(isOn ? t.accent : t.input).bg(isOn ? t.accent : t.background)
+        .when(isOn, (el) => el.child(svg(icon("tick")).size(10).text_color(t.accent_foreground))))
+      .child(div().min_w(0).truncate().child(label));
+  }
+
   renderNewAgent(t) {
-    const { machine } = props().newAgent;
+    const { machine, space } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
     const model = readModel({ isCollapsed: false });
     this.model = model;
     const plan = this.newAgentPlan();
     const under = this.newAgentLead().lead;
-    const picked = shared(SPACE_PICK_STORE)?.value;
-    const pickedSpace = spaces().find((x) => x.id === picked) ?? null;
-    const startSpace = spaces().find((x) => x.id === this.newAgentWhere().space) ?? null;
-    const isWorktreePick = picked === WORKTREE_PICK && Boolean(this.rowStart?.canWorktree);
-    const worktreeLabel = `New worktree · ${this.rowStart?.worktreeName ?? ""}`;
-    const spaceOptions = [
-      ...(this.rowStart?.canWorktree ? [{ value: WORKTREE_PICK, label: worktreeLabel }] : []),
-      { value: AUTO_SPACE, label: "Auto" },
-      ...spaces().map((x) => ({ value: x.id, label: x.machine ? `${x.name} · ${machineName(x.machine)}` : x.name })),
-    ];
+    const isWorktree = this.isWorktreeOn();
+    const rowSpace = spaces().find((x) => x.id === space) ?? null;
+    const worktreeName = this.rowStart?.worktreeName ?? "";
+    // The repo and New worktree: not on another machine (opened on this computer: ""), nor under a
+    // lead (its pane opens beside it), and a row's repo is fixed. A lead gets no worktree.
+    const isRemote = Boolean(machine);
+    const hasRepo = !isRemote && !under && !this.rowStart;
+    const hasWorktree = !isRemote && !this.isLead && (this.rowStart ? Boolean(this.rowStart.canWorktree) : !under);
     const preview = (() => {
-      if (!plan) return this.isLead ? "A lead needs a task" : "Auto picks the repo from the task";
+      if (!plan) return this.isLead ? "A lead needs a task" : "A new space needs a task";
       switch (plan.kind) {
         case "machine": return `New space on ${machineName(machine || null)}`;
-        case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${startSpace?.name ?? ""}`;
-        case "work": return `${plan.what} · ${plan.how}, new worktree`;
+        case "tab": return `${this.isLead ? "Lead" : "New tab"} in ${spaces().find((x) => x.id === plan.space)?.name ?? ""}`;
+        case "work": return `${plan.what} · ${plan.how}`;
         case "child": {
-          if (isWorktreePick && this.rowBranch) return `A pane beside its lead · worktree ${this.rowBranch}`;
-          if (startSpace) return `A pane beside its lead · in ${startSpace.name}'s folder`;
+          if (this.rowStart && isWorktree && this.rowBranch) return `A pane beside its lead · worktree ${this.rowBranch}`;
+          if (this.rowStart && rowSpace) return `A pane beside its lead · in ${rowSpace.name}'s folder`;
           return `A pane beside its lead · ${getChildPlan({ task: this.taskInput.value() }).how}`;
         }
         case "row": {
           const what = this.isLead ? "Lead" : "New tab";
-          return isWorktreePick ? `${what} in a new worktree ${this.rowStart?.worktreeName ?? ""}` : `${what} in ${startSpace?.name ?? ""}`;
+          return isWorktree ? `${what} in a new worktree ${worktreeName}` : `${what} in ${rowSpace?.name ?? ""}`;
         }
         default: {
           /** @type {never} */
@@ -1129,20 +1221,20 @@ export default class Agents extends View {
         }
       }
     })();
-    return v_flex().id("new-agent").size_full().p(14).gap(12).bg(t.popover).text_size(12.5)
-      .child(h_flex().gap(8).items_center()
+    return v_flex().id("new-agent").size_full().p(16).gap(14).bg(t.popover).text_size(12.5)
+      .child(this.boxHeader(t, {
+        title: isMachine ? `New agent on ${machineName(machine || null)}` : "New agent",
         // Claude's own icon, as a running Claude agent's row shows it.
-        .child(this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground)
-          .child(isMachine ? `New agent on ${machineName(machine || null)}` : "New agent")))
+        mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
+      }))
       .child(this.taskField(t))
-      .child(h_flex().gap(8)
-        .when(!isMachine && (!under || Boolean(this.rowStart)), (el) => el.child(this.pickField(t, {
-          id: "space", label: "Space", text: isWorktreePick ? worktreeLabel : pickedSpace?.name ?? "Auto",
-          mark: pickedSpace ? this.spaceMark(t, pickedSpace.id) : svg(chromeIcon(isWorktreePick ? "branch" : "search")).size(12).flex_none().text_color(t.muted),
-          onOpen: (anchor) => this.openPick({ store: SPACE_PICK_STORE, title: "Space", value: isWorktreePick ? WORKTREE_PICK : pickedSpace?.id ?? AUTO_SPACE, options: spaceOptions, anchor }),
-        })))
+      .child(h_flex().gap(10)
+        .when(hasRepo, (el) => el.child(this.repoField(t)))
         .child(this.leadField(t)))
+      .when(hasWorktree, (el) => el.child(this.worktreeCheck(t, {
+        isOn: isWorktree,
+        label: this.rowStart ? `New worktree · ${worktreeName}` : "New worktree",
+      })))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: preview, label: "Start ↵", isReady: Boolean(plan), onSave: () => this.handleNewAgent() }));
   }

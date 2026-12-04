@@ -14,7 +14,7 @@ import { loadOncallConfig } from "../data.js";
 export const ONCALL_TRIAGE_DIALOG = "oncall-triage";
 // The skill select's pick, read back on every render.
 const SKILL_SELECT = "hub.oncall.manualTriageSkill";
-const DIALOG_SIZE = { width: 520, height: 318 };
+const DIALOG_SIZE = { width: 600, height: 380 };
 const FIELD_LABEL_WIDTH = 64;
 const NOTE_HEIGHT = 96;
 

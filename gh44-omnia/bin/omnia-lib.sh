@@ -14,6 +14,9 @@ fail() { printf '%s: %s\n' "$(basename "$0")" "$*" >&2; exit 1; }
 print_help() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; }
 case "${1:-}" in -h | --help) print_help; exit 0 ;; esac
 
+# need_value "$@": the option in $1 has a value in $2.
+need_value() { [ $# -ge 2 ] || fail "$1 takes a value"; }
+
 expand_home() {
   case $1 in
     "~") printf '%s\n' "$HOME" ;;
@@ -38,7 +41,26 @@ list_repos() {
   find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2> /dev/null | sed -E 's#/\.git$##; s#.*/##' | sort -u
 }
 
-main_checkout() { dirname "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"; }
+# A folder's main checkout; fails when the folder is not in a git repo.
+main_checkout() {
+  local dir
+  dir=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || return 1
+  dirname "$dir"
+}
+
+# fast_forward <main checkout> <branch>: moves a local branch up to origin/<branch> when that is a
+# fast-forward; a branch that has diverged is kept as is, said on stderr.
+fast_forward() {
+  local main=$1 branch=$2 remote="refs/remotes/origin/$2"
+  git -C "$main" show-ref -q --verify "$remote" || return 0
+  if git -C "$main" merge-base --is-ancestor "refs/heads/$branch" "$remote"; then
+    git -C "$main" update-ref "refs/heads/$branch" "$remote" >&2 \
+      || printf 'Could not fast-forward %s from origin: kept as is\n' "$branch" >&2
+  elif ! git -C "$main" merge-base --is-ancestor "$remote" "refs/heads/$branch"; then
+    printf '%s has diverged from origin/%s: kept as is, not fast-forwarded\n' "$branch" "$branch" >&2
+  fi
+  return 0
+}
 
 # A repo's main checkout from a folder, or a repo name in the repos folder (1 to 3 deep).
 repo_dir() {
@@ -62,7 +84,7 @@ worktrees_root() {
 slug() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+|-+$//g'; }
 
 # make_worktree <main checkout> <branch>: prints the worktree's folder. A branch checked out
-# already is reused as is. A new branch starts from the fresh remote default branch; a branch on
+# already is reused as is. A local branch is fast-forwarded from origin when it can be. A new branch starts from the fresh remote default branch; a branch on
 # origin is tracked. A folder left over from a removed worktree is skipped, never deleted.
 make_worktree() {
   local main=$1 branch=$2 existing base folder try n=2
@@ -75,6 +97,7 @@ make_worktree() {
   try=$folder
   while [ -e "$try" ]; do try="$folder-$n"; n=$((n + 1)); done
   if git -C "$main" show-ref -q --verify "refs/heads/$branch"; then
+    fast_forward "$main" "$branch"
     git -C "$main" worktree add -q "$try" "$branch" >&2 || return 1
   elif git -C "$main" show-ref -q --verify "refs/remotes/origin/$branch"; then
     git -C "$main" worktree add -q --track -b "$branch" "$try" "origin/$branch" >&2 || return 1

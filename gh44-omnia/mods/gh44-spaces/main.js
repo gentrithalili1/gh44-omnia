@@ -4,8 +4,9 @@
 // an agent needs you and how many agents it has. Worktrees sit under their checkout. Click to
 // switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
 // drag to reorder within a machine.
-// One mod, four copies: the list, the name and color box (props().edit), the machine name box
-// (props().machineEdit), the space menu (props().spaceMenu) and the machine menu (props().machineMenu).
+// One mod, five copies: the list, the name and color box (props().edit), the machine name box
+// (props().machineEdit), the space menu (props().spaceMenu), the machine menu (props().machineMenu)
+// and the Open worktree dialog (props().worktreeOpen, worktreeDialog.js).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
@@ -15,6 +16,7 @@ import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { MACHINE_NAMES_STORE, getMachineLabel, setMachineName } from "./machineNames.js";
 import { getShortcutLabel } from "./shortcut.js";
+import { WorktreeDialog, openWorktreeDialog } from "./worktreeDialog.js";
 
 const COLORS_STORE = "space.colors";
 // Each space's tile color as drawn here, for the gh44-agents mod.
@@ -188,6 +190,7 @@ export default class Spaces extends View {
     const p = props() ?? {};
     if (p.edit) return this.initEdit(p.edit);
     if (p.machineEdit) return this.initMachineEdit(p.machineEdit.machine);
+    if (p.worktreeOpen) { this.worktreeDialog = new WorktreeDialog({ cx }); return; }
     if (p.spaceMenu || p.machineMenu) return;
     this.hovered = null;
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
@@ -786,13 +789,14 @@ export default class Spaces extends View {
   renderMenu(t) {
     const { id, isRepo, isWorktree } = props().spaceMenu;
     const w = spaces().find((s) => s.id === id);
-    const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { space: id, action } });
+    // New and Remove are Herdr's worktree mod; Open is Omnia's, which can also remove from the list.
+    const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: id, action } });
     const items = [
       { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null } } }) },
       { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
       ...(isRepo ? [
         { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
-        { id: "worktree-open", label: "Open worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("open") },
+        { id: "worktree-open", label: "Open worktree", iconPath: chromeIcon("git-branch"), onPick: () => openWorktreeDialog(id) },
       ] : []),
       { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w), isApart: true },
       ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove"), isApart: true }] : []),
@@ -831,6 +835,7 @@ export default class Spaces extends View {
     if (p.machineEdit) return this.renderMachineEdit(t);
     if (p.spaceMenu) return this.renderMenu(t);
     if (p.machineMenu) return this.renderMachineMenu(t);
+    if (this.worktreeDialog) return this.worktreeDialog.render();
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
     const sp = spaces();

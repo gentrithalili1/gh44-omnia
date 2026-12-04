@@ -25,10 +25,10 @@ while [ $# -gt 0 ]; do
       folder=$(make_worktree "$main" "$3") || fail "could not make the worktree $3 in $(basename "$main")"
       [ -n "$name" ] || name=$3
       shift 3 ;;
-    --folder) folder=$2; shift 2 ;;
-    --name) name=$2; shift 2 ;;
-    --model) model=$2; shift 2 ;;
-    --effort) effort=$2; shift 2 ;;
+    --folder) need_value "$@"; folder=$2; shift 2 ;;
+    --name) need_value "$@"; name=$2; shift 2 ;;
+    --model) need_value "$@"; model=$2; shift 2 ;;
+    --effort) need_value "$@"; effort=$2; shift 2 ;;
     --notify-lead) is_notify=1; shift ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;

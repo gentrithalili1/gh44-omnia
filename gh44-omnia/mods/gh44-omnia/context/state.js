@@ -1,4 +1,4 @@
-// The Overview tab's pure part: the focused agent's links (found the way Lasso finds them: its
+// The Overview tab's pure part: the focused agent's links (found from
 // terminal labels, its Claude transcript and its branch), what Linear and gh say about them, the
 // app link each opens with, the saved summary and the markdown sent to the agent.
 // Pure, so tests/ can load it without Herdr.
@@ -23,7 +23,7 @@ const NOT_TYPED = /^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout
 // A slash command's record: only its args are what you typed ("/debug <Slack link>").
 const SLASH_COMMAND = /^\s*<command-(?:name|message|args)>/;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
-// herdr-link's label value for "not this one".
+// The link.* label value for "not this one".
 const UNLINKED = "none";
 const SECOND_MS = 1000;
 
@@ -118,9 +118,9 @@ const readLabel = ({ labels, slot }) => {
   return link ? [link] : [];
 };
 
-// The agent's links. In priority order: its link.* labels (herdr-link), the transcript (your
+// The agent's links. In priority order: its link.* labels (hc label), the transcript (your
 // prompts and the PRs the session opened), then its branch (the PR on it). The ticket goes as
-// Lasso's detectLinks: a label, a Linear issue your prompts link, the branch's, a bare ID your
+// detectLinks: a label, a Linear issue your prompts link, the branch's, a bare ID your
 // prompts name, then its PR's title. So "SHA-256" in a prompt does not hide the branch's ticket.
 /**
  * @param {Transcript & { labels: Record<string, string>, branch: string | null, pullRequests: { branch: string, url: string, title: string }[] }} params
@@ -374,7 +374,7 @@ const BUILT_IN_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit", "Read", "Glob",
 /** @param {{ savedText: string | null, url: string, entry: SlackReadEntry }} params @returns {Record<string, SlackReadEntry>} */
 export const mergeSlackRead = ({ savedText, url, entry }) => ({ ...readSlackCache(savedText), [url]: entry });
 
-// claude's arguments for one Slack read, close to Lasso's lasso-ask --tools: haiku, only the Slack
+// claude's arguments for one Slack read: haiku, only the Slack
 // connector's two read tools allowed, every write and Claude Code's own tools denied, anything else
 // denied without asking (dontAsk). --restricted: none of your settings (so no permissions.allow,
 // hooks or other tools); the claude.ai connectors still load. No --tools: on Claude Code 2.1.335
@@ -419,7 +419,7 @@ export function readSlackTeams(text) {
   return Object.fromEntries(list.map(toRecord).filter((w) => toText(w.domain) && toText(w.id)).map((w) => [toText(w.domain), toText(w.id)]));
 }
 
-// The link that opens a URL in its app, as lasso-open makes it: linear:// for Linear, slack:// for a
+// The link that opens a URL in its app: linear:// for Linear, slack:// for a
 // Slack workspace the app is signed in to. null: the browser (GitHub has no app for PRs).
 /** @param {{ url: string, slackTeams: Record<string, string> }} params @returns {string | null} */
 export function toAppUrl({ url, slackTeams }) {

@@ -111,9 +111,13 @@ test("a mod folder that is not Omnia's stops the setup before anything is copied
 
 test("typed answers pick the tabs, the sidebar and the skills the rows offer", () => {
   const home = makeHome({ skills: ["gh44-code-review", "my-review"] });
-  // Tabs: GitHub only. Sidebar: off. GitHub skills: my-review only.
-  const r = runSetup({ home, mode: "plain", input: "1\n2\n2\n" });
+  // Repos folder: ~/Code. Tabs: GitHub only. Sidebar: off. GitHub skills: my-review only.
+  const r = runSetup({ home, mode: "plain", input: "~/Code\n1\n2\n2\n" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(readJson(join(home.appHome, "hub", "new-agent.json")), { reposFolder: "~/Code" });
+  assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-child")), "omnia-child is linked");
+  assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-work")), "omnia-work is linked");
+  assert.ok(existsSync(join(home.root, ".claude", "rules", "omnia-agents.md")), "the agent rule is installed");
   const applied = readJson(join(home.appHome, "hub", "applied.json"));
   assert.deepEqual(applied.tabs, { github: true, linear: false, oncall: false });
   assert.equal(applied.sidebar, false);

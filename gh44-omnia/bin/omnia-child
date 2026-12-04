@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# omnia-child [--worktree <repo> <branch> | --folder <dir>] [--name <name>] [--model <model>] [--effort <level>] [task]
+#
+# Starts a Claude agent as a child of the agent that runs this: a pane in its tab, nested under
+# it in the Omnia sidebar. The agent that starts its first child becomes a lead: it gets the lead
+# brief (mods/gh44-agents/lead-brief.md) on stderr, or, with --notify-lead, typed into its session.
+#   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a name in the repos folder)
+#   --folder <dir>              work in <dir> (default: the current folder)
+#   --name <name>               its name until Claude names the session (default: the branch)
+#   --model, --effort           Claude's model and effort (a slash command sent later does not run)
+#   --notify-lead               send a new lead its brief with hc send (Omnia started the child, not the lead)
+# Give the task here, so it is the first message. Prints the child's address (t7): follow it with
+# hc read, hc wait and hc send. It keeps running when its parent ends.
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+parent=${HC_TERMINAL_ID:-}
+[ -n "$parent" ] || fail "run it from an agent in Herdr (no HC_TERMINAL_ID)"
+folder=$PWD name='' model='' effort='' is_notify=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --worktree)
+      [ $# -ge 3 ] || fail "--worktree takes a repo and a branch"
+      main=$(repo_dir "$2") || fail "no repo $2"
+      folder=$(make_worktree "$main" "$3") || fail "could not make the worktree $3 in $(basename "$main")"
+      [ -n "$name" ] || name=$3
+      shift 3 ;;
+    --folder) folder=$2; shift 2 ;;
+    --name) name=$2; shift 2 ;;
+    --model) model=$2; shift 2 ;;
+    --effort) effort=$2; shift 2 ;;
+    --notify-lead) is_notify=1; shift ;;
+    --) shift; break ;;
+    -*) fail "unknown option $1 (see --help)" ;;
+    *) break ;;
+  esac
+done
+task="$*"
+[ -d "$folder" ] || fail "no folder $folder"
+
+# hc names: 1-32 of a-z 0-9 - _, unique among live terminals.
+if [ -z "$name" ]; then
+  branch=$(git -C "$folder" branch --show-current 2> /dev/null || true)
+  case $branch in main | master | develop | '') ;; *) name=$branch ;; esac
+fi
+terminals=$(hc ls --json)
+if [ -n "$name" ]; then
+  name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g' | cut -c1-29)
+  candidate=$name i=2
+  while jq -e --arg n "$candidate" 'any(.terminals[]; .name == $n)' <<< "$terminals" > /dev/null; do
+    candidate="$name-$i" i=$((i + 1))
+  done
+  name=$candidate
+fi
+is_first=$(jq -r --arg p "$parent" '[.terminals[] | select(.parent == $p and (.state // "live") == "live")] | length == 0' <<< "$terminals")
+
+# The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
+read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
+  'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
+[ -n "$space" ] || fail "$parent is not in the Herdr window"
+
+cmd=("${OMNIA_CLAUDE[@]}")
+[ -n "$model" ] && cmd+=(--model "$model")
+[ -n "$effort" ] && cmd+=(--effort "$effort")
+[ -n "$task" ] && cmd+=("$task")
+args=(--json --bg --keep --outlive-parent --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
+[ -n "$name" ] && args+=(--name "$name")
+address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
+
+# The moment this agent becomes a lead: its brief. With --notify-lead, typed into its session.
+if [ "$is_first" = true ]; then
+  brief=$(cat "$OMNIA_APP_HOME/mods/gh44-agents/lead-brief.md" 2> /dev/null \
+    || echo "You are a lead now. Never do the work yourself: every piece goes to a child agent. Report status as a table.")
+  if [ "$is_notify" = 1 ]; then
+    hc send "$parent" "$brief
+
+Omnia just started your first child, $address${name:+ ($name)}." > /dev/null || printf 'Could not send the lead brief to %s\n' "$parent" >&2
+  else
+    printf '%s\n' "$brief" >&2
+  fi
+fi
+printf '%s\n' "$address"

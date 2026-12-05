@@ -2138,7 +2138,7 @@ export default class Hub extends View {
    *   onClick: (cx: import("gpui-kit").Context) => void, scroll?: { handle: any, index: number } | null, isDisabled?: boolean, isLoading?: boolean,
    *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null }} params
    */
-  menuRow({ id, label, actionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
+  menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
@@ -2152,6 +2152,8 @@ export default class Hub extends View {
       .bg(isActive ? t.selected : t.popover).text_color(t.foreground).hover((s) => s.bg(t.selected)).on_click((_e, cx) => onClick(cx))
       .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(14).flex_none().text_color(isChecked ? t.accent : t.dim)))
       .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(11).flex_none().text_color(iconColor ?? t.accent)))
+      // An option's own icon (a path from the mod that opened the menu), as its picker part shows it.
+      .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(13).flex_none().text_color(iconColor ?? t.dim)))
       .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
       // The key that starts it on the selected row.
@@ -2198,7 +2200,7 @@ export default class Hub extends View {
       const isChecked = def.isMulti ? value.includes(o.value) : value === o.value;
       return this.menuRow({
         // The list's own children: a group title (in a combined menu) may sit before them.
-        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked,
+        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked, optionIcon: o.icon ?? null, iconColor: o.iconColor ?? null,
         avatarLogin: PEOPLE_FIELDS.includes(def.field) && o.value !== NO_ASSIGNEE ? o.value : null,
         scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
         onClick: () => {

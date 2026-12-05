@@ -136,6 +136,13 @@ const TASK_KEYS = [
 
 const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
+// A checkout's icon, the same on the destination line and in its picker: a branch for the lead's
+// and the main checkout, a fork for a worktree, with a plus for a new one.
+/** @param {string} value */
+const checkoutIcon = (value) => {
+  if (value === NEW_WORKTREE) return icon("worktree-new");
+  return value === LEAD_CHECKOUT || value === MAIN_CHECKOUT ? chromeIcon("git-branch") : icon("worktree");
+};
 const stop = (_e, cx) => cx.stop_propagation();
 // Event positions are window px; layout is in script px.
 const zoom = () => Number(settings().zoom) || 1;
@@ -1636,8 +1643,9 @@ export default class Agents extends View {
 
   // A part of the destination line: an icon, its text and, when it is a pick, a chevron. The repo's
   // is boxed. onOpen gets the part's box from its mouse down.
-  /** @param {any} t @param {{ id: string, iconPath: string, text: string, color?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
-  destPart(t, { id, iconPath, text, color = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
+  // mark: an element in place of the icon (the agent's own program icon).
+  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
+  destPart(t, { id, iconPath, mark = null, text, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
     let anchor = null;
     return h_flex().id(`dest-${id}`).h(26).px(8).gap(6).items_center().rounded(6)
       .when(isShrinking, (el) => el.flex_shrink(1).min_w(0))
@@ -1650,7 +1658,7 @@ export default class Agents extends View {
         })
         .on_click((_e, cx) => { cx.stop_propagation(); onOpen?.(anchor, cx); }))
       .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
-      .child(svg(iconPath).size(13).flex_none().text_color(color ?? t.dim))
+      .child(mark ?? svg(iconPath).size(13).flex_none().text_color(iconColor ?? color ?? t.dim))
       .child(div().min_w(0).truncate().text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
       .when(Boolean(onOpen), (el) => el.child(svg(icon("chevron")).size(10).flex_none().text_color(t.unknown)));
   }
@@ -1667,7 +1675,9 @@ export default class Agents extends View {
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       if (mainFolder) await this.loadWorktrees(mainFolder);
       const { value, options } = this.checkoutState();
-      this.openPick({ store: CHECKOUT_PICK_STORE, key: "checkout", title: "Checkout", value, options, anchor });
+      const t = theme();
+      const withIcons = options.map((o) => ({ ...o, icon: checkoutIcon(o.value), iconColor: o.value === LEAD_CHECKOUT ? t.ansi3 : null }));
+      this.openPick({ store: CHECKOUT_PICK_STORE, key: "checkout", title: "Checkout", value, options: withIcons, anchor });
       cx.notify();
     });
   }
@@ -1681,7 +1691,7 @@ export default class Agents extends View {
     if (value === NEW_WORKTREE) {
       let anchor = null;
       return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_none().items_center().rounded(6).bg(`${t.accent}1F`)
-        .child(svg(chromeIcon("git-branch")).size(13).flex_none().text_color(t.accent))
+        .child(svg(icon("worktree-new")).size(13).flex_none().text_color(t.accent))
         .child(div().w(150).on_mouse_down("left", stop)
           .child(Input.new(this.branchInput).w_full().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground)))
         .child(div().id("worktree-pick").role("button").accessibility_label("Checkout").tooltip("Checkout")
@@ -1694,8 +1704,11 @@ export default class Agents extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor, cx); })
           .child(svg(icon("chevron")).size(10)));
     }
-    if (worktree) return this.destPart(t, { id: "checkout", iconPath: chromeIcon("git-branch"), text: worktree.branch, isMono: true, isShrinking: true, onOpen });
-    return this.destPart(t, { id: "checkout", iconPath: chromeIcon("folder"), text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen });
+    if (worktree) return this.destPart(t, { id: "checkout", iconPath: checkoutIcon(value), text: worktree.branch, isMono: true, isShrinking: true, onOpen });
+    return this.destPart(t, {
+      id: "checkout", iconPath: checkoutIcon(value), iconColor: value === LEAD_CHECKOUT ? t.ansi3 : null,
+      text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen,
+    });
   }
 
   // Where it starts: repo / checkout → where it opens, then the folder and why each part is what it is.
@@ -1716,23 +1729,28 @@ export default class Agents extends View {
       spaceName: opensKind === "tab" && plan?.kind === "tab" ? spaceName(plan.space) : opensKind === "row" ? spaceName(rowSpace) ?? spaceName(focused()?.space ?? null) : null,
     });
     const leadColor = asLead || lead ? t.ansi3 : null;
-    const opensIcon = lead ? chromeIcon("panel-right") : asLead ? icon("crown") : opensKind === "tab" || (opensKind === "row" && !isWorktree) ? chromeIcon("terminal") : chromeIcon("folder-plus");
+    const opensIcon = lead ? chromeIcon("panel-right") : asLead ? icon("crown") : icon("agent");
+    // On its own it opens as an agent: Claude's icon, as the box's title shows it.
+    const claude = agents().find((a) => a.program?.key === "claude")?.program ?? null;
+    const agentMark = lead || asLead ? null : this.agentIcon(t, { program: claude, size: 13 });
     // On its own: where it would open without a lead.
     const ownPlan = machine || this.rowStart ? null : getStartPlan({
       task: this.taskInput.value().trim(), repo, checkout: this.startCheckout({ ...checkout, value: checkout.value === LEAD_CHECKOUT ? MAIN_CHECKOUT : checkout.value }),
       spaceRepos: readSpaceRepos(), ownSpace: space ?? null,
     });
     const options = [
-      { value: NO_LEAD, label: ownPlan?.kind === "tab" ? getOpensLabel({ kind: "tab", spaceName: spaceName(ownPlan.space) }) : getOpensLabel({ kind: "work" }) },
-      { value: AS_LEAD, label: "As a lead" },
+      { value: NO_LEAD, label: ownPlan?.kind === "tab" ? getOpensLabel({ kind: "tab", spaceName: spaceName(ownPlan.space) }) : getOpensLabel({ kind: "work" }),
+        icon: claude?.icon && claude.tint ? claude.icon : icon("agent"), iconColor: claude?.icon && claude.tint ? claude.color ?? null : null },
+      { value: AS_LEAD, label: "As a lead", icon: icon("crown"), iconColor: t.ansi3 },
     ];
     const leads = (this.model?.leads ?? []).filter((l) => isLocal(l.address)).map((l) => ({ address: l.address, name: l.name, repo: this.leadRepo(l) }));
     const leadValue = asLead ? AS_LEAD : lead?.address ?? NO_LEAD;
     const opensPart = this.destPart(t, {
-      id: "opens", iconPath: opensIcon, text: opens, color: leadColor, isShrinking: true,
+      id: "opens", iconPath: opensIcon, mark: agentMark, text: opens, color: leadColor, isShrinking: true,
       onOpen: machine ? null : (anchor) => this.openPick({
         store: LEAD_PICK_STORE, key: "lead", title: "Opens as", value: leadValue, anchor,
-        groups: [{ title: "", options }, ...getLeadGroups({ repo, leads })],
+        groups: [{ title: "", options }, ...getLeadGroups({ repo, leads })
+          .map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, icon: chromeIcon("panel-right"), iconColor: t.ansi3 })) }))],
       }),
     });
     if (machine) {
@@ -1747,7 +1765,7 @@ export default class Agents extends View {
     return v_flex().flex_none().px(12).py(10).gap(6).rounded(8).border(1).border_color(t.border).bg(t.hover)
       .child(h_flex().gap(4).items_center().min_w(0)
         .child(this.destPart(t, {
-          id: "repo", iconPath: chromeIcon(isAuto ? "search" : "folder"), text: isAuto ? "Auto" : repo, isBoxed: true,
+          id: "repo", iconPath: isAuto ? chromeIcon("search") : icon("repo"), text: isAuto ? "Auto" : repo, isBoxed: true,
           onOpen: (anchor) => this.openRepoMenu(anchor), tip: isAuto ? "Claude picks the repo from the task" : null,
         }))
         .child(this.destSep(t, "/"))
@@ -1876,7 +1894,7 @@ export default class Agents extends View {
     return h_flex().id(`repo-${repo}`).h(28).flex_none().pl(9).pr(4).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(isOn ? t.selected : t.popover).hover((s) => s.bg(t.selected))
       .on_click(() => this.handlePickRepo(repo))
-      .child(svg(chromeIcon(isAuto ? "search" : "folder")).size(12).flex_none().text_color(t.dim))
+      .child(svg(isAuto ? chromeIcon("search") : icon("repo")).size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(isAuto ? "Auto" : repo))
       .when(isAuto, (el) => el.child(div().flex_none().pr(5).text_size(10.5).text_color(t.dim).child("Claude picks")))
       .when(isOpen, (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done).mr(2)))

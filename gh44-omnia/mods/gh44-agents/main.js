@@ -13,7 +13,7 @@
 // so the work outlives them.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar, Popup } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
   openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings,
@@ -27,7 +27,7 @@ import {
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadGroups, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
 } from "./newAgent.js";
-import { LIST_SKILLS, readSkillNames, getSkillQuery, getSkillMatches, insertSkill } from "./skills.js";
+import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -108,8 +108,15 @@ const LIST_REPOS_MS = 10_000;
 const NAME_MS = 60_000;
 // Matches listed at most (the list scrolls), and the rows it shows at once.
 const SKILL_SUGGESTIONS = 100;
-const SKILL_ROWS = 5;
-const SKILL_ROW_PX = 22;
+const SKILL_ROWS = 6;
+// The widest a skill's /name gets before its description.
+const SKILL_NAME_MAX = 200;
+const SKILL_ROW_PX = 24;
+// The task's text metrics, to put the skills list under the cursor's line: its line height and an
+// average character width (px), and its padding. Herdr doesn't report where the cursor is.
+const TASK_LINE_PX = 18;
+const TASK_CHAR_PX = 6.9;
+const TASK_PAD = { x: 8, y: 5 };
 // While suggestions show, these keys work the list instead of the first task: bound to a context
 // inside the textarea's own, so they win over its arrows, Enter, Tab and Escape.
 const SKILL_PICK_CONTEXT = "SkillPick";
@@ -348,14 +355,14 @@ async function loadRepos() {
 }
 
 // The skills a new agent can run: ~/.claude's and its space's repo's, on its machine; [] when they can't be listed.
-/** @param {{ space: string | null, machine: string | null | undefined }} params @returns {Promise<string[]>} */
+/** @param {{ space: string | null, machine: string | null | undefined }} params @returns {Promise<import("./skills.js").Skill[]>} */
 async function loadSkills({ space, machine }) {
   const s = space ? spaces().find((x) => x.id === space) : null;
   const folder = spaceFolder(space);
   const on = machine ?? s?.machine ?? null;
   try {
     const r = await exec("sh", ["-c", LIST_SKILLS, folder], on ? { on } : undefined);
-    return r.code === 0 ? readSkillNames(r.stdout) : [];
+    return r.code === 0 ? readSkills(r.stdout) : [];
   } catch {
     return [];
   }
@@ -1184,8 +1191,9 @@ export default class Agents extends View {
         .child(Input.new(input).flex_1().text_size(12.5).text_color(t.foreground)));
   }
 
-  // The first task: a growing textarea, and under it the skills matching a typed /word, a list that
-  // scrolls. ↑↓ move, ↵ or Tab picks, Esc hides it; a click picks too.
+  // The first task: a growing textarea. A typed /word opens the skills matching it in a list that
+  // floats under the cursor's line, over the box, so nothing below moves. ↑↓ or the pointer move the
+  // one highlight, ↵ or Tab picks, Esc hides it; a click picks too.
   /** @param {Record<string, `#${string}`>} t The theme colors. */
   taskField(t) {
     const { matches } = this.skillSuggestions();
@@ -1201,31 +1209,45 @@ export default class Agents extends View {
     return v_flex().gap(4).min_h(0).flex_shrink(1)
       .child(h_flex().justify_between().text_size(10.5).text_color(t.dim)
         .child("Task").child("↵ start · ⇧↵ new line · / skills"))
-      .child(v_flex().relative().h(this.taskHeight).min_h(TASK_HEIGHT.min).flex_shrink(1).px(8).py(5).rounded(6).border(1)
+      .child(v_flex().id("task-box").relative().h(this.taskHeight).min_h(TASK_HEIGHT.min).flex_shrink(1).px(TASK_PAD.x).py(TASK_PAD.y).rounded(6).border(1)
         .border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
+        .on_size_change((size) => { this.taskWidth = size.width / zoom() - TASK_PAD.x * 2; })
         .when(!isOpen, (el) => el.key_context(TASK_CONTEXT)
           .on_action("task-start", () => this.handleNewAgent())
           .on_action("task-newline", (_e, cx) => { this.taskInput.replace("\n"); cx.notify(); }))
         .when(isOpen, (el) => el.key_context(SKILL_PICK_CONTEXT)
           .on_action("skill-prev", (_e, cx) => move(-1, cx))
           .on_action("skill-next", (_e, cx) => move(1, cx))
-          .on_action("skill-pick", (_e, cx) => { this.handlePickSkill(matches[picked]); cx.notify(); })
+          .on_action("skill-pick", (_e, cx) => { this.handlePickSkill(matches[picked].name); cx.notify(); })
           .on_action("skill-dismiss", (_e, cx) => { this.dismissedQuery = this.queryKey(); cx.notify(); }))
         .child(Textarea.new(this.taskInput).size_full().text_size(12.5).text_color(t.foreground))
-        .child(this.taskGrip(t)))
-      .when(isOpen, (el) => el.child(v_flex().p(3).rounded(6).border(1).border_color(t.border).bg(t.popover)
-        // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
-        .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
-          .child(v_flex().id("skill-list").size_full().overflow_y_scroll().track_scroll(this.skillScroll)
-          .children(matches.map((name, i) => h_flex().id(`skill-${name}`).h(SKILL_ROW_PX).flex_none().px(6).gap(6).items_center().rounded(4)
-            .font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).cursor_pointer()
+        .child(this.taskGrip(t))
+        .when(isOpen, (el) => el.child(this.skillPopup(t, { matches, picked }))));
+  }
+
+  // The skills list: a Popup pinned under the cursor's line, painted above the box. Fixed rows
+  // (SKILL_ROWS at most, then it scrolls), each its /name and its description, dimmed.
+  /** @param {Record<string, `#${string}`>} t @param {{ matches: import("./skills.js").Skill[], picked: number }} params */
+  skillPopup(t, { matches, picked }) {
+    const line = getCaretLine({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end, charsPerLine: this.taskWidth / TASK_CHAR_PX });
+    // Under the cursor's line, and inside the field even when the task scrolls past its height.
+    const top = Math.min(TASK_PAD.y + (line + 1) * TASK_LINE_PX, this.taskHeight - TASK_PAD.y);
+    const list = v_flex().w(this.taskWidth).p(3).rounded(7).border(1).border_color(t.border).bg(t.popover).shadow_lg()
+      .on_mouse_down("left", stop)
+      // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
+      .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
+        .child(v_flex().id("skill-list").size_full().overflow_y_scroll().track_scroll(this.skillScroll)
+          .children(matches.map((skill, i) => h_flex().id(`skill-${skill.name}`).h(SKILL_ROW_PX).flex_none().px(6).gap(10).items_center().rounded(4)
+            .cursor_pointer()
+            // One highlight: the pointer moves it, as ↑↓ do.
             .when(i === picked, (row) => row.bg(t.hover))
-            .hover((s) => s.bg(t.hover))
-            .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { this.handlePickSkill(name); cx.notify(); })
-            .child(div().flex_1().min_w(0).truncate().child(`/${name}`)))))
-          .when(matches.length > SKILL_ROWS, (list) => list.child(Scrollbar.vertical("skill-list").absolute().inset_0())))
-        .child(div().px(6).pt(3).text_size(10).text_color(t.dim).child(`${matches.length} ${matches.length === 1 ? "skill" : "skills"} · ↑↓ move · ↵ or tab pick · esc hide`))));
+            .on_mouse_move((_e, cx) => { if (this.skillIndex !== i) { this.skillIndex = i; cx.notify(); } })
+            .on_click((_e, cx) => { this.handlePickSkill(skill.name); cx.notify(); })
+            .child(div().flex_none().max_w(SKILL_NAME_MAX).truncate().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).child(`/${skill.name}`))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(i === picked ? t.muted : t.dim).child(skill.description)))))
+        .when(matches.length > SKILL_ROWS, (box) => box.child(Scrollbar.vertical("skill-list").absolute().inset_0())))
+      .child(div().px(6).pt(4).pb(1).text_size(10).text_color(t.dim).child(`${matches.length} ${matches.length === 1 ? "skill" : "skills"} · ↑↓ move · ↵ or tab pick · esc hide`));
+    return Popup.new("skill-popup", div().w(this.taskWidth).h(0)).absolute().top(top).left(TASK_PAD.x).anchor("top_left").content(list);
   }
 
   // The task's bottom edge: drag it to make the task taller or shorter. The box follows the pointer
@@ -1323,8 +1345,10 @@ export default class Agents extends View {
       this.taskInput.set_selected_range({ start: task.length, end: task.length });
     }
     this.isTaskFocused = true;
-    /** @type {string[]} */
+    /** @type {import("./skills.js").Skill[]} */
     this.skills = [];
+    // The task's inner width (px), for where its lines wrap and how wide the skills list is.
+    this.taskWidth = NEW_AGENT_BOX.width - 46;
     /** @type {string | null} */
     this.lastQuery = null;
     this.skillIndex = 0;

@@ -5,7 +5,8 @@
 // has a gold crown. Groups fold and stay folded. A lead is a Claude session that follows agents
 // in any space or machine (leads.js): an agent with live omnia-child children. The New agent box's
 // Start as lead sends the lead brief (lead-brief.md) with the task, which starts the work as its children. Any agent
-// can be renamed (names.js): its pen or right-click › Rename.
+// can be renamed (names.js): its pen or right-click › Rename. Drag an agent onto a lead to move it
+// under that lead, or onto a group header to take it out (leads.js getLeadMove: an omnia.lead label).
 // One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
 // (props().agentMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
@@ -17,7 +18,7 @@ import {
   openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
-import { getLeadModel, getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
+import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE } from "./leads.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
@@ -264,11 +265,12 @@ function readModel({ isCollapsed }) {
   let list = agents();
   const listed = new Map(list.map((a) => [a.address, a.status]));
   const all = terminals();
-  const tree = (addr, lead = []) => {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+  // Under its lead: its hc parent, or the lead a drag moved it to. seen: a label loop can't recurse.
+  const tree = (addr, lead = [], seen = new Set([addr])) => {
+    const kids = all.filter((k) => getParentOf(k) === addr && k.state === "live" && !seen.has(k.address));
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
-      return [{ t: k, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
+      return [{ t: k, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"], new Set([...seen, k.address]))];
     });
   };
   // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
@@ -456,6 +458,78 @@ export default class Agents extends View {
     cx.notify();
   }
 
+  // ── Drag an agent onto a lead (under it) or a group header (out of its lead) ──
+
+  // A row's press starts a drag; a release on the same row stays a click.
+  /** @param {string} address */
+  dragSource(address) {
+    return () => { this.drag = address; this.dropAt = null; };
+  }
+
+  // A drop target: a lead (to) or a group header (to: null). Lit while the dragged agent can move here.
+  /** @param {any} el @param {any} t @param {{ key: string, to: string | null }} target */
+  dropTarget(el, t, { key, to }) {
+    const isOver = this.dropAt?.key === key;
+    return el
+      // A ring over the target, so its hover colour doesn't hide it and nothing shifts.
+      .when(isOver, (e) => e.child(div().absolute().top(0).bottom(0).left(0).right(0).rounded(6).border(1).border_color(t.accent).bg(`${t.accent}1F`)))
+      .on_mouse_move((_e, cx) => {
+        if (!this.drag || this.dropAt?.key === key) return;
+        const move = getLeadMove({ terminals: this.model?.all ?? [], agent: this.drag, to });
+        const next = move.status === "move" ? { key, to } : null;
+        if (next || this.dropAt) { this.dropAt = next; cx.notify(); }
+      })
+      .on_hover((hovered, cx) => {
+        if (hovered || this.dropAt?.key !== key) return;
+        this.dropAt = null;
+        cx.notify();
+      });
+  }
+
+  // The left button's release anywhere: over a lit target, the dragged agent moves there.
+  handleDrop(cx) {
+    const agent = this.drag;
+    const at = this.dropAt;
+    this.drag = null;
+    this.dropAt = null;
+    if (!agent || !at) return;
+    cx.notify();
+    void this.moveAgent({ agent, to: at.to });
+  }
+
+  // Sets the agent's lead label, then tells it, its new lead and its old one. Its pane stays where
+  // it is: Herdr has no command that moves a pane to another tab.
+  /** @param {{ agent: string, to: string | null }} params */
+  async moveAgent({ agent, to }) {
+    const model = readModel({ isCollapsed: false });
+    const move = getLeadMove({ terminals: model.all, agent, to });
+    if (move.status !== "move") return;
+    const nameOf = (/** @type {string} */ address) => {
+      const lead = model.leads.find((l) => l.address === address);
+      if (lead) return lead.name;
+      const a = model.list.find((x) => x.address === address);
+      if (a) return model.words(a);
+      const k = model.all.find((x) => x.address === address);
+      return getDisplayName({ labels: k?.labels, fallback: k?.name || address });
+    };
+    const named = (/** @type {string | null} */ address) => (address ? { address, name: nameOf(address) } : null);
+    const failed = await applyLabels([{ terminal: agent, labels: [move.label] }]);
+    if (failed.status === "failed") {
+      notify({ title: `${nameOf(agent)} did not move`, body: "hc refused its label.", level: "error" });
+      return;
+    }
+    const notes = getMoveNotes({ agent: { address: agent, name: nameOf(agent) }, to: named(to), from: named(move.from) });
+    const sent = await Promise.all(notes.map(async (n) => {
+      try {
+        return (await hc(["send", n.terminal, n.text])).code === 0 ? null : n.terminal;
+      } catch {
+        return n.terminal;
+      }
+    }));
+    const unsent = sent.filter(Boolean);
+    if (unsent.length) notify({ title: `${nameOf(agent)} moved`, body: `Could not tell ${unsent.join(", ")}.`, level: "warning" });
+  }
+
   // ── Actions the list runs (its own, and the popups' requests) ──
 
   handleRequest(req, cx) {
@@ -625,7 +699,7 @@ export default class Agents extends View {
   header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined }) {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const isOpen = !this.folded.has(g.id);
-    return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t, { key: `gh-${g.id}`, to: null })
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
@@ -686,9 +760,12 @@ export default class Agents extends View {
     const hiddenStatuses = [...hidden.filter((c) => c.kind === "agent").map((c) => c.agent.status), ...subs.map((sub) => kidStatus(sub.t, model.listed))];
     const hiddenCount = hidden.length + subs.length;
     const top = hiddenStatuses.reduce((m, st) => ((STATUS_RANK[st] ?? 0) > (STATUS_RANK[m] ?? 0) ? st : m), null);
-    const el = this.rowBox(`row-${address}`, hasGutter)
+    const box = this.rowBox(`row-${address}`, hasGutter)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(this.drag === address && Boolean(this.dropAt), (e) => e.opacity(0.5))
+      .on_mouse_down("left", this.dragSource(address));
+    const el = (isLeadRow ? this.dropTarget(box, t, { key: `row-${address}`, to: address }) : box)
       .when(Boolean(a), (e) => e
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.openAgentMenu(address)))
@@ -748,7 +825,8 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return this.dropTarget(h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t, { key: `lh-${lead.address}`, to: lead.address })
+      .on_mouse_down("left", this.dragSource(lead.address))
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
@@ -808,7 +886,8 @@ export default class Agents extends View {
     const k = s.t;
     const st = kidStatus(k, model.listed);
     const on = k.address === shown;
-    return h_flex()
+    const isLead = model.leads.some((/** @type {any} */ l) => l.address === k.address);
+    const el = h_flex()
       .id(`sub-${k.address}`)
       .ml(12)
       .pl(22)
@@ -821,6 +900,9 @@ export default class Agents extends View {
       .text_size(12)
       .when(on, (el) => el.bg(t.selected))
       .hover((x) => x.bg(t.hover))
+      .when(this.drag === k.address && Boolean(this.dropAt), (e) => e.opacity(0.5))
+      .on_mouse_down("left", this.dragSource(k.address));
+    return (isLead ? this.dropTarget(el, t, { key: `sub-${k.address}`, to: k.address }) : el)
       .on_click(() => (model.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
       .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
@@ -1706,6 +1788,7 @@ export default class Agents extends View {
     return v_flex()
       .id("agents-root")
       .size_full()
+      .on_window_mouse_up("left", (_e, cx) => this.handleDrop(cx))
       .min_h(0)
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
       .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))

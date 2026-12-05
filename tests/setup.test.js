@@ -15,10 +15,11 @@ const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta
 const HERDR_STUB = `#!/usr/bin/env bash
 hub="$HERDR_APP_HOME/hub"
 case "$1" in
-  status) echo '{"errors":'"\${STUB_ERRORS:-[]}"'}' ;;
+  status) echo '{"layout":"'"\${STUB_LAYOUT:-main}"'","errors":'"\${STUB_ERRORS:-[]}"'}' ;;
   --version) echo 'Herdr 0.1.18' ;;
   check) exit 0 ;;
   do)
+    [ "$2" = layout.switch ] && echo "$3" >> "$HERDR_APP_HOME/switches.log"
     case "$2" in
       gh44-omnia.setup-state) mkdir -p "$hub"; cp "$STUB_STATE" "$hub/setup-state.json" ;;
       gh44-omnia.setup-apply) [ -f "$hub/setup-answers.json" ] && mv "$hub/setup-answers.json" "$hub/applied.json" ;;
@@ -45,10 +46,10 @@ const makeHome = ({ keys, skills = [], blockingMod } = {}) => {
   return { root, appHome, bin };
 };
 
-/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string, errors?: string[] }} params */
-const runSetup = ({ home, args = [], input = "", mode, errors = [] }) => {
+/** @param {{ home: ReturnType<typeof makeHome>, args?: string[], input?: string, mode?: string, errors?: string[], layout?: string }} params */
+const runSetup = ({ home, args = [], input = "", mode, errors = [], layout = "main" }) => {
   const env = {
-    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), STUB_ERRORS: JSON.stringify(errors),
+    ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), STUB_ERRORS: JSON.stringify(errors), STUB_LAYOUT: layout,
     PATH: `${home.bin}${process.platform === "win32" ? ";" : ":"}${process.env.PATH}`, NO_COLOR: "1",
   };
   if (mode) env.UI_MODE = mode;
@@ -97,6 +98,18 @@ test("a remote machine that needs a login is a warning; any other Herdr error st
   const broken = runSetup({ home, args: ["--yes"], errors: [login, "mod gh44-agents: main.js failed"] });
   assert.equal(broken.status, 1);
   assert.match(broken.stdout, /reports errors: \["mod gh44-agents: main.js failed"\]/);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a setup run while the Omnia layout is shown switches away and back, so relinked mods load fresh", () => {
+  const home = makeHome();
+  const switches = () => readFileSync(join(home.appHome, "switches.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line).name);
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.deepEqual(switches(), ["gh44-omnia"]);
+  rmSync(join(home.appHome, "switches.log"));
+  const r = runSetup({ home, args: ["--yes"], layout: "gh44-omnia" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(switches(), ["main", "gh44-omnia"]);
   rmSync(home.root, { recursive: true, force: true });
 });
 

@@ -52,7 +52,8 @@ if [ -n "$name" ]; then
   done
   name=$candidate
 fi
-is_first=$(jq -r --arg p "$parent" '[.terminals[] | select(.parent == $p and (.state // "live") == "live")] | length == 0' <<< "$terminals")
+# Its lead: the omnia.lead label a sidebar drag sets ("none": dragged out), else its hc parent.
+is_first=$(jq -r --arg p "$parent" '[.terminals[] | select((((.labels["omnia.lead"] // "") | if . == "" then null else . end) // .parent) == $p and (.state // "live") == "live")] | length == 0' <<< "$terminals")
 
 # The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
 read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \

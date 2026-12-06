@@ -234,11 +234,11 @@ const SETTLE_FADE_MS = 700;
 const UNDO_TOAST_MS = 8000;
 // Recently closed (closed.js): the clock in the header swaps the list to the Claude agents closed
 // in the last day, remembered. hc ls has no labels or finish time, so each finished Claude terminal
-// gets one hc get, kept: read this often while the closed list shows, less while only the clock's
-// count needs it (ms). Remove from list hides a session here only.
+// gets one hc get, kept: read this often while the closed list shows, not at all while it is off
+// (ms). Remove from list hides a session here only.
 const CLOSED_VIEW_KEY = "closedView";
 const CLOSED_HIDDEN_KEY = "closedHidden";
-const CLOSED_POLL_MS = { shown: 5_000, hidden: 30_000 };
+const CLOSED_POLL_MS = 5_000;
 // The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
 const CLOSED_LIT_ALPHA = "38";
 const CLOSED_BAND_ALPHA = "12";
@@ -603,9 +603,11 @@ export default class Agents extends View {
     cx.timer.every(CLOSE_WATCH_MS, (cx) => this.watchCloses(cx));
     cx.spawn(async (cx) => {
       for (;;) {
-        await this.loadClosed();
-        cx.notify();
-        await cx.sleep(this.isClosedView ? CLOSED_POLL_MS.shown : CLOSED_POLL_MS.hidden);
+        if (this.isClosedView) {
+          await this.loadClosed();
+          cx.notify();
+        }
+        await cx.sleep(CLOSED_POLL_MS);
       }
     });
     // The list scrolls while a drag rests near its top or bottom edge, one group a step.
@@ -732,18 +734,17 @@ export default class Agents extends View {
     cx.notify();
   }
 
-  // Beside the view button: the clock with the closed count; lit while the closed list shows.
-  /** @param {any} t @param {number} count */
-  closedButton(t, count) {
+  // First in the header: the clock; lit while the closed list shows.
+  /** @param {any} t */
+  closedButton(t) {
     const isOn = this.isClosedView;
     const lit = `${t.accent}${CLOSED_LIT_ALPHA}`;
-    return div().id("closed-button").relative().size(22).flex_none().flex().items_center().justify_center().rounded(5)
+    return div().id("closed-button").size(22).flex_none().flex().items_center().justify_center().rounded(5)
       .text_color(isOn ? t.accent : t.dim).when(isOn, (e) => e.bg(lit))
       .cursor_pointer().hover((s) => (isOn ? s.bg(lit) : s.bg(t.hover).text_color(t.foreground)))
       .tooltip(isOn ? "Back to the agents" : "Recently closed")
       .on_click((_e, cx) => this.setClosedView({ isOn: !isOn, cx }))
-      .child(svg(icon("clock")).size(14))
-      .when(!isOn && count > 0, (e) => e.child(div().absolute().top(0).right(1).font_family(MONO_FONT).text_size(8.5).text_color(t.dim).child(String(count))));
+      .child(svg(icon("clock")).size(14));
   }
 
   // Under the header while the closed list shows: what it is, in which view, and × back.
@@ -3646,9 +3647,9 @@ export default class Agents extends View {
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
+        .child(this.closedButton(t))
         .when(!isClosed && editViewId !== null, (el) => el.child(this.editViewButton(t, /** @type {string} */ (editViewId))))
         .child(this.foldAllButton(t, shownGroups))
-        .child(this.closedButton(t, closed.agents.length))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {

@@ -1546,7 +1546,7 @@ export default class Agents extends View {
         case "working": return svg(chromeIcon("spinner")).size(12).text_color(t.working).spin(900);
         case "blocked": return div().size(16).rounded(5).bg(`${t.blocked}40`).text_size(12).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
         case "done": return div().size(9).rounded(5).bg(t.done);
-        default: return div().size(9).rounded(5).border(2).border_color(t.muted);
+        default: return div().size(9).rounded(5).border(1).border_color(t.muted);
       }
     })();
     return h_flex().w(16).flex_none().items_center().justify_center().child(mark);

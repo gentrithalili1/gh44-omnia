@@ -339,7 +339,7 @@ export default class Tabs extends View {
       .child(div().self_center().ml(4).flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
-      .child(h_flex().self_center().flex_none().items_center()
+      .child(h_flex().self_center().flex_none().items_center().gap(PILL_GAP)
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(panelIcons, el => el.child(panelButton("omnia", "Omnia", "mods/gh44-omnia/icons/omnia.svg", true)))

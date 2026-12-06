@@ -45,16 +45,18 @@ const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
 // A row's agent icon (a lead's too); its sub-agents' a little smaller. A lead's crown sits on top of it.
-const AGENT_ICON = 15;
-const SUB_AGENT_ICON = 13;
-const LEAD_CROWN = 10;
+const AGENT_ICON = 18;
+const SUB_AGENT_ICON = 16;
+const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
 // The left gutter rows get in a group where a lead folds: room for its chevron, icons stay aligned.
 const FOLD_GUTTER = 14;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
-const ROW_MID = 14;
+// ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
+const ROW_GAP = 2;
+const ROW_MID = 14 + ROW_GAP / 2;
 const HEADER_MID = 18;
 const ELBOW_W = 7;
 const ELBOW_RADIUS = 7;
@@ -64,7 +66,6 @@ const LINE_MIX = 0.55;
 // By lead: its agents' icons line up under the lead's icon; the guide stays under its chevron.
 const LEAD_KIDS_INDENT = 19;
 const LEAD_KIDS_GUIDE = 2;
-const STATUS_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const MENU_WIDTH = 240;
 // A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
 const MENU_ROW = 28;
@@ -1330,17 +1331,18 @@ export default class Agents extends View {
 
   // ── Pieces ──
 
-  // The status mark at a row's end: a ring (idle), a dot (done), a spinner (working), a ! (needs you).
+  // The status mark on an agent's icon (and a status group's header): a ring (idle), a dot (done),
+  // a spinner (working), a ! (needs you).
   status(t, a) {
     const mark = (() => {
       switch (a.status) {
-        case "working": return svg(chromeIcon("spinner")).size(10).text_color(t.working).spin(900);
-        case "blocked": return div().size(14).rounded(4).bg(`${t.blocked}2B`).text_size(10).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-        case "done": return div().size(7).rounded(4).bg(t.done);
-        default: return div().size(7).rounded(4).border(1.5).border_color(t.unknown);
+        case "working": return svg(chromeIcon("spinner")).size(12).text_color(t.working).spin(900);
+        case "blocked": return div().size(16).rounded(5).bg(`${t.blocked}40`).text_size(12).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+        case "done": return div().size(9).rounded(5).bg(t.done);
+        default: return div().size(9).rounded(5).border(2).border_color(t.muted);
       }
     })();
-    return h_flex().w(14).flex_none().items_center().justify_center().child(mark);
+    return h_flex().w(16).flex_none().items_center().justify_center().child(mark);
   }
 
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
@@ -1360,7 +1362,7 @@ export default class Agents extends View {
   agentBadge(t, a, { isLead = false, size = AGENT_ICON } = {}) {
     return h_flex().relative().flex_none()
       .child(this.agentIcon(t, { program: a?.program, isLead, size }))
-      .when(Boolean(a), (el) => el.child(div().absolute().right(-6).bottom(-6).child(this.status(t, a))));
+      .when(Boolean(a), (el) => el.child(div().absolute().right(-9).bottom(-5).child(this.status(t, a))));
   }
 
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.
@@ -1432,7 +1434,7 @@ export default class Agents extends View {
   // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
   // fold chevron, given to every row of that group so their icons line up.
   rowBox(id, hasGutter = false) {
-    return h_flex().id(id).relative().h(28).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(8).items_center().rounded(6);
+    return h_flex().id(id).relative().h(28).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(10).items_center().rounded(6);
   }
 
   openRename(address) {
@@ -1452,7 +1454,7 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead, trigger } } });
   }
 
-  // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
+  // A row: icon with its status badge, title (and its space when out of its group). Grey = the focused
   // tab, sky + check = picked. A lead's row looks like any row but for its crown.
   row(t, r, ctx) {
     if (ctx.closed) return this.closedRow(t, r, ctx);
@@ -1465,16 +1467,14 @@ export default class Agents extends View {
     const spaceName = spaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
     const name = isLeadRow ? lead.name : model.words(a);
     // A lead folds what is under it: its sub-agents and the agents it follows here. Folded, it says
-    // how many it hides and their most urgent status.
+    // how many it hides. Status shows only on the icon, never at the row's end.
     const foldKey = `fold:${address}`;
     const subs = isLeadRow ? model.tree(address) : [];
     const isFoldable = isLeadRow && (r.children.length > 0 || subs.length > 0);
     const isFolded = isFoldable && this.folded.has(foldKey);
     const isLoud = a?.status === "blocked" || a?.status === "done";
     const hidden = isLeadRow ? r.children : [];
-    const hiddenStatuses = [...hidden.filter((c) => c.kind === "agent").map((c) => c.agent.status), ...subs.map((sub) => kidStatus(sub.t, model.listed))];
     const hiddenCount = hidden.length + subs.length;
-    const top = hiddenStatuses.reduce((m, st) => ((STATUS_RANK[st] ?? 0) > (STATUS_RANK[m] ?? 0) ? st : m), null);
     const box = this.rowBox(`row-${address}`, hasGutter)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -1495,9 +1495,8 @@ export default class Agents extends View {
         .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
-      // Its space's chip sits at the right, before the status, when the row is out of its space's group.
+      // Its space's chip sits at the right when the row is out of its space's group.
       .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
-      .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
       .when(this.settle?.address === address, (e) => e.child(this.settleMark(t, address)));
     return el;
   }
@@ -1556,7 +1555,7 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(9).flex_none().items_center().rounded(5)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
       .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
@@ -1643,6 +1642,7 @@ export default class Agents extends View {
       .mr(6)
       .rounded(6)
       .h(26)
+      .my(ROW_GAP / 2)
       .flex_none()
       .items_center()
       .text_size(12)
@@ -1654,10 +1654,10 @@ export default class Agents extends View {
       .on_mouse_down("left", this.dragSource(k.address));
     return (isLead ? this.dropTarget(el, t, { key: `sub-${k.address}`, to: k.address, inset: { top: -1, bottom: -1, x: -2 } }) : el)
       .on_click(() => (model.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
-      .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
+      .children(s.lines.map((l) => div().self_start().mt(-4 - ROW_GAP).w(9).h(16 + ROW_GAP).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(h_flex().w(AGENT_ICON).mr(8).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { size: SUB_AGENT_ICON })))
+      .child(h_flex().w(AGENT_ICON).mr(10).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getLeadPrompt, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadModel, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -121,4 +121,22 @@ test("a labeled lead keeps its crown when its children are gone; a dragged-in ag
     terminals: [{ address: "t1", labels: { [ROLE_LABEL]: "lead" } }, { address: "t5", parent: "t1", state: "exited" }, { address: "t2", labels: { "omnia.lead": "t1" } }],
   });
   assert.deepEqual(leads, [{ address: "t1", space: "a", name: "t1", followers: ["t2"] }]);
+});
+
+test("a closed lead's team to stop: live agents under it by hc parent or label, theirs too", () => {
+  const terminals = [
+    { address: "t1" },
+    { address: "t2", parent: "t1", state: "live" },
+    { address: "t3", parent: "t9", state: "live", labels: { "omnia.lead": "t1" } },
+    { address: "t4", parent: "t3", state: "live" },
+    { address: "t5", parent: "t1", state: "live", labels: { "omnia.lead": "none" } },
+    { address: "t6", parent: "t1", state: "exited" },
+    { address: "t7", parent: "t8", state: "live" },
+  ];
+  assert.deepEqual(getTeamToStop({ lead: "t1", terminals }), ["t2", "t3", "t4"]);
+});
+
+test("a lead label loop doesn't spin", () => {
+  const terminals = [{ address: "t1", labels: { "omnia.lead": "t2" } }, { address: "t2", labels: { "omnia.lead": "t1" } }];
+  assert.deepEqual(getTeamToStop({ lead: "t1", terminals }), ["t2"]);
 });

@@ -85,7 +85,7 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // comes in crew/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
   "pilot-suit", "pilot-bulb", "pilot-crown-glint", "pilot-stripes", "pilot-shell", "pilot-visor", "pilot-scan", "pilot-hand", "pilot-eyes-working",
-  "pilot-orbit-moon", "pilot-confetti-1", "pilot-confetti-2", "pilot-confetti-3", "pilot-confetti-4", "pilot-confetti-5",
+  "pilot-orbit-moon",
   "machine-dots", "machine-beacon", "space-moon", "worktree-pod", "pr-merged-core", "leads-glint",
   "team-mate", "team-lead", "team-visor", "nolead-helmet", "nolead-visor", "link-signal", "thread-dots",
 ]);
@@ -112,13 +112,11 @@ export const getLayerFile = ({ layer: l, px }) => {
 export const PILOT_MOTION = {
   idle: loop("top", -0.35, 0.35, 3200),
   needs: loop("top", 0, -1.2, 900),
-  done: loop("top", 0, -1.4, 2200),
   error: loop("left", -0.45, 0.45, 420),
 };
-// The spun pieces' boxes: the orbit and confetti turn around the Pilot's centre (8, 8.2).
+// The orbit's box: it turns around the Pilot's centre (8, 8.2). Only working spins.
 export const ORBIT_BOX = { size: 19.2, left: -1.6, top: -1.4 };
 const ORBIT_SPIN = 2000;
-const CONFETTI_SPIN = 3200;
 const ARC_OPACITY = 0.55;
 const SHINE_OPACITY = 0.7;
 const SCAN_OPACITY = 0.55;
@@ -127,7 +125,6 @@ const CLOSED_CROWN_OPACITY = 0.6;
 /** @type {Partial<Record<CrewState, CrewMotion>>} */
 const BULB_MOTION = { idle: loop("opacity", 0.45, 1, 3200), working: loop("opacity", 0.3, 1, 900), needs: loop("opacity", 0.3, 1, 700) };
 const GLINT_MOTION = loop("opacity", 0.35, 1, 2400);
-const CONFETTI_TONES = ["done", "glow", "needs", "merged", "working"];
 
 // The Pilot itself: suit (not a sub-agent's, a lead's with gold epaulettes), shell, visor, face, antenna or a lead's crown, needs
 // you's raised hand. Error's pieces are its tilted twins (the tilt is its still frame).
@@ -157,7 +154,7 @@ const getPilotBody = ({ state, role }) => {
 };
 
 // The layers of one Pilot, before the motion level: the body with its state's loop, working's orbit
-// and done's confetti behind it, error's sparks and done's twinkle in front.
+// behind it, error's sparks and done's check and twinkle in front.
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewIcon} */
 const getFullCrewIcon = ({ state, role }) => {
   switch (state) {
@@ -175,11 +172,10 @@ const getFullCrewIcon = ({ state, role }) => {
         body: getPilotBody({ state, role }), front: [], bodyMotion: null,
       };
     case "done":
+      // Finished, calm and still: a green check beside it, a happy face, one twinkle on the visor.
       return {
-        back: CONFETTI_TONES.map((tone, i) => layer(`pilot-confetti-${i + 1}`, { tone, box: ORBIT_BOX, motions: [spin(CONFETTI_SPIN)] })),
-        body: getPilotBody({ state, role }),
-        front: [layer("pilot-twinkle", { tone: "state", motions: [loop("opacity", 0.2, 1, 900)] })],
-        bodyMotion: PILOT_MOTION.done,
+        back: [], body: getPilotBody({ state, role }), bodyMotion: null,
+        front: [layer("pilot-done-check", { tone: "state" }), layer("pilot-visor-twinkle", { tone: "shine", motions: [loop("opacity", 0.2, 1, 1600)] })],
       };
     case "error":
       return {
@@ -267,7 +263,6 @@ export const getPilotColors = (t, { state }) => {
     eye: isIdle ? PILOT_PALETTE.glow : PILOT_PALETTE.navy,
     light: isIdle ? PILOT_PALETTE.glow : states[state],
     crown: getCrownGold(t), glint: GLINT,
-    done: states.done, needs: states.needs, working: states.working, merged: t.ansi5,
   };
 };
 

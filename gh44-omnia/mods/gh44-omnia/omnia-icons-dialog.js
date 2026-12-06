@@ -33,7 +33,7 @@ const STATES = [
   { state: "idle", label: "Idle", note: "Hovers, its light breathes" },
   { state: "working", label: "Working", note: "Visor scans, moon orbits" },
   { state: "needs", label: "Needs you", note: "Hops, hand up, light blinks" },
-  { state: "done", label: "Done", note: "Confetti until you look" },
+  { state: "done", label: "Done", note: "Check and twinkle, until seen" },
   { state: "error", label: "Error", note: "Tilts, jitters, sparks" },
   { state: "closed", label: "Closed", note: "Dashed" },
 ];

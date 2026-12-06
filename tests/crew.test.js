@@ -82,24 +82,28 @@ test("the Pilot: suit, shell, visor and face; a lead swaps the antenna for a cro
   assert.ok(names(getCrewIcon({ state: "needs", role: "agent" }).body).includes("pilot-hand"));
 });
 
-test("each state's extras: working's orbit and scan, done's confetti and twinkle, error's sparks", () => {
+test("each state's extras: working's orbit and scan, done's check and visor twinkle, error's sparks", () => {
   const extras = (state) => [names(getCrewIcon({ state, role: "agent" }).back), names(getCrewIcon({ state, role: "agent" }).front)];
   assert.deepEqual(extras("idle"), [[], []]);
   assert.deepEqual(extras("needs"), [[], []]);
   assert.deepEqual(extras("working"), [["pilot-orbit-arc", "pilot-orbit-moon"], []]);
-  assert.deepEqual(extras("done")[0], ["pilot-confetti-1", "pilot-confetti-2", "pilot-confetti-3", "pilot-confetti-4", "pilot-confetti-5"]);
-  assert.deepEqual(extras("done")[1], ["pilot-twinkle"]);
+  assert.deepEqual(extras("done"), [[], ["pilot-done-check", "pilot-visor-twinkle"]]);
   assert.deepEqual(extras("error"), [[], ["pilot-sparks"]]);
   assert.ok(names(getCrewIcon({ state: "working", role: "agent" }).body).includes("pilot-scan"));
   assert.deepEqual(names(all(getCrewIcon({ state: "closed", role: "agent" }))), ["pilot-closed"]);
   assert.deepEqual(names(all(getCrewIcon({ state: "closed", role: "lead" }))), ["pilot-closed", "pilot-crown"]);
 });
 
-test("motion: idle hovers, needs you hops, done hops slowly, error jitters, working's body stays and its orbit spins", () => {
+test("motion: idle hovers, needs you hops, error jitters, done is still but its twinkle; only working spins", () => {
   assert.deepEqual(getCrewIcon({ state: "idle", role: "agent" }).bodyMotion, PILOT_MOTION.idle);
   assert.equal(PILOT_MOTION.idle.prop, "top");
-  assert.ok(PILOT_MOTION.needs.to < 0 && PILOT_MOTION.done.to < 0);
-  assert.ok(PILOT_MOTION.done.period > PILOT_MOTION.needs.period);
+  assert.ok(PILOT_MOTION.needs.to < 0);
+  const done = getCrewIcon({ state: "done", role: "agent" });
+  assert.equal(done.bodyMotion, null);
+  assert.deepEqual(all(done).flatMap((l) => l.motions.map((m) => m.prop)), ["opacity"]);
+  for (const state of STATES.filter((s) => s !== "working")) for (const role of ROLES) {
+    assert.ok(all(getCrewIcon({ state, role })).every((l) => l.motions.every((m) => m.prop !== "spin")), `${state}/${role}`);
+  }
   assert.equal(PILOT_MOTION.error.prop, "left");
   const working = getCrewIcon({ state: "working", role: "agent" });
   assert.equal(working.bodyMotion, null);
@@ -203,7 +207,6 @@ test("the Pilot's palette is fixed, dark or light by the background; its visor a
   assert.equal(error.eye, PILOT_PALETTE.navy);
   assert.equal(error.light, dark.ansi1);
   assert.equal(error.crown, "#c99a06");
-  assert.equal(getPilotColors(dark, { state: "done" }).merged, dark.ansi5);
 });
 
 test("every Pilot and family tone has a colour", () => {

@@ -18,6 +18,19 @@ import { MACHINE_NAMES_STORE, getMachineLabel, setMachineName } from "./machineN
 import { getShortcutLabel } from "./shortcut.js";
 import { WorktreeDialog, openWorktreeDialog } from "./worktreeDialog.js";
 
+// One New agent box at a time: a copy of gh44-agents/newAgent.js isNewAgentOpen (mods don't import
+// each other). The open box beats in this store; an opener that finds it alive asks it to focus.
+const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
+const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
+const NEW_AGENT_STALE_MS = 3000;
+/** @returns {boolean} true: a box was open and now has the keyboard */
+const focusOpenNewAgent = () => {
+  const alive = /** @type {any} */ (shared(NEW_AGENT_OPEN_STORE))?.alive;
+  if (typeof alive !== "number" || Date.now() - alive >= NEW_AGENT_STALE_MS) return false;
+  setShared(NEW_AGENT_FOCUS_STORE, Date.now());
+  return true;
+};
+
 const COLORS_STORE = "space.colors";
 // Each space's tile color as drawn here, for the gh44-agents mod.
 const FILLS_STORE = "omnia.space.fills";
@@ -39,7 +52,7 @@ const MENU_FRAME = 12;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // The agents mod's New agent box: it owns the form and starts Claude.
-const NEW_AGENT_BOX = { width: 560, height: 500 };
+const NEW_AGENT_BOX = { width: 620 };
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -792,7 +805,7 @@ export default class Spaces extends View {
     // New and Remove are Herdr's worktree mod; Open is Omnia's, which can also remove from the list.
     const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: id, action } });
     const items = [
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null } } }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent() || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null, trigger: "spaceMenu" } } }) },
       { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
       ...(isRepo ? [
         { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
@@ -811,7 +824,7 @@ export default class Spaces extends View {
     const { machine } = props().machineMenu;
     return this.menuList(t, "machine-menu", [
       { id: "space-new", label: "New space", iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent() || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
       { id: "rename", label: "Rename machine", iconPath: icon("pen"), onPick: () => this.openMachineEdit(machine), isApart: true },
     ]);
   }

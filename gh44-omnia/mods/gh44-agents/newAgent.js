@@ -1,12 +1,14 @@
 // The New agent box (⌘⇧N): what a start does and what the new agent is called. Pure, so tests/
 // can load it without Herdr.
-// Where it starts: the Repo select (a repo in your repos folder, the focused space's by default, or
-// Auto: Claude picks) and the New worktree check (on by default for a ticket or PR link).
-// - New worktree: omnia-work makes a worktree of the repo and opens it as a new space.
-// - No worktree: a Claude tab in an open space of the repo, else omnia-work --no-worktree opens a
-//   new space in the repo's main checkout.
-// A PR link always starts in its own repo; a ticket picks its repo (Claude reads it) unless you
-// picked one in the select. A lead never gets a worktree: it starts its children's itself.
+// Where it starts reads as one line: repo / checkout → where it opens. Each part is a pick.
+// - The repo, where the agent works: the one picked from (a space's or a lead's menu, a ticket or PR
+//   row), else the focused space's, else the last used one, else Auto. The shown repo is the one
+//   used; Claude picks only on Auto.
+// - The checkout: the lead's (beside a lead in the same repo, its default), the main checkout, an
+//   existing worktree of the repo, or a new worktree (on for a ticket or PR, its branch prefilled).
+// - Where it opens, who it reports to: a tab in an open space of the repo, else a new space
+//   (omnia-work); as a lead; or beside a lead, as a pane in its tab (omnia-child). The lead and the
+//   repo are independent: a lead's child can work in another repo.
 // Its name: a few words of the task at once, then Haiku's short title.
 
 /**
@@ -73,51 +75,208 @@ export const getRepoGroups = ({ listed, spaceRepos }) => {
   }));
 };
 
-// The select's default: the focused (or the box's own) space's repo, else Auto.
-/** @param {{ space: string | null, spaceRepos: SpaceRepo[] }} params */
-export const getDefaultRepo = ({ space, spaceRepos }) => spaceRepos.find((s) => s.space === space)?.repo ?? AUTO_REPO;
+// What opened the box: ⌘⇧N or a + (the focused space), a space's menu, or a lead's menu.
+/** @typedef {"focused" | "spaceMenu" | "lead"} BoxTrigger */
+/** @type {Record<BoxTrigger, string>} */
+const SPACE_WHY = { focused: "focused space", spaceMenu: "space menu", lead: "lead's space" };
 
-// The Repo select, locked (shown, not pickable): an Omnia row's on its own repo, else under a lead
-// on the lead's repo (its child starts in the lead's checkout); null where it's free to pick.
-/** @param {{ leadRepo: string | null, isLeadPicked: boolean, rowRepo: string | null }} params */
-export const getRepoLock = ({ leadRepo, isLeadPicked, rowRepo }) => {
-  if (rowRepo !== null) return { lockedRepo: rowRepo, disabledReason: "A row starts in its own repo" };
-  if (isLeadPicked) return { lockedRepo: leadRepo ?? AUTO_REPO, disabledReason: "Under a lead: it starts in the lead's repo" };
-  return { lockedRepo: null, disabledReason: null };
+// The repo a box opens on, and why: its space's (the focused one, or the one whose menu opened
+// it), else the last used one, else Auto.
+/** @param {{ space: string | null, spaceRepos: SpaceRepo[], recent?: string[], trigger?: BoxTrigger }} params @returns {{ repo: string, why: string | null }} */
+export const getDefaultRepo = ({ space, spaceRepos, recent = [], trigger = "focused" }) => {
+  const own = spaceRepos.find((s) => s.space === space)?.repo;
+  if (own) return { repo: own, why: SPACE_WHY[trigger] };
+  if (recent[0]) return { repo: recent[0], why: "last used" };
+  return { repo: AUTO_REPO, why: null };
 };
 
-// Why New worktree is off and can't be picked, or null where it can: a lead starts its children's
-// worktrees itself; a row only when its ticket can have one; under a lead a ticket in the task decides.
-/** @param {{ isLead: boolean, isUnderLead: boolean, row: { canWorktree?: boolean } | null }} params @returns {string | null} */
-export const getWorktreeOffReason = ({ isLead, isUnderLead, row }) => {
-  if (isLead) return "A lead starts its children's worktrees itself";
-  if (row) return row.canWorktree ? null : "This row's ticket gets no worktree";
-  if (isUnderLead) return "Under a lead: a ticket in the task gets its own worktree";
-  return null;
-};
-
-// New worktree's default: on for a ticket or PR link, off for plain words.
+// The repo a PR link in the task belongs to (its GitHub name); null without one.
 /** @param {string} task */
-export const hasWorkLink = (task) => PR.test(task) || getTicket(task) !== null;
+export const getPrRepo = (task) => task.match(PR)?.[1] ?? null;
 
-// An open space of the repo: the box's own when it is one, else its main checkout's, else a worktree's.
+// The repo a pasted PR link moves the box to: the PR's, when it differs from the shown one (not
+// Auto, which takes the PR's anyway) and that switch wasn't undone (dismissed: the PR repo undone).
+/** @param {{ task: string, repo: string, dismissed?: string | null }} params @returns {string | null} */
+export const getPrRepoSwitch = ({ task, repo, dismissed = null }) => {
+  const prRepo = getPrRepo(task);
+  return prRepo && repo !== AUTO_REPO && prRepo !== repo && prRepo !== dismissed ? prRepo : null;
+};
+
+// Why a task gets a new worktree: a ticket or a PR link in it; null for plain words.
+/** @param {string} task @returns {string | null} */
+export const getWorkLinkReason = (task) => {
+  const pr = task.match(PR);
+  if (pr) return `PR #${pr[2]} in the task`;
+  const ticket = getTicket(task);
+  return ticket ? `${ticket} in the task` : null;
+};
+
+// A new worktree's suggested branch: a row's, a ticket's (lowercased under a lead, as omnia-child
+// and Omnia's ticket rows name it); null when there is none (omnia-work names it, or a PR's own).
+/** @param {{ task: string, rowBranch?: string | null, isUnderLead?: boolean }} params @returns {string | null} */
+export const getSuggestedBranch = ({ task, rowBranch = null, isUnderLead = false }) => {
+  if (rowBranch) return rowBranch;
+  const ticket = getTicket(task);
+  if (!ticket) return null;
+  return isUnderLead ? ticket.toLowerCase() : ticket;
+};
+
+// Where the agent opens, for the destination line.
+/**
+ * @param {{ kind: "tab" | "work" | "child" | "row" | "machine", spaceName?: string | null, leadName?: string | null,
+ *   machineName?: string | null, isWorktree?: boolean }} params
+ */
+export const getOpensLabel = ({ kind, spaceName = null, leadName = null, machineName = null, isWorktree = false }) => {
+  switch (kind) {
+    case "child": return `pane beside ${leadName ?? "its lead"}`;
+    case "machine": return `new space on ${machineName ?? "the machine"}`;
+    case "row": return isWorktree ? "new space" : spaceName ? `new tab in ${spaceName}` : "new tab here";
+    case "tab": return spaceName ? `new tab in ${spaceName}` : "new tab";
+    case "work": return "new space";
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      return unknownKind;
+    }
+  }
+};
+
+export const RECENT_MAX = 5;
+
+/** @param {string | null} text @returns {Record<string, unknown>} */
+const parseSettings = (text) => {
+  try {
+    const value = text ? JSON.parse(text) : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+};
+
+/** @param {unknown} value @returns {string[]} */
+const readNames = (value) => (Array.isArray(value) ? [...new Set(value.filter((v) => typeof v === "string" && v && v !== AUTO_REPO))] : []);
+
+/** @typedef {{ reposFolder: string | null, recent: string[], hasRecent: boolean, pinned: string[], collapsed: string[] }} NewAgentSettings */
+
+// New agent's settings (hub/new-agent.json): the repos folder, the recent repos (newest first), the
+// pinned repos and the repo menu's collapsed folders.
+/** @param {string | null} text @returns {NewAgentSettings} */
+export const readNewAgentSettings = (text) => {
+  const value = parseSettings(text);
+  const folder = typeof value.reposFolder === "string" && value.reposFolder.trim() ? value.reposFolder : null;
+  return {
+    reposFolder: folder,
+    recent: readNames(value.recentRepos).slice(0, RECENT_MAX),
+    // The file has a recent list, even an empty (cleared) one: only a missing list gets seeded.
+    hasRecent: Array.isArray(value.recentRepos),
+    pinned: readNames(value.pinnedRepos),
+    collapsed: readNames(value.collapsedFolders),
+  };
+};
+
+/** @typedef {{ kind: "useRepo", repo: string } | { kind: "seedRecent", repos: string[] } | { kind: "removeRecent", repo: string } | { kind: "clearRecent" }
+ *   | { kind: "togglePin", repo: string } | { kind: "toggleFolder", folder: string }} SettingsChange */
+
+// The file's next text after a change; its other keys kept.
+/** @param {{ text: string | null, change: SettingsChange }} params */
+export const changeNewAgentSettings = ({ text, change }) => {
+  const value = parseSettings(text);
+  const now = readNewAgentSettings(text);
+  /** @param {{ list: string[], item: string }} params */
+  const toggle = ({ list, item }) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+  const next = (() => {
+    switch (change.kind) {
+      case "useRepo": return change.repo === AUTO_REPO ? {} : { recentRepos: [change.repo, ...now.recent.filter((r) => r !== change.repo)].slice(0, RECENT_MAX) };
+      case "seedRecent": return now.hasRecent ? {} : { recentRepos: readNames(change.repos).slice(0, RECENT_MAX) };
+      case "removeRecent": return { recentRepos: now.recent.filter((r) => r !== change.repo) };
+      case "clearRecent": return { recentRepos: [] };
+      case "togglePin": return { pinnedRepos: toggle({ list: now.pinned, item: change.repo }) };
+      case "toggleFolder": return { collapsedFolders: toggle({ list: now.collapsed, item: change.folder }) };
+      default: {
+        /** @type {never} */
+        const unknownChange = change;
+        return unknownChange;
+      }
+    }
+  })();
+  return `${JSON.stringify({ ...value, ...next }, null, 2)}\n`;
+};
+
+// The first recent repos, before any start was recorded: the repos of the open spaces, the one whose
+// agent changed last first, then the spaces without agents in their order.
+/** @param {{ spaceRepos: SpaceRepo[], agents: { space: string, since: number | null }[] }} params @returns {string[]} */
+export const getSeedRecent = ({ spaceRepos, agents }) => {
+  /** @type {Map<string, number>} */
+  const lastOf = new Map();
+  for (const a of agents) lastOf.set(a.space, Math.max(lastOf.get(a.space) ?? 0, a.since ?? 0));
+  const byLast = spaceRepos
+    .map((s, i) => ({ repo: s.repo, last: lastOf.get(s.space) ?? -1, i }))
+    .sort((x, y) => y.last - x.last || x.i - y.i);
+  return readNames(byLast.map((s) => s.repo)).slice(0, RECENT_MAX);
+};
+
+// The repo menu's groups after Auto: the pinned repos, then the folders (getRepoGroups) without the
+// pinned ones. A collapsed folder keeps its title and hides its repos.
+/** @param {{ listed: string[], spaceRepos: SpaceRepo[], pinned: string[], collapsed: string[] }} params */
+export const getRepoMenu = ({ listed, spaceRepos, pinned, collapsed }) => {
+  const groups = getRepoGroups({ listed, spaceRepos });
+  const known = new Set(groups.flatMap((g) => g.repos));
+  const pins = pinned.filter((r) => known.has(r));
+  return [
+    ...(pins.length ? [{ title: "Pinned", repos: pins, isFolder: false, isCollapsed: false }] : []),
+    ...groups
+      .map((g) => ({ title: g.title, isFolder: true, isCollapsed: collapsed.includes(g.title), repos: g.repos.filter((r) => !pins.includes(r)) }))
+      .filter((g) => g.repos.length > 0),
+  ];
+};
+
+// A repo's main checkout: an open space's, else its folder in the repos folder (listed relative to
+// it, ~ expanded); null when unknown.
+/** @param {{ repo: string, spaceRepos: SpaceRepo[], listed: string[], reposFolder: string | null, userHome: string }} params */
+export const getRepoFolder = ({ repo, spaceRepos, listed, reposFolder, userHome }) => {
+  const open = spaceRepos.find((s) => s.repo === repo)?.main;
+  if (open) return open;
+  const path = listed.find((p) => p.split("/").filter(Boolean).pop() === repo);
+  if (!path || !reposFolder) return null;
+  const root = reposFolder.replace(/^~(?=\/|$)/, userHome.replace(/\/$/, "")).replace(/\/$/, "");
+  return `${root}/${path.replace(/^\/+/, "")}`;
+};
+
+// A path under the home folder, written with ~.
+/** @param {{ path: string, userHome: string }} params */
+export const shortenHome = ({ path, userHome }) => {
+  const homeFolder = userHome.replace(/\/$/, "");
+  if (path === homeFolder) return "~";
+  return path.startsWith(`${homeFolder}/`) ? `~${path.slice(homeFolder.length)}` : path;
+};
+
+// The repo's main checkout's open space: the box's own when it is one, else the first.
 /** @param {{ repo: string, spaceRepos: SpaceRepo[], ownSpace: string | null }} params @returns {string | null} */
-const findRepoSpace = ({ repo, spaceRepos, ownSpace }) => {
-  const open = spaceRepos.filter((s) => s.repo === repo);
-  return (open.find((s) => s.space === ownSpace) ?? open.find((s) => !s.isWorktree) ?? open[0])?.space ?? null;
+const findMainSpace = ({ repo, spaceRepos, ownSpace }) => {
+  const open = spaceRepos.filter((s) => s.repo === repo && !s.isWorktree);
+  return (open.find((s) => s.space === ownSpace) ?? open[0])?.space ?? null;
 };
 
 /**
- * What Start does. args go to omnia-work, before "--" and the first message.
- * @param {{ task: string, repo?: string, isRepoPicked?: boolean, isWorktree?: boolean, isLead?: boolean,
+ * The checkout a start (not beside a lead) works in: the main checkout, an existing worktree (with
+ * its open space, if any) or a new worktree (branch null: the PR's, the ticket's, else omnia-work names it).
+ * @typedef {{ kind: "main" } | { kind: "existing", branch: string, space: string | null } | { kind: "new", branch: string | null }} StartCheckout
+ */
+
+/**
+ * What Start does. args go to omnia-work, before "--" and the first message. It starts in the shown
+ * repo; only on Auto does Claude pick one (a PR link names its own). A PR from another repo than the
+ * shown one is no PR to check out there: a plain new worktree (the box offers the PR's repo first).
+ * @param {{ task: string, repo?: string, checkout?: StartCheckout, isLead?: boolean,
  *   spaceRepos?: SpaceRepo[], ownSpace?: string | null, machine?: string | null }} params
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ task, repo = AUTO_REPO, isRepoPicked = false, isWorktree = false, isLead = false, spaceRepos = [], ownSpace = null, machine = null }) => {
+export const getStartPlan = ({ task, repo = AUTO_REPO, checkout = { kind: "main" }, isLead = false, spaceRepos = [], ownSpace = null, machine = null }) => {
   if (machine) return { kind: "machine", machine };
-  const pr = task.match(PR);
+  const link = task.match(PR);
   const ticket = getTicket(task);
-  const target = pr ? pr[1] : ticket && !isRepoPicked ? AUTO_REPO : repo;
+  const target = repo !== AUTO_REPO ? repo : link ? link[1] : AUTO_REPO;
+  const pr = link && link[1] === target ? link : null;
   const isAuto = target === AUTO_REPO;
   // omnia-work takes a folder too: an open space's main checkout finds a repo outside the repos folder.
   const repoArg = spaceRepos.find((s) => s.repo === target)?.main ?? target;
@@ -126,26 +285,122 @@ export const getStartPlan = ({ task, repo = AUTO_REPO, isRepoPicked = false, isW
   const linear = ticket && isAuto ? ["--linear", ticket, ...(hasWords ? ["--extra"] : [])] : [];
   const what = pr ? `PR #${pr[2]}` : ticket ? `Ticket ${ticket}` : "New work";
   const picks = ticket && isAuto ? (hasWords ? "Claude picks the repo" : "repo from the ticket") : isAuto ? "Claude picks the repo" : target;
-  if (!isWorktree || isLead) {
-    const space = isAuto ? (isLead ? ownSpace : null) : findRepoSpace({ repo: target, spaceRepos, ownSpace });
-    if (space) return { kind: "tab", space };
-    return { kind: "work", what, how: `${picks}, its main checkout`, args: ["--repo", repoArg, ...linear, "--no-worktree"] };
+  switch (checkout.kind) {
+    case "main": {
+      const space = isAuto ? (isLead ? ownSpace : null) : findMainSpace({ repo: target, spaceRepos, ownSpace });
+      if (space) return { kind: "tab", space };
+      return { kind: "work", what, how: `${picks}, its main checkout`, args: ["--repo", repoArg, ...linear, "--no-worktree"] };
+    }
+    case "existing":
+      if (checkout.space) return { kind: "tab", space: checkout.space };
+      // omnia-work reuses the branch's worktree.
+      return { kind: "work", what, how: `${picks}, worktree ${checkout.branch}`, args: ["--repo", repoArg, "--branch", checkout.branch] };
+    case "new": {
+      const how = `${picks}, new worktree`;
+      if (checkout.branch) return { kind: "work", what, how: `${picks}, new worktree ${checkout.branch}`, args: ["--repo", repoArg, "--branch", checkout.branch, ...linear] };
+      if (pr) return { kind: "work", what, how: `${target}, the PR's branch`, args: ["--repo", repoArg, "--pr", pr[2]] };
+      if (ticket) return { kind: "work", what, how, args: ["--repo", repoArg, "--branch", ticket, ...linear] };
+      return { kind: "work", what, how, args: ["--repo", repoArg, ...linear] };
+    }
+    default: {
+      /** @type {never} */
+      const unknownCheckout = checkout;
+      return unknownCheckout;
+    }
   }
-  const how = `${picks}, new worktree`;
-  if (pr) return { kind: "work", what, how: `${target}, the PR's branch`, args: ["--repo", repoArg, "--pr", pr[2]] };
-  if (ticket) return { kind: "work", what, how, args: ["--repo", repoArg, "--branch", ticket, ...linear] };
-  return { kind: "work", what, how, args: ["--repo", repoArg] };
 };
 
-// A child of a lead (omnia-child, a pane in the lead's tab): a ticket in its task gets its own
-// worktree on the ticket's branch (lowercased, as Omnia's ticket rows name it); else it works in
-// the lead's checkout.
-/** @param {{ task: string }} params @returns {{ branch: string | null, how: string }} */
-export const getChildPlan = ({ task }) => {
-  const ticket = getTicket(task);
-  if (!ticket) return { branch: null, how: "the lead's checkout" };
-  const branch = ticket.toLowerCase();
-  return { branch, how: `worktree ${branch}` };
+// The checkout picker's values: the lead's checkout, the main checkout, an existing worktree
+// ("wt:" and its folder) or a new worktree.
+export const LEAD_CHECKOUT = "lead";
+export const MAIN_CHECKOUT = "main";
+export const NEW_WORKTREE = "new";
+const WORKTREE_PREFIX = "wt:";
+
+/** @typedef {{ folder: string, branch: string }} RepoWorktree */
+
+// A repo's worktrees from `git worktree list --porcelain`, without its main checkout (the first),
+// bare entries and detached ones (no branch to name).
+/** @param {string} porcelain @returns {RepoWorktree[]} */
+export const readWorktreeList = (porcelain) => porcelain.split(/\n\s*\n/).slice(1).flatMap((block) => {
+  const lines = block.split("\n");
+  const folder = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+  const branch = lines.find((l) => l.startsWith("branch refs/heads/"))?.slice("branch refs/heads/".length);
+  return folder && branch && !lines.includes("bare") ? [{ folder, branch }] : [];
+});
+
+/** @param {string} folder */
+export const toWorktreeValue = (folder) => `${WORKTREE_PREFIX}${folder}`;
+
+// An existing worktree's folder from a picker value; null for the other values.
+/** @param {string} value */
+export const readWorktreeValue = (value) => (value.startsWith(WORKTREE_PREFIX) ? value.slice(WORKTREE_PREFIX.length) : null);
+
+// The lead's checkout applies beside a lead whose repo is the shown one (or Auto: the lead's then).
+/** @param {{ repo: string, leadRepo: string | null }} params */
+export const hasLeadCheckout = ({ repo, leadRepo }) => leadRepo !== null && (repo === AUTO_REPO || repo === leadRepo);
+
+// The checkout picker: the lead's checkout (beside a lead in the repo), the main checkout (not on
+// Auto beside a lead: the lead's covers it), the repo's existing worktrees (● an open space) and a
+// new worktree. isBesideLead: leadRepo is the lead's repo (Auto when unknown), else null.
+/**
+ * @param {{ repo: string, leadRepo?: string | null, worktrees?: RepoWorktree[], openFolders?: string[], newLabel?: string }} params
+ * @returns {{ value: string, label: string }[]}
+ */
+export const getCheckoutOptions = ({ repo, leadRepo = null, worktrees = [], openFolders = [], newLabel = "+ new worktree…" }) => [
+  ...(hasLeadCheckout({ repo, leadRepo }) ? [{ value: LEAD_CHECKOUT, label: "Lead's checkout" }] : []),
+  ...(repo === AUTO_REPO && leadRepo !== null ? [] : [{ value: MAIN_CHECKOUT, label: "Main checkout" }]),
+  ...(repo === AUTO_REPO ? [] : worktrees.map((w) => ({ value: toWorktreeValue(w.folder), label: openFolders.includes(w.folder) ? `${w.branch} ●` : w.branch }))),
+  { value: NEW_WORKTREE, label: newLabel },
+];
+
+// The checkout before any pick: the lead's beside a lead in the repo, a new worktree for a ticket or
+// PR (or a row whose case runs in one), else the main checkout.
+/** @param {{ repo: string, leadRepo?: string | null, hasWorkLink?: boolean }} params */
+export const getDefaultCheckout = ({ repo, leadRepo = null, hasWorkLink = false }) => {
+  if (hasLeadCheckout({ repo, leadRepo })) return LEAD_CHECKOUT;
+  return hasWorkLink ? NEW_WORKTREE : MAIN_CHECKOUT;
+};
+
+// A pick that no longer applies (another repo or lead) falls back to the default.
+/** @param {{ value: string | null, options: { value: string }[], fallback: string }} params */
+export const keepCheckout = ({ value, options, fallback }) => (value && options.some((o) => o.value === value) ? value : fallback);
+
+// omnia-child's options for where a lead's child works: the lead's checkout (its own folder, no
+// option), the repo's main checkout or an existing worktree (--folder), or a new worktree (--worktree,
+// repo a folder or a name in the repos folder). null: a new worktree without a branch.
+/** @param {{ checkout: string, repo: string, mainFolder?: string | null, branch?: string | null }} params @returns {string[] | null} */
+export const getChildArgs = ({ checkout, repo, mainFolder = null, branch = null }) => {
+  if (checkout === LEAD_CHECKOUT) return [];
+  if (checkout === NEW_WORKTREE) return branch ? ["--worktree", mainFolder ?? repo, branch] : null;
+  const folder = readWorktreeValue(checkout) ?? mainFolder;
+  return folder ? ["--folder", folder] : null;
+};
+
+// The agent type a New agent box starts: on its own, as a lead, or a lead's address (under that
+// lead). Not addresses, and not leads.js's "none" label value.
+export const AGENT_TYPE = /** @type {const} */ ({ agent: "type:agent", lead: "type:lead" });
+
+/** @typedef {{ address: string, name: string, repo: string }} MenuLead */
+/** @typedef {{ kind: "agent", value: string } | { kind: "lead", value: string } | { kind: "under", value: string, lead: MenuLead, hasRepoTag: boolean }} LeadMenuItem */
+
+// The type menu's rows, in order: Agent, Lead, then the leads (the shown repo's first, then the
+// others; those and every lead on Auto show their repo). A search keeps the rows whose title, lead name or repo matches.
+// leadCount: every lead, so the menu can tell "no lead running" from "no match".
+/** @param {{ repo: string, leads: MenuLead[], query?: string }} params @returns {{ items: LeadMenuItem[], leadCount: number }} */
+export const getLeadMenu = ({ repo, leads, query = "" }) => {
+  const q = query.trim().toLowerCase();
+  const matches = (/** @type {string[]} */ words) => !q || words.some((w) => w.toLowerCase().includes(q));
+  const isAuto = repo === AUTO_REPO;
+  const ordered = [...leads.filter((l) => !isAuto && l.repo === repo), ...leads.filter((l) => isAuto || l.repo !== repo)];
+  /** @type {LeadMenuItem[]} */
+  const items = [
+    ...(matches(["Agent"]) ? [/** @type {const} */ ({ kind: "agent", value: AGENT_TYPE.agent })] : []),
+    ...(matches(["Lead"]) ? [/** @type {const} */ ({ kind: "lead", value: AGENT_TYPE.lead })] : []),
+    ...ordered.filter((l) => matches([l.name, l.repo]))
+      .map((l) => /** @type {const} */ ({ kind: "under", value: l.address, lead: l, hasRepoTag: l.repo !== AUTO_REPO && (isAuto || l.repo !== repo) })),
+  ];
+  return { items, leadCount: leads.length };
 };
 
 // A first clause of 2 to n+1 words wins: "Herdr UI, auto-run and sandbox" -> "Herdr UI".
@@ -191,4 +446,70 @@ export const readNameReply = (stdout) => {
   const name = line.replace(/^["'`“”]+|["'`“”]+$/g, "").replace(/[.\s]+$/, "").trim();
   if (!name || name.length > NAME_MAX || name.split(/\s+/).length > NAME_MAX_WORDS) return null;
   return capitalize(name);
+};
+
+// One New agent box at a time. The open box writes { overlay, alive } to NEW_AGENT_OPEN_STORE every
+// NEW_AGENT_BEAT_MS; an opener that finds it alive bumps NEW_AGENT_FOCUS_STORE instead, and the box
+// takes the keyboard. A beat, not a flag, so a box that went without its close() (a reload, a
+// crash) blocks nothing. gh44-spaces and gh44-omnia keep copies of isNewAgentOpen: mods don't
+// import each other.
+export const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
+export const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
+export const NEW_AGENT_BEAT_MS = 1000;
+
+/** @param {{ state: unknown, now: number }} params */
+export const isNewAgentOpen = ({ state, now }) => {
+  const alive = /** @type {{ alive?: unknown } | null} */ (state)?.alive;
+  return typeof alive === "number" && now - alive < NEW_AGENT_BEAT_MS * 3;
+};
+
+// A popup's gap to the part it opens from, and the least room it keeps from the window's edges.
+export const POPUP_GAP = 5;
+export const POPUP_MARGIN = 8;
+
+/** @typedef {{ left: number, top: number, width: number, height: number }} PartBox */
+
+// Where a popup opens (window pixels): under its part, left-aligned to it; above it when it fits
+// there and not below; else on the roomier side, kept inside the window. With no part box (it
+// was never pressed or hovered), centred. With no window size, simply under the part.
+/** @param {{ anchor: PartBox | null, width: number, height: number, viewport: { width: number, height: number } | null }} params @returns {{ x: number, y: number }} */
+export const getPopupAt = ({ anchor, width, height, viewport }) => {
+  if (!anchor) {
+    if (!viewport) return { x: POPUP_MARGIN, y: POPUP_MARGIN };
+    return { x: Math.max(0, Math.round((viewport.width - width) / 2)), y: Math.max(0, Math.round((viewport.height - height) / 2)) };
+  }
+  const below = anchor.top + anchor.height + POPUP_GAP;
+  const above = anchor.top - POPUP_GAP - height;
+  if (!viewport) return { x: Math.max(0, anchor.left), y: below };
+  const maxX = Math.max(POPUP_MARGIN, viewport.width - width - POPUP_MARGIN);
+  const x = Math.min(Math.max(POPUP_MARGIN, anchor.left), maxX);
+  const roomBelow = viewport.height - POPUP_MARGIN - below;
+  const roomAbove = anchor.top - POPUP_GAP - POPUP_MARGIN;
+  if (roomBelow >= height) return { x, y: below };
+  if (roomAbove >= height) return { x, y: above };
+  const maxY = Math.max(POPUP_MARGIN, viewport.height - height - POPUP_MARGIN);
+  return { x, y: roomBelow >= roomAbove ? Math.min(below, maxY) : Math.max(POPUP_MARGIN, above) };
+};
+
+// A menu's next highlighted row for ↑ (-1) or ↓ (+1): it wraps at either end. From no row (-1),
+// ↓ goes to the first and ↑ to the last. Only pickable rows count: headers and disabled rows are
+// never in the list.
+/** @param {{ index: number, step: number, count: number }} params */
+export const getMenuStep = ({ index, step, count }) => {
+  if (count <= 0) return -1;
+  if (index < 0 || index >= count) return step > 0 ? 0 : count - 1;
+  return (index + step + count) % count;
+};
+
+// The box's Tab order: from the focused stop (-1: none) one step forward or back, wrapping.
+/** @param {{ index: number, isBack: boolean, count: number }} params */
+export const getTabStep = ({ index, isBack, count }) => getMenuStep({ index, step: isBack ? -1 : 1, count });
+
+// A searchable popup's height: its frame (a 1px border each side), padding above and below, the
+// search field, the gap under it, then its list's children with the gap between them; capped at
+// max, where the list scrolls.
+/** @param {{ children: number[], rowGap?: number, max: number, pad?: number, search?: number, gap?: number, frame?: number }} params */
+export const getMenuHeight = ({ children, rowGap = 0, max, pad = 6, search = 30, gap = 6, frame = 2 }) => {
+  const list = children.reduce((sum, h) => sum + h, 0) + Math.max(0, children.length - 1) * rowGap;
+  return Math.min(max, frame + pad * 2 + search + gap + list);
 };

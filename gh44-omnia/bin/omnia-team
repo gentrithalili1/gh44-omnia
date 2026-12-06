@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# omnia-team [<lead>]
+#
+# Prints the live agents a lead leads, one address per line: its hc children and the agents
+# dragged to it in the Omnia sidebar (the omnia.lead label), less those dragged away.
+# <lead> defaults to the agent that runs this (HC_TERMINAL_ID).
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+lead=${1:-${HC_TERMINAL_ID:-}}
+[ -n "$lead" ] || fail "give a lead, or run it from an agent in Herdr (no HC_TERMINAL_ID)"
+team_of "$lead"

@@ -3,7 +3,7 @@
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { theme, settings, run, focused, layout, spaces, panes, terminals, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
+import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
@@ -26,7 +26,7 @@ import { button } from "./controls.js";
 import { getFittingCount, getChipWidth } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions, getRowBoxStart,
-  getTicketActions, formatNames, getFocusedLead,
+  getTicketActions, formatNames,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
@@ -47,7 +47,31 @@ import {
   getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
+// One New agent box at a time: a copy of gh44-agents/newAgent.js isNewAgentOpen (mods don't import
+// each other). The open box beats in this store; an opener that finds it alive asks it to focus.
+const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
+const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
+const NEW_AGENT_STALE_MS = 3000;
+/** @returns {boolean} true: a box was open and now has the keyboard */
+const focusOpenNewAgent = () => {
+  const alive = /** @type {any} */ (shared(NEW_AGENT_OPEN_STORE))?.alive;
+  if (typeof alive !== "number" || Date.now() - alive >= NEW_AGENT_STALE_MS) return false;
+  setShared(NEW_AGENT_FOCUS_STORE, Date.now());
+  return true;
+};
+
 const NO_MENU_ROW = -1;
+// The menu's search field: ↑↓ move the highlight (wrapping), ↵ picks, Esc closes; typing still searches.
+const PICK_CONTEXT = "PickMenu";
+const PICK_KEYS = [
+  { keystroke: "up", action: "pick-prev" },
+  { keystroke: "down", action: "pick-next" },
+  { keystroke: "enter", action: "pick-enter" },
+  { keystroke: "escape", action: "pick-close" },
+].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` }));
+// A menu closed from the keyboard (a pick or Esc): { store, at }. The New agent box (gh44-agents)
+// puts the keyboard back on the chip that opened it.
+const PICK_CLOSED_STORE = "omnia.pick.closed";
 const GITHUB_URL = "https://github.com";
 // A strip button that waits (an Overview ticket still loading, or one that did not load).
 const DISABLED_OPACITY = 0.5;
@@ -592,8 +616,8 @@ const agentSince = (agent) => {
 /** @param {ReturnType<typeof findAgentFor>} agent @returns {import("./row-action.js").RowAgent | null} */
 const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
-// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent, here under a lead.
-const NEW_AGENT_BOX = { width: 560, height: 500 };
+// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent.
+const NEW_AGENT_BOX = { width: 620 };
 
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
@@ -601,19 +625,18 @@ const ROW_START_STORE = "omnia.agents.rowStart";
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
-// repo's own space) and, with a lead focused, under that lead. false: start as before (demo, Ask).
+// repo's own space). Only a lead's own menu starts under a lead. false: start as before (demo, Ask).
 /** @param {{ skill: string, target: { ref: string } & Record<string, any>, place: string, isBackground?: boolean }} params */
 const openRowBox = ({ skill, target, place, isBackground = false }) => {
   if (skill === ASK_ACTION || isDemo()) return false;
-  const known = terminals().map((t) => ({ address: String(t.address ?? ""), parent: typeof t.parent === "string" ? t.parent : null, state: typeof t.state === "string" ? t.state : undefined }));
-  const lead = getFocusedLead({ agent: focused()?.agent ?? null, terminals: known });
   const role = getRole(skill);
   const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
   const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
+  if (focusOpenNewAgent()) return true;
   openOverlay({
     mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
     props: { newAgent: {
-      space: start.space, machine: null, where: start.where, lead, task: start.task, branch: start.branch, repo: start.repo,
+      space: start.space, machine: null, where: start.where, task: start.task, branch: start.branch, repo: start.repo,
       row: { skill, target, role, isBackground, canWorktree: start.canWorktree, worktreeName: start.worktreeName, store: ROW_START_STORE },
     } },
   });
@@ -683,6 +706,7 @@ export default class Hub extends View {
       this.resetMenuStep();
       this.menuListOffset = 0;
       this.menuHandle = cx.focus_handle();
+      cx.bind_keys(PICK_KEYS);
       this.menuScroll = ScrollHandle.new();
       this.optionScroll = ScrollHandle.new();
       // Without a search box to type in, the menu itself takes the keyboard for ↑/↓/↵.
@@ -2130,7 +2154,7 @@ export default class Hub extends View {
    *   onClick: (cx: import("gpui-kit").Context) => void, scroll?: { handle: any, index: number } | null, isDisabled?: boolean, isLoading?: boolean,
    *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null }} params
    */
-  menuRow({ id, label, actionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
+  menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
@@ -2144,6 +2168,8 @@ export default class Hub extends View {
       .bg(isActive ? t.selected : t.popover).text_color(t.foreground).hover((s) => s.bg(t.selected)).on_click((_e, cx) => onClick(cx))
       .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(14).flex_none().text_color(isChecked ? t.accent : t.dim)))
       .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(11).flex_none().text_color(iconColor ?? t.accent)))
+      // An option's own icon (a path from the mod that opened the menu), as its picker part shows it.
+      .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(13).flex_none().text_color(iconColor ?? t.dim)))
       .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
       // The key that starts it on the selected row.
@@ -2159,19 +2185,38 @@ export default class Hub extends View {
   }
 
   handleMenuKey(e, cx) {
+    if (e.key !== "down" && e.key !== "up" && e.key !== "enter" && e.key !== "escape") return;
+    cx.stop_propagation();
+    this.handleMenuStep(e.key, cx);
+  }
+
+  // ↑↓ move the highlight and wrap at the ends (no row yet: ↓ the first, ↑ the last); only
+  // pickable rows are registered, so headers and disabled rows are skipped. ↵ picks, Esc closes.
+  /** @param {"up" | "down" | "enter" | "escape"} key @param {import("gpui-kit").Context} cx */
+  handleMenuStep(key, cx) {
+    if (key === "escape") {
+      this.closeMenu();
+      return;
+    }
     const count = this.menuItems.length;
     if (count === 0) return;
-    const move = (step) => {
-      this.menuIndex = Math.max(0, Math.min(count - 1, this.menuIndex + step));
-      const scroll = this.menuItems[this.menuIndex]?.scroll;
-      if (scroll) scroll.handle.scroll_to_item(scroll.index);
-    };
-    if (e.key === "down") move(1);
-    else if (e.key === "up") move(-1);
-    else if (e.key === "enter") this.menuItems[this.menuIndex]?.onClick(cx);
-    else return;
-    cx.stop_propagation();
+    if (key === "enter") {
+      this.menuItems[this.menuIndex]?.onClick(cx);
+      cx.notify();
+      return;
+    }
+    const step = key === "down" ? 1 : -1;
+    const from = this.menuIndex;
+    this.menuIndex = from < 0 || from >= count ? (step > 0 ? 0 : count - 1) : (from + step + count) % count;
+    const scroll = this.menuItems[this.menuIndex]?.scroll;
+    if (scroll) scroll.handle.scroll_to_item(scroll.index);
     cx.notify();
+  }
+
+  // Closes the menu after a pick or Esc and says so: a box that opened it from the keyboard takes it back.
+  closeMenu() {
+    setShared(PICK_CLOSED_STORE, { store: props().menu?.store ?? null, at: Date.now() });
+    closeOverlay(props().overlay);
   }
 
   matchesMenuSearch(label) {
@@ -2190,13 +2235,13 @@ export default class Hub extends View {
       const isChecked = def.isMulti ? value.includes(o.value) : value === o.value;
       return this.menuRow({
         // The list's own children: a group title (in a combined menu) may sit before them.
-        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked,
+        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked, optionIcon: o.icon ?? null, iconColor: o.iconColor ?? null,
         avatarLogin: PEOPLE_FIELDS.includes(def.field) && o.value !== NO_ASSIGNEE ? o.value : null,
         scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
         onClick: () => {
           const next = def.isMulti ? (isChecked ? value.filter((v) => v !== o.value) : [...value, o.value]) : o.value;
           patchFilters({ store, patch: { [def.field]: next } });
-          if (!def.isMulti && !props().menu.isFilterList) closeOverlay(props().overlay);
+          if (!def.isMulti && !props().menu.isFilterList) this.closeMenu();
         },
       });
     });
@@ -2506,6 +2551,11 @@ export default class Hub extends View {
     const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MENU_FOOTER_HEIGHT : 0);
     return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8)
       .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
+      .key_context(PICK_CONTEXT)
+      .on_action("pick-prev", (_e, cx) => this.handleMenuStep("up", cx))
+      .on_action("pick-next", (_e, cx) => this.handleMenuStep("down", cx))
+      .on_action("pick-enter", (_e, cx) => this.handleMenuStep("enter", cx))
+      .on_action("pick-close", (_e, cx) => this.handleMenuStep("escape", cx))
       .when(hasSearch, (el) => el.child(this.menuSearchBox()))
       .child(v_flex().id("hub-menu-list").h(listHeight).overflow_y_scrollbar().track_scroll(this.menuScroll).children(rows))
       .when(isMulti, (el) => el.child(div().h(1).flex_none().bg(t.border)).child(this.multiFooter({ store: menu.store, def: groups[0] })));

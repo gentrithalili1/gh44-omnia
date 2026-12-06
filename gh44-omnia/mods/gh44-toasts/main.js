@@ -3,6 +3,7 @@
 //   shared(STORE) and closes itself at once.
 // - a floating block on the layout's root (edge top, align end): it draws the filed ones as a
 //   stack, newest on top, each gone after its timeout, on a click (which runs its action) or ×.
+//   An action with args.label (Undo) is a button instead: a click elsewhere only dismisses.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
@@ -71,11 +72,13 @@ export default class Toasts extends View {
     const t = theme();
     const login = LOGIN.exec(n.body);
     const command = login ? `hc machine login ${login[1]}` : null;
+    // An action with a label (args.label) is a button, Undo say: a click elsewhere only dismisses.
+    const actionLabel = typeof n.action?.args?.label === "string" ? n.action.args.label : null;
     return h_flex().id(`toast-${n.id}`).w(WIDTH).min_h(56).px(14).py(10).gap(12).items_center().rounded(6)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => {
-        if (n.action) run(n.action.name, n.action.args ?? {});
+        if (n.action && !actionLabel) run(n.action.name, n.action.args ?? {});
         dismiss(n.id);
       })
       .child(n.icon ? image(n.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[n.level] ?? "accent"]))
@@ -88,6 +91,11 @@ export default class Toasts extends View {
             .cursor_pointer().hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(command ?? ""); this.copied = n.id; cx.notify(); })
             .child(this.copied === n.id ? "Copied" : "Copy")))))
+      .when(Boolean(actionLabel), (el) => el.child(div().id(`toast-action-${n.id}`).flex_none().px(8).py(3).rounded(4).bg(t.raised)
+        .text_size(12).font_medium().text_color(t.accent)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); if (n.action) run(n.action.name, n.action.args ?? {}); dismiss(n.id); })
+        .child(actionLabel ?? "")))
       .child(div().id(`toast-close-${n.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
         .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); dismiss(n.id); })

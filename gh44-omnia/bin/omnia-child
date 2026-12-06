@@ -52,7 +52,11 @@ if [ -n "$name" ]; then
   done
   name=$candidate
 fi
-is_first=$(jq -r --arg p "$parent" '[.terminals[] | select(.parent == $p and (.state // "live") == "live")] | length == 0' <<< "$terminals")
+# A first child makes it a lead: nobody is led by it yet, by hc parent or by a sidebar drag, and it
+# wasn't started as one (omnia.role=lead: the New agent box gave it the brief in its first message).
+is_first=true
+[ -n "$(team_of "$parent")" ] && is_first=false
+[ "$(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.role"] // ""' 2> /dev/null)" = lead ] && is_first=false
 
 # The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
 read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
@@ -66,6 +70,8 @@ cmd=("${OMNIA_CLAUDE[@]}")
 args=(--json --bg --keep --outlive-parent --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
 [ -n "$name" ] && args+=(--name "$name")
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
+# A lead for good: it keeps its crown in the sidebar, even when no agent is under it.
+hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %s as a lead\n' "$parent" >&2
 
 # The moment this agent becomes a lead: its brief. With --notify-lead, typed into its session.
 if [ "$is_first" = true ]; then

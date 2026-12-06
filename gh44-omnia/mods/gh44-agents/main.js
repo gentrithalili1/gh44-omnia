@@ -29,7 +29,7 @@ import {
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
-import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates } from "./closed.js";
+import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -211,6 +211,11 @@ const CLOSED_POLL_MS = { shown: 5_000, hidden: 30_000 };
 // The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
 const CLOSED_LIT_ALPHA = "38";
 const CLOSED_BAND_ALPHA = "12";
+// Reopen: how long a reopened lead's pane gets to show (its tab is where its agents open), how
+// often it is looked for, and how long a row says Resuming before it gives up waiting (ms).
+const REOPEN_PANE_WAIT = { every: 250, for: 5_000 };
+const RESUMING_MS = 30_000;
+const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on its own; reopen the lead to keep the tree.";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
 const UNDO_MOVES_KEPT = 20;
@@ -505,6 +510,10 @@ export default class Agents extends View {
     if (!Array.isArray(this.closedHidden)) this.closedHidden = [];
     /** @type {Map<string, import("./closed.js").ClosedTerminal>} */
     this.closedRecords = new Map();
+    // Closed rows being reopened, until when they say Resuming (ms).
+    /** @type {Map<string, number>} */
+    this.resuming = new Map();
+    this.closedHover = null;
     cx.spawn(async (cx) => {
       for (;;) {
         await this.loadClosed();
@@ -662,10 +671,114 @@ export default class Agents extends View {
     return groups.map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
   }
 
-  // A closed row's time, right-aligned.
-  /** @param {any} t @param {{ finishedAt: number }} a @param {number} now */
-  closedAgo(t, a, now) {
-    return div().flex_none().ml(8).text_size(11).text_color(t.unknown).child(formatClosedAgo({ finishedAt: a.finishedAt, now }));
+  // A closed row's right end: its space (when out of its group) and when it closed; on hover,
+  // Reopen ("Reopen all N" on a lead with agents); while it comes back, Resuming.
+  /** @param {any} t @param {{ a: import("./closed.js").ClosedAgent, closed: any, now: number, isLead: boolean, hasSpace: boolean }} params */
+  closedTrail(t, { a, closed, now, isLead, hasSpace }) {
+    if ((this.resuming.get(a.address) ?? 0) > now) {
+      return [h_flex().flex_none().ml(8).gap(5).items_center().text_size(11).text_color(t.working)
+        .child(svg(chromeIcon("spinner")).size(10).text_color(t.working).spin(900))
+        .child("Resuming")];
+    }
+    if (this.closedHover === a.address) {
+      const count = isLead ? getReopenPlan({ model: closed.model, address: a.address, scope: "all", liveNames: [] }).length : 1;
+      return [h_flex().id(`reopen-${a.address}`).flex_none().ml(8).h(18).px(6).gap(4).items_center().rounded(4).bg(t.raised)
+        .text_size(11).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+        .when(Boolean(a.lead), (e) => e.tooltip(CHILD_OF_CLOSED_TIP))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.startReopen({ address: a.address, scope: "all", cx }); })
+        .child(svg(icon("retry")).size(11).flex_none())
+        .child(count > 1 ? `Reopen all ${count}` : "Reopen")];
+    }
+    return [
+      ...(hasSpace ? [this.spaceTag(t, a.space, a.spaceName, true)] : []),
+      div().flex_none().ml(8).text_size(11).text_color(t.unknown).child(formatClosedAgo({ finishedAt: a.finishedAt, now })),
+    ];
+  }
+
+  // The pointer over a closed row: its Reopen shows.
+  /** @param {string} address */
+  closedHoverHandler(address) {
+    return (/** @type {boolean} */ isHovered, /** @type {any} */ cx) => {
+      if (isHovered) this.closedHover = address;
+      else if (this.closedHover === address) this.closedHover = null;
+      cx.notify();
+    };
+  }
+
+  /** @param {{ address: string, scope: "all" | "one", cx: import("gpui-kit").Context }} params */
+  startReopen({ address, scope, cx }) {
+    cx.spawn(async (cx) => {
+      const outcome = await this.reopenClosed({ address, scope, cx });
+      switch (outcome.status) {
+        case "done":
+        case "gone":
+          break;
+        case "failed":
+          notify({ title: `Could not reopen ${outcome.name}`, body: outcome.reason, level: "error" });
+          break;
+        default: {
+          /** @type {never} */
+          const unknownOutcome = outcome;
+          return unknownOutcome;
+        }
+      }
+      cx.notify();
+    });
+  }
+
+  // Reopens a closed agent (scope all: a lead with its agents) as omnia-child opens a child: a pane
+  // in its tab, claude --resume its session. Its agents open under the reopened lead, in the tab it
+  // got (a gone tab opens a new space for the lead). Its row leaves once its session is live again.
+  /** @param {{ address: string, scope: "all" | "one", cx: import("gpui-kit").Context }} params */
+  async reopenClosed({ address, scope, cx }) {
+    const closed = this.readClosed();
+    const liveNames = terminals().filter((k) => (k.state ?? "live") === "live").map((k) => k.name).filter(Boolean);
+    const plan = getReopenPlan({ model: closed, address, scope, liveNames });
+    const nameOf = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.name ?? old;
+    if (plan.length === 0) return /** @type {const} */ ({ status: "gone" });
+    const until = Date.now() + RESUMING_MS;
+    for (const step of plan) this.resuming.set(step.address, until);
+    cx.notify();
+    /** @type {Map<string, string>} the old address, the new one */
+    const started = new Map();
+    let leadPlacement = null;
+    for (const step of plan) {
+      const parent = step.parent ? started.get(step.parent) ?? null : null;
+      const placement = step.parent && leadPlacement ? leadPlacement : { space: step.space, tab: step.tab };
+      const failed = (/** @type {string} */ reason) => {
+        for (const s of plan) if (!started.has(s.address)) this.resuming.delete(s.address);
+        return /** @type {const} */ ({ status: "failed", name: nameOf(step.address), reason });
+      };
+      let opened;
+      try {
+        opened = await hc(getReopenArgs({ step, placement, parent }));
+      } catch (error) {
+        return failed(String(error));
+      }
+      const newAddress = readReopenedAddress(opened.stdout);
+      if (opened.code !== 0 || !newAddress) return failed((opened.stderr || opened.stdout).trim().split("\n", 1)[0] || "hc run failed.");
+      started.set(step.address, newAddress);
+      if (!step.parent && plan.length > 1) leadPlacement = (await this.placementOf({ address: newAddress, cx })) ?? placement;
+    }
+    return /** @type {const} */ ({ status: "done" });
+  }
+
+  // Where a just started terminal's pane is: its tab and space, once Herdr shows it; else its labels.
+  /** @param {{ address: string, cx: import("gpui-kit").Context }} params @returns {Promise<{ space: string, tab: string } | null>} */
+  async placementOf({ address, cx }) {
+    for (let waited = 0; waited < REOPEN_PANE_WAIT.for; waited += REOPEN_PANE_WAIT.every) {
+      const pane = panes().find((p) => p.terminal === address);
+      const space = pane ? spaces().find((s) => s.tabs.some((tab) => tab.id === pane.tab)) : null;
+      if (pane && space) return { space: space.id, tab: pane.tab };
+      await cx.sleep(REOPEN_PANE_WAIT.every);
+    }
+    try {
+      const got = await hc(["get", address, "--json"]);
+      const labels = got.code === 0 ? JSON.parse(got.stdout)?.labels : null;
+      return labels?.["herdr.space"] && labels?.["herdr.tab"] ? { space: labels["herdr.space"], tab: labels["herdr.tab"] } : null;
+    } catch {
+      return null; // Its agents open where they were instead.
+    }
   }
 
   // A closed agent's row: a live row's look (icon, crown, its lead, its space) without a status,
@@ -681,6 +794,7 @@ export default class Agents extends View {
     const isFolded = isFoldable && this.folded.has(foldKey);
     const leadName = isLeadRow ? null : (r.lead?.name ?? (a.liveLead ? closed.liveName(a.liveLead) : null));
     return this.rowBox(`row-${address}`, hasGutter).hover((s) => s.bg(t.hover))
+      .on_hover(this.closedHoverHandler(address))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
       .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
@@ -689,8 +803,7 @@ export default class Agents extends View {
         .when(Boolean(leadName), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
           .child(div().min_w(0).truncate().child(leadName ?? "")))))
-      .when(r.isCross, (e) => e.child(this.spaceTag(t, a.space, a.spaceName, true)))
-      .child(this.closedAgo(t, a, now));
+      .children(this.closedTrail(t, { a, closed, now, isLead: isLeadRow, hasSpace: r.isCross }));
   }
 
   // By lead, a closed lead as its group's header.
@@ -701,6 +814,7 @@ export default class Agents extends View {
     const isOpen = !this.folded.has(g.id);
     return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover))
+      .on_hover(this.closedHoverHandler(lead.address))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => this.toggleFold(g.id, cx))
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
@@ -708,7 +822,7 @@ export default class Agents extends View {
       .child(div().flex_none().max_w(140).truncate().child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())
-      .when(Boolean(a), (e) => e.child(this.spaceTag(t, lead.space, a?.spaceName ?? "", true)).child(this.closedAgo(t, a, now)));
+      .when(Boolean(a), (e) => e.children(a ? this.closedTrail(t, { a, closed, now, isLead: true, hasSpace: true }) : []));
   }
 
   // ── Drag an agent onto a lead (under it) or a group header (out of its lead) ──
@@ -2670,6 +2784,7 @@ export default class Agents extends View {
       byAddress: new Map(closed.agents.map((a) => [a.address, a])),
       liveName: (/** @type {string} */ address) => this.nameOf(model, address),
       program: this.claudeProgram(),
+      model: closed,
     };
     const shownGroups = isClosed ? this.closedGroups({ closed, layoutId, machines }) : groups;
     // Closed rows have no sub-agents or live tree: the views' tree reads an empty one.

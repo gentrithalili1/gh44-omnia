@@ -178,3 +178,14 @@ export const getClosedSpaces = ({ agents, spaces }) => {
   for (const a of agents) if (!known.has(a.space) && !gone.has(a.space)) gone.set(a.space, { id: a.space, name: a.spaceName, machine: null });
   return [...spaces, ...gone.values()];
 };
+
+// hc run --json's answer: the reopened terminal's address, or null.
+/** @param {string} stdout @returns {string | null} */
+export const readReopenedAddress = (stdout) => {
+  try {
+    const address = JSON.parse(stdout)?.address;
+    return typeof address === "string" && address ? address : null;
+  } catch {
+    return null; // Not JSON: hc said why on stderr.
+  }
+};

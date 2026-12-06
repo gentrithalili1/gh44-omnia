@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -162,4 +162,10 @@ test("a space now gone still groups its closed agents, named from where", () => 
   ]);
   const spaces = [{ id: "sp1", name: "web", machine: null }];
   assert.deepEqual(getClosedSpaces({ agents: m.agents, spaces }), [...spaces, { id: "sp-gone", name: "api", machine: null }]);
+});
+
+test("the reopened terminal's address from hc run --json; null when hc answered something else", () => {
+  assert.equal(readReopenedAddress('{"address":"t20","state":"live"}'), "t20");
+  assert.equal(readReopenedAddress("error: no such folder"), null);
+  assert.equal(readReopenedAddress('{"address":""}'), null);
 });

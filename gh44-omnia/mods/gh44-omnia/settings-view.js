@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, notify, shared, pickFolder } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
-  bay, controlRow, toggleRow, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
+  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey } from "./data.js";
 import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons } from "./actions.js";
@@ -17,6 +17,7 @@ import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
 import { OMNIA_ICONS_STORE, isOmniaIconsOn } from "./crew.js";
+import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
@@ -452,9 +453,13 @@ export class SettingsView {
             id: "omnia-sidebar", label: "Omnia sidebar", help: "Leads, agent kinds and colors. Off: Herdr's own spaces and agents lists.",
             isOn: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)), onToggle: () => handleOmniaSidebarToggle(),
           }),
-          toggleRow({
+          // Preview opens the Omnia icons dialog: the whole set, size, motion and visor options.
+          controlRow({
             id: "omnia-icons", label: "Use Omnia icons", help: "Every agent is an astronaut whose face and color show its state. Off: each program's own icon.",
-            isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)), onToggle: () => toggleOmniaIcons(),
+            onClick: () => toggleOmniaIcons(),
+            control: h_flex().gap(8).items_center()
+              .child(button({ id: "omnia-icons-preview", label: "Preview", onClick: () => openOmniaIconsDialog() }))
+              .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
           }),
         ],
       }),

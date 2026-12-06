@@ -31,6 +31,7 @@ import {
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
 import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
+import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
@@ -662,6 +663,10 @@ export default class Hub extends View {
       this.gh44Dialog = new Gh44Dialog({ cx, getSettings: readPanelSettings, patchSettings });
       return;
     }
+    if (props()?.dialog === OMNIA_ICONS_DIALOG) {
+      this.omniaIconsDialog = new OmniaIconsDialog();
+      return;
+    }
     if (props()?.dialog === ONCALL_TEXT_DIALOG) {
       this.oncallTextDialog = new OncallTextDialog({ cx, field: props().field });
       return;
@@ -793,6 +798,8 @@ export default class Hub extends View {
         if (section) this.settingsView.open({ cx, section });
         // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General's "Use Omnia icons" (bindable in keys.json).
         if (command === "omnia-icons") toggleOmniaIcons();
+        // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
+        if (command === "omnia-icons-preview") openOmniaIconsDialog();
         // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
         if (command === "gh44-skills") openGh44Dialog();
         // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
@@ -2742,6 +2749,7 @@ export default class Hub extends View {
 
   render(cx) {
     if (this.gh44Dialog) return this.gh44Dialog.render();
+    if (this.omniaIconsDialog) return this.omniaIconsDialog.render();
     if (this.caseEditorDialog) return this.caseEditorDialog.render();
     if (this.rowDetailsDialog) return this.rowDetailsDialog.render();
     if (this.oncallTextDialog) return this.oncallTextDialog.render();

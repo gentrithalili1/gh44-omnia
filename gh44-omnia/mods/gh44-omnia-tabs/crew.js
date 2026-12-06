@@ -7,19 +7,46 @@
 // Pure, so tests/ can load it without Herdr.
 
 export const OMNIA_ICONS_STORE = "omnia.icons";
+// The Omnia icons dialog's options (CrewOptions), shared by every mod that draws them.
+export const OMNIA_ICONS_OPTIONS_STORE = "omnia.icons.options";
 export const CREW_FOLDER = "mods/gh44-agents/icons/crew";
 
 /** @typedef {"idle" | "working" | "needs" | "done" | "error" | "closed"} CrewState */
 /** @typedef {"agent" | "lead" | "child"} CrewRole */
 // The theme colour a layer takes: its state's, the visor's, the face's, or the crown's.
 /** @typedef {"state" | "visor" | "eye" | "crown"} CrewTone */
-// A layer's own motion: spin (turns around the helmet), glance (eyes scan left and right), snooze
-// (the idle face drifts down and up), or none.
-/** @typedef {"spin" | "glance" | "snooze" | null} CrewMotion */
+// A layer's own motion: spin (turns around the helmet), glance (eyes scan left and right), or none.
+/** @typedef {"spin" | "glance" | null} CrewMotion */
 // isOrbit: drawn in the wider box centred on the helmet (ORBIT_BOX), so spin() turns it around the helmet.
 /** @typedef {{ file: string, tone: CrewTone, opacity: number, motion: CrewMotion, isOrbit: boolean }} CrewLayer */
 // bounce: the whole icon hops (needs you), loop, in 16ths of the icon.
 /** @typedef {{ layers: CrewLayer[], bounce: number }} CrewIcon */
+
+// size: the icons a step smaller or larger than the list's own. motion: full, calm (only working's
+// orbit moves) or off (every state's still frame, the reduced-motion path). isVisorTinted: the visor
+// takes a dark shade of the state's colour.
+/** @typedef {"small" | "medium" | "large"} CrewSize */
+/** @typedef {"full" | "calm" | "off"} CrewMotionLevel */
+/** @typedef {{ size: CrewSize, motion: CrewMotionLevel, isVisorTinted: boolean }} CrewOptions */
+/** @type {{ id: CrewSize, label: string, step: number }[]} */
+export const CREW_SIZES = [{ id: "small", label: "Small", step: -2 }, { id: "medium", label: "Medium", step: 0 }, { id: "large", label: "Large", step: 2 }];
+/** @type {{ id: CrewMotionLevel, label: string }[]} */
+export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
+/** @type {CrewOptions} */
+export const DEFAULT_CREW_OPTIONS = { size: "medium", motion: "full", isVisorTinted: false };
+
+// The saved options, each one that's missing or unknown at its default.
+/** @param {unknown} saved @returns {CrewOptions} */
+export const getCrewOptions = (saved) => {
+  const s = /** @type {Record<string, unknown>} */ (saved && typeof saved === "object" ? saved : {});
+  const size = CREW_SIZES.find((o) => o.id === s.size)?.id ?? DEFAULT_CREW_OPTIONS.size;
+  const motion = CREW_MOTIONS.find((o) => o.id === s.motion)?.id ?? DEFAULT_CREW_OPTIONS.motion;
+  return { size, motion, isVisorTinted: s.isVisorTinted === true };
+};
+
+// A place's icon size (px) at the picked size: a step under or over it.
+/** @param {{ base: number, size: CrewSize }} params */
+export const getCrewPx = ({ base, size }) => base + (CREW_SIZES.find((o) => o.id === size)?.step ?? 0);
 
 // Unset means off: Omnia icons are opt-in.
 /** @param {unknown} saved */
@@ -52,34 +79,53 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // Motion timings, from the design's CSS (ms, and 16ths of the icon).
 export const SPIN_MS = 2000;
 export const GLANCE = { period: 2400, shift: 1 };
-export const SNOOZE = { period: 3600, shift: 0.5 };
 export const BOUNCE = { period: 1600, shift: -1.1 };
 // The orbit layers' box: 18 units around the helmet's centre (8, 8.8), from -1, -0.2.
 export const ORBIT_BOX = { size: 18, left: -1, top: -0.2 };
 // A sub-agent's shell: its state colour as a tint inside an outline.
 const CHILD_TINT = 0.28;
+// Idle is quiet: a faint foreground shell, nothing happening (closed is the dashed one).
+const IDLE_SHELL = { agent: 0.4, childTint: 0.16, childRing: 0.45 };
 const ARC_OPACITY = 0.55;
 const CLOSED_CROWN_OPACITY = 0.6;
 
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
 const layer = (name, rest = {}) => ({ file: `${CREW_FOLDER}/${name}.svg`, tone: "state", opacity: 1, motion: null, isOrbit: false, ...rest });
 
-// The helmet, visor, face and crown; error's tilted (its still frame).
+// The helmet, visor, face and crown; error's tilted (its still frame), done's moved aside and smaller
+// so the planted flag never touches it.
 /** @param {{ state: Exclude<CrewState, "closed">, role: CrewRole }} params @returns {CrewLayer[]} */
 const getHelmet = ({ state, role }) => {
-  const tilt = state === "error" ? "-error" : "";
+  const pose = state === "error" || state === "done" ? `-${state}` : "";
+  const isIdle = state === "idle";
   const shell = role === "child"
-    ? [layer(`shell-tint${tilt}`, { opacity: CHILD_TINT }), layer(`shell-ring${tilt}`)]
-    : [layer(`shell${tilt}`)];
+    ? [layer(`shell-tint${pose}`, { opacity: isIdle ? IDLE_SHELL.childTint : CHILD_TINT }), layer(`shell-ring${pose}`, { opacity: isIdle ? IDLE_SHELL.childRing : 1 })]
+    : [layer(`shell${pose}`, { opacity: isIdle ? IDLE_SHELL.agent : 1 })];
   const face = state === "working"
     ? [layer("face-working-eyes", { tone: "eye", motion: "glance" }), layer("face-working-mouth", { tone: "eye" })]
-    : [layer(`face-${state}`, { tone: "eye", motion: state === "idle" ? "snooze" : null })];
-  return [...shell, layer(`visor${tilt}`, { tone: "visor" }), ...face, ...(role === "lead" ? [layer(`crown${tilt}`, { tone: "crown" })] : [])];
+    : [layer(`face-${state}`, { tone: "eye" })];
+  return [...shell, layer(`visor${pose}`, { tone: "visor" }), ...face, ...(role === "lead" ? [layer(`crown${pose}`, { tone: "crown" })] : [])];
+};
+
+// The layers of one Crew icon at a motion level: calm keeps only working's orbit, off keeps none.
+/** @param {{ state: CrewState, role: CrewRole, motion?: CrewMotionLevel }} params @returns {CrewIcon} */
+export const getCrewIcon = ({ state, role, motion = "full" }) => {
+  const icon = getFullCrewIcon({ state, role });
+  switch (motion) {
+    case "full": return icon;
+    case "calm": return { layers: icon.layers.map((l) => (l.motion === "spin" ? l : { ...l, motion: null })), bounce: 0 };
+    case "off": return { layers: icon.layers.map((l) => ({ ...l, motion: null })), bounce: 0 };
+    default: {
+      /** @type {never} */
+      const unknownMotion = motion;
+      return unknownMotion;
+    }
+  }
 };
 
 // The layers of one Crew icon, back to front: the helmet in every state, and at most one extra piece.
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewIcon} */
-export const getCrewIcon = ({ state, role }) => {
+const getFullCrewIcon = ({ state, role }) => {
   const kid = role === "child" ? "-child" : "";
   switch (state) {
     case "closed":
@@ -102,10 +148,11 @@ export const getCrewIcon = ({ state, role }) => {
   }
 };
 
-// The theme colour of each state: cyan working, amber needs you, green done, red error.
+// The theme colour of each state: a quiet foreground tint idle, cyan working, amber needs you, green
+// done, red error.
 /** @param {Record<string, string>} t @returns {Record<CrewState, string>} */
 export const getStateColors = (t) => ({
-  idle: t.idle ?? t.muted, working: t.ansi6, needs: t.ansi3, done: t.done, error: t.ansi1, closed: t.unknown,
+  idle: t.foreground, working: t.ansi6, needs: t.ansi3, done: t.done, error: t.ansi1, closed: t.unknown,
 });
 
 // A #rrggbb colour's relative brightness, 0..1; null for anything else.
@@ -118,9 +165,28 @@ const getLuma = (color) => {
 };
 const LIGHT_LUMA = 0.5;
 
-// The visor is always the dark one of the theme's ink and paper, the face the light one.
-/** @param {Record<string, string>} t @returns {Record<Exclude<CrewTone, "state">, string>} */
-export const getFaceColors = (t) => {
+// a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as b.
+/** @param {{ a: string | undefined, b: string, w: number }} params */
+const mixHex = ({ a, b, w }) => {
+  const hex = /^#([0-9a-f]{6})/i;
+  const [ma, mb] = [hex.exec(a ?? ""), hex.exec(b)];
+  if (!ma || !mb) return b;
+  /** @param {RegExpExecArray} m @param {number} i */
+  const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
+  return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
+};
+// How much of the state's colour a tinted visor takes.
+const VISOR_TINT = 0.3;
+
+// The visor is always the dark one of the theme's ink and paper, the face the light one. A tinted
+// visor mixes the state's colour into it (not idle's or closed's: they stay neutral).
+/** @param {Record<string, string>} t @param {{ state?: CrewState, isVisorTinted?: boolean }} [params] @returns {Record<Exclude<CrewTone, "state">, string>} */
+export const getFaceColors = (t, { state = "idle", isVisorTinted = false } = {}) => {
   const isLight = (getLuma(t.background) ?? 0) > LIGHT_LUMA;
-  return { visor: isLight ? t.foreground : t.background, eye: isLight ? t.background : t.foreground, crown: t.foreground };
+  const visor = isLight ? t.foreground : t.background;
+  const isTinted = isVisorTinted && state !== "idle" && state !== "closed";
+  return {
+    visor: isTinted ? mixHex({ a: getStateColors(t)[state], b: visor, w: VISOR_TINT }) : visor,
+    eye: isLight ? t.background : t.foreground, crown: t.foreground,
+  };
 };

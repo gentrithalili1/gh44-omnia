@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
-  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getFaceColors, CREW_FOLDER,
+  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getFaceColors, getCrewOptions, getCrewPx, CREW_FOLDER,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
 
 const MODS = new URL("../gh44-omnia/mods/", import.meta.url);
@@ -56,7 +56,7 @@ test("every state but closed is the helmet with its visor and face; a lead adds 
     assert.ok(!agent.some((n) => n.startsWith("crown")), state);
     assert.ok(names(getCrewIcon({ state, role: "lead" })).some((n) => n.startsWith("crown")), state);
     const child = getCrewIcon({ state, role: "child" }).layers;
-    assert.equal(child.find((l) => l.file.includes("/shell-tint"))?.opacity, 0.28, state);
+    assert.ok((child.find((l) => l.file.includes("/shell-tint"))?.opacity ?? 1) < 1, state);
     assert.ok(child.some((l) => l.file.includes("/shell-ring")), state);
   }
 });
@@ -72,16 +72,59 @@ test("each state adds at most one piece: the loader arc, a raised hand, a flag, 
   assert.deepEqual(names(getCrewIcon({ state: "closed", role: "lead" })), ["closed", "crown"]);
 });
 
-test("only working, needs you and idle move: the loader orbits, the eyes scan, the hand bounces, the face dozes", () => {
+test("only working and needs you move: the loader orbits, the eyes scan, the hand bounces", () => {
   const working = getCrewIcon({ state: "working", role: "agent" });
   assert.deepEqual(working.layers.filter((l) => l.motion === "spin").map((l) => l.isOrbit), [true, true]);
   assert.ok(working.layers.some((l) => l.motion === "glance"));
   assert.ok(getCrewIcon({ state: "needs", role: "agent" }).bounce < 0);
-  assert.ok(getCrewIcon({ state: "idle", role: "agent" }).layers.some((l) => l.motion === "snooze"));
-  for (const state of ["done", "error", "closed"]) {
+  for (const state of ["idle", "done", "error", "closed"]) {
     const icon = getCrewIcon({ state, role: "agent" });
     assert.equal(icon.bounce, 0, state);
     assert.ok(icon.layers.every((l) => l.motion === null), state);
+  }
+});
+
+test("idle is quiet: a faint foreground shell, still", () => {
+  const opacity = (role, part) => getCrewIcon({ state: "idle", role }).layers.find((l) => l.file.includes(`/${part}.svg`))?.opacity;
+  assert.equal(opacity("agent", "shell"), 0.4);
+  assert.equal(opacity("lead", "shell"), 0.4);
+  assert.equal(opacity("child", "shell-tint"), 0.16);
+  assert.equal(opacity("child", "shell-ring"), 0.45);
+  assert.equal(opacity("agent", "crown"), undefined);
+  assert.equal(opacity("lead", "crown"), 1);
+  assert.equal(getStateColors(dark).idle, dark.foreground);
+});
+
+test("motion: calm keeps only working's orbit, off keeps nothing; both stop the bounce", () => {
+  for (const state of STATES) {
+    const calm = getCrewIcon({ state, role: "agent", motion: "calm" });
+    assert.ok(calm.layers.every((l) => l.motion === null || l.motion === "spin"), state);
+    assert.equal(calm.bounce, 0, state);
+    const off = getCrewIcon({ state, role: "agent", motion: "off" });
+    assert.ok(off.layers.every((l) => l.motion === null), state);
+    assert.equal(off.bounce, 0, state);
+    assert.deepEqual(off.layers.map((l) => l.file), getCrewIcon({ state, role: "agent" }).layers.map((l) => l.file), state);
+  }
+  assert.equal(getCrewIcon({ state: "working", role: "agent", motion: "calm" }).layers.filter((l) => l.motion === "spin").length, 2);
+});
+
+test("options default to medium, full motion and a plain visor; unknown values fall back", () => {
+  assert.deepEqual(getCrewOptions(undefined), { size: "medium", motion: "full", isVisorTinted: false });
+  assert.deepEqual(getCrewOptions({ size: "large", motion: "off", isVisorTinted: true }), { size: "large", motion: "off", isVisorTinted: true });
+  assert.deepEqual(getCrewOptions({ size: "huge", motion: 3, isVisorTinted: "yes" }), { size: "medium", motion: "full", isVisorTinted: false });
+});
+
+test("size is a step under or over each place's own icon size", () => {
+  assert.equal(getCrewPx({ base: 18, size: "small" }), 16);
+  assert.equal(getCrewPx({ base: 18, size: "medium" }), 18);
+  assert.equal(getCrewPx({ base: 18, size: "large" }), 20);
+  assert.equal(getCrewPx({ base: 12, size: "small" }), 10);
+});
+
+test("done moves the whole helmet aside, clear of its flag", () => {
+  for (const role of ROLES) {
+    const helmet = names(getCrewIcon({ state: "done", role })).filter((n) => !n.startsWith("done-flag"));
+    assert.ok(helmet.every((n) => n.endsWith("-done") || n === "face-done"), `${role}: ${helmet}`);
   }
 });
 
@@ -92,17 +135,27 @@ test("error tilts the whole helmet", () => {
   }
 });
 
-const dark = { background: "#101114", foreground: "#DFE1E5", idle: "#868A92", done: "#9EBF7A", unknown: "#5C5F66", ansi1: "#FD5D62", ansi3: "#D4B25E", ansi6: "#5CB8A2" };
+const dark = { background: "#101114", foreground: "#DFE1E5", done: "#9EBF7A", unknown: "#5C5F66", ansi1: "#FD5D62", ansi3: "#D4B25E", ansi6: "#5CB8A2" };
 const light = { ...dark, background: "#FAF7F3", foreground: "#2B2D30" };
 
 test("states take the theme's cyan, amber, green and red; the visor is always the dark one of ink and paper", () => {
-  assert.deepEqual(getStateColors(dark), { idle: "#868A92", working: "#5CB8A2", needs: "#D4B25E", done: "#9EBF7A", error: "#FD5D62", closed: "#5C5F66" });
+  assert.deepEqual(getStateColors(dark), { idle: "#DFE1E5", working: "#5CB8A2", needs: "#D4B25E", done: "#9EBF7A", error: "#FD5D62", closed: "#5C5F66" });
   assert.deepEqual(getFaceColors(dark), { visor: "#101114", eye: "#DFE1E5", crown: "#DFE1E5" });
   assert.deepEqual(getFaceColors(light), { visor: "#2B2D30", eye: "#FAF7F3", crown: "#2B2D30" });
+});
+
+test("a tinted visor takes a dark shade of its state's colour, never idle's or closed's", () => {
+  const visor = (state) => getFaceColors(dark, { state, isVisorTinted: true }).visor;
+  assert.equal(visor("idle"), dark.background);
+  assert.equal(visor("closed"), dark.background);
+  // 30% of the error red (#FD5D62) into the dark background (#101114).
+  assert.equal(visor("error"), "#57282b");
+  assert.notEqual(visor("working"), dark.background);
+  assert.equal(getFaceColors(dark, { state: "error", isVisorTinted: false }).visor, dark.background);
 });
 
 test("the copies of crew.js and crewIcon.js in the other mods match gh44-agents'", () => {
   const read = (path) => readFileSync(new URL(path, MODS), "utf8");
   for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces"]) assert.equal(read(`${mod}/crew.js`), read("gh44-agents/crew.js"), mod);
-  for (const mod of ["gh44-omnia-tabs", "gh44-spaces"]) assert.equal(read(`${mod}/crewIcon.js`), read("gh44-agents/crewIcon.js"), mod);
+  for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces"]) assert.equal(read(`${mod}/crewIcon.js`), read("gh44-agents/crewIcon.js"), mod);
 });

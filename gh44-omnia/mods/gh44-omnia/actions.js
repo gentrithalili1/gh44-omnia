@@ -222,20 +222,42 @@ export async function startSkill({ skill, target, role = "other", isWorktree = f
 /** @param {{ label: string }} target */
 export const getAskTabName = (target) => `${target.label} ${ASK_ACTION}`;
 
-// Shows the shown space's tab with this name, if there is one.
+// Shows the tab with this name: the shown space's first, else another space's, switching to it.
 /** @param {string} name */
 export function selectTabNamed(name) {
-  const tab = spaces().find((s) => s.active)?.tabs.find((t) => t.name === name);
-  if (tab) run("tab.select", { id: tab.id });
+  const all = spaces();
+  const space = [...all.filter((s) => s.active), ...all.filter((s) => !s.active)].find((s) => s.tabs.some((t) => t.name === name));
+  const tab = space?.tabs.find((t) => t.name === name);
+  if (!space || !tab) return;
+  if (!space.active) run("space.select", { id: space.id });
+  run("tab.select", { id: tab.id });
 }
 
-/** @param {{ ref: string, label: string, folder?: string | null }} target */
+// The space open on a repo folder: one rooted there, else one with a pane in it. null: none.
+/** @param {string | null | undefined} folder */
+export const findRepoSpace = (folder) => {
+  if (!folder) return null;
+  const byFolder = spaces().find((sp) => sp.folder === folder);
+  if (byFolder) return byFolder.id;
+  const tab = panes().find((p) => p.cwd === folder)?.tab;
+  return spaces().find((sp) => sp.tabs.some((tb) => tb.id === tab))?.id ?? null;
+};
+
+// A new Claude tab in a repo folder, in that repo's space: a new space there when none is open.
+// No folder: a tab in the shown space.
+/** @param {{ name: string, folder?: string | null, argv: string[], focus: boolean }} params */
+export function openFolderTab({ name, folder, argv, focus }) {
+  const space = findRepoSpace(folder);
+  if (folder && !space) {
+    run("space.new", { folder, tab: name, argv, focus });
+    return;
+  }
+  run("tab.new", { name, argv, focus, space: space ?? spaces().find((s) => s.active)?.id, ...(folder ? { folder } : {}) });
+}
+
+/** @param {{ ref: string, label: string, folder?: string | null, main?: string | null }} target */
 function startAsk(target) {
-  const space = spaces().find((s) => s.active);
-  run("tab.new", {
-    name: getAskTabName(target), space: space?.id, argv: ["claude", getAskPrompt(target.ref)], focus: true,
-    ...(target.folder ? { folder: target.folder } : {}),
-  });
+  openFolderTab({ name: getAskTabName(target), folder: target.folder ?? target.main, argv: ["claude", getAskPrompt(target.ref)], focus: true });
 }
 
 const GIT_FETCH_TIMEOUT_MS = 120_000;

@@ -190,31 +190,34 @@ export function focusAgent(agent) {
 // shouldMoveToInProgress: the Linear setting that lets a work skill move the ticket.
 // Ask runs as startAsk. Resolves once a new worktree's branch is ready and its dialog is open.
 // From the New agent box: prompt is the task as edited there, space the space picked for a new tab.
+// isPromptLater: Claude starts with no prompt (the box pastes images first, then sends the task).
+// Resolves with the folder Claude opened in (the box finds that agent by it), null when none started.
 /**
  * @param {{ skill: string, target: { ref: string, label: string } & Record<string, any>, role?: import("./settings.js").SkillRole, isWorktree?: boolean, isBackground?: boolean,
- *   shouldMoveToInProgress?: boolean, prompt?: string | null, space?: string | null }} params
+ *   shouldMoveToInProgress?: boolean, prompt?: string | null, isPromptLater?: boolean, space?: string | null }} params
  */
-export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true, prompt: edited = null, space: pickedSpace = null }) {
+export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true, prompt: edited = null, isPromptLater = false, space: pickedSpace = null }) {
   if (skill === ASK_ACTION) {
     startAsk(target);
-    return;
+    return null;
   }
   const ref = role === "review" && target.prRef ? target.prRef : target.ref;
-  const prompt = edited || `/${skill} ${ref}`;
+  const prompt = isPromptLater ? "" : edited || `/${skill} ${ref}`;
+  const claude = prompt ? ["claude", prompt] : ["claude"];
   const name = `${target.label} ${shortSkill(skill)}`;
   const space = spaces().find((s) => (pickedSpace ? s.id === pickedSpace : s.active));
   if (shouldMoveIssue({ isOn: shouldMoveToInProgress, role, issue: target.issue })) void startIssue(target.issue);
   if (isWorktree && target.space) {
-    run("tab.new", { name, space: target.space, folder: target.worktree, argv: ["claude", prompt], focus: !isBackground });
-    return;
+    run("tab.new", { name, space: target.space, folder: target.worktree, argv: claude, focus: !isBackground });
+    return target.worktree ?? null;
   }
   // An existing worktree needs no main checkout; a new one is made from it.
   if (isWorktree && (target.worktree || (target.branch && target.main))) {
-    await startInWorktree({ target, name, prompt });
-    return;
+    return startInWorktree({ target, name, prompt });
   }
-  run("tab.new", { name, space: space?.id, argv: ["claude", prompt], focus: !isBackground, ...(target.folder && !pickedSpace ? { folder: target.folder } : {}) });
+  run("tab.new", { name, space: space?.id, argv: claude, focus: !isBackground, ...(target.folder && !pickedSpace ? { folder: target.folder } : {}) });
   if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
+  return (target.folder && !pickedSpace ? target.folder : space?.folder) ?? null;
 }
 
 // Ask: Claude reads the PR (its URL) or ticket (its ID) in a new tab here, in front, and waits.
@@ -286,13 +289,14 @@ async function findFreeWorktreePath({ main, name }) {
 // wherever the panel was opened from: a new branch starts there, an existing one gets it merged in.
 // The folder goes where Herdr keeps worktrees; a leftover folder there is skipped, never deleted.
 // Then a space opens in it; its first tab prepares the worktree and starts Claude.
-// An existing checkout of the branch is reused as is.
+// An existing checkout of the branch is reused as is. Resolves with the worktree's folder, null when it failed.
+/** @returns {Promise<string | null>} */
 async function startInWorktree({ target, name, prompt }) {
   const script = `${appHome()}/mods/gh44-omnia/start-worktree.sh`;
   const { main, branch } = target;
   if (target.worktree) {
     run("space.new", { folder: target.worktree, tab: name, argv: ["bash", script, prompt] });
-    return;
+    return target.worktree;
   }
   /** @param {string} body */
   const fail = (body) => notify({ title: `Could not create the ${target.label} worktree`, body, level: "warning" });
@@ -303,14 +307,14 @@ async function startInWorktree({ target, name, prompt }) {
     const path = await findFreeWorktreePath({ main, name: target.folderName ?? branch });
     if (!path) {
       fail("No free folder for it in Herdr's worktrees folder (settings.json worktrees.directory).");
-      return;
+      return null;
     }
     const hasBranch = (await exec("git", ["show-ref", "-q", "--verify", `refs/heads/${branch}`], { cwd: main })).code === 0;
     const add = hasBranch ? ["worktree", "add", path, branch] : ["worktree", "add", "--no-track", "-b", branch, path, base];
     const added = await exec("git", add, { cwd: main, timeout: GIT_WORKTREE_ADD_TIMEOUT_MS });
     if (added.code !== 0) {
       fail(gitError(added));
-      return;
+      return null;
     }
     if (hasBranch) {
       const merged = await exec("git", ["merge", "--no-edit", base], { cwd: path });
@@ -320,7 +324,9 @@ async function startInWorktree({ target, name, prompt }) {
       }
     }
     run("space.new", { folder: path, tab: name, argv: ["bash", script, prompt, "--prepare"] });
+    return path;
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
+    return null;
   }
 }

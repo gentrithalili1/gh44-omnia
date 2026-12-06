@@ -73,6 +73,17 @@ export const renameView = ({ views, viewId, name }) => withView({ views, viewId,
 /** @param {{ views: AgentView[], viewId: string }} params @returns {AgentView[]} */
 export const deleteView = ({ views, viewId }) => views.filter((v) => v.id !== viewId);
 
+// A view nobody filled in: no name and no named section. A new view closed like this is dropped.
+/** @param {AgentView} view */
+export const isEmptyView = (view) => !view.name.trim() && view.sections.every((s) => !s.name.trim());
+
+// What Delete view asks before it runs: how many agents lose their place in the view.
+/** @param {{ agentCount: number }} params */
+export const getDeleteViewPrompt = ({ agentCount }) => {
+  if (agentCount === 0) return "Delete this view?";
+  return `Delete this view? ${agentCount} ${agentCount === 1 ? "agent leaves" : "agents leave"} its sections.`;
+};
+
 // A new empty section, last, in the next color.
 /** @param {{ views: AgentView[], viewId: string, sectionId: string }} params @returns {AgentView[]} */
 export const addSection = ({ views, viewId, sectionId }) => withView({

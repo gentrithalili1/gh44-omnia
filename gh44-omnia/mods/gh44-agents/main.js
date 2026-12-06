@@ -25,7 +25,7 @@ import {
 import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoices, getViewLabel, AGENTS_LAYOUT_STORE, UNSORTED_SECTION } from "./groupAgents.js";
 import { readRequests, addRequest, getNewRequests } from "./requests.js";
 import {
-  readAgentViews, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionDrop,
+  readAgentViews, addView, renameView, deleteView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionDrop,
   getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
@@ -546,9 +546,24 @@ async function changeNewAgentFile(change) {
 /** @param {string} folder */
 const repoNameOf = (folder) => (folder.replace(/\/+$/, "").split("/").pop() ?? "").replace(/\.git$/, "");
 
+// Deletes a view: the list falls back to By status, and its agents lose their section labels.
+/** @param {string} viewId */
+const removeView = (viewId) => {
+  saveAgentViews((views) => deleteView({ views, viewId }));
+  if (shared(AGENTS_LAYOUT_STORE) === `${CUSTOM_LAYOUT_PREFIX}${viewId}`) setShared(AGENTS_LAYOUT_STORE, "status");
+  request({ kind: "clearSectionLabels", viewId, sectionId: null });
+};
+
 export default class Agents extends View {
   // The New agent box going: other openers may open one again.
   async close() {
+    // A new view closed before anything was filled in goes again (Done, Esc or the close button).
+    const sheet = props()?.viewSheet;
+    if (sheet?.isNew) {
+      const view = agentViews().find((v) => v.id === sheet.viewId);
+      if (view && isEmptyView(view)) removeView(sheet.viewId);
+      return;
+    }
     if (!props()?.newAgent) return;
     const open = shared(NEW_AGENT_OPEN_STORE);
     if (!open || open.overlay === (props().overlay ?? null)) setShared(NEW_AGENT_OPEN_STORE, null);
@@ -2211,7 +2226,9 @@ export default class Agents extends View {
     // Each section's color and delete buttons, for Tab.
     /** @type {Map<string, { color: import("gpui-kit").FocusHandle, remove: import("gpui-kit").FocusHandle }>} */
     this.sectionStops = new Map((view?.sections ?? []).map((s) => [s.id, { color: cx.focus_handle(), remove: cx.focus_handle() }]));
-    this.sheetStops = { add: cx.focus_handle(), deleteView: cx.focus_handle(), done: cx.focus_handle() };
+    this.sheetStops = { add: cx.focus_handle(), deleteView: cx.focus_handle(), done: cx.focus_handle(), cancelDelete: cx.focus_handle(), confirmDelete: cx.focus_handle() };
+    // Delete view asks first: the footer turns into its question, Cancel focused.
+    this.isConfirmingDelete = false;
     // A grip's press, a drag once past DRAG_THRESHOLD: the section, where the pointer started (window
     // px) and how far it moved (px at zoom 1). Each row's height, for where it lands.
     /** @type {{ sectionId: string, startY: number, dy: number, isMoving: boolean } | null} */
@@ -2269,13 +2286,27 @@ export default class Agents extends View {
     return [...this.sectionStops].find(([, h]) => h.color.is_focused() || h.remove.is_focused())?.[0] ?? null;
   }
 
-  // The view, its agents' labels, and the list falls back to By status.
+  // Delete view's first press: ask, with Cancel focused so ↵ never deletes by accident.
   handleDeleteView() {
-    const { viewId } = props().viewSheet;
-    saveAgentViews((views) => deleteView({ views, viewId }));
-    if (shared(AGENTS_LAYOUT_STORE) === `${CUSTOM_LAYOUT_PREFIX}${viewId}`) setShared(AGENTS_LAYOUT_STORE, "status");
-    request({ kind: "clearSectionLabels", viewId, sectionId: null });
+    this.isConfirmingDelete = true;
+    this.sheetStops.cancelDelete.focus();
+  }
+
+  handleCancelDelete() {
+    this.isConfirmingDelete = false;
+    this.sheetStops.deleteView.focus();
+  }
+
+  // The view, its agents' labels, and the list falls back to By status.
+  handleConfirmDelete() {
+    removeView(props().viewSheet.viewId);
     closeOverlay(props().overlay);
+  }
+
+  // How many agents the view places, for the delete question.
+  /** @param {string} viewId */
+  viewAgentCount(viewId) {
+    return getClearSectionLabels({ terminals: terminals().map((x) => ({ address: String(x.address), labels: x.labels })), viewId, sectionId: null }).length;
   }
 
   // ⌥↑ / ⌥↓: the focused section one place up or down.
@@ -2297,6 +2328,12 @@ export default class Agents extends View {
     const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
     /** @param {string} field @param {import("gpui-base").InputState} input */
     const ofInput = (field, input) => ({ focus: () => input.focus(), isFocused: () => this.sheetFocus === field });
+    if (this.isConfirmingDelete) {
+      const confirm = [of(this.sheetStops.cancelDelete), of(this.sheetStops.confirmDelete)];
+      const next = getTabStep({ index: confirm.findIndex((x) => x.isFocused()), isBack, count: confirm.length });
+      confirm[next]?.focus();
+      return;
+    }
     const stops = [
       ofInput("view", this.viewNameInput),
       ...sections.flatMap((s) => {
@@ -2447,10 +2484,12 @@ export default class Agents extends View {
       .key_context(VIEW_SHEET_CONTEXT)
       .on_window_mouse_move((e, cx) => this.handleSectionDragMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.handleSectionDrop({ sections: view.sections, cx }))
-      // Esc during a drag drops it where it started; otherwise it closes the sheet.
+      // Esc during a drag drops it where it started, during the delete question cancels it; otherwise it closes the sheet.
       .on_key_down((e, cx) => {
-        if (e.key !== "escape" || !this.sectionDrag) return;
-        this.sectionDrag = null;
+        if (e.key !== "escape") return;
+        if (this.sectionDrag) this.sectionDrag = null;
+        else if (this.isConfirmingDelete) this.handleCancelDelete();
+        else return;
         cx.stop_propagation();
         cx.notify();
       })
@@ -2467,12 +2506,23 @@ export default class Agents extends View {
         .child(this.sheetButton(t, { id: "sheet-add", handle: this.sheetStops.add, onPress: (cx) => this.handleAddSection(cx) })
           .self_start().text_color(t.dim).hover((st) => st.text_color(t.foreground))
           .child(svg(icon("plus")).size(13)).child("Add section")))
-      .child(h_flex().mt(2).gap(6).items_center()
+      .child(this.isConfirmingDelete ? this.deleteViewQuestion(t, viewId) : h_flex().mt(2).gap(6).items_center()
         .child(this.sheetButton(t, { id: "sheet-delete-view", handle: this.sheetStops.deleteView, onPress: () => this.handleDeleteView() })
           .text_color(t.blocked).hover((st) => st.opacity(0.8)).child("Delete view"))
         .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child("tab next field · esc close"))
         .child(this.sheetButton(t, { id: "sheet-done", handle: this.sheetStops.done, onPress: () => closeOverlay(props().overlay) })
           .font_medium().bg(t.solid).text_color(t.solid_foreground).hover((st) => st.opacity(0.88)).child("Done")));
+  }
+
+  // The sheet's footer while Delete view asks: the question, Cancel and Delete.
+  /** @param {any} t @param {string} viewId */
+  deleteViewQuestion(t, viewId) {
+    return h_flex().mt(2).gap(6).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(getDeleteViewPrompt({ agentCount: this.viewAgentCount(viewId) })))
+      .child(this.sheetButton(t, { id: "sheet-cancel-delete", handle: this.sheetStops.cancelDelete, onPress: () => this.handleCancelDelete() })
+        .text_color(t.dim).hover((st) => st.text_color(t.foreground)).child("Cancel"))
+      .child(this.sheetButton(t, { id: "sheet-confirm-delete", handle: this.sheetStops.confirmDelete, onPress: () => this.handleConfirmDelete() })
+        .font_medium().bg(t.blocked).text_color(t.solid_foreground).hover((st) => st.opacity(0.88)).child("Delete"));
   }
 
   // The new agent box: its task (several lines, / suggests skills), then where it starts as one line,
@@ -3537,7 +3587,7 @@ export default class Agents extends View {
   }
 
   // The Edit view sheet for a custom view. viewId null starts a new view with one empty section,
-  // picks it and opens the sheet on that section.
+  // picks it and opens the sheet on that section; closed still empty, it goes again (close()).
   /** @param {{ viewId: string | null }} params */
   openViewSheet({ viewId }) {
     if (viewId !== null) {
@@ -3548,7 +3598,7 @@ export default class Agents extends View {
     const sectionId = newViewPartId("s");
     saveAgentViews((views) => addView({ views, viewId: id, sectionId }));
     setShared(AGENTS_LAYOUT_STORE, `${CUSTOM_LAYOUT_PREFIX}${id}`);
-    openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId: id, focusSectionId: sectionId } } });
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId: id, focusSectionId: sectionId, isNew: true } } });
   }
 
   render() {

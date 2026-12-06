@@ -75,13 +75,31 @@ export const getRepoGroups = ({ listed, spaceRepos }) => {
   }));
 };
 
-// The repo a box opens on, and why: the focused (or picked) space's, else the last used one, else Auto.
-/** @param {{ space: string | null, spaceRepos: SpaceRepo[], recent?: string[] }} params @returns {{ repo: string, why: string | null }} */
-export const getDefaultRepo = ({ space, spaceRepos, recent = [] }) => {
+// What opened the box: ⌘⇧N or a + (the focused space), a space's menu, or a lead's menu.
+/** @typedef {"focused" | "spaceMenu" | "lead"} BoxTrigger */
+/** @type {Record<BoxTrigger, string>} */
+const SPACE_WHY = { focused: "focused space", spaceMenu: "space menu", lead: "lead's space" };
+
+// The repo a box opens on, and why: its space's (the focused one, or the one whose menu opened
+// it), else the last used one, else Auto.
+/** @param {{ space: string | null, spaceRepos: SpaceRepo[], recent?: string[], trigger?: BoxTrigger }} params @returns {{ repo: string, why: string | null }} */
+export const getDefaultRepo = ({ space, spaceRepos, recent = [], trigger = "focused" }) => {
   const own = spaceRepos.find((s) => s.space === space)?.repo;
-  if (own) return { repo: own, why: "focused space" };
+  if (own) return { repo: own, why: SPACE_WHY[trigger] };
   if (recent[0]) return { repo: recent[0], why: "last used" };
   return { repo: AUTO_REPO, why: null };
+};
+
+// The repo a PR link in the task belongs to (its GitHub name); null without one.
+/** @param {string} task */
+export const getPrRepo = (task) => task.match(PR)?.[1] ?? null;
+
+// The repo a pasted PR link moves the box to: the PR's, when it differs from the shown one (not
+// Auto, which takes the PR's anyway) and that switch wasn't undone (dismissed: the PR repo undone).
+/** @param {{ task: string, repo: string, dismissed?: string | null }} params @returns {string | null} */
+export const getPrRepoSwitch = ({ task, repo, dismissed = null }) => {
+  const prRepo = getPrRepo(task);
+  return prRepo && repo !== AUTO_REPO && prRepo !== repo && prRepo !== dismissed ? prRepo : null;
 };
 
 // Why a task gets a new worktree: a ticket or a PR link in it; null for plain words.
@@ -247,16 +265,18 @@ const findMainSpace = ({ repo, spaceRepos, ownSpace }) => {
 
 /**
  * What Start does. args go to omnia-work, before "--" and the first message. It starts in the shown
- * repo; only on Auto does Claude pick one (a PR link names its own).
+ * repo; only on Auto does Claude pick one (a PR link names its own). A PR from another repo than the
+ * shown one is no PR to check out there: a plain new worktree (the box offers the PR's repo first).
  * @param {{ task: string, repo?: string, checkout?: StartCheckout, isLead?: boolean,
  *   spaceRepos?: SpaceRepo[], ownSpace?: string | null, machine?: string | null }} params
  * @returns {StartPlan}
  */
 export const getStartPlan = ({ task, repo = AUTO_REPO, checkout = { kind: "main" }, isLead = false, spaceRepos = [], ownSpace = null, machine = null }) => {
   if (machine) return { kind: "machine", machine };
-  const pr = task.match(PR);
+  const link = task.match(PR);
   const ticket = getTicket(task);
-  const target = repo !== AUTO_REPO ? repo : pr ? pr[1] : AUTO_REPO;
+  const target = repo !== AUTO_REPO ? repo : link ? link[1] : AUTO_REPO;
+  const pr = link && link[1] === target ? link : null;
   const isAuto = target === AUTO_REPO;
   // omnia-work takes a folder too: an open space's main checkout finds a repo outside the repos folder.
   const repoArg = spaceRepos.find((s) => s.repo === target)?.main ?? target;
@@ -339,8 +359,7 @@ export const getCheckoutOptions = ({ repo, leadRepo = null, worktrees = [], open
 /** @param {{ repo: string, leadRepo?: string | null, hasWorkLink?: boolean }} params */
 export const getDefaultCheckout = ({ repo, leadRepo = null, hasWorkLink = false }) => {
   if (hasLeadCheckout({ repo, leadRepo })) return LEAD_CHECKOUT;
-  if (hasWorkLink) return NEW_WORKTREE;
-  return repo === AUTO_REPO && leadRepo !== null ? NEW_WORKTREE : MAIN_CHECKOUT;
+  return hasWorkLink ? NEW_WORKTREE : MAIN_CHECKOUT;
 };
 
 // A pick that no longer applies (another repo or lead) falls back to the default.
@@ -358,10 +377,9 @@ export const getChildArgs = ({ checkout, repo, mainFolder = null, branch = null 
   return folder ? ["--folder", folder] : null;
 };
 
-// The agent type a New agent box starts: on its own (NO_LEAD), as a lead (AS_LEAD), or a lead's
-// address (under that lead).
-export const NO_LEAD = "none";
-export const AS_LEAD = "asLead";
+// The agent type a New agent box starts: on its own, as a lead, or a lead's address (under that
+// lead). Not addresses, and not leads.js's "none" label value.
+export const AGENT_TYPE = /** @type {const} */ ({ agent: "type:agent", lead: "type:lead" });
 
 /** @typedef {{ address: string, name: string, repo: string }} MenuLead */
 /** @typedef {{ kind: "agent", value: string } | { kind: "lead", value: string } | { kind: "under", value: string, lead: MenuLead, hasRepoTag: boolean }} LeadMenuItem */
@@ -377,8 +395,8 @@ export const getLeadMenu = ({ repo, leads, query = "" }) => {
   const ordered = [...leads.filter((l) => !isAuto && l.repo === repo), ...leads.filter((l) => isAuto || l.repo !== repo)];
   /** @type {LeadMenuItem[]} */
   const items = [
-    ...(matches(["Agent"]) ? [/** @type {const} */ ({ kind: "agent", value: NO_LEAD })] : []),
-    ...(matches(["Lead"]) ? [/** @type {const} */ ({ kind: "lead", value: AS_LEAD })] : []),
+    ...(matches(["Agent"]) ? [/** @type {const} */ ({ kind: "agent", value: AGENT_TYPE.agent })] : []),
+    ...(matches(["Lead"]) ? [/** @type {const} */ ({ kind: "lead", value: AGENT_TYPE.lead })] : []),
     ...ordered.filter((l) => matches([l.name, l.repo]))
       .map((l) => /** @type {const} */ ({ kind: "under", value: l.address, lead: l, hasRepoTag: l.repo !== AUTO_REPO && (isAuto || l.repo !== repo) })),
   ];

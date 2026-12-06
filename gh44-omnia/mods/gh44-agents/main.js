@@ -26,7 +26,7 @@ import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
-  NO_LEAD, AS_LEAD, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
+  AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
@@ -74,8 +74,10 @@ const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 360, height: 150 };
 // Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
 const NEW_AGENT_BOX = { width: 620 };
-// The repo menu: a search, then a list that scrolls.
-// The repo menu's width and its most height: below that it fits its rows.
+// How often an open New agent box checks whether another opener asked it to take the keyboard, or a
+// picker closed from the keyboard (ms).
+const FOCUS_POLL_MS = 150;
+// The repo menu (a search, then a list that scrolls): its width and its most height; below that it fits its rows.
 const REPO_MENU_BOX = { width: 280, height: 380 };
 // Recent repos the box shows (newAgent.js keeps RECENT_MAX).
 const RECENT_SHOWN = 4;
@@ -180,18 +182,24 @@ const checkoutIcon = (value) => {
   return value === LEAD_CHECKOUT || value === MAIN_CHECKOUT ? chromeIcon("git-branch") : icon("worktree");
 };
 const stop = (_e, cx) => cx.stop_propagation();
+// An element's box (window px) from a pointer event on it; null before it is painted.
+/** @param {{ position: { x: number, y: number }, local_position?: { x: number, y: number }, bounds?: { width: number, height: number } }} e @returns {{ left: number, top: number, width: number, height: number } | null} */
+const toPartBox = (e) => (e.local_position && e.bounds
+  ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height }
+  : null);
 // Event positions are window px; layout is in script px.
 const zoom = () => Number(settings().zoom) || 1;
 // The drag's ghost width, how often the edge scroll steps, how long a moved row stays lit and fades,
 // and how long its toast (with Undo) stays (ms).
 const GHOST_WIDTH = 230;
-// How often an open New agent box checks whether another opener asked it to take the keyboard (ms).
-const FOCUS_POLL_MS = 150;
 const DRAGGED_OPACITY = 0.4;
 const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
 const SETTLE_FADE_MS = 700;
 const UNDO_TOAST_MS = 8000;
+// A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
+const UNDO_MOVE_COMMAND = "undo-move-";
+const UNDO_MOVES_KEPT = 20;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -489,7 +497,7 @@ export default class Agents extends View {
         // used one; never a lead (a lead's own menu has New agent for that).
         if (command === "new") this.openNewAgent({ space: focused()?.space ?? null });
         // A move toast's Undo.
-        if (command === "undo-move") this.undoMove(cx);
+        if (command.startsWith(UNDO_MOVE_COMMAND)) this.undoMove({ id: command.slice(UNDO_MOVE_COMMAND.length), cx });
         cx.notify();
       }
     });
@@ -692,12 +700,14 @@ export default class Agents extends View {
       notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
       return;
     }
-    this.lastMove = isUndo ? null : { agent, from: move.from };
+    // Each move's toast undoes that move: its id is in the command (a command carries no args to
+    // nextCommand); args keep the move too, for whoever reads the toast.
+    const undoId = isUndo ? null : this.keepMove({ agent, from: move.from });
     notify({
       title: getMoveToast({ agentName, toName: named(to)?.name ?? null, fromName: named(move.from)?.name ?? null, isUndo }),
       level: "success",
       timeout: UNDO_TOAST_MS,
-      ...(isUndo ? {} : { action: { name: "gh44-agents.undo-move", args: { label: "Undo" } } }),
+      ...(undoId ? { action: { name: `gh44-agents.${UNDO_MOVE_COMMAND}${undoId}`, args: { label: "Undo", agent, from: move.from } } } : {}),
     });
     this.settle = { address: agent, isFading: false };
     cx.notify();
@@ -720,12 +730,25 @@ export default class Agents extends View {
     cx.notify();
   }
 
-  // The last move's toast Undo: the agent goes back to the lead it had (or out, if it had none).
-  undoMove(cx) {
-    const last = this.lastMove;
-    if (!last) return;
-    this.lastMove = null;
-    cx.spawn(async (cx) => this.moveAgent({ agent: last.agent, to: last.from, cx, isUndo: true }));
+  // Keeps a move for its toast's Undo and answers its id; only the latest few are kept.
+  /** @param {{ agent: string, from: string | null }} move */
+  keepMove(move) {
+    this.moveSeq = (this.moveSeq ?? 0) + 1;
+    const id = String(this.moveSeq);
+    /** @type {Map<string, { agent: string, from: string | null }>} */
+    this.moves ??= new Map();
+    this.moves.set(id, move);
+    if (this.moves.size > UNDO_MOVES_KEPT) this.moves.delete(this.moves.keys().next().value ?? "");
+    return id;
+  }
+
+  // A move's toast Undo: that agent goes back to the lead it had (or out, if it had none).
+  /** @param {{ id: string, cx: import("gpui-kit").Context }} params */
+  undoMove({ id, cx }) {
+    const move = this.moves?.get(id);
+    if (!move) return;
+    this.moves?.delete(id);
+    cx.spawn(async (cx) => this.moveAgent({ agent: move.agent, to: move.from, cx, isUndo: true }));
   }
 
   // ── Actions the list runs (its own, and the popups' requests) ──
@@ -935,12 +958,14 @@ export default class Agents extends View {
   // The New agent box, always centered (a dialog): from ⌘⇧N (the focused space's repo picked) or a
   // space's, machine's or lead's menu (there).
   // One is open already: it takes the keyboard instead (isNewAgentOpen).
-  openNewAgent({ space = null, machine = null, where = "space", lead = null }) {
+  // trigger: what opened it, for its repo hint (a lead's menu says so itself, through lead).
+  /** @param {{ space?: string | null, machine?: string | null, where?: string, lead?: string | null, trigger?: "focused" | "spaceMenu" }} params */
+  openNewAgent({ space = null, machine = null, where = "space", lead = null, trigger = "focused" }) {
     if (isNewAgentOpen({ state: shared(NEW_AGENT_OPEN_STORE), now: Date.now() })) {
       setShared(NEW_AGENT_FOCUS_STORE, Date.now());
       return;
     }
-    openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead, trigger } } });
   }
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
@@ -1195,7 +1220,7 @@ export default class Agents extends View {
     const { space, machine } = props().groupMenu;
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
-        onPick: () => this.openNewAgent(space ? { space } : { machine }) }))
+        onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));
   }
@@ -1353,7 +1378,7 @@ export default class Agents extends View {
   // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in; the repo stays pickable.
   // The repo (where it works) and the lead (who it reports to) are independent picks.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
-  initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null }, cx) {
+  initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null, trigger = "focused" }, cx) {
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a ticket or PR link. / for skills" });
     this.taskHeight = TASK_HEIGHT.initial;
     // A drag of the task's bottom edge: where the pointer and the height were at its press.
@@ -1396,13 +1421,21 @@ export default class Agents extends View {
     // The repo and the lead are separate picks: a lead never sets the repo, nor its hint.
     const prefill = row && this.rowRepoName
       ? { repo: this.rowRepoName, why: `${row.target?.label ?? "the row"}'s repo` }
-      : getDefaultRepo({ space, spaceRepos, recent: getNewAgentSettings().recent });
+      : getDefaultRepo({ space, spaceRepos, recent: getNewAgentSettings().recent, trigger: lead ? "lead" : trigger });
     this.repo = prefill.repo;
     /** @type {string | null} */
     this.repoWhy = prefill.why;
     this.isRepoPicked = Boolean(row);
+    // A PR link's repo switch ({ from, fromWhy, to }), the PR repo whose switch was undone (or that a
+    // pick overrode), and the ticket or PR link whose worktree was turned off.
+    /** @type {{ from: string, fromWhy: string | null, to: string } | null} */
+    this.prSwitch = null;
+    /** @type {string | null} */
+    this.prUndone = null;
+    /** @type {string | null} */
+    this.worktreeOffFor = null;
     // Where it opens: on its own (a new tab or space), as a lead, or a lead's address.
-    this.leadValue = lead ?? NO_LEAD;
+    this.leadValue = lead ?? AGENT_TYPE.agent;
     // The checkout picked; null follows getDefaultCheckout.
     /** @type {string | null} */
     this.checkoutPick = null;
@@ -1506,6 +1539,88 @@ export default class Agents extends View {
   }
 
   /** @param {{ repo: string, why: string | null }} params */
+  // A repo you picked (the menu, Recent): it wins over a PR link's repo, which doesn't switch it back.
+  /** @param {string} repo */
+  pickRepo(repo) {
+    this.setRepo({ repo, why: null });
+    this.isRepoPicked = true;
+    this.prSwitch = null;
+    this.prUndone = getPrRepo(this.taskInput.value());
+  }
+
+  // A PR link from another repo moves the box to the PR's repo (getPrRepoSwitch); its hint undoes
+  // that, and offers it again. Taking the link out goes back to the repo it moved from.
+  syncPrRepo() {
+    const prRepo = getPrRepo(this.taskInput.value());
+    if (this.prSwitch && prRepo !== this.prSwitch.to) {
+      if (this.repo === this.prSwitch.to) this.setRepo({ repo: this.prSwitch.from, why: this.prSwitch.fromWhy });
+      this.prSwitch = null;
+    }
+    const to = getPrRepoSwitch({ task: this.taskInput.value(), repo: this.newAgentRepo(), dismissed: this.prUndone });
+    if (!to) return;
+    this.prSwitch = { from: this.newAgentRepo(), fromWhy: this.repoWhy, to };
+    this.setRepo({ repo: to, why: null });
+  }
+
+  handleUndoPrRepo() {
+    if (!this.prSwitch) return;
+    this.prUndone = this.prSwitch.to;
+    this.setRepo({ repo: this.prSwitch.from, why: this.prSwitch.fromWhy });
+    this.prSwitch = null;
+  }
+
+  // The worktree a ticket or PR link turned on: × goes to the main checkout; the hint then turns it back on.
+  handleWorktreeOff() {
+    this.checkoutPick = MAIN_CHECKOUT;
+    this.worktreeOffFor = this.worktreeReason();
+  }
+
+  handleWorktreeOn() {
+    this.checkoutPick = null;
+    this.worktreeOffFor = null;
+  }
+
+  // A hint on the path line, with a button when it can be undone or turned back on.
+  /** @param {any} t @param {{ id: string, text: string, action?: { label: string | null, tip: string, onClick: () => void } | null }} params */
+  hintChip(t, { id, text, action = null }) {
+    return h_flex().flex_none().gap(3).items_center()
+      .child(`· ${text}`)
+      .when(Boolean(action), (el) => el.child(div().id(id).role("button").accessibility_label(action?.tip ?? "").tooltip(action?.tip ?? "")
+        .h(16).px(action?.label ? 5 : 3).flex().items_center().rounded(4).cursor_pointer()
+        .text_color(action?.label ? t.accent : t.dim).hover((s) => s.bg(t.selected).text_color(t.foreground))
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => { cx.stop_propagation(); action?.onClick(); cx.notify(); })
+        .child(action?.label ? div().child(action.label) : svg(icon("x")).size(8))));
+  }
+
+  // The path line's hints: why this repo (or the PR link's switch, with its undo) and why a new
+  // worktree (with its undo, then a way back on).
+  /** @param {any} t @param {{ repo: string, checkout: { value: string } }} params */
+  destHints(t, { repo, checkout }) {
+    const prRepo = getPrRepo(this.taskInput.value());
+    const reason = this.worktreeReason();
+    const repoHint = (() => {
+      if (this.prSwitch && repo === this.prSwitch.to) {
+        const from = this.prSwitch.from === AUTO_REPO ? "Auto" : this.prSwitch.from;
+        return this.hintChip(t, { id: "hint-pr-undo", text: "repo: the PR's", action: { label: null, tip: `Back to ${from}`, onClick: () => this.handleUndoPrRepo() } });
+      }
+      if (prRepo && this.prUndone === prRepo && repo !== prRepo && repo !== AUTO_REPO) {
+        return this.hintChip(t, { id: "hint-pr-use", text: `the PR is in ${prRepo}`, action: { label: "use it", tip: `Switch to ${prRepo}`, onClick: () => { this.prUndone = null; } } });
+      }
+      return this.repoWhy ? this.hintChip(t, { id: "hint-repo", text: `repo: ${this.repoWhy}` }) : null;
+    })();
+    const worktreeHint = (() => {
+      if (checkout.value === NEW_WORKTREE && this.checkoutPick === null && reason) {
+        return this.hintChip(t, { id: "hint-worktree-off", text: `worktree: ${reason}`, action: { label: null, tip: "Main checkout instead", onClick: () => this.handleWorktreeOff() } });
+      }
+      if (reason && this.worktreeOffFor === reason && checkout.value === MAIN_CHECKOUT) {
+        return this.hintChip(t, { id: "hint-worktree-on", text: "main checkout", action: { label: "new worktree", tip: `A new worktree for ${reason}`, onClick: () => this.handleWorktreeOn() } });
+      }
+      return null;
+    })();
+    return [repoHint, worktreeHint].filter(Boolean);
+  }
+
   setRepo({ repo, why }) {
     this.repo = repo;
     this.repoWhy = why;
@@ -1528,10 +1643,7 @@ export default class Agents extends View {
       return pick.value;
     };
     const repo = take({ store: REPO_PICK_STORE, key: "repo" });
-    if (repo) {
-      this.setRepo({ repo, why: null });
-      this.isRepoPicked = true;
-    }
+    if (repo) this.pickRepo(repo);
     const lead = take({ store: LEAD_PICK_STORE, key: "lead" });
     if (lead) this.leadValue = lead;
     const checkout = take({ store: CHECKOUT_PICK_STORE, key: "checkout" });
@@ -1542,7 +1654,7 @@ export default class Agents extends View {
   newAgentLead() {
     const under = this.model?.leads ?? readModel({ isCollapsed: false }).leads;
     const lead = under.find((l) => l.address === this.leadValue && isLocal(l.address)) ?? null;
-    return { asLead: this.leadValue === AS_LEAD, lead };
+    return { asLead: this.leadValue === AGENT_TYPE.lead, lead };
   }
 
   get isLead() {
@@ -1668,7 +1780,8 @@ export default class Agents extends View {
     const checkout = this.checkoutState();
     const branch = this.newAgentBranch();
     const name = task ? getQuickName(task) : DEFAULT_NAME;
-    if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo });
+    // Recent records the repo only once a start goes ahead.
+    const rememberRepo = () => { if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo }); };
     if (lead) {
       // On Auto the child works in its lead's repo: omnia-child can't pick one.
       const leadCwd = panes().find((p) => p.terminal === lead.address)?.cwd ?? null;
@@ -1677,6 +1790,7 @@ export default class Agents extends View {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
         return;
       }
+      rememberRepo();
       request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task });
       closeOverlay(props().overlay);
       return;
@@ -1696,11 +1810,13 @@ export default class Agents extends View {
         return isRowRepo ? base : { ...base, main, folder: main, worktree: undefined, space: undefined, folderName: undefined };
       })();
       const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
+      rememberRepo();
       setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: pickedSpace });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
     }
+    rememberRepo();
     request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task });
     closeOverlay(props().overlay);
   }
@@ -1748,7 +1864,8 @@ export default class Agents extends View {
   rememberPart(el, id) {
     /** @param {import("gpui-kit").MouseButtonEvent | import("gpui-kit").MouseMoveEvent} e */
     const keep = (e) => {
-      if (e.local_position && e.bounds) this.partBoxes[id] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+      const box = toPartBox(e);
+      if (box) this.partBoxes[id] = box;
     };
     return el.on_mouse_move(keep).on_mouse_down_out(keep);
   }
@@ -1781,7 +1898,8 @@ export default class Agents extends View {
       .when(isBoxed, (el) => el.border(1).border_color(isFocused ? t.accent : t.input).bg(t.background).font_medium())
       .when(Boolean(onOpen), (el) => this.rememberPart(el, partId).cursor_pointer().hover((s) => (isBoxed ? s.border_color(t.muted) : s.bg(t.selected)))
         .on_mouse_down("left", (e, cx) => {
-          if (e.local_position && e.bounds) this.partBoxes[partId] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+          const box = toPartBox(e);
+          if (box) this.partBoxes[partId] = box;
           cx.stop_propagation();
         })
         .on_click((_e, cx) => { cx.stop_propagation(); this.openedFrom = null; onOpen?.(this.partBoxes[partId] ?? null, cx); }))
@@ -1824,7 +1942,8 @@ export default class Agents extends View {
         .size(20).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim).cursor_pointer()
         .hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_mouse_down("left", (e, cx) => {
-          if (e.local_position && e.bounds) this.partBoxes[partId] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+          const box = toPartBox(e);
+          if (box) this.partBoxes[partId] = box;
           cx.stop_propagation();
         })
         .on_click((_e, cx) => { cx.stop_propagation(); onOpen(this.partBoxes[partId] ?? null, cx); })
@@ -1866,13 +1985,12 @@ export default class Agents extends View {
     }
     const typePart = this.typePart(t, {
       program: claude, asLead, lead,
-      onOpen: (anchor) => this.openTypeMenu({ anchor, value: asLead ? AS_LEAD : lead?.address ?? NO_LEAD, repo }),
+      onOpen: (anchor) => this.openTypeMenu({ anchor, value: asLead ? AGENT_TYPE.lead : lead?.address ?? AGENT_TYPE.agent, repo }),
     });
     const leadCwd = lead ? panes().find((p) => p.terminal === lead.address)?.cwd ?? null : null;
     const folder = checkout.value === LEAD_CHECKOUT ? leadCwd : checkout.worktree?.folder ?? (isAuto ? leadCwd : checkout.mainFolder);
     const path = isAuto && !lead ? "Claude picks the repo from the task" : folder ? shortenHome({ path: folder, userHome: home() }) : "";
-    const reason = this.worktreeReason();
-    const hints = [this.repoWhy && `repo: ${this.repoWhy}`, checkout.value === NEW_WORKTREE && this.checkoutPick === null && reason && `worktree: ${reason}`].filter(Boolean).join(" · ");
+    const hints = this.destHints(t, { repo, checkout });
     // A raised surface, lighter than the box, so the destination reads as one thing.
     return v_flex().flex_none().px(12).py(10).gap(6).rounded(8).border(1).border_color(t.border).bg(t.hover)
       .child(h_flex().gap(4).items_center().min_w(0)
@@ -1890,7 +2008,7 @@ export default class Agents extends View {
           .child(checkout.value === NEW_WORKTREE && folder ? `new worktree of ${path}` : path))
         .child(h_flex().flex_none().gap(4).text_size(10.5).text_color(t.unknown)
           .child("opens as").child(div().text_color(t.dim).child(opens))
-          .when(Boolean(hints), (el) => el.child(`· ${hints}`))));
+          .children(hints)));
   }
 
   // Claude's program, for its icon: the agents list's rows show it.
@@ -1947,7 +2065,7 @@ export default class Agents extends View {
           const isOn = repo === current;
           const handle = this.recentStops[i];
           /** @param {import("gpui-kit").Context} cx */
-          const handlePick = (cx) => { this.setRepo({ repo, why: null }); this.isRepoPicked = true; cx.notify(); };
+          const handlePick = (cx) => { this.pickRepo(repo); cx.notify(); };
           return h_flex().id(`recent-${repo}`).track_focus(handle)
             .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); handlePick(cx); } }).h(26).pl(5).pr(2).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).border(1)
             .border_color(handle.is_focused() ? t.accent : isOn ? t.input : t.border).bg(isOn ? t.selected : t.popover).cursor_pointer()
@@ -1997,9 +2115,11 @@ export default class Agents extends View {
     const model = readModel({ isCollapsed: false });
     this.model = model;
     this.syncPicks();
+    if (!isMachine) this.syncPrRepo();
     this.syncBranch();
     const block = this.newAgentBlock();
     // The window's size, for where pickers fit (getPopupAt).
+    // GPUI's window global (viewport_size), not herdr's imported window() (platform, titlebar, focus).
     const gpuiWindow = /** @type {any} */ (globalThis).window;
     this.viewport = typeof gpuiWindow?.viewport_size === "function" ? gpuiWindow.viewport_size() : null;
     /** @param {boolean} isBack @param {import("gpui-kit").Context} cx */
@@ -2378,7 +2498,7 @@ export default class Agents extends View {
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {
-            this.viewAnchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+            this.viewAnchor = toPartBox(e);
             cx.stop_propagation();
           })
           .on_click(() => this.openViewMenu())

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
-  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, NO_LEAD, AS_LEAD,
+  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
   AUTO_REPO, DEFAULT_NAME, RECENT_MAX, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
@@ -66,9 +66,12 @@ test("words next to a Linear link: Claude picks the repo from both", () => {
   assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "auto", "--branch", "THU-12", "--linear", "THU-12", "--extra"]);
 });
 
-test("a PR link: the shown repo; on Auto the PR's own", () => {
+test("a PR link: its PR in its own repo; from another repo a plain new worktree; on Auto the PR's own", () => {
+  const own = getStartPlan({ task: "review https://github.com/acme/web/pull/1207", repo: "web", checkout: NEW, spaceRepos: SPACE_REPOS });
+  assert.deepEqual(own.kind === "work" && own.args, ["--repo", "/c/web", "--pr", "1207"]);
+  // The box switches to web first; kept on api, it never asks api for web's PR.
   const picked = getStartPlan({ task: "review https://github.com/acme/web/pull/1207", repo: "api", checkout: NEW, spaceRepos: SPACE_REPOS });
-  assert.deepEqual(picked.kind === "work" && picked.args, ["--repo", "/c/api", "--pr", "1207"]);
+  assert.deepEqual(picked.kind === "work" && picked.args, ["--repo", "/c/api"]);
   const auto = getStartPlan({ task: "review https://github.com/acme/web/pull/1207", checkout: NEW, spaceRepos: SPACE_REPOS });
   assert.deepEqual(auto.kind === "work" && auto.args, ["--repo", "/c/web", "--pr", "1207"]);
 });
@@ -131,16 +134,16 @@ test("the type menu: Agent, Lead, then the repo's leads first and the others wit
   const under = (/** @type {{ address: string, name: string, repo: string }} */ lead, hasRepoTag) => ({ kind: "under", value: lead.address, lead, hasRepoTag });
   const [web, api] = leads;
   assert.deepEqual(getLeadMenu({ repo: "web", leads }), {
-    items: [{ kind: "agent", value: NO_LEAD }, { kind: "lead", value: AS_LEAD }, under(web, false), under(api, true)],
+    items: [{ kind: "agent", value: AGENT_TYPE.agent }, { kind: "lead", value: AGENT_TYPE.lead }, under(web, false), under(api, true)],
     leadCount: 2,
   });
   // On Auto every lead shows its repo; in a repo with no lead of its own, the others come in order.
   assert.deepEqual(getLeadMenu({ repo: "auto", leads }).items.slice(2), [under(web, true), under(api, true)]);
   assert.deepEqual(getLeadMenu({ repo: "api", leads }).items.slice(2), [under(api, false), under(web, true)]);
-  assert.deepEqual(getLeadMenu({ repo: "web", leads: [] }), { items: [{ kind: "agent", value: NO_LEAD }, { kind: "lead", value: AS_LEAD }], leadCount: 0 });
+  assert.deepEqual(getLeadMenu({ repo: "web", leads: [] }), { items: [{ kind: "agent", value: AGENT_TYPE.agent }, { kind: "lead", value: AGENT_TYPE.lead }], leadCount: 0 });
   // A search matches a type's title, a lead's name or its repo; leadCount still counts them all.
   assert.deepEqual(getLeadMenu({ repo: "web", leads, query: " API " }), { items: [under(api, true)], leadCount: 2 });
-  assert.deepEqual(getLeadMenu({ repo: "web", leads, query: "lead" }).items.map((i) => i.value), [AS_LEAD, "t1", "t2"]);
+  assert.deepEqual(getLeadMenu({ repo: "web", leads, query: "lead" }).items.map((i) => i.value), [AGENT_TYPE.lead, "t1", "t2"]);
 });
 
 test("a space's repo from the spaces list's store: this computer's only, bare repos too", () => {
@@ -315,4 +318,21 @@ test("getMenuHeight: frame, padding above and below, search, rows with their gap
   assert.equal(getMenuHeight({ children: [30, 34, 9, 28, 60], rowGap: 1, max: 440 }), 2 + 12 + 30 + 6 + 161 + 4);
   assert.equal(getMenuHeight({ children: [], max: 440 }), 50);
   assert.equal(getMenuHeight({ children: Array(20).fill(34), rowGap: 1, max: 440 }), 440);
+});
+
+test("a PR link from another repo moves the box to the PR's repo, unless that was undone or on Auto", () => {
+  const task = "review https://github.com/acme/web/pull/1207";
+  assert.equal(getPrRepo(task), "web");
+  assert.equal(getPrRepo("fix it"), null);
+  assert.equal(getPrRepoSwitch({ task, repo: "api" }), "web");
+  assert.equal(getPrRepoSwitch({ task, repo: "web" }), null);
+  assert.equal(getPrRepoSwitch({ task, repo: "auto" }), null);
+  assert.equal(getPrRepoSwitch({ task, repo: "api", dismissed: "web" }), null);
+  assert.equal(getPrRepoSwitch({ task: "fix it", repo: "api" }), null);
+});
+
+test("the repo hint says what opened the box: the focused space, a space's menu or a lead's", () => {
+  assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS }).why, "focused space");
+  assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS, trigger: "spaceMenu" }).why, "space menu");
+  assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS, trigger: "lead" }).why, "lead's space");
 });

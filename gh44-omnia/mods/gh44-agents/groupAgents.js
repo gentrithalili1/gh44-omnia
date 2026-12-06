@@ -221,11 +221,12 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
 };
 
 // Every fold key a view has: its groups (worktrees and machines' spaces too) and the leads that
-// fold their agents (By space, By machine). Collapse all and Expand all act on these. With
-// folded, only the ones that show: a folded group's own key, not what it hides.
-/** @param {{ groups: AgentGroup[], folded?: Set<string> | null }} params @returns {string[]} */
-export const getFoldIds = ({ groups, folded = null }) => groups.flatMap((g) => (folded?.has(g.id) ? [g.id] : [
+// fold something: the agents they follow here, or their sub-agents (hasSubAgents). Collapse all
+// and Expand all act on these. With folded, only the ones that show: a folded group's own key,
+// not what it hides.
+/** @param {{ groups: AgentGroup[], folded?: Set<string> | null, hasSubAgents?: (address: string) => boolean }} params @returns {string[]} */
+export const getFoldIds = ({ groups, folded = null, hasSubAgents = () => false }) => groups.flatMap((g) => (folded?.has(g.id) ? [g.id] : [
   g.id,
-  ...g.rows.filter((r) => r.kind === "lead" && r.children.length > 0).map((r) => `fold:${/** @type {{ lead: GroupLead }} */ (r).lead.address}`),
-  ...getFoldIds({ groups: g.groups, folded }),
+  ...g.rows.flatMap((r) => (r.kind === "lead" && (r.children.length > 0 || hasSubAgents(r.lead.address)) ? [`fold:${r.lead.address}`] : [])),
+  ...getFoldIds({ groups: g.groups, folded, hasSubAgents }),
 ]));

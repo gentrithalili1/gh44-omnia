@@ -685,10 +685,11 @@ export default class Agents extends View {
 
   // Next to the view button: folds every group and lead the view shows, or opens them all when
   // all are folded already.
-  foldAllButton(t, groups) {
+  /** @param {any} t @param {{ groups: any[], hasSubAgents: (address: string) => boolean }} params */
+  foldAllButton(t, { groups, hasSubAgents }) {
     // The state reads only what shows (not what sits in a folded group); the click acts on everything.
-    const ids = getFoldIds({ groups });
-    const shownIds = getFoldIds({ groups, folded: this.folded });
+    const ids = getFoldIds({ groups, hasSubAgents });
+    const shownIds = getFoldIds({ groups, folded: this.folded, hasSubAgents });
     const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
     return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
@@ -3703,7 +3704,7 @@ export default class Agents extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
         .child(this.closedButton(t))
         .when(!isClosed && editViewId !== null, (el) => el.child(this.editViewButton(t, /** @type {string} */ (editViewId))))
-        .child(this.foldAllButton(t, shownGroups))
+        .child(this.foldAllButton(t, { groups: shownGroups, hasSubAgents: (address) => ctx.model.tree(address).length > 0 }))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {

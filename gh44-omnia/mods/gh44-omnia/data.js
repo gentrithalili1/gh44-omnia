@@ -52,6 +52,16 @@ export const runGather = pick(context.runGather, async () => {
   await exec("sleep", [DEMO_GATHER_SECONDS]);
   return demoContext.gather();
 });
+export const readReducedMotion = context.readReducedMotion;
+// Demo mode: no saved headline, then a made-up one after a few seconds, so the first-run animation shows.
+export const loadHeadline = pick(context.loadHeadline, demoContext.loadHeadline);
+const DEMO_HEADLINE_SECONDS = "4";
+export const runHeadline = pick(context.runHeadline, async (/** @type {{ key: string, inputHash: string }} */ { key, inputHash }) => {
+  await exec("sleep", [DEMO_HEADLINE_SECONDS]);
+  return demoContext.headline({ key, inputHash });
+});
+// Demo prompts are not in the terminal: the Overview copies the prompt instead.
+export const scrollToPrompt = pick(context.scrollToPrompt, () => ({ status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("notFound") }));
 // Demo links are made up: nothing opens.
 export const openLink = pick(context.openLink, async () => true);
 // Demo mode copies only: nothing is pasted into a real terminal.

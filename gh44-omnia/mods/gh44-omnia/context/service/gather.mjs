@@ -84,11 +84,12 @@ export function toGatherOutcome({ key, run, gatheredAt }) {
   return { status: "success", gather: { key, gatheredAt, ...body, costUsd: run.costUsd } };
 }
 
-// Headless claude with no tools, in its own process group, stopped after GATHER_TIMEOUT_MS.
-/** @param {{ claude: string, prompt: string, cwd: string }} params @returns {Promise<GatherRun>} */
-function runClaude({ claude, prompt, cwd }) {
+// Headless claude with no tools, in its own process group, stopped after timeoutMs. headline.mjs runs
+// it too, with its own args.
+/** @param {{ claude: string, prompt: string, cwd: string, args?: string[], timeoutMs?: number }} params @returns {Promise<GatherRun>} */
+export function runClaude({ claude, prompt, cwd, args = GATHER_ARGS, timeoutMs = GATHER_TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(claude, GATHER_ARGS, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const child = spawn(claude, args, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
     let isTimedOut = false;
@@ -107,7 +108,7 @@ function runClaude({ claude, prompt, cwd }) {
       isTimedOut = true;
       stopGroup("SIGTERM");
       killTimer = setTimeout(() => stopGroup("SIGKILL"), KILL_GRACE_MS);
-    }, GATHER_TIMEOUT_MS);
+    }, timeoutMs);
     // Once timed out, the SIGKILL still comes after the grace: claude may exit first and leave its group running.
     const clearTimers = () => {
       clearTimeout(timer);
@@ -177,7 +178,7 @@ function readInput(text) {
 // The input file, only inside <home>/context and named <name>.input.json; read, then removed. null:
 // not such a file (left as it is).
 /** @param {{ file: string | undefined, home: string | undefined }} params @returns {Promise<string | null>} */
-async function takeInputFile({ file, home }) {
+export async function takeInputFile({ file, home }) {
   if (!file || !home || !INPUT_FILE.test(basename(file))) return null;
   try {
     if ((await realpath(dirname(file))) !== (await realpath(join(home, "context")))) return null;

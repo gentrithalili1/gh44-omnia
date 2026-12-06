@@ -254,8 +254,10 @@ const DEMO_TRANSCRIPT = {
   prompts: [
     `Pick up ${DEMO_TICKET}: the promo code is lost after a failed 3DS payment. Context in ${DEMO_SLACK} and the plan in https://linear.app/orbit/document/checkout-retry-plan-3f2a1b9c0d12`,
   ],
+  promptTimes: [ago(3 * HOUR_MS)],
   madePullRequests: [DEMO_PULL_REQUEST],
   slackReads: {},
+  activity: { lastReply: "The promo code now survives a failed 3DS challenge; the e2e test covers card payments.", tools: ["Edit cart-store.ts", "Bash pnpm test cart"] },
 };
 
 // The demo ticket and PR as the Overview loads them: the lists' rows, with their text for the summary.
@@ -299,6 +301,15 @@ export const demoContext = {
   loadSlackCache: async () => ({}),
   /** @returns {Promise<import("./context/state.js").SlackReadEntry>} */
   readSlackThread: async () => ({ status: "success", channel: "#checkout-team", author: "Lena (Product)", text: "PayPal returns may hit the same path, can you check both?" }),
+  // No headline until the first run (the panel starts it); then the made-up one, kept for this load.
+  /** @type {import("./context/state.js").Headline | null} */
+  savedHeadline: null,
+  loadHeadline: async () => demoContext.savedHeadline,
+  /** @param {{ key: string, inputHash: string }} params */
+  headline: ({ key, inputHash }) => {
+    demoContext.savedHeadline = { key, inputHash, text: "Keeping the promo code through 3DS retries, fixing CI on #1284", madeAt: new Date().toISOString() };
+    return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
+  },
   // No summary until the first click; then the made-up one.
   isGathered: false,
   loadGather: async () => (demoContext.isGathered ? DEMO_GATHER : null),

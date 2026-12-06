@@ -23,7 +23,7 @@ import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
 import { button } from "./controls.js";
-import { getFittingCount, getChipWidth } from "./label-fit.js";
+import { getFittingCount, getChipWidth, doTabsFit } from "./label-fit.js";
 import {
   getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getNewlyBlocked, getPullRequestLinks, getPullRequestActions, getRowBoxStart,
   getTicketActions, formatNames,
@@ -156,6 +156,11 @@ const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", r
 const URGENT = 1;
 const HIGH = 2;
 const TAB_BAR_HEIGHT = 42;
+// The tab bar's width outside the tab list: side padding, refresh and settings (26 px each) and the gaps.
+// A window-px size in the px a script writes (on_size_change reports window px).
+/** @param {number} px */
+const toLogicalPx = (px) => Math.floor(px / (Number(settings().zoom) || 1));
+const TAB_BAR_CHROME = 2 * (GUTTER - 4) + 2 * 26 + 2 * 2;
 // A strip's labels that don't fit on its meta line show in a card on hover.
 const HOVER_CARD_WIDTH = 300;
 // The gap between a strip's facts and its labels.
@@ -724,6 +729,9 @@ export default class Hub extends View {
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
     this.metaWidths = new Map();
+    // The header tab list's width, measured after layout: tabs that don't fit show only their icon.
+    /** @type {number | null} */
+    this.tabListWidth = null;
     // The shown tab each list last followed, and a row to scroll to once it is laid out.
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
@@ -908,7 +916,7 @@ export default class Hub extends View {
     this.settingsView.tick(cx);
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
-    this.contextView.tick({ cx, isShown: isPanelShown() && currentTab() === "context" && !this.settingsView.isOpen });
+    this.contextView.tick({ cx, isShown: isPanelShown() && currentTab() === "context" && !this.settingsView.isOpen, isHeadlineOn: getPanelSettings().shouldAutoHeadline });
     const folder = currentFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
@@ -1320,7 +1328,7 @@ export default class Hub extends View {
       .children(hidden.map((c) => c.render()));
     return h_flex().id(`${id}-meta`).w_full().min_w(0).gap(4).items_center().overflow_hidden()
       .on_size_change((size, cx) => {
-        const next = Math.floor(size.width / (Number(settings().zoom) || 1));
+        const next = toLogicalPx(size.width);
         if (this.metaWidths.get(id) === next) return;
         this.metaWidths.set(id, next);
         cx.notify();
@@ -2567,9 +2575,9 @@ export default class Hub extends View {
   // moving onto another tab drags it; the accent line shows where it lands. A plain click shows it.
   /**
    * @param {{ id: import("./settings.js").PanelTab, label: string, iconName: string, count: number | null, isOn: boolean,
-   *   isAlert?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
+   *   isAlert?: boolean, isCompact?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
    */
-  tabButton({ id, label, iconName, count, isOn, isAlert = false, index, order }) {
+  tabButton({ id, label, iconName, count, isOn, isAlert = false, isCompact = false, index, order }) {
     const t = theme();
     const drag = this.tabDrag;
     const isDragging = Boolean(drag?.isMoved);
@@ -2600,10 +2608,11 @@ export default class Hub extends View {
         }
         cx.notify();
       })
-      .child(h_flex().flex_1().px(8).gap(7).items_center().text_size(13.5).font_medium()
+      .when(isCompact && !isOn, (el) => el.tooltip(label))
+      .child(h_flex().flex_1().px(isCompact ? 6 : 8).gap(isCompact ? 5 : 7).items_center().text_size(13.5).font_medium()
         .text_color(isOn ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
         .child(svg(icon(iconName)).size(15))
-        .child(label)
+        .when(!isCompact || isOn, (el) => el.child(label))
         .when(count !== null, (el) => el.child(div().px(6).rounded(8).text_size(11)
           .bg(isAlert ? palette(t).danger : isOn ? t.accent : t.raised).text_color(isAlert ? t.background : isOn ? t.accent_foreground : t.muted).child(String(count)))))
       .child(div().h(2).w_full().rounded(1).bg(isOn ? t.accent : t.surface));
@@ -2631,7 +2640,7 @@ export default class Hub extends View {
         case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), isAlert: false };
         case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
-        case "context": return { label: "Overview", iconName: "context", count: null, isAlert: false };
+        case "context": return { label: "Overview", iconName: "context", count: this.contextView.attentionCount() || null, isAlert: true };
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -2639,7 +2648,10 @@ export default class Hub extends View {
         }
       }
     };
-    return shown.map((id, index) => this.tabButton({ id, ...details(id), isOn: tab === id, index, order: shown }));
+    const tabs = shown.map((id) => ({ id, ...details(id) }));
+    // Too narrow for every label: the tabs not shown keep their icon and count; the label is their tooltip.
+    const isCompact = this.tabListWidth !== null && !doTabsFit({ tabs, width: this.tabListWidth });
+    return tabs.map((t, index) => this.tabButton({ ...t, isOn: tab === t.id, isCompact, index, order: shown }));
   }
 
   // The search box "/" focuses on a tab; Context has none.
@@ -2674,22 +2686,27 @@ export default class Hub extends View {
     return PULL_REQUEST_GROUPS.find((g) => g.id === id);
   }
 
-  // A PR or ticket a GitHub or Linear list loaded already: an Overview row shows it until its own fetch lands.
-  /** @param {{ prefix: "gh|" | "ln|", isItem: (item: Record<string, any>) => boolean }} params */
+  // A PR or ticket a GitHub or Linear list loaded already, from the freshest list that has it, and
+  // when that list loaded: an Overview row shows it until its own fetch lands, and again whenever the
+  // list is newer than that fetch.
+  /** @param {{ prefix: "gh|" | "ln|", isItem: (item: Record<string, any>) => boolean }} params @returns {{ item: any, at: number } | null} */
   findListed({ prefix, isItem }) {
+    /** @type {{ item: any, at: number } | null} */
+    let found = null;
     for (const [key, entry] of cache) {
       const item = key.startsWith(prefix) && entry.result?.status === "success" ? entry.result.items.find(isItem) : undefined;
-      if (item) return item;
+      const at = typeof entry.at === "number" ? entry.at : 0;
+      if (item && (!found || at > found.at)) found = { item, at };
     }
-    return null;
+    return found;
   }
 
-  /** @param {string} url @returns {PullRequestItem | null} */
+  /** @param {string} url @returns {{ item: PullRequestItem, at: number } | null} */
   findListedPullRequest(url) {
     return this.findListed({ prefix: "gh|", isItem: (pr) => pr.url === url });
   }
 
-  /** @param {string} identifier @returns {IssueItem | null} */
+  /** @param {string} identifier @returns {{ item: IssueItem, at: number } | null} */
   findListedIssue(identifier) {
     return this.findListed({ prefix: "ln|", isItem: (issue) => issue.identifier === identifier });
   }
@@ -2771,6 +2788,13 @@ export default class Hub extends View {
     return v_flex().id("hub").size_full().min_h(0).overflow_hidden().bg(t.background)
       .text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx))
+      // Only the root reports its size: the tab list gets the panel width less the bar's padding and buttons.
+      .on_size_change((size, cx) => {
+        const next = toLogicalPx(size.width) - TAB_BAR_CHROME;
+        if (this.tabListWidth === next) return;
+        this.tabListWidth = next;
+        cx.notify();
+      })
       .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.background).border_b(1).border_color(t.border)
         // Let go anywhere else in the bar: the drag ends where it was.
         .on_mouse_up("left", (_e, cx) => { if (this.tabDrag) { this.tabDrag = null; cx.notify(); } })

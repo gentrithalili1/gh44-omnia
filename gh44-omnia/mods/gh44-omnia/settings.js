@@ -38,7 +38,8 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
 /**
- * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldShowFilterChips: boolean, whereToRun: WhereToRun,
+ * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldAutoHeadline: boolean,
+ *   shouldShowFilterChips: boolean, whereToRun: WhereToRun,
  *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
 // The header tabs: the skill tabs, and Context, which runs no skills.
@@ -360,6 +361,8 @@ export function getSettings({ saved, installedSkills = null }) {
     shouldShowLinear,
     shouldShowOncall: s.shouldShowOncall !== false,
     shouldShowContext: s.shouldShowContext !== false,
+    // Overview's AI headline (haiku), made on its own when the agent's input changes.
+    shouldAutoHeadline: s.shouldAutoHeadline !== false,
     whereToRun: WHERE_TO_RUN.find((w) => w === s.whereToRun) ?? "ask",
     rowClick: ROW_CLICKS.find((c) => c === s.rowClick) ?? "details",
     shouldShowFilterChips: s.shouldShowFilterChips !== false,

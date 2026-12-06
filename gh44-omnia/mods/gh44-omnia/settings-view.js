@@ -441,6 +441,11 @@ export class SettingsView {
           tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
           toggleRow({ id: "context", label: "Show the Overview tab", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
+          toggleRow({
+            id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline,
+            help: "One line from haiku on what the focused agent does, made when the agent stops or when you open the Overview on it, if anything changed. Off: a line from the last prompt.",
+            onToggle: () => this.patchSettings({ shouldAutoHeadline: !settings.shouldAutoHeadline }),
+          }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),

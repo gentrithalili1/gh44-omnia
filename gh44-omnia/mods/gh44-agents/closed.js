@@ -230,3 +230,22 @@ export const getLiveSession = (t) => ((t.state ?? "live") === "live" && isLocal(
 /** @param {{ steps: { session: string, finishedAt: number }[], liveSessions: Set<string>, startedAt: Map<string, number> }} params */
 export const isReopenBusy = ({ steps, liveSessions, startedAt }) =>
   steps.some((s) => liveSessions.has(s.session) || (startedAt.get(s.session) ?? -Infinity) > s.finishedAt);
+
+// A closing lead's team: every live agent under it at the last look (its agents', too), whose
+// sessions Undo waits to see finished, so the lead comes back with them.
+/** @param {{ lead: string, seen: SeenAgent[] }} params @returns {string[]} */
+export const getTeamSessions = ({ lead, seen }) => {
+  const inTeam = new Set([lead]);
+  /** @type {string[]} */
+  const sessions = [];
+  for (let found = [lead]; found.length > 0;) {
+    const next = seen.filter((a) => a.lead && found.includes(a.lead) && !inTeam.has(a.address));
+    for (const a of next) { inTeam.add(a.address); sessions.push(a.session); }
+    found = next.map((a) => a.address);
+  }
+  return sessions;
+};
+
+// The team's sessions not yet shown finished: Undo waits on these (up to a time limit).
+/** @param {{ team: string[], finished: Set<string> }} params @returns {string[]} */
+export const getPendingTeam = ({ team, finished }) => team.filter((s) => !finished.has(s));

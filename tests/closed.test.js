@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -219,4 +219,19 @@ test("a session already coming back, or live again, is not reopened twice", () =
   assert.equal(isReopenBusy({ steps, liveSessions: new Set(), startedAt: new Map([["a", NOW - MINUTE]]) }), true);
   // Started before its latest close: it came back and closed again, so it reopens.
   assert.equal(isReopenBusy({ steps, liveSessions: new Set(), startedAt: new Map([["a", NOW - 2 * HOUR]]) }), false);
+});
+
+test("a closed lead's team: the sessions of every live agent under it when it closed", () => {
+  const seen = (address, lead = null) => ({ address, session: `s-${address}`, name: address, lead, leadName: null });
+  const before = [seen("t1"), seen("t2", "t1"), seen("t3", "t2"), seen("t4", "t9"), seen("t5", "t1")];
+  assert.deepEqual(getTeamSessions({ lead: "t1", seen: before }), ["s-t2", "s-t5", "s-t3"]);
+  assert.deepEqual(getTeamSessions({ lead: "t4", seen: before }), []);
+  // A lead label loop ends.
+  assert.deepEqual(getTeamSessions({ lead: "a", seen: [seen("a", "b"), seen("b", "a")] }), ["s-b"]);
+});
+
+test("Undo of a lead waits on the agents of its team not yet shown finished", () => {
+  assert.deepEqual(getPendingTeam({ team: ["a", "b", "c"], finished: new Set(["a", "x"]) }), ["b", "c"]);
+  assert.deepEqual(getPendingTeam({ team: ["a"], finished: new Set(["a"]) }), []);
+  assert.deepEqual(getPendingTeam({ team: [], finished: new Set() }), []);
 });

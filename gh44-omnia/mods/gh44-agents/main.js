@@ -30,7 +30,7 @@ import {
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
-import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy } from "./closed.js";
+import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -226,6 +226,9 @@ const CLOSE_WATCH_MS = 1_000;
 // How long after a lead closes its agents' deaths count as its close (ms).
 const LEAD_CLOSE_GRACE_MS = 5_000;
 const UNDO_CLOSE_COMMAND = "undo-close-";
+// Undo of a lead waits for its agents to finish (they die a moment after it), this long at most,
+// looking this often (ms).
+const TEAM_WAIT = { every: 500, for: 7_000 };
 const UNDO_CLOSE_KEY_COMMAND = "undo-close";
 const UNDO_CLOSES_KEPT = 20;
 const UNDO_CLOSE_SHORTCUT = "⌘Z";
@@ -538,7 +541,7 @@ export default class Agents extends View {
     // The live Claude agents at the last look (null: not looked yet), and the closes still undoable.
     /** @type {import("./closed.js").SeenAgent[] | null} */
     this.seenAgents = null;
-    /** @type {Map<string, { session: string, until: number }>} */
+    /** @type {Map<string, { session: string, team: string[], until: number }>} */
     this.closes = new Map();
     // Agents closed a moment ago, and when (ms): their agents dying next go with their toast.
     /** @type {Map<string, number>} */
@@ -786,17 +789,18 @@ export default class Agents extends View {
     cx.spawn(async (cx) => {
       await this.loadClosed();
       const finished = new Set(this.readClosed().agents.map((a) => a.session));
-      for (const a of closed) if (finished.has(a.session)) this.toastClose(a);
+      for (const a of closed) if (finished.has(a.session)) this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
       cx.notify();
     });
   }
 
   // "Closed X", where it was, and Undo (⌘Z) for 8 seconds.
-  /** @param {import("./closed.js").SeenAgent} a */
-  toastClose(a) {
+  // team: the sessions of the agents under it, which its Undo brings back with it.
+  /** @param {{ a: import("./closed.js").SeenAgent, team: string[] }} params */
+  toastClose({ a, team }) {
     this.closeSeq = (this.closeSeq ?? 0) + 1;
     const id = String(this.closeSeq);
-    this.closes.set(id, { session: a.session, until: Date.now() + UNDO_TOAST_MS });
+    this.closes.set(id, { session: a.session, team, until: Date.now() + UNDO_TOAST_MS });
     if (this.closes.size > UNDO_CLOSES_KEPT) this.closes.delete(this.closes.keys().next().value ?? "");
     notify({
       title: `Closed ${a.name}`,
@@ -815,6 +819,13 @@ export default class Agents extends View {
     this.closes.delete(id);
     cx.spawn(async (cx) => {
       await this.loadClosed();
+      // A lead comes back with its team: wait until its agents show finished too, or give up waiting.
+      for (let waited = 0; waited < TEAM_WAIT.for; waited += TEAM_WAIT.every) {
+        const finished = new Set(this.readClosed().agents.map((x) => x.session));
+        if (getPendingTeam({ team: close.team, finished }).length === 0) break;
+        await cx.sleep(TEAM_WAIT.every);
+        await this.loadClosed();
+      }
       const a = this.readClosed().agents.find((x) => x.session === close.session);
       if (!a) {
         notify({ title: "Could not undo the close", body: "Its session is not in Recently closed.", level: "warning" });

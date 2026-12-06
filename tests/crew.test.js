@@ -119,9 +119,9 @@ test("options default to medium, full motion and a plain visor; unknown values f
   assert.deepEqual(getCrewOptions({ size: "huge", motion: 3, isVisorTinted: "yes" }), { size: "medium", motion: "full", isVisorTinted: false });
 });
 
-test("sizes are 2, 4 and 6px over each place's own icon size, medium by default, capped where asked", () => {
-  assert.equal(getCrewPx({ base: 18, size: "small" }), 20);
-  assert.equal(getCrewPx({ base: 18, size: getCrewOptions(undefined).size }), 22);
+test("sizes are -2, +2 and +6px on each place's own icon size (list rows 16, 20, 24), medium by default, capped where asked", () => {
+  assert.equal(getCrewPx({ base: 18, size: "small" }), 16);
+  assert.equal(getCrewPx({ base: 18, size: getCrewOptions(undefined).size }), 20);
   assert.equal(getCrewPx({ base: 18, size: "large" }), 24);
   assert.equal(getCrewPx({ base: 12, size: "large", max: 14 }), 14);
 });

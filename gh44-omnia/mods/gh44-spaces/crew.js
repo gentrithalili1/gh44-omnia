@@ -23,15 +23,15 @@ export const CREW_FOLDER = "mods/gh44-agents/icons/crew";
 // bounce: the whole icon hops (needs you), loop, in 16ths of the icon.
 /** @typedef {{ layers: CrewLayer[], bounce: number }} CrewIcon */
 
-// size: 2, 4 or 6px over each place's own icon size (the program icon's), so even small reads
-// bigger than the program icons. motion: full, calm (only working's
+// size: -2, +2 or +6px on each place's own icon size (the program icon's): list rows 16, 20, 24.
+// 4px steps, since the helmet is 11/16 of its box (the rest holds crown, orbit, hand, flag). motion: full, calm (only working's
 // orbit moves) or off (every state's still frame, the reduced-motion path). isVisorTinted: the visor
 // takes a dark shade of the state's colour.
 /** @typedef {"small" | "medium" | "large"} CrewSize */
 /** @typedef {"full" | "calm" | "off"} CrewMotionLevel */
 /** @typedef {{ size: CrewSize, motion: CrewMotionLevel, isVisorTinted: boolean }} CrewOptions */
 /** @type {{ id: CrewSize, label: string, step: number }[]} */
-export const CREW_SIZES = [{ id: "small", label: "Small", step: 2 }, { id: "medium", label: "Medium", step: 4 }, { id: "large", label: "Large", step: 6 }];
+export const CREW_SIZES = [{ id: "small", label: "Small", step: -2 }, { id: "medium", label: "Medium", step: 2 }, { id: "large", label: "Large", step: 6 }];
 /** @type {{ id: CrewMotionLevel, label: string }[]} */
 export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
 /** @type {CrewOptions} */

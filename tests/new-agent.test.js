@@ -4,7 +4,7 @@ import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
   getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, NO_LEAD, AS_LEAD,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
-  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN,
+  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 /** @type {import("../gh44-omnia/mods/gh44-agents/newAgent.js").SpaceRepo[]} */
@@ -308,4 +308,11 @@ test("getMenuStep and getTabStep wrap at both ends and start from no row", () =>
   assert.equal(getTabStep({ index: 6, isBack: false, count: 7 }), 0);
   assert.equal(getTabStep({ index: 0, isBack: true, count: 7 }), 6);
   assert.equal(getTabStep({ index: -1, isBack: false, count: 7 }), 0);
+});
+
+test("getMenuHeight: frame, padding above and below, search, rows with their gaps; capped at max", () => {
+  // Agent 30, Lead 34, line 9, header 28, one lead 34 with its preview 26: 2 + 12 + 30 + 6 + 161 + 4 gaps.
+  assert.equal(getMenuHeight({ children: [30, 34, 9, 28, 60], rowGap: 1, max: 440 }), 2 + 12 + 30 + 6 + 161 + 4);
+  assert.equal(getMenuHeight({ children: [], max: 440 }), 50);
+  assert.equal(getMenuHeight({ children: Array(20).fill(34), rowGap: 1, max: 440 }), 440);
 });

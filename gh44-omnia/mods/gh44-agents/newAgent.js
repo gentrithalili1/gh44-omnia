@@ -486,3 +486,12 @@ export const getMenuStep = ({ index, step, count }) => {
 // The box's Tab order: from the focused stop (-1: none) one step forward or back, wrapping.
 /** @param {{ index: number, isBack: boolean, count: number }} params */
 export const getTabStep = ({ index, isBack, count }) => getMenuStep({ index, step: isBack ? -1 : 1, count });
+
+// A searchable popup's height: its frame (a 1px border each side), padding above and below, the
+// search field, the gap under it, then its list's children with the gap between them; capped at
+// max, where the list scrolls.
+/** @param {{ children: number[], rowGap?: number, max: number, pad?: number, search?: number, gap?: number, frame?: number }} params */
+export const getMenuHeight = ({ children, rowGap = 0, max, pad = 6, search = 30, gap = 6, frame = 2 }) => {
+  const list = children.reduce((sum, h) => sum + h, 0) + Math.max(0, children.length - 1) * rowGap;
+  return Math.min(max, frame + pad * 2 + search + gap + list);
+};

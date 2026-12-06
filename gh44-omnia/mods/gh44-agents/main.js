@@ -26,7 +26,7 @@ import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
-  NO_LEAD, AS_LEAD, getPopupAt, getMenuStep, getTabStep,
+  NO_LEAD, AS_LEAD, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
@@ -75,6 +75,7 @@ const RENAME_BOX = { width: 360, height: 150 };
 // Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
 const NEW_AGENT_BOX = { width: 620 };
 // The repo menu: a search, then a list that scrolls.
+// The repo menu's width and its most height: below that it fits its rows.
 const REPO_MENU_BOX = { width: 280, height: 380 };
 // Recent repos the box shows (newAgent.js keeps RECENT_MAX).
 const RECENT_SHOWN = 4;
@@ -105,7 +106,11 @@ const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap:
 // The agent type menu, a small agents list: its width, a row, the "Under a lead" header, the line
 // under the types, the search box and padding, its cap.
 // A crowned row (Lead, a lead) is taller, its icon lower, so the crown clears the row above.
-const TYPE_MENU = { width: 300, row: 30, crownRow: 34, crownPad: 6, preview: 27, header: 28, line: 9, search: 36, padding: 14, max: 440 };
+// Heights as drawn (getMenuHeight adds the frame, padding and search): a row, a crowned row, the
+// picked lead's preview, the line, the header with its top margin, the no-lead note, the list's gap.
+const TYPE_MENU = { width: 300, row: 30, crownRow: 34, crownPad: 6, preview: 26, header: 28, line: 9, note: 24, rowGap: 1, max: 440 };
+// The repo menu: its rows and folder headers (with their top margin), as drawn.
+const REPO_MENU = { row: 28, header: 28 };
 // The agent icon in the type part of the destination line.
 const TYPE_CHIP_ICON = 13;
 // The widest a lead's name gets in the type chip, so the destination stays on one line; its tip has it whole.
@@ -1722,8 +1727,13 @@ export default class Agents extends View {
     const value = this.newAgentRepo();
     setShared(REPO_PICK_STORE, { value, box: this.boxId });
     this.taken.repo = value;
-    const at = this.popupAt({ anchor, ...REPO_MENU_BOX });
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...REPO_MENU_BOX, at, props: { repoMenu: { value, listed: this.listedRepos, box: this.boxId } } });
+    // Auto, then each group's header and (unless folded) its repos, as renderRepoMenu draws them.
+    const { pinned, collapsed } = getNewAgentSettings();
+    const groups = getRepoMenu({ listed: this.listedRepos, spaceRepos: readSpaceRepos(), pinned, collapsed });
+    const children = [REPO_MENU.row, ...groups.flatMap((g) => [REPO_MENU.header, ...(g.isCollapsed ? [] : g.repos.map(() => REPO_MENU.row))])];
+    const height = getMenuHeight({ children, max: REPO_MENU_BOX.height });
+    const at = this.popupAt({ anchor, width: REPO_MENU_BOX.width, height });
+    openOverlay({ mod: "gh44-agents", kind: "popup", width: REPO_MENU_BOX.width, height, at, props: { repoMenu: { value, listed: this.listedRepos, box: this.boxId } } });
   }
 
   // Where a picker opens: under its part (flipped above when only that fits), inside the window.
@@ -2144,10 +2154,11 @@ export default class Agents extends View {
     setShared(LEAD_PICK_STORE, { value, box: this.boxId });
     this.taken.lead = value;
     const { items, leadCount } = getLeadMenu({ repo, leads: this.typeMenuLeads(repo).map((l) => l.lead) });
-    const leadRows = items.filter((i) => i.kind === "under").length;
-    const hasPreview = items.some((i) => i.kind === "under" && i.value === value);
-    const height = Math.min(TYPE_MENU.max, TYPE_MENU.padding + TYPE_MENU.search + TYPE_MENU.row + TYPE_MENU.crownRow + TYPE_MENU.line + TYPE_MENU.header
-      + (leadCount ? leadRows * TYPE_MENU.crownRow + (hasPreview ? TYPE_MENU.preview : 0) : TYPE_MENU.row));
+    // The list's children as renderTypeMenu draws them: Agent, Lead, the line, the header, then each
+    // lead (crowned; the picked one with its preview under it) or the no-lead note.
+    const leads = items.filter((i) => i.kind === "under").map((i) => TYPE_MENU.crownRow + (i.value === value ? TYPE_MENU.preview : 0));
+    const children = [TYPE_MENU.row, TYPE_MENU.crownRow, TYPE_MENU.line, TYPE_MENU.header, ...(leadCount ? leads : [TYPE_MENU.note])];
+    const height = getMenuHeight({ children, rowGap: TYPE_MENU.rowGap, max: TYPE_MENU.max });
     const at = this.popupAt({ anchor, width: TYPE_MENU.width, height });
     openOverlay({ mod: "gh44-agents", kind: "popup", width: TYPE_MENU.width, height, at, props: { typeMenu: { value, repo, box: this.boxId } } });
   }

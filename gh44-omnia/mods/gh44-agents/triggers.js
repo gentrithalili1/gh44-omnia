@@ -37,14 +37,6 @@ const WORD_START = /(?:^|[-_:./\s])([a-z0-9])|([A-Z])/g;
 const hasWordStart = ({ text, q }) => [...text.matchAll(WORD_START)]
   .some((m) => text.slice(m.index + (m[1] ? m[0].length - 1 : 0)).toLowerCase().startsWith(q));
 
-// q's letters in text in order, others between: "nag" in "newAgent.js".
-/** @param {{ text: string, q: string }} params */
-const hasLettersInOrder = ({ text, q }) => {
-  let at = 0;
-  for (const c of text.toLowerCase()) if (c === q[at]) at += 1;
-  return at === q.length;
-};
-
 /** @param {string} path */
 const nameOf = (path) => path.replace(/\/$/, "").split("/").pop() ?? path;
 
@@ -61,12 +53,8 @@ const getTier = ({ item, q }) => {
       return name.includes(q) ? 2 : -1;
     }
     case "file":
-    case "folder": {
-      if (nameOf(item.value).toLowerCase().startsWith(q)) return 0;
-      if (hasWordStart({ text: item.value, q })) return 1;
-      if (item.value.toLowerCase().includes(q)) return 2;
-      return hasLettersInOrder({ text: item.value, q }) ? 3 : -1;
-    }
+    // Paths match through getPathMatches, over their index.
+    case "folder": return -1;
     case "pr":
     case "issue": {
       if (String(item.number ?? "").startsWith(q) || item.title.toLowerCase().startsWith(q)) return 0;
@@ -82,32 +70,159 @@ const getTier = ({ item, q }) => {
   }
 };
 
-const TIERS = [0, 1, 2, 3];
 // How long past its exec timeout a loading list waits before it is read again (ms).
 const LOAD_SLACK_MS = 2000;
 
-// The items matching what is typed, best tier first; each tier keeps the items' order.
+// The items matching what is typed (skills, PRs and issues; paths use getPathMatches), best tier
+// first; each tier keeps the items' order.
 /** @param {{ items: TriggerItem[], typed: string, limit: number }} params @returns {TriggerItem[]} */
 export function getTriggerMatches({ items, typed, limit }) {
   const q = typed.toLowerCase();
-  const ranked = items.map((item) => ({ item, at: getTier({ item, q }) })).filter((x) => x.at !== -1);
-  return TIERS.flatMap((at) => ranked.filter((x) => x.at === at).map((x) => x.item)).slice(0, limit);
+  if (!q) return items.slice(0, limit);
+  /** @type {TriggerItem[][]} */
+  const tiers = [[], [], []];
+  for (const item of items) {
+    const at = getTier({ item, q });
+    if (at !== -1) tiers[at].push(item);
+    if (tiers[0].length >= limit) break;
+  }
+  return tiers.flat().slice(0, limit);
 }
 
-// A repo's @ rows from `git ls-files`: its folders (each with a trailing /), then its files, sorted.
-/** @param {string} stdout @returns {TriggerItem[]} */
-export function readRepoPaths(stdout) {
-  const files = stdout.split("\n").map((l) => l.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
+// A repo's paths, folders (with a trailing /) first, then files. text: all of them lowercase, one
+// per line; names: each one's last part, lowercase, each after a newline; starts and nameStarts:
+// where each line starts in them. Matching only uses indexOf on these (native and fast; Herdr's
+// regex engine is too slow to scan megabytes inside its slice budget).
+/** @typedef {{ paths: string[], text: string, starts: number[], names: string, nameStarts: number[] }} PathIndex */
+
+// Paths handled per step of readRepoPathSteps: Herdr stops a script slice that runs past about
+// 50-100 ms, and a big repo has tens of thousands of files.
+const PATH_CHUNK = 2000;
+// The most hits one keystroke looks at in a tier: bounds a common letter in a big repo.
+const PATH_SCAN_MAX = 1500;
+// What can come right before a word inside a path.
+const PATH_WORD_BEFORE = "/-_. ";
+
+// A repo's @ index from `git ls-files`, a chunk at a time: the caller awaits between steps (yield),
+// so no slice runs long. Folders, then files, each sorted.
+/** @param {string} stdout @param {{ chunk?: number }} [options] @returns {Generator<void, PathIndex, void>} */
+export function* readRepoPathSteps(stdout, { chunk = PATH_CHUNK } = {}) {
+  const lines = stdout.split("\n");
+  /** @type {string[]} */
+  const files = [];
   /** @type {Set<string>} */
   const folders = new Set();
-  for (const file of files) {
-    const parts = file.split("/").slice(0, -1);
-    parts.forEach((_p, i) => folders.add(`${parts.slice(0, i + 1).join("/")}/`));
+  for (let from = 0; from < lines.length; from += chunk) {
+    for (const line of lines.slice(from, from + chunk)) {
+      const file = line.trim();
+      if (!file) continue;
+      files.push(file);
+      // Each folder above the file, deepest first, until one is known (its parents are too).
+      for (let i = file.lastIndexOf("/"); i > 0; i = file.lastIndexOf("/", i - 1)) {
+        const folder = file.slice(0, i + 1);
+        if (folders.has(folder)) break;
+        folders.add(folder);
+      }
+    }
+    yield;
   }
-  return [
-    ...[...folders].sort((a, b) => a.localeCompare(b)).map((value) => ({ kind: /** @type {const} */ ("folder"), value, title: "" })),
-    ...files.map((value) => ({ kind: /** @type {const} */ ("file"), value, title: "" })),
-  ];
+  // git already sorts; the plain sort keeps that true for any input (a comparator sort is too slow).
+  files.sort();
+  yield;
+  const paths = [...[...folders].sort(), ...files];
+  /** @type {string[]} */
+  const textPieces = [];
+  /** @type {string[]} */
+  const namePieces = [];
+  /** @type {number[]} */
+  const starts = [];
+  /** @type {number[]} */
+  const nameStarts = [];
+  let at = 0;
+  let nameAt = 0;
+  for (let from = 0; from < paths.length; from += chunk) {
+    const lower = paths.slice(from, from + chunk).map((p) => p.toLowerCase());
+    for (const line of lower) {
+      const name = line.slice(line.lastIndexOf("/", line.length - 2) + 1);
+      starts.push(at);
+      at += line.length + 1;
+      nameStarts.push(nameAt + 1);
+      nameAt += name.length + 1;
+      namePieces.push(name);
+    }
+    textPieces.push(lower.join("\n"));
+    yield;
+  }
+  return { paths, text: textPieces.join("\n"), starts, names: `\n${namePieces.join("\n")}`, nameStarts };
+}
+
+// readRepoPathSteps run to the end in one go: for small inputs and tests.
+/** @param {string} stdout @returns {PathIndex} */
+export function readRepoPaths(stdout) {
+  const steps = readRepoPathSteps(stdout);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** @param {string} path @returns {TriggerItem} */
+const toPathItem = (path) => ({ kind: path.endsWith("/") ? "folder" : "file", value: path, title: "" });
+
+// The line holding a text offset: the last start at or before it.
+/** @param {{ starts: number[], offset: number }} params */
+const lineAt = ({ starts, offset }) => {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+};
+
+// The paths matching what is typed, at most limit, best tier first, each tier in the index's
+// order: the name starts with it, then a word in the path does (after / - _ . or a space), then
+// the path holds it, then holds its letters in order ("nag" in "newagent.js"). Each tier is a run
+// of indexOf calls that stops at limit, and looks at PATH_SCAN_MAX hits at most.
+/** @param {{ index: PathIndex, typed: string, limit: number }} params @returns {TriggerItem[]} */
+export function getPathMatches({ index, typed, limit }) {
+  const q = typed.toLowerCase();
+  if (!q) return index.paths.slice(0, limit).map(toPathItem);
+  const { text, starts, names, nameStarts } = index;
+  /** @type {Set<number>} */
+  const found = new Set();
+  const isFull = () => found.size >= limit;
+  // 0: names starting with q.
+  for (let o = names.indexOf(`\n${q}`), n = 0; o !== -1 && !isFull() && n < PATH_SCAN_MAX; o = names.indexOf(`\n${q}`, o + 1), n += 1) {
+    found.add(lineAt({ starts: nameStarts, offset: o + 1 }));
+  }
+  // 1 and 2 in one pass over q's places: a word start first, the rest after.
+  /** @type {number[]} */
+  const inside = [];
+  for (let o = text.indexOf(q), n = 0; o !== -1 && !isFull() && n < PATH_SCAN_MAX; o = text.indexOf(q, o + 1), n += 1) {
+    const line = lineAt({ starts, offset: o });
+    if (found.has(line)) continue;
+    const before = o === starts[line] ? "/" : text[o - 1];
+    if (PATH_WORD_BEFORE.includes(before)) found.add(line);
+    else if (inside.length < limit) inside.push(line);
+  }
+  for (const line of inside) if (!isFull()) found.add(line);
+  // 3: letters in order inside one line, from each place of the first letter.
+  const [first, ...more] = q;
+  for (let o = text.indexOf(first), n = 0; o !== -1 && !isFull() && n < PATH_SCAN_MAX; n += 1) {
+    const line = lineAt({ starts, offset: o });
+    const end = line + 1 < starts.length ? starts[line + 1] - 1 : text.length;
+    // The rest of the letters inside this line only: a search in text would run on past it.
+    const rest = text.slice(o + 1, end);
+    let at = -1;
+    const hasAll = more.every((c) => (at = rest.indexOf(c, at + 1)) !== -1);
+    if (hasAll) found.add(line);
+    // On to the next line: one match per line is enough.
+    o = text.indexOf(first, end);
+  }
+  return [...found].map((i) => toPathItem(index.paths[i]));
 }
 
 /** @type {Record<string, LinkState>} */

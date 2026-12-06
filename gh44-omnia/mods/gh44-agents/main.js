@@ -376,6 +376,9 @@ const mixHex = (a, b, w) => {
 // An agent on this computer (a remote one's address is machine/terminal): omnia-child runs here.
 /** @param {string} address */
 const isLocal = (address) => !address.includes("/");
+// Terminals as the section label helpers read them: an address and its labels.
+/** @param {any[]} list @returns {{ address: string, labels: Record<string, string> | undefined }[]} */
+const toLabeledTerminals = (list) => list.map((x) => ({ address: String(x.address), labels: x.labels }));
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
 const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];
 const spaceFill = (space, t) => (shared(FILLS_STORE) ?? {})[space] ?? t.dim;
@@ -555,7 +558,7 @@ const removeView = (viewId) => {
 };
 
 export default class Agents extends View {
-  // The New agent box going: other openers may open one again.
+  // A popup going: an empty new view's sheet drops its view; the New agent box lets other openers open one again.
   async close() {
     // A new view closed before anything was filled in goes again (Done, Esc or the close button).
     const sheet = props()?.viewSheet;
@@ -1534,7 +1537,7 @@ export default class Agents extends View {
   // A deleted section's agents (or a deleted view's, sectionId null) lose its section and rank labels.
   /** @param {{ viewId: string, sectionId: string | null }} params */
   async clearSectionLabels({ viewId, sectionId }) {
-    const r = await applyLabels(getClearSectionLabels({ terminals: terminals().map((x) => ({ address: String(x.address), labels: x.labels })), viewId, sectionId }));
+    const r = await applyLabels(getClearSectionLabels({ terminals: toLabeledTerminals(terminals()), viewId, sectionId }));
     if (r.status === "failed") notify({ title: "Could not clear the agents' sections", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
   }
 
@@ -2303,10 +2306,11 @@ export default class Agents extends View {
     closeOverlay(props().overlay);
   }
 
-  // How many agents the view places, for the delete question.
+  // How many live agents the view places, for the delete question.
   /** @param {string} viewId */
   viewAgentCount(viewId) {
-    return getClearSectionLabels({ terminals: terminals().map((x) => ({ address: String(x.address), labels: x.labels })), viewId, sectionId: null }).length;
+    const live = terminals().filter((k) => (k.state ?? "live") === "live");
+    return getClearSectionLabels({ terminals: toLabeledTerminals(live), viewId, sectionId: null }).length;
   }
 
   // ⌥↑ / ⌥↓: the focused section one place up or down.

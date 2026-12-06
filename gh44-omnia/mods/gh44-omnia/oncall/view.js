@@ -3,7 +3,7 @@
 // heartbeat fresh so alerts show in Herdr while it is open. Rows are the panel's strips.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { theme, shared, setShared, notify, run, spaces } from "herdr";
+import { theme, shared, setShared, notify } from "herdr";
 import { icon, palette, GUTTER, MONO_FONT } from "../ui.js";
 import { bay, button, statusLine } from "../controls.js";
 import { getMissingSetup } from "./config.js";
@@ -13,7 +13,7 @@ import { getOncallRowAction, getOncallRowMenu, getDecisionFacts, getRowDetails, 
 import { getCaseLook, getCaseLabel } from "../case-editor.js";
 import { openRowDetails } from "../row-details.js";
 import { reportBody } from "./report-body.js";
-import { focusAgent } from "../actions.js";
+import { focusAgent, openFolderTab } from "../actions.js";
 import {
   ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending,
 } from "./decisions.js";
@@ -138,7 +138,8 @@ const ASK = ASK_ACTION;
 /** @param {{ decision: Decision, trackerName: string }} params */
 const describeIssue = ({ decision: d, trackerName }) => `${trackerName} issue ${d.shortId} (${d.title}): ${d.url}${d.reportPath ? `. The on-call triage report is at ${d.reportPath}` : ""}`;
 
-// A skill (or Ask) on an issue, in a new Claude tab in the code folder (else where Herdr starts tabs).
+// A skill (or Ask) on an issue, in a new Claude tab in the code folder (else where Herdr starts tabs),
+// in that folder's space, a new one when none is open.
 // Its case's Where may send it to a background tab; Ask and Continue always open in front.
 /** @param {{ skill: string, decision: Decision, config: RunConfig, caseWhere: import("../settings.js").CaseWhere }} params */
 export function runSkillOnIssue({ skill, decision, config, caseWhere }) {
@@ -154,8 +155,7 @@ export function runSkillOnIssue({ skill, decision, config, caseWhere }) {
     ? `Read ${describeIssue({ decision, trackerName: config.trackerName })}. Then wait for my questions. Change no code.`
     : `/${skill} ${describeIssue({ decision, trackerName: config.trackerName })}`;
   const name = `${decision.shortId} ${skill === ASK ? "ask" : skill.replace(/^gh44-/, "")}`;
-  const space = spaces().find((sp) => sp.active)?.id;
-  run("tab.new", { name, argv: [config.claudePath ?? "claude", prompt], focus: !isBackground, ...(space ? { space } : {}), ...(config.codeFolder ? { folder: config.codeFolder } : {}) });
+  openFolderTab({ name, folder: config.codeFolder, argv: [config.claudePath ?? "claude", prompt], focus: !isBackground });
   if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
 }
 

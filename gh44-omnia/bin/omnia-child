@@ -59,6 +59,7 @@ is_first=true
 [ "$(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.role"] // ""' 2> /dev/null)" = lead ] && is_first=false
 
 # The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
+# No --outlive-parent: hc ends the child when its lead's program ends.
 read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
   'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
@@ -67,7 +68,7 @@ cmd=("${OMNIA_CLAUDE[@]}")
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
 [ -n "$task" ] && cmd+=("$task")
-args=(--json --bg --keep --outlive-parent --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
+args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
 [ -n "$name" ] && args+=(--name "$name")
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
 # A lead for good: it keeps its crown in the sidebar, even when no agent is under it.

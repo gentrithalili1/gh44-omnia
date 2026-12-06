@@ -123,11 +123,11 @@ test("Reopen only the lead, or an agent alone: just that one, out of any lead", 
 test("the hc run that reopens a step: its folder and tab, its lead or none, then claude --resume", () => {
   const [lead, child, moved] = getReopenPlan({ model: team(), address: "t1", scope: "all", liveNames: [] });
   assert.deepEqual(getReopenArgs({ step: lead, placement: { space: "sp1", tab: "tb1" }, parent: null }), [
-    "run", "--json", "--bg", "--keep", "--outlive-parent", "--cwd", "/c/t1", "--label", "herdr.space=sp1", "--label", "herdr.tab=tb1", "--no-parent",
+    "run", "--json", "--bg", "--keep", "--cwd", "/c/t1", "--label", "herdr.space=sp1", "--label", "herdr.tab=tb1", "--no-parent",
     "--label", "omnia.role=lead", "--label", "omnia.name=Checkout", "--label", "link.ticket=ENG-1", "--name", "lead-1",
     "--", "claude", "--permission-mode", "auto", "--resume", "s-t1",
   ]);
-  assert.deepEqual(getReopenArgs({ step: child, placement: { space: "sp2", tab: "tb2" }, parent: "t20" }).slice(5, 14),
+  assert.deepEqual(getReopenArgs({ step: child, placement: { space: "sp2", tab: "tb2" }, parent: "t20" }).slice(4, 13),
     ["--cwd", "/c/t2", "--label", "herdr.space=sp2", "--label", "herdr.tab=tb2", "--parent", "t20", "--name"]);
   assert.ok(getReopenArgs({ step: moved, placement: { space: "sp2", tab: "tb2" }, parent: "t20" }).join(" ").includes("--label omnia.lead=t20"));
 });

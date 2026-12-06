@@ -29,7 +29,7 @@ import {
   getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
-import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
+import { getLeadModel, getLeadPrompt, getParentOf, getTeamToStop, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
@@ -998,7 +998,12 @@ export default class Agents extends View {
     cx.spawn(async (cx) => {
       await this.loadClosed();
       const finished = new Set(this.readClosed().agents.map((a) => a.session));
-      for (const a of closed) if (finished.has(a.session)) this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
+      for (const a of closed) {
+        if (!finished.has(a.session)) continue;
+        this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
+        // A closed lead takes its agents with it; Undo brings the team back.
+        for (const address of getTeamToStop({ lead: a.address, terminals: terminals() })) run("terminal.kill", { terminal: address });
+      }
       cx.notify();
     });
   }

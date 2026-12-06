@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupAgents, getAgentsLayout, getFoldIds } from "../gh44-omnia/mods/gh44-agents/groupAgents.js";
+import { groupAgents, getAgentsLayout, getFoldIds, getViewChoices, getViewLabel, UNSORTED_SECTION } from "../gh44-omnia/mods/gh44-agents/groupAgents.js";
 
 const agent = (address, space, { status = "idle", pinned = false, tab = `tab-${address}`, tabName = "1" } = {}) => ({
   address, space, status, pinned, tab, tab_name: tabName,
@@ -31,11 +31,11 @@ const agents = [
 const group = (over) => groupAgents({ agents, leads: [], spaces: SPACES, machines: [], ...over });
 
 test("the view is By status until someone picks another", () => {
-  assert.equal(getAgentsLayout(undefined), "status");
-  assert.equal(getAgentsLayout("space"), "space");
-  assert.equal(getAgentsLayout("lead"), "lead");
-  assert.equal(getAgentsLayout("machine"), "machine");
-  assert.equal(getAgentsLayout("priority"), "status");
+  assert.equal(getAgentsLayout({ saved: undefined }), "status");
+  assert.equal(getAgentsLayout({ saved: "space" }), "space");
+  assert.equal(getAgentsLayout({ saved: "lead" }), "lead");
+  assert.equal(getAgentsLayout({ saved: "machine" }), "machine");
+  assert.equal(getAgentsLayout({ saved: "priority" }), "status");
 });
 
 test("By status: Leads on top, Pinned, then Needs you, Done, Working, Idle; every row names its space", () => {
@@ -125,4 +125,73 @@ test("Collapse all folds every group, nested worktree and lead with agents the v
   const { groups } = group({ agents: [...agents, agent("t6", "w")], spaces, layout: "space", leads: [lead("t3", "a", ["t1"])] });
   assert.deepEqual(getFoldIds({ groups }), ["space:a", "fold:t3", "space:w", "space:b"]);
   assert.deepEqual(getFoldIds({ groups, folded: new Set(["space:a"]) }), ["space:a", "space:b"]);
+});
+
+const SPRINT = { id: "v1", name: "Sprint", sections: [{ id: "s1", name: "Review", color: "ansi4" }, { id: "s2", name: "Ship", color: "ansi2" }] };
+const inSection = (address, space, sectionId, rank) => ({
+  ...agent(address, space), labels: { "omnia.section.v1": sectionId, ...(rank === undefined ? {} : { "omnia.rank.v1": String(rank) }) },
+});
+
+test("a custom view is picked by its id; an unknown id falls back to By status", () => {
+  assert.equal(getAgentsLayout({ saved: "custom:v1", views: [SPRINT] }), "custom:v1");
+  assert.equal(getAgentsLayout({ saved: "custom:gone", views: [SPRINT] }), "status");
+  assert.equal(getAgentsLayout({ saved: "custom:v1" }), "status");
+});
+
+test("a custom view: its sections in order, rows by rank, then Unsorted with the rest; every row names its space", () => {
+  const labeled = [
+    agent("t1", "a"),
+    inSection("t2", "a", "s2", 1),
+    inSection("t3", "b", "s1", 2.5),
+    inSection("t4", "b", "s1", 0.5),
+    inSection("t5", "a", "gone", 1),
+    inSection("vps/t7", "vps/d", "s1"),
+  ];
+  const { groups, order } = group({ agents: labeled, layout: "custom:v1", views: [SPRINT], leads: [lead("t2", "a", ["t1"])] });
+  assert.deepEqual(shape(groups), [
+    ["section:s1", "Review", 3, ["t4+", "t3+", "vps/t7+"]],
+    ["section:s2", "Ship", 1, ["👑t2+"]],
+    ["unsorted:v1", "Unsorted", 2, ["t1+", "t5+"]],
+  ]);
+  assert.deepEqual(groups.map((g) => g.color), ["ansi4", "ansi2", null]);
+  assert.deepEqual(groups.map((g) => g.sectionId), ["s1", "s2", UNSORTED_SECTION]);
+  assert.deepEqual(order, ["t4", "t3", "vps/t7", "t2", "t1", "t5"]);
+});
+
+test("a custom view shows its sections and Unsorted even when empty", () => {
+  assert.deepEqual(shape(group({ agents: [], layout: "custom:v1", views: [SPRINT] }).groups), [
+    ["section:s1", "Review", 0, []],
+    ["section:s2", "Ship", 0, []],
+    ["unsorted:v1", "Unsorted", 0, []],
+  ]);
+});
+
+test("the view menu: the four built-in views on ⌃1 to ⌃4, then each custom view on ⌃5 up to ⌃9", () => {
+  const views = Array.from({ length: 6 }, (_, i) => ({ id: `v${i + 1}`, name: `View ${i + 1}`, sections: [] }));
+  assert.deepEqual(getViewChoices(views).map((c) => [c.id, c.label, c.shortcut, c.isCustom]), [
+    ["status", "By status", 1, false],
+    ["space", "By space", 2, false],
+    ["lead", "By lead", 3, false],
+    ["machine", "By machine", 4, false],
+    ["custom:v1", "View 1", 5, true],
+    ["custom:v2", "View 2", 6, true],
+    ["custom:v3", "View 3", 7, true],
+    ["custom:v4", "View 4", 8, true],
+    ["custom:v5", "View 5", 9, true],
+    ["custom:v6", "View 6", null, true],
+  ]);
+});
+
+test("the header names the picked view; a custom view by its name, an unnamed one as Untitled view", () => {
+  assert.equal(getViewLabel({ layout: "custom:v1", views: [SPRINT] }), "Sprint");
+  assert.equal(getViewLabel({ layout: "custom:v1", views: [{ ...SPRINT, name: " " }] }), "Untitled view");
+  assert.equal(getViewLabel({ layout: "lead", views: [SPRINT] }), "By lead");
+});
+
+test("each custom view folds its own Unsorted; built-in views' groups have no section", () => {
+  const other = { id: "v2", name: "Other", sections: [] };
+  const views = [SPRINT, other];
+  assert.deepEqual(group({ layout: "custom:v2", views }).groups.map((g) => g.id), ["unsorted:v2"]);
+  assert.deepEqual(getFoldIds({ groups: group({ layout: "custom:v1", views }).groups }), ["section:s1", "section:s2", "unsorted:v1"]);
+  assert.ok(group({ layout: "status" }).groups.every((g) => g.sectionId === null));
 });

@@ -1,1 +1,1 @@
-{"place": "none", "title": "Omnia agents", "palette": [{"title": "New agent", "command": "gh44-agents.new", "words": "agent claude task ticket worktree lead"}]}
+{"place": "none", "title": "Omnia agents", "palette": [{"title": "New agent", "command": "gh44-agents.new", "words": "agent claude task ticket worktree lead"}, {"title": "Move to section", "command": "gh44-agents.moveToSection", "words": "agent section custom view move sort reorder"}]}

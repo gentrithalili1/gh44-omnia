@@ -215,6 +215,10 @@ const CLOSED_BAND_ALPHA = "12";
 // often it is looked for, and how long a row says Resuming before it gives up waiting (ms).
 const REOPEN_PANE_WAIT = { every: 250, for: 5_000 };
 const RESUMING_MS = 30_000;
+// Sessions removed from the closed list, at most this many (older ones are past the day anyway).
+const CLOSED_HIDDEN_KEPT = 100;
+// Copy session id shows its first characters.
+const SHORT_SESSION = 8;
 const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on its own; reopen the lead to keep the tree.";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
@@ -498,7 +502,7 @@ export default class Agents extends View {
       this.handle.focus();
       return;
     }
-    if (p.agentMenu || p.groupMenu) return;
+    if (p.agentMenu || p.groupMenu || p.closedMenu) return;
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -681,7 +685,7 @@ export default class Agents extends View {
         .child("Resuming")];
     }
     if (this.closedHover === a.address) {
-      const count = isLead ? getReopenPlan({ model: closed.model, address: a.address, scope: "all", liveNames: [] }).length : 1;
+      const count = this.reopenCount({ closed, address: a.address, isLead });
       return [h_flex().id(`reopen-${a.address}`).flex_none().ml(8).h(18).px(6).gap(4).items_center().rounded(4).bg(t.raised)
         .text_size(11).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
         .when(Boolean(a.lead), (e) => e.tooltip(CHILD_OF_CLOSED_TIP))
@@ -693,6 +697,27 @@ export default class Agents extends View {
       ...(hasSpace ? [this.spaceTag(t, a.space, a.spaceName, true)] : []),
       div().flex_none().ml(8).text_size(11).text_color(t.unknown).child(formatClosedAgo({ finishedAt: a.finishedAt, now })),
     ];
+  }
+
+  // A closed row's right-click menu; it gets what it shows, the list keeps the rest.
+  /** @param {{ a: import("./closed.js").ClosedAgent, count: number }} params */
+  openClosedMenu({ a, count }) {
+    const box = getMenuBox({ rows: count > 1 ? 4 : 3, lines: 1 });
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { closedMenu: { address: a.address, session: a.session, count } } });
+  }
+
+  // Remove from list: hides its session here; the terminal stays in hc.
+  /** @param {{ session: string, cx: import("gpui-kit").Context }} params */
+  hideClosed({ session, cx }) {
+    this.closedHidden = [...this.closedHidden.filter((s) => s !== session), session].slice(-CLOSED_HIDDEN_KEPT);
+    localStorage.setItem(CLOSED_HIDDEN_KEY, JSON.stringify(this.closedHidden));
+    cx.notify();
+  }
+
+  // How many Reopen brings back: a lead with everything under it, else one.
+  /** @param {{ closed: any, address: string, isLead: boolean }} params */
+  reopenCount({ closed, address, isLead }) {
+    return isLead ? getReopenPlan({ model: closed.model, address, scope: "all", liveNames: [] }).length : 1;
   }
 
   // The pointer over a closed row: its Reopen shows.
@@ -795,6 +820,7 @@ export default class Agents extends View {
     const leadName = isLeadRow ? null : (r.lead?.name ?? (a.liveLead ? closed.liveName(a.liveLead) : null));
     return this.rowBox(`row-${address}`, hasGutter).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(address))
+      .on_mouse_down("right", () => this.openClosedMenu({ a, count: this.reopenCount({ closed, address, isLead: isLeadRow }) }))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
       .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
@@ -815,6 +841,7 @@ export default class Agents extends View {
     return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(lead.address))
+      .when(Boolean(a), (e) => e.on_mouse_down("right", () => a && this.openClosedMenu({ a, count: this.reopenCount({ closed, address: lead.address, isLead: true }) })))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => this.toggleFold(g.id, cx))
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
@@ -1038,6 +1065,8 @@ export default class Agents extends View {
       case "newAgent": this.startNewAgent(req, cx); break;
       case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
+      case "reopenClosed": this.startReopen({ address: req.address, scope: req.scope, cx }); break;
+      case "hideClosed": this.hideClosed({ session: req.session, cx }); break;
       default: break;
     }
   }
@@ -1505,15 +1534,16 @@ export default class Agents extends View {
   }
 
   // A right-click menu's item: its icon, its label; isApart puts a line above it.
-  /** @param {any} t @param {{ id: string, label: string, iconName: string, onPick: () => void, isApart?: boolean }} item */
-  menuItem(t, { id, label, iconName, onPick, isApart = false }) {
+  /** @param {any} t @param {{ id: string, label: string, iconName: string, onPick: (cx: any) => void, isApart?: boolean, trail?: string | null }} item */
+  menuItem(t, { id, label, iconName, onPick, isApart = false, trail = null }) {
     return v_flex()
       .when(isApart, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
       .child(h_flex().id(`menu-${id}`).h(28).px(8).gap(8).rounded(5).items_center()
         .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click(() => { closeOverlay(props().overlay); onPick(); })
+        .on_click((_e, cx) => { closeOverlay(props().overlay); onPick(cx); })
         .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(iconName)).size(13).text_color(t.dim)))
-        .child(div().flex_1().truncate().child(label)));
+        .child(div().flex_1().truncate().child(label))
+        .when(Boolean(trail), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(trail ?? ""))));
   }
 
   // Right-click on an agent: New agent (a lead: one under it), Rename, Pin (By status only) and Close.
@@ -1529,6 +1559,23 @@ export default class Agents extends View {
       .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
         onPick: () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned }) })))
       .child(this.menuItem(t, { id: "close", label: "Close", iconName: "x", isApart: true, onPick: () => closeAgent(a) }));
+  }
+
+  // Right-click on a closed row: Reopen (a lead: all, or only the lead), Copy session id, Remove
+  // from list. The list copy does the work (request): this popup closes first.
+  /** @param {any} t */
+  renderClosedMenu(t) {
+    const { address, session, count } = props().closedMenu;
+    const isTeam = count > 1;
+    return v_flex().id("closed-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .child(this.menuItem(t, { id: "reopen", label: isTeam ? `Reopen all ${count}` : "Reopen", iconName: "retry",
+        onPick: () => request({ kind: "reopenClosed", address, scope: "all" }) }))
+      .when(isTeam, (el) => el.child(this.menuItem(t, { id: "reopen-lead", label: "Reopen only the lead", iconName: "crown",
+        onPick: () => request({ kind: "reopenClosed", address, scope: "one" }) })))
+      .child(this.menuItem(t, { id: "copy-session", label: "Copy session id", iconName: "copy", isApart: true, trail: session.slice(0, SHORT_SESSION),
+        onPick: (cx) => cx.write_to_clipboard(session) }))
+      .child(this.menuItem(t, { id: "remove", label: "Remove from list", iconName: "x",
+        onPick: () => request({ kind: "hideClosed", session }) }));
   }
 
   // Right-click on a space's or machine's header: New agent there; a space also Close space.
@@ -2760,6 +2807,7 @@ export default class Agents extends View {
     if (p.viewMenu) return this.renderViewMenu(t);
     if (p.agentMenu) return this.renderMenu(t);
     if (p.groupMenu) return this.renderGroupMenu(t);
+    if (p.closedMenu) return this.renderClosedMenu(t);
     const collapsed = narrow();
     const isFolded = !collapsed && isSectionFolded();
     const layoutId = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));

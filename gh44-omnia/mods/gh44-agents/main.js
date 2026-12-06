@@ -29,7 +29,7 @@ import {
   getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
-import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
+import { getLeadModel, getLeadPrompt, getParentOf, getTeamToStop, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
@@ -41,7 +41,7 @@ import {
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
 import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
-  getTriggerQuery, getTriggerMatches, readRepoPaths, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
+  getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
 } from "./triggers.js";
 import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState, getRawKidStatus } from "./crew.js";
 import { crewIcon } from "./crewIcon.js";
@@ -191,6 +191,8 @@ const MONO_TOKENS = ["file", "folder", "pr", "issue", "number"];
 // The @ list (git ls-files) and the # list (gh, at most LINK_LIMIT of each), read once per repo per
 // box; a PR's or issue's state for its token's dot (ms).
 const PATHS_MS = 10_000;
+// The most the @ index takes to build after git answers, in slices (ms): a stuck load reloads after it.
+const PATHS_PARSE_MS = 10_000;
 const LINKS_MS = 15_000;
 const LINK_LIMIT = "30";
 const LINK_FIELDS = "number,title,state,url";
@@ -592,12 +594,20 @@ async function loadSkills({ space, machine }) {
 }
 
 /** @typedef {{ status: "loading", since: number } | { status: "error" } | { status: "success", items: import("./triggers.js").TriggerItem[] }} TriggerList */
+/** @typedef {{ status: "loading", since: number } | { status: "error" } | { status: "success", index: import("./triggers.js").PathIndex }} PathList */
 
-// The @ picker's rows: a repo's files (git ls-files) and their folders.
-/** @param {string} root @returns {Promise<TriggerList>} */
-async function loadRepoPaths(root) {
+// The @ picker's index: a repo's files (git ls-files) and their folders, read a chunk per slice
+// (readRepoPathSteps): Herdr stops a slice that runs long, and a big repo has tens of thousands.
+/** @param {{ root: string, cx: import("gpui-kit").AsyncContext }} params @returns {Promise<PathList>} */
+async function loadRepoPaths({ root, cx }) {
   const r = await exec("git", ["ls-files"], { cwd: root, timeout: PATHS_MS }).catch(() => null);
-  return r?.code === 0 ? { status: "success", items: readRepoPaths(r.stdout) } : { status: "error" };
+  if (r?.code !== 0) return { status: "error" };
+  const steps = readRepoPathSteps(r.stdout);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return { status: "success", index: step.value };
+    await cx.sleep(0);
+  }
 }
 
 // The # picker's rows: a repo's open PRs and issues (gh); an error only when gh lists neither.
@@ -992,7 +1002,12 @@ export default class Agents extends View {
     cx.spawn(async (cx) => {
       await this.loadClosed();
       const finished = new Set(this.readClosed().agents.map((a) => a.session));
-      for (const a of closed) if (finished.has(a.session)) this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
+      for (const a of closed) {
+        if (!finished.has(a.session)) continue;
+        this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
+        // A closed lead takes its agents with it; Undo brings the team back.
+        for (const address of getTeamToStop({ lead: a.address, terminals: terminals() })) run("terminal.kill", { terminal: address });
+      }
       cx.notify();
     });
   }
@@ -3174,8 +3189,11 @@ export default class Agents extends View {
     this.lastValue = this.taskInput.value();
     // The @ and # lists by root folder, read once per box; each PR's or issue's state, title and CI
     // (by URL) for its token, and the links already asked about.
-    /** @type {Map<string, TriggerList>} */
+    /** @type {Map<string, PathList>} */
     this.pathLists = new Map();
+    // The last picker matches and what they were for (triggerSuggestions).
+    /** @type {{ source: unknown, trigger: string, typed: string, found: import("./triggers.js").TriggerItem[] } | null} */
+    this.matchMemo = null;
     /** @type {Map<string, TriggerList>} */
     this.linkLists = new Map();
     /** @type {Map<string, { state: import("./triggers.js").LinkState | null, title: string, checks: import("./triggers.js").LinkChecks | null }>} */
@@ -3273,24 +3291,21 @@ export default class Agents extends View {
     return spaces().find((x) => x.id === focusedSpace)?.folder ?? null;
   }
 
-  // A trigger's rows, or why there are none yet (note): / the skills; @ the root's files; # its PRs and issues.
-  /** @param {import("./triggers.js").Trigger} trigger @returns {{ items: import("./triggers.js").TriggerItem[], note: string | null }} */
+  // A trigger's rows, or why there are none yet (note): / the skills; @ the root's path index; # its
+  // PRs and issues. source: what the matches are cached against (the list itself).
+  /** @param {import("./triggers.js").Trigger} trigger @returns {{ items: import("./triggers.js").TriggerItem[], index: import("./triggers.js").PathIndex | null, note: string | null, source: unknown }} */
   triggerSource(trigger) {
-    if (trigger === "/") return { items: this.skills.map((x) => ({ kind: /** @type {const} */ ("skill"), value: x.name, title: x.description })), note: null };
+    if (trigger === "/") return { items: this.skills.map((x) => ({ kind: /** @type {const} */ ("skill"), value: x.name, title: x.description })), index: null, note: null, source: this.skills };
     const root = this.triggerRoot();
-    if (props().newAgent.machine) return { items: [], note: trigger === "@" ? "@ files are on this computer only" : "# lists are on this computer only" };
-    if (!root) return { items: [], note: trigger === "@" ? "pick a repo for @ files" : "pick a repo for # PRs and issues" };
-    const list = (trigger === "@" ? this.pathLists : this.linkLists).get(root);
-    switch (list?.status ?? "loading") {
-      case "loading": return { items: [], note: "loading…" };
-      case "error": return { items: [], note: trigger === "@" ? "git ls-files failed: + › Folder… adds one" : "gh failed: type #number" };
-      case "success": {
-        const items = list?.status === "success" ? list.items : [];
-        if (trigger === "#" && items.length === 0) return { items, note: `no open PRs or issues in ${repoNameOf(root)}` };
-        return { items, note: null };
-      }
-      default: return { items: [], note: null };
-    }
+    const none = (/** @type {string} */ note) => ({ items: [], index: null, note, source: null });
+    if (props().newAgent.machine) return none(trigger === "@" ? "@ files are on this computer only" : "# lists are on this computer only");
+    if (!root) return none(trigger === "@" ? "pick a repo for @ files" : "pick a repo for # PRs and issues");
+    const list = trigger === "@" ? this.pathLists.get(root) : this.linkLists.get(root);
+    if (!list || list.status === "loading") return none("loading…");
+    if (list.status === "error") return none(trigger === "@" ? "git ls-files failed: + › Folder… adds one" : "gh failed: type #number");
+    if ("index" in list) return { items: [], index: list.index, note: null, source: list };
+    if (list.items.length === 0) return { ...none(`no open PRs or issues in ${repoNameOf(root)}`), source: list };
+    return { items: list.items, index: null, note: null, source: list };
   }
 
   // The rows matching the trigger word at the cursor (with a bare #number row when the # list has
@@ -3298,8 +3313,13 @@ export default class Agents extends View {
   triggerSuggestions() {
     const query = this.triggerQuery();
     if (!query) return { query: null, matches: [], footer: "" };
-    const { items, note } = this.triggerSource(query.trigger);
-    const found = getTriggerMatches({ items, typed: query.typed, limit: TRIGGER_SUGGESTIONS });
+    const { items, index, note, source } = this.triggerSource(query.trigger);
+    // Render runs this more than once per keystroke: the matches are kept per source and word.
+    const memo = this.matchMemo;
+    const found = memo && memo.source === source && memo.trigger === query.trigger && memo.typed === query.typed
+      ? memo.found
+      : index ? getPathMatches({ index, typed: query.typed, limit: TRIGGER_SUGGESTIONS }) : getTriggerMatches({ items, typed: query.typed, limit: TRIGGER_SUGGESTIONS });
+    this.matchMemo = { source, trigger: query.trigger, typed: query.typed, found };
     const hasNumberRow = query.trigger === "#" && /^\d+$/.test(query.typed) && !found.some((i) => String(i.number) === query.typed);
     /** @type {import("./triggers.js").TriggerItem[]} */
     const matches = hasNumberRow ? [...found, { kind: "number", value: query.typed, title: "" }] : found;
@@ -3313,14 +3333,24 @@ export default class Agents extends View {
   ensureTriggerSource({ trigger, cx }) {
     const root = this.triggerRoot();
     if (trigger === "/" || !root) return;
-    const lists = trigger === "@" ? this.pathLists : this.linkLists;
-    if (!shouldLoadList({ list: lists.get(root), now: Date.now(), timeoutMs: trigger === "@" ? PATHS_MS : LINKS_MS })) return;
-    lists.set(root, { status: "loading", since: Date.now() });
+    const now = Date.now();
+    if (trigger === "@") {
+      if (!shouldLoadList({ list: this.pathLists.get(root), now, timeoutMs: PATHS_MS + PATHS_PARSE_MS })) return;
+      this.pathLists.set(root, { status: "loading", since: now });
+      cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+        this.pathLists.set(root, await loadRepoPaths({ root, cx }));
+        cx.notify();
+      });
+      return;
+    }
+    const lists = this.linkLists;
+    if (!shouldLoadList({ list: lists.get(root), now, timeoutMs: LINKS_MS })) return;
+    lists.set(root, { status: "loading", since: now });
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      lists.set(root, trigger === "@" ? await loadRepoPaths(root) : await loadRepoLinks(root));
+      lists.set(root, await loadRepoLinks(root));
       const list = lists.get(root);
       // The # list knows its links' state and title: their tokens' dots and tips need no gh view.
-      if (trigger === "#" && list?.status === "success") {
+      if (list?.status === "success") {
         for (const item of list.items) if (!this.linkViews.has(item.value)) this.linkViews.set(item.value, { state: item.state ?? null, title: item.title, checks: null });
       }
       cx.notify();

@@ -33,7 +33,7 @@ const USAGE = "--key, --input-file and --home are required";
 
 /** @typedef {import("../state.js").Gather} Gather */
 /** @typedef {import("../state.js").GatherInput} GatherInput */
-/** @typedef {{ text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null }} GatherRun */
+/** @typedef {{ text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null, usage: unknown }} GatherRun */
 /** @typedef {{ status: "success", gather: Gather } | { status: "error", reason: "timeout" | "noAnswer" | "failed", message: string }} GatherOutcome */
 
 /** @param {{ title: string, lines: string[] }} params */
@@ -84,11 +84,12 @@ export function toGatherOutcome({ key, run, gatheredAt }) {
   return { status: "success", gather: { key, gatheredAt, ...body, costUsd: run.costUsd } };
 }
 
-// Headless claude with no tools, in its own process group, stopped after GATHER_TIMEOUT_MS.
-/** @param {{ claude: string, prompt: string, cwd: string }} params @returns {Promise<GatherRun>} */
-function runClaude({ claude, prompt, cwd }) {
+// Headless claude with no tools, in its own process group, stopped after timeoutMs. headline.mjs runs
+// it too, with its own args.
+/** @param {{ claude: string, prompt: string, cwd: string, args?: string[], timeoutMs?: number }} params @returns {Promise<GatherRun>} */
+export function runClaude({ claude, prompt, cwd, args = GATHER_ARGS, timeoutMs = GATHER_TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(claude, GATHER_ARGS, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const child = spawn(claude, args, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
     let isTimedOut = false;
@@ -107,7 +108,7 @@ function runClaude({ claude, prompt, cwd }) {
       isTimedOut = true;
       stopGroup("SIGTERM");
       killTimer = setTimeout(() => stopGroup("SIGKILL"), KILL_GRACE_MS);
-    }, GATHER_TIMEOUT_MS);
+    }, timeoutMs);
     // Once timed out, the SIGKILL still comes after the grace: claude may exit first and leave its group running.
     const clearTimers = () => {
       clearTimeout(timer);
@@ -120,12 +121,15 @@ function runClaude({ claude, prompt, cwd }) {
     child.on("close", (code) => {
       clearTimers();
       if (isTimedOut) {
-        resolve({ text: "", isError: true, isTimedOut: true, costUsd: null });
+        resolve({ text: "", isError: true, isTimedOut: true, costUsd: null, usage: null });
         return;
       }
       try {
         const parsed = JSON.parse(stdout);
-        resolve({ text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false, costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null });
+        resolve({
+          text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false,
+          costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null, usage: parsed.usage ?? null,
+        });
       } catch {
         reject(new Error(`claude exited ${code}: ${(stderr || stdout).trim().slice(0, 300)}`));
       }
@@ -177,7 +181,7 @@ function readInput(text) {
 // The input file, only inside <home>/context and named <name>.input.json; read, then removed. null:
 // not such a file (left as it is).
 /** @param {{ file: string | undefined, home: string | undefined }} params @returns {Promise<string | null>} */
-async function takeInputFile({ file, home }) {
+export async function takeInputFile({ file, home }) {
   if (!file || !home || !INPUT_FILE.test(basename(file))) return null;
   try {
     if ((await realpath(dirname(file))) !== (await realpath(join(home, "context")))) return null;

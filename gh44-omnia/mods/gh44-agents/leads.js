@@ -32,6 +32,23 @@ export const getParentOf = (terminal) => {
   return label || terminal.parent || null;
 };
 
+// A closed lead's team: every live terminal under it, its agents' too, by hc parent or by label.
+// hc ends its own children with the lead; dragged-in ones and those started to outlive it stay
+// unless stopped. seen: a lead label loop can't spin.
+/** @param {{ lead: string, terminals: ParentedTerminal[] }} params @returns {string[]} */
+export const getTeamToStop = ({ lead, terminals }) => {
+  const live = terminals.filter((t) => (t.state ?? "live") === "live");
+  const seen = new Set([lead]);
+  /** @type {string[]} */
+  const team = [];
+  for (let found = [lead]; found.length > 0;) {
+    const next = live.filter((t) => !seen.has(t.address) && found.includes(getParentOf(t) ?? ""));
+    for (const t of next) { seen.add(t.address); team.push(t.address); }
+    found = next.map((t) => t.address);
+  }
+  return team;
+};
+
 /** @param {{ agents: LeadAgent[], terminals: ParentedTerminal[] }} params @returns {{ leads: Lead[], leadOf: Map<string, string> }} */
 export const getLeadModel = ({ agents, terminals }) => {
   /** @type {Map<string, string[]>} */

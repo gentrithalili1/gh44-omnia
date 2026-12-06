@@ -1,10 +1,10 @@
 // Overview I/O: the focused agent, its labels and Claude transcript (links), opening a link in its
 // app, the summary (service/gather.mjs, one run per click), sending to the agent and running a row's
 // action in it. Each link's PR or ticket loads through github.js and linear.js, as the lists' rows do.
-import { spaces, panes, agents, terminals, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
+import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
-  readTranscript, readSlackTeams, toAppUrl, readGather, NO_TRANSCRIPT,
+  readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
   readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure,
 } from "./state.js";
 
@@ -54,7 +54,9 @@ for f in "$dir"/sessions/*.json; do
   exit 0
 done`;
 // Its size, then (when the size changed) only the lines links come from: your prompts, the calls that open a PR, tool results with a PR URL,
-// and the agent's slack_read_thread calls and answers.
+// and the agent's slack_read_thread calls and answers. Then, after TAIL_MARK, the agent's lines among
+// the file's last ones: its last reply and tool calls (readActivity).
+const TAIL_MARK = "@@omnia-tail";
 const READ_TRANSCRIPT = `size=$(wc -c < "$1" | tr -d ' ')
 echo "$size"
 [ "$size" = "$2" ] && exit 0
@@ -62,7 +64,9 @@ awk 'index($0, "\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"") ||
   ((index($0, "gh pr create") || index($0, "create_pull_request")) && index($0, "\\"tool_use\\"")) ||
   (index($0, "\\"tool_result\\"") && index($0, "github.com/")) ||
   (index($0, "slack_read_thread") && index($0, "\\"tool_use\\"")) ||
-  (index($0, "\\"tool_result\\"") && index($0, "THREAD PARENT MESSAGE"))' "$1"`;
+  (index($0, "\\"tool_result\\"") && index($0, "THREAD PARENT MESSAGE"))' "$1"
+echo "${TAIL_MARK}"
+tail -n 60 "$1" | grep '"type":"assistant"'`;
 // A session can start in the terminal later (or /clear makes a new one): look again after this.
 const TRANSCRIPT_FIND_MS = 30_000;
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
@@ -105,7 +109,12 @@ export async function loadTranscript(address) {
   if (output === null) return same?.transcript ?? NO_TRANSCRIPT;
   const [size = "", ...lines] = output.split("\n");
   const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
-  const transcript = same && size === same.size ? same.transcript : { ...readTranscript(lines.join("\n")), sessionId };
+  const tailAt = lines.indexOf(TAIL_MARK);
+  const linkLines = tailAt === -1 ? lines : lines.slice(0, tailAt);
+  const tailLines = tailAt === -1 ? [] : lines.slice(tailAt + 1);
+  const transcript = same && size === same.size
+    ? same.transcript
+    : { ...readTranscript(linkLines.join("\n")), activity: readActivity(tailLines.join("\n")), sessionId };
   transcripts.set(address, { path, foundAt, size, transcript });
   return transcript;
 }
@@ -288,6 +297,127 @@ export async function runGather({ key, input }) {
     return { status: "error", reason: "failed", message: lastLine(r.stderr) || `The summary exited with ${r.code}` };
   } catch (error) {
     return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
+  } finally {
+    await removeFile(inputFile);
+  }
+}
+
+// ---------- prompts in the terminal ----------
+
+// Claude Code draws its chat on the alternate screen and scrolls it itself, so Herdr's history scroll
+// can't reach a prompt: PgUp goes to Claude Code, and its screen is read after each page. Only whole
+// pages: Claude Code speeds up line keys sent close together, so a line count lands somewhere
+// different each time, while a page always moves half the screen.
+const MAX_PAGES = 80;
+// Claude Code repaints soon after a key: the screen is read every POLL_MS until it changed, at most
+// MAX_POLLS times.
+const POLL_MS = 16;
+const MAX_POLLS = 12;
+const MAX_ROWS = 128;
+
+/** @param {{ cells: { text: string }[] }} row */
+const toRowText = (row) => row.cells.map((cell) => cell.text || " ").join("");
+
+/** @param {string} terminal @returns {string[] | null} */
+const readScreen = (terminal) => {
+  const size = terminalRows(terminal, 0, 0);
+  if (!size) return null;
+  const start = Math.max(0, size.total - MAX_ROWS);
+  return terminalRows(terminal, start, size.total - start)?.rows.map(toRowText) ?? null;
+};
+
+/** @param {{ terminal: string, before: string[], sleep: (ms: number) => Promise<void> }} params */
+const waitForRepaint = async ({ terminal, before, sleep }) => {
+  for (let i = 0; i < MAX_POLLS; i++) {
+    await sleep(POLL_MS);
+    const next = readScreen(terminal);
+    if (!next || next.some((row, r) => row !== before[r])) return next;
+  }
+  return readScreen(terminal);
+};
+
+// Scrolls the agent's chat to a prompt: PgUp in its terminal until the prompt's row shows (the same
+// prompt sent later skipped). It stays where that page put it, in the screen's top half, or where it
+// already was when on screen. Not found: paged back down. "noView": the terminal is not on screen;
+// "notFound": not in the chat (cleared, compacted or shown shortened).
+/**
+ * @param {{ terminal: string, needle: string, skip: number, sleep: (ms: number) => Promise<void> }} params
+ * @returns {Promise<{ status: "success" } | { status: "error", reason: "noView" | "notFound" }>}
+ */
+export async function scrollToPrompt({ terminal, needle, skip, sleep }) {
+  let screen = readScreen(terminal);
+  if (!screen) return { status: "error", reason: "noView" };
+  run("agent.focus", { terminal });
+  let page = readPromptPage({ fresh: screen, needle, left: skip });
+  let pages = 0;
+  while (page.status === "more" && pages < MAX_PAGES) {
+    run("terminal.send_key", { keys: "pageup", terminal });
+    pages++;
+    const next = await waitForRepaint({ terminal, before: screen, sleep });
+    if (!next) return { status: "error", reason: "noView" };
+    page = readPromptPage({ fresh: getNewRows({ before: screen, after: next }), needle, left: page.left });
+    screen = next;
+  }
+  if (page.status === "found") return { status: "success" };
+  for (let i = 0; i < pages; i++) run("terminal.send_key", { keys: "pagedown", terminal });
+  return { status: "error", reason: "notFound" };
+}
+
+// ---------- headline ----------
+
+// macOS's Reduce Motion (System Settings › Accessibility › Display), what prefers-reduced-motion
+// reads on the web. false when it is off, unset, or not macOS.
+/** @returns {Promise<boolean>} */
+export async function readReducedMotion() {
+  try {
+    const r = await exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]);
+    return r.code === 0 && r.stdout.trim() === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** @param {string} key */
+const getHeadlineFile = (key) => `${getGatherFolder()}/${key}.headline.json`;
+const getHeadlineScript = () => `${appHome()}/mods/gh44-omnia/context/service/headline.mjs`;
+const HEADLINE_EXEC_TIMEOUT_MS = 45_000;
+// The run log headline.mjs appends to (service/headline.mjs HEADLINE_RUNS_FILE).
+const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
+
+// The saved headline under a key (getSummaryKey), or null.
+/** @param {string} key @returns {Promise<import("./state.js").Headline | null>} */
+export async function loadHeadline(key) {
+  return readHeadline(parseJson(await readOptionalFile(getHeadlineFile(key)) ?? ""));
+}
+
+// Today's headline runs and their cost, from the run log headline.mjs writes.
+/** @returns {Promise<{ runs: number, costUsd: number }>} */
+export async function loadHeadlineUsageToday() {
+  const text = await readOptionalFile(`${getGatherFolder()}/${HEADLINE_RUNS_FILE}`);
+  return getHeadlineUsageToday({ runs: readHeadlineRuns(text ?? ""), now: new Date() });
+}
+
+// One headline run (service/headline.mjs, haiku, no tools), its input in a file as runGather's is.
+/**
+ * @param {{ key: string, inputHash: string, input: import("./state.js").HeadlineInput }} params
+ * @returns {Promise<{ status: "success", headline: import("./state.js").Headline } | { status: "error", message: string }>}
+ */
+export async function runHeadline({ key, inputHash, input }) {
+  const [node, claude] = await Promise.all([findProgram({ saved: null, probe: NODE_PROBE }), findProgram({ saved: null, probe: CLAUDE_PROBE })]);
+  if (!node) return { status: "error", message: NO_NODE };
+  if (!claude) return { status: "error", message: NO_CLAUDE };
+  const inputFile = `${getGatherFolder()}/${key}-${Date.now()}-headline.input.json`;
+  try {
+    await ensureGatherFolder();
+    await writeTextFile(inputFile, JSON.stringify(input), null);
+    const args = [...NODE_FLAGS, getHeadlineScript(), "--key", key, "--hash", inputHash, "--input-file", inputFile, "--home", getDataFolder(), "--claude", claude];
+    const r = await exec(node, args, { cwd: home(), timeout: HEADLINE_EXEC_TIMEOUT_MS });
+    const outcome = parseJson(lastLine(r.stdout));
+    const headline = outcome?.status === "success" ? readHeadline(outcome.headline) : null;
+    if (headline) return { status: "success", headline };
+    return { status: "error", message: String(outcome?.message ?? (lastLine(r.stderr) || `The headline exited with ${r.code}`)) };
+  } catch (error) {
+    return { status: "error", message: error instanceof Error ? error.message : String(error) };
   } finally {
     await removeFile(inputFile);
   }

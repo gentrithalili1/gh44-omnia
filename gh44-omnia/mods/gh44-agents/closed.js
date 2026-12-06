@@ -155,12 +155,12 @@ export const getReopenPlan = ({ model, address, scope, liveNames }) => {
 
 /**
  * The hc run arguments for a step: a pane in that tab (placement: its own, or its new lead's),
- * under its new lead (parent) or none.
+ * under its new lead (parent) or none. Under a lead, it ends when the lead does.
  * @param {{ step: ReopenStep, placement: { space: string, tab: string }, parent: string | null }} params
  * @returns {string[]}
  */
 export const getReopenArgs = ({ step, placement, parent }) => [
-  "run", "--json", "--bg", "--keep", "--outlive-parent", "--cwd", step.cwd,
+  "run", "--json", "--bg", "--keep", "--cwd", step.cwd,
   "--label", `${SPACE_LABEL}=${placement.space}`, "--label", `${TAB_LABEL}=${placement.tab}`,
   ...(parent ? ["--parent", parent] : ["--no-parent"]),
   ...step.labels.flatMap((l) => ["--label", l]),

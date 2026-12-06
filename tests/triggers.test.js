@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getTriggerQuery, getTriggerMatches, readRepoPaths, readLinkList, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, readLinkView, getShownText, shouldLoadList } from "../gh44-omnia/mods/gh44-agents/triggers.js";
+import { getTriggerQuery, getTriggerMatches, readRepoPaths, readRepoPathSteps, getPathMatches, readLinkList, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, readLinkView, getShownText, shouldLoadList } from "../gh44-omnia/mods/gh44-agents/triggers.js";
 
 test("a / @ or # right before the cursor, at the start or after a space, is a query", () => {
   assert.deepEqual(getTriggerQuery({ text: "/gh44", cursor: 5 }), { trigger: "/", start: 0, typed: "gh44" });
@@ -29,11 +29,32 @@ test("skills match as the / list always did: name start, then a word start, then
 });
 
 test("files and folders: the name's start first, then a word in the path, then anywhere, then letters in order", () => {
-  const items = readRepoPaths("mods/gh44-agents/newAgent.js\nmods/gh44-agents/main.js\ntests/new-agent.test.js\n");
-  assert.deepEqual(valuesOf(items), ["mods/", "mods/gh44-agents/", "tests/", "mods/gh44-agents/main.js", "mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
-  assert.deepEqual(valuesOf(getTriggerMatches({ items, typed: "new", limit: 5 })), ["mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
-  assert.deepEqual(valuesOf(getTriggerMatches({ items, typed: "nag", limit: 5 })), ["mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
-  assert.deepEqual(valuesOf(getTriggerMatches({ items, typed: "test", limit: 5 })), ["tests/", "tests/new-agent.test.js"]);
+  const index = readRepoPaths("mods/gh44-agents/newAgent.js\nmods/gh44-agents/main.js\ntests/new-agent.test.js\n");
+  assert.deepEqual(index.paths, ["mods/", "mods/gh44-agents/", "tests/", "mods/gh44-agents/main.js", "mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
+  const match = (/** @type {string} */ typed) => valuesOf(getPathMatches({ index, typed, limit: 5 }));
+  assert.deepEqual(match("new"), ["mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
+  assert.deepEqual(match("nag"), ["mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
+  assert.deepEqual(match("test"), ["tests/", "tests/new-agent.test.js"]);
+  assert.deepEqual(match("agent"), ["mods/gh44-agents/", "mods/gh44-agents/main.js", "mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
+  assert.deepEqual(match("ent"), ["mods/gh44-agents/", "mods/gh44-agents/main.js", "mods/gh44-agents/newAgent.js", "tests/new-agent.test.js"]);
+  assert.deepEqual(match("zzq"), []);
+  assert.deepEqual(match(""), index.paths.slice(0, 5));
+});
+
+test("a big repo's paths: the index builds in chunks and a keystroke looks at a bounded number of hits", () => {
+  const files = Array.from({ length: 30_000 }, (_, i) => `packages/app-${i % 40}/src/components/Widget${i}.tsx`);
+  const steps = readRepoPathSteps(files.join("\n"), { chunk: 2000 });
+  let yields = 0;
+  /** @type {IteratorResult<void, import("../gh44-omnia/mods/gh44-agents/triggers.js").PathIndex>} */
+  let step = steps.next();
+  for (; !step.done; step = steps.next()) yields += 1;
+  const index = step.value;
+  // Folders (packages/, each app, its src/ and components/) then the files.
+  assert.equal(index.paths.length, 30_000 + 1 + 40 * 3);
+  assert.ok(yields >= 30, `built in ${yields} steps`);
+  assert.deepEqual(valuesOf(getPathMatches({ index, typed: "widget2999", limit: 3 })), ["packages/app-30/src/components/Widget29990.tsx", "packages/app-31/src/components/Widget29991.tsx", "packages/app-32/src/components/Widget29992.tsx"]);
+  assert.equal(getPathMatches({ index, typed: "e", limit: 100 }).length, 100);
+  assert.deepEqual(getPathMatches({ index, typed: "zzqx", limit: 100 }), []);
 });
 
 test("PRs and issues: a number by its start, words by the title", () => {

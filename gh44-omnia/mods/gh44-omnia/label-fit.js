@@ -24,3 +24,20 @@ export const getFittingCount = ({ widths, width }) => {
   while (n > 0 && total(n) + CHIP_GAP + MORE_CHIP_WIDTH > width) n -= 1;
   return n;
 };
+
+// ---------- header tabs ----------
+
+// A header tab's width estimate in px: its padding, icon, label in the 13.5px font and its count chip.
+const TAB_CHROME = 2 * 4 + 2 * 8 + 15 + 7;
+const TAB_CHAR_WIDTH = 7.6;
+const COUNT_CHROME = 7 + 12;
+const COUNT_CHAR_WIDTH = 6.6;
+const TAB_GAP = 2;
+
+/** @param {{ label: string, count: number | null }} tab */
+export const getTabWidth = ({ label, count }) => TAB_CHROME + label.length * TAB_CHAR_WIDTH
+  + (count === null ? 0 : COUNT_CHROME + String(count).length * COUNT_CHAR_WIDTH);
+
+// Every header tab fits in `width` px with its label.
+/** @param {{ tabs: { label: string, count: number | null }[], width: number }} params */
+export const doTabsFit = ({ tabs, width }) => tabs.reduce((sum, tab) => sum + getTabWidth(tab), 0) + Math.max(0, tabs.length - 1) * TAB_GAP <= width;

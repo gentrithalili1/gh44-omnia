@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, exec, nextCommand } from "herdr";
+import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, exec, nextCommand } from "herdr";
 import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState } from "./crew.js";
 import { crewIcon } from "./crewIcon.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
@@ -27,7 +27,8 @@ function togglePanel(id) {
 }
 
 // cmd-w: in a tab of several panes (a lead and its agents), only the focused pane closes: closing
-// a lead's agent never closes the lead. Asks first when an agent runs there: cmd-w is easy to hit.
+// a lead's agent never closes the lead, closing a lead stops its agents (gh44-agents). Asks first
+// when an agent runs there: cmd-w is easy to hit.
 function closeFocused() {
   const at = focused();
   if (!at?.tab) return;
@@ -39,10 +40,18 @@ function closeFocused() {
     mod: "confirm", kind: "dialog", width: 420, height: 180,
     props: {
       title: "Close this agent's pane?",
-      detail: `${agent.title || agent.program.name} (${agent.status}) will stop. The other panes in this tab stay open.`,
+      detail: `${agent.title || agent.program.name} (${agent.status}) will stop. ${getTeamNote(agent.address)}`,
       command: { name: "pane.close", args: { pane: at.pane } },
     },
   });
+}
+
+// A lead's agents go with it (hc parent or the gh44-agents omnia.lead label; "none" leaves it).
+function getTeamNote(lead) {
+  const count = terminals().filter((k) => (k.state ?? "live") === "live" && k.labels?.["omnia.lead"] !== "none"
+    && (k.labels?.["omnia.lead"] || k.parent) === lead).length;
+  if (count === 0) return "The other panes in this tab stay open.";
+  return count === 1 ? "Its agent stops too." : `Its ${count} agents stop too.`;
 }
 
 // Closes a tab (default: the focused one). With an agent in it, asks first: cmd-w is easy to hit.

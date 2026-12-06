@@ -106,24 +106,21 @@ export const getSuggestedBranch = ({ task, rowBranch = null, isUnderLead = false
 // Where the agent opens, for the destination line.
 /**
  * @param {{ kind: "tab" | "work" | "child" | "row" | "machine", spaceName?: string | null, leadName?: string | null,
- *   machineName?: string | null, isLead?: boolean, isWorktree?: boolean }} params
+ *   machineName?: string | null, isWorktree?: boolean }} params
  */
-export const getOpensLabel = ({ kind, spaceName = null, leadName = null, machineName = null, isLead = false, isWorktree = false }) => {
-  const base = (() => {
-    switch (kind) {
-      case "child": return `pane beside ${leadName ?? "its lead"}`;
-      case "machine": return `new space on ${machineName ?? "the machine"}`;
-      case "row": return isWorktree ? "new space" : spaceName ? `new tab in ${spaceName}` : "new tab here";
-      case "tab": return spaceName ? `new tab in ${spaceName}` : "new tab";
-      case "work": return "new space";
-      default: {
-        /** @type {never} */
-        const unknownKind = kind;
-        return unknownKind;
-      }
+export const getOpensLabel = ({ kind, spaceName = null, leadName = null, machineName = null, isWorktree = false }) => {
+  switch (kind) {
+    case "child": return `pane beside ${leadName ?? "its lead"}`;
+    case "machine": return `new space on ${machineName ?? "the machine"}`;
+    case "row": return isWorktree ? "new space" : spaceName ? `new tab in ${spaceName}` : "new tab here";
+    case "tab": return spaceName ? `new tab in ${spaceName}` : "new tab";
+    case "work": return "new space";
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      return unknownKind;
     }
-  })();
-  return isLead ? `${base}, as lead` : base;
+  }
 };
 
 export const RECENT_MAX = 5;
@@ -361,21 +358,31 @@ export const getChildArgs = ({ checkout, repo, mainFolder = null, branch = null 
   return folder ? ["--folder", folder] : null;
 };
 
-// The lead picker's groups: the leads in the shown repo, then the others with their repo. On Auto,
-// all of them with their repo.
-/**
- * @param {{ repo: string, leads: { address: string, name: string, repo: string }[] }} params
- * @returns {{ title: string, options: { value: string, label: string }[] }[]}
- */
-export const getLeadGroups = ({ repo, leads }) => {
+// The agent type a New agent box starts: on its own (NO_LEAD), as a lead (AS_LEAD), or a lead's
+// address (under that lead).
+export const NO_LEAD = "none";
+export const AS_LEAD = "asLead";
+
+/** @typedef {{ address: string, name: string, repo: string }} MenuLead */
+/** @typedef {{ kind: "agent", value: string } | { kind: "lead", value: string } | { kind: "under", value: string, lead: MenuLead, hasRepoTag: boolean }} LeadMenuItem */
+
+// The type menu's rows, in order: Agent, Lead, then the leads (the shown repo's first, then the
+// others; those and every lead on Auto show their repo). A search keeps the rows whose title, lead name or repo matches.
+// leadCount: every lead, so the menu can tell "no lead running" from "no match".
+/** @param {{ repo: string, leads: MenuLead[], query?: string }} params @returns {{ items: LeadMenuItem[], leadCount: number }} */
+export const getLeadMenu = ({ repo, leads, query = "" }) => {
+  const q = query.trim().toLowerCase();
+  const matches = (/** @type {string[]} */ words) => !q || words.some((w) => w.toLowerCase().includes(q));
   const isAuto = repo === AUTO_REPO;
-  const same = isAuto ? [] : leads.filter((l) => l.repo === repo);
-  const other = isAuto ? leads : leads.filter((l) => l.repo !== repo);
-  const withRepo = (/** @type {{ address: string, name: string, repo: string }} */ l) => ({ value: l.address, label: l.repo === AUTO_REPO ? l.name : `${l.name} · ${l.repo}` });
-  return [
-    ...(same.length ? [{ title: "Beside a lead", options: same.map((l) => ({ value: l.address, label: l.name })) }] : []),
-    ...(other.length ? [{ title: same.length || !isAuto ? "Other leads" : "Beside a lead", options: other.map(withRepo) }] : []),
+  const ordered = [...leads.filter((l) => !isAuto && l.repo === repo), ...leads.filter((l) => isAuto || l.repo !== repo)];
+  /** @type {LeadMenuItem[]} */
+  const items = [
+    ...(matches(["Agent"]) ? [/** @type {const} */ ({ kind: "agent", value: NO_LEAD })] : []),
+    ...(matches(["Lead"]) ? [/** @type {const} */ ({ kind: "lead", value: AS_LEAD })] : []),
+    ...ordered.filter((l) => matches([l.name, l.repo]))
+      .map((l) => /** @type {const} */ ({ kind: "under", value: l.address, lead: l, hasRepoTag: l.repo !== AUTO_REPO && (isAuto || l.repo !== repo) })),
   ];
+  return { items, leadCount: leads.length };
 };
 
 // A first clause of 2 to n+1 words wins: "Herdr UI, auto-run and sandbox" -> "Herdr UI".

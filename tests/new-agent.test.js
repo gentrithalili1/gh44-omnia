@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
-  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadGroups,
+  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, NO_LEAD, AS_LEAD,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
   AUTO_REPO, DEFAULT_NAME, RECENT_MAX,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
@@ -126,17 +126,21 @@ test("a lead's child: the lead's folder, another repo's main checkout or worktre
   assert.equal(getChildArgs({ checkout: MAIN_CHECKOUT, repo: "api" }), null);
 });
 
-test("the lead picker: the repo's leads first, then the others with their repo; on Auto all with their repo", () => {
+test("the type menu: Agent, Lead, then the repo's leads first and the others with their repo tag; a search filters", () => {
   const leads = [{ address: "t1", name: "Web lead", repo: "web" }, { address: "t2", name: "Api lead", repo: "api" }];
-  assert.deepEqual(getLeadGroups({ repo: "web", leads }), [
-    { title: "Beside a lead", options: [{ value: "t1", label: "Web lead" }] },
-    { title: "Other leads", options: [{ value: "t2", label: "Api lead · api" }] },
-  ]);
-  assert.deepEqual(getLeadGroups({ repo: "auto", leads }), [
-    { title: "Beside a lead", options: [{ value: "t1", label: "Web lead · web" }, { value: "t2", label: "Api lead · api" }] },
-  ]);
-  assert.deepEqual(getLeadGroups({ repo: "docs", leads }).map((g) => g.title), ["Other leads"]);
-  assert.deepEqual(getLeadGroups({ repo: "web", leads: [] }), []);
+  const under = (/** @type {{ address: string, name: string, repo: string }} */ lead, hasRepoTag) => ({ kind: "under", value: lead.address, lead, hasRepoTag });
+  const [web, api] = leads;
+  assert.deepEqual(getLeadMenu({ repo: "web", leads }), {
+    items: [{ kind: "agent", value: NO_LEAD }, { kind: "lead", value: AS_LEAD }, under(web, false), under(api, true)],
+    leadCount: 2,
+  });
+  // On Auto every lead shows its repo; in a repo with no lead of its own, the others come in order.
+  assert.deepEqual(getLeadMenu({ repo: "auto", leads }).items.slice(2), [under(web, true), under(api, true)]);
+  assert.deepEqual(getLeadMenu({ repo: "api", leads }).items.slice(2), [under(api, false), under(web, true)]);
+  assert.deepEqual(getLeadMenu({ repo: "web", leads: [] }), { items: [{ kind: "agent", value: NO_LEAD }, { kind: "lead", value: AS_LEAD }], leadCount: 0 });
+  // A search matches a type's title, a lead's name or its repo; leadCount still counts them all.
+  assert.deepEqual(getLeadMenu({ repo: "web", leads, query: " API " }), { items: [under(api, true)], leadCount: 2 });
+  assert.deepEqual(getLeadMenu({ repo: "web", leads, query: "lead" }).items.map((i) => i.value), [AS_LEAD, "t1", "t2"]);
 });
 
 test("a space's repo from the spaces list's store: this computer's only, bare repos too", () => {
@@ -209,7 +213,6 @@ test("where it opens, as the destination line says it", () => {
   assert.equal(getOpensLabel({ kind: "child", leadName: "Checkout revamp" }), "pane beside Checkout revamp");
   assert.equal(getOpensLabel({ kind: "row", spaceName: "web", isWorktree: true }), "new space");
   assert.equal(getOpensLabel({ kind: "row", spaceName: "web" }), "new tab in web");
-  assert.equal(getOpensLabel({ kind: "tab", spaceName: "web", isLead: true }), "new tab in web, as lead");
   assert.equal(getOpensLabel({ kind: "machine", machineName: "vps" }), "new space on vps");
 });
 

@@ -24,8 +24,9 @@ import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESH
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
-  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadGroups, readWorktreeList, readWorktreeValue,
+  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
+  NO_LEAD, AS_LEAD,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
@@ -80,19 +81,17 @@ const RECENT_SHOWN = 4;
 // The task's height in px: dragged by its bottom edge, between min and max.
 const TASK_HEIGHT = { initial: 190, min: 56, max: 300 };
 const TASK_GRIP_PX = 8;
-// The New agent box's menus hand their pick back in shared(store) = { value, box }: the repo from this
-// mod's repo menu, the checkout and where it opens from the Omnia panel's own select menu
-// (gh44-omnia's props().menu popup). box is the box's id: a box takes only its own menus' picks.
+// The New agent box's menus hand their pick back in shared(store) = { value, box }: the repo and the
+// agent type from this mod's own menus, the checkout from the Omnia panel's select menu (gh44-omnia's
+// props().menu popup). box is the box's id: a box takes only its own menus' picks.
 const REPO_PICK_STORE = "omnia.agents.new.repo";
-// Where it opens: on its own, as a lead, or a lead's address (the new agent starts as its child).
+// The agent type: on its own, as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
-const NO_LEAD = "none";
 const CHECKOUT_PICK_STORE = "omnia.agents.new.checkout";
 // hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
 const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
 const WORKTREE_WHERE = "worktree";
-const AS_LEAD = "asLead";
 // omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab,
 // working in the lead's folder unless its options (getChildArgs) name another.
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
@@ -100,6 +99,11 @@ const START_CHILD_MS = 120_000;
 // The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
 // A titled group adds its title's row; an untitled one, in a menu of several, a line.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5, title: 24, line: 7 };
+// The agent type menu, a small agents list: its width, a row, the "Under a lead" header, the line
+// under the types, the search box and padding, its cap.
+const TYPE_MENU = { width: 300, row: 30, header: 28, line: 9, search: 36, padding: 14, max: 440 };
+// The agent icon in the type part of the destination line.
+const TYPE_CHIP_ICON = 13;
 // omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
 // It lists the repos folder's repos for the Repo select too.
 const OPEN_WORK = "omnia-work";
@@ -426,6 +430,7 @@ export default class Agents extends View {
     if (p.renameAgent) return this.initRename(p.renameAgent);
     if (p.newAgent) return this.initNewAgent(p.newAgent, cx);
     if (p.repoMenu) return this.initRepoMenu(cx);
+    if (p.typeMenu) return this.initTypeMenu(cx);
     if (p.viewMenu) {
       this.handle = cx.focus_handle();
       this.handle.focus();
@@ -1669,9 +1674,9 @@ export default class Agents extends View {
 
   // A part of the destination line: an icon, its text and, when it is a pick, a chevron. The repo's
   // is boxed. onOpen gets the part's box from its mouse down.
-  // mark: an element in place of the icon (the agent's own program icon).
-  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
-  destPart(t, { id, iconPath, mark = null, text, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
+  // mark: an element in place of the icon (the agent's own program icon). trail: an element after the text.
+  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
+  destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
     let anchor = null;
     return h_flex().id(`dest-${id}`).h(26).px(8).gap(6).items_center().rounded(6)
       .when(isShrinking, (el) => el.flex_shrink(1).min_w(0))
@@ -1686,6 +1691,7 @@ export default class Agents extends View {
       .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
       .child(mark ?? svg(iconPath).size(13).flex_none().text_color(iconColor ?? color ?? t.dim))
       .child(div().min_w(0).truncate().text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
+      .when(Boolean(trail), (el) => el.child(trail))
       .when(Boolean(onOpen), (el) => el.child(svg(icon("chevron")).size(10).flex_none().text_color(t.unknown)));
   }
 
@@ -1737,7 +1743,7 @@ export default class Agents extends View {
     });
   }
 
-  // Where it starts: repo / checkout → where it opens, then the folder and why each part is what it is.
+  // Where it starts: repo / checkout → the agent type, then the folder, where it opens and why each part is what it is.
   /** @param {any} t */
   destination(t) {
     const { machine, space } = props().newAgent;
@@ -1751,37 +1757,18 @@ export default class Agents extends View {
     const opensKind = plan?.kind ?? (lead ? "child" : this.rowStart ? "row" : "work");
     const rowSpace = this.rowStart ? (this.isRowRepoChanged() ? this.repoSpace(repo) : space) : null;
     const opens = getOpensLabel({
-      kind: opensKind, leadName: lead?.name ?? null, machineName: machine ? machineName(machine) : null, isLead: asLead, isWorktree,
+      kind: opensKind, leadName: lead?.name ?? null, machineName: machine ? machineName(machine) : null, isWorktree,
       spaceName: opensKind === "tab" && plan?.kind === "tab" ? spaceName(plan.space) : opensKind === "row" ? spaceName(rowSpace) ?? spaceName(focused()?.space ?? null) : null,
     });
-    const leadColor = asLead || lead ? t.ansi3 : null;
-    const opensIcon = lead ? chromeIcon("panel-right") : asLead ? icon("crown") : icon("agent");
-    // On its own it opens as an agent: Claude's icon, as the box's title shows it.
-    const claude = agents().find((a) => a.program?.key === "claude")?.program ?? null;
-    const agentMark = lead || asLead ? null : this.agentIcon(t, { program: claude, size: 13 });
-    // On its own: where it would open without a lead.
-    const ownPlan = machine || this.rowStart ? null : getStartPlan({
-      task: this.taskInput.value().trim(), repo, checkout: this.startCheckout({ ...checkout, value: checkout.value === LEAD_CHECKOUT ? MAIN_CHECKOUT : checkout.value }),
-      spaceRepos: readSpaceRepos(), ownSpace: space ?? null,
-    });
-    const options = [
-      { value: NO_LEAD, label: ownPlan?.kind === "tab" ? getOpensLabel({ kind: "tab", spaceName: spaceName(ownPlan.space) }) : getOpensLabel({ kind: "work" }),
-        icon: claude?.icon && claude.tint ? claude.icon : icon("agent"), iconColor: claude?.icon && claude.tint ? claude.color ?? null : null },
-      { value: AS_LEAD, label: "As a lead", icon: icon("crown"), iconColor: t.ansi3 },
-    ];
-    const leads = (this.model?.leads ?? []).filter((l) => isLocal(l.address)).map((l) => ({ address: l.address, name: l.name, repo: this.leadRepo(l) }));
-    const leadValue = asLead ? AS_LEAD : lead?.address ?? NO_LEAD;
-    const opensPart = this.destPart(t, {
-      id: "opens", iconPath: opensIcon, mark: agentMark, text: opens, color: leadColor, isShrinking: true,
-      onOpen: machine ? null : (anchor) => this.openPick({
-        store: LEAD_PICK_STORE, key: "lead", title: "Opens as", value: leadValue, anchor,
-        groups: [{ title: "", options }, ...getLeadGroups({ repo, leads })
-          .map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, icon: chromeIcon("panel-right"), iconColor: t.ansi3 })) }))],
-      }),
-    });
+    const claude = this.claudeProgram();
     if (machine) {
-      return v_flex().flex_none().p(10).rounded(8).border(1).border_color(t.border).bg(t.hover).child(h_flex().items_center().child(opensPart));
+      const machinePart = this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program: claude, size: 13 }), text: opens, isShrinking: true });
+      return v_flex().flex_none().p(10).rounded(8).border(1).border_color(t.border).bg(t.hover).child(h_flex().items_center().child(machinePart));
     }
+    const typePart = this.typePart(t, {
+      program: claude, asLead, lead,
+      onOpen: (anchor) => this.openTypeMenu({ anchor, value: asLead ? AS_LEAD : lead?.address ?? NO_LEAD, repo }),
+    });
     const leadCwd = lead ? panes().find((p) => p.terminal === lead.address)?.cwd ?? null : null;
     const folder = checkout.value === LEAD_CHECKOUT ? leadCwd : checkout.worktree?.folder ?? (isAuto ? leadCwd : checkout.mainFolder);
     const path = isAuto && !lead ? "Claude picks the repo from the task" : folder ? shortenHome({ path: folder, userHome: home() }) : "";
@@ -1797,11 +1784,31 @@ export default class Agents extends View {
         .child(this.destSep(t, "/"))
         .child(this.checkoutPart(t, checkout))
         .child(this.destSep(t, "→"))
-        .child(opensPart))
+        .child(typePart))
       .child(h_flex().gap(10).pl(2).items_center().min_w(0)
         .child(div().flex_1().min_w(0).truncate().font_family(MONO_FONT).text_size(11).text_color(t.dim)
           .child(checkout.value === NEW_WORKTREE && folder ? `new worktree of ${path}` : path))
-        .when(Boolean(hints), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.unknown).child(hints))));
+        .child(h_flex().flex_none().gap(4).text_size(10.5).text_color(t.unknown)
+          .child("opens as").child(div().text_color(t.dim).child(opens))
+          .when(Boolean(hints), (el) => el.child(`· ${hints}`))));
+  }
+
+  // Claude's program, for its icon: the agents list's rows show it.
+  claudeProgram() {
+    return agents().find((a) => a.program?.key === "claude")?.program ?? null;
+  }
+
+  // The agent type part, as the agents list shows that agent: "Agent", a crowned "Lead", or a
+  // sub-agent's smaller icon with its lead's crown and name after it.
+  /** @param {any} t @param {{ program: any, asLead: boolean, lead: { name: string } | null, onOpen: (anchor: any) => void }} params */
+  typePart(t, { program, asLead, lead, onOpen }) {
+    if (!lead) {
+      return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON }), text: asLead ? "Lead" : "Agent", onOpen });
+    }
+    const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center().text_size(11.5).text_color(t.unknown)
+      .child(svg(icon("crown")).size(LEAD_CROWN).flex_none().text_color(t.ansi3))
+      .child(div().min_w(0).truncate().child(lead.name));
+    return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, size: TYPE_CHIP_ICON - 1 }), text: "Agent", trail, isShrinking: true, onOpen });
   }
 
   // A repo's mark: its first letters on a tint of a theme color picked by its name.
@@ -1866,7 +1873,7 @@ export default class Agents extends View {
       })
       .on_window_mouse_up("left", (_e, cx) => { if (this.taskDrag) { this.taskDrag = null; cx.notify(); } })
       .child(this.boxHeader(t, {
-        title: isMachine ? `New agent on ${machineName(machine || null)}` : "New agent",
+        title: isMachine ? `New agent on ${machineName(machine || null)}` : this.isLead ? "New lead" : "New agent",
         // Claude's own icon, as a running Claude agent's row shows it.
         mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
       }))
@@ -1964,6 +1971,138 @@ export default class Agents extends View {
         .children(rows.length ? rows : [div().px(9).py(6).text_color(t.dim).child("No repo matches")]));
   }
 
+  // The agent type menu (props().typeMenu): a small agents list. Agent and Lead with the icons the
+  // list shows, then "Under a lead" with this computer's leads on the list's tree lines, each with its
+  // status, how many agents it has and, from another repo, its repo. The picked lead shows the new
+  // agent under it. A search filters; ↑↓ move, ↵ picks, Esc closes.
+  /** @param {{ anchor: any, value: string, repo: string }} params */
+  openTypeMenu({ anchor, value, repo }) {
+    setShared(LEAD_PICK_STORE, { value, box: this.boxId });
+    this.taken.lead = value;
+    const { items, leadCount } = getLeadMenu({ repo, leads: this.typeMenuLeads(repo).map((l) => l.lead) });
+    const leadRows = items.filter((i) => i.kind === "under").length + Number(items.some((i) => i.kind === "under" && i.value === value));
+    const height = Math.min(TYPE_MENU.max, TYPE_MENU.padding + TYPE_MENU.search + 2 * TYPE_MENU.row + TYPE_MENU.line + TYPE_MENU.header
+      + (leadCount ? leadRows * TYPE_MENU.row : TYPE_MENU.row));
+    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    openOverlay({ mod: "gh44-agents", kind: "popup", width: TYPE_MENU.width, height, at, props: { typeMenu: { value, repo, box: this.boxId } } });
+  }
+
+  // This computer's leads for the type menu: each with its repo, its row in the list and its space.
+  /** @param {string} repo */
+  typeMenuLeads(repo) {
+    const model = this.model ?? readModel({ isCollapsed: false });
+    return model.leads.filter((l) => isLocal(l.address)).map((l) => ({
+      lead: { address: l.address, name: l.name, repo: this.leadRepo(l) },
+      agent: model.list.find((a) => a.address === l.address) ?? null,
+      space: l.space, count: l.followers.length,
+    }));
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  initTypeMenu(cx) {
+    this.typeSearch = InputState.new({ placeholder: "Search" });
+    this.typeSearch.on("change", (_e, cx) => { this.typeIndex = 0; cx.notify(); });
+    this.typeHandle = cx.focus_handle();
+    this.typeSearch.focus();
+    this.typeScroll = ScrollHandle.new();
+    // The keyboard starts on the picked row.
+    const { value, repo } = props().typeMenu;
+    this.model = readModel({ isCollapsed: false });
+    this.typeIndex = Math.max(0, getLeadMenu({ repo, leads: this.typeMenuLeads(repo).map((l) => l.lead) }).items.findIndex((i) => i.value === value));
+  }
+
+  /** @param {string} value */
+  handlePickType(value) {
+    setShared(LEAD_PICK_STORE, { value, box: props().typeMenu.box });
+    closeOverlay(props().overlay);
+  }
+
+  /** @param {any} e @param {import("gpui-kit").Context} cx @param {import("./newAgent.js").LeadMenuItem[]} items */
+  handleTypeMenuKey(e, cx, items) {
+    if (e.key === "escape") closeOverlay(props().overlay);
+    else if (e.key === "down") this.typeIndex = Math.min(items.length - 1, this.typeIndex + 1);
+    else if (e.key === "up") this.typeIndex = Math.max(0, this.typeIndex - 1);
+    else if (e.key === "enter") { if (items[this.typeIndex]) this.handlePickType(items[this.typeIndex].value); }
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  // A type menu row: tinted with a tick when it is the pick, a hover tint where the keyboard is.
+  /** @param {any} t @param {{ id: string, isPicked: boolean, isActive: boolean, value: string, height?: number }} params */
+  typeMenuRow(t, { id, isPicked, isActive, value, height = TYPE_MENU.row }) {
+    return h_flex().id(id).h(height).flex_none().pl(9).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .bg(isPicked ? t.selected : isActive ? t.hover : t.popover).hover((s) => s.bg(isPicked ? t.selected : t.hover))
+      .on_click(() => this.handlePickType(value));
+  }
+
+  /** @param {any} t */
+  typeTick(t) {
+    return svg(icon("tick")).size(13).flex_none().text_color(t.accent);
+  }
+
+  /** @param {any} t */
+  renderTypeMenu(t) {
+    const { value, repo } = props().typeMenu;
+    this.model = readModel({ isCollapsed: false });
+    const program = this.claudeProgram();
+    const byAddress = new Map(this.typeMenuLeads(repo).map((l) => [l.lead.address, l]));
+    const { items, leadCount } = getLeadMenu({ repo, leads: [...byAddress.values()].map((l) => l.lead), query: this.typeSearch.value() });
+    this.typeIndex = Math.min(this.typeIndex, Math.max(0, items.length - 1));
+    const isActive = (/** @type {number} */ i) => i === this.typeIndex;
+    const types = items.flatMap((item, i) => {
+      if (item.kind === "under") return [];
+      const isLead = item.kind === "lead";
+      const isPicked = item.value === value;
+      return [this.typeMenuRow(t, { id: `type-${item.kind}`, isPicked, isActive: isActive(i), value: item.value })
+        .child(this.agentIcon(t, { program, isLead }))
+        .child(div().flex_none().text_color(t.foreground).child(isLead ? "Lead" : "Agent"))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.unknown).child(isLead ? "plans and runs agents" : "works on its own"))
+        .when(isPicked, (el) => el.child(this.typeTick(t)))];
+    });
+    const leadNodes = items.flatMap((item, i) => {
+      if (item.kind !== "under") return [];
+      const row = byAddress.get(item.value);
+      const isPicked = item.value === value;
+      const el = this.typeMenuRow(t, { id: `type-lead-${item.value}`, isPicked, isActive: isActive(i), value: item.value }).ml(12).pl(4)
+        .child(this.agentBadge(t, row?.agent ?? null, { isLead: true }))
+        .child(h_flex().flex_1().min_w(0).items_center()
+          .child(div().flex_initial().min_w(0).truncate().text_color(isPicked ? t.foreground : t.muted).child(item.lead.name))
+          .child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(row?.count ?? 0))))
+        .when(item.hasRepoTag, (el) => el.child(this.spaceTag(t, row?.space ?? "", item.lead.repo, !isPicked)))
+        .when(isPicked, (el) => el.child(this.typeTick(t)));
+      // The new agent, where it will land: a sub-agent under the picked lead.
+      const preview = h_flex().h(26).ml(12).pl(8).pr(8).gap(8).flex_none().items_center().rounded(6).border(1)
+        .border_color(`${t.accent}66`).bg(`${t.accent}12`).text_size(12)
+        .child(this.agentIcon(t, { program, size: SUB_AGENT_ICON }))
+        .child(div().flex_none().text_color(t.foreground).child("New agent"))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child("· this one"));
+      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], TYPE_MENU.row / 2)];
+    });
+    const hasLeads = leadNodes.length > 0;
+    const isEmpty = leadCount === 0 && !this.typeSearch.value().trim();
+    const header = h_flex().h(24).mt(4).flex_none().px(9).gap(7).items_center().text_size(11.5).text_color(t.dim)
+      .child(svg(icon("crown")).size(12).flex_none().text_color(t.ansi3))
+      .child(div().flex_none().child("Under a lead"))
+      .when(leadCount > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(leadCount)))
+        .child(div().flex_1())
+        .child(div().flex_none().text_size(11).text_color(t.unknown).child("reports to it, opens beside it")));
+    const rows = [
+      ...types,
+      ...(types.length && (hasLeads || isEmpty) ? [div().h(1).flex_none().my(4).mx(2).bg(t.border)] : []),
+      ...(hasLeads || isEmpty ? [header] : []),
+      ...(hasLeads ? [this.kids(leadNodes, { color: t.dim, indent: 14 })] : []),
+      ...(isEmpty ? [div().flex_none().pl(28).pr(9).pt(2).pb(6).text_size(11).text_color(t.unknown).child("No lead running. Pick Lead above to start one.")] : []),
+      ...(items.length === 0 ? [div().px(9).py(6).text_color(t.dim).child("No match")] : []),
+    ];
+    return v_flex().id("type-menu").track_focus(this.typeHandle).size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => this.handleTypeMenuKey(e, cx, items))
+      .child(h_flex().h(30).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
+        .child(svg(chromeIcon("search")).size(13).text_color(t.dim))
+        .child(Input.new(this.typeSearch).flex_1().text_size(12).text_color(t.foreground)))
+      .child(v_flex().id("type-list").flex_1().min_h(0).gap(1).overflow_y_scroll().track_scroll(this.typeScroll).children(rows));
+  }
+
   // ── The list ──
 
   // The view button's box, from its mouse down: the view menu opens under it.
@@ -1979,6 +2118,7 @@ export default class Agents extends View {
     if (p.renameAgent) return this.renderRename(t);
     if (p.newAgent) return this.renderNewAgent(t);
     if (p.repoMenu) return this.renderRepoMenu(t);
+    if (p.typeMenu) return this.renderTypeMenu(t);
     if (p.viewMenu) return this.renderViewMenu(t);
     if (p.agentMenu) return this.renderMenu(t);
     if (p.groupMenu) return this.renderGroupMenu(t);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -152,4 +152,14 @@ test("the terminals worth an hc get: this computer's finished Claude ones from h
   ] });
   assert.deepEqual(readClosedCandidates(text), ["t1", "t2"]);
   assert.deepEqual(readClosedCandidates("not json"), []);
+});
+
+test("a space now gone still groups its closed agents, named from where", () => {
+  const m = model([
+    closed("t1", { labels: { "herdr.space": "sp1" } }),
+    closed("t2", { labels: { "herdr.space": "sp-gone" }, where: "api / 2 · Deploy" }),
+    closed("t3", { labels: { "herdr.space": "sp-gone" }, where: "api / 2 · Deploy" }),
+  ]);
+  const spaces = [{ id: "sp1", name: "web", machine: null }];
+  assert.deepEqual(getClosedSpaces({ agents: m.agents, spaces }), [...spaces, { id: "sp-gone", name: "api", machine: null }]);
 });

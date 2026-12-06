@@ -166,3 +166,15 @@ export const readClosedCandidates = (text) => {
     return [];
   }
 };
+
+/** @typedef {{ id: string, name: string, machine: string | null, parent?: string | null }} ClosedSpace */
+
+// Herdr's spaces, then the gone ones its closed agents were in, named as they were (where).
+/** @param {{ agents: ClosedAgent[], spaces: ClosedSpace[] }} params @returns {ClosedSpace[]} */
+export const getClosedSpaces = ({ agents, spaces }) => {
+  const known = new Set(spaces.map((s) => s.id));
+  /** @type {Map<string, ClosedSpace>} */
+  const gone = new Map();
+  for (const a of agents) if (!known.has(a.space) && !gone.has(a.space)) gone.set(a.space, { id: a.space, name: a.spaceName, machine: null });
+  return [...spaces, ...gone.values()];
+};

@@ -29,6 +29,7 @@ import {
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
+import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -200,6 +201,16 @@ const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
 const SETTLE_FADE_MS = 700;
 const UNDO_TOAST_MS = 8000;
+// Recently closed (closed.js): the clock in the header swaps the list to the Claude agents closed
+// in the last day, remembered. hc ls has no labels or finish time, so each finished Claude terminal
+// gets one hc get, kept: read this often while the closed list shows, less while only the clock's
+// count needs it (ms). Remove from list hides a session here only.
+const CLOSED_VIEW_KEY = "closedView";
+const CLOSED_HIDDEN_KEY = "closedHidden";
+const CLOSED_POLL_MS = { shown: 5_000, hidden: 30_000 };
+// The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
+const CLOSED_LIT_ALPHA = "38";
+const CLOSED_BAND_ALPHA = "12";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
 const UNDO_MOVES_KEPT = 20;
@@ -379,6 +390,9 @@ function readModel({ isCollapsed }) {
   return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads: model.leads, leadOf: model.leadOf };
 }
 
+// Herdr's spaces as the views group them: a worktree space under its main checkout's.
+const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(PARENTS_STORE) ?? {})[s.id] ?? null }));
+
 // A space's folder: a pane's cwd in it, else the folder it was opened on; "" when it has neither.
 /** @param {string | null} space @returns {string} */
 function spaceFolder(space) {
@@ -486,6 +500,18 @@ export default class Agents extends View {
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
     this.handled = shared(REQUEST_STORE)?.id ?? null;
     cx.timer.every(REQUEST_MS, (cx) => this.handleRequest(shared(REQUEST_STORE), cx));
+    this.isClosedView = localStorage.getItem(CLOSED_VIEW_KEY) === "1";
+    try { this.closedHidden = JSON.parse(localStorage.getItem(CLOSED_HIDDEN_KEY) ?? "[]"); } catch { this.closedHidden = []; }
+    if (!Array.isArray(this.closedHidden)) this.closedHidden = [];
+    /** @type {Map<string, import("./closed.js").ClosedTerminal>} */
+    this.closedRecords = new Map();
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await this.loadClosed();
+        cx.notify();
+        await cx.sleep(this.isClosedView ? CLOSED_POLL_MS.shown : CLOSED_POLL_MS.hidden);
+      }
+    });
     // The list scrolls while a drag rests near its top or bottom edge, one group a step.
     this.listScroll = ScrollHandle.new();
     /** @type {Map<string, number>} */
@@ -548,6 +574,141 @@ export default class Agents extends View {
     this.folded.has(id) ? this.folded.delete(id) : this.folded.add(id);
     localStorage.setItem("folded", JSON.stringify([...this.folded]));
     cx.notify();
+  }
+
+  // ── Recently closed ──
+
+  // The finished Claude terminals with their labels: one hc get each, kept while hc lists them.
+  async loadClosed() {
+    let listed;
+    try {
+      listed = await hc(["ls", "--all", "--json"]);
+    } catch {
+      return; // hc is busy or restarting: the next poll asks again.
+    }
+    if (listed.code !== 0) return;
+    const addresses = readClosedCandidates(listed.stdout);
+    const wanted = new Set(addresses);
+    for (const address of [...this.closedRecords.keys()]) if (!wanted.has(address)) this.closedRecords.delete(address);
+    for (const address of addresses) {
+      if (this.closedRecords.has(address)) continue;
+      try {
+        const got = await hc(["get", address, "--json"]);
+        if (got.code === 0) this.closedRecords.set(address, JSON.parse(got.stdout));
+      } catch {
+        // Not read this time: the next poll tries it again.
+      }
+    }
+  }
+
+  // The closed list: closed.js over the live terminals (a session live again drops out) and the finished ones.
+  readClosed() {
+    const live = terminals().filter((k) => (k.state ?? "live") === "live");
+    return getClosedModel({ terminals: [...live, ...this.closedRecords.values()], now: Date.now(), hidden: this.closedHidden });
+  }
+
+  /** @param {{ isOn: boolean, cx: import("gpui-kit").Context }} params */
+  setClosedView({ isOn, cx }) {
+    this.isClosedView = isOn;
+    localStorage.setItem(CLOSED_VIEW_KEY, isOn ? "1" : "0");
+    if (isOn) cx.spawn(async (cx) => { await this.loadClosed(); cx.notify(); });
+    cx.notify();
+  }
+
+  // Beside the view button: the clock with the closed count; lit while the closed list shows.
+  /** @param {any} t @param {number} count */
+  closedButton(t, count) {
+    const isOn = this.isClosedView;
+    const lit = `${t.accent}${CLOSED_LIT_ALPHA}`;
+    return div().id("closed-button").relative().size(22).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(isOn ? t.accent : t.dim).when(isOn, (e) => e.bg(lit))
+      .cursor_pointer().hover((s) => (isOn ? s.bg(lit) : s.bg(t.hover).text_color(t.foreground)))
+      .tooltip(isOn ? "Back to the agents" : "Recently closed")
+      .on_click((_e, cx) => this.setClosedView({ isOn: !isOn, cx }))
+      .child(svg(icon("clock")).size(14))
+      .when(!isOn && count > 0, (e) => e.child(div().absolute().top(0).right(1).font_family(MONO_FONT).text_size(8.5).text_color(t.dim).child(String(count))));
+  }
+
+  // Under the header while the closed list shows: what it is, in which view, and × back.
+  /** @param {any} t @param {string} viewLabel */
+  closedBand(t, viewLabel) {
+    return h_flex().h(22).mx(6).mb(2).px(8).gap(6).flex_none().items_center().rounded(5).bg(`${t.accent}${CLOSED_BAND_ALPHA}`)
+      .text_size(11).text_color(t.accent)
+      .child(svg(icon("clock")).size(11).flex_none())
+      .child(div().flex_1().min_w(0).truncate().child(`Recently closed · ${viewLabel}`))
+      .child(div().id("closed-band-close").size(16).flex_none().flex().items_center().justify_center().rounded(4)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Back to the agents")
+        .on_click((_e, cx) => this.setClosedView({ isOn: false, cx }))
+        .child(svg(icon("x")).size(10)));
+  }
+
+  /** @param {any} t */
+  closedEmpty(t) {
+    return v_flex().px(20).pt(24).gap(6).items_center()
+      .child(svg(icon("clock")).size(18).text_color(t.unknown))
+      .child(div().text_size(12).text_color(t.dim).child("No recently closed agents"))
+      .child(div().text_size(11).text_color(t.unknown).text_center()
+        .child("Closed Claude agents stay here for 24 hours, so a mistaken close is one click away."));
+  }
+
+  // The closed list's groups in the picked view; By status has Leads, then the rest as one group.
+  /** @param {{ closed: ReturnType<Agents["readClosed"]>, layoutId: import("./groupAgents.js").AgentsLayout, machines: { id: string | null, name: string }[] }} params */
+  closedGroups({ closed, layoutId, machines }) {
+    const { groups } = groupAgents({
+      agents: closed.agents.map((a) => ({ address: a.address, space: a.space, status: /** @type {const} */ ("idle"), pinned: false, tab: a.tab, tab_name: "" })),
+      layout: layoutId, leads: closed.leads, machines,
+      spaces: getClosedSpaces({ agents: closed.agents, spaces: groupSpaces() }),
+    });
+    return groups.map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
+  }
+
+  // A closed row's time, right-aligned.
+  /** @param {any} t @param {{ finishedAt: number }} a @param {number} now */
+  closedAgo(t, a, now) {
+    return div().flex_none().ml(8).text_size(11).text_color(t.unknown).child(formatClosedAgo({ finishedAt: a.finishedAt, now }));
+  }
+
+  // A closed agent's row: a live row's look (icon, crown, its lead, its space) without a status,
+  // and when it closed.
+  /** @param {any} t @param {any} r @param {any} ctx */
+  closedRow(t, r, { closed, now, hasGutter = false }) {
+    const isLeadRow = r.kind === "lead";
+    const address = isLeadRow ? r.lead.address : r.agent.address;
+    const a = closed.byAddress.get(address);
+    if (!a) return div();
+    const foldKey = `fold:${address}`;
+    const isFoldable = isLeadRow && r.children.length > 0;
+    const isFolded = isFoldable && this.folded.has(foldKey);
+    const leadName = isLeadRow ? null : (r.lead?.name ?? (a.liveLead ? closed.liveName(a.liveLead) : null));
+    return this.rowBox(`row-${address}`, hasGutter).hover((s) => s.bg(t.hover))
+      .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
+      .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow }))
+      .child(h_flex().flex_1().min_w(0).items_center()
+        .child(div().flex_initial().min_w(0).truncate().text_color(t.muted).child(a.name))
+        .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(r.children.length))))
+        .when(Boolean(leadName), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
+          .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
+          .child(div().min_w(0).truncate().child(leadName ?? "")))))
+      .when(r.isCross, (e) => e.child(this.spaceTag(t, a.space, a.spaceName, true)))
+      .child(this.closedAgo(t, a, now));
+  }
+
+  // By lead, a closed lead as its group's header.
+  /** @param {any} t @param {any} g @param {any} ctx */
+  closedLeadHeader(t, g, { closed, now }) {
+    const lead = g.lead;
+    const a = closed.byAddress.get(lead.address);
+    const isOpen = !this.folded.has(g.id);
+    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+      .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover))
+      .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => this.toggleFold(g.id, cx))
+        .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
+      .child(this.agentIcon(t, { program: closed.program, isLead: true }))
+      .child(div().flex_none().max_w(140).truncate().child(lead.name))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
+      .child(div().flex_1())
+      .when(Boolean(a), (e) => e.child(this.spaceTag(t, lead.space, a?.spaceName ?? "", true)).child(this.closedAgo(t, a, now)));
   }
 
   // ── Drag an agent onto a lead (under it) or a group header (out of its lead) ──
@@ -998,7 +1159,9 @@ export default class Agents extends View {
 
   // A row: icon, title (and its space when out of its group), time, status. Grey = the focused
   // tab, sky + check = picked. A lead's row looks like any row but for its crown.
-  row(t, r, { model, hasGutter = false }) {
+  row(t, r, ctx) {
+    if (ctx.closed) return this.closedRow(t, r, ctx);
+    const { model, hasGutter = false } = ctx;
     const isLeadRow = r.kind === "lead";
     const lead = isLeadRow ? r.lead : null;
     const a = isLeadRow ? (model.list.find((x) => x.address === lead.address) ?? null) : r.agent;
@@ -1026,11 +1189,7 @@ export default class Agents extends View {
       .when(Boolean(a), (e) => e
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.openAgentMenu(address)))
-      .when(isFoldable, (e) => e.child(div().id(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
-        .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
-        .on_mouse_down("left", stop)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
-        .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12))))
+      .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
       .child(this.agentBadge(t, a, { isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
@@ -1046,6 +1205,16 @@ export default class Agents extends View {
       .when(isFolded && Boolean(top) && top !== "idle", (e) => e.child(this.status(t, { status: top })))
       .when(this.settle?.address === address, (e) => e.child(this.settleMark(t, address)));
     return el;
+  }
+
+  // A lead row's chevron, in the row's left gutter: folds what is under it.
+  /** @param {any} t @param {{ address: string, foldKey: string, isFolded: boolean }} params */
+  foldChevron(t, { address, foldKey, isFolded }) {
+    return div().id(`fold-${address}`).absolute().left(3).top(5).size(16).flex().items_center().justify_center().rounded(4)
+      .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
+      .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12));
   }
 
   // A row with its sub-agents under it; under a lead (By space, By machine), its agents too. A lead's
@@ -1087,6 +1256,7 @@ export default class Agents extends View {
 
   // By lead: the lead is the group header. A click opens its terminal; its chevron folds it.
   leadHeader(t, g, ctx) {
+    if (ctx.closed) return this.closedLeadHeader(t, g, ctx);
     const lead = g.lead;
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
@@ -1132,7 +1302,7 @@ export default class Agents extends View {
         if (!isOpen) return [head];
         const sub = this.subRows(t, g.lead.address, ctx);
         // A lead started as one, with nobody under it yet: say so, and that a drag adds one.
-        const empty = g.rows.length || sub.length ? [] : [div().pl(LEAD_KIDS_INDENT + 18).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
+        const empty = g.rows.length || sub.length || ctx.closed ? [] : [div().pl(LEAD_KIDS_INDENT + 18).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
         return [head, ...sub, ...empty,
           ...(g.rows.length ? [this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })] : [])];
       }
@@ -1148,8 +1318,10 @@ export default class Agents extends View {
       }
       case "leads":
         return [this.header(t, g, { mark: svg(icon("crown")).size(12).flex_none().text_color(t.ansi3) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
-      case "status":
-        return [this.header(t, g, { mark: this.status(t, { status: g.status }) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+      case "status": {
+        const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
+        return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+      }
       case "noLead":
         return [this.header(t, g, { mark: svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
@@ -2487,12 +2659,23 @@ export default class Agents extends View {
     const byRecent = layoutId === "status" ? [...model.list].sort((x, y) => this.since(y) - this.since(x) || y.seq - x.seq) : model.list;
     const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
     const { groups, order } = groupAgents({
-      agents: byRecent, layout: layoutId, leads: model.leads, machines,
-      spaces: spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(PARENTS_STORE) ?? {})[s.id] ?? null })),
+      agents: byRecent, layout: layoutId, leads: model.leads, machines, spaces: groupSpaces(),
     });
     setAgentOrder(order);
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
-    const ctx = { model, now, shown };
+    const closed = this.readClosed();
+    // The closed list shows in the full sidebar only; the rail keeps the live agents.
+    const isClosed = this.isClosedView && !collapsed;
+    const closedCtx = {
+      byAddress: new Map(closed.agents.map((a) => [a.address, a])),
+      liveName: (/** @type {string} */ address) => this.nameOf(model, address),
+      program: this.claudeProgram(),
+    };
+    const shownGroups = isClosed ? this.closedGroups({ closed, layoutId, machines }) : groups;
+    // Closed rows have no sub-agents or live tree: the views' tree reads an empty one.
+    const ctx = isClosed
+      ? { model: { tree: () => [], listed: new Map(), leads: closed.leads, list: [] }, closed: closedCtx, now, shown: null }
+      : { model, now, shown };
 
     const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
       .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
@@ -2503,8 +2686,8 @@ export default class Agents extends View {
     fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
       ? order.map((address) => compactRow(byAddress.get(address)))
-      : groups.map((g) => this.groupBlock(t, g, ctx));
-    if (!collapsed) this.groupIds = groups.map((g) => g.id);
+      : shownGroups.map((g) => this.groupBlock(t, g, ctx));
+    if (!collapsed) this.groupIds = shownGroups.map((g) => g.id);
     const viewLabel = AGENTS_LAYOUTS.find((l) => l.id === layoutId)?.label ?? "";
 
     return v_flex()
@@ -2525,8 +2708,9 @@ export default class Agents extends View {
           .on_click(() => toggleSectionFold())
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${viewLabel}`)))
-        .child(this.foldAllButton(t, groups))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
+        .child(this.foldAllButton(t, shownGroups))
+        .child(this.closedButton(t, closed.agents.length))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {
@@ -2535,7 +2719,9 @@ export default class Agents extends View {
           })
           .on_click(() => this.openViewMenu())
           .child(svg(icon("view")).size(14)))))
-      .when(model.list.length === 0 && !collapsed && !isFolded, (el) =>
+      .when(isClosed && !isFolded, (el) => el.child(this.closedBand(t, viewLabel)))
+      .when(isClosed && !isFolded && closed.agents.length === 0, (el) => el.child(this.closedEmpty(t)))
+      .when(!isClosed && model.list.length === 0 && !collapsed && !isFolded, (el) =>
         el.child(div().px(16).pt(6).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")))
       .when(!isFolded && !collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").track_scroll(this.listScroll)
         .on_window_mouse_move((e) => this.handleListDragMove(e))

@@ -1,6 +1,6 @@
 // The Omnia icons dialog (the Omnia mod opened as a dialog, props().dialog === OMNIA_ICONS_DIALOG),
-// from Settings › General's Preview: the whole Crew set (every state as an agent, a lead and a
-// sub-agent, moving as in the list), a list sample, and the options: size, motion, visor tint.
+// from Settings › General's Preview: the whole set (every Pilot state as an agent, a lead and a
+// sub-agent, moving as in the list, then the other icons), a list sample, and the options: size, motion.
 // Options save to shared() as they change, so the open list, tabs and spaces follow at once.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -8,30 +8,33 @@ import { theme, shared, props, openOverlay, closeOverlay } from "herdr";
 import { ACCENT_TONE } from "./ui.js";
 import { button, dialogHeader, dialogSection, dialogFooter, toggleRow, controlRow } from "./controls.js";
 import { setCrewOptions, toggleOmniaIcons } from "./actions.js";
-import { crewIcon } from "./crewIcon.js";
+import { crewIcon, familyIcon } from "./crewIcon.js";
 import {
-  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_SIZES, CREW_MOTIONS,
+  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_SIZES, CREW_MOTIONS, FAMILY_KINDS,
 } from "./crew.js";
 
 export const OMNIA_ICONS_DIALOG = "omnia-icons";
-const DIALOG_SIZE = { width: 600, height: 820 };
+const DIALOG_SIZE = { width: 600, height: 900 };
 export const openOmniaIconsDialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: OMNIA_ICONS_DIALOG } });
 
 // The sizes the agents list draws: a row's icon, a sub-agent's. The states table draws them larger.
 const ROW_ICON = 18;
 const SUB_ICON = 16;
+// A lead one size step (4px) over its sub-agents, as in the list.
+const LEAD_GROW = 4 - (ROW_ICON - SUB_ICON);
 const TABLE_ICON = { row: 28, sub: 24 };
+const FAMILY_ICON = 20;
 const STATE_LABEL_WIDTH = 150;
 const ICON_CELL = 80;
 const TABLE_ROW = 40;
 const SEGMENT_HEIGHT = 26;
 /** @type {{ state: import("./crew.js").CrewState, label: string, note: string }[]} */
 const STATES = [
-  { state: "idle", label: "Idle", note: "Nothing happening" },
-  { state: "working", label: "Working", note: "Moon circles the helmet" },
-  { state: "needs", label: "Needs you", note: "Raised hand" },
-  { state: "done", label: "Done", note: "Plants a flag" },
-  { state: "error", label: "Error", note: "Tilts, sparks" },
+  { state: "idle", label: "Idle", note: "Hovers, its light breathes" },
+  { state: "working", label: "Working", note: "Visor scans, moon orbits" },
+  { state: "needs", label: "Needs you", note: "Hops, hand up, light blinks" },
+  { state: "done", label: "Done", note: "Confetti until you look" },
+  { state: "error", label: "Error", note: "Tilts, jitters, sparks" },
   { state: "closed", label: "Closed", note: "Dashed" },
 ];
 /** @type {{ role: import("./crew.js").CrewRole, label: string }[]} */
@@ -81,12 +84,17 @@ export class OmniaIconsDialog {
     const sample = v_flex().flex_none().py(4).rounded(6).bg(t.chrome ?? t.surface).border(1).border_color(t.border)
       .children(SAMPLE.map((r, i) => h_flex().id(`crew-sample-${i}`).h(28).flex_none().gap(10).items_center().text_size(12.5)
         .pl(r.role === "child" ? 34 : 12)
-        .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON })))
+        .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON, grow: r.role === "lead" ? LEAD_GROW : 0 })))
         .child(div().min_w(0).truncate().text_color(r.state === "needs" || r.state === "done" ? t.foreground : t.muted).child(r.name))));
+    // Machines, spaces, worktrees, PRs, groups and links, as the list and the Overview draw them.
+    const family = h_flex().flex_none().flex_wrap().gap(14).py(4)
+      .children(FAMILY_KINDS.map((kind) => v_flex().id(`omnia-family-${kind}`).w(64).flex_none().gap(4).items_center()
+        .child(familyIcon(t, { kind, size: FAMILY_ICON }))
+        .child(div().text_size(10.5).text_color(t.dim).child(kind))));
     return v_flex().id("omnia-icons-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
       .child(dialogHeader({
         tone: ACCENT_TONE, iconName: "settings", title: "Omnia icons",
-        subtitle: "Every agent is the same astronaut: its color, face and one extra piece show its state.",
+        subtitle: "Every agent is the same Pilot: its visor, face, light and motion show its state.",
       }))
       .child(v_flex().id("omnia-icons-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(dialogSection({
@@ -101,14 +109,11 @@ export class OmniaIconsDialog {
               id: "omnia-icons-motion", label: "Motion", help: "Calm: only working moves. Off: still icons.",
               control: segmented({ id: "crew-motion", options: CREW_MOTIONS, picked: options.motion, onPick: (motion) => setCrewOptions({ motion }) }),
             }),
-            toggleRow({
-              id: "omnia-icons-visor", label: "Color the visor by status", help: "A dark shade of the state's color behind the face.",
-              isOn: options.isVisorTinted, onToggle: () => setCrewOptions({ isVisorTinted: !options.isVisorTinted }),
-            }),
           ],
         }))
         .child(dialogSection({ id: "omnia-icons-states", title: "States", children: [header, ...rows] }))
-        .child(dialogSection({ id: "omnia-icons-sample", title: "In the agents list", children: [sample] })))
+        .child(dialogSection({ id: "omnia-icons-sample", title: "In the agents list", children: [sample] }))
+        .child(dialogSection({ id: "omnia-icons-family", title: "Other icons", children: [family] })))
       .child(dialogFooter({ buttons: [button({ id: "omnia-icons-close", label: "Close", onClick: () => closeOverlay(props().overlay) })] }));
   }
 }

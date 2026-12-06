@@ -32,6 +32,8 @@ import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-deta
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
 import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
 import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
+import { familyIcon } from "./crewIcon.js";
+import { OMNIA_ICONS_STORE, isOmniaIconsOn } from "./crew.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
@@ -1357,7 +1359,7 @@ export default class Hub extends View {
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
   // and the action column with the split button.
   /**
-   * @param {{ id: string, holder: { tone: string, icon: string, tip: string }, title: string, isTitleDim?: boolean, meta: any,
+   * @param {{ id: string, holder: { tone: string, icon: string, tip: string, family?: import("./crew.js").FamilyKind }, title: string, isTitleDim?: boolean, meta: any,
    *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void }} params
    */
   strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
@@ -1377,7 +1379,10 @@ export default class Hub extends View {
         cx.notify();
       })
       .child(div().w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg).tooltip(holder.tip)
-        .child(svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
+        // With Omnia icons, a link's holder shows its family icon (crew.js) in its own colour.
+        .child(holder.family && isOmniaIconsOn(shared(OMNIA_ICONS_STORE))
+          ? familyIcon(t, { kind: holder.family, size: HOLDER_GLYPH_SIZE })
+          : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(div().truncate().text_size(13.5).font_medium().text_color(isTitleDim ? t.muted : t.foreground).child(title))
         .child(meta))

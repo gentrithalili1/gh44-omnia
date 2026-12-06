@@ -43,8 +43,8 @@ import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
 } from "./triggers.js";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState, getRawKidStatus } from "./crew.js";
-import { crewIcon } from "./crewIcon.js";
+import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState, getRawKidStatus, getCrownGold } from "./crew.js";
+import { crewIcon, familyIcon } from "./crewIcon.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -62,6 +62,8 @@ const MONO_FONT = "Lilex";
 // A row's agent icon (a lead's too); its sub-agents' a little smaller. A lead's crown sits on top of it.
 const AGENT_ICON = 18;
 const SUB_AGENT_ICON = 16;
+// A lead's Pilot over a sub-agent's: one size step (4px), less the rows' own 2px.
+const LEAD_PILOT_GROW = 4 - (AGENT_ICON - SUB_AGENT_ICON);
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
@@ -440,10 +442,10 @@ const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
   return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
-// Settings › General's "Use Omnia icons": every agent is the Crew helmet (crew.js).
+// Settings › General's "Use Omnia icons": every agent is the Pilot (crew.js).
 const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
-// A lead's crown: gold beside program icons, the foreground beside Crew's coloured helmets.
-const crownColor = (t) => (isCrewOn() ? t.foreground : t.ansi3);
+// A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
+const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);
 
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -1833,7 +1835,9 @@ export default class Agents extends View {
   // wears a gold crown on its top right. With Omnia icons, the Crew helmet in its state (idle when
   // not given), whatever its program; a lead's wears its crown, a sub-agent's is outlined.
   agentIcon(t, { program = null, isLead = false, isChild = false, state = "idle", color = null, size = AGENT_ICON }) {
-    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size });
+    // On the tree line a lead's Pilot is one size step (4px) over its sub-agents'.
+    const grow = isLead && size === AGENT_ICON ? LEAD_PILOT_GROW : 0;
+    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size, grow });
     const box = h_flex().w(size).h(size).flex_none().relative().items_center().justify_center();
     const glyph = program?.icon
       ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
@@ -1868,7 +1872,7 @@ export default class Agents extends View {
   branchTag(t, branch, tone) {
     return h_flex().flex_none().max_w(130).ml(8).h(16).px(5).gap(3).items_center().rounded(4).bg(/^#[0-9a-f]{6}$/i.test(tone) ? `${tone}1F` : t.hover)
       .text_size(11).text_color(tone)
-      .child(svg(chromeIcon("branch")).size(10).flex_none())
+      .child(this.worktreeMark(t, { color: tone, size: 10 }))
       .child(div().min_w(0).truncate().child(branch));
   }
 
@@ -1908,7 +1912,16 @@ export default class Agents extends View {
   }
 
   spaceMark(t, space) {
+    // With Omnia icons, a planet in the space's colour with its moon (crew.js).
+    if (isCrewOn()) return familyIcon(t, { kind: "space", size: 12, color: spaceFill(space, t) });
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
+  }
+
+  // A worktree's mark in its branch colour: ⑂, or with Omnia icons a pod docked off the branch.
+  /** @param {any} t @param {{ color: string, size: number }} params */
+  worktreeMark(t, { color, size }) {
+    if (isCrewOn()) return familyIcon(t, { kind: "worktree", size, color });
+    return svg(chromeIcon("branch")).size(size).flex_none().text_color(color);
   }
 
   // An agent's right-click menu: Rename, Pin (By status only) and Close.
@@ -2119,23 +2132,24 @@ export default class Agents extends View {
           ...(g.rows.length ? [this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })] : [])];
       }
       case "machine": {
-        const mark = svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
+        const kind = g.machine ? "remote" : "machine";
+        const mark = isCrewOn() ? familyIcon(t, { kind, size: 12 }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
         return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
       }
       case "space": {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
-        const mark = g.isWorktree ? svg(chromeIcon("branch")).size(12).flex_none().text_color(color) : this.spaceMark(t, g.space);
+        const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12 }) : this.spaceMark(t, g.space);
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID))];
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
-        return [this.header(t, g, { mark: svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", size: 12 }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "status": {
         const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
         return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       }
       case "noLead":
-        return [this.header(t, g, { mark: svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "nolead", size: 12 }) : svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
         return [this.header(t, g, { mark: null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "section": {

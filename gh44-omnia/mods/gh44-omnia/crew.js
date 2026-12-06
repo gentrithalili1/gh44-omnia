@@ -18,7 +18,8 @@ export const CREW_FOLDER = "mods/gh44-agents/icons/crew";
 // A layer's own motion: spin (turns around the helmet), glance (eyes scan left and right), or none.
 /** @typedef {"spin" | "glance" | null} CrewMotion */
 // isOrbit: drawn in the wider box centred on the helmet (ORBIT_BOX), so spin() turns it around the helmet.
-/** @typedef {{ file: string, tone: CrewTone, opacity: number, motion: CrewMotion, isOrbit: boolean }} CrewLayer */
+// isStroked: it has strokes, so it comes in one file per pixel size (getLayerFile).
+/** @typedef {{ name: string, tone: CrewTone, opacity: number, motion: CrewMotion, isOrbit: boolean, isStroked: boolean }} CrewLayer */
 // bounce: the whole icon hops (needs you), loop, in 16ths of the icon.
 /** @typedef {{ layers: CrewLayer[], bounce: number }} CrewIcon */
 
@@ -90,8 +91,23 @@ const IDLE_SHELL = { agent: 0.4, childTint: 0.16, childRing: 0.45 };
 const ARC_OPACITY = 0.55;
 const CLOSED_CROWN_OPACITY = 0.6;
 
+// The layers drawn only with fills: one file draws them at any size.
+const FILL_ONLY = new Set(["shell", "shell-tint", "visor", "working-moon", "face-working-eyes"]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
-const layer = (name, rest = {}) => ({ file: `${CREW_FOLDER}/${name}.svg`, tone: "state", opacity: 1, motion: null, isOrbit: false, ...rest });
+const layer = (name, rest = {}) => ({
+  name, tone: "state", opacity: 1, motion: null, isOrbit: false, isStroked: !FILL_ONLY.has(name.replace(/-(error|done)$/, "")), ...rest,
+});
+
+// The pixel sizes a stroked layer is drawn for (crew/<px>/): its strokes stay as wide at every size,
+// since Herdr's svg renderer ignores non-scaling-stroke. Other sizes take the nearest.
+export const CREW_PX = [12, 14, 16, 18, 20, 22, 24, 26, 28];
+// A layer's file at a pixel size.
+/** @param {{ layer: CrewLayer, px: number }} params */
+export const getLayerFile = ({ layer: l, px }) => {
+  if (!l.isStroked) return `${CREW_FOLDER}/${l.name}.svg`;
+  const nearest = CREW_PX.reduce((best, p) => (Math.abs(p - px) < Math.abs(best - px) ? p : best));
+  return `${CREW_FOLDER}/${nearest}/${l.name}.svg`;
+};
 
 // The helmet, visor, face and crown; error's tilted (its still frame), done's moved aside and smaller
 // so the planted flag never touches it.

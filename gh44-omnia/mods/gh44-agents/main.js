@@ -2084,7 +2084,8 @@ export default class Agents extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
       .child(this.agentBadge(t, a, { isLead: true }))
-      .child(div().id(`lh-name-${lead.address}`).flex_none().max_w(140).truncate()
+      // The name shrinks first, so the space tag stays whole in a narrow sidebar.
+      .child(div().id(`lh-name-${lead.address}`).flex_initial().min_w(0).max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())

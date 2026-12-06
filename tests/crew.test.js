@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
-  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getFaceColors, getCrewOptions, getCrewPx, CREW_FOLDER,
+  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getFaceColors, getCrewOptions, getCrewPx, getLayerFile, CREW_PX,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
 
 const MODS = new URL("../gh44-omnia/mods/", import.meta.url);
@@ -39,11 +39,16 @@ test("a pane-less sub-agent's error is its own state with Omnia icons, blocked w
 
 const STATES = ["idle", "working", "needs", "done", "error", "closed"];
 const ROLES = ["agent", "lead", "child"];
-const names = (icon) => icon.layers.map((l) => l.file.slice(CREW_FOLDER.length + 1, -".svg".length));
+const names = (icon) => icon.layers.map((l) => l.name);
 
 test("every state and role draws only art that exists", () => {
   for (const state of STATES) for (const role of ROLES) {
-    for (const l of getCrewIcon({ state, role }).layers) assert.ok(existsSync(new URL(l.file, APP_ROOT)), `${state}/${role}: ${l.file}`);
+    for (const l of getCrewIcon({ state, role }).layers) {
+      for (const px of CREW_PX) {
+        const file = getLayerFile({ layer: l, px });
+        assert.ok(existsSync(new URL(file, APP_ROOT)), `${state}/${role}: ${file}`);
+      }
+    }
   }
 });
 
@@ -56,8 +61,8 @@ test("every state but closed is the helmet with its visor and face; a lead adds 
     assert.ok(!agent.some((n) => n.startsWith("crown")), state);
     assert.ok(names(getCrewIcon({ state, role: "lead" })).some((n) => n.startsWith("crown")), state);
     const child = getCrewIcon({ state, role: "child" }).layers;
-    assert.ok((child.find((l) => l.file.includes("/shell-tint"))?.opacity ?? 1) < 1, state);
-    assert.ok(child.some((l) => l.file.includes("/shell-ring")), state);
+    assert.ok((child.find((l) => l.name.startsWith("shell-tint"))?.opacity ?? 1) < 1, state);
+    assert.ok(child.some((l) => l.name.startsWith("shell-ring")), state);
   }
 });
 
@@ -85,7 +90,7 @@ test("only working and needs you move: the loader orbits, the eyes scan, the han
 });
 
 test("idle is quiet: a faint foreground shell, still", () => {
-  const opacity = (role, part) => getCrewIcon({ state: "idle", role }).layers.find((l) => l.file.includes(`/${part}.svg`))?.opacity;
+  const opacity = (role, part) => getCrewIcon({ state: "idle", role }).layers.find((l) => l.name === part)?.opacity;
   assert.equal(opacity("agent", "shell"), 0.4);
   assert.equal(opacity("lead", "shell"), 0.4);
   assert.equal(opacity("child", "shell-tint"), 0.16);
@@ -103,7 +108,7 @@ test("motion: calm keeps only working's orbit, off keeps nothing; both stop the 
     const off = getCrewIcon({ state, role: "agent", motion: "off" });
     assert.ok(off.layers.every((l) => l.motion === null), state);
     assert.equal(off.bounce, 0, state);
-    assert.deepEqual(off.layers.map((l) => l.file), getCrewIcon({ state, role: "agent" }).layers.map((l) => l.file), state);
+    assert.deepEqual(names(off), names(getCrewIcon({ state, role: "agent" })), state);
   }
   assert.equal(getCrewIcon({ state: "working", role: "agent", motion: "calm" }).layers.filter((l) => l.motion === "spin").length, 2);
 });
@@ -126,6 +131,18 @@ test("done moves the whole helmet aside, clear of its flag", () => {
     const helmet = names(getCrewIcon({ state: "done", role })).filter((n) => !n.startsWith("done-flag"));
     assert.ok(helmet.every((n) => n.endsWith("-done") || n === "face-done"), `${role}: ${helmet}`);
   }
+});
+
+test("a stroked layer takes the file drawn for the nearest pixel size, so its strokes keep their width; a fill-only one has one file", () => {
+  const ring = getCrewIcon({ state: "working", role: "child" }).layers.find((l) => l.name === "shell-ring");
+  assert.equal(getLayerFile({ layer: ring, px: 22 }), "mods/gh44-agents/icons/crew/22/shell-ring.svg");
+  assert.equal(getLayerFile({ layer: ring, px: 21 }), "mods/gh44-agents/icons/crew/20/shell-ring.svg");
+  assert.equal(getLayerFile({ layer: ring, px: 40 }), "mods/gh44-agents/icons/crew/28/shell-ring.svg");
+  const shell = getCrewIcon({ state: "error", role: "agent" }).layers.find((l) => l.name === "shell-error");
+  assert.equal(getLayerFile({ layer: shell, px: 22 }), "mods/gh44-agents/icons/crew/shell-error.svg");
+  const width = (px) => +/stroke-width="([\d.]+)"/.exec(readFileSync(new URL(getLayerFile({ layer: ring, px }), APP_ROOT), "utf8").replace(/^<svg[^>]*>/, ""))[1];
+  // Drawn width in px: units * px / 16, the same at every size.
+  assert.ok(Math.abs(width(14) * 14 / 16 - width(24) * 24 / 16) < 0.01);
 });
 
 test("error tilts the whole helmet", () => {

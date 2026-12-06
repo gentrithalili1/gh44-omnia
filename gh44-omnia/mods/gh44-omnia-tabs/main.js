@@ -12,6 +12,8 @@ const PANEL_BY_COMMAND = { files: "files", changes: "changes", work: "omnia" };
 // The sheet look (Herdr's sheet-tabs): the active tab is a part of the sheet under it, with a foot curving into it.
 // Tabs are pills, the height of the panel buttons.
 const PILL_HEIGHT = 28;
+// A Crew icon in a tab keeps its 14px slot; past 18px it would touch the tab's name.
+const CREW_TAB_MAX = 18;
 // Pills sit centered on the sidebar's search field, 11 px down from the bar's top (Herdr's sheet-side top row).
 const PILL_TOP = 11;
 const PILL_GAP = 4;
@@ -305,7 +307,7 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(isCrewTab, el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6).child(crewIcon(t, { state: getCrewState(c.status), size: 14 }))))
+        .when(isCrewTab, el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6).child(crewIcon(t, { state: getCrewState(c.status), size: 14, max: CREW_TAB_MAX }))))
         .when(!isCrewTab && Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(name))

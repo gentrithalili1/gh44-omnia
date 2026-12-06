@@ -342,6 +342,11 @@ test("the Context tab shows by default, and once turned off the shown tab falls 
   assert.equal(getShownTab({ saved: "context", settings: off }), "github");
 });
 
+test("the Overview's AI headline is on by default and can be turned off", () => {
+  assert.equal(getSettings({ saved: undefined }).shouldAutoHeadline, true);
+  assert.equal(getSettings({ saved: { shouldAutoHeadline: false } }).shouldAutoHeadline, false);
+});
+
 test("the suggested gh44 setup is today's full skill lists, keys and defaults for both tabs", () => {
   const setup = getGh44Setup();
   assert.deepEqual(getTabSkills({ skills: setup, tab: "github" }), ["gh44-code-review", "gh44-address-review", "gh44-resolve-conflicts", CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, ASK_ACTION]);

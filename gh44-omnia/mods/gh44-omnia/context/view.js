@@ -1,21 +1,25 @@
-// The Overview tab (id: context): every link the focused agent works with, found from
-// its own data (its link.* labels, its Claude transcript, its branch). Free and instant: no AI and
-// no search. Its PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry,
-// issueEntry), loaded in their shape and kept QUICK_CHECK_MS per link; their actions run in the agent.
-// Slack threads and docs are rows in the same look. ✦ Summary, collapsed by default, runs haiku
+// The Overview tab (id: context): what the focused agent is doing and every link it works with.
+// On top, a header (the agent's status, tab and branch) and a headline: the goal, then progress and the
+// next step or blocker, from haiku over the last prompts and activity, made when the tab opens on the
+// agent and that input changed, else lines made without AI.
+// Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
+// PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
+// actions run in the agent; docs and Slack threads are rows in the same look. Then the detail: the
+// prompts you wrote (a click scrolls the agent's terminal to one) and ✦ Summary, which runs haiku
 // only on a click and is saved per agent.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
 import { icon, palette, MONO_FONT, GUTTER } from "../ui.js";
-import { formatClock } from "../row-action.js";
+import { formatClock, formatElapsed } from "../row-action.js";
 import {
   findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
+  toHeadlineInput, getHeadlineHash, getHeadlineFallback, toSummaryText, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
-  loadSlackCache, saveSlackRead, readSlackThread,
+  loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion,
 } from "../data.js";
 
 /** @typedef {import("./state.js").AgentLinks} AgentLinks */
@@ -27,6 +31,8 @@ import {
 /** @typedef {import("./state.js").LinkedPullRequestResult} LinkedPullRequestResult */
 /** @typedef {import("./state.js").LinkRowAction} LinkRowAction */
 /** @typedef {import("herdr").AgentInfo} AgentInfo */
+/** @typedef {import("./state.js").HeadlinePullRequest} HeadlinePullRequest */
+/** @typedef {import("./state.js").PullRequestState} PullRequestState */
 // A row as the panel keeps it for the keyboard, the menu and the details (main.js handleKey).
 /**
  * @typedef {{ id: string, url: string, element: any, primary: (cx: import("gpui-kit").Context) => void, actions: string[],
@@ -36,7 +42,6 @@ import {
 // A link row's holder: its tone, glyph and tip.
 /** @typedef {{ tone: string, icon: string, tip: string }} Holder */
 
-const BADGE_SIZE = 56;
 // The Send to agent footer is off for now; true brings it back.
 const IS_SEND_SHOWN = false;
 // The transcript is looked at again after this; it is read only when it grew.
@@ -47,6 +52,21 @@ const SPARKLE_FRAMES = ["✦", "✧", "✶", "✧"];
 const SPARKLE_FRAME_MS = 180;
 const SPARKLE_PULSE = { from: 0.45, to: 1, period: 900 };
 const SKELETON_WIDTHS = /** @type {const} */ (["96%", "88%", "70%"]);
+// After a failed headline run, the next one waits this long.
+const HEADLINE_RETRY_MS = 5 * 60_000;
+// The prompts list shows this many until "Show all".
+const PROMPTS_SHOWN = 8;
+// How long the summary's copy button shows its check.
+const COPIED_MS = 1500;
+const MAX_PROMPT_TIP = 600;
+const STATUS_DOT = 7;
+const BRANCH_MAX_WIDTH = 190;
+// The first headline's loading look: two bars a glint sweeps across, at their own pace.
+const HEADLINE_BARS = /** @type {const} */ ([{ width: "94%", period: 1500 }, { width: "58%", period: 1900 }]);
+const HEADLINE_BAR_HEIGHT = 12;
+const GLINT_WIDTH = 96;
+const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
+const GLINT_OPACITY = 0.22;
 
 // Kept at module scope, so a new panel copy shows the last answers at once.
 const state = {
@@ -89,6 +109,28 @@ const state = {
   isSlackCacheLoading: false,
   /** @type {string | null} */
   slackReading: null,
+  // Saved headlines by key; undefined: not read yet. One run at a time, for the focused agent only.
+  /** @type {Record<string, import("./state.js").Headline | null>} */
+  headlines: {},
+  /** @type {Set<string>} */
+  headlinesLoading: new Set(),
+  /** @type {string | null} */
+  headlineRunning: null,
+  // Per key: whether a run is due (the Overview opened on it), and when a run last failed.
+  /** @type {Set<string>} */
+  headlinesDue: new Set(),
+  /** @type {Record<string, number>} */
+  headlineFailedAt: {},
+  // The summary just copied, by key, so its button shows a check for COPIED_MS.
+  /** @type {string | null} */
+  copiedSummary: null,
+  // The Prompts section: folded by default; all prompts or the newest PROMPTS_SHOWN.
+  isPromptsOpen: false,
+  isShowingAllPrompts: false,
+  // The OS's Reduce Motion: null until read, once. While unknown, nothing moves.
+  /** @type {boolean | null} */
+  isReducedMotion: null,
+  isReducedMotionLoading: false,
 };
 
 // Each thread's first message: the agent's own read (free), with the saved read's channel, else the
@@ -149,6 +191,17 @@ const getLoadErrorText = ({ kind, error }) => {
   }
 };
 
+// GitHub's review decision in the headline's words.
+/** @param {string | null | undefined} decision @returns {HeadlinePullRequest["review"]} */
+const toReview = (decision) => {
+  if (decision === "APPROVED") return "approved";
+  return decision === "CHANGES_REQUESTED" ? "changes" : null;
+};
+
+// A machine's name from a remote address ("box/t3" is on "box").
+/** @param {string} address */
+const getMachine = (address) => address.split("/")[0];
+
 /** @param {{ hasSummary: boolean, hasLinks: boolean }} params */
 const getSendNote = ({ hasSummary, hasLinks }) => {
   if (!hasSummary) return "links only";
@@ -162,6 +215,11 @@ export class ContextView {
     this.hub = hub;
     /** @type {{ key: string, transcript: import("./state.js").Transcript, links: AgentLinks } | null} */
     this.linksMemo = null;
+    // The ⚙ "Overview headline with AI" setting, as the last tick read it: off shows the line made without AI.
+    this.isHeadlineOn = true;
+    // The agent's key the last shown tick followed; another (or none) means the Overview opened on it.
+    /** @type {string | null} */
+    this.headlineFollowed = null;
   }
 
   // The focused agent and its links. Found again only when its transcript, labels or branch change.
@@ -182,9 +240,19 @@ export class ContextView {
   }
 
   // Every panel tick while the tab shows: the transcript when due, and each link's details unless fresh.
-  /** @param {{ cx: import("gpui-kit").Context, isShown: boolean }} params */
-  tick({ cx, isShown }) {
+  /** @param {{ cx: import("gpui-kit").Context, isShown: boolean, isHeadlineOn: boolean }} params */
+  tick({ cx, isShown, isHeadlineOn }) {
+    // Shown again later: the Overview opens on its agent anew (a headline moment).
+    if (!isShown || !isHeadlineOn) this.headlineFollowed = null;
     if (!isShown) return;
+    this.isHeadlineOn = isHeadlineOn;
+    if (state.isReducedMotion === null && !state.isReducedMotionLoading) {
+      state.isReducedMotionLoading = true;
+      cx.spawn(async (cx) => {
+        state.isReducedMotion = await readReducedMotion();
+        cx.notify();
+      });
+    }
     const { address, links, summaryKey } = this.focusedLinks();
     if (!address || !links) return;
     const now = Date.now();
@@ -226,6 +294,105 @@ export class ContextView {
       this.fetchOnce({ cx, key: pr.url, load: async () => { state.pullRequests[pr.url] = await loadLinkedPullRequest({ url: pr.url }); } });
     }
     this.readSlackThreads({ cx, links, transcript: state.transcripts[address] ?? NO_TRANSCRIPT });
+    if (isHeadlineOn) this.tickHeadline({ cx });
+  }
+
+  // The headline: the saved one read once, then a haiku run only when the Overview opens on this agent
+  // and the input's hash changed since the saved one. Opening re-reads the transcript first, so the
+  // run sees the last reply. Only an agent with a transcript gets one; one run at a time; after a
+  // failure, an open within HEADLINE_RETRY_MS does not run again.
+  /** @param {{ cx: import("gpui-kit").Context }} params */
+  tickHeadline({ cx }) {
+    const { focusedTab, address, links, transcript, summaryKey: key } = this.focusedLinks();
+    const isOpened = this.headlineFollowed !== key;
+    this.headlineFollowed = key;
+    if (!address || !key) return;
+    if (isOpened) {
+      state.headlinesDue.add(key);
+      delete state.transcriptsCheckedAt[address];
+    }
+    if (!focusedTab?.agent || !links || transcript.sessionId === null) return;
+    if (state.headlines[key] === undefined) {
+      if (state.headlinesLoading.has(key)) return;
+      state.headlinesLoading.add(key);
+      cx.spawn(async (cx) => {
+        try {
+          state.headlines[key] = await loadHeadline(key);
+        } catch {
+          // Unreadable: no headline yet; the next run writes it again.
+          state.headlines[key] = null;
+        } finally {
+          state.headlinesLoading.delete(key);
+          cx.notify();
+        }
+      });
+      return;
+    }
+    // Due, nothing else running, the transcript read since the open, and no failure just now.
+    if (!state.headlinesDue.has(key) || state.headlineRunning || state.transcriptsCheckedAt[address] === undefined) return;
+    if (Date.now() - (state.headlineFailedAt[key] ?? 0) < HEADLINE_RETRY_MS) return;
+    state.headlinesDue.delete(key);
+    const input = this.headlineInput({ focusedTab, links, transcript });
+    const inputHash = getHeadlineHash(input);
+    if (state.headlines[key]?.inputHash === inputHash) return;
+    state.headlineRunning = key;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await runHeadline({ key, inputHash, input });
+        if (r.status === "success") state.headlines[key] = r.headline;
+        else state.headlineFailedAt[key] = Date.now();
+      } finally {
+        state.headlineRunning = null;
+        cx.notify();
+      }
+    });
+  }
+
+  // The headline's input for the focused agent: branch, ticket, last prompts and activity, PRs.
+  /** @param {{ focusedTab: FocusedTab, links: AgentLinks, transcript: AgentTranscript }} params */
+  headlineInput({ focusedTab, links, transcript }) {
+    const issue = links.ticket ? this.freshIssue(links.ticket.id) : null;
+    const ticket = links.ticket ? (issue ? `${issue.identifier}: ${issue.title}` : links.ticket.id) : null;
+    return toHeadlineInput({ branch: focusedTab.branch, ticket, transcript, pullRequests: this.headlinePullRequests(links) });
+  }
+
+  // A PR as fresh as the panel knows it: the Overview's own fetch, or a GitHub list's copy when that
+  // list loaded later (so CI and review match the GitHub tab). state: null until either is known.
+  /** @param {string} url @returns {{ pr: import("../main.js").PullRequestItem | null, state: PullRequestState | null }} */
+  freshPullRequest(url) {
+    const details = state.pullRequests[url];
+    const loaded = details?.status === "success" ? details : null;
+    const listed = this.hub.findListedPullRequest(url);
+    if (listed && (!loaded || listed.at > (state.checks[url]?.checkedAt ?? 0))) {
+      return { pr: listed.item, state: listed.item.isDraft ? "draft" : "open" };
+    }
+    return { pr: loaded?.pr ?? null, state: loaded?.state ?? null };
+  }
+
+  // A ticket as fresh as the panel knows it, as freshPullRequest picks a PR.
+  /** @param {string} id */
+  freshIssue(id) {
+    const details = state.tickets[id];
+    const loaded = details?.status === "success" ? details.issue : null;
+    const listed = this.hub.findListedIssue(id);
+    if (listed && (!loaded || listed.at > (state.checks[id]?.checkedAt ?? 0))) return listed.item;
+    return loaded;
+  }
+
+  // The linked PRs whose state is known, for the headline and the tab's badge.
+  /** @param {AgentLinks} links @returns {HeadlinePullRequest[]} */
+  headlinePullRequests(links) {
+    return links.pullRequests.flatMap((link) => {
+      const { pr, state: prState } = this.freshPullRequest(link.url);
+      if (!pr || !prState) return [];
+      return [{ ref: `#${link.number}`, state: prState, ci: pr.ci, review: toReview(pr.decision), hasConflicts: pr.hasConflicts }];
+    });
+  }
+
+  // The tab's badge: the focused agent's PRs that need fixing (failing CI, changes requested, conflicts).
+  attentionCount() {
+    const { links } = this.focusedLinks();
+    return links ? countPullRequestsToFix(this.headlinePullRequests(links)) : 0;
   }
 
   // The saved Slack reads once, then one read at a time of a thread neither the agent nor a saved
@@ -298,6 +465,28 @@ export class ContextView {
     }
     if (links?.ticket) delete state.checks[links.ticket.id];
     for (const pr of links?.pullRequests ?? []) delete state.checks[pr.url];
+    const { summaryKey } = this.focusedLinks();
+    if (summaryKey) {
+      state.headlinesDue.add(summaryKey);
+      delete state.headlineFailedAt[summaryKey];
+    }
+  }
+
+  // A prompt's row: the agent's chat pages up to it. When it is not on screen
+  // or not in the history, the prompt is copied instead.
+  /** @param {{ cx: import("gpui-kit").Context, agent: AgentInfo | null, prompts: string[], index: number }} params */
+  handleOpenPrompt({ cx, agent, prompts, index }) {
+    const prompt = prompts[index] ?? "";
+    const typed = toTypedPrompt(prompt) ?? prompt;
+    cx.spawn(async (cx) => {
+      const r = agent
+        ? await scrollToPrompt({ terminal: agent.address, needle: toPromptNeedle(typed), skip: countLaterSamePrompts({ prompts, index }), sleep: (ms) => cx.sleep(ms) })
+        : null;
+      if (r?.status === "success") return;
+      cx.write_to_clipboard(typed);
+      const title = r?.reason === "noView" ? "The agent's terminal is not on screen" : "That prompt is no longer in the agent's chat";
+      notify({ title, body: "Copied the prompt instead.", level: "info" });
+    });
   }
 
   // Opens a link in its app (Linear, Slack) or the browser.
@@ -347,59 +536,199 @@ export class ContextView {
     else state.foldedSections.add(kind);
   }
 
-  // The links, under ✦ Summary: a head per kind over its rows, all direct children of the list so the
-  // keyboard can scroll to a row. An agent with a transcript but no links still gets its summary,
-  // above "No links yet"; with neither, only the empty state.
+  // Status first: the header (status, tab, branch) and the headline, fixed above the list. Then the
+  // links, a head per kind over its rows (all direct children of the list, so the keyboard can scroll
+  // to a row), then the detail: Prompts and ✦ Summary. Only sections with data show; with no tab, or
+  // a tab with neither an agent nor links, one quiet line.
   render() {
-    const { focusedTab, links, transcript, summaryKey } = this.focusedLinks();
+    const { focusedTab, address, links, transcript, summaryKey } = this.focusedLinks();
     this.hub.visible.context = [];
-    if (!focusedTab || !links || !summaryKey) return this.empty();
-    const hasTranscript = transcript.sessionId !== null;
-    const hasLinks = hasAnyLink(links);
-    if (!hasLinks && !hasTranscript) return this.empty();
-    const gather = state.gathers[summaryKey] ?? null;
+    if (!focusedTab || !address || !links || !summaryKey) return this.empty("No tab to follow");
     const runIn = focusedTab.agent;
+    const hasLinks = hasAnyLink(links);
+    if (!runIn && !hasLinks) {
+      return this.empty(`No agent in ${focusedTab.tabName}`);
+    }
+    const isRemote = address.includes("/");
+    const hasTranscript = transcript.sessionId !== null;
     const slackThreads = getSlackThreads({ links, transcript });
     /** @type {{ kind: LinkKind, rows: OverviewRow[] }[]} */
     const sections = [
-      { kind: "ticket", rows: links.ticket ? [this.ticketRow({ ticket: links.ticket, runIn })] : [] },
       { kind: "pr", rows: links.pullRequests.map((link) => this.pullRequestRow({ link, runIn })) },
+      { kind: "ticket", rows: links.ticket ? [this.ticketRow({ ticket: links.ticket, runIn })] : [] },
+      { kind: "doc", rows: links.docs.map((doc) => this.linkRow({
+        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "doc", tip: "Doc" }, runIn,
+      })) },
       { kind: "slack", rows: links.slackThreads.map((thread) => this.linkRow({
         kind: "slack", id: thread.url, url: thread.url, title: getSlackThreadTitle(slackThreads[thread.url]), ref: "thread",
         facts: [formatClock({ at: thread.at, now: Date.now() })], holder: { tone: "neutral", icon: "slack", tip: "Slack thread" }, runIn,
       })) },
-      { kind: "doc", rows: links.docs.map((doc) => this.linkRow({
-        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "doc", tip: "Doc" }, runIn,
-      })) },
     ];
     /** @type {any[]} */
-    const children = hasTranscript ? [this.summarySection({ key: summaryKey, links, transcript })] : [];
+    const children = [];
     /** @type {(OverviewRow & { index: number })[]} */
     const selectable = [];
     for (const section of sections.filter((s) => s.rows.length > 0)) {
       const isFolded = state.foldedSections.has(section.kind);
-      children.push(this.sectionHead({ kind: section.kind, count: section.rows.length, isFolded }));
+      const head = getSectionHead(section.kind);
+      children.push(this.sectionHead({
+        id: `context-${section.kind}`, ...head, count: section.rows.length, isFolded, onToggle: () => this.handleToggleSection(section.kind),
+      }));
       if (isFolded) continue;
       for (const row of section.rows) {
         selectable.push({ ...row, index: children.length });
         children.push(row.element);
       }
     }
+    // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
+    const prompts = this.promptsSection({ agent: runIn, transcript });
+    if (prompts.head) children.push(prompts.head);
+    for (const row of prompts.rows) {
+      selectable.push({ ...row, index: children.length });
+      children.push(row.element);
+    }
+    if (hasTranscript) children.push(this.summarySection({ key: summaryKey, links, transcript }));
     this.hub.visible.context = selectable;
+    const gather = state.gathers[summaryKey] ?? null;
     return v_flex().id("context").flex_1().min_h(0)
-      .child(v_flex().id("context-body").flex_1().min_h(0).pt(12).pb(16).overflow_y_scrollbar().track_scroll(this.hub.scroll)
+      .child(this.header({ focusedTab, address, links, transcript, summaryKey, isRemote }))
+      .child(v_flex().id("context-body").flex_1().min_h(0).pt(4).pb(16).overflow_y_scrollbar().track_scroll(this.hub.scroll)
         .on_mouse_down("left", () => this.hub.handle.focus())
-        .children(children)
-        .when(!hasLinks, (el) => el.child(this.empty())))
+        .children(children))
       .when(IS_SEND_SHOWN && (hasLinks || Boolean(gather)), (el) => el.child(this.sendFooter({ focusedTab, links, gather, hasLinks })));
   }
 
-  // The ticket: the Linear tab's row once known (loaded here, else from the Linear list), its actions
-  // run in the agent. Without an agent, or before it is known, a link row that opens it.
+  // The header: the agent's status, its tab and branch on one line, then the headline: the goal, and the
+  // progress and next step or blocker under it when there is one. A remote agent says its machine.
+  /**
+   * @param {{ focusedTab: FocusedTab, address: string, links: AgentLinks, transcript: AgentTranscript, summaryKey: string, isRemote: boolean }} params
+   */
+  header({ focusedTab, address, links, transcript, summaryKey, isRemote }) {
+    const t = theme();
+    const headline = this.isHeadlineOn ? state.headlines[summaryKey] ?? null : null;
+    const lines = headline ?? getHeadlineFallback(this.headlineInput({ focusedTab, links, transcript }));
+    const isRunning = state.headlineRunning === summaryKey;
+    // Only the first headline is shown loading; a refresh swaps the lines quietly.
+    const isFirstRun = isRunning && !headline;
+    const canMove = state.isReducedMotion === false;
+    const statusLine = h_flex().id("context-status").gap(8).items_center().min_w(0)
+      .children(this.statusCue({ status: focusedTab.agent?.status ?? null, canMove }))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(focusedTab.tabName))
+      .when(Boolean(focusedTab.branch), (el) => el.child(h_flex().id("context-branch").flex_none().max_w(BRANCH_MAX_WIDTH).gap(4).items_center()
+        .text_color(t.dim).tooltip(focusedTab.branch ?? "")
+        .child(svg(icon("branch")).size(11).flex_none())
+        .child(div().min_w(0).truncate().font_family(MONO_FONT).text_size(11).child(focusedTab.branch ?? ""))));
+    return v_flex().id("context-header").flex_none().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
+      .child(statusLine)
+      .when(isFirstRun, (el) => el.child(this.headlineLoading({ canMove })))
+      .when(!isFirstRun && lines !== null, (el) => el.child(v_flex().id("context-headline").gap(2)
+        .child(div().text_size(14.5).line_height(1.4).font_medium().text_color(t.foreground).child(lines?.goal ?? ""))
+        .when(Boolean(lines?.progress), (block) => block.child(div().id("context-headline-progress").text_size(12.5).line_height(1.45).text_color(t.muted)
+          .child(lines?.progress ?? "")))))
+      .when(isRemote, (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`On ${getMachine(address)}`)));
+  }
+
+  // The agent's state, without words: a working agent's ✦ cycles and pulses (still with Reduce Motion);
+  // one that needs you gets a red dot. Idle, done or no agent: nothing.
+  /** @param {{ status: import("herdr").Status | null, canMove: boolean }} params @returns {any[]} */
+  statusCue({ status, canMove }) {
+    const t = theme();
+    switch (status) {
+      case "working": return [div().id("context-working").flex_none().tooltip("Working").child(this.sparkle({ isRunning: canMove, size: 12 }))];
+      case "blocked": return [div().id("context-blocked").flex_none().size(STATUS_DOT).rounded(STATUS_DOT).bg(palette(t).danger).tooltip("Needs you")];
+      case "done":
+      case "idle":
+      case null: return [];
+      default: {
+        /** @type {never} */
+        const unknownStatus = status;
+        return unknownStatus;
+      }
+    }
+  }
+
+  // The first headline loading: two bars where the line will be, an accent glint sweeping each at its own
+  // pace. With Reduce Motion on, the bars stand still.
+  /** @param {{ canMove: boolean }} params */
+  headlineLoading({ canMove }) {
+    const t = theme();
+    return v_flex().id("context-headline-loading").gap(8).py(4)
+      .children(HEADLINE_BARS.map((bar, i) => div().id(`context-headline-bar-${i}`).relative().overflow_hidden().h(HEADLINE_BAR_HEIGHT).w(bar.width).rounded(4).bg(t.raised)
+        .when(canMove, (el) => el.child(div().absolute().top(0).h_full().w(GLINT_WIDTH).rounded(4).bg(t.accent).opacity(GLINT_OPACITY)
+          .loop("left", { ...GLINT_SWEEP, period: bar.period, easing: "ease-in-out" })))));
+  }
+
+  // Prompts: every prompt you wrote in this session, newest first, folded by default. A row (click or
+  // Enter) scrolls the agent's chat to that prompt; the last row shows the older ones.
+  /** @param {{ agent: AgentInfo | null, transcript: AgentTranscript }} params @returns {{ head: any, rows: OverviewRow[] }} */
+  promptsSection({ agent, transcript }) {
+    const { prompts, promptTimes } = transcript;
+    // Yours only: notes from other agents (hc) and Claude Code's own messages are left out.
+    const newestFirst = prompts.map((_, i) => prompts.length - 1 - i).filter((i) => toTypedPrompt(prompts[i]) !== null);
+    if (newestFirst.length === 0) return { head: null, rows: [] };
+    const head = this.sectionHead({
+      id: "context-prompts", iconName: "prompt", title: "Prompts", count: newestFirst.length, isFolded: !state.isPromptsOpen,
+      onToggle: () => { state.isPromptsOpen = !state.isPromptsOpen; },
+    });
+    if (!state.isPromptsOpen) return { head, rows: [] };
+    const now = Date.now();
+    const shown = state.isShowingAllPrompts ? newestFirst : newestFirst.slice(0, PROMPTS_SHOWN);
+    const rows = shown.map((index) => this.promptRow({ agent, prompts, index, at: promptTimes[index] ?? null, now }));
+    const hidden = newestFirst.length - shown.length;
+    return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
+  }
+
+  // A list row of the Prompts section: selected like the other rows, run by Enter or a click.
+  /** @param {{ id: string, element: (isSelected: boolean) => any, run: (cx: import("gpui-kit").Context) => void }} params @returns {OverviewRow} */
+  promptListRow({ id, element, run }) {
+    const isSelected = this.hub.selected.context === id;
+    return { id, url: "", element: element(isSelected), primary: run, actions: [], openDetails: () => {}, start: () => {} };
+  }
+
+  /** @param {{ agent: AgentInfo | null, prompts: string[], index: number, at: string | null, now: number }} params */
+  promptRow({ agent, prompts, index, at, now }) {
+    const t = theme();
+    const id = `context-prompt-${index}`;
+    const prompt = toTypedPrompt(prompts[index] ?? "") ?? "";
+    const firstLine = prompt.split("\n").find((line) => line.trim()) ?? prompt;
+    const age = at && Number.isFinite(Date.parse(at)) ? formatElapsed(now - Date.parse(at)) : "";
+    const tip = prompt.length > MAX_PROMPT_TIP ? `${prompt.slice(0, MAX_PROMPT_TIP)}…` : prompt;
+    /** @param {import("gpui-kit").Context} cx */
+    const run = (cx) => this.handleOpenPrompt({ cx, agent, prompts, index });
+    return this.promptListRow({
+      id, run,
+      element: (isSelected) => h_flex().id(id).flex_none().mx(GUTTER - 4).px(4).py(5).gap(10).items_baseline().rounded(4).cursor_pointer()
+        .when(isSelected, (el) => el.bg(t.selected))
+        .hover((el) => el.bg(isSelected ? t.selected : t.hover))
+        .tooltip(`${tip}\n\n${agent ? "Click or Enter: scroll the agent to it" : "Click or Enter: copy it"}`)
+        .on_click((_e, cx) => { this.hub.selected.context = id; run(cx); cx.notify(); })
+        .child(div().flex_none().w(28).text_right().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(age))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(firstLine)),
+    });
+  }
+
+  /** @param {number} hidden */
+  showAllPrompts(hidden) {
+    const t = theme();
+    const id = "context-prompts-all";
+    /** @param {import("gpui-kit").Context} cx */
+    const run = (cx) => { state.isShowingAllPrompts = true; cx.notify(); };
+    return this.promptListRow({
+      id, run,
+      element: (isSelected) => div().id(id).flex_none().mx(GUTTER - 4).pl(42).py(4).rounded(4).text_size(12).text_color(isSelected ? t.foreground : t.muted).cursor_pointer()
+        .when(isSelected, (el) => el.bg(t.selected))
+        .hover((el) => el.text_color(t.foreground))
+        .on_click((_e, cx) => { this.hub.selected.context = id; run(cx); })
+        .child(`Show ${hidden} older`),
+    });
+  }
+
+  // The ticket: the Linear tab's row once known (loaded here, else from the Linear list, whichever is
+  // newer), its actions run in the agent. Without an agent, or before it is known, a link row that opens it.
   /** @param {{ ticket: import("./state.js").TicketRef, runIn: AgentInfo | null }} params @returns {OverviewRow} */
   ticketRow({ ticket, runIn }) {
     const details = state.tickets[ticket.id];
-    const issue = details?.status === "success" ? details.issue : this.hub.findListedIssue(ticket.id);
+    const issue = this.freshIssue(ticket.id);
     if (issue && runIn) return this.hub.issueEntry({ issue, showAssignee: true, isOverview: true, runIn, rowId: toRowId(ticket.id) });
     if (issue) {
       return this.linkRow({
@@ -414,15 +743,14 @@ export class ContextView {
     });
   }
 
-  // A PR: the GitHub tab's row while it is open (loaded here, else from a GitHub list), its actions run
-  // in the agent. Else a link row that opens it: with no agent, or saying it was merged or closed, or
-  // why it did not load.
+  // A PR: the GitHub tab's row while it is open (loaded here, else from a GitHub list, whichever is
+  // newer), its actions run in the agent. Else a link row that opens it: with no agent, or saying it
+  // was merged or closed, or why it did not load.
   /** @param {{ link: import("./state.js").PullRequestLink, runIn: AgentInfo | null }} params @returns {OverviewRow} */
   pullRequestRow({ link, runIn }) {
     const details = state.pullRequests[link.url];
-    const loaded = details?.status === "success" ? details : null;
-    const pr = loaded?.pr ?? this.hub.findListedPullRequest(link.url);
-    const ended = loaded?.state === "merged" || loaded?.state === "closed" ? loaded.state : null;
+    const { pr, state: prState } = this.freshPullRequest(link.url);
+    const ended = prState === "merged" || prState === "closed" ? prState : null;
     const group = pr && !ended ? this.hub.pullRequestGroupOf(pr) : null;
     if (pr && group && runIn) return this.hub.pullRequestEntry({ pr, group, isOverview: true, runIn, rowId: toRowId(link.url) });
     const fact = ended ?? group?.label ?? (details?.status === "error" ? getLoadErrorText({ kind: "pr", error: details }) : LOADING);
@@ -489,11 +817,11 @@ export class ContextView {
     return { id: rowId, url: url ?? "", element, primary: run, actions: [], openDetails: () => {}, start: () => {}, runAction };
   }
 
-  // ✦ in accent; while a summary runs, its glyphs cycle with a pulse.
-  /** @param {{ isRunning: boolean }} params */
-  sparkle({ isRunning }) {
+  // ✦ in accent; while a summary or headline runs, its glyphs cycle with a pulse.
+  /** @param {{ isRunning: boolean, size?: number }} params */
+  sparkle({ isRunning, size = 13 }) {
     const t = theme();
-    const glyph = div().flex_none().text_size(13).text_color(t.accent).child(SPARKLE);
+    const glyph = div().flex_none().text_size(size).text_color(t.accent).child(SPARKLE);
     return isRunning ? glyph.frames(SPARKLE_FRAMES, SPARKLE_FRAME_MS).loop("opacity", SPARKLE_PULSE) : glyph;
   }
 
@@ -512,7 +840,7 @@ export class ContextView {
       .child("SUMMARY")
       .child(div().flex_1())
       .when(Boolean(gather) && !isRunning, (el) => el.child(div().font_normal().text_color(t.dim).child(`gathered ${formatAgo({ at: gather?.gatheredAt ?? "", now: Date.now() })}`)));
-    const section = v_flex().id("context-summary").flex_none().px(GUTTER).gap(8).child(header);
+    const section = v_flex().id("context-summary").flex_none().px(GUTTER).pt(14).pb(6).gap(8).child(header);
     if (!isOpen) return section;
     return section.child(this.summaryBody({ key, gather, isRunning, onGather: (cx) => this.handleGather({ cx, key, links, transcript }) }));
   }
@@ -543,7 +871,34 @@ export class ContextView {
         .child(div().text_size(11).text_color(t.muted).child("Next step"))
         .child(div().text_size(12.5).text_color(t.foreground).child(gather.nextStep))))
       .when(Boolean(error), (el) => el.child(toErrorLine(error ?? "")))
-      .child(h_flex().child(this.gatherButton({ label: "Again", isDisabled, onGather })));
+      .child(h_flex().gap(6).items_center()
+        .child(this.gatherButton({ label: "Again", isDisabled, onGather }))
+        .child(this.copySummaryButton({ key, gather })));
+  }
+
+  // An icon button that copies the summary's text; a check stands in for COPIED_MS after a copy.
+  /** @param {{ key: string, gather: Gather }} params */
+  copySummaryButton({ key, gather }) {
+    const t = theme();
+    const isCopied = state.copiedSummary === key;
+    return div().id("context-summary-copy").flex_none().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .border(1).border_color(t.input).bg(t.raised).text_color(isCopied ? palette(t).success : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .accessibility_label(isCopied ? "Summary copied" : "Copy summary").tooltip(isCopied ? "Copied" : "Copy summary")
+      .on_click((_e, cx) => this.handleCopySummary({ cx, key, gather }))
+      .child(svg(icon(isCopied ? "check" : "copy")).size(13));
+  }
+
+  /** @param {{ cx: import("gpui-kit").Context, key: string, gather: Gather }} params */
+  handleCopySummary({ cx, key, gather }) {
+    cx.stop_propagation();
+    cx.write_to_clipboard(toSummaryText(gather));
+    state.copiedSummary = key;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(COPIED_MS);
+      if (state.copiedSummary === key) state.copiedSummary = null;
+      cx.notify();
+    });
   }
 
   // [✦ label]. Disabled while another summary runs.
@@ -583,27 +938,24 @@ export class ContextView {
     notify({ title: `Pasted into ${focusedTab.tabName}`, body: "Press Enter there to send.", level: "success" });
   }
 
-  // A kind of link's head: its name and count over its rows; a click folds them, as ✦ Summary's does.
-  /** @param {{ kind: LinkKind, count: number, isFolded: boolean }} params */
-  sectionHead({ kind, count, isFolded }) {
+  // A section's head: its icon, name and count over its rows; a click folds them.
+  /** @param {{ id: string, iconName: string, title: string, count: number, isFolded: boolean, onToggle: () => void }} params */
+  sectionHead({ id, iconName, title, count, isFolded, onToggle }) {
     const t = theme();
-    const head = getSectionHead(kind);
-    return h_flex().id(`context-${kind}`).flex_none().px(GUTTER).pt(12).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+    return h_flex().id(id).flex_none().px(GUTTER).pt(14).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
       .cursor_pointer().hover((el) => el.text_color(t.foreground))
-      .on_click((_e, cx) => { this.handleToggleSection(kind); cx.notify(); })
+      .on_click((_e, cx) => { onToggle(); cx.notify(); })
       .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10))
-      .child(svg(icon(head.iconName)).size(12))
-      .child(head.title.toUpperCase())
+      .child(svg(icon(iconName)).size(12))
+      .child(title.toUpperCase())
       .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));
   }
 
-  empty() {
+  // The whole tab when there is nothing to follow: one quiet line.
+  /** @param {string} text */
+  empty(text) {
     const t = theme();
-    return v_flex().id("context-empty").flex_1().min_h(0).px(24).gap(10).items_center().justify_center()
-      .child(div().size(BADGE_SIZE).rounded(BADGE_SIZE).flex().items_center().justify_center().bg(t.surface).border(1).border_color(t.border)
-        .child(svg(icon("context")).size(24).text_color(t.accent)))
-      .child(div().text_size(16).font_bold().text_color(t.foreground).child("No links yet"))
-      .child(div().text_size(12).text_color(t.dim).text_center()
-        .child("Overview follows the focused agent. It shows the ticket, PRs and Slack threads its prompts name, the PRs it opens, and links set with hc label (link.ticket, link.pr, link.slack)."));
+    return v_flex().id("context-empty").flex_1().min_h(0).px(GUTTER).items_center().justify_center()
+      .child(div().text_size(12.5).text_color(t.dim).text_center().child(text));
   }
 }

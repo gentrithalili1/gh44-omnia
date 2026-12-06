@@ -224,6 +224,6 @@ test("every Pilot and family tone has a colour", () => {
 
 test("the copies of crew.js and crewIcon.js in the other mods match gh44-agents'", () => {
   const read = (path) => readFileSync(new URL(path, MODS), "utf8");
-  for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces"]) assert.equal(read(`${mod}/crew.js`), read("gh44-agents/crew.js"), mod);
-  for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces"]) assert.equal(read(`${mod}/crewIcon.js`), read("gh44-agents/crewIcon.js"), mod);
+  for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces", "gh44-running"]) assert.equal(read(`${mod}/crew.js`), read("gh44-agents/crew.js"), mod);
+  for (const mod of ["gh44-omnia", "gh44-omnia-tabs", "gh44-spaces", "gh44-running"]) assert.equal(read(`${mod}/crewIcon.js`), read("gh44-agents/crewIcon.js"), mod);
 });

@@ -1,0 +1,87 @@
+// Draws the Omnia icons (crew.js) for the agents list, the tab bar, the spaces list, the Overview and
+// the Omnia icons dialog: an icon's layers as tinted svgs stacked in one box, with Herdr's native
+// motion (spin, loop), so no timer redraws. It follows the dialog's options (size, motion) from shared().
+// Herdr's motion can't turn a layer by an angle or play once on arrival: error's tilt is its still frame.
+// Copied like crew.js into gh44-omnia, gh44-omnia-tabs and gh44-spaces.
+import { div, svg } from "gpui-kit";
+import { shared } from "herdr";
+import {
+  getCrewIcon, getCrewOptions, getCrewPx, getLayerFile, getPilotColors, getFamilyIcon, getFamilyColors, getFamilyVisor, OMNIA_ICONS_OPTIONS_STORE,
+} from "./crew.js";
+
+const UNITS = 16;
+const HIDDEN = "transparent";
+
+// One layer at a pixel size, in its colour, with its loops: the first on the svg, a second (a
+// diagonal's top) on a wrapper the same size.
+/** @param {{ layer: import("./crew.js").CrewLayer, px: number, color: string }} params */
+const drawLayer = ({ layer: l, px, color }) => {
+  const unit = px / UNITS;
+  const box = l.box ? l.box.size * unit : px;
+  const at = { left: l.box ? l.box.left * unit : 0, top: l.box ? l.box.top * unit : 0 };
+  /** @param {any} el @param {import("./crew.js").CrewMotion} m @param {{ left: number, top: number }} pos */
+  const move = (el, m, pos) => {
+    switch (m.prop) {
+      case "spin": return el.spin(m.period);
+      case "opacity": return el.loop("opacity", { from: m.from * l.opacity, to: m.to * l.opacity, period: m.period });
+      case "left": return el.loop("left", { from: pos.left + m.from * unit, to: pos.left + m.to * unit, period: m.period });
+      case "top": return el.loop("top", { from: pos.top + m.from * unit, to: pos.top + m.to * unit, period: m.period });
+      default: {
+        /** @type {never} */
+        const unknownMotion = m;
+        return unknownMotion;
+      }
+    }
+  };
+  const [first, second] = l.motions;
+  const icon = svg(getLayerFile({ layer: l, px })).absolute().size(box).text_color(color)
+    .when(l.opacity < 1, (e) => e.opacity(l.opacity));
+  if (!second) return (first ? move(icon.left(at.left).top(at.top), first, at) : icon.left(at.left).top(at.top));
+  const inner = move(icon.left(0).top(0), first, { left: 0, top: 0 });
+  return move(div().absolute().size(box).left(at.left).top(at.top).child(inner), second, at);
+};
+
+// The place's own size (base, px) keeps the box, so names line up as with program icons; the icon
+// (px) sits centred over it.
+/** @param {{ base: number, px: number, children: any[] }} params */
+const frame = ({ base, px, children }) => {
+  const inset = (base - px) / 2;
+  return div().relative().size(base).flex_none().child(div().absolute().left(inset).top(inset).size(px).children(children));
+};
+
+/**
+ * An agent as a Pilot, made larger by the size option (up to max).
+ * @param {Record<string, string>} t
+ * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number, max?: number }} params
+ */
+export function crewIcon(t, { state, role = "agent", size: base, max = Infinity }) {
+  const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
+  const px = getCrewPx({ base, size: options.size, max });
+  const unit = px / UNITS;
+  const icon = getCrewIcon({ state, role, motion: options.motion });
+  const colors = getPilotColors(t, { state });
+  const draw = (/** @type {import("./crew.js").CrewLayer[]} */ layers) => layers
+    .filter((l) => colors[l.tone] !== HIDDEN)
+    .map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
+  const m = icon.bodyMotion;
+  const body = div().absolute().left(0).top(0).size(px).children(draw(icon.body))
+    .when(m?.prop === "left" || m?.prop === "top", (e) => (m && (m.prop === "left" || m.prop === "top")
+      ? e.loop(m.prop, { from: m.from * unit, to: m.to * unit, period: m.period })
+      : e));
+  return frame({ base, px, children: [...draw(icon.back), body, ...draw(icon.front)] });
+}
+
+/**
+ * One of the family's marks (machine, space, worktree, PR, link...), sized like the Pilot (up to max),
+ * in its own colour or color (a space's).
+ * @param {Record<string, string>} t
+ * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string }} params
+ */
+export function familyIcon(t, { kind, size: base, max = Infinity, color }) {
+  const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
+  const px = getCrewPx({ base, size: options.size, max });
+  /** @type {Record<string, string>} */
+  const colors = { main: color ?? getFamilyColors(t)[kind], visor: getFamilyVisor(t) };
+  const layers = getFamilyIcon({ kind, motion: options.motion }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
+  return frame({ base, px, children: layers });
+}

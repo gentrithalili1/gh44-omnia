@@ -50,14 +50,13 @@ const frame = ({ base, px, children }) => {
 };
 
 /**
- * An agent as a Pilot, made larger by the size option (up to max), and by grow (px) past that: a
- * lead over its sub-agents.
+ * An agent as a Pilot, made larger by the size option (up to max).
  * @param {Record<string, string>} t
- * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number, max?: number, grow?: number }} params
+ * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number, max?: number }} params
  */
-export function crewIcon(t, { state, role = "agent", size: base, max = Infinity, grow = 0 }) {
+export function crewIcon(t, { state, role = "agent", size: base, max = Infinity }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const px = getCrewPx({ base, size: options.size, max }) + grow;
+  const px = getCrewPx({ base, size: options.size, max });
   const unit = px / UNITS;
   const icon = getCrewIcon({ state, role, motion: options.motion });
   const colors = getPilotColors(t, { state });

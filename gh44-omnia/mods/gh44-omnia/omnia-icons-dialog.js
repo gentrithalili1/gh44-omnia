@@ -20,8 +20,6 @@ export const openOmniaIconsDialog = () => openOverlay({ mod: "gh44-omnia", kind:
 // The sizes the agents list draws: a row's icon, a sub-agent's. The states table draws them larger.
 const ROW_ICON = 18;
 const SUB_ICON = 16;
-// A lead one size step (4px) over its sub-agents, as in the list.
-const LEAD_GROW = 4 - (ROW_ICON - SUB_ICON);
 const TABLE_ICON = { row: 28, sub: 24 };
 const FAMILY_ICON = 20;
 const STATE_LABEL_WIDTH = 150;
@@ -84,7 +82,7 @@ export class OmniaIconsDialog {
     const sample = v_flex().flex_none().py(4).rounded(6).bg(t.chrome ?? t.surface).border(1).border_color(t.border)
       .children(SAMPLE.map((r, i) => h_flex().id(`crew-sample-${i}`).h(28).flex_none().gap(10).items_center().text_size(12.5)
         .pl(r.role === "child" ? 34 : 12)
-        .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON, grow: r.role === "lead" ? LEAD_GROW : 0 })))
+        .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON })))
         .child(div().min_w(0).truncate().text_color(r.state === "needs" || r.state === "done" ? t.foreground : t.muted).child(r.name))));
     // Machines, spaces, worktrees, PRs, groups and links, as the list and the Overview draw them.
     const family = h_flex().flex_none().flex_wrap().gap(14).py(4)

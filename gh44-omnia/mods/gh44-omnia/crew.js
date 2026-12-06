@@ -87,7 +87,7 @@ const FILL_ONLY = new Set([
   "pilot-suit", "pilot-bulb", "pilot-crown-glint", "pilot-stripes", "pilot-shell", "pilot-visor", "pilot-scan", "pilot-hand", "pilot-eyes-working",
   "pilot-orbit-moon",
   "machine-dots", "machine-beacon", "space-moon", "worktree-pod", "pr-merged-core", "leads-glint",
-  "team-mate", "team-lead", "team-visor", "nolead-helmet", "nolead-visor", "link-signal", "thread-dots",
+  "team-mate", "team-lead", "team-visor", "nolead-helmet", "nolead-visor", "link-signal", "thread-dots", "terminal-cursor",
 ]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
 const layer = (name, rest = {}) => ({
@@ -268,7 +268,7 @@ export const getPilotColors = (t, { state }) => {
 
 // ---- The family: the agents list's other marks, round 7 ----
 
-/** @typedef {"machine" | "remote" | "space" | "worktree" | "pr-open" | "pr-merged" | "pr-closed" | "leads" | "team" | "nolead" | "link" | "ticket" | "thread"} FamilyKind */
+/** @typedef {"machine" | "remote" | "space" | "worktree" | "pr-open" | "pr-merged" | "pr-closed" | "leads" | "team" | "nolead" | "link" | "ticket" | "thread" | "terminal"} FamilyKind */
 // The family icons with a moving piece, from the design. "main" is the icon's colour (its place's,
 // or getFamilyColors's), "visor" the dark one of the theme's ink and paper.
 /** @type {Record<FamilyKind, CrewLayer[]>} */
@@ -286,6 +286,7 @@ const FAMILY = {
   link: [layer("link-tether"), layer("link-signal", { motions: [loop("left", -1.2, 1.2, 2200), loop("top", 1.2, -1.2, 2200)] })],
   ticket: [layer("ticket-patch"), layer("ticket-star", { motions: [loop("opacity", 0.45, 1, 2600)] })],
   thread: [layer("thread-bubble"), layer("thread-dots", { motions: [loop("opacity", 0.25, 1, 1800)] })],
+  terminal: [layer("terminal-screen"), layer("terminal-cursor", { motions: [loop("opacity", 0.1, 1, 1000)] })],
 };
 export const FAMILY_KINDS = /** @type {FamilyKind[]} */ (Object.keys(FAMILY));
 
@@ -300,7 +301,7 @@ export const getFamilyIcon = ({ kind, motion = "full" }) => (motion === "full" ?
 /** @param {Record<string, string>} t @returns {Record<FamilyKind, string>} */
 export const getFamilyColors = (t) => ({
   machine: t.muted, remote: t.muted, space: t.ansi6, worktree: t.ansi5, "pr-open": t.done, "pr-merged": t.ansi5,
-  "pr-closed": t.dim, leads: getCrownGold(t), team: t.foreground, nolead: t.dim, link: t.muted, ticket: t.muted, thread: t.muted,
+  "pr-closed": t.dim, leads: getCrownGold(t), team: t.foreground, nolead: t.dim, link: t.muted, ticket: t.muted, thread: t.muted, terminal: t.muted,
 });
 
 // The family's visor: the dark one of the theme's ink and paper.

@@ -62,8 +62,8 @@ const MONO_FONT = "Lilex";
 // A row's agent icon (a lead's too); its sub-agents' a little smaller. A lead's crown sits on top of it.
 const AGENT_ICON = 18;
 const SUB_AGENT_ICON = 16;
-// A lead's Pilot over a sub-agent's: one size step (4px), less the rows' own 2px.
-const LEAD_PILOT_GROW = 4 - (AGENT_ICON - SUB_AGENT_ICON);
+// A group header's Omnia icon (machine, space, worktree, Leads, No lead): near an agent row's Pilot in weight.
+const HEADER_MARK = 14;
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
@@ -1835,9 +1835,7 @@ export default class Agents extends View {
   // wears a gold crown on its top right. With Omnia icons, the Crew helmet in its state (idle when
   // not given), whatever its program; a lead's wears its crown, a sub-agent's is outlined.
   agentIcon(t, { program = null, isLead = false, isChild = false, state = "idle", color = null, size = AGENT_ICON }) {
-    // On the tree line a lead's Pilot is one size step (4px) over its sub-agents'.
-    const grow = isLead && size === AGENT_ICON ? LEAD_PILOT_GROW : 0;
-    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size, grow });
+    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size });
     const box = h_flex().w(size).h(size).flex_none().relative().items_center().justify_center();
     const glyph = program?.icon
       ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
@@ -1913,7 +1911,7 @@ export default class Agents extends View {
 
   spaceMark(t, space) {
     // With Omnia icons, a planet in the space's colour with its moon (crew.js).
-    if (isCrewOn()) return familyIcon(t, { kind: "space", size: 12, color: spaceFill(space, t) });
+    if (isCrewOn()) return familyIcon(t, { kind: "space", size: HEADER_MARK, color: spaceFill(space, t) });
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
   }
 
@@ -2058,9 +2056,10 @@ export default class Agents extends View {
     return built;
   }
 
-  // A group's rows; when a lead in it folds, every row gets the chevron's gutter.
+  // A group's rows; with a lead in it, every row gets the chevron's gutter.
   groupRows(t, rows, ctx) {
-    const hasGutter = rows.some((r) => r.kind === "lead" && (r.children.length > 0 || ctx.model.tree(r.lead.address).length > 0));
+    // Any lead keeps the chevron's slot, folding or not, so every lead's icon and name line up.
+    const hasGutter = rows.some((r) => r.kind === "lead");
     return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter })));
   }
 
@@ -2133,23 +2132,23 @@ export default class Agents extends View {
       }
       case "machine": {
         const kind = g.machine ? "remote" : "machine";
-        const mark = isCrewOn() ? familyIcon(t, { kind, size: 12 }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
+        const mark = isCrewOn() ? familyIcon(t, { kind, size: HEADER_MARK }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
         return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
       }
       case "space": {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
-        const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12 }) : this.spaceMark(t, g.space);
+        const mark = g.isWorktree ? this.worktreeMark(t, { color, size: isCrewOn() ? HEADER_MARK : 12 }) : this.spaceMark(t, g.space);
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID))];
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
-        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", size: 12 }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", size: HEADER_MARK }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "status": {
         const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
         return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       }
       case "noLead":
-        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "nolead", size: 12 }) : svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "nolead", size: HEADER_MARK }) : svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
         return [this.header(t, g, { mark: null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "section": {

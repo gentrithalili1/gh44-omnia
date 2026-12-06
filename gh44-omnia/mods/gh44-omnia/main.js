@@ -61,6 +61,17 @@ const focusOpenNewAgent = () => {
 };
 
 const NO_MENU_ROW = -1;
+// The menu's search field: ↑↓ move the highlight (wrapping), ↵ picks, Esc closes; typing still searches.
+const PICK_CONTEXT = "PickMenu";
+const PICK_KEYS = [
+  { keystroke: "up", action: "pick-prev" },
+  { keystroke: "down", action: "pick-next" },
+  { keystroke: "enter", action: "pick-enter" },
+  { keystroke: "escape", action: "pick-close" },
+].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` }));
+// A menu closed from the keyboard (a pick or Esc): { store, at }. The New agent box (gh44-agents)
+// puts the keyboard back on the chip that opened it.
+const PICK_CLOSED_STORE = "omnia.pick.closed";
 const GITHUB_URL = "https://github.com";
 // A strip button that waits (an Overview ticket still loading, or one that did not load).
 const DISABLED_OPACITY = 0.5;
@@ -606,7 +617,7 @@ const agentSince = (agent) => {
 const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
 // The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent.
-const NEW_AGENT_BOX = { width: 560 };
+const NEW_AGENT_BOX = { width: 620 };
 
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
@@ -705,6 +716,7 @@ export default class Hub extends View {
       this.resetMenuStep();
       this.menuListOffset = 0;
       this.menuHandle = cx.focus_handle();
+      cx.bind_keys(PICK_KEYS);
       this.menuScroll = ScrollHandle.new();
       this.optionScroll = ScrollHandle.new();
       // Without a search box to type in, the menu itself takes the keyboard for ↑/↓/↵.
@@ -2183,19 +2195,38 @@ export default class Hub extends View {
   }
 
   handleMenuKey(e, cx) {
+    if (e.key !== "down" && e.key !== "up" && e.key !== "enter" && e.key !== "escape") return;
+    cx.stop_propagation();
+    this.handleMenuStep(e.key, cx);
+  }
+
+  // ↑↓ move the highlight and wrap at the ends (no row yet: ↓ the first, ↑ the last); only
+  // pickable rows are registered, so headers and disabled rows are skipped. ↵ picks, Esc closes.
+  /** @param {"up" | "down" | "enter" | "escape"} key @param {import("gpui-kit").Context} cx */
+  handleMenuStep(key, cx) {
+    if (key === "escape") {
+      this.closeMenu();
+      return;
+    }
     const count = this.menuItems.length;
     if (count === 0) return;
-    const move = (step) => {
-      this.menuIndex = Math.max(0, Math.min(count - 1, this.menuIndex + step));
-      const scroll = this.menuItems[this.menuIndex]?.scroll;
-      if (scroll) scroll.handle.scroll_to_item(scroll.index);
-    };
-    if (e.key === "down") move(1);
-    else if (e.key === "up") move(-1);
-    else if (e.key === "enter") this.menuItems[this.menuIndex]?.onClick(cx);
-    else return;
-    cx.stop_propagation();
+    if (key === "enter") {
+      this.menuItems[this.menuIndex]?.onClick(cx);
+      cx.notify();
+      return;
+    }
+    const step = key === "down" ? 1 : -1;
+    const from = this.menuIndex;
+    this.menuIndex = from < 0 || from >= count ? (step > 0 ? 0 : count - 1) : (from + step + count) % count;
+    const scroll = this.menuItems[this.menuIndex]?.scroll;
+    if (scroll) scroll.handle.scroll_to_item(scroll.index);
     cx.notify();
+  }
+
+  // Closes the menu after a pick or Esc and says so: a box that opened it from the keyboard takes it back.
+  closeMenu() {
+    setShared(PICK_CLOSED_STORE, { store: props().menu?.store ?? null, at: Date.now() });
+    closeOverlay(props().overlay);
   }
 
   matchesMenuSearch(label) {
@@ -2220,7 +2251,7 @@ export default class Hub extends View {
         onClick: () => {
           const next = def.isMulti ? (isChecked ? value.filter((v) => v !== o.value) : [...value, o.value]) : o.value;
           patchFilters({ store, patch: { [def.field]: next } });
-          if (!def.isMulti && !props().menu.isFilterList) closeOverlay(props().overlay);
+          if (!def.isMulti && !props().menu.isFilterList) this.closeMenu();
         },
       });
     });
@@ -2530,6 +2561,11 @@ export default class Hub extends View {
     const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MENU_FOOTER_HEIGHT : 0);
     return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8)
       .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
+      .key_context(PICK_CONTEXT)
+      .on_action("pick-prev", (_e, cx) => this.handleMenuStep("up", cx))
+      .on_action("pick-next", (_e, cx) => this.handleMenuStep("down", cx))
+      .on_action("pick-enter", (_e, cx) => this.handleMenuStep("enter", cx))
+      .on_action("pick-close", (_e, cx) => this.handleMenuStep("escape", cx))
       .when(hasSearch, (el) => el.child(this.menuSearchBox()))
       .child(v_flex().id("hub-menu-list").h(listHeight).overflow_y_scrollbar().track_scroll(this.menuScroll).children(rows))
       .when(isMulti, (el) => el.child(div().h(1).flex_none().bg(t.border)).child(this.multiFooter({ store: menu.store, def: groups[0] })));

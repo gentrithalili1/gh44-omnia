@@ -4,7 +4,7 @@ import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
   getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, NO_LEAD, AS_LEAD,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
-  AUTO_REPO, DEFAULT_NAME, RECENT_MAX,
+  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 /** @type {import("../gh44-omnia/mods/gh44-agents/newAgent.js").SpaceRepo[]} */
@@ -279,4 +279,33 @@ test("isNewAgentOpen: a box is open while its beat is fresh", async () => {
   assert.equal(isNewAgentOpen({ state: { overlay: "o1", alive: 1000 }, now: 1000 + NEW_AGENT_BEAT_MS * 3 }), false);
   assert.equal(isNewAgentOpen({ state: null, now: 1000 }), false);
   assert.equal(isNewAgentOpen({ state: { overlay: "o1" }, now: 1000 }), false);
+});
+
+test("getPopupAt: under the part, left-aligned; flipped above when only that fits; kept in the window", () => {
+  const viewport = { width: 1200, height: 800 };
+  const chip = { left: 400, top: 300, width: 80, height: 26 };
+  assert.deepEqual(getPopupAt({ anchor: chip, width: 300, height: 260, viewport }), { x: 400, y: 300 + 26 + POPUP_GAP });
+  const low = { ...chip, top: 650 };
+  assert.deepEqual(getPopupAt({ anchor: low, width: 300, height: 260, viewport }), { x: 400, y: 650 - POPUP_GAP - 260 });
+  // Fits neither side: the roomier one, inside the window.
+  const mid = { ...chip, top: 380 };
+  assert.deepEqual(getPopupAt({ anchor: mid, width: 300, height: 600, viewport }), { x: 400, y: 800 - 600 - POPUP_MARGIN });
+  // Near the right edge: moved left so it stays on screen.
+  assert.equal(getPopupAt({ anchor: { ...chip, left: 1100 }, width: 300, height: 200, viewport }).x, 1200 - 300 - POPUP_MARGIN);
+  // No window size: simply under the part. No part: centred.
+  assert.deepEqual(getPopupAt({ anchor: chip, width: 300, height: 260, viewport: null }), { x: 400, y: 331 });
+  assert.deepEqual(getPopupAt({ anchor: null, width: 300, height: 200, viewport }), { x: 450, y: 300 });
+});
+
+test("getMenuStep and getTabStep wrap at both ends and start from no row", () => {
+  assert.equal(getMenuStep({ index: 0, step: 1, count: 3 }), 1);
+  assert.equal(getMenuStep({ index: 2, step: 1, count: 3 }), 0);
+  assert.equal(getMenuStep({ index: 0, step: -1, count: 3 }), 2);
+  assert.equal(getMenuStep({ index: -1, step: 1, count: 3 }), 0);
+  assert.equal(getMenuStep({ index: -1, step: -1, count: 3 }), 2);
+  assert.equal(getMenuStep({ index: 5, step: 1, count: 3 }), 0);
+  assert.equal(getMenuStep({ index: 0, step: 1, count: 0 }), -1);
+  assert.equal(getTabStep({ index: 6, isBack: false, count: 7 }), 0);
+  assert.equal(getTabStep({ index: 0, isBack: true, count: 7 }), 6);
+  assert.equal(getTabStep({ index: -1, isBack: false, count: 7 }), 0);
 });

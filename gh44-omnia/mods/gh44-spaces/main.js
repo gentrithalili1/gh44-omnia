@@ -52,7 +52,7 @@ const MENU_FRAME = 12;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // The agents mod's New agent box: it owns the form and starts Claude.
-const NEW_AGENT_BOX = { width: 560 };
+const NEW_AGENT_BOX = { width: 620 };
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {

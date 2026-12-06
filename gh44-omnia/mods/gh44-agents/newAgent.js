@@ -444,3 +444,45 @@ export const isNewAgentOpen = ({ state, now }) => {
   const alive = /** @type {{ alive?: unknown } | null} */ (state)?.alive;
   return typeof alive === "number" && now - alive < NEW_AGENT_BEAT_MS * 3;
 };
+
+// A popup's gap to the part it opens from, and the least room it keeps from the window's edges.
+export const POPUP_GAP = 5;
+export const POPUP_MARGIN = 8;
+
+/** @typedef {{ left: number, top: number, width: number, height: number }} PartBox */
+
+// Where a popup opens (window pixels): under its part, left-aligned to it; above it when it fits
+// there and not below; else on the roomier side, kept inside the window. With no part box (it
+// was never pressed or hovered), centred. With no window size, simply under the part.
+/** @param {{ anchor: PartBox | null, width: number, height: number, viewport: { width: number, height: number } | null }} params @returns {{ x: number, y: number }} */
+export const getPopupAt = ({ anchor, width, height, viewport }) => {
+  if (!anchor) {
+    if (!viewport) return { x: POPUP_MARGIN, y: POPUP_MARGIN };
+    return { x: Math.max(0, Math.round((viewport.width - width) / 2)), y: Math.max(0, Math.round((viewport.height - height) / 2)) };
+  }
+  const below = anchor.top + anchor.height + POPUP_GAP;
+  const above = anchor.top - POPUP_GAP - height;
+  if (!viewport) return { x: Math.max(0, anchor.left), y: below };
+  const maxX = Math.max(POPUP_MARGIN, viewport.width - width - POPUP_MARGIN);
+  const x = Math.min(Math.max(POPUP_MARGIN, anchor.left), maxX);
+  const roomBelow = viewport.height - POPUP_MARGIN - below;
+  const roomAbove = anchor.top - POPUP_GAP - POPUP_MARGIN;
+  if (roomBelow >= height) return { x, y: below };
+  if (roomAbove >= height) return { x, y: above };
+  const maxY = Math.max(POPUP_MARGIN, viewport.height - height - POPUP_MARGIN);
+  return { x, y: roomBelow >= roomAbove ? Math.min(below, maxY) : Math.max(POPUP_MARGIN, above) };
+};
+
+// A menu's next highlighted row for ↑ (-1) or ↓ (+1): it wraps at either end. From no row (-1),
+// ↓ goes to the first and ↑ to the last. Only pickable rows count: headers and disabled rows are
+// never in the list.
+/** @param {{ index: number, step: number, count: number }} params */
+export const getMenuStep = ({ index, step, count }) => {
+  if (count <= 0) return -1;
+  if (index < 0 || index >= count) return step > 0 ? 0 : count - 1;
+  return (index + step + count) % count;
+};
+
+// The box's Tab order: from the focused stop (-1: none) one step forward or back, wrapping.
+/** @param {{ index: number, isBack: boolean, count: number }} params */
+export const getTabStep = ({ index, isBack, count }) => getMenuStep({ index, step: isBack ? -1 : 1, count });

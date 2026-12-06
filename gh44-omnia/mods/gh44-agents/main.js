@@ -26,7 +26,7 @@ import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
-  NO_LEAD, AS_LEAD,
+  NO_LEAD, AS_LEAD, getPopupAt, getMenuStep, getTabStep,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
@@ -73,7 +73,7 @@ const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MEN
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const RENAME_BOX = { width: 360, height: 150 };
 // Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
-const NEW_AGENT_BOX = { width: 560 };
+const NEW_AGENT_BOX = { width: 620 };
 // The repo menu: a search, then a list that scrolls.
 const REPO_MENU_BOX = { width: 280, height: 380 };
 // Recent repos the box shows (newAgent.js keeps RECENT_MAX).
@@ -88,6 +88,9 @@ const REPO_PICK_STORE = "omnia.agents.new.repo";
 // The agent type: on its own, as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const CHECKOUT_PICK_STORE = "omnia.agents.new.checkout";
+// A picker closed from the keyboard (a pick or Esc): { store, at }. The box puts the keyboard back
+// on the chip that opened it. gh44-omnia's select menu writes it too.
+const PICK_CLOSED_STORE = "omnia.pick.closed";
 // hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
 const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
@@ -101,9 +104,12 @@ const START_CHILD_MS = 120_000;
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5, title: 24, line: 7 };
 // The agent type menu, a small agents list: its width, a row, the "Under a lead" header, the line
 // under the types, the search box and padding, its cap.
-const TYPE_MENU = { width: 300, row: 30, header: 28, line: 9, search: 36, padding: 14, max: 440 };
+// A crowned row (Lead, a lead) is taller, its icon lower, so the crown clears the row above.
+const TYPE_MENU = { width: 300, row: 30, crownRow: 34, crownPad: 6, preview: 27, header: 28, line: 9, search: 36, padding: 14, max: 440 };
 // The agent icon in the type part of the destination line.
 const TYPE_CHIP_ICON = 13;
+// The widest a lead's name gets in the type chip, so the destination stays on one line; its tip has it whole.
+const LEAD_NAME_MAX = 170;
 // omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
 // It lists the repos folder's repos for the Repo select too.
 const OPEN_WORK = "omnia-work";
@@ -137,6 +143,27 @@ const TASK_KEYS = [
   { keystroke: "enter", action: "task-start" },
   { keystroke: "shift-enter", action: "task-newline" },
 ].map((k) => ({ ...k, context: `${TASK_CONTEXT} > Input` }));
+// The box's Tab order (boxStops): Tab and ⇧Tab walk it, in the task too (where Tab would insert a
+// tab), except while the skills list shows: there Tab picks a skill.
+const BOX_CONTEXT = "NewAgentBox";
+const BOX_KEYS = [
+  { keystroke: "tab", action: "box-next", context: BOX_CONTEXT },
+  { keystroke: "shift-tab", action: "box-prev", context: BOX_CONTEXT },
+  { keystroke: "tab", action: "box-next", context: `${TASK_CONTEXT} > Input` },
+  { keystroke: "shift-tab", action: "box-prev", context: `${TASK_CONTEXT} > Input` },
+];
+// A picker's search field: ↑↓ move the highlight, ↵ picks, Esc closes; typing still searches.
+const PICK_CONTEXT = "PickMenu";
+const PICK_KEYS = [
+  { keystroke: "up", action: "pick-prev" },
+  { keystroke: "down", action: "pick-next" },
+  { keystroke: "enter", action: "pick-enter" },
+  { keystroke: "escape", action: "pick-close" },
+].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` }));
+// Keys on a focused chip that open its picker.
+const CHIP_OPEN_KEYS = ["enter", "space", "down"];
+// A see-through border, so a chip's focus ring doesn't move it.
+const NO_RING = "#00000000";
 
 const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -851,10 +878,11 @@ export default class Agents extends View {
 
   // Indented under a parent: a line in the parent's colour runs down; each child branches off it
   // with a rounded elbow, and the line ends at the last child. Rows start right of the elbow.
-  kids(nodes, { color, indent = 16, guide = 5 }) {
+  // isContinued: more children follow in another call, so the line runs past the last one.
+  kids(nodes, { color, indent = 16, guide = 5, isContinued = false }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     return v_flex().ml(indent).children(nodes.map((n, i) => v_flex().relative().children(n.els)
-      .when(i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
+      .when(isContinued || i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
       .child(div().absolute().left(guide).top(0).w(ELBOW_W + LINE_W).h(n.mid)
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
@@ -1199,15 +1227,23 @@ export default class Agents extends View {
   }
 
   // A small box's footer: a hint, Cancel and the main button (off until it can run).
-  boxFooter(t, { hint, label, isReady = true, onSave }) {
+  // stops: Cancel's and the main button's focus handles, for a box with a Tab order (↵ or Space press them).
+  /** @param {any} t @param {{ hint: string, label: string, isReady?: boolean, onSave: () => void, stops?: { cancel: import("gpui-kit").FocusHandle, start: import("gpui-kit").FocusHandle } | null }} params */
+  boxFooter(t, { hint, label, isReady = true, onSave, stops = null }) {
+    const handleCancel = () => closeOverlay(props().overlay);
+    /** @param {any} el @param {import("gpui-kit").FocusHandle | undefined} handle @param {() => void} onPress */
+    const stopOf = (el, handle, onPress) => (handle
+      ? el.track_focus(handle).border(1).border_color(handle.is_focused() ? t.accent : NO_RING)
+        .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); onPress(); } })
+      : el);
     return h_flex().mt(2).gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(hint))
-      .child(div().id("box-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-        .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-      .child(div().id("box-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+      .child(stopOf(div().id("box-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+        .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(handleCancel).child("Cancel"), stops?.cancel, handleCancel))
+      .child(stopOf(div().id("box-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
         .bg(t.solid).text_color(t.solid_foreground).opacity(isReady ? 1 : 0.5)
         .when(isReady, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(() => onSave()))
-        .child(label));
+        .child(label), stops?.start, () => { if (isReady) onSave(); }));
   }
 
   field(t, { label, hint, input, isFocused = true }) {
@@ -1352,19 +1388,14 @@ export default class Agents extends View {
     /** @type {Record<"repo" | "lead" | "checkout", string | null>} */
     this.taken = { repo: null, lead: null, checkout: null };
     const spaceRepos = readSpaceRepos();
-    const leadRow = lead ? readModel({ isCollapsed: false }).leads.find((l) => l.address === lead && isLocal(l.address)) ?? null : null;
-    const prefill = (() => {
-      if (row && this.rowRepoName) return { repo: this.rowRepoName, why: `${row.target?.label ?? "the row"}'s repo` };
-      if (leadRow) {
-        const leadRepo = getDefaultRepo({ space: leadRow.space, spaceRepos }).repo;
-        if (leadRepo !== AUTO_REPO) return { repo: leadRepo, why: "lead's repo" };
-      }
-      return getDefaultRepo({ space, spaceRepos, recent: getNewAgentSettings().recent });
-    })();
+    // The repo and the lead are separate picks: a lead never sets the repo, nor its hint.
+    const prefill = row && this.rowRepoName
+      ? { repo: this.rowRepoName, why: `${row.target?.label ?? "the row"}'s repo` }
+      : getDefaultRepo({ space, spaceRepos, recent: getNewAgentSettings().recent });
     this.repo = prefill.repo;
     /** @type {string | null} */
     this.repoWhy = prefill.why;
-    this.isRepoPicked = Boolean(row || leadRow);
+    this.isRepoPicked = Boolean(row);
     // Where it opens: on its own (a new tab or space), as a lead, or a lead's address.
     this.leadValue = lead ?? NO_LEAD;
     // The checkout picked; null follows getDefaultCheckout.
@@ -1392,7 +1423,30 @@ export default class Agents extends View {
     this.skillIndex = 0;
     this.skillScroll = ScrollHandle.new();
     this.dismissedQuery = null;
-    cx.bind_keys([...SKILL_KEYS, ...TASK_KEYS]);
+    cx.bind_keys([...SKILL_KEYS, ...TASK_KEYS, ...BOX_KEYS]);
+    // The box's chips and buttons, for Tab (boxStops) and the focus ring.
+    /** @type {Record<"repo" | "branch" | "checkout" | "type" | "cancel" | "start", import("gpui-kit").FocusHandle>} */
+    this.stops = { repo: cx.focus_handle(), branch: cx.focus_handle(), checkout: cx.focus_handle(), type: cx.focus_handle(), cancel: cx.focus_handle(), start: cx.focus_handle() };
+    this.recentStops = Array.from({ length: RECENT_SHOWN }, () => cx.focus_handle());
+    this.isBranchFocused = false;
+    this.branchInput.on("focus", (_e, cx) => { this.isBranchFocused = true; cx.notify(); });
+    this.branchInput.on("blur", (_e, cx) => { this.isBranchFocused = false; cx.notify(); });
+    // Each part's box (window pixels), kept from the pointer: its picker opens under it.
+    /** @type {Record<string, import("./newAgent.js").PartBox>} */
+    this.partBoxes = {};
+    // The chip a picker opened from by keyboard, and its store: the keyboard goes back to it on close.
+    /** @type {{ stop: "repo" | "checkout" | "type", store: string } | null} */
+    this.openedFrom = null;
+    this.closedAt = /** @type {{ at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE))?.at ?? null;
+    cx.timer.every(FOCUS_POLL_MS, (cx) => {
+      const closed = /** @type {{ store?: unknown, at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE));
+      if (!closed || closed.at === this.closedAt) return;
+      this.closedAt = closed.at;
+      if (!this.openedFrom || closed.store !== this.openedFrom.store) return;
+      this.stops[this.openedFrom.stop].focus();
+      this.openedFrom = null;
+      cx.notify();
+    });
     // A new /word starts the list at its top.
     this.taskInput.on("change", (_e, cx) => {
       const key = this.queryKey();
@@ -1655,7 +1709,7 @@ export default class Agents extends View {
     const extra = groups.length > 1 ? groups.reduce((sum, g) => sum + (g.title ? PICK_MENU.title : PICK_MENU.line), 0) : 0;
     const rows = groups.reduce((sum, g) => sum + g.options.length, 0);
     const height = Math.min(PICK_MENU.max, rows * PICK_MENU.row + extra + PICK_MENU.padding + PICK_MENU.search);
-    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    const at = this.popupAt({ anchor, width: PICK_MENU.width, height });
     openOverlay({
       mod: "gh44-omnia", kind: "popup", width: PICK_MENU.width, height, at,
       props: { menu: { store, groups: groups.map((g) => ({ ...g, field: "value", isMulti: false })), anchor, align: "left", height } },
@@ -1668,29 +1722,62 @@ export default class Agents extends View {
     const value = this.newAgentRepo();
     setShared(REPO_PICK_STORE, { value, box: this.boxId });
     this.taken.repo = value;
-    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    const at = this.popupAt({ anchor, ...REPO_MENU_BOX });
     openOverlay({ mod: "gh44-agents", kind: "popup", ...REPO_MENU_BOX, at, props: { repoMenu: { value, listed: this.listedRepos, box: this.boxId } } });
+  }
+
+  // Where a picker opens: under its part (flipped above when only that fits), inside the window.
+  /** @param {{ anchor: import("./newAgent.js").PartBox | null, width: number, height: number }} params */
+  popupAt({ anchor, width, height }) {
+    return getPopupAt({ anchor, width, height, viewport: this.viewport ?? null });
+  }
+
+  // Keeps a part's box from the pointer (a press on it or anywhere else, a move over it), on the
+  // view, not in a render's closure: the box redraws as agents change, between a press and its click.
+  /** @param {any} el @param {string} id */
+  rememberPart(el, id) {
+    /** @param {import("gpui-kit").MouseButtonEvent | import("gpui-kit").MouseMoveEvent} e */
+    const keep = (e) => {
+      if (e.local_position && e.bounds) this.partBoxes[id] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+    };
+    return el.on_mouse_move(keep).on_mouse_down_out(keep);
+  }
+
+  // A chip in the Tab order: its focus ring, and ↵, Space or ↓ open its picker.
+  /** @param {any} el @param {any} t @param {{ stop: "repo" | "checkout" | "type", store: string, onOpen: (anchor: any, cx: import("gpui-kit").Context) => void, partId: string }} params */
+  focusChip(el, t, { stop, store, onOpen, partId }) {
+    const handle = this.stops[stop];
+    return el.track_focus(handle).border(1).border_color(handle.is_focused() ? t.accent : NO_RING)
+      .on_key_down((e, cx) => {
+        if (!CHIP_OPEN_KEYS.includes(e.key)) return;
+        cx.stop_propagation();
+        this.openedFrom = { stop, store };
+        onOpen(this.partBoxes[partId] ?? null, cx);
+      });
   }
 
   // A part of the destination line: an icon, its text and, when it is a pick, a chevron. The repo's
   // is boxed. onOpen gets the part's box from its mouse down.
   // mark: an element in place of the icon (the agent's own program icon). trail: an element after the text.
-  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null }} params */
-  destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null }) {
-    let anchor = null;
-    return h_flex().id(`dest-${id}`).h(26).px(8).gap(6).items_center().rounded(6)
+  // focus: the chip's place in the Tab order (focusChip).
+  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null, focus?: { stop: "repo" | "checkout" | "type", store: string } | null }} params */
+  destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null, focus = null }) {
+    const partId = `dest-${id}`;
+    const isFocused = Boolean(focus) && this.stops[focus?.stop ?? "repo"].is_focused();
+    return h_flex().id(partId).h(26).px(8).gap(6).items_center().rounded(6)
       .when(isShrinking, (el) => el.flex_shrink(1).min_w(0))
       .when(!isShrinking, (el) => el.flex_none())
-      .when(isBoxed, (el) => el.border(1).border_color(t.input).bg(t.background).font_medium())
-      .when(Boolean(onOpen), (el) => el.cursor_pointer().hover((s) => (isBoxed ? s.border_color(t.muted) : s.bg(t.selected)))
+      .when(Boolean(focus && onOpen), (el) => this.focusChip(el, t, { stop: focus?.stop ?? "repo", store: focus?.store ?? "", onOpen: onOpen ?? (() => {}), partId }))
+      .when(isBoxed, (el) => el.border(1).border_color(isFocused ? t.accent : t.input).bg(t.background).font_medium())
+      .when(Boolean(onOpen), (el) => this.rememberPart(el, partId).cursor_pointer().hover((s) => (isBoxed ? s.border_color(t.muted) : s.bg(t.selected)))
         .on_mouse_down("left", (e, cx) => {
-          anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+          if (e.local_position && e.bounds) this.partBoxes[partId] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
           cx.stop_propagation();
         })
-        .on_click((_e, cx) => { cx.stop_propagation(); onOpen?.(anchor, cx); }))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openedFrom = null; onOpen?.(this.partBoxes[partId] ?? null, cx); }))
       .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
       .child(mark ?? svg(iconPath).size(13).flex_none().text_color(iconColor ?? color ?? t.dim))
-      .child(div().min_w(0).truncate().text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
+      .child((trail ? div().flex_none() : div().min_w(0).truncate()).text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
       .when(Boolean(trail), (el) => el.child(trail))
       .when(Boolean(onOpen), (el) => el.child(svg(icon("chevron")).size(10).flex_none().text_color(t.unknown)));
   }
@@ -1720,26 +1807,28 @@ export default class Agents extends View {
   checkoutPart(t, { value, worktree }) {
     /** @param {any} anchor @param {import("gpui-kit").Context} cx */
     const onOpen = (anchor, cx) => this.openCheckoutPick({ anchor, cx });
+    const focus = { stop: /** @type {const} */ ("checkout"), store: CHECKOUT_PICK_STORE };
     if (value === NEW_WORKTREE) {
-      let anchor = null;
+      const partId = "dest-worktree";
+      const pick = div().id("worktree-pick").role("button").accessibility_label("Checkout").tooltip("Checkout")
+        .size(20).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.bg(t.selected).text_color(t.foreground))
+        .on_mouse_down("left", (e, cx) => {
+          if (e.local_position && e.bounds) this.partBoxes[partId] = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+          cx.stop_propagation();
+        })
+        .on_click((_e, cx) => { cx.stop_propagation(); onOpen(this.partBoxes[partId] ?? null, cx); })
+        .child(svg(icon("chevron")).size(10));
       return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_none().items_center().rounded(6).bg(`${t.accent}1F`)
         .child(svg(icon("worktree-new")).size(13).flex_none().text_color(t.accent))
         .child(div().w(150).on_mouse_down("left", stop)
           .child(Input.new(this.branchInput).w_full().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground)))
-        .child(div().id("worktree-pick").role("button").accessibility_label("Checkout").tooltip("Checkout")
-          .size(20).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim).cursor_pointer()
-          .hover((s) => s.bg(t.selected).text_color(t.foreground))
-          .on_mouse_down("left", (e, cx) => {
-            anchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
-            cx.stop_propagation();
-          })
-          .on_click((_e, cx) => { cx.stop_propagation(); onOpen(anchor, cx); })
-          .child(svg(icon("chevron")).size(10)));
+        .child(this.rememberPart(this.focusChip(pick, t, { ...focus, onOpen, partId }), partId));
     }
-    if (worktree) return this.destPart(t, { id: "checkout", iconPath: checkoutIcon(value), text: worktree.branch, isMono: true, isShrinking: true, onOpen });
+    if (worktree) return this.destPart(t, { id: "checkout", iconPath: checkoutIcon(value), text: worktree.branch, isMono: true, isShrinking: true, onOpen, focus });
     return this.destPart(t, {
       id: "checkout", iconPath: checkoutIcon(value), iconColor: value === LEAD_CHECKOUT ? t.ansi3 : null,
-      text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen,
+      text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen, focus,
     });
   }
 
@@ -1780,6 +1869,7 @@ export default class Agents extends View {
         .child(this.destPart(t, {
           id: "repo", iconPath: isAuto ? chromeIcon("search") : icon("repo"), text: isAuto ? "Auto" : repo, isBoxed: true,
           onOpen: (anchor) => this.openRepoMenu(anchor), tip: isAuto ? "Claude picks the repo from the task" : null,
+          focus: { stop: "repo", store: REPO_PICK_STORE },
         }))
         .child(this.destSep(t, "/"))
         .child(this.checkoutPart(t, checkout))
@@ -1798,17 +1888,23 @@ export default class Agents extends View {
     return agents().find((a) => a.program?.key === "claude")?.program ?? null;
   }
 
-  // The agent type part, as the agents list shows that agent: "Agent", a crowned "Lead", or a
-  // sub-agent's smaller icon with its lead's crown and name after it.
+  // The agent type part, as the agents list shows that agent: "Agent", a crowned "Lead" (set lower,
+  // so its crown stays in the chip), or a sub-agent's smaller icon with "Under 👑 <lead>": only the
+  // lead's name gets cut, and the chip's tip says it whole.
   /** @param {any} t @param {{ program: any, asLead: boolean, lead: { name: string } | null, onOpen: (anchor: any) => void }} params */
   typePart(t, { program, asLead, lead, onOpen }) {
+    const focus = { stop: /** @type {const} */ ("type"), store: LEAD_PICK_STORE };
     if (!lead) {
-      return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON }), text: asLead ? "Lead" : "Agent", onOpen });
+      const mark = div().flex_none().pt(asLead ? 4 : 0).child(this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON }));
+      return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark, text: asLead ? "Lead" : "Agent", onOpen, focus });
     }
-    const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center().text_size(11.5).text_color(t.unknown)
+    const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center()
       .child(svg(icon("crown")).size(LEAD_CROWN).flex_none().text_color(t.ansi3))
-      .child(div().min_w(0).truncate().child(lead.name));
-    return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, size: TYPE_CHIP_ICON - 1 }), text: "Agent", trail, isShrinking: true, onOpen });
+      .child(div().min_w(0).max_w(LEAD_NAME_MAX).truncate().text_size(12.5).text_color(t.foreground).child(lead.name));
+    return this.destPart(t, {
+      id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, size: SUB_AGENT_ICON - 1 }), text: "Under",
+      color: t.muted, trail, isShrinking: true, onOpen, focus, tip: `Under ${lead.name}`,
+    });
   }
 
   // A repo's mark: its first letters on a tint of a theme color picked by its name.
@@ -1837,13 +1933,17 @@ export default class Agents extends View {
           .on_click((_e, cx) => { void changeNewAgentFile({ kind: "clearRecent" }).then(() => cx.notify()); })
           .child("Clear")))
       .child(h_flex().gap(6).items_center().min_w(0)
-        .children(recent.map((repo) => {
+        .children(recent.map((repo, i) => {
           const isOn = repo === current;
-          return h_flex().id(`recent-${repo}`).h(26).pl(5).pr(2).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).border(1)
-            .border_color(isOn ? t.input : t.border).bg(isOn ? t.selected : t.popover).cursor_pointer()
+          const handle = this.recentStops[i];
+          /** @param {import("gpui-kit").Context} cx */
+          const handlePick = (cx) => { this.setRepo({ repo, why: null }); this.isRepoPicked = true; cx.notify(); };
+          return h_flex().id(`recent-${repo}`).track_focus(handle)
+            .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); handlePick(cx); } }).h(26).pl(5).pr(2).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).border(1)
+            .border_color(handle.is_focused() ? t.accent : isOn ? t.input : t.border).bg(isOn ? t.selected : t.popover).cursor_pointer()
             .hover((s) => s.bg(t.hover))
             .on_mouse_down("left", stop)
-            .on_click((_e, cx) => { this.setRepo({ repo, why: null }); this.isRepoPicked = true; cx.notify(); })
+            .on_click((_e, cx) => handlePick(cx))
             .child(this.repoMonogram(t, repo))
             .child(div().min_w(0).max_w(150).truncate().text_size(12).text_color(isOn ? t.foreground : t.muted).child(repo))
             .when(open.has(repo), (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done)))
@@ -1856,6 +1956,31 @@ export default class Agents extends View {
         })));
   }
 
+  // The box's Tab order: task, repo, checkout (a new worktree's branch, then its pick), agent type,
+  // the Recent repos, Cancel, Start. On a machine: task, Cancel, Start.
+  boxStops() {
+    const { machine } = props().newAgent;
+    /** @param {import("gpui-kit").FocusHandle} h */
+    const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
+    const task = { focus: () => this.taskInput.focus(), isFocused: () => Boolean(this.isTaskFocused) };
+    const footer = [of(this.stops.cancel), of(this.stops.start)];
+    if (machine !== null && machine !== undefined) return [task, ...footer];
+    const isNewWorktree = this.checkoutState().value === NEW_WORKTREE;
+    const branch = { focus: () => this.branchInput.focus(), isFocused: () => Boolean(this.isBranchFocused) };
+    const recentCount = Math.min(RECENT_SHOWN, getNewAgentSettings().recent.length);
+    return [
+      task, of(this.stops.repo), ...(isNewWorktree ? [branch] : []), of(this.stops.checkout), of(this.stops.type),
+      ...this.recentStops.slice(0, recentCount).map(of), ...footer,
+    ];
+  }
+
+  /** @param {boolean} isBack */
+  moveBoxFocus(isBack) {
+    const stops = this.boxStops();
+    const next = getTabStep({ index: stops.findIndex((s) => s.isFocused()), isBack, count: stops.length });
+    stops[next]?.focus();
+  }
+
   renderNewAgent(t) {
     const { machine } = props().newAgent;
     const isMachine = machine !== null && machine !== undefined;
@@ -1864,7 +1989,15 @@ export default class Agents extends View {
     this.syncPicks();
     this.syncBranch();
     const block = this.newAgentBlock();
+    // The window's size, for where pickers fit (getPopupAt).
+    const gpuiWindow = /** @type {any} */ (globalThis).window;
+    this.viewport = typeof gpuiWindow?.viewport_size === "function" ? gpuiWindow.viewport_size() : null;
+    /** @param {boolean} isBack @param {import("gpui-kit").Context} cx */
+    const handleTab = (isBack, cx) => { this.moveBoxFocus(isBack); cx.notify(); };
     return v_flex().id("new-agent").w_full().p(16).gap(12).bg(t.popover).text_size(12.5)
+      .key_context(BOX_CONTEXT)
+      .on_action("box-next", (_e, cx) => handleTab(false, cx))
+      .on_action("box-prev", (_e, cx) => handleTab(true, cx))
       .on_window_mouse_move((e, cx) => {
         if (!this.taskDrag) return;
         if (e.pressed_button !== "left") { this.taskDrag = null; cx.notify(); return; }
@@ -1883,7 +2016,7 @@ export default class Agents extends View {
         const recent = this.recentRepos(t);
         return recent ? el.child(recent.mt(4)) : el;
       })
-      .child(this.boxFooter(t, { hint: block ?? "", label: "Start ↵", isReady: !block, onSave: () => this.handleNewAgent() }));
+      .child(this.boxFooter(t, { hint: block ?? "", label: "Start ↵", isReady: !block, onSave: () => this.handleNewAgent(), stops: this.stops }));
   }
 
   // The repo menu (props().repoMenu): Auto first, the pinned repos, then each folder's, which folds.
@@ -1891,11 +2024,10 @@ export default class Agents extends View {
   /** @param {import("gpui-kit").Context} cx */
   initRepoMenu(cx) {
     this.repoSearch = InputState.new({ placeholder: "Search repos" });
-    this.repoSearch.on("change", (_e, cx) => cx.notify());
-    this.repoSearch.on("submit", () => {
-      const first = this.repoMenuRepos()[0];
-      if (first) this.handlePickRepo(first);
-    });
+    // The highlighted row: the pick at first, the top match after a search.
+    this.repoIndex = -1;
+    this.repoSearch.on("change", (_e, cx) => { this.repoIndex = 0; cx.notify(); });
+    cx.bind_keys(PICK_KEYS);
     this.repoSearch.focus();
     this.repoMenuScroll = ScrollHandle.new();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
@@ -1917,15 +2049,22 @@ export default class Agents extends View {
   /** @param {string} repo */
   handlePickRepo(repo) {
     setShared(REPO_PICK_STORE, { value: repo, box: props().repoMenu.box });
+    this.closePicker(REPO_PICK_STORE);
+  }
+
+  // Closes this picker and tells the box, which puts the keyboard back on the chip it opened from.
+  /** @param {string} store */
+  closePicker(store) {
+    setShared(PICK_CLOSED_STORE, { store, at: Date.now() });
     closeOverlay(props().overlay);
   }
 
-  /** @param {any} t @param {{ repo: string, isPinned: boolean, isOpen: boolean }} params */
-  repoMenuRow(t, { repo, isPinned, isOpen }) {
+  /** @param {any} t @param {{ repo: string, isPinned: boolean, isOpen: boolean, isActive?: boolean }} params */
+  repoMenuRow(t, { repo, isPinned, isOpen, isActive = false }) {
     const isAuto = repo === AUTO_REPO;
     const isOn = repo === props().repoMenu.value;
     return h_flex().id(`repo-${repo}`).h(28).flex_none().pl(9).pr(4).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(isOn ? t.selected : t.popover).hover((s) => s.bg(t.selected))
+      .bg(isOn ? t.selected : isActive ? t.hover : t.popover).hover((s) => s.bg(t.selected))
       .on_click(() => this.handlePickRepo(repo))
       .child(svg(isAuto ? chromeIcon("search") : icon("repo")).size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(isAuto ? "Auto" : repo))
@@ -1947,28 +2086,53 @@ export default class Agents extends View {
     const open = new Set(spaceRepos.map((s) => s.repo));
     const matches = new Set(this.repoMenuRepos());
     const groups = getRepoMenu({ listed, spaceRepos, pinned, collapsed });
-    const rows = [
-      ...(matches.has(AUTO_REPO) ? [this.repoMenuRow(t, { repo: AUTO_REPO, isPinned: false, isOpen: false })] : []),
-      ...groups.flatMap((g) => {
-        const shown = g.repos.filter((r) => matches.has(r));
-        if (shown.length === 0) return [];
-        const isFolded = g.isCollapsed && !query;
-        const header = h_flex().id(`group-${g.title}`).h(24).flex_none().mt(4).px(9).gap(5).items_center().rounded(5).text_size(10.5).text_color(t.dim)
-          .when(g.isFolder, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
-            .on_click((_e, cx) => { void changeNewAgentFile({ kind: "toggleFolder", folder: g.title }).then(() => cx.notify()); }))
-          .when(g.isFolder, (el) => el.child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10).flex_none()))
-          .when(!g.isFolder, (el) => el.child(svg(icon("pin")).size(10).flex_none()))
-          .child(div().flex_1().min_w(0).truncate().child(g.title))
-          .when(isFolded, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_color(t.unknown).child(String(shown.length))));
-        return [header, ...(isFolded ? [] : shown.map((repo) => this.repoMenuRow(t, { repo, isPinned: pinned.includes(repo), isOpen: open.has(repo) })))];
-      }),
-    ];
+    // The rows ↑↓ reach, in order, each with its place among the list's children (for scrolling).
+    /** @type {{ repo: string, child: number }[]} */
+    const pickable = [];
+    /** @type {({ kind: "repo", repo: string, isPinned: boolean, isOpen: boolean } | { kind: "header", el: any })[]} */
+    const rows = [];
+    /** @param {{ repo: string, isPinned: boolean, isOpen: boolean }} row */
+    const addRow = (row) => {
+      pickable.push({ repo: row.repo, child: rows.length });
+      rows.push({ kind: "repo", ...row });
+    };
+    if (matches.has(AUTO_REPO)) addRow({ repo: AUTO_REPO, isPinned: false, isOpen: false });
+    for (const g of groups) {
+      const shown = g.repos.filter((r) => matches.has(r));
+      if (shown.length === 0) continue;
+      const isFolded = g.isCollapsed && !query;
+      const header = h_flex().id(`group-${g.title}`).h(24).flex_none().mt(4).px(9).gap(5).items_center().rounded(5).text_size(10.5).text_color(t.dim)
+        .when(g.isFolder, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { void changeNewAgentFile({ kind: "toggleFolder", folder: g.title }).then(() => cx.notify()); }))
+        .when(g.isFolder, (el) => el.child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10).flex_none()))
+        .when(!g.isFolder, (el) => el.child(svg(icon("pin")).size(10).flex_none()))
+        .child(div().flex_1().min_w(0).truncate().child(g.title))
+        .when(isFolded, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_color(t.unknown).child(String(shown.length))));
+      rows.push({ kind: "header", el: header });
+      if (!isFolded) for (const repo of shown) addRow({ repo, isPinned: pinned.includes(repo), isOpen: open.has(repo) });
+    }
+    if (this.repoIndex < 0) this.repoIndex = Math.max(0, pickable.findIndex((r) => r.repo === props().repoMenu.value));
+    this.repoIndex = Math.min(this.repoIndex, Math.max(0, pickable.length - 1));
+    const active = pickable[this.repoIndex]?.repo ?? null;
+    const els = rows.map((r) => (r.kind === "repo" ? this.repoMenuRow(t, { ...r, isActive: r.repo === active }) : r.el));
+    /** @param {number} step @param {import("gpui-kit").Context} cx */
+    const move = (step, cx) => {
+      this.repoIndex = getMenuStep({ index: this.repoIndex, step, count: pickable.length });
+      const row = pickable[this.repoIndex];
+      if (row) this.repoMenuScroll.scroll_to_item(row.child);
+      cx.notify();
+    };
     return v_flex().id("repo-menu").size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
+      .key_context(PICK_CONTEXT)
+      .on_action("pick-prev", (_e, cx) => move(-1, cx))
+      .on_action("pick-next", (_e, cx) => move(1, cx))
+      .on_action("pick-enter", () => { if (active) this.handlePickRepo(active); })
+      .on_action("pick-close", () => this.closePicker(REPO_PICK_STORE))
       .child(h_flex().h(30).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
         .child(svg(chromeIcon("search")).size(13).text_color(t.dim))
         .child(Input.new(this.repoSearch).flex_1().text_size(12).text_color(t.foreground)))
       .child(v_flex().id("repo-list").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.repoMenuScroll)
-        .children(rows.length ? rows : [div().px(9).py(6).text_color(t.dim).child("No repo matches")]));
+        .children(els.length ? els : [div().px(9).py(6).text_color(t.dim).child("No repo matches")]));
   }
 
   // The agent type menu (props().typeMenu): a small agents list. Agent and Lead with the icons the
@@ -1980,10 +2144,11 @@ export default class Agents extends View {
     setShared(LEAD_PICK_STORE, { value, box: this.boxId });
     this.taken.lead = value;
     const { items, leadCount } = getLeadMenu({ repo, leads: this.typeMenuLeads(repo).map((l) => l.lead) });
-    const leadRows = items.filter((i) => i.kind === "under").length + Number(items.some((i) => i.kind === "under" && i.value === value));
-    const height = Math.min(TYPE_MENU.max, TYPE_MENU.padding + TYPE_MENU.search + 2 * TYPE_MENU.row + TYPE_MENU.line + TYPE_MENU.header
-      + (leadCount ? leadRows * TYPE_MENU.row : TYPE_MENU.row));
-    const at = anchor ? { x: Math.max(0, anchor.left), y: anchor.top + anchor.height + PICK_MENU.gap } : "pointer";
+    const leadRows = items.filter((i) => i.kind === "under").length;
+    const hasPreview = items.some((i) => i.kind === "under" && i.value === value);
+    const height = Math.min(TYPE_MENU.max, TYPE_MENU.padding + TYPE_MENU.search + TYPE_MENU.row + TYPE_MENU.crownRow + TYPE_MENU.line + TYPE_MENU.header
+      + (leadCount ? leadRows * TYPE_MENU.crownRow + (hasPreview ? TYPE_MENU.preview : 0) : TYPE_MENU.row));
+    const at = this.popupAt({ anchor, width: TYPE_MENU.width, height });
     openOverlay({ mod: "gh44-agents", kind: "popup", width: TYPE_MENU.width, height, at, props: { typeMenu: { value, repo, box: this.boxId } } });
   }
 
@@ -2003,6 +2168,7 @@ export default class Agents extends View {
     this.typeSearch = InputState.new({ placeholder: "Search" });
     this.typeSearch.on("change", (_e, cx) => { this.typeIndex = 0; cx.notify(); });
     this.typeHandle = cx.focus_handle();
+    cx.bind_keys(PICK_KEYS);
     this.typeSearch.focus();
     this.typeScroll = ScrollHandle.new();
     // The keyboard starts on the picked row.
@@ -2014,24 +2180,28 @@ export default class Agents extends View {
   /** @param {string} value */
   handlePickType(value) {
     setShared(LEAD_PICK_STORE, { value, box: props().typeMenu.box });
-    closeOverlay(props().overlay);
+    this.closePicker(LEAD_PICK_STORE);
   }
 
-  /** @param {any} e @param {import("gpui-kit").Context} cx @param {import("./newAgent.js").LeadMenuItem[]} items */
-  handleTypeMenuKey(e, cx, items) {
-    if (e.key === "escape") closeOverlay(props().overlay);
-    else if (e.key === "down") this.typeIndex = Math.min(items.length - 1, this.typeIndex + 1);
-    else if (e.key === "up") this.typeIndex = Math.max(0, this.typeIndex - 1);
-    else if (e.key === "enter") { if (items[this.typeIndex]) this.handlePickType(items[this.typeIndex].value); }
-    else return;
-    cx.stop_propagation();
+  // ↑↓ (wrapping), ↵ and Esc, from the search (PICK_KEYS) or the menu itself. children: each item's
+  // place among the list's children, to scroll it into view.
+  /** @param {{ key: "up" | "down" | "enter" | "escape", items: import("./newAgent.js").LeadMenuItem[], children: number[], cx: import("gpui-kit").Context }} params */
+  handleTypeMenuKey({ key, items, children, cx }) {
+    if (key === "escape") { this.closePicker(LEAD_PICK_STORE); return; }
+    if (key === "enter") {
+      if (items[this.typeIndex]) this.handlePickType(items[this.typeIndex].value);
+      return;
+    }
+    this.typeIndex = getMenuStep({ index: this.typeIndex, step: key === "down" ? 1 : -1, count: items.length });
+    if (children[this.typeIndex] !== undefined) this.typeScroll.scroll_to_item(children[this.typeIndex]);
     cx.notify();
   }
 
   // A type menu row: tinted with a tick when it is the pick, a hover tint where the keyboard is.
-  /** @param {any} t @param {{ id: string, isPicked: boolean, isActive: boolean, value: string, height?: number }} params */
-  typeMenuRow(t, { id, isPicked, isActive, value, height = TYPE_MENU.row }) {
-    return h_flex().id(id).h(height).flex_none().pl(9).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
+  // isCrowned: a taller row with its icon set lower, so the crown clears the row above.
+  /** @param {any} t @param {{ id: string, isPicked: boolean, isActive: boolean, value: string, isCrowned?: boolean }} params */
+  typeMenuRow(t, { id, isPicked, isActive, value, isCrowned = false }) {
+    return h_flex().id(id).h(isCrowned ? TYPE_MENU.crownRow : TYPE_MENU.row).pt(isCrowned ? TYPE_MENU.crownPad : 0).flex_none().pl(9).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(isPicked ? t.selected : isActive ? t.hover : t.popover).hover((s) => s.bg(isPicked ? t.selected : t.hover))
       .on_click(() => this.handlePickType(value));
   }
@@ -2054,7 +2224,7 @@ export default class Agents extends View {
       if (item.kind === "under") return [];
       const isLead = item.kind === "lead";
       const isPicked = item.value === value;
-      return [this.typeMenuRow(t, { id: `type-${item.kind}`, isPicked, isActive: isActive(i), value: item.value })
+      return [this.typeMenuRow(t, { id: `type-${item.kind}`, isPicked, isActive: isActive(i), value: item.value, isCrowned: isLead })
         .child(this.agentIcon(t, { program, isLead }))
         .child(div().flex_none().text_color(t.foreground).child(isLead ? "Lead" : "Agent"))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.unknown).child(isLead ? "plans and runs agents" : "works on its own"))
@@ -2064,7 +2234,7 @@ export default class Agents extends View {
       if (item.kind !== "under") return [];
       const row = byAddress.get(item.value);
       const isPicked = item.value === value;
-      const el = this.typeMenuRow(t, { id: `type-lead-${item.value}`, isPicked, isActive: isActive(i), value: item.value }).ml(12).pl(4)
+      const el = this.typeMenuRow(t, { id: `type-lead-${item.value}`, isPicked, isActive: isActive(i), value: item.value, isCrowned: true }).ml(12).pl(4)
         .child(this.agentBadge(t, row?.agent ?? null, { isLead: true }))
         .child(h_flex().flex_1().min_w(0).items_center()
           .child(div().flex_initial().min_w(0).truncate().text_color(isPicked ? t.foreground : t.muted).child(item.lead.name))
@@ -2077,7 +2247,7 @@ export default class Agents extends View {
         .child(this.agentIcon(t, { program, size: SUB_AGENT_ICON }))
         .child(div().flex_none().text_color(t.foreground).child("New agent"))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child("· this one"));
-      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], TYPE_MENU.row / 2)];
+      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
     });
     const hasLeads = leadNodes.length > 0;
     const isEmpty = leadCount === 0 && !this.typeSearch.value().trim();
@@ -2087,16 +2257,35 @@ export default class Agents extends View {
       .when(leadCount > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(leadCount)))
         .child(div().flex_1())
         .child(div().flex_none().text_size(11).text_color(t.unknown).child("reports to it, opens beside it")));
-    const rows = [
+    // Each lead is a child of the list on its own (the tree line runs on through the next), so ↑↓
+    // can scroll it into view.
+    const leadRows = leadNodes.map((n, i) => this.kids([n], { color: t.dim, indent: 14, isContinued: i < leadNodes.length - 1 }));
+    const before = [
       ...types,
       ...(types.length && (hasLeads || isEmpty) ? [div().h(1).flex_none().my(4).mx(2).bg(t.border)] : []),
       ...(hasLeads || isEmpty ? [header] : []),
-      ...(hasLeads ? [this.kids(leadNodes, { color: t.dim, indent: 14 })] : []),
+    ];
+    // Where each item sits among the list's children: the types first, the leads after the header.
+    const children = items.map((item, i) => (item.kind === "under" ? before.length + (i - types.length) : i));
+    const rows = [
+      ...before,
+      ...leadRows,
       ...(isEmpty ? [div().flex_none().pl(28).pr(9).pt(2).pb(6).text_size(11).text_color(t.unknown).child("No lead running. Pick Lead above to start one.")] : []),
       ...(items.length === 0 ? [div().px(9).py(6).text_color(t.dim).child("No match")] : []),
     ];
+    /** @param {"up" | "down" | "enter" | "escape"} key @param {import("gpui-kit").Context} cx */
+    const handleKey = (key, cx) => this.handleTypeMenuKey({ key, items, children, cx });
     return v_flex().id("type-menu").track_focus(this.typeHandle).size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
-      .on_key_down((e, cx) => this.handleTypeMenuKey(e, cx, items))
+      .key_context(PICK_CONTEXT)
+      .on_action("pick-prev", (_e, cx) => handleKey("up", cx))
+      .on_action("pick-next", (_e, cx) => handleKey("down", cx))
+      .on_action("pick-enter", (_e, cx) => handleKey("enter", cx))
+      .on_action("pick-close", (_e, cx) => handleKey("escape", cx))
+      .on_key_down((e, cx) => {
+        if (e.key !== "up" && e.key !== "down" && e.key !== "enter" && e.key !== "escape") return;
+        cx.stop_propagation();
+        handleKey(e.key, cx);
+      })
       .child(h_flex().h(30).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
         .child(svg(chromeIcon("search")).size(13).text_color(t.dim))
         .child(Input.new(this.typeSearch).flex_1().text_size(12).text_color(t.foreground)))

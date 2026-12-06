@@ -10,6 +10,7 @@
 #   --repo <r>   a folder, or a repo name in the repos folder
 #   --pr <n>     the PR's branch; --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
+#   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
 #   --list-repos   print the repos in your repos folder, one path per line relative to it (the
 #                  box's Repo select groups them by folder)
 set -euo pipefail
@@ -20,7 +21,7 @@ LINEAR_TOOL=mcp__claude_ai_Linear__get_issue
 BRANCH_WORDS=5
 BRANCH_MAX=40
 
-repo='' branch='' pr='' linear='' is_extra=0 is_worktree=1
+repo='' branch='' pr='' linear='' is_extra=0 is_worktree=1 is_lead=0
 while [ $# -gt 0 ]; do
   case $1 in
     --repo) need_value "$@"; repo=$2; shift 2 ;;
@@ -29,12 +30,14 @@ while [ $# -gt 0 ]; do
     --linear) need_value "$@"; linear=$2; shift 2 ;;
     --extra) is_extra=1; shift ;;
     --no-worktree) is_worktree=0; shift ;;
+    --lead) is_lead=1; shift ;;
     --list-repos) list_repo_paths; exit 0 ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;
     *) break ;;
   esac
 done
+[ "$is_lead" = 1 ] && OMNIA_SPACE_LABELS+=(--label omnia.role=lead)
 task="$*"
 [ -n "$repo" ] || fail "no --repo (see --help)"
 root=$(repos_folder)

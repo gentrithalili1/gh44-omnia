@@ -117,12 +117,15 @@ make_worktree() {
 }
 
 # A new Herdr space in <folder> running argv, without taking the focus: a terminal whose
-# herdr.space and herdr.tab labels Herdr does not know opens a new space.
+# herdr.space and herdr.tab labels Herdr does not know opens a new space. OMNIA_SPACE_LABELS: more
+# --label arguments for its terminal (omnia-work --lead).
+OMNIA_SPACE_LABELS=()
 open_space() {
   local folder=$1
   shift
   hc run --json --bg --keep --no-parent --cwd "$folder" \
-    --label "herdr.space=sp$(openssl rand -hex 16)" --label "herdr.tab=tb$(openssl rand -hex 16)" -- "$@" | jq -r .address
+    --label "herdr.space=sp$(openssl rand -hex 16)" --label "herdr.tab=tb$(openssl rand -hex 16)" \
+    ${OMNIA_SPACE_LABELS[@]+"${OMNIA_SPACE_LABELS[@]}"} -- "$@" | jq -r .address
 }
 
 # The live terminals led by $1, one address per line: those whose omnia.lead label (a sidebar drag;

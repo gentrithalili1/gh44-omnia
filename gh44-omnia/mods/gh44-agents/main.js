@@ -19,7 +19,7 @@ import {
   openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
-import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE } from "./leads.js";
+import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
@@ -123,6 +123,9 @@ const OPEN_WORK = "omnia-work";
 const OPEN_WORK_MS = 180_000;
 const LIST_REPOS_MS = 10_000;
 const NAME_MS = 60_000;
+// A lead started from a tab or an Omnia row gets omnia.role=lead once its agent shows: looked for
+// this often, this long (ms). omnia-work --lead labels its own.
+const LEAD_WATCH = { every: 500, for: 60_000 };
 // Matches listed at most (the list scrolls), and the rows it shows at once.
 const SKILL_SUGGESTIONS = 100;
 const SKILL_ROWS = 6;
@@ -757,7 +760,8 @@ export default class Agents extends View {
     if (!req?.id || req.id === this.handled) return;
     this.handled = req.id;
     switch (req.kind) {
-      case "newAgent": this.startNewAgent(req); break;
+      case "newAgent": this.startNewAgent(req, cx); break;
+      case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
       default: break;
     }
@@ -768,7 +772,8 @@ export default class Agents extends View {
   // plan. A lead's first message is the lead brief with the task, so it leads from the start. A tab
   // starts with the task's first words as its name; Haiku names it a moment later.
   /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string }} params */
-  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "" }) {
+  /** @param {import("gpui-kit").Context} cx */
+  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "" }, cx) {
     if (lead) {
       void this.startChild({ lead, name, task, childArgs });
       return;
@@ -781,13 +786,15 @@ export default class Agents extends View {
         return;
       case "tab": {
         const knownTabs = spaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
+        const known = agents().map((a) => a.address);
         run("tab.new", { space: plan.space, name, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
+        if (asLead) this.labelNewLead({ known, space: plan.space, cx });
         if (!isNamed && task) void this.autoName({ space: plan.space, knownTabs, from: name, task });
         return;
       }
       case "work":
         notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        void this.openWork({ name, args: [...plan.args, "--", ...(first ? [first] : [])] });
+        void this.openWork({ name, args: [...plan.args, ...(asLead ? ["--lead"] : []), "--", ...(first ? [first] : [])] });
         return;
       default: {
         /** @type {never} */
@@ -795,6 +802,27 @@ export default class Agents extends View {
         return unknownPlan;
       }
     }
+  }
+
+  // A lead just started (a tab, an Omnia row): the first agent on this computer that wasn't there
+  // before (known), in space when given, gets omnia.role=lead, so it wears the crown and is in the
+  // type menu before it has agents. Herdr's start commands take no labels.
+  /** @param {{ known: string[], space: string | null, cx: import("gpui-kit").Context }} params */
+  labelNewLead({ known, space, cx }) {
+    const before = new Set(known);
+    const until = Date.now() + LEAD_WATCH.for;
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      while (Date.now() < until) {
+        const fresh = agents().find((a) => !before.has(a.address) && isLocal(a.address) && (!space || a.space === space));
+        if (fresh) {
+          const r = await applyLabels([{ terminal: fresh.address, labels: [LEAD_ROLE_LABEL] }]);
+          if (r.status === "failed") notify({ title: "Could not mark the new lead", body: `hc label failed for ${fresh.address}`, level: "warning" });
+          cx.notify();
+          return;
+        }
+        await cx.sleep(LEAD_WATCH.every);
+      }
+    });
   }
 
   // A child of a lead: omnia-child, run as if from the lead's terminal. Its pane opens in the lead's
@@ -1102,7 +1130,10 @@ export default class Agents extends View {
       case "lead": {
         const head = this.leadHeader(t, g, ctx);
         if (!isOpen) return [head];
-        return [head, ...this.subRows(t, g.lead.address, ctx),
+        const sub = this.subRows(t, g.lead.address, ctx);
+        // A lead started as one, with nobody under it yet: say so, and that a drag adds one.
+        const empty = g.rows.length || sub.length ? [] : [div().pl(LEAD_KIDS_INDENT + 18).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
+        return [head, ...sub, ...empty,
           ...(g.rows.length ? [this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })] : [])];
       }
       case "machine": {
@@ -1811,6 +1842,7 @@ export default class Agents extends View {
       })();
       const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
       rememberRepo();
+      if (asLead) request({ kind: "watchLead", known: agents().map((a) => a.address) });
       setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: pickedSpace });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);

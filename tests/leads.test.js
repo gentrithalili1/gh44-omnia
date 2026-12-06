@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getLeadPrompt, getLeadMove, getMoveNotes, getParentOf } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadModel, getLeadPrompt, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -104,4 +104,21 @@ test("moving out tells the agent and its old lead", () => {
   const notes = getMoveNotes({ agent: { address: "t3", name: "x" }, to: null, from: { address: "t1", name: "Lead" } });
   assert.deepEqual(notes.map((n) => n.terminal), ["t3", "t1"]);
   assert.match(notes[0].text, /You no longer report to t1 \(Lead\)/);
+});
+
+test("an agent labeled omnia.role=lead is a lead from the start, with no agents yet", () => {
+  const { leads } = getLeadModel({
+    agents: [agent("t1", "a", "Plan"), agent("t2", "a")],
+    terminals: [{ address: "t1", labels: { [ROLE_LABEL]: "lead" } }, { address: "t2", labels: { [ROLE_LABEL]: "worker" } }],
+  });
+  assert.deepEqual(leads, [{ address: "t1", space: "a", name: "Plan", followers: [] }]);
+  assert.equal(LEAD_ROLE_LABEL, "omnia.role=lead");
+});
+
+test("a labeled lead keeps its crown when its children are gone; a dragged-in agent counts too", () => {
+  const { leads } = getLeadModel({
+    agents: [agent("t1", "a"), agent("t2", "a")],
+    terminals: [{ address: "t1", labels: { [ROLE_LABEL]: "lead" } }, { address: "t5", parent: "t1", state: "exited" }, { address: "t2", labels: { "omnia.lead": "t1" } }],
+  });
+  assert.deepEqual(leads, [{ address: "t1", space: "a", name: "t1", followers: ["t2"] }]);
 });

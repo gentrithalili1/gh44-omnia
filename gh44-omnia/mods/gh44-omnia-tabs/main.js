@@ -24,6 +24,25 @@ function togglePanel(id) {
   else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
 }
 
+// cmd-w: in a tab of several panes (a lead and its agents), only the focused pane closes: closing
+// a lead's agent never closes the lead. Asks first when an agent runs there: cmd-w is easy to hit.
+function closeFocused() {
+  const at = focused();
+  if (!at?.tab) return;
+  const tabPanes = panes().filter((p) => p.tab === at.tab);
+  if (!at.pane || tabPanes.length <= 1) { closeTab(at.tab); return; }
+  const agent = agents().find((a) => a.pane === at.pane) ?? null;
+  if (!agent) { run("pane.close", { pane: at.pane }); return; }
+  openOverlay({
+    mod: "confirm", kind: "dialog", width: 420, height: 180,
+    props: {
+      title: "Close this agent's pane?",
+      detail: `${agent.title || agent.program.name} (${agent.status}) will stop. The other panes in this tab stay open.`,
+      command: { name: "pane.close", args: { pane: at.pane } },
+    },
+  });
+}
+
 // Closes a tab (default: the focused one). With an agent in it, asks first: cmd-w is easy to hit.
 function closeTab(id = focused()?.tab) {
   if (!id) return;
@@ -70,8 +89,9 @@ export default class Tabs extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        // `gh44-omnia-tabs.closeTab` (cmd-w): close the tab, asking first when an agent runs in it.
-        if (command === "closeTab") closeTab();
+        // `gh44-omnia-tabs.closeTab` (cmd-w): close the focused pane in a tab of several, else the
+        // tab; asks first when an agent runs there.
+        if (command === "closeTab") closeFocused();
         // `gh44-omnia-tabs.sidebar` (cmd-1): fold the sidebar to its rail and back, like its button.
         if (command === "sidebar") toggleSidebar();
         const id = PANEL_BY_COMMAND[command];

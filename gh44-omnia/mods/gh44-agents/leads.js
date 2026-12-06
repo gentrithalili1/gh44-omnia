@@ -1,8 +1,10 @@
 // Leads: an agent that started sub-agents (omnia-child: Herdr records it as their parent) leads
 // them. hc sets a parent once, at start, so a drag in the sidebar moves an agent with a label:
 // omnia.lead=<lead> puts it under that lead, omnia.lead=none takes it from its hc parent. The crown,
-// the Leads group and the By lead view come from that lead. A lead whose children are gone is a
-// plain agent again. Pure, so tests/ can load it without Herdr.
+// the Leads group and the By lead view come from that lead. An agent started as a lead (the New
+// agent box, omnia-work --lead) or that started its first child (omnia-child) carries
+// omnia.role=lead: it is a lead from the start, with no agents yet. One without that label whose
+// children are gone is a plain agent again. Pure, so tests/ can load it without Herdr.
 
 // Where the lead brief lives, beside this file: what a lead does and how it reports. omnia-child
 // (bin/) reads it too, when an agent becomes a lead by starting its first child.
@@ -17,6 +19,10 @@ const FALLBACK_BRIEF = "You are a lead now. Never do the work yourself: every pi
 // The label a drag sets on an agent: its lead's address, or NO_LEAD to leave its hc parent.
 export const LEAD_LABEL = "omnia.lead";
 export const NO_LEAD = "none";
+// The label that makes an agent a lead, with or without agents under it.
+export const ROLE_LABEL = "omnia.role";
+export const LEAD_ROLE = "lead";
+export const LEAD_ROLE_LABEL = `${ROLE_LABEL}=${LEAD_ROLE}`;
 
 // Its lead: the label when set, else the terminal that started it.
 /** @param {ParentedTerminal} terminal @returns {string | null} */
@@ -35,8 +41,9 @@ export const getLeadModel = ({ agents, terminals }) => {
     if (!parent || (t.state && t.state !== "live")) continue;
     childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), t.address]);
   }
+  const labeledLeads = new Set(terminals.filter((t) => t.labels?.[ROLE_LABEL] === LEAD_ROLE).map((t) => t.address));
   /** @type {Lead[]} */
-  const leads = agents.filter((a) => childrenOf.has(a.address))
+  const leads = agents.filter((a) => childrenOf.has(a.address) || labeledLeads.has(a.address))
     .map((a) => ({ address: a.address, space: a.space, name: a.title, followers: childrenOf.get(a.address) ?? [] }));
   /** @type {Map<string, string>} */
   const leadOf = new Map(leads.flatMap((l) => l.followers.map((f) => /** @type {[string, string]} */ ([f, l.address]))));

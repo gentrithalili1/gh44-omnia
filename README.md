@@ -26,7 +26,9 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 ### Omnia icons
 
-⚙ settings › General › **Use Omnia icons** (off by default) draws every agent as the same astronaut helmet, whatever its program: in the agents list, the tab bar and the spaces list. Its color, face and one extra piece show the state: grey and asleep (idle), a loader circling the helmet (working, cyan), a raised hand (needs you, amber), a planted flag (done, green), a tilt with sparks (error, red), dashed (closed). A lead wears a crown; a sub-agent is outlined with a tint. `herdr-app do gh44-omnia.omnia-icons` flips it.
+⚙ settings › General › **Use Omnia icons** (off by default) draws every agent as the same astronaut helmet, whatever its program: in the agents list, the tab bar and the spaces list. Its color, face and one extra piece show the state: a calm faint helmet (idle), a loader circling the helmet (working, cyan), a raised hand (needs you, amber), a planted flag (done, green), a tilt with sparks (error, red), dashed (closed). A lead wears a crown; a sub-agent is outlined with a tint. `herdr-app do gh44-omnia.omnia-icons` flips it.
+
+**Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, and the options, which apply at once: size (Small, Medium, Large), motion (Full; Calm, only working moves; Off, still icons) and coloring the visor by status. `herdr-app do gh44-omnia.omnia-icons-preview` opens it.
 
 ## On-call
 

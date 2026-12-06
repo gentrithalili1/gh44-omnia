@@ -1,0 +1,251 @@
+// Recently closed: the Claude agents closed in the last day, so a mistaken close is one click
+// away. A finished terminal keeps its labels: revive.session is the Claude session Reopen resumes
+// (claude --resume), revive.flags its flags, herdr.space and herdr.tab where it was. Pure, so
+// tests/ can load it without Herdr.
+
+import { getParentOf, ROLE_LABEL, LEAD_ROLE, LEAD_LABEL } from "./leads.js";
+import { getDisplayName, AGENT_NAME_LABEL } from "./names.js";
+
+const CLAUDE = "claude";
+const AGENT_LABEL = "revive.agent";
+const SESSION_LABEL = "revive.session";
+const CWD_LABEL = "revive.cwd";
+const FLAGS_LABEL = "revive.flags";
+const SPACE_LABEL = "herdr.space";
+const TAB_LABEL = "herdr.tab";
+// A row's name when it has none of its own.
+const CLAUDE_NAME = "Claude";
+// A space's name when where doesn't say, and the id of a space an agent had no label for.
+const UNKNOWN_SPACE = "Unknown space";
+const UNLABELED_SPACE_PREFIX = "unlabeled:";
+// Kept: the last day's closes, at most this many.
+const CLOSED_KEPT_MS = 24 * 60 * 60 * 1000;
+const CLOSED_KEPT_MAX = 20;
+
+/** @typedef {{ address: string, state?: string, parent?: string | null, name?: string | null, cwd?: string, where?: string, finished_ms?: number, labels?: Record<string, string> }} ClosedTerminal */
+// lead: its closed lead, the row it sits under. liveLead: its lead still runs, so it sits under No
+// lead and names it. space: where it was (herdr.space); spaceName from where, for a space now gone.
+/**
+ * @typedef {{ address: string, session: string, name: string, space: string, spaceName: string, tab: string, cwd: string,
+ *   finishedAt: number, lead: string | null, liveLead: string | null, labels: Record<string, string>, hcName: string | null }} ClosedAgent
+ */
+/** @typedef {import("./leads.js").Lead} ClosedLead */
+
+/** @param {ClosedTerminal} t */
+const sessionOf = (t) => t.labels?.[SESSION_LABEL] ?? "";
+// A machine's terminal has the address machine/t7: Reopen runs here, so only this computer's.
+/** @param {string} address */
+const isLocal = (address) => !address.includes("/");
+/** @param {ClosedTerminal} t */
+const isClosedClaude = (t) => t.state === "finished" && t.labels?.[AGENT_LABEL] === CLAUDE && Boolean(t.labels?.[SESSION_LABEL]);
+
+/**
+ * @param {{ terminals: ClosedTerminal[], now: number, hidden: string[] }} params
+ * @returns {{ agents: ClosedAgent[], leads: ClosedLead[] }}
+ */
+export const getClosedModel = ({ terminals, now, hidden }) => {
+  const liveSessions = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map(sessionOf).filter(Boolean));
+  const skipped = new Set([...liveSessions, ...hidden]);
+  const recent = terminals
+    .filter((t) => isClosedClaude(t) && isLocal(t.address) && !skipped.has(sessionOf(t)) && now - (t.finished_ms ?? 0) <= CLOSED_KEPT_MS)
+    .sort((a, b) => (b.finished_ms ?? 0) - (a.finished_ms ?? 0));
+  // Newest first, so a session reopened and closed again keeps its last close.
+  /** @type {Map<string, ClosedTerminal>} */
+  const bySession = new Map();
+  for (const t of recent) if (!bySession.has(sessionOf(t))) bySession.set(sessionOf(t), t);
+  const kept = [...bySession.values()].slice(0, CLOSED_KEPT_MAX);
+  const closedAt = new Set(kept.map((t) => t.address));
+  const liveAt = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map((t) => t.address));
+  /** @type {ClosedAgent[]} */
+  const agents = kept.map((t) => {
+    const parent = getParentOf(t);
+    const labels = t.labels ?? {};
+    const [whereSpace = "", detail = ""] = (t.where ?? "").split(/ \/ \d+ · | \/ /);
+    const spaceName = whereSpace.trim() || UNKNOWN_SPACE;
+    return {
+      address: t.address, session: sessionOf(t), labels, hcName: t.name ?? null,
+      name: getDisplayName({ labels, fallback: t.name || detail || CLAUDE_NAME }),
+      space: labels[SPACE_LABEL] || `${UNLABELED_SPACE_PREFIX}${spaceName}`, spaceName, tab: labels[TAB_LABEL] ?? "", cwd: labels[CWD_LABEL] || t.cwd || "",
+      finishedAt: t.finished_ms ?? 0,
+      lead: parent && closedAt.has(parent) ? parent : null,
+      liveLead: parent && liveAt.has(parent) ? parent : null,
+    };
+  });
+  /** @type {ClosedLead[]} */
+  const leads = agents.filter((a) => a.labels[ROLE_LABEL] === LEAD_ROLE || agents.some((c) => c.lead === a.address))
+    .map((a) => ({ address: a.address, space: a.space, name: a.name, followers: agents.filter((c) => c.lead === a.address).map((c) => c.address) }));
+  return { agents, leads };
+};
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+// A row's time: "closed 4m ago", in its largest unit.
+/** @param {{ finishedAt: number, now: number }} params */
+export const formatClosedAgo = ({ finishedAt, now }) => {
+  const ms = Math.max(0, now - finishedAt);
+  if (ms < MINUTE_MS) return "closed just now";
+  if (ms < HOUR_MS) return `closed ${Math.floor(ms / MINUTE_MS)}m ago`;
+  return `closed ${Math.floor(ms / HOUR_MS)}h ago`;
+};
+
+// The labels a reopened agent gets back: its name, its role and its links. Herdr's and revive's
+// come back on their own; its lead is its new parent.
+const CARRIED_LABELS = [ROLE_LABEL, AGENT_NAME_LABEL];
+const LINK_PREFIX = "link.";
+
+// Flags that pick a session: Reopen picks its own, so these go, with their value when they take one.
+const SESSION_FLAGS = new Map([["--resume", true], ["-r", true], ["--session-id", true], ["--continue", false], ["-c", false]]);
+
+/** @param {string | undefined} text @returns {string[]} */
+const readFlags = (text) => {
+  let flags;
+  try {
+    flags = JSON.parse(text ?? "[]");
+  } catch {
+    return []; // Not JSON: Claude's defaults.
+  }
+  if (!Array.isArray(flags) || !flags.every((f) => typeof f === "string")) return [];
+  /** @type {string[]} */
+  const kept = [];
+  for (let i = 0; i < flags.length; i += 1) {
+    // --resume=<id> carries its value in the flag.
+    const takesValue = SESSION_FLAGS.has(flags[i].split("=", 1)[0]) && flags[i].includes("=") ? false : SESSION_FLAGS.get(flags[i]);
+    if (takesValue === undefined) kept.push(flags[i]);
+    else if (takesValue) i += 1;
+  }
+  return kept;
+};
+
+// parent: the step it reopens under (an earlier step's old address), null for none. isMoved: it
+// was dragged under its lead (an omnia.lead label), so it gets the label again.
+/**
+ * @typedef {{ address: string, session: string, cwd: string, space: string, tab: string, parent: string | null, isMoved: boolean,
+ *   argv: string[], labels: string[], name: string | null }} ReopenStep
+ */
+
+/**
+ * What Reopen starts: the agent; with scope all, a lead and everything under it, each lead before
+ * its agents. One reopened alone has no lead. liveNames: hc names taken by live terminals.
+ * @param {{ model: { agents: ClosedAgent[] }, address: string, scope: "all" | "one", liveNames: string[] }} params
+ * @returns {ReopenStep[]}
+ */
+export const getReopenPlan = ({ model, address, scope, liveNames }) => {
+  const taken = new Set(liveNames);
+  /** @param {ClosedAgent} a @param {string | null} parent @returns {ReopenStep} */
+  const step = (a, parent) => ({
+    address: a.address, session: a.session, cwd: a.cwd, space: a.space, tab: a.tab, parent,
+    isMoved: Boolean(parent) && a.labels[LEAD_LABEL] === parent,
+    argv: [CLAUDE, ...readFlags(a.labels[FLAGS_LABEL]), "--resume", a.session],
+    labels: Object.entries(a.labels).filter(([k, v]) => v && (CARRIED_LABELS.includes(k) || k.startsWith(LINK_PREFIX))).map(([k, v]) => `${k}=${v}`),
+    name: a.hcName && !taken.has(a.hcName) ? a.hcName : null,
+  });
+  /** @type {Set<string>} */
+  const seen = new Set();
+  // seen: a lead label loop can't recurse.
+  /** @param {ClosedAgent} a @returns {ReopenStep[]} */
+  const withTeam = (a) => {
+    seen.add(a.address);
+    return [step(a, a.address === address ? null : a.lead),
+      ...model.agents.filter((c) => c.lead === a.address && !seen.has(c.address)).flatMap(withTeam)];
+  };
+  const target = model.agents.find((a) => a.address === address);
+  if (!target) return [];
+  return scope === "all" ? withTeam(target) : [step(target, null)];
+};
+
+/**
+ * The hc run arguments for a step: a pane in that tab (placement: its own, or its new lead's),
+ * under its new lead (parent) or none.
+ * @param {{ step: ReopenStep, placement: { space: string, tab: string }, parent: string | null }} params
+ * @returns {string[]}
+ */
+export const getReopenArgs = ({ step, placement, parent }) => [
+  "run", "--json", "--bg", "--keep", "--outlive-parent", "--cwd", step.cwd,
+  "--label", `${SPACE_LABEL}=${placement.space}`, "--label", `${TAB_LABEL}=${placement.tab}`,
+  ...(parent ? ["--parent", parent] : ["--no-parent"]),
+  ...step.labels.flatMap((l) => ["--label", l]),
+  ...(parent && step.isMoved ? ["--label", `${LEAD_LABEL}=${parent}`] : []),
+  ...(step.name ? ["--name", step.name] : []),
+  "--", ...step.argv,
+];
+
+// hc ls --all --json lists finished terminals without their labels or finish time: the ones worth
+// an hc get are this computer's finished Claude terminals.
+/** @param {string} text @returns {string[]} */
+export const readClosedCandidates = (text) => {
+  try {
+    const terminals = JSON.parse(text)?.terminals;
+    if (!Array.isArray(terminals)) return [];
+    return terminals
+      .filter((t) => t?.state === "finished" && typeof t.address === "string" && isLocal(t.address) && String(t.agent ?? "").startsWith(CLAUDE))
+      .map((t) => t.address);
+  } catch {
+    return [];
+  }
+};
+
+/** @typedef {{ id: string, name: string, machine: string | null, parent?: string | null }} ClosedSpace */
+
+// Herdr's spaces, then the gone ones its closed agents were in, named as they were (where).
+/** @param {{ agents: ClosedAgent[], spaces: ClosedSpace[] }} params @returns {ClosedSpace[]} */
+export const getClosedSpaces = ({ agents, spaces }) => {
+  const known = new Set(spaces.map((s) => s.id));
+  /** @type {Map<string, ClosedSpace>} */
+  const gone = new Map();
+  for (const a of agents) if (!known.has(a.space) && !gone.has(a.space)) gone.set(a.space, { id: a.space, name: a.spaceName, machine: null });
+  return [...spaces, ...gone.values()];
+};
+
+// hc run --json's answer: the reopened terminal's address, or null.
+/** @param {string} stdout @returns {string | null} */
+export const readReopenedAddress = (stdout) => {
+  try {
+    const address = JSON.parse(stdout)?.address;
+    return typeof address === "string" && address ? address : null;
+  } catch {
+    return null; // Not JSON: hc said why on stderr.
+  }
+};
+
+// A live Claude agent as the list last saw it: enough to name it in a toast and reopen it.
+/** @typedef {{ address: string, session: string, name: string, lead: string | null, leadName: string | null }} SeenAgent */
+
+// The agents gone since the last look, each worth an Undo toast. A lead's agents die with it, at
+// once or a moment later (recent: the leads closed a moment ago): its one toast stands for them
+// (its Undo reopens them all).
+/** @param {{ before: SeenAgent[], after: SeenAgent[], recent: string[] }} params @returns {SeenAgent[]} */
+export const getJustClosed = ({ before, after, recent }) => {
+  const live = new Set(after.map((a) => a.address));
+  const gone = before.filter((a) => !live.has(a.address));
+  const leadsGone = new Set([...gone.map((a) => a.address), ...recent]);
+  return gone.filter((a) => !(a.lead && leadsGone.has(a.lead)));
+};
+
+// A live Claude agent's session on this computer, or null: what an Undo toast reopens.
+/** @param {ClosedTerminal} t @returns {string | null} */
+export const getLiveSession = (t) => ((t.state ?? "live") === "live" && isLocal(t.address) && t.labels?.[AGENT_LABEL] === CLAUDE && sessionOf(t)) || null;
+
+// Whether Reopen must not start: a step's session is live again, or was started after its last
+// close (startedAt: session → when Reopen started it), so a second claude --resume would race it.
+/** @param {{ steps: { session: string, finishedAt: number }[], liveSessions: Set<string>, startedAt: Map<string, number> }} params */
+export const isReopenBusy = ({ steps, liveSessions, startedAt }) =>
+  steps.some((s) => liveSessions.has(s.session) || (startedAt.get(s.session) ?? -Infinity) > s.finishedAt);
+
+// A closing lead's team: every live agent under it at the last look (its agents', too), whose
+// sessions Undo waits to see finished, so the lead comes back with them.
+/** @param {{ lead: string, seen: SeenAgent[] }} params @returns {string[]} */
+export const getTeamSessions = ({ lead, seen }) => {
+  const inTeam = new Set([lead]);
+  /** @type {string[]} */
+  const sessions = [];
+  for (let found = [lead]; found.length > 0;) {
+    const next = seen.filter((a) => a.lead && found.includes(a.lead) && !inTeam.has(a.address));
+    for (const a of next) { inTeam.add(a.address); sessions.push(a.session); }
+    found = next.map((a) => a.address);
+  }
+  return sessions;
+};
+
+// The team's sessions not yet shown finished: Undo waits on these (up to a time limit).
+/** @param {{ team: string[], finished: Set<string> }} params @returns {string[]} */
+export const getPendingTeam = ({ team, finished }) => team.filter((s) => !finished.has(s));

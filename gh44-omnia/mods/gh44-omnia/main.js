@@ -47,6 +47,19 @@ import {
   getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
+// One New agent box at a time: a copy of gh44-agents/newAgent.js isNewAgentOpen (mods don't import
+// each other). The open box beats in this store; an opener that finds it alive asks it to focus.
+const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
+const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
+const NEW_AGENT_STALE_MS = 3000;
+/** @returns {boolean} true: a box was open and now has the keyboard */
+const focusOpenNewAgent = () => {
+  const alive = /** @type {any} */ (shared(NEW_AGENT_OPEN_STORE))?.alive;
+  if (typeof alive !== "number" || Date.now() - alive >= NEW_AGENT_STALE_MS) return false;
+  setShared(NEW_AGENT_FOCUS_STORE, Date.now());
+  return true;
+};
+
 const NO_MENU_ROW = -1;
 const GITHUB_URL = "https://github.com";
 // A strip button that waits (an Overview ticket still loading, or one that did not load).
@@ -618,6 +631,7 @@ const openRowBox = ({ skill, target, place, isBackground = false }) => {
   const role = getRole(skill);
   const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
   const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
+  if (focusOpenNewAgent()) return true;
   openOverlay({
     mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
     props: { newAgent: {

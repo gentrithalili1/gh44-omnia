@@ -111,3 +111,29 @@ for (const [bin, option, env] of [
     assert.equal(r.stderr, `${bin}: ${option} takes a value\n`);
   });
 }
+
+// hc as a function: ls lists the terminals, get gives each one's labels and parent.
+const FAKE_HC = `hc() {
+  case $1 in
+    ls) echo '{"terminals":[{"address":"t1","state":"live"},{"address":"t2","state":"live"},{"address":"t3","state":"live"},{"address":"t4","state":"live"},{"address":"t5","state":"exited"}]}' ;;
+    get) case $2 in
+      t1) echo '{"address":"t1","parent":null,"labels":{}}' ;;
+      t2) echo '{"address":"t2","parent":"t1","labels":{}}' ;;
+      t3) echo '{"address":"t3","parent":null,"labels":{"omnia.lead":"t1"}}' ;;
+      t4) echo '{"address":"t4","parent":"t1","labels":{"omnia.lead":"none"}}' ;;
+      t5) echo '{"address":"t5","parent":"t1","labels":{}}' ;;
+    esac ;;
+  esac
+}`;
+
+test("team_of: hc children and agents dragged in, less those dragged out or ended", () => {
+  const r = runLib({ script: `${FAKE_HC}; team_of t1`, appHome: tempDir() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split("\n"), ["t2", "t3"]);
+});
+
+test("team_of: a terminal that leads nobody has no team", () => {
+  const r = runLib({ script: `${FAKE_HC}; team_of t3`, appHome: tempDir() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "");
+});

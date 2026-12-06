@@ -25,7 +25,7 @@ import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadGroups, readWorktreeList, readWorktreeValue,
-  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
+  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
 
@@ -149,6 +149,8 @@ const zoom = () => Number(settings().zoom) || 1;
 // The drag's ghost width, how often the edge scroll steps, how long a moved row stays lit and fades,
 // and how long its toast (with Undo) stays (ms).
 const GHOST_WIDTH = 230;
+// How often an open New agent box checks whether another opener asked it to take the keyboard (ms).
+const FOCUS_POLL_MS = 150;
 const DRAGGED_OPACITY = 0.4;
 const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
@@ -412,6 +414,13 @@ async function changeNewAgentFile(change) {
 const repoNameOf = (folder) => (folder.replace(/\/+$/, "").split("/").pop() ?? "").replace(/\.git$/, "");
 
 export default class Agents extends View {
+  // The New agent box going: other openers may open one again.
+  async close() {
+    if (!props()?.newAgent) return;
+    const open = shared(NEW_AGENT_OPEN_STORE);
+    if (!open || open.overlay === (props().overlay ?? null)) setShared(NEW_AGENT_OPEN_STORE, null);
+  }
+
   init(_props, cx) {
     const p = props() ?? {};
     if (p.renameAgent) return this.initRename(p.renameAgent);
@@ -887,7 +896,12 @@ export default class Agents extends View {
 
   // The New agent box, always centered (a dialog): from ⌘⇧N (the focused space's repo picked) or a
   // space's, machine's or lead's menu (there).
+  // One is open already: it takes the keyboard instead (isNewAgentOpen).
   openNewAgent({ space = null, machine = null, where = "space", lead = null }) {
+    if (isNewAgentOpen({ state: shared(NEW_AGENT_OPEN_STORE), now: Date.now() })) {
+      setShared(NEW_AGENT_FOCUS_STORE, Date.now());
+      return;
+    }
     openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead } } });
   }
 
@@ -1318,6 +1332,18 @@ export default class Agents extends View {
     // The box's picks live here, fresh on each open. The pick menus hand theirs back through shared
     // stores, tagged with this box's id, so an older box's menu never changes this one (syncPicks).
     this.boxId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    // The one open box: its beat keeps other openers from opening a second; their bump focuses it.
+    const beat = () => setShared(NEW_AGENT_OPEN_STORE, { overlay: props().overlay ?? null, alive: Date.now() });
+    beat();
+    cx.timer.every(NEW_AGENT_BEAT_MS, () => beat());
+    this.focusAsked = shared(NEW_AGENT_FOCUS_STORE) ?? null;
+    cx.timer.every(FOCUS_POLL_MS, (cx) => {
+      const asked = shared(NEW_AGENT_FOCUS_STORE) ?? null;
+      if (asked === this.focusAsked) return;
+      this.focusAsked = asked;
+      this.taskInput.focus();
+      cx.notify();
+    });
     /** @type {Record<"repo" | "lead" | "checkout", string | null>} */
     this.taken = { repo: null, lead: null, checkout: null };
     const spaceRepos = readSpaceRepos();

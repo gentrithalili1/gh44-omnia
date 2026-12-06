@@ -269,3 +269,11 @@ test("a repo's main checkout: an open space's, else in the repos folder with ~ e
   assert.equal(shortenHome({ path: "/Users/me/Programming/web", userHome: "/Users/me" }), "~/Programming/web");
   assert.equal(shortenHome({ path: "/c/web", userHome: "/Users/me" }), "/c/web");
 });
+
+test("isNewAgentOpen: a box is open while its beat is fresh", async () => {
+  const { isNewAgentOpen, NEW_AGENT_BEAT_MS } = await import("../gh44-omnia/mods/gh44-agents/newAgent.js");
+  assert.equal(isNewAgentOpen({ state: { overlay: "o1", alive: 1000 }, now: 1000 + NEW_AGENT_BEAT_MS }), true);
+  assert.equal(isNewAgentOpen({ state: { overlay: "o1", alive: 1000 }, now: 1000 + NEW_AGENT_BEAT_MS * 3 }), false);
+  assert.equal(isNewAgentOpen({ state: null, now: 1000 }), false);
+  assert.equal(isNewAgentOpen({ state: { overlay: "o1" }, now: 1000 }), false);
+});

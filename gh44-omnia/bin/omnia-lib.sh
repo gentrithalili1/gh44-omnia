@@ -124,3 +124,14 @@ open_space() {
   hc run --json --bg --keep --no-parent --cwd "$folder" \
     --label "herdr.space=sp$(openssl rand -hex 16)" --label "herdr.tab=tb$(openssl rand -hex 16)" -- "$@" | jq -r .address
 }
+
+# The live terminals led by $1, one address per line: those whose omnia.lead label (a sidebar drag;
+# "none": dragged out) or, without one, hc parent is $1. hc ls --json carries no labels, so each
+# terminal's are read with hc get.
+team_of() {
+  local lead=$1 address
+  for address in $(hc ls --json | jq -r '.terminals[] | select((.state // "live") == "live") | .address'); do
+    hc get "$address" --json 2> /dev/null | jq -r --arg p "$lead" \
+      'select((((.labels["omnia.lead"] // "") | if . == "" then null else . end) // .parent) == $p) | .address' 2> /dev/null || true
+  done
+}

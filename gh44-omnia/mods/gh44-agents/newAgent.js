@@ -422,3 +422,18 @@ export const readNameReply = (stdout) => {
   if (!name || name.length > NAME_MAX || name.split(/\s+/).length > NAME_MAX_WORDS) return null;
   return capitalize(name);
 };
+
+// One New agent box at a time. The open box writes { overlay, alive } to NEW_AGENT_OPEN_STORE every
+// NEW_AGENT_BEAT_MS; an opener that finds it alive bumps NEW_AGENT_FOCUS_STORE instead, and the box
+// takes the keyboard. A beat, not a flag, so a box that went without its close() (a reload, a
+// crash) blocks nothing. gh44-spaces and gh44-omnia keep copies of isNewAgentOpen: mods don't
+// import each other.
+export const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
+export const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
+export const NEW_AGENT_BEAT_MS = 1000;
+
+/** @param {{ state: unknown, now: number }} params */
+export const isNewAgentOpen = ({ state, now }) => {
+  const alive = /** @type {{ alive?: unknown } | null} */ (state)?.alive;
+  return typeof alive === "number" && now - alive < NEW_AGENT_BEAT_MS * 3;
+};

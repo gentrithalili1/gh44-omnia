@@ -10,6 +10,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
+import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState } from "./crew.js";
+import { crewIcon } from "./crewIcon.js";
 import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
@@ -190,13 +192,18 @@ function spaceAvatar(name) {
 }
 
 // A space speaks up only when something in it needs you.
+const isLoud = (status) => status === "blocked" || status === "done";
 export function glyph(status) {
-  return status === "blocked" || status === "done" ? "●" : "·";
+  return isLoud(status) ? "●" : "·";
 }
 
 export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
+
+// Settings › General's "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
+const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+const CREW_RAIL_ICON = 12;
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -589,6 +596,7 @@ export default class Spaces extends View {
   }
 
   bang(t) {
+    if (isCrewOn()) return crewIcon(t, { state: "needs", size: 14 });
     return div().size(14).flex_none().flex().items_center().justify_center().rounded(4).bg(`${t.blocked}2B`)
       .text_size(10).font_bold().text_color(t.blocked).child("!");
   }
@@ -691,7 +699,9 @@ export default class Spaces extends View {
       .on_click(() => run("space.select", { id: w.id }))
       .child(h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
-      .child(div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
+      .child(isCrewOn() && isLoud(w.status)
+        ? div().absolute().right(-2).bottom(-3).child(crewIcon(t, { state: getCrewState(w.status), size: CREW_RAIL_ICON }))
+        : div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
   // Beside New space, as in Agents: folds every machine group, or opens them all when all are folded.

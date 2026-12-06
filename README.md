@@ -24,6 +24,10 @@ The sidebar's **Terminals** list, under Agents, shows every terminal that is not
 
 Spaces, Agents and Terminals fold to their header with the chevron beside their name.
 
+### Omnia icons
+
+⚙ settings › General › **Use Omnia icons** (off by default) draws every agent as the same astronaut helmet, whatever its program: in the agents list, the tab bar and the spaces list. Its color, face and one extra piece show the state: grey and asleep (idle), a loader circling the helmet (working, cyan), a raised hand (needs you, amber), a planted flag (done, green), a tilt with sparks (error, red), dashed (closed). A lead wears a crown; a sub-agent is outlined with a tint. `herdr-app do gh44-omnia.omnia-icons` flips it.
+
 ## On-call
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).

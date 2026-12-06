@@ -18,7 +18,7 @@ import {
 import {
   icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT,
 } from "./ui.js";
-import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills } from "./actions.js";
+import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills, toggleOmniaIcons } from "./actions.js";
 import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
@@ -791,6 +791,8 @@ export default class Hub extends View {
         if (command === "settings") this.settingsView.open({ cx });
         const section = SETTINGS_COMMANDS[command];
         if (section) this.settingsView.open({ cx, section });
+        // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General's "Use Omnia icons" (bindable in keys.json).
+        if (command === "omnia-icons") toggleOmniaIcons();
         // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
         if (command === "gh44-skills") openGh44Dialog();
         // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).

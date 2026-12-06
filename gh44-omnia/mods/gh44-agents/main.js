@@ -43,6 +43,8 @@ import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPaths, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
 } from "./triggers.js";
+import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState, getRawKidStatus } from "./crew.js";
+import { crewIcon } from "./crewIcon.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -430,14 +432,16 @@ function title(tab, l) {
   const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
-// A sub-agent without a pane isn't in agents(): its raw word, error counting as
-// blocked. It's never done: it reports to its parent, and the parent's done is the news.
+// A sub-agent without a pane isn't in agents(): its raw word (crew.js getRawKidStatus).
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
 const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
-  const s = k.status;
-  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
+  return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
+// Settings › General's "Use Omnia icons": every agent is the Crew helmet (crew.js).
+const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+// A lead's crown: gold beside program icons, the foreground beside Crew's coloured helmets.
+const crownColor = (t) => (isCrewOn() ? t.foreground : t.ansi3);
 
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
@@ -1173,12 +1177,12 @@ export default class Agents extends View {
       .on_hover(this.closedHoverHandler(address))
       .on_mouse_down("right", () => this.openClosedMenu({ a, count: this.reopenCount({ closed, address, isLead: isLeadRow }) }))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
-      .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow }))
+      .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow, state: "closed" }))
       .child(h_flex().flex_1().min_w(0).items_center()
         .child(div().flex_initial().min_w(0).truncate().text_color(t.muted).child(a.name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(r.children.length))))
         .when(Boolean(leadName), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
-          .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
+          .child(svg(icon("crown")).size(10).flex_none().text_color(crownColor(t)))
           .child(div().min_w(0).truncate().child(leadName ?? "")))))
       .children(this.closedTrail(t, { a, closed, now, isLead: isLeadRow, hasSpace: r.isCross }));
   }
@@ -1196,7 +1200,7 @@ export default class Agents extends View {
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => this.toggleFold(g.id, cx))
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentIcon(t, { program: closed.program, isLead: true }))
+      .child(this.agentIcon(t, { program: closed.program, isLead: true, state: "closed" }))
       .child(div().flex_none().max_w(140).truncate().child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())
@@ -1796,8 +1800,9 @@ export default class Agents extends View {
   // ── Pieces ──
 
   // The status mark on an agent's icon (and a status group's header): a ring (idle), a dot (done),
-  // a spinner (working), a ! (needs you).
+  // a spinner (working), a ! (needs you). With Omnia icons, the Crew helmet in that state.
   status(t, a) {
+    if (isCrewOn()) return h_flex().w(16).flex_none().items_center().justify_center().child(crewIcon(t, { state: getCrewState(a.status), size: 12 }));
     const mark = (() => {
       switch (a.status) {
         case "working": return svg(chromeIcon("spinner")).size(12).text_color(t.working).spin(900);
@@ -1810,8 +1815,10 @@ export default class Agents extends View {
   }
 
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
-  // wears a gold crown on its top right.
-  agentIcon(t, { program = null, isLead = false, color = null, size = AGENT_ICON }) {
+  // wears a gold crown on its top right. With Omnia icons, the Crew helmet in its state (idle when
+  // not given), whatever its program; a lead's wears its crown, a sub-agent's is outlined.
+  agentIcon(t, { program = null, isLead = false, isChild = false, state = "idle", color = null, size = AGENT_ICON }) {
+    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size });
     const box = h_flex().w(size).h(size).flex_none().relative().items_center().justify_center();
     const glyph = program?.icon
       ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
@@ -1823,7 +1830,8 @@ export default class Agents extends View {
   }
 
   // The agent's icon with its status as a badge on the bottom right, as the rail and the rows show it.
-  agentBadge(t, a, { isLead = false, size = AGENT_ICON } = {}) {
+  agentBadge(t, a, { isLead = false, isChild = false, size = AGENT_ICON } = {}) {
+    if (isCrewOn()) return this.agentIcon(t, { program: a?.program, isLead, isChild, state: getCrewState(a?.status), size });
     return h_flex().relative().flex_none()
       .child(this.agentIcon(t, { program: a?.program, isLead, size }))
       .when(Boolean(a), (el) => el.child(div().absolute().right(-9).bottom(-5).child(this.status(t, a))));
@@ -1978,7 +1986,7 @@ export default class Agents extends View {
           .child(name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(hiddenCount))))
         .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
-          .child(svg(icon("crown")).size(10).flex_none().text_color(t.ansi3))
+          .child(svg(icon("crown")).size(10).flex_none().text_color(crownColor(t)))
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
       // Its space's chip sits at the right when the row is out of its space's group.
       .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
@@ -2105,7 +2113,7 @@ export default class Agents extends View {
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
-        return [this.header(t, g, { mark: svg(icon("crown")).size(12).flex_none().text_color(t.ansi3) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "status": {
         const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
         return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
@@ -2160,7 +2168,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4 - ROW_GAP).w(9).h(16 + ROW_GAP).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(h_flex().w(AGENT_ICON).mr(10).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { size: SUB_AGENT_ICON })))
+      .child(h_flex().w(AGENT_ICON).mr(10).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { isChild: true, size: SUB_AGENT_ICON })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }
@@ -3988,7 +3996,7 @@ export default class Agents extends View {
       return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark, text: asLead ? "Lead" : "Agent", onOpen, focus });
     }
     const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center()
-      .child(svg(icon("crown")).size(LEAD_CROWN).flex_none().text_color(t.ansi3))
+      .child(svg(icon("crown")).size(LEAD_CROWN).flex_none().text_color(crownColor(t)))
       .child(div().min_w(0).max_w(LEAD_NAME_MAX).truncate().text_size(12.5).text_color(t.foreground).child(lead.name));
     return this.destPart(t, {
       id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, size: SUB_AGENT_ICON - 1 }), text: "Under",
@@ -4342,7 +4350,7 @@ export default class Agents extends View {
       // The new agent, where it will land: a sub-agent under the picked lead.
       const preview = h_flex().h(26).ml(12).pl(8).pr(8).gap(8).flex_none().items_center().rounded(6).border(1)
         .border_color(`${t.accent}66`).bg(`${t.accent}12`).text_size(12)
-        .child(this.agentIcon(t, { program, size: SUB_AGENT_ICON }))
+        .child(this.agentIcon(t, { program, isChild: true, size: SUB_AGENT_ICON }))
         .child(div().flex_none().text_color(t.foreground).child("New agent"))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child("· this one"));
       return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
@@ -4350,7 +4358,7 @@ export default class Agents extends View {
     const hasLeads = leadNodes.length > 0;
     const isEmpty = leadCount === 0 && !this.typeSearch.value().trim();
     const header = h_flex().h(24).mt(4).flex_none().px(9).gap(7).items_center().text_size(11.5).text_color(t.dim)
-      .child(svg(icon("crown")).size(12).flex_none().text_color(t.ansi3))
+      .child(svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)))
       .child(div().flex_none().child("Under a lead"))
       .when(leadCount > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(leadCount)))
         .child(div().flex_1())

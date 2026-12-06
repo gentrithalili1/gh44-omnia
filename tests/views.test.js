@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   readAgentViews, getSectionLabels, getAgentSection, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection,
   getNextSectionColor, getClearSectionLabels, getSectionDrop, getDropRank, getAgentDrop, getSectionMoveToast, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep,
+  isEmptyView, getDeleteViewPrompt,
 } from "../gh44-omnia/mods/gh44-agents/views.js";
 
 test("the saved views read back as saved; anything malformed is dropped, a missing name or color gets a default", () => {
@@ -179,4 +180,19 @@ test("← / → on a section's color button step through the colors, round and r
   assert.equal(getSectionColorStep({ color: "ansi4", step: -1 }), "ansi1");
   assert.equal(getSectionColorStep({ color: "ansi1", step: 1 }), "ansi4");
   assert.equal(getSectionColorStep({ color: "accent", step: 1 }), "ansi4");
+});
+
+test("a view with no name and no named section is empty, so a new one closed like that is dropped", () => {
+  const [fresh] = addView({ views: [], viewId: "v1", sectionId: "s1" });
+  assert.equal(isEmptyView(fresh), true);
+  assert.equal(isEmptyView({ ...fresh, sections: [...fresh.sections, { id: "s2", name: "  ", color: "ansi2" }] }), true);
+  assert.equal(isEmptyView({ ...fresh, name: "Sprint" }), false);
+  assert.equal(isEmptyView({ ...fresh, sections: [{ ...fresh.sections[0], name: "Review" }] }), false);
+  assert.equal(isEmptyView({ ...fresh, sections: [] }), true);
+});
+
+test("Delete view asks first, naming how many agents leave the view's sections", () => {
+  assert.equal(getDeleteViewPrompt({ agentCount: 0 }), "Delete this view?");
+  assert.equal(getDeleteViewPrompt({ agentCount: 1 }), "Delete this view? 1 agent leaves its sections.");
+  assert.equal(getDeleteViewPrompt({ agentCount: 3 }), "Delete this view? 3 agents leave its sections.");
 });

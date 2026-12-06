@@ -20,7 +20,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar, Popup } from "gpui-base";
 import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
-  openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings,
+  openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings, pickFiles, pickFolder, checking,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoices, getViewLabel, AGENTS_LAYOUT_STORE, UNSORTED_SECTION } from "./groupAgents.js";
 import { readRequests, addRequest, getNewRequests } from "./requests.js";
@@ -36,9 +36,13 @@ import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
-  AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
+  AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
 } from "./newAgent.js";
-import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
+import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
+import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
+import {
+  getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
+} from "./triggers.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -123,6 +127,9 @@ const REPO_PICK_STORE = "omnia.agents.new.repo";
 // The agent type: on its own, as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const CHECKOUT_PICK_STORE = "omnia.agents.new.checkout";
+// A row started with pasted images: gh44-omnia writes { id, folder } here once it started it (folder
+// null: it did not), so deliverImages finds that agent. gh44-omnia keeps a copy of the name.
+const ROW_STARTED_STORE = "omnia.agents.rowStarted";
 // A picker closed from the keyboard (a pick or Esc): { store, at }. The box puts the keyboard back
 // on the chip that opened it. gh44-omnia's select menu writes it too.
 const PICK_CLOSED_STORE = "omnia.pick.closed";
@@ -158,27 +165,88 @@ const NAME_MS = 60_000;
 // A lead started from a tab or an Omnia row gets omnia.role=lead once its agent shows: looked for
 // this often, this long (ms). omnia-work --lead labels its own.
 const LEAD_WATCH = { every: 500, for: 60_000 };
-// Matches listed at most (the list scrolls), and the rows it shows at once.
-const SKILL_SUGGESTIONS = 100;
-const SKILL_ROWS = 6;
+// The / @ # picker: matches listed at most (the list scrolls), and the rows it shows at once.
+const TRIGGER_SUGGESTIONS = 100;
+const TRIGGER_ROWS = 6;
 // The widest a skill's /name gets before its description.
 const SKILL_NAME_MAX = 200;
-const SKILL_ROW_PX = 24;
-// The task's text metrics, to put the skills list under the cursor's line: its line height and an
+const TRIGGER_ROW_PX = 24;
+// The task's text metrics, to put the picker under the cursor's line: its line height and an
 // average character width (px), and its padding. Herdr doesn't report where the cursor is.
 const TASK_LINE_PX = 18;
 const TASK_CHAR_PX = 6.9;
 const TASK_PAD = { x: 8, y: 5 };
-// While suggestions show, these keys work the list instead of the first task: bound to a context
+// The bar under the task's text: + (Add context), / (Skills) and the start hint.
+const TASK_BAR_PX = 26;
+// A token in the task: its pill's height, icon and state dot (px).
+const TOKEN_PX = 18;
+const TOKEN_ICON = 11;
+const TOKEN_DOT = 5;
+/** @type {Record<import("./triggers.js").TokenKind, string>} */
+const TOKEN_ICONS = { skill: "skill", file: "file", folder: "folder", pr: "pr", issue: "issue", number: "hash", docs: "book", note: "note", image: "image" };
+// Kinds whose label is a path or a #number: drawn in the mono font.
+const MONO_TOKENS = ["file", "folder", "pr", "issue", "number"];
+// The @ list (git ls-files) and the # list (gh, at most LINK_LIMIT of each), read once per repo per
+// box; a PR's or issue's state for its token's dot (ms).
+const PATHS_MS = 10_000;
+// The most the @ index takes to build after git answers, in slices (ms): a stuck load reloads after it.
+const PATHS_PARSE_MS = 10_000;
+const LINKS_MS = 15_000;
+const LINK_LIMIT = "30";
+const LINK_FIELDS = "number,title,state,url";
+// A pasted image (paste_other): the clipboard written as a PNG to a temporary file, printed as
+// base64 and the file deleted at once; nothing and a failure when the clipboard holds no image.
+// Exit IMAGE_TOO_LARGE, printing nothing, when the PNG is over $1 bytes.
+const READ_CLIPBOARD_IMAGE = 'f=$(mktemp -t omnia-image) || exit 1; '
+  + "osascript -e 'on run argv' -e 'set f to open for access POSIX file (item 1 of argv) with write permission' "
+  + "-e 'write (the clipboard as «class PNGf») to f' -e 'close access f' -e 'end run' \"$f\" >/dev/null 2>&1 "
+  + '&& [ -s "$f" ] && { if [ "$(stat -f %z "$f")" -gt "$1" ]; then rm -f "$f"; exit 3; fi; base64 -i "$f"; }; code=$?; rm -f "$f"; exit $code';
+const IMAGE_TOO_LARGE = 3;
+// The largest PNG a paste takes: its base64 (4 bytes per 3) has to fit exec's 8 MiB of output.
+const IMAGE_MAX_BYTES = Math.floor(((8 * 1024 * 1024) / 4) * 3) - 1024;
+const READ_IMAGE_MS = 10_000;
+// Start with pasted images: they go to a temporary folder (mktemp -d, its owner's only), each a
+// PNG decoded from the box's base64 (DECODE_IMAGE: $1 the base64 file, deleted, $2 the PNG). The
+// list copy pastes them into the new agent (deliverImages) and deletes each file once pasted, and
+// the folder at the end or on any failure.
+const IMAGE_FOLDER_PREFIX = "omnia-images";
+const DECODE_IMAGE = 'base64 -D -i "$1" -o "$2" && chmod 600 "$2"; code=$?; rm -f "$1"; exit $code';
+// Image folders older than an hour in $TMPDIR, only mktemp's omnia-images.* ones: deleted when the list starts.
+const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +60 -exec rm -rf {} + 2>/dev/null; exit 0`;
+// The image on the macOS clipboard, from its file (argv 1).
+const IMAGE_TO_CLIPBOARD = ["-e", "on run argv", "-e", "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)", "-e", "end run"];
+// Handing images over: how long the new agent gets to show (a new worktree may install first) and
+// to be idle at its prompt, how long each paste gets to show as [Image #n], how often it looks (ms),
+// and how many ctrl+v presses an image gets.
+const IMAGE_HANDOVER = { agentFor: 600_000, idleSeconds: "120", pasteFor: 10_000, every: 400, pasteAttempts: 2 };
+// Which dropped paths are folders: one line each, d or f, in order.
+const CLASSIFY_PATHS = 'for p in "$@"; do if [ -d "$p" ]; then echo d; else echo f; fi; done';
+// While the picker shows, these keys work the list instead of the first task: bound to a context
 // inside the textarea's own, so they win over its arrows, Enter, Tab and Escape.
-const SKILL_PICK_CONTEXT = "SkillPick";
-const SKILL_KEYS = [
-  { keystroke: "up", action: "skill-prev" },
-  { keystroke: "down", action: "skill-next" },
-  { keystroke: "enter", action: "skill-pick" },
-  { keystroke: "tab", action: "skill-pick" },
-  { keystroke: "escape", action: "skill-dismiss" },
-].map((k) => ({ ...k, context: `${SKILL_PICK_CONTEXT} > Input` }));
+const TRIGGER_PICK_CONTEXT = "TriggerPick";
+const TRIGGER_KEYS = [
+  { keystroke: "up", action: "trigger-prev" },
+  { keystroke: "down", action: "trigger-next" },
+  { keystroke: "enter", action: "trigger-pick" },
+  { keystroke: "tab", action: "trigger-pick" },
+  { keystroke: "escape", action: "trigger-dismiss" },
+].map((k) => ({ ...k, context: `${TRIGGER_PICK_CONTEXT} > Input` }));
+// The + menu's search and docs link field: ↑↓ move, ↵ picks (or adds the link), Esc goes back to
+// the task. Its Instructions field: ↵ adds the note, ⇧↵ a new line, Esc back to the task.
+const PLUS_CONTEXT = "PlusMenu";
+const PLUS_KEYS = [
+  { keystroke: "up", action: "plus-prev" },
+  { keystroke: "down", action: "plus-next" },
+  { keystroke: "enter", action: "plus-enter" },
+  { keystroke: "escape", action: "plus-close" },
+].map((k) => ({ ...k, context: `${PLUS_CONTEXT} > Input` }));
+const PLUS_NOTE_CONTEXT = "PlusNote";
+const PLUS_NOTE_KEYS = [
+  { keystroke: "enter", action: "plus-enter" },
+  { keystroke: "shift-enter", action: "plus-newline" },
+  { keystroke: "escape", action: "plus-close" },
+].map((k) => ({ ...k, context: `${PLUS_NOTE_CONTEXT} > Input` }));
+const PLUS_MENU = { width: 280, row: 28, noteHeight: 64 };
 // In the task, without suggestions: Enter starts, ⇧↵ adds a line (⌘↵ still starts, via submit).
 const TASK_CONTEXT = "NewAgentTask";
 const TASK_KEYS = [
@@ -186,7 +254,7 @@ const TASK_KEYS = [
   { keystroke: "shift-enter", action: "task-newline" },
 ].map((k) => ({ ...k, context: `${TASK_CONTEXT} > Input` }));
 // The box's Tab order (boxStops): Tab and ⇧Tab walk it, in the task too (where Tab would insert a
-// tab), except while the skills list shows: there Tab picks a skill.
+// tab), except while the / @ # picker shows: there Tab picks.
 const BOX_CONTEXT = "NewAgentBox";
 const BOX_KEYS = [
   { keystroke: "tab", action: "box-next", context: BOX_CONTEXT },
@@ -194,6 +262,14 @@ const BOX_KEYS = [
   { keystroke: "tab", action: "box-next", context: `${TASK_CONTEXT} > Input` },
   { keystroke: "shift-tab", action: "box-prev", context: `${TASK_CONTEXT} > Input` },
 ];
+// The box's attach keys: ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR. Bound to the
+// box and its task only (none of them is taken in Herdr's keymap).
+const ATTACH_KEYS = [
+  { keystroke: "cmd-k", action: "attach-menu" },
+  { keystroke: "cmd-o", action: "attach-files" },
+  { keystroke: "cmd-shift-o", action: "attach-folder" },
+  { keystroke: "cmd-i", action: "attach-link" },
+].flatMap((k) => [BOX_CONTEXT, `${TASK_CONTEXT} > Input`, `${TRIGGER_PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
 // A picker's search field: ↑↓ move the highlight, ↵ picks, Esc closes; typing still searches.
 const PICK_CONTEXT = "PickMenu";
 const PICK_KEYS = [
@@ -513,6 +589,51 @@ async function loadSkills({ space, machine }) {
   }
 }
 
+/** @typedef {{ status: "loading", since: number } | { status: "error" } | { status: "success", items: import("./triggers.js").TriggerItem[] }} TriggerList */
+/** @typedef {{ status: "loading", since: number } | { status: "error" } | { status: "success", index: import("./triggers.js").PathIndex }} PathList */
+
+// The @ picker's index: a repo's files (git ls-files) and their folders, read a chunk per slice
+// (readRepoPathSteps): Herdr stops a slice that runs long, and a big repo has tens of thousands.
+/** @param {{ root: string, cx: import("gpui-kit").AsyncContext }} params @returns {Promise<PathList>} */
+async function loadRepoPaths({ root, cx }) {
+  const r = await exec("git", ["ls-files"], { cwd: root, timeout: PATHS_MS }).catch(() => null);
+  if (r?.code !== 0) return { status: "error" };
+  const steps = readRepoPathSteps(r.stdout);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return { status: "success", index: step.value };
+    await cx.sleep(0);
+  }
+}
+
+// The # picker's rows: a repo's open PRs and issues (gh); an error only when gh lists neither.
+/** @param {string} root @returns {Promise<TriggerList>} */
+async function loadRepoLinks(root) {
+  /** @param {"pr" | "issue"} kind */
+  const list = (kind) => exec("gh", [kind, "list", "--limit", LINK_LIMIT, "--json", LINK_FIELDS], { cwd: root, timeout: LINKS_MS }).catch(() => null);
+  const [prs, issues] = await Promise.all([list("pr"), list("issue")]);
+  if (prs?.code !== 0 && issues?.code !== 0) return { status: "error" };
+  return { status: "success", items: readLinkList({ prs: prs?.code === 0 ? prs.stdout : "", issues: issues?.code === 0 ? issues.stdout : "" }) };
+}
+
+/** @typedef {{ dir: string, files: string[], images: import("./handover.js").HandoverImage[], text: string }} ImageDelivery */
+
+// The agent a start made, matched exactly (getNewAgent): by address, new tab or folder.
+/** @param {{ known: string[], match: import("./handover.js").AgentMatch }} params */
+const findNewAgent = ({ known, match }) => {
+  const seen = agents().map((a) => ({
+    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null, isLocal: isLocal(a.address),
+  }));
+  return getNewAgent({ known, agents: seen, match });
+};
+
+// Deletes a start's image folder: only a folder mktemp made for it.
+/** @param {string} dir */
+async function removeImageFolder(dir) {
+  if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;
+  await exec("rm", ["-rf", dir]).catch(() => null);
+}
+
 const getNewAgentFile = () => `${appHome()}/hub/new-agent.json`;
 
 // The New agent settings as last read or written; empty until the file is read.
@@ -568,6 +689,7 @@ export default class Agents extends View {
       return;
     }
     if (!props()?.newAgent) return;
+    this.isClosed = true;
     const open = shared(NEW_AGENT_OPEN_STORE);
     if (!open || open.overlay === (props().overlay ?? null)) setShared(NEW_AGENT_OPEN_STORE, null);
   }
@@ -619,6 +741,8 @@ export default class Agents extends View {
     /** @type {Map<string, number>} */
     this.closedAt = new Map();
     cx.timer.every(CLOSE_WATCH_MS, (cx) => this.watchCloses(cx));
+    // Image folders a delivery left behind (Herdr quit mid-way): gone after an hour.
+    if (!checking()) void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS]).catch(() => null);
     cx.spawn(async (cx) => {
       for (;;) {
         if (this.isClosedView) {
@@ -685,10 +809,11 @@ export default class Agents extends View {
 
   // Next to the view button: folds every group and lead the view shows, or opens them all when
   // all are folded already.
-  foldAllButton(t, groups) {
+  /** @param {any} t @param {{ groups: any[], hasSubAgents: (address: string) => boolean }} params */
+  foldAllButton(t, { groups, hasSubAgents }) {
     // The state reads only what shows (not what sits in a folded group); the click acts on everything.
-    const ids = getFoldIds({ groups });
-    const shownIds = getFoldIds({ groups, folded: this.folded });
+    const ids = getFoldIds({ groups, hasSubAgents });
+    const shownIds = getFoldIds({ groups, folded: this.folded, hasSubAgents });
     const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
     return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
@@ -1431,6 +1556,7 @@ export default class Agents extends View {
     switch (req.kind) {
       case "newAgent": this.startNewAgent(req, cx); break;
       case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
+      case "deliverImages": this.deliverImages({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, images: req.images, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
       case "editView": this.openViewSheet({ viewId: req.viewId ?? null }); break;
       case "moveToSection": this.moveToPickedSection({ agent: req.agent, sectionId: req.sectionId ?? null, cx }); break;
@@ -1445,31 +1571,44 @@ export default class Agents extends View {
   // A new agent: a Claude tab in its space, a new space on a machine, or a new space (a worktree,
   // or the repo's main checkout) that omnia-work opens; or a lead's child. The box worked out the
   // plan. A lead's first message is the lead brief with the task, so it leads from the start. A tab
-  // starts with the task's first words as its name; Haiku names it a moment later.
-  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string }} params */
-  /** @param {import("gpui-kit").Context} cx */
-  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "" }, cx) {
+  // starts with the task's first words as its name; Haiku names it a moment later. With pasted
+  // images, it starts with no first message: deliverImages finds exactly that agent (the address
+  // omnia-child prints, the tab's new tab, the folder omnia-work prints), pastes them, then sends it.
+  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string, images?: ImageDelivery | null }} params @param {import("gpui-kit").Context} cx */
+  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "", images = null }, cx) {
+    const known = agents().map((a) => a.address);
     if (lead) {
-      void this.startChild({ lead, name, task, childArgs });
+      void this.startChild({ lead, name, task: images ? "" : task, childArgs }).then((address) => {
+        if (images) this.deliverImages({ known, match: address ? { kind: "address", address } : null, rowId: null, images, cx });
+      });
       return;
     }
     if (!plan) return;
-    const first = asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task;
+    const prompt = asLead ? getLeadPrompt({ task: images ? images.text : task, brief: this.leadBrief }) : images?.text ?? task;
+    const first = images ? "" : prompt;
     switch (plan.kind) {
       case "machine":
         run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
         return;
       case "tab": {
         const knownTabs = spaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
-        const known = agents().map((a) => a.address);
         run("tab.new", { space: plan.space, name, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
+        if (images) this.deliverImages({ known, match: { kind: "tab", space: plan.space, knownTabs }, rowId: null, images: { ...images, text: prompt }, cx });
         if (asLead) this.labelNewLead({ known, space: plan.space, cx });
         if (!isNamed && task) void this.autoName({ space: plan.space, knownTabs, from: name, task });
         return;
       }
       case "work":
         notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        void this.openWork({ name, args: [...plan.args, ...(asLead ? ["--lead"] : []), "--", ...(first ? [first] : [])] });
+        // With images omnia-work still gets the task, for its repo pick and branch name, and opens
+        // Claude without it (--prompt-later); its note for Claude, if any, goes after the task.
+        void this.openWork({
+          name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...(images ? ["--prompt-later"] : []), "--", ...(images ? [images.text] : first ? [first] : [])],
+        }).then((opened) => {
+          if (!images) return;
+          const text = opened?.note ? `${prompt}\n\n${opened.note}` : prompt;
+          this.deliverImages({ known, match: opened ? { kind: "folder", folder: opened.folder } : null, rowId: null, images: { ...images, text }, cx });
+        });
         return;
       default: {
         /** @type {never} */
@@ -1500,26 +1639,136 @@ export default class Agents extends View {
     });
   }
 
+  // A start's pasted images reach its new agent, matched exactly (match; a row's from the folder
+  // gh44-omnia reports in ROW_STARTED_STORE under rowId): once it is idle at its prompt, each image
+  // goes on the clipboard and is pasted (ctrl+v) until Claude shows it as [Image #n]; each file is
+  // deleted once pasted, and the clipboard's text comes back. One delivery at a time holds the
+  // clipboard (pasteQueue). Then the task is sent. Whatever happens, the folder goes, the task is
+  // sent when the agent is there, and a warning names the images Claude did not get.
+  /** @param {{ known: string[], match: import("./handover.js").AgentMatch | null, rowId: string | null, images: ImageDelivery, cx: import("gpui-kit").Context }} params */
+  deliverImages({ known, match, rowId, images, cx }) {
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      let delivered = 0;
+      /** @type {string | null} */
+      let failure = null;
+      try {
+        const address = await this.waitForNewAgent({ known, match, rowId, cx });
+        if (!address) {
+          failure = "the new agent did not show up, so its task was not sent either.";
+          return;
+        }
+        const idle = await hc(["wait", address, "--timeout", IMAGE_HANDOVER.idleSeconds]).catch(() => null);
+        if (idle?.code !== 0) failure = "Claude was not ready in time.";
+        else {
+          const paste = async () => {
+            const saved = cx.read_from_clipboard();
+            try {
+              for (const [i, image] of images.images.entries()) {
+                const file = images.files[i];
+                const copied = await exec("osascript", [...IMAGE_TO_CLIPBOARD, file]).catch(() => null);
+                await exec("rm", ["-f", file]).catch(() => null);
+                if (copied?.code !== 0) return "the image could not be put on the clipboard.";
+                // Claude's input can lag behind its idle state: one more ctrl+v before giving up.
+                let isShown = false;
+                for (let attempt = 0; attempt < IMAGE_HANDOVER.pasteAttempts && !isShown; attempt += 1) {
+                  const pasted = await hc(["keys", address, "ctrl+v"]).catch(() => null);
+                  isShown = pasted?.code === 0 && await this.waitForOutput({ address, text: `[Image #${image.as}]`, cx });
+                }
+                if (!isShown) return "Claude did not show the pasted image.";
+                delivered += 1;
+              }
+              return null;
+            } finally {
+              if (saved !== undefined) cx.write_to_clipboard(saved);
+            }
+          };
+          /** @type {Promise<string | null>} */
+          const turn = (this.pasteQueue ?? Promise.resolve()).then(paste);
+          // The next delivery waits for this one, whatever its outcome.
+          this.pasteQueue = turn.catch(() => null);
+          failure = await turn.catch((error) => `the paste failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (images.text) {
+          const sent = await hc(["send", address, images.text]).catch(() => null);
+          if (sent?.code !== 0) notify({ title: "The task did not reach Claude", body: `hc send failed for ${address}`, level: "warning" });
+        }
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+      } finally {
+        await removeImageFolder(images.dir);
+        if (failure || delivered < images.images.length) {
+          notify({
+            title: "Pasted images did not reach Claude",
+            body: `${getMissedImages({ images: images.images, delivered })}: ${failure ?? "not pasted."}`, level: "warning",
+          });
+        }
+      }
+    });
+  }
+
+  // The start's new agent (getNewAgent), looked for until IMAGE_HANDOVER.agentFor; null when it
+  // never shows or its start failed. A row's match comes from gh44-omnia once it started the row.
+  /** @param {{ known: string[], match: import("./handover.js").AgentMatch | null, rowId: string | null, cx: import("gpui-kit").AsyncContext }} params */
+  async waitForNewAgent({ known, match, rowId, cx }) {
+    const until = Date.now() + IMAGE_HANDOVER.agentFor;
+    let target = match;
+    while (Date.now() < until) {
+      if (!target && rowId) {
+        const started = /** @type {{ id?: unknown, folder?: unknown } | undefined} */ (shared(ROW_STARTED_STORE));
+        if (started?.id === rowId) {
+          if (typeof started.folder !== "string" || !started.folder) return null;
+          target = { kind: "folder", folder: started.folder };
+        }
+      }
+      if (!target && !rowId) return null;
+      const address = target ? findNewAgent({ known, match: target }) : null;
+      if (address) return address;
+      await cx.sleep(IMAGE_HANDOVER.every);
+    }
+    return null;
+  }
+
+  // Whether an agent's screen shows text within IMAGE_HANDOVER.pasteFor (hc read, looked at every so often).
+  /** @param {{ address: string, text: string, cx: import("gpui-kit").AsyncContext }} params */
+  async waitForOutput({ address, text, cx }) {
+    const until = Date.now() + IMAGE_HANDOVER.pasteFor;
+    while (Date.now() < until) {
+      const r = await hc(["read", address]).catch(() => null);
+      if (r?.code === 0 && r.stdout.includes(text)) return true;
+      await cx.sleep(IMAGE_HANDOVER.every);
+    }
+    return false;
+  }
+
   // A child of a lead: omnia-child, run as if from the lead's terminal. Its pane opens in the lead's
   // tab; childArgs say where it works (the lead's folder, another repo's checkout, a worktree).
-  /** @param {{ lead: string, name: string, task: string, childArgs: string[] }} params */
+  // Resolves with the child's address (omnia-child prints it last), or null when it did not start.
+  /** @param {{ lead: string, name: string, task: string, childArgs: string[] }} params @returns {Promise<string | null>} */
   async startChild({ lead, name, task, childArgs }) {
     const cwd = panes().find((p) => p.terminal === lead)?.cwd;
     if (!cwd) {
       notify({ title: `${name} did not start`, body: "Its lead's folder is unknown.", level: "error" });
-      return;
+      return null;
     }
     const args = [lead, cwd, ...childArgs, "--name", name, ...(task ? ["--", task] : [])];
     const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
-    if (r?.code === 0) return;
+    if (r?.code === 0) return r.stdout.trim().split("\n").pop()?.trim() || null;
     notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });
+    return null;
   }
 
-  // Runs omnia-work in a login shell (for its PATH). It opens the space and Claude itself.
+  // Runs omnia-work in a login shell (for its PATH). It opens the space and Claude itself. Resolves
+  // with the folder it printed and, with --prompt-later, its note for Claude (the lines after it);
+  // null when it failed.
+  /** @param {{ name: string, args: string[] }} params @returns {Promise<{ folder: string, note: string } | null>} */
   async openWork({ name, args }) {
     const r = await exec("zsh", ["-lc", `${OPEN_WORK} "$@"`, OPEN_WORK, ...args], { timeout: OPEN_WORK_MS }).catch(() => null);
-    if (r?.code === 0) return;
+    if (r?.code === 0) {
+      const [folder = "", ...note] = r.stdout.trim().split("\n");
+      return { folder: folder.trim(), note: note.join("\n").trim() };
+    }
     notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH: run ./setup.sh`, level: "error" });
+    return null;
   }
 
   // Haiku names a new tab from its task: the new tab in its space still called `from` (not one
@@ -2122,63 +2371,365 @@ export default class Agents extends View {
         .child(Input.new(input).flex_1().text_size(12.5).text_color(t.foreground)));
   }
 
-  // The first task: a growing textarea. A typed /word opens the skills matching it in a list that
-  // floats under the cursor's line, over the box, so nothing below moves. ↑↓ or the pointer move the
-  // one highlight, ↵ or Tab picks, Esc hides it; a click picks too.
+  // The first task: a textarea whose attachments are inline tokens (tokenPill). A typed / @ or #
+  // opens its picker in a list that floats under the cursor's line, over the box, so nothing below
+  // moves. ↑↓ or the pointer move the one highlight, ↵ or Tab picks, Esc hides it; a click picks too.
+  // Under the text, the bar: + (Add context), / (Skills) and the start hint. Files dropped on it
+  // become tokens.
   /** @param {Record<string, `#${string}`>} t The theme colors. */
   taskField(t) {
-    const { matches } = this.skillSuggestions();
+    const { query, matches, footer } = this.triggerSuggestions();
     const isFocused = Boolean(this.isTaskFocused);
-    const isOpen = matches.length > 0;
-    const picked = Math.min(this.skillIndex, matches.length - 1);
+    const isOpen = query !== null && (matches.length > 0 || query.trigger !== "/");
+    const picked = Math.min(this.triggerIndex, matches.length - 1);
     /** @param {number} step @param {import("gpui-kit").Context} cx */
     const move = (step, cx) => {
-      this.skillIndex = (picked + step + matches.length) % matches.length;
-      this.skillScroll.scroll_to_item(this.skillIndex);
+      if (matches.length === 0) return;
+      this.triggerIndex = (picked + step + matches.length) % matches.length;
+      this.triggerScroll.scroll_to_item(this.triggerIndex);
       cx.notify();
     };
     return v_flex().gap(4).min_h(0).flex_shrink(1)
-      .child(h_flex().justify_between().text_size(10.5).text_color(t.dim)
-        .child("Task").child("↵ start · ⇧↵ new line · / skills"))
-      .child(v_flex().id("task-box").relative().h(this.taskHeight).min_h(TASK_HEIGHT.min).flex_shrink(1).px(TASK_PAD.x).py(TASK_PAD.y).rounded(6).border(1)
+      .child(div().text_size(10.5).text_color(t.dim).child("Task"))
+      .child(this.rememberPart(v_flex().id("task-box"), "task-box").relative().h(this.taskHeight).min_h(TASK_HEIGHT.min).flex_shrink(1).px(TASK_PAD.x).pt(TASK_PAD.y).rounded(6).border(1)
         .border_color(isFocused ? t.accent : t.border).bg(t.background).on_mouse_down("left", stop)
         .on_size_change((size) => { this.taskWidth = size.width / zoom() - TASK_PAD.x * 2; })
+        .on_drop((/** @type {{ paths: string[] }} */ { paths }, cx) => this.handleTaskDrop({ paths, cx }))
         .when(!isOpen, (el) => el.key_context(TASK_CONTEXT)
           .on_action("task-start", () => this.handleNewAgent())
           .on_action("task-newline", (_e, cx) => { this.taskInput.replace("\n"); cx.notify(); }))
-        .when(isOpen, (el) => el.key_context(SKILL_PICK_CONTEXT)
-          .on_action("skill-prev", (_e, cx) => move(-1, cx))
-          .on_action("skill-next", (_e, cx) => move(1, cx))
-          .on_action("skill-pick", (_e, cx) => { this.handlePickSkill(matches[picked].name); cx.notify(); })
-          .on_action("skill-dismiss", (_e, cx) => { this.dismissedQuery = this.queryKey(); cx.notify(); }))
-        .child(Textarea.new(this.taskInput).size_full().text_size(12.5).text_color(t.foreground))
+        .when(isOpen, (el) => el.key_context(TRIGGER_PICK_CONTEXT)
+          .on_action("trigger-prev", (_e, cx) => move(-1, cx))
+          .on_action("trigger-next", (_e, cx) => move(1, cx))
+          .on_action("trigger-pick", (_e, cx) => { if (matches[picked]) this.handlePickTrigger(matches[picked]); cx.notify(); })
+          .on_action("trigger-dismiss", (_e, cx) => { this.dismissedQuery = this.queryKey(); cx.notify(); }))
+        .child(Textarea.new(this.taskInput).w_full().flex_1().min_h(0).text_size(12.5).text_color(t.foreground)
+          .token((ctx) => this.tokenPill(t, ctx))
+          .on_token_hover((e, cx) => { this.hoveredToken = e.hovered ? { span: { range: e.range, token: e.token }, bounds: e.bounds } : null; cx.notify(); })
+          .on_token_click((e, cx) => this.handleTokenClick({ token: e.token, cx })))
+        .child(this.taskBar(t))
         .child(this.taskGrip(t))
-        .when(isOpen, (el) => el.child(this.skillPopup(t, { matches, picked }))));
+        .when(isOpen, (el) => el.child(this.triggerPopup(t, { trigger: query?.trigger ?? "/", matches, picked, footer })))
+        .when(Boolean(this.hoveredToken), (el) => el.child(this.tokenTip(t))));
   }
 
-  // The skills list: a Popup pinned under the cursor's line, painted above the box. Fixed rows
-  // (SKILL_ROWS at most, then it scrolls), each its /name and its description, dimmed.
-  /** @param {Record<string, `#${string}`>} t @param {{ matches: import("./skills.js").Skill[], picked: number }} params */
-  skillPopup(t, { matches, picked }) {
-    const line = getCaretLine({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end, charsPerLine: this.taskWidth / TASK_CHAR_PX });
+  // A token in the task: a pill with its kind's icon and its label; a PR or issue adds its state's
+  // dot once it loads (open, merged, closed: the Omnia rows' colors). Selected: an accent ring.
+  /** @param {Record<string, `#${string}`>} t @param {import("gpui-base").InlineTokenContext} ctx */
+  tokenPill(t, { token, selected, line_height }) {
+    const kind = getTokenKind(token);
+    const state = kind === "pr" || kind === "issue" ? this.linkViews.get(token.text)?.state ?? null : null;
+    const dot = state === "open" ? t.done : state === "merged" ? t.ansi5 : state === "closed" ? t.dim : null;
+    return h_flex().h(Math.min(TOKEN_PX, line_height)).px(5).gap(4).items_center().rounded(4).bg(t.raised)
+      .border(1).border_color(selected ? t.accent : NO_RING)
+      .when(Boolean(kind), (el) => el.child(svg(icon(TOKEN_ICONS[kind ?? "file"])).size(TOKEN_ICON).flex_none().text_color(t.dim)))
+      .child(div().text_size(11.5).when(MONO_TOKENS.includes(kind ?? ""), (el) => el.font_family(MONO_FONT)).text_color(t.foreground).child(token.label ?? token.text))
+      .when(Boolean(dot), (el) => el.child(div().size(TOKEN_DOT).flex_none().rounded(3).bg(dot ?? t.dim)));
+  }
+
+  // What a hovered token's tooltip says: a file's full path, a PR's or issue's title, state and CI,
+  // a link's URL, a note's words, a skill's description.
+  /** @param {import("gpui-base").InlineToken} token */
+  tokenTipText(token) {
+    const kind = getTokenKind(token);
+    switch (kind) {
+      case "file":
+      case "folder": return this.tokenPath(token);
+      case "image": return "Pasted image";
+      case "pr":
+      case "issue": {
+        const view = this.linkViews.get(token.text);
+        if (!view) return token.text;
+        return [view.title, view.state, view.checks ? `CI ${view.checks}` : null].filter(Boolean).join(" · ");
+      }
+      case "skill": return this.skills.find((x) => `/${x.name}` === token.text)?.description || token.text;
+      case "note": return token.text.trim();
+      case "number":
+      case "docs":
+      case null: return token.text;
+      default: {
+        /** @type {never} */
+        const unknownKind = kind;
+        return unknownKind;
+      }
+    }
+  }
+
+  // The hovered token's tooltip, under it (its bounds are window px, as the task box's).
+  /** @param {Record<string, `#${string}`>} t */
+  tokenTip(t) {
+    const hovered = this.hoveredToken;
+    const box = this.partBoxes["task-box"];
+    if (!hovered || !box) return div();
+    const left = Math.max(0, (hovered.bounds.x - box.left) / zoom());
+    const top = (hovered.bounds.y + hovered.bounds.height - box.top) / zoom() + 4;
+    const tip = div().max_w(this.taskWidth).px(7).py(4).rounded(5).border(1).border_color(t.border).bg(t.popover).shadow_lg()
+      .text_size(11).text_color(t.foreground).child(this.tokenTipText(hovered.span.token));
+    return Popup.new("token-tip", div().w(0).h(0)).absolute().top(top).left(left).anchor("top_left").content(tip);
+  }
+
+  // The picker: a Popup pinned under the cursor's line, painted above the box. Fixed rows
+  // (TRIGGER_ROWS at most, then it scrolls), each drawn for its kind; the footer counts them, or says
+  // why there are none yet (loading, gh failed, no PRs).
+  /** @param {Record<string, `#${string}`>} t @param {{ trigger: import("./triggers.js").Trigger, matches: import("./triggers.js").TriggerItem[], picked: number, footer: string }} params */
+  triggerPopup(t, { trigger, matches, picked, footer }) {
+    const shown = getShownText({ text: this.taskInput.value(), spans: this.taskInput.tokens(), cursor: this.taskInput.selected_range().end });
+    const line = getCaretLine({ text: shown.text, cursor: shown.cursor, charsPerLine: this.taskWidth / TASK_CHAR_PX });
     // Under the cursor's line, and inside the field even when the task scrolls past its height.
-    const top = Math.min(TASK_PAD.y + (line + 1) * TASK_LINE_PX, this.taskHeight - TASK_PAD.y);
+    const top = Math.min(TASK_PAD.y + (line + 1) * TASK_LINE_PX, this.taskHeight - TASK_PAD.y - TASK_BAR_PX);
     const list = v_flex().w(this.taskWidth).p(3).rounded(7).border(1).border_color(t.border).bg(t.popover).shadow_lg()
       .on_mouse_down("left", stop)
       // A fixed height and a plain scroll area: overflow_y_scrollbar's wrapper drops max_h and never scrolls.
-      .child(v_flex().relative().h(Math.min(matches.length, SKILL_ROWS) * SKILL_ROW_PX)
-        .child(v_flex().id("skill-list").size_full().overflow_y_scroll().track_scroll(this.skillScroll)
-          .children(matches.map((skill, i) => h_flex().id(`skill-${skill.name}`).h(SKILL_ROW_PX).flex_none().px(6).gap(10).items_center().rounded(4)
-            .cursor_pointer()
-            // One highlight: the pointer moves it, as ↑↓ do.
-            .when(i === picked, (row) => row.bg(t.hover))
-            .on_mouse_move((_e, cx) => { if (this.skillIndex !== i) { this.skillIndex = i; cx.notify(); } })
-            .on_click((_e, cx) => { this.handlePickSkill(skill.name); cx.notify(); })
-            .child(div().flex_none().max_w(SKILL_NAME_MAX).truncate().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).child(`/${skill.name}`))
-            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(i === picked ? t.muted : t.dim).child(skill.description)))))
-        .when(matches.length > SKILL_ROWS, (box) => box.child(Scrollbar.vertical("skill-list").absolute().inset_0())))
-      .child(div().px(6).pt(4).pb(1).text_size(10).text_color(t.dim).child(`${matches.length} ${matches.length === 1 ? "skill" : "skills"} · ↑↓ move · ↵ or tab pick · esc hide`));
-    return Popup.new("skill-popup", div().w(this.taskWidth).h(0)).absolute().top(top).left(TASK_PAD.x).anchor("top_left").content(list);
+      .when(matches.length > 0, (el) => el.child(v_flex().relative().h(Math.min(matches.length, TRIGGER_ROWS) * TRIGGER_ROW_PX)
+        .child(v_flex().id("trigger-list").size_full().overflow_y_scroll().track_scroll(this.triggerScroll)
+          .children(matches.map((item, i) => this.triggerRow(t, { item, i, isPicked: i === picked }))))
+        .when(matches.length > TRIGGER_ROWS, (box) => box.child(Scrollbar.vertical("trigger-list").absolute().inset_0()))))
+      .child(div().px(6).pt(4).pb(1).text_size(10).text_color(t.dim).child(footer));
+    return Popup.new(`trigger-popup-${trigger}`, div().w(this.taskWidth).h(0)).absolute().top(top).left(TASK_PAD.x).anchor("top_left").content(list);
+  }
+
+  // A picker row: a skill's /name and description; a file's or folder's name and where it is; a
+  // PR's or issue's #number (its icon in its state's color) and title; a bare #number.
+  /** @param {Record<string, `#${string}`>} t @param {{ item: import("./triggers.js").TriggerItem, i: number, isPicked: boolean }} params */
+  triggerRow(t, { item, i, isPicked }) {
+    const mono = (/** @type {string} */ text) => div().flex_none().max_w(SKILL_NAME_MAX).truncate().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).child(text);
+    const dim = (/** @type {string} */ text) => div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isPicked ? t.muted : t.dim).child(text);
+    const kindIcon = (/** @type {{ name: string, color: `#${string}` }} */ { name, color }) => svg(icon(name)).size(12).flex_none().text_color(color);
+    const row = h_flex().id(`trigger-${i}`).h(TRIGGER_ROW_PX).flex_none().px(6).gap(8).items_center().rounded(4).cursor_pointer()
+      // One highlight: the pointer moves it, as ↑↓ do.
+      .when(isPicked, (el) => el.bg(t.hover))
+      .on_mouse_move((_e, cx) => { if (this.triggerIndex !== i) { this.triggerIndex = i; cx.notify(); } })
+      .on_click((_e, cx) => { this.handlePickTrigger(item); cx.notify(); });
+    switch (item.kind) {
+      case "skill": return row.gap(10).child(mono(`/${item.value}`)).child(dim(item.title));
+      case "file":
+      case "folder": {
+        const path = item.value.replace(/\/$/, "");
+        const name = path.split("/").pop() ?? path;
+        const where = path.slice(0, Math.max(0, path.length - name.length - 1));
+        return row.child(kindIcon({ name: TOKEN_ICONS[item.kind], color: t.dim })).child(mono(item.kind === "folder" ? `${name}/` : name)).child(dim(where));
+      }
+      case "pr":
+      case "issue": {
+        const color = item.state === "open" ? t.done : item.state === "merged" ? t.ansi5 : t.dim;
+        return row.child(kindIcon({ name: TOKEN_ICONS[item.kind], color })).child(mono(`#${item.number ?? ""}`)).child(dim(item.title));
+      }
+      case "number": return row.child(kindIcon({ name: TOKEN_ICONS.number, color: t.dim })).child(mono(`#${item.value}`)).child(dim("attach as typed"));
+      default: {
+        /** @type {never} */
+        const unknownKind = item.kind;
+        return unknownKind;
+      }
+    }
+  }
+
+  // The bar under the task's text: + (the Add context menu) and / (Skills), and at the right the start hint.
+  /** @param {Record<string, `#${string}`>} t */
+  taskBar(t) {
+    return h_flex().flex_none().h(TASK_BAR_PX).pb(TASK_GRIP_PX - 4).gap(6).items_center().text_size(10.5).text_color(t.dim)
+      .child(this.plusMenu(t))
+      .child(this.barButton(t, { id: "slash", label: "Skills", text: "/", onPress: (cx) => this.insertTrigger({ trigger: "/", cx }) }))
+      .child(div().flex_1())
+      .child(div().flex_none().child("↵ start · ⇧↵ new line"));
+  }
+
+  // A bar button: 24×22, bordered like the box's chips; in the Tab order (↵ or Space press it).
+  /** @param {Record<string, `#${string}`>} t @param {{ id: "plus" | "slash", label: string, text?: string, iconName?: string, isOpen?: boolean, onPress: (cx: import("gpui-kit").Context) => void }} params */
+  barButton(t, { id, label, text = "", iconName = "", isOpen = false, onPress }) {
+    const handle = this.stops[id];
+    return div().id(`bar-${id}`).track_focus(handle).role("button").accessibility_label(label).tooltip(label)
+      .w(24).h(22).flex_none().flex().items_center().justify_center().rounded(5).border(1)
+      .border_color(handle.is_focused() ? t.accent : isOpen ? t.input : t.border).text_color(isOpen ? t.foreground : t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); onPress(cx); cx.notify(); })
+      .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); onPress(cx); cx.notify(); } })
+      .child(iconName ? svg(icon(iconName)).size(12) : div().font_family(MONO_FONT).text_size(12).child(text));
+  }
+
+  // The + menu's rows, filtered by its search: Files…, Folder…, Issue or PR… (this computer's only),
+  // Docs link…, Instructions…, then the repo's recent tokens.
+  /** @returns {{ id: string, label: string, iconName: string, trail?: string, isRecent?: boolean, onPick: (cx: import("gpui-kit").Context) => void }[]} */
+  plusRows() {
+    const { machine } = props().newAgent;
+    const q = this.plusSearch.value().trim().toLowerCase();
+    const recent = getNewAgentSettings().recentTokens?.[this.newAgentRepo()] ?? [];
+    const rows = [
+      ...(machine ? [] : [
+        { id: "files", label: "Files…", iconName: "file", trail: "⌘O", onPick: (/** @type {import("gpui-kit").Context} */ cx) => this.attachFiles(cx) },
+        { id: "folder", label: "Folder…", iconName: "folder", trail: "⇧⌘O", onPick: (/** @type {import("gpui-kit").Context} */ cx) => this.attachFolder(cx) },
+        { id: "link", label: "Issue or PR…", iconName: "pr", trail: "⌘I", onPick: (/** @type {import("gpui-kit").Context} */ cx) => this.insertTrigger({ trigger: "#", cx }) },
+      ]),
+      { id: "docs", label: "Docs link…", iconName: "book", onPick: () => this.openPlusField("docs") },
+      { id: "note", label: "Instructions…", iconName: "note", onPick: () => this.openPlusField("note") },
+      ...recent.map((token, i) => ({
+        id: `recent-${i}`, label: token.label ?? token.text, iconName: TOKEN_ICONS[getTokenKind(token) ?? "file"], isRecent: true,
+        onPick: () => this.insertToken({ token }),
+      })),
+    ];
+    return q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
+  }
+
+  // ⌘K or +: the + menu, its search focused.
+  openPlusMenu() {
+    this.plus = { mode: /** @type {const} */ ("list") };
+    this.plusIndex = 0;
+    this.plusSearch.set_value("");
+    this.plusSearch.focus();
+  }
+
+  // Back to the task, at its cursor.
+  closePlusMenu() {
+    this.plus = null;
+    this.taskInput.focus();
+  }
+
+  // Docs link… and Instructions…: the menu becomes that field.
+  /** @param {"docs" | "note"} mode */
+  openPlusField(mode) {
+    this.plus = { mode };
+    const field = mode === "docs" ? this.docsInput : this.noteInput;
+    field.set_value("");
+    field.focus();
+  }
+
+  // A row picked: the menu closes first (a field row keeps it open as that field).
+  /** @param {{ row: { id: string, onPick: (cx: import("gpui-kit").Context) => void }, cx: import("gpui-kit").Context }} params */
+  handlePlusPick({ row, cx }) {
+    if (row.id !== "docs" && row.id !== "note") this.closePlusMenu();
+    row.onPick(cx);
+  }
+
+  // ↵ in the + menu: the highlighted row, or the field's link or note as a token.
+  /** @param {import("gpui-kit").Context} cx */
+  handlePlusEnter(cx) {
+    const mode = this.plus?.mode ?? "list";
+    switch (mode) {
+      case "list": {
+        const row = this.plusRows()[this.plusIndex];
+        if (row) this.handlePlusPick({ row, cx });
+        return;
+      }
+      case "docs": {
+        const url = this.docsInput.value().trim();
+        if (!/^https?:\/\/\S+$/.test(url)) return;
+        this.closePlusMenu();
+        this.insertToken({ token: toToken({ kind: "docs", value: url }) });
+        return;
+      }
+      case "note": {
+        const words = this.noteInput.value().trim();
+        if (!words) return;
+        this.closePlusMenu();
+        this.insertToken({ token: toToken({ kind: "note", value: words }) });
+        return;
+      }
+      default: {
+        /** @type {never} */
+        const unknownMode = mode;
+        return unknownMode;
+      }
+    }
+  }
+
+  // The + button and its menu: a Popup under it, built like the box's other menus. Typing filters
+  // its rows, ↑↓ move, ↵ picks, Esc goes back to the task.
+  /** @param {Record<string, `#${string}`>} t */
+  plusMenu(t) {
+    const isOpen = this.plus !== null;
+    const button = this.barButton(t, { id: "plus", label: "Add context (⌘K)", iconName: "plus", isOpen, onPress: () => (isOpen ? this.closePlusMenu() : this.openPlusMenu()) });
+    const popup = Popup.new("plus-menu", button).anchor("top_left");
+    if (!this.plus) return popup;
+    const mode = this.plus.mode;
+    /** @param {number} step @param {import("gpui-kit").Context} cx */
+    const move = (step, cx) => { this.plusIndex = getMenuStep({ index: this.plusIndex, step, count: this.plusRows().length }); cx.notify(); };
+    const field = (/** @type {any} */ el) => h_flex().h(26).px(8).items_center().rounded(6).border(1).border_color(t.accent).bg(t.background).child(el);
+    const panel = v_flex().w(PLUS_MENU.width).mt(4).p(4).gap(2).rounded(7).border(1).border_color(t.border).bg(t.popover).shadow_lg().text_size(12.5)
+      .on_mouse_down("left", stop)
+      .on_action("plus-prev", (_e, cx) => move(-1, cx))
+      .on_action("plus-next", (_e, cx) => move(1, cx))
+      .on_action("plus-enter", (_e, cx) => { this.handlePlusEnter(cx); cx.notify(); })
+      .on_action("plus-newline", (_e, cx) => { this.noteInput.replace("\n"); cx.notify(); })
+      .on_action("plus-close", (_e, cx) => { this.closePlusMenu(); cx.notify(); });
+    if (mode === "docs" || mode === "note") {
+      const title = mode === "docs" ? "Docs link" : "Instructions";
+      const input = mode === "docs"
+        ? field(div().flex_1().key_context(PLUS_CONTEXT).child(Input.new(this.docsInput).w_full().text_size(12).text_color(t.foreground)))
+        : v_flex().h(PLUS_MENU.noteHeight).px(8).py(4).rounded(6).border(1).border_color(t.accent).bg(t.background)
+          .child(div().size_full().key_context(PLUS_NOTE_CONTEXT).child(Textarea.new(this.noteInput).size_full().text_size(12).text_color(t.foreground)));
+      return popup.content(panel
+        .child(div().px(4).pt(2).pb(2).text_size(10.5).text_color(t.dim).child(title))
+        .child(input)
+        .child(div().px(4).pt(3).text_size(10).text_color(t.dim).child(mode === "docs" ? "↵ add · esc back" : "↵ add · ⇧↵ new line · esc back")));
+    }
+    const rows = this.plusRows();
+    const picked = Math.min(this.plusIndex, rows.length - 1);
+    const firstRecent = rows.findIndex((r) => r.isRecent);
+    return popup.content(panel
+      .child(field(div().flex_1().key_context(PLUS_CONTEXT).child(Input.new(this.plusSearch).w_full().text_size(12).text_color(t.foreground))))
+      .children(rows.map((row, i) => v_flex()
+        .when(i === firstRecent, (el) => el.child(div().px(8).pt(6).pb(2).text_size(10.5).text_color(t.dim).child("Recent")))
+        .child(h_flex().id(`plus-${row.id}`).h(PLUS_MENU.row).px(8).gap(8).rounded(5).items_center()
+          .text_color(t.foreground).cursor_pointer().when(i === picked, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+          .on_mouse_move((_e, cx) => { if (this.plusIndex !== i) { this.plusIndex = i; cx.notify(); } })
+          .on_click((_e, cx) => { this.handlePlusPick({ row, cx }); cx.notify(); })
+          .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(row.iconName)).size(13).text_color(t.dim)))
+          .child(div().flex_1().min_w(0).truncate().child(row.label))
+          .when(Boolean(row.trail), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(row.trail ?? ""))))))
+      .when(rows.length === 0, (el) => el.child(div().px(8).py(6).text_size(11.5).text_color(t.dim).child("No match"))));
+  }
+
+  // ⌘O, + › Files…: the system's file picker; each file a token.
+  /** @param {import("gpui-kit").Context} cx */
+  attachFiles(cx) {
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const paths = await pickFiles({ multiple: true }).catch(() => null);
+      const root = this.triggerRoot();
+      for (const path of paths ?? []) this.insertToken({ token: toToken({ kind: "file", value: path, root }) });
+      cx.notify();
+    });
+  }
+
+  // ⇧⌘O, + › Folder…: the system's folder picker; the folder a token.
+  /** @param {import("gpui-kit").Context} cx */
+  attachFolder(cx) {
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const path = await pickFolder().catch(() => null);
+      if (path) this.insertToken({ token: toToken({ kind: "folder", value: path, root: this.triggerRoot() }) });
+      cx.notify();
+    });
+  }
+
+  // Files and folders dropped on the task: each a token (a folder's from a look at the disk).
+  /** @param {{ paths: string[], cx: import("gpui-kit").Context }} params */
+  handleTaskDrop({ paths, cx }) {
+    if (paths.length === 0) return;
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const r = await exec("sh", ["-c", CLASSIFY_PATHS, "sh", ...paths]).catch(() => null);
+      const kinds = r?.code === 0 ? r.stdout.split("\n") : [];
+      const root = this.triggerRoot();
+      paths.forEach((path, i) => this.insertToken({ token: toToken({ kind: kinds[i] === "d" ? "folder" : "file", value: path, root }) }));
+      cx.notify();
+    });
+  }
+
+  // A paste with no text: when the clipboard holds an image, it is kept in the box (base64) and an
+  // [Image #n] token goes in at the cursor. Anything else pastes nothing, quietly.
+  /** @param {import("gpui-kit").Context} cx */
+  handlePasteImage(cx) {
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const r = await exec("sh", ["-c", READ_CLIPBOARD_IMAGE, "sh", String(IMAGE_MAX_BYTES)], { timeout: READ_IMAGE_MS }).catch(() => null);
+      if (r?.code === IMAGE_TOO_LARGE) {
+        notify({ title: "That image is too large to paste", body: `Images up to ${Math.floor(IMAGE_MAX_BYTES / 1024 / 1024)} MB go into the task.`, level: "warning" });
+        return;
+      }
+      const png = r?.code === 0 ? r.stdout.replace(/\s+/g, "") : "";
+      if (!png) return;
+      const number = getNextImageNumber(this.taskInput.tokens());
+      this.images.set(number, png);
+      this.insertToken({ token: toToken({ kind: "image", value: "", number }) });
+      cx.notify();
+    });
   }
 
   // The task's bottom edge: drag it to make the task taller or shorter. The box follows the pointer
@@ -2537,7 +3088,7 @@ export default class Agents extends View {
   // The repo (where it works) and the lead (who it reports to) are independent picks.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
   initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null, trigger = "focused" }, cx) {
-    this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a ticket or PR link. / for skills" });
+    this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a ticket or PR link. / skills · @ files · # PRs" });
     this.taskHeight = TASK_HEIGHT.initial;
     // A drag of the task's bottom edge: where the pointer and the height were at its press.
     /** @type {{ startY: number, startHeight: number } | null} */
@@ -2616,13 +3167,48 @@ export default class Agents extends View {
     this.taskWidth = NEW_AGENT_BOX.width - 46;
     /** @type {string | null} */
     this.lastQuery = null;
-    this.skillIndex = 0;
-    this.skillScroll = ScrollHandle.new();
+    /** @type {number} */
+    this.triggerIndex = 0;
+    this.triggerScroll = ScrollHandle.new();
+    /** @type {string | null} */
     this.dismissedQuery = null;
-    cx.bind_keys([...SKILL_KEYS, ...TASK_KEYS, ...BOX_KEYS]);
+    // The task's value at the last change, to tell a paste from typing (attachPastedLink).
+    this.lastValue = this.taskInput.value();
+    // The @ and # lists by root folder, read once per box; each PR's or issue's state, title and CI
+    // (by URL) for its token, and the links already asked about.
+    /** @type {Map<string, PathList>} */
+    this.pathLists = new Map();
+    // The last picker matches and what they were for (triggerSuggestions).
+    /** @type {{ source: unknown, trigger: string, typed: string, found: import("./triggers.js").TriggerItem[] } | null} */
+    this.matchMemo = null;
+    /** @type {Map<string, TriggerList>} */
+    this.linkLists = new Map();
+    /** @type {Map<string, { state: import("./triggers.js").LinkState | null, title: string, checks: import("./triggers.js").LinkChecks | null }>} */
+    this.linkViews = new Map();
+    /** @type {Set<string>} */
+    this.linkViewsAsked = new Set();
+    // The token under the pointer and its box (window px), for its tooltip.
+    /** @type {{ span: import("gpui-base").InlineTokenSpan, bounds: { x: number, y: number, width: number, height: number } } | null} */
+    this.hoveredToken = null;
+    // Pasted images, by their token's number: the PNG as base64, kept in the box only.
+    /** @type {Map<number, string>} */
+    this.images = new Map();
+    // The + menu: closed (null), its list, or its Docs link or Instructions field; the highlighted row.
+    /** @type {{ mode: "list" | "docs" | "note" } | null} */
+    this.plus = null;
+    /** @type {number} */
+    this.plusIndex = 0;
+    this.plusSearch = InputState.new({ placeholder: "Add context" });
+    this.plusSearch.on("change", (_e, cx) => { this.plusIndex = 0; cx.notify(); });
+    this.docsInput = InputState.new({ placeholder: "https://… then ↵" });
+    this.noteInput = TextareaState.new({ placeholder: "Instructions for the agent. ↵ adds, ⇧↵ new line" });
+    cx.bind_keys([...TRIGGER_KEYS, ...TASK_KEYS, ...BOX_KEYS, ...ATTACH_KEYS, ...PLUS_KEYS, ...PLUS_NOTE_KEYS]);
     // The box's chips and buttons, for Tab (boxStops) and the focus ring.
-    /** @type {Record<"repo" | "branch" | "checkout" | "type" | "cancel" | "start", import("gpui-kit").FocusHandle>} */
-    this.stops = { repo: cx.focus_handle(), branch: cx.focus_handle(), checkout: cx.focus_handle(), type: cx.focus_handle(), cancel: cx.focus_handle(), start: cx.focus_handle() };
+    /** @type {Record<"plus" | "slash" | "repo" | "branch" | "checkout" | "type" | "cancel" | "start", import("gpui-kit").FocusHandle>} */
+    this.stops = {
+      plus: cx.focus_handle(), slash: cx.focus_handle(), repo: cx.focus_handle(), branch: cx.focus_handle(), checkout: cx.focus_handle(), type: cx.focus_handle(),
+      cancel: cx.focus_handle(), start: cx.focus_handle(),
+    };
     this.recentStops = Array.from({ length: RECENT_SHOWN }, () => cx.focus_handle());
     this.isBranchFocused = false;
     this.branchInput.on("focus", (_e, cx) => { this.isBranchFocused = true; cx.notify(); });
@@ -2643,15 +3229,13 @@ export default class Agents extends View {
       this.openedFrom = null;
       cx.notify();
     });
-    // A new /word starts the list at its top.
-    this.taskInput.on("change", (_e, cx) => {
-      const key = this.queryKey();
-      if (key !== this.lastQuery) { this.lastQuery = key; this.skillIndex = 0; this.skillScroll.scroll_to_item(0); }
-      cx.notify();
-    });
+    this.taskInput.on("change", (_e, cx) => this.handleTaskChange(cx));
+    // A paste with no text: an image becomes an [Image #n] token (this computer's clipboard only).
+    this.taskInput.on("paste_other", (_e, cx) => { if (!machine) this.handlePasteImage(cx); });
     // ⌘↵ starts too.
     this.taskInput.on("submit", (e) => { if (e.secondary) this.handleNewAgent(); });
-    this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; cx.notify(); });
+    // Back in the task (a click, a pick): the + menu closes.
+    this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; this.plus = null; cx.notify(); });
     this.taskInput.on("blur", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.focus();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
@@ -2671,29 +3255,203 @@ export default class Agents extends View {
     });
   }
 
-  // The /word at the cursor of the first task, as a key: where it starts and what is typed; null for none.
+  // The / @ or # word at the cursor of the first task, as a key: its trigger, where it starts and what is typed; null for none.
   queryKey() {
-    const query = getSkillQuery({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end });
-    return query ? `${query.start}:${query.typed}` : null;
+    const query = getTriggerQuery({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end });
+    return query ? `${query.trigger}${query.start}:${query.typed}` : null;
   }
 
-  // The skills matching the /word at the cursor of the first task, and where that word starts.
-  // None once Esc hid them, until the /word changes.
-  skillSuggestions() {
-    const text = this.taskInput.value();
-    const query = this.isTaskFocused ? getSkillQuery({ text, cursor: this.taskInput.selected_range().end }) : null;
-    if (!query || this.dismissedQuery === `${query.start}:${query.typed}`) return { query: null, matches: [] };
-    return { query, matches: getSkillMatches({ skills: this.skills, typed: query.typed, limit: SKILL_SUGGESTIONS }) };
+  // The trigger word at the cursor while the task has the keyboard; null once Esc hid it, until it changes.
+  triggerQuery() {
+    if (!this.isTaskFocused) return null;
+    const query = getTriggerQuery({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end });
+    return query && this.dismissedQuery !== `${query.trigger}${query.start}:${query.typed}` ? query : null;
   }
 
-  /** @param {string} name */
-  handlePickSkill(name) {
-    const { query } = this.skillSuggestions();
+  // The folder @ lists files of and # asks gh in: the picked repo's, on Auto the focused space's;
+  // null on a machine or when unknown.
+  triggerRoot() {
+    if (props().newAgent.machine) return null;
+    const repo = this.newAgentRepo();
+    if (repo !== AUTO_REPO) return this.repoFolder(repo);
+    const focusedSpace = focused()?.space ?? null;
+    return spaces().find((x) => x.id === focusedSpace)?.folder ?? null;
+  }
+
+  // A trigger's rows, or why there are none yet (note): / the skills; @ the root's path index; # its
+  // PRs and issues. source: what the matches are cached against (the list itself).
+  /** @param {import("./triggers.js").Trigger} trigger @returns {{ items: import("./triggers.js").TriggerItem[], index: import("./triggers.js").PathIndex | null, note: string | null, source: unknown }} */
+  triggerSource(trigger) {
+    if (trigger === "/") return { items: this.skills.map((x) => ({ kind: /** @type {const} */ ("skill"), value: x.name, title: x.description })), index: null, note: null, source: this.skills };
+    const root = this.triggerRoot();
+    const none = (/** @type {string} */ note) => ({ items: [], index: null, note, source: null });
+    if (props().newAgent.machine) return none(trigger === "@" ? "@ files are on this computer only" : "# lists are on this computer only");
+    if (!root) return none(trigger === "@" ? "pick a repo for @ files" : "pick a repo for # PRs and issues");
+    const list = trigger === "@" ? this.pathLists.get(root) : this.linkLists.get(root);
+    if (!list || list.status === "loading") return none("loading…");
+    if (list.status === "error") return none(trigger === "@" ? "git ls-files failed: + › Folder… adds one" : "gh failed: type #number");
+    if ("index" in list) return { items: [], index: list.index, note: null, source: list };
+    if (list.items.length === 0) return { ...none(`no open PRs or issues in ${repoNameOf(root)}`), source: list };
+    return { items: list.items, index: null, note: null, source: list };
+  }
+
+  // The rows matching the trigger word at the cursor (with a bare #number row when the # list has
+  // no such number), the word, and the footer: the count and keys, or the source's note.
+  triggerSuggestions() {
+    const query = this.triggerQuery();
+    if (!query) return { query: null, matches: [], footer: "" };
+    const { items, index, note, source } = this.triggerSource(query.trigger);
+    // Render runs this more than once per keystroke: the matches are kept per source and word.
+    const memo = this.matchMemo;
+    const found = memo && memo.source === source && memo.trigger === query.trigger && memo.typed === query.typed
+      ? memo.found
+      : index ? getPathMatches({ index, typed: query.typed, limit: TRIGGER_SUGGESTIONS }) : getTriggerMatches({ items, typed: query.typed, limit: TRIGGER_SUGGESTIONS });
+    this.matchMemo = { source, trigger: query.trigger, typed: query.typed, found };
+    const hasNumberRow = query.trigger === "#" && /^\d+$/.test(query.typed) && !found.some((i) => String(i.number) === query.typed);
+    /** @type {import("./triggers.js").TriggerItem[]} */
+    const matches = hasNumberRow ? [...found, { kind: "number", value: query.typed, title: "" }] : found;
+    const nouns = { "/": ["skill", "skills"], "@": ["file", "files"], "#": ["PR or issue", "PRs and issues"] }[query.trigger];
+    const footer = note ?? `${matches.length} ${matches.length === 1 ? nouns[0] : nouns[1]} · ↑↓ move · ↵ or tab pick · esc hide`;
+    return { query, matches, footer };
+  }
+
+  // Reads a trigger's list for the current root once per box: @ git ls-files, # gh's open PRs and issues.
+  /** @param {{ trigger: import("./triggers.js").Trigger, cx: import("gpui-kit").Context }} params */
+  ensureTriggerSource({ trigger, cx }) {
+    const root = this.triggerRoot();
+    if (trigger === "/" || !root) return;
+    const now = Date.now();
+    if (trigger === "@") {
+      if (!shouldLoadList({ list: this.pathLists.get(root), now, timeoutMs: PATHS_MS + PATHS_PARSE_MS })) return;
+      this.pathLists.set(root, { status: "loading", since: now });
+      cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+        this.pathLists.set(root, await loadRepoPaths({ root, cx }));
+        cx.notify();
+      });
+      return;
+    }
+    const lists = this.linkLists;
+    if (!shouldLoadList({ list: lists.get(root), now, timeoutMs: LINKS_MS })) return;
+    lists.set(root, { status: "loading", since: now });
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      lists.set(root, await loadRepoLinks(root));
+      const list = lists.get(root);
+      // The # list knows its links' state and title: their tokens' dots and tips need no gh view.
+      if (list?.status === "success") {
+        for (const item of list.items) if (!this.linkViews.has(item.value)) this.linkViews.set(item.value, { state: item.state ?? null, title: item.title, checks: null });
+      }
+      cx.notify();
+    });
+  }
+
+  // Puts a token in the task: over range (a trigger word, a pasted link), else at the cursor; with a
+  // space around it where text touches it. The task gets the keyboard back.
+  /** @param {{ token: import("gpui-base").InlineToken, range?: import("gpui-base").InputRange | null }} params */
+  insertToken({ token, range = null }) {
+    const input = this.taskInput;
+    if (range) input.replace_range_with_token(range, token);
+    else {
+      const before = input.value().slice(0, input.selected_range().start);
+      if (before && !/\s$/.test(before)) input.replace(" ");
+      input.replace_with_token(token);
+    }
+    if (!/^\s/.test(input.value().slice(input.selected_range().end))) input.replace(" ");
+    this.lastValue = input.value();
+    input.focus();
+  }
+
+  // Types a trigger at the cursor (after a space when text touches it), so its picker opens.
+  /** @param {{ trigger: string, cx: import("gpui-kit").Context }} params */
+  insertTrigger({ trigger, cx }) {
+    const input = this.taskInput;
+    const before = input.value().slice(0, input.selected_range().start);
+    input.replace(before && !/\s$/.test(before) ? ` ${trigger}` : trigger);
+    this.dismissedQuery = null;
+    input.focus();
+    if (trigger === "@" || trigger === "#") this.ensureTriggerSource({ trigger, cx });
+  }
+
+  // A picked row becomes a token over the trigger word (and the rest of the word after the cursor).
+  /** @param {import("./triggers.js").TriggerItem} item */
+  handlePickTrigger(item) {
+    const query = this.triggerQuery();
     if (!query) return;
-    const next = insertSkill({ text: this.taskInput.value(), cursor: this.taskInput.selected_range().end, start: query.start, name });
-    this.taskInput.set_value(next.text);
-    this.taskInput.set_selected_range({ start: next.cursor, end: next.cursor });
-    this.taskInput.focus();
+    const end = this.taskInput.selected_range().end;
+    const rest = /^\S*/.exec(this.taskInput.value().slice(end))?.[0].length ?? 0;
+    this.insertToken({ token: toToken({ kind: item.kind, value: item.value, repo: this.newAgentRepo() }), range: { start: query.start, end: end + rest } });
+  }
+
+  // A file or folder token's path on this computer: a repo path under the trigger root.
+  /** @param {import("gpui-base").InlineToken} token */
+  tokenPath(token) {
+    const path = token.text.replace(/^@/, "");
+    if (path.startsWith("/")) return path;
+    const root = this.triggerRoot();
+    return root ? `${root.replace(/\/+$/, "")}/${path}` : path;
+  }
+
+  // A click on a token opens it: a PR, issue or docs link in the browser, a file or folder shown in Finder.
+  // Links go through cx.open_url, http(s) only: a Recent token comes from a file anyone could edit.
+  /** @param {{ token: import("gpui-base").InlineToken, cx: import("gpui-kit").Context }} params */
+  handleTokenClick({ token, cx }) {
+    const kind = getTokenKind(token);
+    switch (kind) {
+      case "pr":
+      case "issue":
+      case "docs": if (isWebUrl(token.text)) cx.open_url(token.text); return;
+      case "file":
+      case "folder": void exec("open", ["-R", this.tokenPath(token)]).catch(() => null); return;
+      case "image":
+      case "skill":
+      case "number":
+      case "note":
+      case null: return;
+      default: {
+        /** @type {never} */
+        const unknownKind = kind;
+        return unknownKind;
+      }
+    }
+  }
+
+  // On each change: a GitHub PR or issue link just pasted becomes a token; a new trigger word starts
+  // its list at the top and reads its source.
+  /** @param {import("gpui-kit").Context} cx */
+  handleTaskChange(cx) {
+    const before = this.lastValue;
+    const after = this.taskInput.value();
+    this.lastValue = after;
+    this.attachPastedLink({ before, after, cx });
+    const key = this.queryKey();
+    if (key !== this.lastQuery) { this.lastQuery = key; this.triggerIndex = 0; this.triggerScroll.scroll_to_item(0); }
+    const query = this.triggerQuery();
+    if (query) this.ensureTriggerSource({ trigger: query.trigger, cx });
+    cx.notify();
+  }
+
+  // A pasted PR or issue link: the box moves to its repo first (syncPrRepo), so its label reads #51
+  // there; then its state loads for the dot.
+  /** @param {{ before: string, after: string, cx: import("gpui-kit").Context }} params */
+  attachPastedLink({ before, after, cx }) {
+    const link = findPastedGithubLink({ before, after, cursor: this.taskInput.selected_range().end, taken: this.taskInput.tokens().map((x) => x.range) });
+    if (!link) return;
+    this.syncPrRepo();
+    this.insertToken({ token: toToken({ kind: link.kind, value: link.url, repo: this.newAgentRepo() }), range: link.range });
+    this.loadLinkView({ url: link.url, kind: link.kind, cx });
+  }
+
+  // A PR's or issue's state, title and CI, from gh, once per link; no dot when gh can't tell.
+  /** @param {{ url: string, kind: "pr" | "issue", cx: import("gpui-kit").Context }} params */
+  loadLinkView({ url, kind, cx }) {
+    if (this.linkViews.has(url) || this.linkViewsAsked.has(url)) return;
+    this.linkViewsAsked.add(url);
+    const fields = kind === "pr" ? "state,title,statusCheckRollup" : "state,title";
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      const r = await exec("gh", [kind, "view", url, "--json", fields], { timeout: LINKS_MS }).catch(() => null);
+      const view = r?.code === 0 ? readLinkView(r.stdout) : null;
+      if (view) this.linkViews.set(url, view);
+      cx.notify();
+    });
   }
 
   /** @param {{ repo: string, why: string | null }} params */
@@ -2899,11 +3657,12 @@ export default class Agents extends View {
     });
   }
 
-  // Why Start can't go yet: a lead needs a task; a lead's child or a row needs its new worktree's branch.
+  // Why Start can't go yet: a lead needs a task; a lead's child or a row needs its new worktree's
+  // branch; a machine's agent can't get pasted images.
   newAgentBlock() {
     const { asLead, lead } = this.newAgentLead();
     if (asLead && !this.taskInput.value().trim()) return "A lead needs a task";
-    if (props().newAgent.machine) return null;
+    if (props().newAgent.machine) return this.taskInput.tokens().some((x) => getTokenKind(x.token) === "image") ? "Pasted images can't go to another machine: remove them" : null;
     const needsBranch = Boolean(lead || this.rowStart) && this.checkoutState().value === NEW_WORKTREE && !this.newAgentBranch();
     return needsBranch ? "Name the new worktree's branch" : null;
   }
@@ -2928,28 +3687,88 @@ export default class Agents extends View {
     this.worktreeCache.set(mainFolder, r?.code === 0 ? readWorktreeList(r.stdout) : []);
   }
 
+  // Start. With pasted images, they are written to temporary files first (the box closes on
+  // Start and the list copy pastes them into the new agent: deliverImages); without, it starts now.
+  // The plan, the task and its tokens are taken before the wait, so the start matches what was there at Start.
   handleNewAgent() {
     const plan = this.newAgentPlan();
-    if (!plan) return;
-    const { space, machine } = props().newAgent;
+    if (!plan || this.isStarting) return;
     const task = this.taskInput.value().trim();
+    const tokens = this.taskInput.tokens().map((x) => x.token);
+    // The token ranges are offsets in the untrimmed value.
+    const handover = getImageHandover({ task: this.taskInput.value(), spans: this.taskInput.tokens() });
+    if (handover.images.length === 0) {
+      this.startFromBox({ plan, task, tokens, images: null });
+      return;
+    }
+    this.isStarting = true;
+    void this.writeImageFiles({ images: handover.images, text: handover.text.trim() }).then(async (images) => {
+      // Closed while the files were written: nothing starts, and the files go.
+      if (this.isClosed) {
+        if (images) await removeImageFolder(images.dir);
+        return;
+      }
+      this.startFromBox({ plan, task, tokens, images });
+    });
+  }
+
+  // A start that can't go ahead after all: Start works again, and its image files go.
+  /** @param {ImageDelivery | null} images */
+  abortStart(images) {
+    this.isStarting = false;
+    if (images) void removeImageFolder(images.dir);
+  }
+
+  // The task's images as PNG files in a new temporary folder (only its owner can read it), named
+  // by Claude's number; null (and a warning) when they could not be written: the task starts as is.
+  /** @param {{ images: import("./handover.js").HandoverImage[], text: string }} handover @returns {Promise<ImageDelivery | null>} */
+  async writeImageFiles({ images, text }) {
+    let dir = "";
+    try {
+      const made = await exec("mktemp", ["-d", "-t", IMAGE_FOLDER_PREFIX]);
+      dir = made.code === 0 ? made.stdout.trim() : "";
+      if (!dir) throw new Error(made.stderr.trim() || "mktemp failed");
+      const files = [];
+      for (const image of images) {
+        const png = this.images.get(image.number);
+        if (!png) throw new Error(`[Image #${image.number}] is no longer in the box`);
+        const path = `${dir}/image-${image.as}.png`;
+        await writeTextFile(`${path}.b64`, png, null);
+        const r = await exec("sh", ["-c", DECODE_IMAGE, "sh", `${path}.b64`, path]);
+        if (r.code !== 0) throw new Error(r.stderr.trim() || "base64 failed");
+        files.push(path);
+      }
+      return { dir, files, images, text };
+    } catch (error) {
+      if (dir) await removeImageFolder(dir);
+      notify({ title: "Pasted images did not reach Claude", body: `Starting with the task only. ${error instanceof Error ? error.message : String(error)}`, level: "warning" });
+      return null;
+    }
+  }
+
+  // Starts what the box shows. images: the task's pasted images, written out: the agent then starts
+  // with no first message and the list copy hands it the images, then the task (deliverImages).
+  /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, tokens: import("gpui-base").InlineToken[], images: ImageDelivery | null }} params */
+  startFromBox({ plan, task, tokens, images }) {
+    const { space, machine } = props().newAgent;
     const { asLead, lead } = this.newAgentLead();
     const repo = this.newAgentRepo();
     const checkout = this.checkoutState();
     const branch = this.newAgentBranch();
     const name = task ? getQuickName(task) : DEFAULT_NAME;
-    // Recent records the repo only once a start goes ahead.
-    const rememberRepo = () => { if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo }); };
+    // Recent records the repo (and the task's tokens, the + menu's Recent) only once a start goes ahead.
+    const rememberRepo = () => { if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo, tokens }); };
     if (lead) {
       // On Auto the child works in its lead's repo: omnia-child can't pick one.
       const leadCwd = panes().find((p) => p.terminal === lead.address)?.cwd ?? null;
       const childArgs = getChildArgs({ checkout: checkout.value, repo: repo === AUTO_REPO ? leadCwd ?? "" : repo, mainFolder: checkout.mainFolder, branch });
       if (!childArgs) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
+        this.abortStart(images);
         return;
       }
       rememberRepo();
-      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task });
+      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images });
       closeOverlay(props().overlay);
       return;
     }
@@ -2959,6 +3778,7 @@ export default class Agents extends View {
       const main = isRowRepo ? this.rowRepo ?? base.main ?? checkout.mainFolder : checkout.mainFolder;
       if (!main) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
+        this.abortStart(images);
         return;
       }
       const isWorktree = checkout.value !== MAIN_CHECKOUT;
@@ -2969,14 +3789,21 @@ export default class Agents extends View {
       })();
       const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
       rememberRepo();
-      if (asLead) request({ kind: "watchLead", known: agents().map((a) => a.address) });
-      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: asLead ? getLeadPrompt({ task, brief: this.leadBrief }) : task, space: pickedSpace });
+      const known = agents().map((a) => a.address);
+      if (asLead) request({ kind: "watchLead", known });
+      /** @param {string} words */
+      const promptOf = (words) => (asLead ? getLeadPrompt({ task: words, brief: this.leadBrief }) : words);
+      // With images, Claude starts with no prompt (isPromptLater) and gets it after them: gh44-omnia
+      // reports the folder it started in under rowId (ROW_STARTED_STORE), which finds the agent.
+      const rowId = images ? this.boxId : null;
+      if (images) request({ kind: "deliverImages", known, rowId, images: { ...images, text: promptOf(images.text) } });
+      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: images ? "" : promptOf(task), isPromptLater: Boolean(images), rowId, space: pickedSpace });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
     }
     rememberRepo();
-    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task });
+    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images });
     closeOverlay(props().overlay);
   }
 
@@ -3243,20 +4070,21 @@ export default class Agents extends View {
         })));
   }
 
-  // The box's Tab order: task, repo, checkout (a new worktree's branch, then its pick), agent type,
-  // the Recent repos, Cancel, Start. On a machine: task, Cancel, Start.
+  // The box's Tab order: task, + and / (the task's bar), repo, checkout (a new worktree's branch,
+  // then its pick), agent type, the Recent repos, Cancel, Start. On a machine: task, + and /, Cancel, Start.
   boxStops() {
     const { machine } = props().newAgent;
     /** @param {import("gpui-kit").FocusHandle} h */
     const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
     const task = { focus: () => this.taskInput.focus(), isFocused: () => Boolean(this.isTaskFocused) };
     const footer = [of(this.stops.cancel), of(this.stops.start)];
-    if (machine !== null && machine !== undefined) return [task, ...footer];
+    const bar = [of(this.stops.plus), of(this.stops.slash)];
+    if (machine !== null && machine !== undefined) return [task, ...bar, ...footer];
     const isNewWorktree = this.checkoutState().value === NEW_WORKTREE;
     const branch = { focus: () => this.branchInput.focus(), isFocused: () => Boolean(this.isBranchFocused) };
     const recentCount = Math.min(RECENT_SHOWN, getNewAgentSettings().recent.length);
     return [
-      task, of(this.stops.repo), ...(isNewWorktree ? [branch] : []), of(this.stops.checkout), of(this.stops.type),
+      task, ...bar, of(this.stops.repo), ...(isNewWorktree ? [branch] : []), of(this.stops.checkout), of(this.stops.type),
       ...this.recentStops.slice(0, recentCount).map(of), ...footer,
     ];
   }
@@ -3287,6 +4115,11 @@ export default class Agents extends View {
       .key_context(BOX_CONTEXT)
       .on_action("box-next", (_e, cx) => handleTab(false, cx))
       .on_action("box-prev", (_e, cx) => handleTab(true, cx))
+      .on_action("attach-menu", (_e, cx) => { if (this.plus) this.closePlusMenu(); else this.openPlusMenu(); cx.notify(); })
+      .when(!isMachine, (el) => el
+        .on_action("attach-files", (_e, cx) => this.attachFiles(cx))
+        .on_action("attach-folder", (_e, cx) => this.attachFolder(cx))
+        .on_action("attach-link", (_e, cx) => { this.closePlusMenu(); this.insertTrigger({ trigger: "#", cx }); cx.notify(); }))
       .on_window_mouse_move((e, cx) => {
         if (!this.taskDrag) return;
         if (e.pressed_button !== "left") { this.taskDrag = null; cx.notify(); return; }
@@ -3703,7 +4536,7 @@ export default class Agents extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
         .child(this.closedButton(t))
         .when(!isClosed && editViewId !== null, (el) => el.child(this.editViewButton(t, /** @type {string} */ (editViewId))))
-        .child(this.foldAllButton(t, shownGroups))
+        .child(this.foldAllButton(t, { groups: shownGroups, hasSubAgents: (address) => ctx.model.tree(address).length > 0 }))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {

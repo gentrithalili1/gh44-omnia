@@ -127,6 +127,12 @@ test("Collapse all folds every group, nested worktree and lead with agents the v
   assert.deepEqual(getFoldIds({ groups, folded: new Set(["space:a"]) }), ["space:a", "space:b"]);
 });
 
+test("Collapse all and Expand all reach a lead whose only agents are its sub-agents", () => {
+  const { groups } = group({ agents, layout: "space", leads: [lead("t3", "a", [])] });
+  assert.deepEqual(getFoldIds({ groups }), ["space:a", "space:b"]);
+  assert.deepEqual(getFoldIds({ groups, hasSubAgents: (address) => address === "t3" }), ["space:a", "fold:t3", "space:b"]);
+});
+
 const SPRINT = { id: "v1", name: "Sprint", sections: [{ id: "s1", name: "Review", color: "ansi4" }, { id: "s2", name: "Ship", color: "ansi2" }] };
 const inSection = (address, space, sectionId, rank) => ({
   ...agent(address, space), labels: { "omnia.section.v1": sectionId, ...(rank === undefined ? {} : { "omnia.rank.v1": String(rank) }) },

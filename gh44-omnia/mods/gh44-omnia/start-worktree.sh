@@ -2,7 +2,7 @@
 # First tab of a ticket's worktree space, which the Omnia panel created (actions.js) and
 # opened in the worktree. With --prepare, make it runnable with gh44's prepare-worktree.sh
 # (env files, dependencies; gh44 itself is not changed), then start Claude.
-# Usage: start-worktree.sh <claude prompt> [--prepare]
+# Usage: start-worktree.sh <claude prompt> [--prepare]. An empty prompt starts Claude without one.
 set -u
 
 prompt="$1"
@@ -19,4 +19,5 @@ if [ "${2:-}" = "--prepare" ]; then
   fi
 fi
 
-exec claude "$prompt"
+if [ -n "$prompt" ]; then exec claude "$prompt"; fi
+exec claude

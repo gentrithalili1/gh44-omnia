@@ -4,7 +4,7 @@ import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
   getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
-  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
+  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, isWebUrl, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 /** @type {import("../gh44-omnia/mods/gh44-agents/newAgent.js").SpaceRepo[]} */
@@ -196,9 +196,9 @@ test("the naming call is a bare Haiku call with the task last", () => {
   assert.equal(args.includes("--strict-mcp-config"), true);
 });
 
-test("why a worktree: a ticket or PR link in the task, nothing for plain words", () => {
+test("why a worktree: a ticket in the task or an attached PR, nothing for plain words", () => {
   assert.equal(getWorkLinkReason("fix THU-5022 now"), "THU-5022 in the task");
-  assert.equal(getWorkLinkReason("https://github.com/acme/web/pull/7"), "PR #7 in the task");
+  assert.equal(getWorkLinkReason("https://github.com/acme/web/pull/7"), "PR #7 attached");
   assert.equal(getWorkLinkReason("how does caching work?"), null);
 });
 
@@ -220,7 +220,7 @@ test("where it opens, as the destination line says it", () => {
 });
 
 test("New agent settings: recent repos newest first and capped, pins and folded folders toggle, other keys kept", () => {
-  assert.deepEqual(readNewAgentSettings(null), { reposFolder: null, recent: [], hasRecent: false, pinned: [], collapsed: [] });
+  assert.deepEqual(readNewAgentSettings(null), { reposFolder: null, recent: [], hasRecent: false, pinned: [], collapsed: [], recentTokens: {} });
   assert.deepEqual(readNewAgentSettings("not json").recent, []);
   let text = JSON.stringify({ reposFolder: "~/Programming" });
   for (const repo of ["a", "b", "c", "d", "e", "f", "b"]) text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo } });
@@ -250,7 +250,7 @@ test("Recent seeds once from the open spaces, the last active first; a Start rec
   assert.deepEqual(getSeedRecent({ spaceRepos, agents: [] }), ["web", "api", "docs"]);
   let text = JSON.stringify({ pinnedRepos: ["web"], collapsedFolders: [] });
   text = changeNewAgentSettings({ text, change: { kind: "seedRecent", repos: ["api", "web"] } });
-  assert.deepEqual(readNewAgentSettings(text), { reposFolder: null, recent: ["api", "web"], hasRecent: true, pinned: ["web"], collapsed: [] });
+  assert.deepEqual(readNewAgentSettings(text), { reposFolder: null, recent: ["api", "web"], hasRecent: true, pinned: ["web"], collapsed: [], recentTokens: {} });
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "seedRecent", repos: ["docs"] } })).recent, ["api", "web"]);
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text: null, change: { kind: "useRepo", repo: "docs" } })).recent, ["docs"]);
   text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo: "docs" } });
@@ -335,4 +335,39 @@ test("the repo hint says what opened the box: the focused space, a space's menu 
   assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS }).why, "focused space");
   assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS, trigger: "spaceMenu" }).why, "space menu");
   assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS, trigger: "lead" }).why, "lead's space");
+});
+
+test("a start records its tokens per repo too: the newest first, without repeats or pasted images, capped", () => {
+  const PR_URL = "https://github.com/o/web/pull/1";
+  const token = (/** @type {string} */ id) => ({ id, text: id.startsWith("pr:") ? PR_URL : id, label: id });
+  let text = changeNewAgentSettings({ text: null, change: { kind: "useRepo", repo: "web", tokens: [token("file:a"), token("image:1"), token("pr:x")] } });
+  assert.deepEqual(readNewAgentSettings(text).recent, ["web"]);
+  assert.deepEqual(readNewAgentSettings(text).recentTokens, { web: [token("file:a"), token("pr:x")] });
+  text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo: "web", tokens: ["b", "c", "d", "e", "pr:x"].map(token) } });
+  // A start without tokens keeps the repo's.
+  assert.equal(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "useRepo", repo: "web" } })).recentTokens.web.length, 5);
+  assert.deepEqual(readNewAgentSettings(text).recentTokens.web.map((t) => t.id), ["b", "c", "d", "e", "pr:x"]);
+  assert.equal(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "useRepo", repo: AUTO_REPO, tokens: [token("z")] } })).recentTokens.auto, undefined);
+  // Broken entries are dropped on read.
+  assert.deepEqual(readNewAgentSettings(JSON.stringify({ recentTokens: { web: [{ id: 1 }, token("ok")], api: "no" } })).recentTokens, { web: [token("ok")] });
+});
+
+test("a link opens only when it is an http(s) URL with a host", () => {
+  assert.equal(isWebUrl("https://github.com/o/r/pull/51"), true);
+  assert.equal(isWebUrl("http://docs.example.com/a"), true);
+  assert.equal(isWebUrl("file:///etc/passwd"), false);
+  assert.equal(isWebUrl("/Applications/Calculator.app"), false);
+  assert.equal(isWebUrl("javascript:alert(1)"), false);
+  assert.equal(isWebUrl("https://a.com/x y"), false);
+  assert.equal(isWebUrl("not a url"), false);
+});
+
+test("recent link tokens that are not web links are dropped on read; other kinds keep any text", () => {
+  const recentTokens = { web: [
+    { id: "pr:1", text: "https://github.com/o/web/pull/1" },
+    { id: "docs:x", text: "/Applications/Calculator.app" },
+    { id: "issue:2", text: "file:///etc/passwd" },
+    { id: "file:a", text: "@src/a.js" },
+  ] };
+  assert.deepEqual(readNewAgentSettings(JSON.stringify({ recentTokens })).recentTokens.web.map((t) => t.id), ["pr:1", "file:a"]);
 });

@@ -19,8 +19,27 @@
 // A local space's repo, as the omnia spaces list knows it: its name and main checkout.
 /** @typedef {{ space: string, repo: string, main: string, isWorktree: boolean }} SpaceRepo */
 
+// The token kinds that hold a link, opened in the browser on click.
+const LINK_KINDS = ["pr", "issue", "docs"];
+
+// An http(s) URL with a host and no spaces: the only kind of link a token opens.
+/** @param {string} text */
+export const isWebUrl = (text) => {
+  if (/\s/.test(text)) return false;
+  try {
+    const url = new globalThis.URL(text);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.host !== "";
+  } catch {
+    return false;
+  }
+};
+
 export const AUTO_REPO = "auto";
-const PR = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/;
+// A pasted image's token id (triggers.js makes it): its number.
+export const IMAGE_ID = /^image:(\d+)$/;
+// A GitHub PR or issue link: its repo and number.
+export const PR = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/;
+export const ISSUE = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/issues\/(\d+)/;
 const LINEAR = /linear\.app\/[\w-]+\/issue\/([A-Za-z]+-\d+)/;
 // Capitals only: in pasted prose, "covid-19" is no ticket.
 const TICKET = /\b([A-Z]{2,6}-\d+)\b/;
@@ -102,11 +121,11 @@ export const getPrRepoSwitch = ({ task, repo, dismissed = null }) => {
   return prRepo && repo !== AUTO_REPO && prRepo !== repo && prRepo !== dismissed ? prRepo : null;
 };
 
-// Why a task gets a new worktree: a ticket or a PR link in it; null for plain words.
+// Why a task gets a new worktree: a ticket in it or an attached PR (a token whose text is its link); null for plain words.
 /** @param {string} task @returns {string | null} */
 export const getWorkLinkReason = (task) => {
   const pr = task.match(PR);
-  if (pr) return `PR #${pr[2]} in the task`;
+  if (pr) return `PR #${pr[2]} attached`;
   const ticket = getTicket(task);
   return ticket ? `${ticket} in the task` : null;
 };
@@ -156,10 +175,30 @@ const parseSettings = (text) => {
 /** @param {unknown} value @returns {string[]} */
 const readNames = (value) => (Array.isArray(value) ? [...new Set(value.filter((v) => typeof v === "string" && v && v !== AUTO_REPO))] : []);
 
-/** @typedef {{ reposFolder: string | null, recent: string[], hasRecent: boolean, pinned: string[], collapsed: string[] }} NewAgentSettings */
+/** @typedef {{ id: string, text: string, label?: string }} SavedToken */
+
+/** @param {unknown} value @returns {value is SavedToken} */
+const isSavedToken = (value) => {
+  const t = /** @type {Record<string, unknown> | null} */ (value && typeof value === "object" ? value : null);
+  if (!t || typeof t.id !== "string" || typeof t.text !== "string" || (t.label !== undefined && typeof t.label !== "string")) return false;
+  // A link token opens in the browser on click: only a web link, whatever the file says.
+  return !LINK_KINDS.some((kind) => String(t.id).startsWith(`${kind}:`)) || isWebUrl(t.text);
+};
+
+// The recent tokens of each repo: valid ones only, at most RECENT_MAX.
+/** @param {unknown} value @returns {Record<string, SavedToken[]>} */
+const readRecentTokens = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([repo, list]) => {
+    const tokens = Array.isArray(list) ? list.filter(isSavedToken).slice(0, RECENT_MAX) : [];
+    return tokens.length ? [[repo, tokens]] : [];
+  }));
+};
+
+/** @typedef {{ reposFolder: string | null, recent: string[], hasRecent: boolean, pinned: string[], collapsed: string[], recentTokens: Record<string, SavedToken[]> }} NewAgentSettings */
 
 // New agent's settings (hub/new-agent.json): the repos folder, the recent repos (newest first), the
-// pinned repos and the repo menu's collapsed folders.
+// pinned repos, the repo menu's collapsed folders and each repo's recent tokens (the + menu's Recent).
 /** @param {string | null} text @returns {NewAgentSettings} */
 export const readNewAgentSettings = (text) => {
   const value = parseSettings(text);
@@ -171,11 +210,21 @@ export const readNewAgentSettings = (text) => {
     hasRecent: Array.isArray(value.recentRepos),
     pinned: readNames(value.pinnedRepos),
     collapsed: readNames(value.collapsedFolders),
+    recentTokens: readRecentTokens(value.recentTokens),
   };
 };
 
-/** @typedef {{ kind: "useRepo", repo: string } | { kind: "seedRecent", repos: string[] } | { kind: "removeRecent", repo: string } | { kind: "clearRecent" }
+/** @typedef {{ kind: "useRepo", repo: string, tokens?: SavedToken[] } | { kind: "seedRecent", repos: string[] } | { kind: "removeRecent", repo: string } | { kind: "clearRecent" }
  *   | { kind: "togglePin", repo: string } | { kind: "toggleFolder", folder: string }} SettingsChange */
+
+// A start's tokens before the repo's earlier ones, each once, capped. A pasted image is no recent: the box alone holds it.
+/** @param {{ used: SavedToken[], before: SavedToken[] }} params */
+const getRecentTokens = ({ used, before }) => {
+  /** @type {Map<string, SavedToken>} */
+  const byId = new Map();
+  for (const t of [...used, ...before]) if (!byId.has(t.id) && !IMAGE_ID.test(t.id)) byId.set(t.id, t);
+  return [...byId.values()].slice(0, RECENT_MAX);
+};
 
 // The file's next text after a change; its other keys kept.
 /** @param {{ text: string | null, change: SettingsChange }} params */
@@ -186,7 +235,11 @@ export const changeNewAgentSettings = ({ text, change }) => {
   const toggle = ({ list, item }) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
   const next = (() => {
     switch (change.kind) {
-      case "useRepo": return change.repo === AUTO_REPO ? {} : { recentRepos: [change.repo, ...now.recent.filter((r) => r !== change.repo)].slice(0, RECENT_MAX) };
+      // A start: its repo first in Recent, and its tokens first in the repo's recent tokens.
+      case "useRepo": return change.repo === AUTO_REPO ? {} : {
+        recentRepos: [change.repo, ...now.recent.filter((r) => r !== change.repo)].slice(0, RECENT_MAX),
+        ...(change.tokens?.length ? { recentTokens: { ...now.recentTokens, [change.repo]: getRecentTokens({ used: change.tokens, before: now.recentTokens[change.repo] ?? [] }) } } : {}),
+      };
       case "seedRecent": return now.hasRecent ? {} : { recentRepos: readNames(change.repos).slice(0, RECENT_MAX) };
       case "removeRecent": return { recentRepos: now.recent.filter((r) => r !== change.repo) };
       case "clearRecent": return { recentRepos: [] };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -168,4 +168,27 @@ test("the reopened terminal's address from hc run --json; null when hc answered 
   assert.equal(readReopenedAddress('{"address":"t20","state":"live"}'), "t20");
   assert.equal(readReopenedAddress("error: no such folder"), null);
   assert.equal(readReopenedAddress('{"address":""}'), null);
+});
+
+test("just closed: the live Claude agents gone since the last look; a lead's agents closing with it go with its toast", () => {
+  const seen = (address, lead = null) => ({ address, session: `s-${address}`, name: `n-${address}`, lead, leadName: lead ? `n-${lead}` : null });
+  const before = [seen("t1"), seen("t2", "t1"), seen("t3", "t9"), seen("t4"), seen("t9")];
+  const after = [seen("t4"), seen("t9")];
+  assert.deepEqual(getJustClosed({ before, after, recent: [] }).map((a) => a.address), ["t1", "t3"]);
+  assert.deepEqual(getJustClosed({ before, after: before, recent: [] }), []);
+});
+
+test("agents dying a moment after their lead closed are its toast's too", () => {
+  const seen = (address, lead = null) => ({ address, session: `s-${address}`, name: `n-${address}`, lead, leadName: lead ? `n-${lead}` : null });
+  const before = [seen("t2", "t1"), seen("t3", "t8")];
+  assert.deepEqual(getJustClosed({ before, after: [], recent: ["t1"] }).map((a) => a.address), ["t3"]);
+});
+
+test("a live Claude agent's session on this computer; none for anything else", () => {
+  const labels = { "revive.agent": "claude", "revive.session": "abc" };
+  assert.equal(getLiveSession({ address: "t1", state: "live", labels }), "abc");
+  assert.equal(getLiveSession({ address: "t1", labels }), "abc");
+  assert.equal(getLiveSession({ address: "t1", state: "finished", labels }), null);
+  assert.equal(getLiveSession({ address: "vps/t1", state: "live", labels }), null);
+  assert.equal(getLiveSession({ address: "t1", state: "live", labels: { "revive.agent": "codex", "revive.session": "x" } }), null);
 });

@@ -7,9 +7,10 @@
 // Start as lead sends the lead brief (lead-brief.md) with the task, which starts the work as its children. Any agent
 // can be renamed (names.js): its pen or right-click › Rename. Drag an agent onto a lead to move it
 // under that lead, or onto a group header to take it out (leads.js getLeadMove: an omnia.lead label;
-// drag.js: the ghost's hint, the edge scroll), with a toast that undoes it.
+// drag.js: the ghost's hint, the edge scroll), with a toast that undoes it. The clock shows the
+// Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
 // One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
+// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -29,7 +30,7 @@ import {
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
-import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress } from "./closed.js";
+import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -219,6 +220,17 @@ const RESUMING_MS = 30_000;
 const CLOSED_HIDDEN_KEPT = 100;
 // Copy session id shows its first characters.
 const SHORT_SESSION = 8;
+// A closed agent's Undo toast: how often the list looks for live Claude agents gone (ms), its
+// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia/keys.json).
+const CLOSE_WATCH_MS = 1_000;
+// How long after a lead closes its agents' deaths count as its close (ms).
+const LEAD_CLOSE_GRACE_MS = 5_000;
+const UNDO_CLOSE_COMMAND = "undo-close-";
+const UNDO_CLOSE_KEY_COMMAND = "undo-close";
+const UNDO_CLOSES_KEPT = 20;
+const UNDO_CLOSE_SHORTCUT = "⌘Z";
+// gh44-toasts' store (mods can't import each other): ⌘Z's Undo takes its toast away too.
+const TOASTS_STORE = "gh44.toasts";
 const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on its own; reopen the lead to keep the tree.";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
@@ -518,6 +530,15 @@ export default class Agents extends View {
     /** @type {Map<string, number>} */
     this.resuming = new Map();
     this.closedHover = null;
+    // The live Claude agents at the last look (null: not looked yet), and the closes still undoable.
+    /** @type {import("./closed.js").SeenAgent[] | null} */
+    this.seenAgents = null;
+    /** @type {Map<string, { session: string, until: number }>} */
+    this.closes = new Map();
+    // Agents closed a moment ago, and when (ms): their agents dying next go with their toast.
+    /** @type {Map<string, number>} */
+    this.closedAt = new Map();
+    cx.timer.every(CLOSE_WATCH_MS, (cx) => this.watchCloses(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         await this.loadClosed();
@@ -540,6 +561,9 @@ export default class Agents extends View {
         if (command === "new") this.openNewAgent({ space: focused()?.space ?? null });
         // A move toast's Undo.
         if (command.startsWith(UNDO_MOVE_COMMAND)) this.undoMove({ id: command.slice(UNDO_MOVE_COMMAND.length), cx });
+        // A close toast's Undo, or ⌘Z while one shows.
+        if (command.startsWith(UNDO_CLOSE_COMMAND)) this.undoClose({ id: command.slice(UNDO_CLOSE_COMMAND.length), cx });
+        if (command === UNDO_CLOSE_KEY_COMMAND) this.undoLastClose(cx);
         cx.notify();
       }
     });
@@ -712,6 +736,82 @@ export default class Agents extends View {
     this.closedHidden = [...this.closedHidden.filter((s) => s !== session), session].slice(-CLOSED_HIDDEN_KEPT);
     localStorage.setItem(CLOSED_HIDDEN_KEY, JSON.stringify(this.closedHidden));
     cx.notify();
+  }
+
+  // ── Undo a close ──
+
+  // Every live Claude agent that closed (the sidebar's Close, ⌘W, /exit) gets a toast with Undo.
+  /** @param {import("gpui-kit").Context} cx */
+  watchCloses(cx) {
+    const all = terminals();
+    // No terminals at all: hc is restarting, not every agent closing.
+    if (all.length === 0) return;
+    const model = this.model ?? readModel({ isCollapsed: false });
+    const after = all.flatMap((k) => {
+      const session = getLiveSession(k);
+      const lead = getParentOf(k);
+      return session ? [{ address: k.address, session, name: this.nameOf(model, k.address), lead, leadName: lead ? this.nameOf(model, lead) : null }] : [];
+    });
+    const before = this.seenAgents;
+    this.seenAgents = after;
+    if (!before) return;
+    const now = Date.now();
+    for (const [address, at] of this.closedAt) if (now - at > LEAD_CLOSE_GRACE_MS) this.closedAt.delete(address);
+    const closed = getJustClosed({ before, after, recent: [...this.closedAt.keys()] });
+    const live = new Set(after.map((a) => a.address));
+    for (const a of before) if (!live.has(a.address)) this.closedAt.set(a.address, now);
+    if (closed.length === 0) return;
+    for (const a of closed) this.toastClose(a);
+    cx.spawn(async (cx) => { await this.loadClosed(); cx.notify(); });
+  }
+
+  // "Closed X", where it was, and Undo (⌘Z) for 8 seconds.
+  /** @param {import("./closed.js").SeenAgent} a */
+  toastClose(a) {
+    this.closeSeq = (this.closeSeq ?? 0) + 1;
+    const id = String(this.closeSeq);
+    this.closes.set(id, { session: a.session, until: Date.now() + UNDO_TOAST_MS });
+    if (this.closes.size > UNDO_CLOSES_KEPT) this.closes.delete(this.closes.keys().next().value ?? "");
+    notify({
+      title: `Closed ${a.name}`,
+      body: a.leadName ? `Under ${a.leadName} · now in Recently closed` : "Now in Recently closed",
+      level: "info",
+      timeout: UNDO_TOAST_MS,
+      action: { name: `gh44-agents.${UNDO_CLOSE_COMMAND}${id}`, args: { label: "Undo", shortcut: UNDO_CLOSE_SHORTCUT, session: a.session } },
+    });
+  }
+
+  // A close toast's Undo: reopens it as Reopen does (a lead with its agents), once its record is read.
+  /** @param {{ id: string, cx: import("gpui-kit").Context }} params */
+  undoClose({ id, cx }) {
+    const close = this.closes.get(id);
+    if (!close) return;
+    this.closes.delete(id);
+    cx.spawn(async (cx) => {
+      await this.loadClosed();
+      const a = this.readClosed().agents.find((x) => x.session === close.session);
+      if (!a) {
+        notify({ title: "Could not undo the close", body: "Its session is not in Recently closed.", level: "warning" });
+        return;
+      }
+      this.startReopen({ address: a.address, scope: "all", cx });
+    });
+  }
+
+  // ⌘Z: undoes the newest close whose toast still shows, and takes the toast away; with none, the
+  // key goes on to the focused terminal as if unbound.
+  /** @param {import("gpui-kit").Context} cx */
+  undoLastClose(cx) {
+    const now = Date.now();
+    const id = [...this.closes.entries()].reverse().find(([, c]) => c.until > now)?.[0];
+    if (!id) {
+      run("terminal.send_key", { keys: "cmd-z" });
+      return;
+    }
+    const action = `gh44-agents.${UNDO_CLOSE_COMMAND}${id}`;
+    const toasts = shared(TOASTS_STORE);
+    if (Array.isArray(toasts)) setShared(TOASTS_STORE, toasts.filter((n) => n?.action?.name !== action));
+    this.undoClose({ id, cx });
   }
 
   // How many Reopen brings back: a lead with everything under it, else one.

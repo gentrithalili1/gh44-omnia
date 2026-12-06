@@ -189,3 +189,21 @@ export const readReopenedAddress = (stdout) => {
     return null; // Not JSON: hc said why on stderr.
   }
 };
+
+// A live Claude agent as the list last saw it: enough to name it in a toast and reopen it.
+/** @typedef {{ address: string, session: string, name: string, lead: string | null, leadName: string | null }} SeenAgent */
+
+// The agents gone since the last look, each worth an Undo toast. A lead's agents die with it, at
+// once or a moment later (recent: the leads closed a moment ago): its one toast stands for them
+// (its Undo reopens them all).
+/** @param {{ before: SeenAgent[], after: SeenAgent[], recent: string[] }} params @returns {SeenAgent[]} */
+export const getJustClosed = ({ before, after, recent }) => {
+  const live = new Set(after.map((a) => a.address));
+  const gone = before.filter((a) => !live.has(a.address));
+  const leadsGone = new Set([...gone.map((a) => a.address), ...recent]);
+  return gone.filter((a) => !(a.lead && leadsGone.has(a.lead)));
+};
+
+// A live Claude agent's session on this computer, or null: what an Undo toast reopens.
+/** @param {ClosedTerminal} t @returns {string | null} */
+export const getLiveSession = (t) => ((t.state ?? "live") === "live" && isLocal(t.address) && t.labels?.[AGENT_LABEL] === CLAUDE && sessionOf(t)) || null;

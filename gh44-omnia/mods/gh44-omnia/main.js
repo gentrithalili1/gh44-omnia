@@ -18,7 +18,7 @@ import {
 import {
   icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT,
 } from "./ui.js";
-import { findSpaceOnBranch, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills } from "./actions.js";
+import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills } from "./actions.js";
 import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
@@ -598,16 +598,6 @@ const NEW_AGENT_BOX = { width: 560, height: 500 };
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
 const ROW_START_STORE = "omnia.agents.rowStart";
-
-// The space whose folder is this repo's main checkout (or shows it in a pane): the right repo.
-/** @param {string | null} folder @returns {string | null} */
-const findRepoSpace = (folder) => {
-  if (!folder) return null;
-  const byFolder = spaces().find((sp) => sp.folder === folder);
-  if (byFolder) return byFolder.id;
-  const tab = panes().find((p) => p.cwd === folder)?.tab;
-  return spaces().find((sp) => sp.tabs.some((tb) => tb.id === tab))?.id ?? null;
-};
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the

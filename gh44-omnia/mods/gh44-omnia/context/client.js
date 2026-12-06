@@ -4,7 +4,7 @@
 import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
-  readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readPromptPage, getNewRows, NO_TRANSCRIPT,
+  readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
   readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure,
 } from "./state.js";
 
@@ -381,11 +381,20 @@ export async function readReducedMotion() {
 const getHeadlineFile = (key) => `${getGatherFolder()}/${key}.headline.json`;
 const getHeadlineScript = () => `${appHome()}/mods/gh44-omnia/context/service/headline.mjs`;
 const HEADLINE_EXEC_TIMEOUT_MS = 45_000;
+// The run log headline.mjs appends to (service/headline.mjs HEADLINE_RUNS_FILE).
+const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
 
 // The saved headline under a key (getSummaryKey), or null.
 /** @param {string} key @returns {Promise<import("./state.js").Headline | null>} */
 export async function loadHeadline(key) {
   return readHeadline(parseJson(await readOptionalFile(getHeadlineFile(key)) ?? ""));
+}
+
+// Today's headline runs and their cost, from the run log headline.mjs writes.
+/** @returns {Promise<{ runs: number, costUsd: number }>} */
+export async function loadHeadlineUsageToday() {
+  const text = await readOptionalFile(`${getGatherFolder()}/${HEADLINE_RUNS_FILE}`);
+  return getHeadlineUsageToday({ runs: readHeadlineRuns(text ?? ""), now: new Date() });
 }
 
 // One headline run (service/headline.mjs, haiku, no tools), its input in a file as runGather's is.

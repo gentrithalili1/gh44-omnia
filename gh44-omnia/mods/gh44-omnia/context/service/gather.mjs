@@ -33,7 +33,7 @@ const USAGE = "--key, --input-file and --home are required";
 
 /** @typedef {import("../state.js").Gather} Gather */
 /** @typedef {import("../state.js").GatherInput} GatherInput */
-/** @typedef {{ text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null }} GatherRun */
+/** @typedef {{ text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null, usage: unknown }} GatherRun */
 /** @typedef {{ status: "success", gather: Gather } | { status: "error", reason: "timeout" | "noAnswer" | "failed", message: string }} GatherOutcome */
 
 /** @param {{ title: string, lines: string[] }} params */
@@ -121,12 +121,15 @@ export function runClaude({ claude, prompt, cwd, args = GATHER_ARGS, timeoutMs =
     child.on("close", (code) => {
       clearTimers();
       if (isTimedOut) {
-        resolve({ text: "", isError: true, isTimedOut: true, costUsd: null });
+        resolve({ text: "", isError: true, isTimedOut: true, costUsd: null, usage: null });
         return;
       }
       try {
         const parsed = JSON.parse(stdout);
-        resolve({ text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false, costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null });
+        resolve({
+          text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false,
+          costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null, usage: parsed.usage ?? null,
+        });
       } catch {
         reject(new Error(`claude exited ${code}: ${(stderr || stdout).trim().slice(0, 300)}`));
       }

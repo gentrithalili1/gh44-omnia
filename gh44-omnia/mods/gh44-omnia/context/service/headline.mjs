@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Overview's headline: one short headless haiku run over the agent's last prompts, reply, tool calls
 // and PR states (state.js buildHeadlinePrompt), with no tools, MCP, settings or CLAUDE.md, in a fresh
-// empty folder (removed after). The panel runs it only when the input's hash changed (view.js); it
-// prints one JSON line and saves the line to <home>/context/<key>.headline.json.
+// empty folder (removed after). The panel runs it only when the Overview opens on an agent whose
+// input's hash changed (view.js); it prints one JSON line, saves the goal and progress lines to
+// <home>/context/<key>.headline.json and logs the run's cost and tokens to headline-runs.jsonl.
 //
 //   headline.mjs --key <key> --hash <input hash> --input-file <home>/context/<name>.input.json --home <dir> [--claude <path>]
-import { writeFile, rename, mkdir, chmod, rm, mkdtemp } from "node:fs/promises";
+import { writeFile, readFile, rename, mkdir, chmod, rm, mkdtemp } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { buildHeadlinePrompt, readHeadlineAnswer, isSummaryKey } from "../state.js";
+import { buildHeadlinePrompt, readHeadlineAnswer, readHeadlineUsage, isSummaryKey } from "../state.js";
 import { runClaude, takeInputFile } from "./gather.mjs";
 
 export const HEADLINE_MODEL = "claude-haiku-5-5";
@@ -19,12 +20,12 @@ export const HEADLINE_ARGS = [
   "-p", "--output-format", "json", "--model", HEADLINE_MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
 ];
 const HASH = /^[0-9a-f]{8}$/;
+export const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
+// The run log keeps this many runs: weeks of headlines, a few hundred KB at most.
+const MAX_LOGGED_RUNS = 2000;
 
 /** @param {unknown} list */
 const toStrings = (list) => (Array.isArray(list) ? list.filter((item) => typeof item === "string") : []);
-
-/** @type {import("../state.js").HeadlineInput["status"][]} */
-const HEADLINE_STATUSES = ["working", "blocked", "done", "idle"];
 
 // The input file's JSON as a HeadlineInput; null when it is not one.
 /** @param {string} text @returns {import("../state.js").HeadlineInput | null} */
@@ -33,7 +34,6 @@ function readInput(text) {
     const value = JSON.parse(text);
     if (!value || typeof value !== "object") return null;
     return {
-      status: HEADLINE_STATUSES.find((status) => status === value.status) ?? "none",
       branch: typeof value.branch === "string" ? value.branch : null,
       ticket: typeof value.ticket === "string" ? value.ticket : null,
       prompts: toStrings(value.prompts),
@@ -57,6 +57,22 @@ async function saveHeadline({ home, headline }) {
   await rename(temp, path);
 }
 
+// Appends one run to the log (written whole to a temp file, then renamed), keeping the newest runs.
+/** @param {{ home: string, run: import("../state.js").HeadlineRun }} params */
+async function logRun({ home, run }) {
+  const path = join(home, "context", HEADLINE_RUNS_FILE);
+  let before = "";
+  try {
+    before = await readFile(path, "utf8");
+  } catch {
+    // No log yet.
+  }
+  const lines = [...before.split("\n").filter(Boolean), JSON.stringify(run)].slice(-MAX_LOGGED_RUNS);
+  const temp = `${path}.${process.pid}.tmp`;
+  await writeFile(temp, `${lines.join("\n")}\n`, { mode: 0o600 });
+  await rename(temp, path);
+}
+
 async function main() {
   const { values } = parseArgs({
     options: { key: { type: "string" }, hash: { type: "string" }, "input-file": { type: "string" }, home: { type: "string" }, claude: { type: "string" } },
@@ -69,10 +85,13 @@ async function main() {
   const cwd = await mkdtemp(join(values.home, "context", "run-"));
   try {
     const run = await runClaude({ claude: values.claude ?? "claude", prompt: buildHeadlinePrompt(input), cwd, args: HEADLINE_ARGS, timeoutMs: HEADLINE_TIMEOUT_MS });
+    const lines = run.isError || run.isTimedOut ? null : readHeadlineAnswer(run.text);
+    const madeAt = new Date().toISOString();
+    // Every run is logged, a failed one too: it may have cost something.
+    await logRun({ home: values.home, run: { at: madeAt, key, status: lines ? "success" : "error", costUsd: run.costUsd, usage: readHeadlineUsage(run.usage) } });
     if (run.isTimedOut) return { status: "error", message: "The headline timed out" };
-    const line = run.isError ? null : readHeadlineAnswer(run.text);
-    if (!line) return { status: "error", message: "Claude gave no headline" };
-    const headline = { key, text: line, inputHash, madeAt: new Date().toISOString() };
+    if (!lines) return { status: "error", message: "Claude gave no headline" };
+    const headline = { key, ...lines, inputHash, madeAt };
     await saveHeadline({ home: values.home, headline });
     return { status: "success", headline };
   } finally {

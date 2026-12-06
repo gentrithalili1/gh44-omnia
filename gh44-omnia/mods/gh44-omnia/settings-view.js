@@ -9,7 +9,7 @@ import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
   bay, controlRow, toggleRow, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
 } from "./controls.js";
-import { loadLinearViewer, saveLinearKey, removeLinearKey } from "./data.js";
+import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
 import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar } from "./actions.js";
 import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
@@ -87,6 +87,17 @@ const isLinearKeyPending = (status) => status === "missing" || status === "check
 /** @param {{ a: string[], b: string[] }} params */
 const isSameList = ({ a, b }) => a.length === b.length && a.every((value, i) => value === b[i]);
 
+
+// Today's headline runs as a line: "3 runs, $0.0042". Small sums keep 4 decimals so a cent's fraction shows.
+const CENT = 0.01;
+/** @param {{ runs: number, costUsd: number } | null} usage */
+const getHeadlineUsageText = (usage) => {
+  if (!usage) return "Reading…";
+  if (usage.runs === 0) return "None yet";
+  const cost = `$${usage.costUsd.toFixed(usage.costUsd < CENT ? 4 : 2)}`;
+  return `${usage.runs} ${usage.runs === 1 ? "run" : "runs"}, ${cost}`;
+};
+
 export class SettingsView {
   /**
    * InputState needs a live host call, so this runs in the panel's init.
@@ -136,6 +147,9 @@ export class SettingsView {
     // may write it meanwhile); null until set.
     /** @type {string | null} */
     this.reposFolder = null;
+    // Today's Overview headline runs and their cost; null until read (each time the settings open).
+    /** @type {{ runs: number, costUsd: number } | null} */
+    this.headlineUsage = null;
     this.gh44 = new Gh44Setup({ getSettings, patchSettings });
     this.linearKeyInput = InputState.new({ placeholder: "lin_api_…" });
     this.linearKeyInput.set_masked(true);
@@ -209,6 +223,7 @@ export class SettingsView {
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
     this.reloadReposFolder(cx);
+    this.reloadHeadlineUsage(cx);
     if (!this.getSettings().shouldShowLinear || this.session.linearAccount.status === "checking") return;
     this.session.linearAccount = { status: "checking" };
     cx.spawn(async (cx) => {
@@ -443,9 +458,10 @@ export class SettingsView {
           toggleRow({ id: "context", label: "Show the Overview tab", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
           toggleRow({
             id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline,
-            help: "One line from haiku on what the focused agent does, made when the agent stops or when you open the Overview on it, if anything changed. Off: a line from the last prompt.",
+            help: "The focused agent's goal, then its progress and next step or blocker, from haiku. Made when you open the Overview on an agent, only if anything changed. Off: the last prompt.",
             onToggle: () => this.patchSettings({ shouldAutoHeadline: !settings.shouldAutoHeadline }),
           }),
+          controlRow({ id: "context-headline-usage", label: "Headline runs today", help: getHeadlineUsageText(this.headlineUsage) }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),
@@ -487,6 +503,19 @@ export class SettingsView {
         })],
       })] : []),
     ];
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  reloadHeadlineUsage(cx) {
+    cx.spawn(async (cx) => {
+      try {
+        this.headlineUsage = await loadHeadlineUsageToday();
+      } catch {
+        // An unreadable log reads as no runs today.
+        this.headlineUsage = { runs: 0, costUsd: 0 };
+      }
+      cx.notify();
+    });
   }
 
   /** @param {import("gpui-kit").Context} cx */

@@ -60,6 +60,8 @@ export const runHeadline = pick(context.runHeadline, async (/** @type {{ key: st
   await exec("sleep", [DEMO_HEADLINE_SECONDS]);
   return demoContext.headline({ key, inputHash });
 });
+// Demo mode: a made-up day of headline runs.
+export const loadHeadlineUsageToday = pick(context.loadHeadlineUsageToday, async () => ({ runs: 7, costUsd: 0.0089 }));
 // Demo prompts are not in the terminal: the Overview copies the prompt instead.
 export const scrollToPrompt = pick(context.scrollToPrompt, () => ({ status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("notFound") }));
 // Demo links are made up: nothing opens.

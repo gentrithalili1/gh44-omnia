@@ -307,7 +307,9 @@ export const demoContext = {
   loadHeadline: async () => demoContext.savedHeadline,
   /** @param {{ key: string, inputHash: string }} params */
   headline: ({ key, inputHash }) => {
-    demoContext.savedHeadline = { key, inputHash, text: "Keeping the promo code through 3DS retries, fixing CI on #1284", madeAt: new Date().toISOString() };
+    demoContext.savedHeadline = {
+      key, inputHash, goal: "Keep the promo code through 3DS retries", progress: "Retry test passes, fixing CI on #1284 next", madeAt: new Date().toISOString(),
+    };
     return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
   },
   // No summary until the first click; then the made-up one.

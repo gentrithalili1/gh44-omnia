@@ -598,8 +598,8 @@ const getRunFor = ({ tab, situation, skill, target }) => {
 /** @param {Parameters<typeof startSkill>[0]} start */
 // Demo mode starts nothing: its rows are made up, and a real start could move a real ticket.
 const runSkill = async (start) => {
-  if (isDemo()) return;
-  await startSkill({ ...start, shouldMoveToInProgress: getPanelSettings().shouldMoveToInProgress });
+  if (isDemo()) return null;
+  return startSkill({ ...start, shouldMoveToInProgress: getPanelSettings().shouldMoveToInProgress });
 };
 
 // Since when an agent works (its tab's working_since) or needs you (its tab's last change).
@@ -622,6 +622,9 @@ const NEW_AGENT_BOX = { width: 620 };
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
 const ROW_START_STORE = "omnia.agents.rowStart";
+// Where a row the box started with pasted images opened ({ id: its rowId, folder }), for the agents
+// mod (gh44-agents ROW_STARTED_STORE: mods don't import each other).
+const ROW_STARTED_STORE = "omnia.agents.rowStarted";
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
@@ -834,14 +837,18 @@ export default class Hub extends View {
         }
         // The New agent box's Start for a row, without a lead: its pick, run as the row's own start.
         if (command === "start-row" && shared(ROW_START_STORE)) {
-          const start = /** @type {Parameters<typeof runSkill>[0]} */ (shared(ROW_START_STORE));
+          const { rowId = null, ...start } = /** @type {Parameters<typeof runSkill>[0] & { rowId?: string | null }} */ (shared(ROW_START_STORE));
           setShared(ROW_START_STORE, null);
           cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
             preparing.add(start.target.label);
             cx.notify();
+            /** @type {string | null} */
+            let folder = null;
             try {
-              await runSkill(start);
+              folder = await runSkill(start);
             } finally {
+              // A start with pasted images: the agents mod finds its agent by this folder.
+              if (rowId) setShared(ROW_STARTED_STORE, { id: rowId, folder });
               preparing.delete(start.target.label);
               cx.notify();
             }

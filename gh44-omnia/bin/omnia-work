@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] -- <task>
+# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] [--prompt-later] -- <task>
 # omnia-work --list-repos
 #
 # The New agent box (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
@@ -11,6 +11,9 @@
 #   --pr <n>     the PR's branch; --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
 #   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
+#   --prompt-later the task still picks the repo and names the branch, but Claude opens with no
+#                  first message (the box pastes images first, then sends the task). Lines after
+#                  the printed folder are a note for Claude to send with the task (no repo picked).
 #   --list-repos   print the repos in your repos folder, one path per line relative to it (the
 #                  box's Repo select groups them by folder)
 set -euo pipefail
@@ -21,7 +24,7 @@ LINEAR_TOOL=mcp__claude_ai_Linear__get_issue
 BRANCH_WORDS=5
 BRANCH_MAX=40
 
-repo='' branch='' pr='' linear='' is_extra=0 is_worktree=1 is_lead=0
+repo='' branch='' pr='' linear='' is_extra=0 is_worktree=1 is_lead=0 is_prompt_later=0
 while [ $# -gt 0 ]; do
   case $1 in
     --repo) need_value "$@"; repo=$2; shift 2 ;;
@@ -31,6 +34,7 @@ while [ $# -gt 0 ]; do
     --extra) is_extra=1; shift ;;
     --no-worktree) is_worktree=0; shift ;;
     --lead) is_lead=1; shift ;;
+    --prompt-later) is_prompt_later=1; shift ;;
     --list-repos) list_repo_paths; exit 0 ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;
@@ -39,6 +43,9 @@ while [ $# -gt 0 ]; do
 done
 [ "$is_lead" = 1 ] && OMNIA_SPACE_LABELS+=(--label omnia.role=lead)
 task="$*"
+# Claude's first message: the task, or none with --prompt-later.
+first="$task"
+[ "$is_prompt_later" = 1 ] && first=''
 [ -n "$repo" ] || fail "no --repo (see --help)"
 root=$(repos_folder)
 
@@ -72,16 +79,22 @@ branch_from_task() {
 
 if [ -z "$repo" ]; then
   [ -d "$root" ] || fail "Set the repos folder in the Omnia panel: ⚙ › General › Repos folder."
+  note="No single repo was picked: ask me which repo before you change code."
+  if [ "$is_prompt_later" = 1 ]; then
+    open_space "$root" "${OMNIA_CLAUDE[@]}" > /dev/null || fail "Could not open Claude in $root."
+    printf '%s\n%s\n' "$root" "$note"
+    exit 0
+  fi
   open_space "$root" "${OMNIA_CLAUDE[@]}" "$task
 
-No single repo was picked: ask me which repo before you change code." > /dev/null || fail "Could not open Claude in $root."
+$note" > /dev/null || fail "Could not open Claude in $root."
   printf '%s\n' "$root"
   exit 0
 fi
 
 main=$(repo_dir "$repo") || fail "No repo $repo in ${root:-the repos folder (⚙ › General › Repos folder)}."
 if [ "$is_worktree" = 0 ]; then
-  open_space "$main" "${OMNIA_CLAUDE[@]}" ${task:+"$task"} > /dev/null || fail "Could not open Claude in $main."
+  open_space "$main" "${OMNIA_CLAUDE[@]}" ${first:+"$first"} > /dev/null || fail "Could not open Claude in $main."
   printf '%s\n' "$main"
   exit 0
 fi
@@ -91,5 +104,5 @@ if [ -n "$pr" ]; then
 fi
 [ -n "$branch" ] || branch=$(branch_from_task)
 folder=$(make_worktree "$main" "$branch") || fail "Could not make the worktree $branch in $(basename "$main")."
-open_space "$folder" "${OMNIA_CLAUDE[@]}" ${task:+"$task"} > /dev/null || fail "Could not open Claude in $folder."
+open_space "$folder" "${OMNIA_CLAUDE[@]}" ${first:+"$first"} > /dev/null || fail "Could not open Claude in $folder."
 printf '%s\n' "$folder"

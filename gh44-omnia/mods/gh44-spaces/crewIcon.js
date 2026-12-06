@@ -11,14 +11,14 @@ import {
 
 const UNITS = 16;
 
-// size: the place's own size (px), made a step smaller or larger by the size option.
+// size: the place's own size (px), made larger by the size option, up to max.
 /**
  * @param {Record<string, string>} t
- * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number }} params
+ * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number, max?: number }} params
  */
-export function crewIcon(t, { state, role = "agent", size: base }) {
+export function crewIcon(t, { state, role = "agent", size: base, max = Infinity }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const size = getCrewPx({ base, size: options.size });
+  const size = getCrewPx({ base, size: options.size, max });
   const icon = getCrewIcon({ state, role, motion: options.motion });
   const unit = size / UNITS;
   const colors = { ...getFaceColors(t, { state, isVisorTinted: options.isVisorTinted }), state: getStateColors(t)[state] };

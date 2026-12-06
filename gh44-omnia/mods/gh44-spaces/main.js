@@ -204,6 +204,8 @@ export function tone(t, status) {
 // Settings › General's "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
 const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
 const CREW_RAIL_ICON = 12;
+// The rail's badge sits on the space's 20px tile: larger would hide its letter.
+const CREW_RAIL_MAX = 14;
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -700,7 +702,7 @@ export default class Spaces extends View {
       .child(h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
       .child(isCrewOn() && isLoud(w.status)
-        ? div().absolute().right(-2).bottom(-3).child(crewIcon(t, { state: getCrewState(w.status), size: CREW_RAIL_ICON }))
+        ? div().absolute().right(-2).bottom(-3).child(crewIcon(t, { state: getCrewState(w.status), size: CREW_RAIL_ICON, max: CREW_RAIL_MAX }))
         : div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 

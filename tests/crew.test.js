@@ -114,11 +114,11 @@ test("options default to medium, full motion and a plain visor; unknown values f
   assert.deepEqual(getCrewOptions({ size: "huge", motion: 3, isVisorTinted: "yes" }), { size: "medium", motion: "full", isVisorTinted: false });
 });
 
-test("size is a step under or over each place's own icon size", () => {
-  assert.equal(getCrewPx({ base: 18, size: "small" }), 16);
-  assert.equal(getCrewPx({ base: 18, size: "medium" }), 18);
-  assert.equal(getCrewPx({ base: 18, size: "large" }), 20);
-  assert.equal(getCrewPx({ base: 12, size: "small" }), 10);
+test("sizes are 2, 4 and 6px over each place's own icon size, medium by default, capped where asked", () => {
+  assert.equal(getCrewPx({ base: 18, size: "small" }), 20);
+  assert.equal(getCrewPx({ base: 18, size: getCrewOptions(undefined).size }), 22);
+  assert.equal(getCrewPx({ base: 18, size: "large" }), 24);
+  assert.equal(getCrewPx({ base: 12, size: "large", max: 14 }), 14);
 });
 
 test("done moves the whole helmet aside, clear of its flag", () => {

@@ -1,16 +1,19 @@
 // Omnia agents: Herdr's agents list (copied from its `agents` mod, then changed) with leads.
-// Four views (By status, By space, By lead, By machine; groupAgents.js) picked from the view menu
-// beside "Agents". The space is the container: rows sit under their group on a guide line in the
+// Four built-in views (By status, By space, By lead, By machine; groupAgents.js) and custom views
+// (views.js: named views whose sections group agents, Unsorted last) picked from the view menu
+// beside "Agents"; the header names the view, and a pen edits a custom one. The space is the container: rows sit under their group on a guide line in the
 // space's color, and rows out of their space's group name it. Each row shows its program's icon (Claude); a lead's
 // has a gold crown. Groups fold and stay folded. A lead is a Claude session that follows agents
 // in any space or machine (leads.js): an agent with live omnia-child children. The New agent box's
 // Start as lead sends the lead brief (lead-brief.md) with the task, which starts the work as its children. Any agent
 // can be renamed (names.js): its pen or right-click › Rename. Drag an agent onto a lead to move it
 // under that lead, or onto a group header to take it out (leads.js getLeadMove: an omnia.lead label;
-// drag.js: the ghost's hint, the edge scroll), with a toast that undoes it. The clock shows the
-// Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
-// One mod, five copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent) and the new agent box (props().newAgent). The popups hand their actions to the list through shared(REQUEST_STORE),
+// drag.js: the ghost's hint, the edge scroll), with a toast that undoes it. In a custom view the
+// same drag puts an agent in a section: onto its header (last) or between its rows (views.js ranks).
+// The clock shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
+// One mod, several copies: the list, the view menu (props().viewMenu), the agent menu
+// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent), the new agent box (props().newAgent),
+// the Edit view sheet (props().viewSheet) and the Move to section picker (props().sectionPicker). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -19,7 +22,13 @@ import {
   agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
   openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings,
 } from "herdr";
-import { groupAgents, getAgentsLayout, getFoldIds, AGENTS_LAYOUTS, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
+import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoices, getViewLabel, AGENTS_LAYOUT_STORE, UNSORTED_SECTION } from "./groupAgents.js";
+import { readRequests, addRequest, getNewRequests } from "./requests.js";
+import {
+  readAgentViews, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionDrop,
+  getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE,
+  AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
+} from "./views.js";
 import { getLeadModel, getLeadPrompt, getParentOf, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
@@ -73,8 +82,28 @@ const MENU_LINE = 9;
 const MENU_FRAME = 10;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
+// The view menu's box with the four built-in views; the Custom group adds a line, its title, a
+// row per custom view and "+ New view".
 const VIEW_MENU_BOX = { width: 196, height: 138 };
+const VIEW_MENU_ROW = 26;
+const VIEW_MENU_TITLE = 24;
+/** @param {{ customViews: number }} params */
+const getViewMenuBox = ({ customViews }) => ({ ...VIEW_MENU_BOX, height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1) * VIEW_MENU_ROW });
 const RENAME_BOX = { width: 360, height: 150 };
+// The Move to section picker: a title, a row per section and Unsorted, a hint line.
+const SECTION_PICKER_BOX = { width: 240, row: 26, frame: 62 };
+// The Edit view sheet: a dialog as tall as its sections. Tab and ⇧Tab walk its fields and buttons,
+// ⌥↑ and ⌥↓ move the focused section; bound in its inputs too, so they win over the input's own.
+const VIEW_SHEET_BOX = { width: 420 };
+const VIEW_SHEET_CONTEXT = "ViewSheet";
+// The gap between the sheet's section rows (px), for where a dragged section lands.
+const SECTION_ROW_GAP = 4;
+const VIEW_SHEET_KEYS = [
+  { keystroke: "tab", action: "sheet-next" },
+  { keystroke: "shift-tab", action: "sheet-prev" },
+  { keystroke: "alt-up", action: "sheet-up" },
+  { keystroke: "alt-down", action: "sheet-down" },
+].flatMap((k) => [{ ...k, context: VIEW_SHEET_CONTEXT }, { ...k, context: `${VIEW_SHEET_CONTEXT} > Input` }]);
 // Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
 const NEW_AGENT_BOX = { width: 620 };
 // How often an open New agent box checks whether another opener asked it to take the keyboard, or a
@@ -239,6 +268,14 @@ const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on it
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
 const UNDO_MOVES_KEPT = 20;
+const PENDING_RANK_MS = 5000;
+// A section of the custom view on screen, as a drop target: its rows top to bottom with their ranks.
+/** @typedef {{ viewId: string, sectionId: string | null, name: string, isUnsorted: boolean, rows: { address: string, rank: number | null }[] }} DropSection */
+// A move a toast can undo: back under a lead (or out), or back to a section and rank (or Unsorted).
+/**
+ * @typedef {{ kind: "lead", agent: string, from: string | null }
+ *   | { kind: "section", agent: string, viewId: string, sectionId: string | null, rank: number | null }} KeptMove
+ */
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -348,14 +385,24 @@ const machineName = (machine) => {
   const own = (shared(MACHINE_NAMES_STORE) ?? {})[machine ?? ""];
   return typeof own === "string" && own ? own : machine ?? "This computer";
 };
+// The custom views (views.js) and the picked view; a custom view that's gone is By status.
+const agentViews = () => readAgentViews(shared(AGENT_VIEWS_STORE));
+/** @param {(views: import("./views.js").AgentView[]) => import("./views.js").AgentView[]} change */
+const saveAgentViews = (change) => setShared(AGENT_VIEWS_STORE, { views: change(agentViews()) });
+/** @param {string} prefix */
+const newViewPartId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const currentLayout = () => getAgentsLayout({ saved: shared(AGENTS_LAYOUT_STORE), views: agentViews() });
 // Pinning only shows in By status, the one view with a Pinned group.
-const isPinnable = () => getAgentsLayout(shared(AGENTS_LAYOUT_STORE)) === "status";
+const isPinnable = () => currentLayout() === "status";
 
 // Closes an agent: its pane, or a sub-agent without one, its terminal.
 const closeAgent = (a) => (a.pane ? run("pane.close", { pane: a.pane }) : run("terminal.kill", { terminal: a.address }));
 
-// Hands an action to the list copy, which runs it (a popup closes before async work ends).
-const request = (action) => setShared(REQUEST_STORE, { ...action, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+// Hands an action to the list copy, which runs it (a popup closes before async work ends). A queue
+// (requests.js): two sent within one poll both run, in order.
+const request = (action) => setShared(REQUEST_STORE, addRequest({
+  saved: shared(REQUEST_STORE), action, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, now: Date.now(),
+}));
 
 // Sets each terminal's labels; failed: the terminals hc refused.
 async function applyLabels(changes) {
@@ -518,13 +565,19 @@ export default class Agents extends View {
       this.handle.focus();
       return;
     }
+    if (p.viewSheet) return this.initViewSheet(p.viewSheet, cx);
+    if (p.sectionPicker) return this.initSectionPicker(cx);
     if (p.agentMenu || p.groupMenu || p.closedMenu) return;
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
-    this.handled = shared(REQUEST_STORE)?.id ?? null;
-    cx.timer.every(REQUEST_MS, (cx) => this.handleRequest(shared(REQUEST_STORE), cx));
+    // The requests already there were for an earlier list.
+    this.handled = new Set(readRequests(shared(REQUEST_STORE)).map((r) => r.id));
+    cx.timer.every(REQUEST_MS, (cx) => this.handleRequests(cx));
+    // Ranks the list sent but doesn't show yet (agent → rank, when), so quick ⌥↑ / ⌥↓ build on each other.
+    /** @type {Map<string, { rank: number, at: number }>} */
+    this.pendingRanks = new Map();
     this.isClosedView = localStorage.getItem(CLOSED_VIEW_KEY) === "1";
     try { this.closedHidden = JSON.parse(localStorage.getItem(CLOSED_HIDDEN_KEY) ?? "[]"); } catch { this.closedHidden = []; }
     if (!Array.isArray(this.closedHidden)) this.closedHidden = [];
@@ -568,6 +621,8 @@ export default class Agents extends View {
         // ⌘⇧N (gh44-omnia/keys.json): the New agent box on the focused space's repo, else the last
         // used one; never a lead (a lead's own menu has New agent for that).
         if (command === "new") this.openNewAgent({ space: focused()?.space ?? null });
+        // The palette's Move to section: the focused agent's picker.
+        if (command === "moveToSection") this.openSectionPicker({ address: focused()?.agent ?? null, isCentered: true });
         // A move toast's Undo.
         if (command.startsWith(UNDO_MOVE_COMMAND)) this.undoMove({ id: command.slice(UNDO_MOVE_COMMAND.length), cx });
         // A close toast's Undo, or ⌘Z while one shows.
@@ -597,6 +652,15 @@ export default class Agents extends View {
 
   since(a) {
     return this.changed[a.address]?.at ?? 0;
+  }
+
+  // Beside the view button while a custom view is on: opens its Edit view sheet.
+  /** @param {any} t @param {string} viewId */
+  editViewButton(t, viewId) {
+    return div().id("edit-view").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Edit view")
+      .on_click(() => this.openViewSheet({ viewId }))
+      .child(svg(icon("pen")).size(13));
   }
 
   // Next to the view button: folds every group and lead the view shows, or opens them all when
@@ -709,7 +773,7 @@ export default class Agents extends View {
   closedGroups({ closed, layoutId, machines }) {
     const { groups } = groupAgents({
       agents: closed.agents.map((a) => ({ address: a.address, space: a.space, status: /** @type {const} */ ("idle"), pinned: false, tab: a.tab, tab_name: "" })),
-      layout: layoutId, leads: closed.leads, machines,
+      layout: getCustomViewId(layoutId) === null ? layoutId : "status", leads: closed.leads, machines,
       spaces: getClosedSpaces({ agents: closed.agents, spaces: groupSpaces() }),
     });
     return groups.map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
@@ -1033,11 +1097,12 @@ export default class Agents extends View {
     cx.notify();
   }
 
-  // A drop target: a lead's whole group or row (to), or a group header (to: null). While a drag is
-  // over it, it shows the move in the accent colour, or a muted ring with a not-allowed pointer.
+  // A drop target: a lead's whole group or row (to), or a group header (to: null); in a custom
+  // view, a section's header (section: the drop appends to it, or takes it out on Unsorted). While a
+  // drag is over it, it shows the move in the accent colour, or a muted ring with a not-allowed pointer.
   // A folded lead opens after the drag rests on it for EXPAND_MS.
-  /** @param {any} el @param {any} t @param {{ key: string, to: string | null, foldId?: string | null, inset?: { top: number, bottom: number, x: number } }} target */
-  dropTarget(el, t, { key, to, foldId = null, inset = { top: 0, bottom: 0, x: 0 } }) {
+  /** @param {any} el @param {any} t @param {{ key: string, to: string | null, section?: DropSection | null, foldId?: string | null, inset?: { top: number, bottom: number, x: number } }} target */
+  dropTarget(el, t, { key, to, section = null, foldId = null, inset = { top: 0, bottom: 0, x: 0 } }) {
     const at = this.drag && this.dropAt?.key === key ? this.dropAt : null;
     const isAllowed = Boolean(at?.hint.isAllowed);
     return el
@@ -1049,23 +1114,65 @@ export default class Agents extends View {
         if (!this.drag) return;
         cx.stop_propagation();
         if (this.dropAt?.key === key) return;
+        if (section) {
+          this.setSectionDropAt({ key, section, slot: null, line: null });
+          if (this.dropAt?.hint.isAllowed && foldId && this.folded.has(foldId)) this.expandAfterRest({ key, foldId, cx });
+          cx.notify();
+          return;
+        }
         const model = this.model ?? readModel({ isCollapsed: false });
         const move = getLeadMove({ terminals: model.all, agent: this.drag.address, to });
         const from = move.status === "move" ? move.from : getParentOf(model.all.find((k) => k.address === this.drag?.address) ?? { address: "" });
         const hint = getDropHint({ move, toName: to ? this.nameOf(model, to) : null, fromName: from ? this.nameOf(model, from) : null });
         this.dropAt = { key, to, hint };
-        if (hint.isAllowed && foldId && this.folded.has(foldId)) {
-          cx.timer.after(EXPAND_MS, (cx) => {
-            if (!this.drag || this.dropAt?.key !== key || !this.folded.has(foldId)) return;
-            this.toggleFold(foldId, cx);
-          });
-        }
+        if (hint.isAllowed && foldId && this.folded.has(foldId)) this.expandAfterRest({ key, foldId, cx });
+        cx.notify();
+      });
+  }
+
+  // A folded group or lead opens once the drag rests on it for EXPAND_MS.
+  /** @param {{ key: string, foldId: string, cx: import("gpui-kit").Context }} params */
+  expandAfterRest({ key, foldId, cx }) {
+    cx.timer.after(EXPAND_MS, (cx) => {
+      if (!this.drag || this.dropAt?.key !== key || !this.folded.has(foldId)) return;
+      this.toggleFold(foldId, cx);
+    });
+  }
+
+  // The drag over a section: where it would land (slot: before which row; null: its header) and
+  // what that does. line: the row edge that shows the slot.
+  /** @param {{ key: string, section: DropSection, slot: number | null, line: { address: string, edge: "top" | "bottom" } | null }} params */
+  setSectionDropAt({ key, section, slot, line }) {
+    if (!this.drag) return;
+    const { hint, rank } = getAgentDrop({ rows: section.rows, agent: this.drag.address, slot, sectionName: section.name, isUnsorted: section.isUnsorted });
+    this.dropAt = { key, to: null, hint, section: { viewId: section.viewId, sectionId: section.sectionId, rank }, line };
+  }
+
+  // A row in a section of a custom view: the drag over its top half drops it before the row, over
+  // its bottom half after it; an accent line on that edge shows where.
+  /** @param {any} el @param {any} t @param {{ section: DropSection, index: number, address: string }} target */
+  slotTarget(el, t, { section, index, address }) {
+    const line = this.drag && this.dropAt?.hint.isAllowed && this.dropAt.line?.address === address ? this.dropAt.line.edge : null;
+    return el
+      .when(Boolean(this.drag), (/** @type {any} */ e) => (this.dropAt?.line?.address === address && !this.dropAt.hint.isAllowed ? e.cursor_not_allowed() : e.cursor_grabbing()))
+      .when(Boolean(line), (/** @type {any} */ e) => e.child(div().absolute().left(8).right(8).h(2).rounded(1).bg(t.accent)
+        .when(line === "top", (x) => x.top(-1))
+        .when(line === "bottom", (x) => x.bottom(-1))))
+      .on_mouse_move((/** @type {import("gpui-kit").MouseMoveEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        if (!this.drag || !e.local_position || !e.bounds) return;
+        cx.stop_propagation();
+        const edge = e.local_position.y < e.bounds.height / 2 ? "top" : "bottom";
+        const slot = edge === "top" ? index : index + 1;
+        const key = `slot-${section.sectionId}-${slot}-${address}-${edge}`;
+        if (this.dropAt?.key === key) return;
+        this.setSectionDropAt({ key, section, slot, line: { address, edge } });
         cx.notify();
       });
   }
 
   // The dragged agent under the pointer: its icon, name and space, and what a drop here does.
-  dragGhost(t) {
+  /** @param {any} t @param {{ isCustom: boolean }} params */
+  dragGhost(t, { isCustom }) {
     const drag = this.drag;
     if (!drag) return null;
     const model = this.model ?? readModel({ isCollapsed: false });
@@ -1084,7 +1191,7 @@ export default class Agents extends View {
       .child(h_flex().gap(5).items_center().text_size(11.5)
         .text_color(!hint ? t.unknown : hint.isAllowed ? t.accent : t.dim)
         .when(Boolean(hint && !hint.isAllowed), (e) => e.child(svg(icon("x")).size(11).flex_none()))
-        .child(div().min_w(0).truncate().child(hint?.text ?? "Drop on a lead, or on a group to take it out")));
+        .child(div().min_w(0).truncate().child(hint?.text ?? (isCustom ? "Drop on a section, or between its agents" : "Drop on a lead, or on a group to take it out"))));
   }
 
   // The left button's release anywhere: over an allowed target, the dragged agent moves there.
@@ -1098,7 +1205,9 @@ export default class Agents extends View {
     if (!drag) return;
     cx.notify();
     if (!at?.hint.isAllowed) return;
-    cx.spawn(async (cx) => this.moveAgent({ agent: drag.address, to: at.to, cx }));
+    const section = at.section;
+    if (section) cx.spawn(async (cx) => this.moveToSection({ agent: drag.address, ...section, cx }));
+    else cx.spawn(async (cx) => this.moveAgent({ agent: drag.address, to: at.to, cx }));
   }
 
   // The list's pointer against its edges while a drag is on: near the top or bottom, it scrolls.
@@ -1160,15 +1269,15 @@ export default class Agents extends View {
     }
     // Each move's toast undoes that move: its id is in the command (a command carries no args to
     // nextCommand); args keep the move too, for whoever reads the toast.
-    const undoId = isUndo ? null : this.keepMove({ agent, from: move.from });
+    const undoId = isUndo ? null : this.keepMove({ kind: "lead", agent, from: move.from });
     notify({
       title: getMoveToast({ agentName, toName: named(to)?.name ?? null, fromName: named(move.from)?.name ?? null, isUndo }),
       level: "success",
       timeout: UNDO_TOAST_MS,
       ...(undoId ? { action: { name: `gh44-agents.${UNDO_MOVE_COMMAND}${undoId}`, args: { label: "Undo", agent, from: move.from } } } : {}),
     });
-    this.settle = { address: agent, isFading: false };
-    cx.notify();
+    // Lit now, while the notes go out.
+    const settled = this.settleRow({ address: agent, cx });
     const notes = getMoveNotes({ agent: { address: agent, name: agentName }, to: named(to), from: named(move.from) });
     const sent = await Promise.all(notes.map(async (n) => {
       try {
@@ -1179,6 +1288,73 @@ export default class Agents extends View {
     }));
     const unsent = sent.filter(Boolean);
     if (unsent.length) notify({ title: `${agentName} moved`, body: `Could not tell ${unsent.join(", ")}.`, level: "warning" });
+    await settled;
+  }
+
+  // Puts the agent in a section of a custom view at a rank (section and rank in one hc label
+  // call), or in Unsorted (sectionId null: both labels off), lights its row and posts a toast whose
+  // Undo puts back the section and rank it had. Remote agents too: the labels are only the view's.
+  // isQuiet: no toast (⌥↑ / ⌥↓ in the picker, pressed again and again).
+  /** @param {{ agent: string, viewId: string, sectionId: string | null, rank: number | null, cx: any, isUndo?: boolean, isQuiet?: boolean }} params */
+  async moveToSection({ agent, viewId, sectionId, rank, cx, isUndo = false, isQuiet = false }) {
+    const model = readModel({ isCollapsed: false });
+    const before = getAgentSection({ labels: model.labelsOf.get(agent), viewId });
+    const agentName = this.nameOf(model, agent);
+    const section = agentViews().find((v) => v.id === viewId)?.sections.find((x) => x.id === sectionId) ?? null;
+    const sectionName = section ? getSectionName(section) : UNSORTED_TITLE;
+    const r = await applyLabels(getSectionLabels({ terminal: agent, viewId, sectionId: section ? sectionId : null, rank }));
+    if (r.status === "failed") {
+      this.pendingRanks.delete(agent);
+      notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
+      return;
+    }
+    if (isQuiet) {
+      cx.notify();
+      return;
+    }
+    const undoId = isUndo ? null : this.keepMove({ kind: "section", agent, viewId, ...before });
+    notify({
+      title: getSectionMoveToast({ agentName, sectionName, isUndo }),
+      level: "success",
+      timeout: UNDO_TOAST_MS,
+      ...(undoId ? { action: { name: `gh44-agents.${UNDO_MOVE_COMMAND}${undoId}`, args: { label: "Undo", agent, ...before } } } : {}),
+    });
+    await this.settleRow({ address: agent, cx });
+  }
+
+  // The picker's pick: the agent goes last in that section (or to Unsorted); where it is already,
+  // nothing happens.
+  /** @param {{ agent: string, sectionId: string | null, cx: any }} params */
+  moveToPickedSection({ agent, sectionId, cx }) {
+    const section = [...(this.dropSections?.values() ?? [])].find((s) => s.sectionId === sectionId);
+    if (!section) return;
+    const { hint, rank } = getAgentDrop({ rows: this.sectionRows(section), agent, slot: null, sectionName: section.name, isUnsorted: section.isUnsorted });
+    if (!hint.isAllowed) return;
+    cx.spawn(async (/** @type {any} */ cx) => this.moveToSection({ agent, viewId: section.viewId, sectionId, rank, cx }));
+  }
+
+  // ⌥↑ / ⌥↓ in the picker: the agent one place up or down in its section.
+  /** @param {{ agent: string, step: -1 | 1, cx: any }} params */
+  nudgeInSection({ agent, step, cx }) {
+    const section = [...(this.dropSections?.values() ?? [])].find((s) => !s.isUnsorted && s.rows.some((r) => r.address === agent));
+    const rank = section ? getNudgeRank({ rows: this.sectionRows(section), agent, step }) : null;
+    if (!section || rank === null) return;
+    this.pendingRanks.set(agent, { rank, at: Date.now() });
+    cx.spawn(async (/** @type {any} */ cx) => this.moveToSection({ agent, viewId: section.viewId, sectionId: section.sectionId, rank, cx, isQuiet: true }));
+  }
+
+  // A section's rows as the list will show them: with the ranks sent but not shown yet.
+  /** @param {DropSection} section */
+  sectionRows(section) {
+    const pending = new Map([...this.pendingRanks].map(([address, p]) => [address, p.rank]));
+    return withPendingRanks({ rows: section.rows, pending });
+  }
+
+  // A moved row lights up, then fades.
+  /** @param {{ address: string, cx: any }} params */
+  async settleRow({ address: agent, cx }) {
+    this.settle = { address: agent, isFading: false };
+    cx.notify();
     await cx.sleep(SETTLE_LIT_MS);
     if (this.settle?.address !== agent) return;
     this.settle = { address: agent, isFading: true };
@@ -1189,35 +1365,58 @@ export default class Agents extends View {
   }
 
   // Keeps a move for its toast's Undo and answers its id; only the latest few are kept.
-  /** @param {{ agent: string, from: string | null }} move */
+  /** @param {KeptMove} move */
   keepMove(move) {
     this.moveSeq = (this.moveSeq ?? 0) + 1;
     const id = String(this.moveSeq);
-    /** @type {Map<string, { agent: string, from: string | null }>} */
+    /** @type {Map<string, KeptMove>} */
     this.moves ??= new Map();
     this.moves.set(id, move);
     if (this.moves.size > UNDO_MOVES_KEPT) this.moves.delete(this.moves.keys().next().value ?? "");
     return id;
   }
 
-  // A move's toast Undo: that agent goes back to the lead it had (or out, if it had none).
+  // A move's toast Undo: that agent goes back to the lead it had (or out, if it had none), or to
+  // the section and rank it had (or Unsorted).
   /** @param {{ id: string, cx: import("gpui-kit").Context }} params */
   undoMove({ id, cx }) {
-    const move = this.moves?.get(id);
+    const move = /** @type {KeptMove | undefined} */ (this.moves?.get(id));
     if (!move) return;
     this.moves?.delete(id);
-    cx.spawn(async (cx) => this.moveAgent({ agent: move.agent, to: move.from, cx, isUndo: true }));
+    switch (move.kind) {
+      case "lead":
+        cx.spawn(async (cx) => this.moveAgent({ agent: move.agent, to: move.from, cx, isUndo: true }));
+        return;
+      case "section":
+        cx.spawn(async (cx) => this.moveToSection({ agent: move.agent, viewId: move.viewId, sectionId: move.sectionId, rank: move.rank, cx, isUndo: true }));
+        return;
+      default: {
+        /** @type {never} */
+        const unknownMove = move;
+        return unknownMove;
+      }
+    }
   }
 
   // ── Actions the list runs (its own, and the popups' requests) ──
 
+  // Every request not run yet, oldest first; then only the ones still queued are remembered.
+  /** @param {import("gpui-kit").Context} cx */
+  handleRequests(cx) {
+    const saved = shared(REQUEST_STORE);
+    for (const req of getNewRequests({ saved, handled: this.handled })) this.handleRequest(req, cx);
+    this.handled = new Set(readRequests(saved).map((r) => r.id));
+  }
+
   handleRequest(req, cx) {
-    if (!req?.id || req.id === this.handled) return;
-    this.handled = req.id;
     switch (req.kind) {
       case "newAgent": this.startNewAgent(req, cx); break;
       case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
+      case "editView": this.openViewSheet({ viewId: req.viewId ?? null }); break;
+      case "moveToSection": this.moveToPickedSection({ agent: req.agent, sectionId: req.sectionId ?? null, cx }); break;
+      case "nudgeInSection": this.nudgeInSection({ agent: req.agent, step: req.step === -1 ? -1 : 1, cx }); break;
+      case "clearSectionLabels": void this.clearSectionLabels({ viewId: req.viewId, sectionId: req.sectionId ?? null }); break;
       case "reopenClosed": this.startReopen({ address: req.address, scope: req.scope, cx }); break;
       case "hideClosed": this.hideClosed({ session: req.session, cx }); break;
       default: break;
@@ -1317,6 +1516,13 @@ export default class Agents extends View {
     else run("tab.rename", { id: tab.id, name });
   }
 
+  // A deleted section's agents (or a deleted view's, sectionId null) lose its section and rank labels.
+  /** @param {{ viewId: string, sectionId: string | null }} params */
+  async clearSectionLabels({ viewId, sectionId }) {
+    const r = await applyLabels(getClearSectionLabels({ terminals: terminals().map((x) => ({ address: String(x.address), labels: x.labels })), viewId, sectionId }));
+    if (r.status === "failed") notify({ title: "Could not clear the agents' sections", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
+  }
+
   // The name on its terminal (empty: its own title again), and on its tab so the tab bar matches.
   async renameAgent({ address, name }) {
     const a = agents().find((x) => x.address === address);
@@ -1403,11 +1609,13 @@ export default class Agents extends View {
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
   // agents carry the weight. A space's or machine's right-click: New agent there (and Close space).
-  /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string }} options */
-  header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined }) {
+  // In a custom view, a section's header (section) takes a dragged agent into that section.
+  /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null }} options */
+  header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined, section = null }) {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const isOpen = !this.folded.has(g.id);
-    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t, { key: `gh-${g.id}`, to: null })
+    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t,
+      { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
@@ -1427,7 +1635,8 @@ export default class Agents extends View {
   openAgentMenu(address) {
     // (New agent, for a lead on this computer), Rename, (Pin), Close.
     const isLead = readModel({ isCollapsed: false }).leads.some((l) => l.address === address) && isLocal(address);
-    const box = getMenuBox({ rows: (isLead ? 1 : 0) + (isPinnable() ? 3 : 2), lines: isLead ? 2 : 1 });
+    const isCustom = getCustomViewId(currentLayout()) !== null;
+    const box = getMenuBox({ rows: (isLead ? 1 : 0) + (isPinnable() ? 3 : 2) + (isCustom ? 1 : 0), lines: isLead ? 2 : 1 });
     openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { agentMenu: { address } } });
   }
 
@@ -1435,6 +1644,24 @@ export default class Agents extends View {
   // fold chevron, given to every row of that group so their icons line up.
   rowBox(id, hasGutter = false) {
     return h_flex().id(id).relative().h(28).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(10).items_center().rounded(6);
+  }
+
+  // The Move to section picker for an agent, in a custom view: from the palette (centered, for the
+  // focused agent) or an agent's right-click (at the pointer).
+  /** @param {{ address: string | null, isCentered: boolean }} params */
+  openSectionPicker({ address, isCentered }) {
+    const viewId = getCustomViewId(currentLayout());
+    const view = agentViews().find((v) => v.id === viewId);
+    if (!view) {
+      notify({ title: "Pick a custom view first", body: "Move to section works in a custom view: pick one from the view menu.", level: "info" });
+      return;
+    }
+    if (!address) {
+      notify({ title: "No agent is focused", body: "Focus an agent, then Move to section.", level: "info" });
+      return;
+    }
+    const height = SECTION_PICKER_BOX.frame + (view.sections.length + 1) * SECTION_PICKER_BOX.row;
+    openOverlay({ mod: "gh44-agents", kind: isCentered ? "dialog" : "popup", width: SECTION_PICKER_BOX.width, height, props: { sectionPicker: { address, viewId: view.id } } });
   }
 
   openRename(address) {
@@ -1513,8 +1740,15 @@ export default class Agents extends View {
 
   // A row with its sub-agents under it; under a lead (By space, By machine), its agents too. A lead's
   // row and everything under it is one drop target.
+  // In a custom view, a lead takes no drops (it shows flat); a section's rows are its slots.
   rowTree(t, r, ctx) {
-    if (r.kind !== "lead") return this.rowTreeEls(t, r, ctx);
+    const section = /** @type {DropSection | null} */ (ctx.section ?? null);
+    if (section) {
+      const address = r.kind === "lead" ? r.lead.address : r.agent.address;
+      const index = section.rows.findIndex((x) => x.address === address);
+      return [this.slotTarget(v_flex().id(`sr-${address}`).relative().flex_none().children(this.rowTreeEls(t, r, ctx)), t, { section, index, address })];
+    }
+    if (r.kind !== "lead" || ctx.isCustom) return this.rowTreeEls(t, r, ctx);
     const address = r.lead.address;
     return [this.dropTarget(v_flex().id(`lr-${address}`).relative().flex_none().children(this.rowTreeEls(t, r, ctx)), t,
       { key: `lr-${address}`, to: address, foldId: `fold:${address}`, inset: { top: -1, bottom: -1, x: 8 } })];
@@ -1544,8 +1778,10 @@ export default class Agents extends View {
     const own = branchOf(address);
     const tree = ctx.model.tree(address).map((s) => ({ s, branch: branchOf(s.t.address) }));
     const others = [...new Set(tree.map((x) => x.branch).filter((b) => b && b !== own))];
-    return tree.map(({ s, branch }) => this.subRow(t, s, ctx.shown, ctx.model,
-      branch && branch !== own ? { branch, tone: t[BRANCH_TONES[others.indexOf(branch) % BRANCH_TONES.length]] ?? t.dim } : null));
+    return tree.map(({ s, branch }) => this.subRow(t, {
+      s, shown: ctx.shown, model: ctx.model, isCustom: Boolean(ctx.isCustom),
+      worktree: branch && branch !== own ? { branch, tone: t[BRANCH_TONES[others.indexOf(branch) % BRANCH_TONES.length]] ?? t.dim } : null,
+    }));
   }
 
   // By lead: the lead is the group header. A click opens its terminal; its chevron folds it.
@@ -1620,6 +1856,14 @@ export default class Agents extends View {
         return [this.header(t, g, { mark: svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
         return [this.header(t, g, { mark: null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+      case "section": {
+        const fill = t[g.color] ?? t.unknown;
+        const section = this.dropSections.get(g.id) ?? null;
+        const sectionRows = () => this.groupRows(t, g.rows, { ...ctx, section });
+        return [this.header(t, g, { mark: div().size(8).rounded(4).flex_none().bg(fill), section }), ...(isOpen ? [this.kids(sectionRows(), { color: fill })] : [])];
+      }
+      case "unsorted":
+        return [this.header(t, g, { mark: null, section: this.dropSections.get(g.id) ?? null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       default: {
         /** @type {never} */
         const unknownKind = g.kind;
@@ -1628,8 +1872,9 @@ export default class Agents extends View {
     }
   }
 
-  /** @param {any} t @param {any} s @param {string | undefined} shown @param {any} model @param {{ branch: string, tone: string } | null} worktree */
-  subRow(t, s, shown, model, worktree = null) {
+  // isCustom: in a custom view a lead takes no drops; its section slot (around it) does.
+  /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean }} params */
+  subRow(t, { s, shown, model, worktree = null, isCustom = false }) {
     const k = s.t;
     const st = kidStatus(k, model.listed);
     const on = k.address === shown;
@@ -1652,7 +1897,7 @@ export default class Agents extends View {
       .when(this.drag?.address === k.address, (e) => e.opacity(DRAGGED_OPACITY))
       .when(this.settle?.address === k.address, (e) => e.child(this.settleMark(t, k.address)))
       .on_mouse_down("left", this.dragSource(k.address));
-    return (isLead ? this.dropTarget(el, t, { key: `sub-${k.address}`, to: k.address, inset: { top: -1, bottom: -1, x: -2 } }) : el)
+    return (isLead && !isCustom ? this.dropTarget(el, t, { key: `sub-${k.address}`, to: k.address, inset: { top: -1, bottom: -1, x: -2 } }) : el)
       .on_click(() => (model.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
       .children(s.lines.map((l) => div().self_start().mt(-4 - ROW_GAP).w(9).h(16 + ROW_GAP).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
@@ -1664,25 +1909,41 @@ export default class Agents extends View {
 
   // ── Popups ──
 
-  // The view menu, as the Omnia panel's menus: a titled list, a check on the current view.
-  // ⌃1 to ⌃4 pick a view while it is open.
+  // The view menu, as the Omnia panel's menus: a titled list, a check on the current view; the
+  // built-in views, then a Custom group with the custom views and "+ New view". ⌃1 to ⌃9 pick a
+  // view while it is open.
   renderViewMenu(t) {
-    const current = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));
+    const current = currentLayout();
+    const choices = getViewChoices(agentViews());
     const pick = (id) => { setShared(AGENTS_LAYOUT_STORE, id); closeOverlay(props().overlay); };
+    const handleNewView = () => { closeOverlay(props().overlay); request({ kind: "editView", viewId: null }); };
+    const title = (/** @type {string} */ text) => div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child(text);
+    /** @param {{ id: string, label: string, mark: any, shortcut: number | null, onPick: () => void }} params */
+    const item = ({ id, label, mark, shortcut, onPick }) => h_flex().id(id).h(VIEW_MENU_ROW).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click(onPick)
+      .child(h_flex().w(14).flex_none().justify_center().when(Boolean(mark), (el) => el.child(mark)))
+      .child(div().flex_1().truncate().child(label))
+      .when(shortcut !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${shortcut}`)));
+    /** @param {ReturnType<typeof getViewChoices>[number]} c */
+    const choiceItem = (c) => item({
+      id: `view-${c.id}`, label: c.label, shortcut: c.shortcut, onPick: () => pick(c.id),
+      mark: c.id === current ? svg(icon("tick")).size(13).text_color(t.accent) : null,
+    });
     return v_flex().id("view-menu").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
       .on_key_down((e, cx) => {
         const n = Number(e.key);
+        const choice = choices.find((c) => c.shortcut === n);
         if (e.key === "escape") closeOverlay(props().overlay);
-        else if (n >= 1 && n <= AGENTS_LAYOUTS.length) pick(AGENTS_LAYOUTS[n - 1].id);
+        else if (choice) pick(choice.id);
         cx.stop_propagation();
       })
-      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group agents"))
-      .children(AGENTS_LAYOUTS.map((l, i) => h_flex().id(`view-${l.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
-        .cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click(() => pick(l.id))
-        .child(h_flex().w(14).flex_none().justify_center().when(l.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
-        .child(div().flex_1().child(l.label))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))));
+      .child(title("Group agents"))
+      .children(choices.filter((c) => !c.isCustom).map(choiceItem))
+      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(title("Custom"))
+      .children(choices.filter((c) => c.isCustom).map(choiceItem))
+      .child(item({ id: "view-new", label: "New view", shortcut: null, onPick: handleNewView, mark: svg(icon("plus")).size(13).text_color(t.dim) }));
   }
 
   // A right-click menu's item: its icon, its label; isApart puts a line above it.
@@ -1708,6 +1969,8 @@ export default class Agents extends View {
       .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent", iconName: "plus",
         onPick: () => this.openNewAgent({ space: a.space, lead: a.address }) })))
       .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
+      .when(getCustomViewId(currentLayout()) !== null, (el) => el.child(this.menuItem(t, { id: "move-to-section", label: "Move to section", iconName: "view",
+        onPick: () => this.openSectionPicker({ address: a.address, isCentered: false }) })))
       .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
         onPick: () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned }) })))
       .child(this.menuItem(t, { id: "close", label: "Close", iconName: "x", isApart: true, onPick: () => closeAgent(a) }));
@@ -1739,6 +2002,47 @@ export default class Agents extends View {
         onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));
+  }
+
+  // ── The Move to section picker ──
+  // ↑↓ move the highlight, ↵ picks (the agent goes last there), ⌥↑ / ⌥↓ move the agent within its
+  // section, Esc closes. The moves go to the list via request().
+
+  /** @param {import("gpui-kit").Context} cx */
+  initSectionPicker(cx) {
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    /** @type {number | null} The highlighted choice; null: the current one. */
+    this.pickIndex = null;
+  }
+
+  /** @param {any} t */
+  renderSectionPicker(t) {
+    const { address, viewId } = props().sectionPicker;
+    const view = agentViews().find((v) => v.id === viewId);
+    const model = readModel({ isCollapsed: false });
+    if (!view) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That view is gone.");
+    const choices = getSectionChoices({ view, labels: model.labelsOf.get(address) });
+    const picked = Math.min(this.pickIndex ?? choices.findIndex((c) => c.isCurrent), choices.length - 1);
+    /** @param {string | null} sectionId */
+    const pick = (sectionId) => { request({ kind: "moveToSection", agent: address, sectionId }); closeOverlay(props().overlay); };
+    return v_flex().id("section-picker").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => {
+        cx.stop_propagation();
+        const isArrow = e.key === "up" || e.key === "down";
+        if (e.key === "escape") closeOverlay(props().overlay);
+        else if (isArrow && e.modifiers.alt) request({ kind: "nudgeInSection", agent: address, step: e.key === "up" ? -1 : 1 });
+        else if (isArrow) { this.pickIndex = getMenuStep({ index: picked, step: e.key === "up" ? -1 : 1, count: choices.length }); cx.notify(); }
+        else if (e.key === "enter") pick(choices[picked]?.sectionId ?? null);
+      })
+      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).truncate().child(`Move ${this.nameOf(model, address)} to`))
+      .children(choices.map((c, i) => h_flex().id(`pick-section-${c.sectionId ?? "unsorted"}`).h(SECTION_PICKER_BOX.row).px(8).gap(8).items_center().rounded(5)
+        .text_color(t.foreground).cursor_pointer().when(i === picked, (el) => el.bg(t.hover)).hover((st) => st.bg(t.hover))
+        .on_click(() => pick(c.sectionId))
+        .child(h_flex().w(14).flex_none().justify_center().when(c.isCurrent, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
+        .child(div().size(8).rounded(4).flex_none().when(Boolean(c.color), (el) => el.bg(t[c.color] ?? t.unknown)))
+        .child(div().flex_1().min_w(0).truncate().when(c.sectionId === null, (el) => el.text_color(t.dim)).child(c.name))))
+      .child(div().px(8).pt(4).pb(2).text_size(10).text_color(t.dim).child("↑↓ move · ↵ pick · ⌥↑↓ reorder · esc close"));
   }
 
   // The rename box: the machine name box's look, one name field.
@@ -1886,6 +2190,289 @@ export default class Agents extends View {
       .child(this.field(t, { label: "Agent name", hint: address, input: this.nameInput }))
       .child(div().flex_1())
       .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
+  }
+
+  // ── The Edit view sheet ──
+  // Every edit goes straight to shared(AGENT_VIEWS_STORE), so the list follows as you type; Done
+  // or Esc closes. Label work (a deleted section's or view's agents) goes to the list via request().
+
+  /** @param {{ viewId: string, focusSectionId: string | null }} params @param {import("gpui-kit").Context} cx */
+  initViewSheet({ viewId, focusSectionId }, cx) {
+    cx.bind_keys(VIEW_SHEET_KEYS);
+    const view = agentViews().find((v) => v.id === viewId);
+    /** The field with the keyboard: "view" (its name), a section's id, or null. @type {string | null} */
+    this.sheetFocus = null;
+    /** The section whose colors show. @type {string | null} */
+    this.colorOpen = null;
+    this.viewNameInput = this.sheetInput({ field: "view", placeholder: "View name", value: view?.name ?? "",
+      onChange: (name) => saveAgentViews((views) => renameView({ views, viewId, name })) });
+    /** @type {Map<string, import("gpui-base").InputState>} */
+    this.sectionInputs = new Map((view?.sections ?? []).map((s) => [s.id, this.sectionInput({ sectionId: s.id, name: s.name })]));
+    // Each section's color and delete buttons, for Tab.
+    /** @type {Map<string, { color: import("gpui-kit").FocusHandle, remove: import("gpui-kit").FocusHandle }>} */
+    this.sectionStops = new Map((view?.sections ?? []).map((s) => [s.id, { color: cx.focus_handle(), remove: cx.focus_handle() }]));
+    this.sheetStops = { add: cx.focus_handle(), deleteView: cx.focus_handle(), done: cx.focus_handle() };
+    // A grip's press, a drag once past DRAG_THRESHOLD: the section, where the pointer started (window
+    // px) and how far it moved (px at zoom 1). Each row's height, for where it lands.
+    /** @type {{ sectionId: string, startY: number, dy: number, isMoving: boolean } | null} */
+    this.sectionDrag = null;
+    /** @type {Map<string, number>} */
+    this.sectionHeights = new Map();
+    const focusInput = focusSectionId ? this.sectionInputs.get(focusSectionId) : null;
+    if (focusInput) focusInput.focus();
+    else this.viewNameInput.focus();
+  }
+
+  /** @param {{ field: string, placeholder: string, value: string, onChange: (value: string) => void }} params */
+  sheetInput({ field, placeholder, value, onChange }) {
+    const input = InputState.new({ placeholder, value });
+    input.on("change", (_e, cx) => { onChange(input.value()); cx.notify(); });
+    input.on("focus", (_e, cx) => { this.sheetFocus = field; cx.notify(); });
+    input.on("blur", (_e, cx) => { if (this.sheetFocus === field) this.sheetFocus = null; cx.notify(); });
+    return input;
+  }
+
+  /** @param {{ sectionId: string, name: string }} params */
+  sectionInput({ sectionId, name }) {
+    const { viewId } = props().viewSheet;
+    return this.sheetInput({ field: sectionId, placeholder: "Section name", value: name,
+      onChange: (value) => saveAgentViews((views) => updateSection({ views, viewId, sectionId, change: { name: value } })) });
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  handleAddSection(cx) {
+    const { viewId } = props().viewSheet;
+    const sectionId = newViewPartId("s");
+    saveAgentViews((views) => addSection({ views, viewId, sectionId }));
+    const input = this.sectionInput({ sectionId, name: "" });
+    this.sectionInputs.set(sectionId, input);
+    this.sectionStops.set(sectionId, { color: cx.focus_handle(), remove: cx.focus_handle() });
+    input.focus();
+  }
+
+  // Its agents go to Unsorted: the list takes their section and rank labels off.
+  /** @param {string} sectionId */
+  handleDeleteSection(sectionId) {
+    const { viewId } = props().viewSheet;
+    saveAgentViews((views) => deleteSection({ views, viewId, sectionId }));
+    request({ kind: "clearSectionLabels", viewId, sectionId });
+    const wasFocused = this.sectionStops.get(sectionId)?.remove.is_focused();
+    this.sectionInputs.get(sectionId)?.release();
+    this.sectionInputs.delete(sectionId);
+    this.sectionStops.delete(sectionId);
+    if (wasFocused) this.sheetStops.add.focus();
+  }
+
+  // The section with the keyboard: its name, its color or its delete button.
+  focusedSectionId() {
+    if (this.sheetFocus && this.sectionInputs.has(this.sheetFocus)) return this.sheetFocus;
+    return [...this.sectionStops].find(([, h]) => h.color.is_focused() || h.remove.is_focused())?.[0] ?? null;
+  }
+
+  // The view, its agents' labels, and the list falls back to By status.
+  handleDeleteView() {
+    const { viewId } = props().viewSheet;
+    saveAgentViews((views) => deleteView({ views, viewId }));
+    if (shared(AGENTS_LAYOUT_STORE) === `${CUSTOM_LAYOUT_PREFIX}${viewId}`) setShared(AGENTS_LAYOUT_STORE, "status");
+    request({ kind: "clearSectionLabels", viewId, sectionId: null });
+    closeOverlay(props().overlay);
+  }
+
+  // ⌥↑ / ⌥↓: the focused section one place up or down.
+  /** @param {number} step */
+  handleMoveSection(step) {
+    const { viewId } = props().viewSheet;
+    const sections = agentViews().find((v) => v.id === viewId)?.sections ?? [];
+    const focusedId = this.focusedSectionId();
+    const index = sections.findIndex((s) => s.id === focusedId);
+    if (index < 0) return;
+    saveAgentViews((views) => moveSection({ views, viewId, sectionId: sections[index].id, to: index + step }));
+  }
+
+  // The sheet's Tab order: the view name, each section's color, name and delete, Add section,
+  // Done, Delete view (last, so ↵ right after Add section never lands on it).
+  /** @param {{ sections: import("./views.js").AgentSection[], isBack: boolean }} params */
+  moveSheetFocus({ sections, isBack }) {
+    /** @param {import("gpui-kit").FocusHandle} h */
+    const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
+    /** @param {string} field @param {import("gpui-base").InputState} input */
+    const ofInput = (field, input) => ({ focus: () => input.focus(), isFocused: () => this.sheetFocus === field });
+    const stops = [
+      ofInput("view", this.viewNameInput),
+      ...sections.flatMap((s) => {
+        const input = this.sectionInputs.get(s.id);
+        const stops = this.sectionStops.get(s.id);
+        return [...(stops ? [of(stops.color)] : []), ...(input ? [ofInput(s.id, input)] : []), ...(stops ? [of(stops.remove)] : [])];
+      }),
+      of(this.sheetStops.add), of(this.sheetStops.done), of(this.sheetStops.deleteView),
+    ];
+    const next = getTabStep({ index: stops.findIndex((x) => x.isFocused()), isBack, count: stops.length });
+    stops[next]?.focus();
+  }
+
+  // A button in the sheet's Tab order: ↵ or Space presses it.
+  /** @param {any} t @param {{ id: string, handle: import("gpui-kit").FocusHandle, onPress: (cx: import("gpui-kit").Context) => void }} params */
+  sheetButton(t, { id, handle, onPress }) {
+    return this.sheetStop(div().id(id).h(24).px(9).flex().items_center().gap(6).rounded(6).text_size(12).cursor_pointer(), t, { handle, onPress })
+      .on_click((_e, cx) => { onPress(cx); cx.notify(); });
+  }
+
+  // An element in the sheet's Tab order: a ring while focused; ↵ or Space presses it.
+  /**
+   * @template T
+   * @param {T} el @param {any} t @param {{ handle: import("gpui-kit").FocusHandle, onPress: (cx: import("gpui-kit").Context) => void }} params
+   * @returns {T}
+   */
+  sheetStop(el, t, { handle, onPress }) {
+    return /** @type {any} */ (el).track_focus(handle).border(1).border_color(handle.is_focused() ? t.accent : NO_RING)
+      .on_key_down((/** @type {import("gpui-kit").KeyEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        if (e.key !== "enter" && e.key !== "space") return;
+        cx.stop_propagation();
+        onPress(cx);
+        cx.notify();
+      });
+  }
+
+  // Where the dragged section would land, or null when no drag moves it.
+  /** @param {import("./views.js").AgentSection[]} sections */
+  sectionDrop(sections) {
+    const drag = this.sectionDrag;
+    const from = drag ? sections.findIndex((s) => s.id === drag.sectionId) : -1;
+    if (!drag?.isMoving || from < 0) return null;
+    const heights = sections.map((s) => this.sectionHeights.get(s.id) ?? 0);
+    return { from, ...getSectionDrop({ heights, gap: SECTION_ROW_GAP, from, dy: drag.dy }) };
+  }
+
+  // A grip drag's pointer moves: a drag once past DRAG_THRESHOLD; the button up elsewhere ends it.
+  /** @param {any} e @param {import("gpui-kit").Context} cx */
+  handleSectionDragMove(e, cx) {
+    const drag = this.sectionDrag;
+    if (!drag) return;
+    if (e.pressed_button !== "left") { this.sectionDrag = null; cx.notify(); return; }
+    const z = zoom();
+    drag.dy = (e.position.y - drag.startY) / z;
+    if (!drag.isMoving && Math.abs(drag.dy) < DRAG_THRESHOLD) return;
+    drag.isMoving = true;
+    cx.notify();
+  }
+
+  // The grip let go: the section moves where its drop line showed.
+  /** @param {{ sections: import("./views.js").AgentSection[], cx: import("gpui-kit").Context }} params */
+  handleSectionDrop({ sections, cx }) {
+    if (!this.sectionDrag) return;
+    const drop = this.sectionDrop(sections);
+    const { sectionId } = this.sectionDrag;
+    this.sectionDrag = null;
+    const { viewId } = props().viewSheet;
+    if (drop && drop.to !== drop.from) saveAgentViews((views) => moveSection({ views, viewId, sectionId, to: drop.to }));
+    cx.notify();
+  }
+
+  // A section's row: its grip (drag it to move the section), its color (a click or ↵ shows the
+  // colors to pick; ← / → step through them), its name, delete. drop: the drag's landing, for the drop line above or below it.
+  /** @param {any} t @param {{ section: import("./views.js").AgentSection, index: number, count: number, drop: { from: number, slot: number, to: number } | null }} params */
+  sectionRow(t, { section, index, count, drop }) {
+    const input = this.sectionInputs.get(section.id);
+    const isFocused = this.sheetFocus === section.id;
+    const isColorOpen = this.colorOpen === section.id;
+    const isDragged = this.sectionDrag?.isMoving && this.sectionDrag.sectionId === section.id;
+    const isMoved = Boolean(drop) && drop.to !== drop.from;
+    const { viewId } = props().viewSheet;
+    const stops = this.sectionStops.get(section.id);
+    /** @param {string} color */
+    const recolor = (color) => saveAgentViews((views) => updateSection({ views, viewId, sectionId: section.id, change: { color } }));
+    const toggleColors = () => { this.colorOpen = isColorOpen ? null : section.id; };
+    /** @param {any} el */
+    const colorStop = (el) => (stops ? this.sheetStop(el, t, { handle: stops.color, onPress: toggleColors })
+      .on_key_down((/** @type {import("gpui-kit").KeyEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        if (e.key !== "left" && e.key !== "right") return;
+        cx.stop_propagation();
+        recolor(getSectionColorStep({ color: section.color, step: e.key === "left" ? -1 : 1 }));
+        cx.notify();
+      }) : el);
+    /** @param {any} el */
+    const removeStop = (el) => (stops ? this.sheetStop(el, t, { handle: stops.remove, onPress: () => this.handleDeleteSection(section.id) }) : el);
+    const line = (/** @type {"top" | "bottom"} */ edge) => div().absolute().left(0).right(0).h(2).rounded(1).bg(t.accent)
+      .when(edge === "top", (el) => el.top(-SECTION_ROW_GAP / 2 - 1))
+      .when(edge === "bottom", (el) => el.bottom(-SECTION_ROW_GAP / 2 - 1));
+    const row = h_flex().id(`sheet-section-${section.id}`).h(28).gap(6).items_center()
+      .child(div().id(`sheet-grip-${section.id}`).w(12).h_full().flex_none().flex().items_center().justify_center()
+        .text_size(12).text_color(isDragged ? t.accent : t.unknown).cursor_grab().tooltip("Drag to move")
+        .on_mouse_down("left", (e, cx) => {
+          this.sectionDrag = { sectionId: section.id, startY: e.position.y, dy: 0, isMoving: false };
+          cx.stop_propagation();
+        })
+        .child("⠿"))
+      .child(colorStop(div().id(`sheet-color-${section.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(5)
+        .cursor_pointer().hover((st) => st.bg(t.hover)).tooltip("Color · ← → to change")
+        .on_click((_e, cx) => { toggleColors(); cx.notify(); })
+        .child(div().size(10).rounded(5).bg(t[section.color] ?? t.unknown))))
+      .child(h_flex().flex_1().min_w(0).h(26).px(8).items_center().rounded(6).border(1).border_color(isFocused ? t.accent : t.border).bg(t.background)
+        .on_mouse_down("left", stop)
+        .when(Boolean(input), (el) => el.child(Input.new(input).flex_1().text_size(12.5).text_color(t.foreground))))
+      .child(removeStop(div().id(`sheet-delete-${section.id}`).role("button").accessibility_label("Delete section").tooltip("Delete section")
+        .size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
+        .hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { this.handleDeleteSection(section.id); cx.notify(); })
+        .child(svg(icon("x")).size(13))));
+    const colors = () => h_flex().pl(18).gap(6).items_center()
+      .children(SECTION_COLORS.map((color) => div().id(`sheet-pick-${section.id}-${color}`).size(18).flex().items_center().justify_center().rounded(5)
+        .border(1).border_color(color === section.color ? t.accent : NO_RING).cursor_pointer().hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => {
+          recolor(color);
+          this.colorOpen = null;
+          cx.notify();
+        })
+        .child(div().size(10).rounded(5).bg(t[color]))));
+    return v_flex().id(`sheet-row-${section.id}`).relative().gap(4)
+      .on_size_change((size) => { this.sectionHeights.set(section.id, size.height / zoom()); })
+      .when(Boolean(isDragged), (el) => el.opacity(DRAGGED_OPACITY))
+      .child(row)
+      .when(isColorOpen, (el) => el.child(colors()))
+      .when(isMoved && drop.slot === index, (el) => el.child(line("top")))
+      .when(isMoved && drop.slot === count && index === count - 1, (el) => el.child(line("bottom")));
+  }
+
+  /** @param {any} t */
+  renderViewSheet(t) {
+    const { viewId } = props().viewSheet;
+    const view = agentViews().find((v) => v.id === viewId);
+    if (!view) return div();
+    /** @param {boolean} isBack @param {import("gpui-kit").Context} cx */
+    const handleTab = (isBack, cx) => { this.moveSheetFocus({ sections: view.sections, isBack }); cx.notify(); };
+    /** @param {number} step @param {import("gpui-kit").Context} cx */
+    const handleMove = (step, cx) => { this.handleMoveSection(step); cx.notify(); };
+    const drop = this.sectionDrop(view.sections);
+    return v_flex().id("view-sheet").w_full().p(16).gap(12).bg(t.popover).text_size(12.5)
+      .key_context(VIEW_SHEET_CONTEXT)
+      .on_window_mouse_move((e, cx) => this.handleSectionDragMove(e, cx))
+      .on_window_mouse_up("left", (_e, cx) => this.handleSectionDrop({ sections: view.sections, cx }))
+      // Esc during a drag drops it where it started; otherwise it closes the sheet.
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || !this.sectionDrag) return;
+        this.sectionDrag = null;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .when(Boolean(this.sectionDrag?.isMoving), (el) => el.cursor_grabbing())
+      .on_action("sheet-next", (_e, cx) => handleTab(false, cx))
+      .on_action("sheet-prev", (_e, cx) => handleTab(true, cx))
+      .on_action("sheet-up", (_e, cx) => handleMove(-1, cx))
+      .on_action("sheet-down", (_e, cx) => handleMove(1, cx))
+      .child(this.boxHeader(t, { title: "Edit view", mark: svg(icon("pen")).size(14).flex_none().text_color(t.dim) }))
+      .child(this.field(t, { label: "View name", hint: "", input: this.viewNameInput, isFocused: this.sheetFocus === "view" }))
+      .child(v_flex().gap(4)
+        .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("Sections").child("⌥↑↓ move"))
+        .children(view.sections.map((section, index) => this.sectionRow(t, { section, index, count: view.sections.length, drop })))
+        .child(this.sheetButton(t, { id: "sheet-add", handle: this.sheetStops.add, onPress: (cx) => this.handleAddSection(cx) })
+          .self_start().text_color(t.dim).hover((st) => st.text_color(t.foreground))
+          .child(svg(icon("plus")).size(13)).child("Add section")))
+      .child(h_flex().mt(2).gap(6).items_center()
+        .child(this.sheetButton(t, { id: "sheet-delete-view", handle: this.sheetStops.deleteView, onPress: () => this.handleDeleteView() })
+          .text_color(t.blocked).hover((st) => st.opacity(0.8)).child("Delete view"))
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child("tab next field · esc close"))
+        .child(this.sheetButton(t, { id: "sheet-done", handle: this.sheetStops.done, onPress: () => closeOverlay(props().overlay) })
+          .font_medium().bg(t.solid).text_color(t.solid_foreground).hover((st) => st.opacity(0.88)).child("Done")));
   }
 
   // The new agent box: its task (several lines, / suggests skills), then where it starts as one line,
@@ -2946,23 +3533,41 @@ export default class Agents extends View {
   openViewMenu() {
     const box = this.viewAnchor;
     const at = box ? { x: Math.max(0, box.left + box.width - VIEW_MENU_BOX.width), y: box.top + box.height + 4 } : "pointer";
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...VIEW_MENU_BOX, at, props: { viewMenu: true } });
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...getViewMenuBox({ customViews: agentViews().length }), at, props: { viewMenu: true } });
+  }
+
+  // The Edit view sheet for a custom view. viewId null starts a new view with one empty section,
+  // picks it and opens the sheet on that section.
+  /** @param {{ viewId: string | null }} params */
+  openViewSheet({ viewId }) {
+    if (viewId !== null) {
+      openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId, focusSectionId: null } } });
+      return;
+    }
+    const id = newViewPartId("v");
+    const sectionId = newViewPartId("s");
+    saveAgentViews((views) => addView({ views, viewId: id, sectionId }));
+    setShared(AGENTS_LAYOUT_STORE, `${CUSTOM_LAYOUT_PREFIX}${id}`);
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId: id, focusSectionId: sectionId } } });
   }
 
   render() {
     const t = theme();
     const p = props() ?? {};
     if (p.renameAgent) return this.renderRename(t);
+    if (p.viewSheet) return this.renderViewSheet(t);
     if (p.newAgent) return this.renderNewAgent(t);
     if (p.repoMenu) return this.renderRepoMenu(t);
     if (p.typeMenu) return this.renderTypeMenu(t);
     if (p.viewMenu) return this.renderViewMenu(t);
+    if (p.sectionPicker) return this.renderSectionPicker(t);
     if (p.agentMenu) return this.renderMenu(t);
     if (p.groupMenu) return this.renderGroupMenu(t);
     if (p.closedMenu) return this.renderClosedMenu(t);
     const collapsed = narrow();
     const isFolded = !collapsed && isSectionFolded();
-    const layoutId = getAgentsLayout(shared(AGENTS_LAYOUT_STORE));
+    const views = agentViews();
+    const layoutId = getAgentsLayout({ saved: shared(AGENTS_LAYOUT_STORE), views });
     const model = readModel({ isCollapsed: collapsed });
     this.model = model;
     const shown = focused()?.agent;
@@ -2972,11 +3577,27 @@ export default class Agents extends View {
     // By status walks the stock priority order: most recently changed first.
     const byRecent = layoutId === "status" ? [...model.list].sort((x, y) => this.since(y) - this.since(x) || y.seq - x.seq) : model.list;
     const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
+    // A custom view places each agent by its labels.
+    const grouped = getCustomViewId(layoutId) === null ? byRecent : byRecent.map((a) => ({ ...a, labels: model.labelsOf.get(a.address) }));
     const { groups, order } = groupAgents({
-      agents: byRecent, layout: layoutId, leads: model.leads, machines, spaces: groupSpaces(),
+      agents: grouped, layout: layoutId, leads: model.leads, machines, views, spaces: groupSpaces(),
     });
     setAgentOrder(order);
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
+    const viewId = getCustomViewId(layoutId);
+    // A custom view's sections and Unsorted as drop targets, by group id.
+    /** @type {Map<string, DropSection>} */
+    this.dropSections = new Map(viewId === null ? [] : groups.map((g) => [g.id, {
+      viewId, sectionId: g.sectionId === UNSORTED_SECTION ? null : g.sectionId, name: g.kind === "section" ? getSectionName({ name: g.title }) : UNSORTED_TITLE,
+      isUnsorted: g.kind === "unsorted",
+      rows: g.rows.map((r) => {
+        const address = r.kind === "lead" ? r.lead.address : r.agent.address;
+        return { address, rank: getAgentSection({ labels: model.labelsOf.get(address), viewId }).rank };
+      }),
+    }]));
+    // A pending rank goes once the list shows it, or after PENDING_RANK_MS (its hc label failed).
+    const shownRanks = new Map([...this.dropSections.values()].flatMap((sec) => sec.rows.map((r) => [r.address, r.rank])));
+    for (const [address, p] of this.pendingRanks) if (shownRanks.get(address) === p.rank || now - p.at > PENDING_RANK_MS) this.pendingRanks.delete(address);
     const closed = this.readClosed();
     // The closed list shows in the full sidebar only; the rail keeps the live agents.
     const isClosed = this.isClosedView && !collapsed;
@@ -2989,8 +3610,8 @@ export default class Agents extends View {
     const shownGroups = isClosed ? this.closedGroups({ closed, layoutId, machines }) : groups;
     // Closed rows have no sub-agents or live tree: the views' tree reads an empty one.
     const ctx = isClosed
-      ? { model: { tree: () => [], listed: new Map(), leads: closed.leads, list: [] }, closed: closedCtx, now, shown: null }
-      : { model, now, shown };
+      ? { model: { tree: () => [], listed: new Map(), leads: closed.leads, list: [] }, closed: closedCtx, now, shown: null, isCustom: false }
+      : { model, now, shown, isCustom: viewId !== null };
 
     const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
       .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
@@ -3003,7 +3624,8 @@ export default class Agents extends View {
       ? order.map((address) => compactRow(byAddress.get(address)))
       : shownGroups.map((g) => this.groupBlock(t, g, ctx));
     if (!collapsed) this.groupIds = shownGroups.map((g) => g.id);
-    const viewLabel = AGENTS_LAYOUTS.find((l) => l.id === layoutId)?.label ?? "";
+    const viewLabel = getViewLabel({ layout: layoutId, views });
+    const editViewId = getCustomViewId(layoutId);
 
     return v_flex()
       .id("agents-root")
@@ -3024,6 +3646,7 @@ export default class Agents extends View {
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
+        .when(!isClosed && editViewId !== null, (el) => el.child(this.editViewButton(t, /** @type {string} */ (editViewId))))
         .child(this.foldAllButton(t, shownGroups))
         .child(this.closedButton(t, closed.agents.length))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
@@ -3044,6 +3667,6 @@ export default class Agents extends View {
       // The rail has no room for a scrollbar: it would push its cells off center.
       .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(8).gap(2).overflow_y_scroll().children(rows)))
       // Last, so it draws over the list.
-      .when(Boolean(this.drag) && !collapsed, (el) => el.child(this.dragGhost(t)));
+      .when(Boolean(this.drag) && !collapsed, (el) => el.child(this.dragGhost(t, { isCustom: ctx.isCustom })));
   }
 }

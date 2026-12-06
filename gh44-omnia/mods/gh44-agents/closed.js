@@ -15,6 +15,9 @@ const SPACE_LABEL = "herdr.space";
 const TAB_LABEL = "herdr.tab";
 // A row's name when it has none of its own.
 const CLAUDE_NAME = "Claude";
+// A space's name when where doesn't say, and the id of a space an agent had no label for.
+const UNKNOWN_SPACE = "Unknown space";
+const UNLABELED_SPACE_PREFIX = "unlabeled:";
 // Kept: the last day's closes, at most this many.
 const CLOSED_KEPT_MS = 24 * 60 * 60 * 1000;
 const CLOSED_KEPT_MAX = 20;
@@ -57,11 +60,12 @@ export const getClosedModel = ({ terminals, now, hidden }) => {
   const agents = kept.map((t) => {
     const parent = getParentOf(t);
     const labels = t.labels ?? {};
-    const [spaceName = "", detail = ""] = (t.where ?? "").split(/ \/ \d+ · | \/ /);
+    const [whereSpace = "", detail = ""] = (t.where ?? "").split(/ \/ \d+ · | \/ /);
+    const spaceName = whereSpace.trim() || UNKNOWN_SPACE;
     return {
       address: t.address, session: sessionOf(t), labels, hcName: t.name ?? null,
       name: getDisplayName({ labels, fallback: t.name || detail || CLAUDE_NAME }),
-      space: labels[SPACE_LABEL] ?? "", spaceName, tab: labels[TAB_LABEL] ?? "", cwd: labels[CWD_LABEL] || t.cwd || "",
+      space: labels[SPACE_LABEL] || `${UNLABELED_SPACE_PREFIX}${spaceName}`, spaceName, tab: labels[TAB_LABEL] ?? "", cwd: labels[CWD_LABEL] || t.cwd || "",
       finishedAt: t.finished_ms ?? 0,
       lead: parent && closedAt.has(parent) ? parent : null,
       liveLead: parent && liveAt.has(parent) ? parent : null,
@@ -89,14 +93,27 @@ export const formatClosedAgo = ({ finishedAt, now }) => {
 const CARRIED_LABELS = [ROLE_LABEL, AGENT_NAME_LABEL];
 const LINK_PREFIX = "link.";
 
+// Flags that pick a session: Reopen picks its own, so these go, with their value when they take one.
+const SESSION_FLAGS = new Map([["--resume", true], ["-r", true], ["--session-id", true], ["--continue", false], ["-c", false]]);
+
 /** @param {string | undefined} text @returns {string[]} */
 const readFlags = (text) => {
+  let flags;
   try {
-    const flags = JSON.parse(text ?? "[]");
-    return Array.isArray(flags) && flags.every((f) => typeof f === "string") ? flags : [];
+    flags = JSON.parse(text ?? "[]");
   } catch {
-    return [];
+    return []; // Not JSON: Claude's defaults.
   }
+  if (!Array.isArray(flags) || !flags.every((f) => typeof f === "string")) return [];
+  /** @type {string[]} */
+  const kept = [];
+  for (let i = 0; i < flags.length; i += 1) {
+    // --resume=<id> carries its value in the flag.
+    const takesValue = SESSION_FLAGS.has(flags[i].split("=", 1)[0]) && flags[i].includes("=") ? false : SESSION_FLAGS.get(flags[i]);
+    if (takesValue === undefined) kept.push(flags[i]);
+    else if (takesValue) i += 1;
+  }
+  return kept;
 };
 
 // parent: the step it reopens under (an earlier step's old address), null for none. isMoved: it
@@ -207,3 +224,9 @@ export const getJustClosed = ({ before, after, recent }) => {
 // A live Claude agent's session on this computer, or null: what an Undo toast reopens.
 /** @param {ClosedTerminal} t @returns {string | null} */
 export const getLiveSession = (t) => ((t.state ?? "live") === "live" && isLocal(t.address) && t.labels?.[AGENT_LABEL] === CLAUDE && sessionOf(t)) || null;
+
+// Whether Reopen must not start: a step's session is live again, or was started after its last
+// close (startedAt: session → when Reopen started it), so a second claude --resume would race it.
+/** @param {{ steps: { session: string, finishedAt: number }[], liveSessions: Set<string>, startedAt: Map<string, number> }} params */
+export const isReopenBusy = ({ steps, liveSessions, startedAt }) =>
+  steps.some((s) => liveSessions.has(s.session) || (startedAt.get(s.session) ?? -Infinity) > s.finishedAt);

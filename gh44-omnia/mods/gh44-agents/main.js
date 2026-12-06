@@ -30,7 +30,7 @@ import {
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getSkillQuery, getSkillMatches, getCaretLine, insertSkill } from "./skills.js";
-import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession } from "./closed.js";
+import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
 // Each space's tile color, as the omnia spaces list draws it (it writes them).
@@ -530,6 +530,11 @@ export default class Agents extends View {
     /** @type {Map<string, number>} */
     this.resuming = new Map();
     this.closedHover = null;
+    // Sessions Reopen started, and when (ms): one isn't started twice (isReopenBusy).
+    /** @type {Map<string, number>} */
+    this.reopenedAt = new Map();
+    /** @type {Promise<void> | null} */
+    this.loading = null;
     // The live Claude agents at the last look (null: not looked yet), and the closes still undoable.
     /** @type {import("./closed.js").SeenAgent[] | null} */
     this.seenAgents = null;
@@ -615,8 +620,15 @@ export default class Agents extends View {
 
   // ── Recently closed ──
 
-  // The finished Claude terminals with their labels: one hc get each, kept while hc lists them.
-  async loadClosed() {
+  // One read at a time: the poll, a close, an Undo and the clock share the one in flight.
+  loadClosed() {
+    this.loading ??= this.readClosedRecords().finally(() => { this.loading = null; });
+    return this.loading;
+  }
+
+  // The finished Claude terminals with their labels: one hc get each, kept while hc lists them (a
+  // finished terminal never changes, so it is never read again).
+  async readClosedRecords() {
     let listed;
     try {
       listed = await hc(["ls", "--all", "--json"]);
@@ -730,6 +742,14 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { closedMenu: { address: a.address, session: a.session, count } } });
   }
 
+  // A reopened session shows again when it closes again, even if it was removed from the list.
+  /** @param {string} session */
+  unhideClosed(session) {
+    if (!this.closedHidden.includes(session)) return;
+    this.closedHidden = this.closedHidden.filter((s) => s !== session);
+    localStorage.setItem(CLOSED_HIDDEN_KEY, JSON.stringify(this.closedHidden));
+  }
+
   // Remove from list: hides its session here; the terminal stays in hc.
   /** @param {{ session: string, cx: import("gpui-kit").Context }} params */
   hideClosed({ session, cx }) {
@@ -761,8 +781,14 @@ export default class Agents extends View {
     const live = new Set(after.map((a) => a.address));
     for (const a of before) if (!live.has(a.address)) this.closedAt.set(a.address, now);
     if (closed.length === 0) return;
-    for (const a of closed) this.toastClose(a);
-    cx.spawn(async (cx) => { await this.loadClosed(); cx.notify(); });
+    // Gone from the list isn't closed yet (an hc reconnect, a label change, Claude left for its
+    // shell): only a session hc shows finished gets its toast.
+    cx.spawn(async (cx) => {
+      await this.loadClosed();
+      const finished = new Set(this.readClosed().agents.map((a) => a.session));
+      for (const a of closed) if (finished.has(a.session)) this.toastClose(a);
+      cx.notify();
+    });
   }
 
   // "Closed X", where it was, and Undo (⌘Z) for 8 seconds.
@@ -838,6 +864,9 @@ export default class Agents extends View {
         case "done":
         case "gone":
           break;
+        case "busy":
+          notify({ title: `${outcome.name} is already coming back`, level: "info" });
+          break;
         case "failed":
           notify({ title: `Could not reopen ${outcome.name}`, body: outcome.reason, level: "error" });
           break;
@@ -861,6 +890,10 @@ export default class Agents extends View {
     const plan = getReopenPlan({ model: closed, address, scope, liveNames });
     const nameOf = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.name ?? old;
     if (plan.length === 0) return /** @type {const} */ ({ status: "gone" });
+    const finishedAt = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.finishedAt ?? 0;
+    const liveSessions = new Set(terminals().map(getLiveSession).filter((x) => x !== null));
+    const steps = plan.map((step) => ({ session: step.session, finishedAt: finishedAt(step.address) }));
+    if (isReopenBusy({ steps, liveSessions, startedAt: this.reopenedAt })) return /** @type {const} */ ({ status: "busy", name: nameOf(address) });
     const until = Date.now() + RESUMING_MS;
     for (const step of plan) this.resuming.set(step.address, until);
     cx.notify();
@@ -875,14 +908,22 @@ export default class Agents extends View {
         return /** @type {const} */ ({ status: "failed", name: nameOf(step.address), reason });
       };
       let opened;
+      // Marked before it starts: a second Reopen meanwhile sees it busy.
+      const startedAt = Date.now();
+      this.reopenedAt.set(step.session, startedAt);
+      const unmark = (/** @type {string} */ reason) => {
+        if (this.reopenedAt.get(step.session) === startedAt) this.reopenedAt.delete(step.session);
+        return failed(reason);
+      };
       try {
         opened = await hc(getReopenArgs({ step, placement, parent }));
       } catch (error) {
-        return failed(String(error));
+        return unmark(String(error));
       }
       const newAddress = readReopenedAddress(opened.stdout);
-      if (opened.code !== 0 || !newAddress) return failed((opened.stderr || opened.stdout).trim().split("\n", 1)[0] || "hc run failed.");
+      if (opened.code !== 0 || !newAddress) return unmark((opened.stderr || opened.stdout).trim().split("\n", 1)[0] || "hc run failed.");
       started.set(step.address, newAddress);
+      this.unhideClosed(step.session);
       if (!step.parent && plan.length > 1) leadPlacement = (await this.placementOf({ address: newAddress, cx })) ?? placement;
     }
     return /** @type {const} */ ({ status: "done" });

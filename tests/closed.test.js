@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
@@ -191,4 +191,32 @@ test("a live Claude agent's session on this computer; none for anything else", (
   assert.equal(getLiveSession({ address: "t1", state: "finished", labels }), null);
   assert.equal(getLiveSession({ address: "vps/t1", state: "live", labels }), null);
   assert.equal(getLiveSession({ address: "t1", state: "live", labels: { "revive.agent": "codex", "revive.session": "x" } }), null);
+});
+
+test("revive's flags lose any resume or session flag: Reopen adds its own --resume", () => {
+  const flags = JSON.stringify(["--permission-mode", "auto", "--resume", "old", "-r", "old2", "--continue", "-c", "--session-id", "x", "--resume=old3", "--model", "opus"]);
+  const m = model([closed("t1", { labels: { "revive.flags": flags } })]);
+  assert.deepEqual(getReopenPlan({ model: m, address: "t1", scope: "one", liveNames: [] })[0].argv,
+    ["claude", "--permission-mode", "auto", "--model", "opus", "--resume", "s-t1"]);
+});
+
+test("an agent with no space label groups under a named space, never a blank one", () => {
+  const noSpace = (address, where) => {
+    const t = closed(address, { where });
+    delete t.labels["herdr.space"];
+    return t;
+  };
+  const m = model([noSpace("t1", "api / 2 · Deploy"), noSpace("t2", "")]);
+  assert.deepEqual(m.agents.map((a) => a.spaceName), ["api", "Unknown space"]);
+  assert.deepEqual(getClosedSpaces({ agents: m.agents, spaces: [] }).map((s) => s.name), ["api", "Unknown space"]);
+});
+
+test("a session already coming back, or live again, is not reopened twice", () => {
+  const steps = [{ session: "a", finishedAt: NOW - HOUR }, { session: "b", finishedAt: NOW - HOUR }];
+  assert.equal(isReopenBusy({ steps, liveSessions: new Set(), startedAt: new Map() }), false);
+  assert.equal(isReopenBusy({ steps, liveSessions: new Set(["b"]), startedAt: new Map() }), true);
+  // Started after its close: still on its way, even once its Resuming gave up.
+  assert.equal(isReopenBusy({ steps, liveSessions: new Set(), startedAt: new Map([["a", NOW - MINUTE]]) }), true);
+  // Started before its latest close: it came back and closed again, so it reopens.
+  assert.equal(isReopenBusy({ steps, liveSessions: new Set(), startedAt: new Map([["a", NOW - 2 * HOUR]]) }), false);
 });

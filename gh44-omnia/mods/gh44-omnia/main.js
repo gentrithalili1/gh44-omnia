@@ -18,7 +18,7 @@ import {
 import {
   icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT,
 } from "./ui.js";
-import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills } from "./actions.js";
+import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills, toggleOmniaIcons } from "./actions.js";
 import { getTicketBranch } from "./worktree-path.js";
 import { SettingsView } from "./settings-view.js";
 import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
@@ -31,6 +31,8 @@ import {
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
 import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
+import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
+import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
@@ -667,6 +669,10 @@ export default class Hub extends View {
       this.gh44Dialog = new Gh44Dialog({ cx, getSettings: readPanelSettings, patchSettings });
       return;
     }
+    if (props()?.dialog === OMNIA_ICONS_DIALOG) {
+      this.omniaIconsDialog = new OmniaIconsDialog();
+      return;
+    }
     if (props()?.dialog === ONCALL_TEXT_DIALOG) {
       this.oncallTextDialog = new OncallTextDialog({ cx, field: props().field });
       return;
@@ -795,10 +801,15 @@ export default class Hub extends View {
           run("layout.show", { id: "panel" });
         }
         // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
-        // gh44-omnia.settings-general / -github / -linear on that one.
+        // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
         if (command === "settings") this.settingsView.open({ cx });
         const section = SETTINGS_COMMANDS[command];
         if (section) this.settingsView.open({ cx, section });
+        if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
+        // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Icons' "Use Omnia icons" (bindable in keys.json).
+        if (command === "omnia-icons") toggleOmniaIcons();
+        // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
+        if (command === "omnia-icons-preview") openOmniaIconsDialog();
         // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
         if (command === "gh44-skills") openGh44Dialog();
         // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
@@ -1348,7 +1359,7 @@ export default class Hub extends View {
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
   // and the action column with the split button.
   /**
-   * @param {{ id: string, holder: { tone: string, icon: string, tip: string }, title: string, isTitleDim?: boolean, meta: any,
+   * @param {{ id: string, holder: { tone: string, icon: string, tip: string, family?: import("./crew.js").FamilyKind }, title: string, isTitleDim?: boolean, meta: any,
    *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void }} params
    */
   strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
@@ -1368,7 +1379,10 @@ export default class Hub extends View {
         cx.notify();
       })
       .child(div().w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg).tooltip(holder.tip)
-        .child(svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
+        // With Omnia icons, a link's holder shows its family icon (crew.js) in its own colour.
+        .child(holder.family && isOmniaIconsShown()
+          ? familyIcon(t, { kind: holder.family, size: HOLDER_GLYPH_SIZE, max: HOLDER_WIDTH - 8 })
+          : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(div().truncate().text_size(13.5).font_medium().text_color(isTitleDim ? t.muted : t.foreground).child(title))
         .child(meta))
@@ -2757,6 +2771,7 @@ export default class Hub extends View {
 
   render(cx) {
     if (this.gh44Dialog) return this.gh44Dialog.render();
+    if (this.omniaIconsDialog) return this.omniaIconsDialog.render();
     if (this.caseEditorDialog) return this.caseEditorDialog.render();
     if (this.rowDetailsDialog) return this.rowDetailsDialog.render();
     if (this.oncallTextDialog) return this.oncallTextDialog.render();

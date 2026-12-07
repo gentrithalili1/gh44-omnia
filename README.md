@@ -24,6 +24,19 @@ The sidebar's **Terminals** list, under Agents, shows every terminal that is not
 
 Spaces, Agents and Terminals fold to their header with the chevron beside their name.
 
+### Omnia icons
+
+⚙ settings › General › Icons › **Use Omnia icons** (off by default) draws every agent's state the same way, whatever its program: in the agents list, the tab bar, the spaces list and the needs-you tile. Two styles:
+
+- **Minimalist** (default): a status ring around a small core. A faint ring (idle), a blue arc spinning (working), an orange ring pulsing (needs you), a green check (done), a red x (error), a dashed ring (closed).
+- **Astronaut**: a small Pilot with a white helmet and a periwinkle suit, and one solid badge bottom right for every state but idle and closed. Still, in full colour, with a breathing antenna light (idle), typing on a keyboard with a blue spinning badge, the body itself neutral (working), hopping with an orange ! (needs you), a happy face and a green check until you look (done), head tilted and jittering with a red x (error), idle's pose in greys, still (closed). A sub-agent is the same Pilot without its suit.
+
+A lead wears a gold crown in both styles. A space's mark is a rounded square in its color with a white mark for its loudest live agent (needs you, error, working, done, idle, or none without agents): a ring in Minimalist, a console readout in Astronaut. The other marks become a plain set: laptop and server for machines, a git branch for worktrees, git-style PR icons, a terminal for shells, a crown for Leads, a crossed-out crown for No lead, and link, ticket and thread icons. Off, every icon is as before. `herdr-app do gh44-omnia.omnia-icons` flips it.
+
+The same section sets the style, size (Small, Medium, Large) and motion (Full; Calm, only working moves; Off, still icons); they apply at once. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
+
+The art is in `gh44-omnia/mods/gh44-agents/icons/omnia/`: after editing a master `.svg`, `node tools/size-omnia-icons.mjs` redraws its per-size copies (stroke widths kept constant across sizes).
+
 ## On-call
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).

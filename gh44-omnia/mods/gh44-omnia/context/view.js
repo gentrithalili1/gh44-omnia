@@ -10,6 +10,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
+import { familyIcon, isOmniaIconsShown } from "../crewIcon.js";
 import { icon, palette, MONO_FONT, GUTTER } from "../ui.js";
 import { formatClock, formatElapsed } from "../row-action.js";
 import {
@@ -40,7 +41,8 @@ import {
  *   runAction?: (params: { action: LinkRowAction, cx: import("gpui-kit").Context }) => void }} OverviewRow
  */
 // A link row's holder: its tone, glyph and tip.
-/** @typedef {{ tone: string, icon: string, tip: string }} Holder */
+// family: its Omnia icon (crew.js), shown in its place with Omnia icons on.
+/** @typedef {{ tone: string, icon: string, tip: string, family?: import("../crew.js").FamilyKind }} Holder */
 
 // The Send to agent footer is off for now; true brings it back.
 const IS_SEND_SHOWN = false;
@@ -147,10 +149,10 @@ const getSlackThreads = ({ links, transcript }) => Object.fromEntries(links.slac
 /** @param {LinkKind} kind */
 const getSectionHead = (kind) => {
   switch (kind) {
-    case "ticket": return { iconName: "linear", title: "Ticket" };
-    case "pr": return { iconName: "github", title: "Pull requests" };
-    case "slack": return { iconName: "slack", title: "Slack threads" };
-    case "doc": return { iconName: "doc", title: "Docs" };
+    case "ticket": return { iconName: "linear", title: "Ticket", family: /** @type {const} */ ("ticket") };
+    case "pr": return { iconName: "github", title: "Pull requests", family: /** @type {const} */ ("pr-open") };
+    case "slack": return { iconName: "slack", title: "Slack threads", family: /** @type {const} */ ("thread") };
+    case "doc": return { iconName: "doc", title: "Docs", family: /** @type {const} */ ("link") };
     default: {
       /** @type {never} */
       const unknownKind = kind;
@@ -163,6 +165,8 @@ const getSectionHead = (kind) => {
 const hasAnyLink = (links) => Boolean(links.ticket) || links.pullRequests.length + links.slackThreads.length + links.docs.length > 0;
 
 const LOADING = "loading…";
+// A section head is 12px type: its Omnia mark grows at most this far.
+const SECTION_MARK_MAX = 16;
 // A link row's button shows no agent status: only a PR's or ticket's case runs in the agent.
 /** @type {import("../row-action.js").RowStatus | null} */
 const NO_STATUS = null;
@@ -170,7 +174,9 @@ const NO_STATUS = null;
 /** @type {string | null} */
 const NO_SKILL = null;
 /** @type {Record<"merged" | "closed", Holder>} */
-const ENDED_PULL_REQUEST = { merged: { tone: "neutral", icon: "check", tip: "Merged" }, closed: { tone: "neutral", icon: "x", tip: "Closed" } };
+const ENDED_PULL_REQUEST = {
+  merged: { tone: "neutral", icon: "check", tip: "Merged", family: "pr-merged" }, closed: { tone: "neutral", icon: "x", tip: "Closed", family: "pr-closed" },
+};
 
 // An Overview row's id: the same while its PR or ticket loads and once it has, so the selection stays.
 /** @param {string} id */
@@ -557,11 +563,11 @@ export class ContextView {
       { kind: "pr", rows: links.pullRequests.map((link) => this.pullRequestRow({ link, runIn })) },
       { kind: "ticket", rows: links.ticket ? [this.ticketRow({ ticket: links.ticket, runIn })] : [] },
       { kind: "doc", rows: links.docs.map((doc) => this.linkRow({
-        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "doc", tip: "Doc" }, runIn,
+        kind: "doc", id: doc.url, url: doc.url, title: doc.title, ref: "doc", facts: [], holder: { tone: "neutral", icon: "doc", tip: "Doc", family: "link" }, runIn,
       })) },
       { kind: "slack", rows: links.slackThreads.map((thread) => this.linkRow({
         kind: "slack", id: thread.url, url: thread.url, title: getSlackThreadTitle(slackThreads[thread.url]), ref: "thread",
-        facts: [formatClock({ at: thread.at, now: Date.now() })], holder: { tone: "neutral", icon: "slack", tip: "Slack thread" }, runIn,
+        facts: [formatClock({ at: thread.at, now: Date.now() })], holder: { tone: "neutral", icon: "slack", tip: "Slack thread", family: "thread" }, runIn,
       })) },
     ];
     /** @type {any[]} */
@@ -733,13 +739,13 @@ export class ContextView {
     if (issue) {
       return this.linkRow({
         kind: "ticket", id: ticket.id, url: issue.url, title: issue.title, ref: issue.identifier, facts: [issue.state], runIn,
-        holder: { tone: "neutral", icon: "linear", tip: issue.state },
+        holder: { tone: "neutral", icon: "linear", tip: issue.state, family: "ticket" },
       });
     }
     const error = details?.status === "error" ? getLoadErrorText({ kind: "ticket", error: details }) : null;
     return this.linkRow({
       kind: "ticket", id: ticket.id, url: ticket.url, title: ticket.id, ref: ticket.id, runIn, isLoading: error === null,
-      facts: [error ?? LOADING], holder: { tone: "neutral", icon: "linear", tip: "Ticket" },
+      facts: [error ?? LOADING], holder: { tone: "neutral", icon: "linear", tip: "Ticket", family: "ticket" },
     });
   }
 
@@ -757,7 +763,7 @@ export class ContextView {
     /** @returns {Holder} */
     const getHolder = () => {
       if (ended) return ENDED_PULL_REQUEST[ended];
-      return group ? { tone: group.tone, icon: "github", tip: group.label } : { tone: "neutral", icon: "github", tip: "Pull request" };
+      return group ? { tone: group.tone, icon: "github", tip: group.label, family: "pr-open" } : { tone: "neutral", icon: "github", tip: "Pull request", family: "pr-open" };
     };
     return this.linkRow({
       kind: "pr", id: link.url, url: link.url, title: pr?.title ?? `${link.repo} #${link.number}`, ref: `#${link.number}`, facts: [fact], runIn, holder: getHolder(),
@@ -939,14 +945,14 @@ export class ContextView {
   }
 
   // A section's head: its icon, name and count over its rows; a click folds them.
-  /** @param {{ id: string, iconName: string, title: string, count: number, isFolded: boolean, onToggle: () => void }} params */
-  sectionHead({ id, iconName, title, count, isFolded, onToggle }) {
+  /** @param {{ id: string, iconName: string, family?: import("../crew.js").FamilyKind, title: string, count: number, isFolded: boolean, onToggle: () => void }} params */
+  sectionHead({ id, iconName, family, title, count, isFolded, onToggle }) {
     const t = theme();
     return h_flex().id(id).flex_none().px(GUTTER).pt(14).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
       .cursor_pointer().hover((el) => el.text_color(t.foreground))
       .on_click((_e, cx) => { onToggle(); cx.notify(); })
       .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10))
-      .child(svg(icon(iconName)).size(12))
+      .child(family && isOmniaIconsShown() ? familyIcon(t, { kind: family, size: 12, max: SECTION_MARK_MAX }) : svg(icon(iconName)).size(12))
       .child(title.toUpperCase())
       .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));
   }

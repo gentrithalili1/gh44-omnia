@@ -1,6 +1,7 @@
 // Starting a gh44 skill in a new Claude tab: here, in the background, or in the ticket's worktree.
 // Also Ask, the gh44 installs and uninstall, and the Omnia sidebar switch.
-import { run, spaces, agents, panes, appHome, home, notify, exec, readTextFile, layout, setShared } from "herdr";
+import { run, spaces, agents, panes, appHome, home, notify, exec, readTextFile, layout, shared, setShared } from "herdr";
+import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, getToggledOmniaIcons, getCrewOptions } from "./crew.js";
 import { OMNIA_SIDEBAR_STORE, getSidebarLayout } from "./omnia-sidebar.js";
 import { getWorktreesRoot, getWorktreePath } from "./worktree-path.js";
 import { getCheckoutFolder, getGh44ReposFolder } from "./gh44-folder.js";
@@ -110,6 +111,17 @@ export async function uninstallGh44Omnia() {
   } catch (error) {
     return { status: "failed", reason: "start", message: String(error) };
   }
+}
+
+// Settings › General › Icons' "Use Omnia icons": flips it for every mod that draws agents (crew.js).
+export function toggleOmniaIcons() {
+  setShared(OMNIA_ICONS_STORE, getToggledOmniaIcons(shared(OMNIA_ICONS_STORE)));
+}
+
+// The Omnia icons dialog's options: the patch over what is saved.
+/** @param {Partial<import("./crew.js").CrewOptions>} patch */
+export function setCrewOptions(patch) {
+  setShared(OMNIA_ICONS_OPTIONS_STORE, { ...getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE)), ...patch });
 }
 
 // Puts the omnia or Herdr's own mods in the shown layout's sidebar blocks, and keeps the choice.

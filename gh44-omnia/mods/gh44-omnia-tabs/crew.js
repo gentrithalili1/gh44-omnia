@@ -91,12 +91,11 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // The layers drawn only with fills: one file draws them at any size. Every other layer has strokes and
 // comes in icons/omnia/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
-  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-bulb", "pilot-face-idle", "pilot-eyes-working", "pilot-face-needs",
-  "pilot-keyboard", "pilot-typing-left", "pilot-typing-right", "badge-disc", "ring-core", "remote-light", "space", "space-screen",
+  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-bulb", "pilot-face-idle", "badge-disc", "ring-core", "remote-light", "space", "space-screen",
 ]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
 const layer = (name, rest = {}) => ({
-  name, tone: "main", opacity: 1, motions: [], box: null, isStroked: !FILL_ONLY.has(name.replace(/-error$/, "")), ...rest,
+  name, tone: "main", opacity: 1, motions: [], box: null, isStroked: !FILL_ONLY.has(name.replace(/-(error|notch)$/, "")), ...rest,
 });
 /** @param {number} period @returns {CrewMotion} */
 const spin = (period) => ({ prop: "spin", period });
@@ -150,36 +149,38 @@ const getMinimalIcon = ({ state, role }) => {
   return { body: [...getMark(), ...crown], front: [], badge: [], bodyMotion: null };
 };
 
-// ---- Astronaut: the Pilot, whose eyes, pose and one badge bottom right show its state ----
+// ---- Astronaut: the Pilot, whose face and one badge bottom right show its state ----
 
 // The Pilot's body loops, from the design (ms, and 16ths of the icon). Loops go from, to and back.
+// Small enough that the badge stays inside the helmet's cutout.
 export const PILOT_MOTION = {
-  needs: loop("top", 0, -1.1, 900),
-  error: loop("left", -0.45, 0.45, 420),
+  needs: loop("top", 0, -0.9, 900),
+  error: loop("left", -0.4, 0.4, 420),
 };
-// At this size and under, working's typing is the keyboard alone: no hands.
-export const SMALL_PX = 13;
 // The badge's loader turns around the badge's centre (12.25, 12.25): its box is centred there.
 const BADGE_BOX = { size: 7, left: 8.75, top: 8.75 };
 const TRACK_OPACITY = 0.35;
-// Only idle's antenna light moves: it breathes.
+// Only idle's status light moves: it breathes.
 const BULB_MOTION = loop("opacity", 0.45, 1, 3200);
 const GLINT_MOTION = loop("opacity", 0.35, 1, 2400);
-const TYPING_PERIOD = 440;
-const TYPING_LIFT = -1;
 
-// The Pilot's head: helmet, visor, eyes, antenna or crown. Error tilts it (its twins in -error);
-// closed is idle's in greys, without the glint.
+// A body part's art for a state: tilted with the cutout for error ("-error"), with the badge's cutout
+// for the other badged states ("-notch"), whole for idle.
+/** @param {CrewState} state */
+const getPose = (state) => (state === "error" ? "-error" : state === "idle" ? "" : "-notch");
+
+// The Pilot's head: helmet, dark visor, the state's face, a lead's crown, idle's status light.
+// Error tilts it (its twins in -error); closed is idle's face in greys.
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewLayer[]} */
 const getPilotHead = ({ state, role }) => {
-  const pose = state === "error" ? "-error" : "";
-  const isClosed = state === "closed";
+  const pose = getPose(state);
+  const tilt = state === "error" ? "-error" : "";
   /** @returns {CrewLayer} */
   const getFace = () => {
     switch (state) {
       case "idle":
       case "closed": return layer("pilot-face-idle", { tone: "eye" });
-      case "working": return layer("pilot-eyes-working", { tone: "eye" });
+      case "working":
       case "needs":
       case "done":
       case "error": return layer(`pilot-face-${state}`, { tone: "eye" });
@@ -192,31 +193,21 @@ const getPilotHead = ({ state, role }) => {
     layer(`pilot-visor${pose}`, { tone: "visor" }),
     getFace(),
     ...(role === "lead"
-      ? [layer(`pilot-crown${pose}`, { tone: "crown" }), ...(isClosed ? [] : [layer(`pilot-crown-glint${pose}`, { tone: "glint", motions: [GLINT_MOTION] })])]
-      : [layer(`pilot-antenna${pose}`, { tone: "suit" }), layer(`pilot-bulb${pose}`, { tone: "light", motions: state === "idle" ? [BULB_MOTION] : [] })]),
+      ? [layer(`pilot-crown${tilt}`, { tone: "crown" }), ...(state === "closed" ? [] : [layer(`pilot-crown-glint${tilt}`, { tone: "glint", motions: [GLINT_MOTION] })])]
+      : []),
+    ...(state === "idle" ? [layer("pilot-bulb", { tone: "light", motions: [BULB_MOTION] })] : []),
   ];
 };
 
-// Working's keyboard in front (navy, its rim in the suit's colour), and from 14px up two hands typing in opposite phase.
-/** @param {{ px: number }} params @returns {CrewLayer[]} */
-const getKeyboard = ({ px }) => [
-  layer("pilot-keyboard", { tone: "navy" }),
-  layer("pilot-keyboard-rim", { tone: "suit" }),
-  ...(px <= SMALL_PX ? [] : [["left", 0, TYPING_LIFT], ["right", TYPING_LIFT, 0]].flatMap(([side, from, to]) => {
-    const motions = [loop("top", /** @type {number} */ (from), /** @type {number} */ (to), TYPING_PERIOD)];
-    return [layer(`pilot-typing-${side}`, { tone: "shell", motions }), layer(`pilot-typing-${side}-line`, { tone: "line", motions })];
-  })),
-];
-
-// The badge slot, bottom right: a solid disc in the state's colour, no outline, with a mark in ink.
-// Working's loader spins; needs you's !, done's check, error's x hold still. Idle and closed have none.
+// The badge slot, bottom right, in the helmet's cutout: a solid disc in the state's colour with a white
+// mark. Working's loader spins; the !, check, x and closed's minus hold still. Idle has none: its light
+// is its sign.
 /** @param {{ state: CrewState }} params @returns {CrewLayer[]} */
 const getBadge = ({ state }) => {
   /** @param {CrewLayer[]} mark @returns {CrewLayer[]} */
   const solid = (mark) => [layer("badge-disc", { tone: "state" }), ...mark];
   switch (state) {
-    case "idle":
-    case "closed": return [];
+    case "idle": return [];
     case "working": return solid([
       layer("badge-track", { tone: "ink", opacity: TRACK_OPACITY }),
       layer("badge-arc", { tone: "ink", box: BADGE_BOX, motions: [spin(900)] }),
@@ -224,6 +215,7 @@ const getBadge = ({ state }) => {
     case "needs": return solid([layer("badge-bang", { tone: "ink" })]);
     case "done": return solid([layer("badge-check", { tone: "ink" })]);
     case "error": return solid([layer("badge-x", { tone: "ink" })]);
+    case "closed": return solid([layer("badge-minus", { tone: "ink" })]);
     default: return unknownState(state);
   }
 };
@@ -242,12 +234,11 @@ const getBodyMotion = (state) => {
   }
 };
 
-// The layers of one Pilot: its body (suit, head) with the state's loop, working's keyboard in front,
-// the badge over all.
-/** @param {{ state: CrewState, role: CrewRole, px: number }} params @returns {CrewIcon} */
-const getAstronautIcon = ({ state, role, px }) => ({
-  body: [...(role === "child" ? [] : [layer("pilot-suit", { tone: "suit" })]), ...getPilotHead({ state, role })],
-  front: state === "working" ? getKeyboard({ px }) : [],
+// The layers of one Pilot: its body (suit, head) with the state's loop, the badge over all.
+/** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewIcon} */
+const getAstronautIcon = ({ state, role }) => ({
+  body: [...(role === "child" ? [] : [layer(`pilot-suit${state === "idle" ? "" : "-notch"}`, { tone: "suit" })]), ...getPilotHead({ state, role })],
+  front: [],
   badge: getBadge({ state }),
   bodyMotion: getBodyMotion(state),
 });
@@ -258,17 +249,17 @@ const still = (layers) => layers.map((l) => ({ ...l, motions: [] }));
 const stillIcon = (icon) => ({ ...icon, body: still(icon.body), front: still(icon.front), badge: still(icon.badge), bodyMotion: null });
 
 // The layers of one agent icon in a style, before the motion level. Closed never moves.
-/** @param {{ state: CrewState, role: CrewRole, style: CrewStyle, px: number }} params @returns {CrewIcon} */
-const getFullCrewIcon = ({ state, role, style, px }) => {
-  const icon = style === "astronaut" ? getAstronautIcon({ state, role, px }) : getMinimalIcon({ state, role });
+/** @param {{ state: CrewState, role: CrewRole, style: CrewStyle }} params @returns {CrewIcon} */
+const getFullCrewIcon = ({ state, role, style }) => {
+  const icon = style === "astronaut" ? getAstronautIcon({ state, role }) : getMinimalIcon({ state, role });
   return state === "closed" ? stillIcon(icon) : icon;
 };
 
-// The layers of one agent icon at a style, motion level and pixel size: calm keeps only working's
-// motion, off keeps none.
-/** @param {{ state: CrewState, role: CrewRole, style?: CrewStyle, motion?: CrewMotionLevel, px?: number }} params @returns {CrewIcon} */
-export const getCrewIcon = ({ state, role, style = DEFAULT_CREW_OPTIONS.style, motion = "full", px = 20 }) => {
-  const icon = getFullCrewIcon({ state, role, style, px });
+// The layers of one agent icon at a style and motion level: calm keeps only working's motion, off
+// keeps none.
+/** @param {{ state: CrewState, role: CrewRole, style?: CrewStyle, motion?: CrewMotionLevel }} params @returns {CrewIcon} */
+export const getCrewIcon = ({ state, role, style = DEFAULT_CREW_OPTIONS.style, motion = "full" }) => {
+  const icon = getFullCrewIcon({ state, role, style });
   switch (motion) {
     case "full": return icon;
     case "calm": return state === "working" ? icon : stillIcon(icon);
@@ -319,41 +310,32 @@ export const getStateColors = (t) => ({
 });
 
 // The Pilot's own palette, fixed, dark or light by the background: a white helmet in both, outlined on
-// light so it keeps its edge ("transparent" hides the outline on dark). Closed is drawn in its greys only.
+// light so it keeps its edge ("transparent" hides the outline on dark), a navy visor with pale eyes in
+// every state, idle's status light cyan. Closed is drawn in its greys only, its badge too.
 export const PILOT_PALETTE = {
-  dark: { shell: "#ffffff", line: "transparent", suit: "#8a96b8" },
-  light: { shell: "#ffffff", line: "#b9c0cf", suit: "#6f7fa6" },
-  navy: "#1b2640", glow: "#9ff3e8", white: "#ffffff", workingEye: "#e8ecf4",
+  dark: { shell: "#ffffff", line: "transparent", suit: "#8a96b8", light: "#4fd8e6" },
+  light: { shell: "#ffffff", line: "#b9c0cf", suit: "#6f7fa6", light: "#0e93a8" },
+  navy: "#1b2640", eye: "#eef2f8", white: "#ffffff",
   closed: {
-    dark: { shell: "#6b7076", suit: "#4f545a", visor: "#2a2e33", ink: "#9aa0a6" },
-    light: { shell: "#d5d8dc", suit: "#a6abb1", visor: "#7d8288", ink: "#eef0f2" },
+    dark: { shell: "#6b7076", suit: "#4f545a", visor: "#2a2e33", ink: "#9aa0a6", badge: "#5d636a" },
+    light: { shell: "#d5d8dc", suit: "#a6abb1", visor: "#7d8288", ink: "#eef0f2", badge: "#7d8288" },
   },
 };
 
 // Every tone of an agent icon in a state. Minimalist: the ring in the state's colour, the core muted
-// idle, the foreground working, orange needs you; the crown gold. Astronaut: its palette, the visor and
-// light lit in the state's colour (idle's navy and glow, working's navy and suit), the eyes glowing on
-// navy, pale on navy working or navy on colour, the crown gold with a glint, the badge in the state's
-// colour with an ink mark; closed in greys.
+// idle, the foreground working, orange needs you; the crown gold. Astronaut: its palette, the eyes pale
+// on the navy visor, the crown gold with a glint, the badge in the state's colour with a white mark;
+// closed in greys.
 /** @param {Record<string, string>} t @param {{ state: CrewState, style?: CrewStyle }} params @returns {Record<CrewTone, string>} */
 export const getCrewColors = (t, { state, style = DEFAULT_CREW_OPTIONS.style }) => {
   const states = getStateColors(t);
   const common = { state: states[state], crown: getCrownGold(t), background: t.background, ink: BADGE_INK };
   if (style === "minimal") return { ...common, core: state === "idle" ? t.muted : state === "working" ? t.foreground : states[state] };
-  const isIdle = state === "idle";
-  // Working stays neutral: navy visor, pale eyes, the bulb in the suit's colour; only its badge is blue.
-  const isNeutral = isIdle || state === "working";
   const palette = isLightTheme(t) ? PILOT_PALETTE.light : PILOT_PALETTE.dark;
-  const base = {
-    ...common, ...palette,
-    navy: PILOT_PALETTE.navy, glint: GLINT,
-    visor: isNeutral ? PILOT_PALETTE.navy : states[state],
-    eye: isIdle ? PILOT_PALETTE.glow : state === "working" ? PILOT_PALETTE.workingEye : PILOT_PALETTE.navy,
-    light: isIdle ? PILOT_PALETTE.glow : state === "working" ? palette.suit : states[state],
-  };
+  const base = { ...common, ...palette, navy: PILOT_PALETTE.navy, glint: GLINT, visor: PILOT_PALETTE.navy, eye: PILOT_PALETTE.eye };
   if (state !== "closed") return base;
   const grey = isLightTheme(t) ? PILOT_PALETTE.closed.light : PILOT_PALETTE.closed.dark;
-  return { ...base, shell: grey.shell, suit: grey.suit, visor: grey.visor, eye: grey.ink, light: grey.ink, crown: grey.suit, line: "transparent", state: grey.suit };
+  return { ...base, shell: grey.shell, suit: grey.suit, visor: grey.visor, eye: grey.ink, light: grey.ink, crown: grey.suit, line: "transparent", state: grey.badge };
 };
 
 // ---- The family: the agents list's other marks, round 8 (plain, one colour each) ----

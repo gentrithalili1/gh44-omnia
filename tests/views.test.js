@@ -4,7 +4,7 @@ import {
   readAgentViews, getSectionLabels, getAgentSection, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection,
   getNextSectionColor, getClearSectionLabels, getSectionDrop, getDropRank, getAgentDrop, getSectionMoveToast, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep,
   isEmptyView, getDeleteViewPrompt, getNewAgentSectionLabels, getSectionOutline, getSectionSubtreeIds, canNestSection, canAddSubsection, nestSection, indentSection,
-  getDeleteSectionPrompt, getSectionTreeDrop,
+  getDeleteSectionPrompt, getSectionTreeDrop, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent,
 } from "../gh44-omnia/mods/gh44-agents/views.js";
 
 test("the saved views read back as saved; anything malformed is dropped, a missing name or color gets a default", () => {
@@ -309,4 +309,36 @@ test("dragging a section's grip: down and sideways pick its new parent; it moves
   assert.deepEqual(drop("a", 150, 36), { slot: 5, depth: 0, parentId: null, to: 1, isMoved: true });
   // b dropped inside its own subtree stays where it is.
   assert.equal(drop("b", 20, 0).isMoved, false);
+});
+
+test("Close all on a section closes its agents and its subsections', a lead's agents too; closed ones drop out", () => {
+  const agent = (address) => ({ kind: "agent", agent: { address } });
+  const lead = { kind: "lead", lead: { address: "L" }, children: [agent("L1")] };
+  const c = { rows: [agent("c1")], groups: [] };
+  const b = { rows: [agent("b1"), agent("gone")], groups: [c] };
+  const a = { rows: [lead, agent("a1")], groups: [b] };
+  const unsorted = { rows: [agent("u1"), agent("a1")], groups: [] };
+  const live = new Set(["L", "L1", "a1", "b1", "c1", "u1"]);
+  assert.deepEqual(getGroupAgentAddresses({ groups: [b], live }), ["b1", "c1"]);
+  assert.deepEqual(getGroupAgentAddresses({ groups: [a], live }), ["L", "L1", "a1", "b1", "c1"]);
+  // The view's header: every group it shows, each agent once.
+  assert.deepEqual(getGroupAgentAddresses({ groups: [a, unsorted], live }), ["L", "L1", "a1", "b1", "c1", "u1"]);
+  assert.deepEqual(getGroupAgentAddresses({ groups: [c], live: new Set() }), []);
+});
+
+test("Close all asks how many agents close", () => {
+  assert.equal(getCloseAllPrompt({ agentCount: 1 }), "Close 1 agent?");
+  assert.equal(getCloseAllPrompt({ agentCount: 4 }), "Close 4 agents?");
+});
+
+test("New section: the view's header adds one at the top, a section's inside it, none at the third level or on Unsorted", () => {
+  const { sections } = TREE;
+  assert.deepEqual(getNewSectionParent({ sections, sectionId: null, isUnsorted: false }), { parentId: null });
+  assert.deepEqual(getNewSectionParent({ sections, sectionId: "a", isUnsorted: false }), { parentId: "a" });
+  assert.deepEqual(getNewSectionParent({ sections, sectionId: "b", isUnsorted: false }), { parentId: "b" });
+  assert.equal(getNewSectionParent({ sections, sectionId: "c", isUnsorted: false }), null);
+  assert.equal(getNewSectionParent({ sections, sectionId: null, isUnsorted: true }), null);
+  // What it adds: the + button's section, last in its parent.
+  const [view] = addSection({ views: [TREE], viewId: "v1", sectionId: "n", parentId: "b" });
+  assert.deepEqual(view.sections.at(-1), { id: "n", name: "", color: view.sections.at(-1).color, parentId: "b" });
 });

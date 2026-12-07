@@ -12,7 +12,7 @@
 // same drag puts an agent in a section: onto its header (last) or between its rows (views.js ranks).
 // The clock shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
 // One mod, several copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), the rename box (props().renameAgent), the new agent box (props().newAgent),
+// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), Close all's question (props().closeAll), the rename box (props().renameAgent), the new agent box (props().newAgent),
 // the Edit view sheet (props().viewSheet) and the Move to section picker (props().sectionPicker). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
@@ -26,7 +26,7 @@ import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoic
 import { readRequests, addRequest, getNewRequests } from "./requests.js";
 import {
   readAgentViews, addView, renameView, deleteView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionTreeDrop,
-  getSectionOutline, getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt,
+  getSectionOutline, getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent,
   getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE, getNewAgentSectionLabels,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
@@ -95,9 +95,15 @@ const MENU_LINE = 9;
 const MENU_FRAME = 10;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
-// A custom view's or section's right-click: New agent… there.
-/** @param {NewAgentPlace} place */
-const openPlaceMenu = (place) => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: 1, lines: 0 }), props: { groupMenu: { space: null, machine: null, place } } });
+// A custom view's or section's right-click: New agent… there, New section (newSection: where it
+// goes, null: none) and Close all (agents: the ones it closes; none: no item).
+/** @param {{ place: NewAgentPlace, agents: string[], newSection: { parentId: string | null } | null }} params */
+const openPlaceMenu = ({ place, agents, newSection }) => openOverlay({
+  mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: 1 + (newSection ? 1 : 0) + (agents.length ? 1 : 0), lines: agents.length ? 1 : 0 }),
+  props: { groupMenu: { space: null, machine: null, place, agents, newSection } },
+});
+// Close all's question: a line and its buttons.
+const CLOSE_ALL_BOX = getMenuBox({ rows: 2, lines: 0 });
 // The view menu's box with the four built-in views; the Custom group adds a line, its title, a
 // row per custom view and "+ New view".
 const VIEW_MENU_BOX = { width: 196, height: 138 };
@@ -732,6 +738,11 @@ export default class Agents extends View {
     }
     if (p.viewSheet) return this.initViewSheet(p.viewSheet, cx);
     if (p.sectionPicker) return this.initSectionPicker(cx);
+    if (p.closeAll) {
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      return;
+    }
     if (p.agentMenu || p.groupMenu || p.closedMenu) return;
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -1954,11 +1965,32 @@ export default class Agents extends View {
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
       .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 2 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
-      .when(place !== null, (e) => e.on_mouse_down("right", () => openPlaceMenu(place)))
+      .when(place !== null, (e) => e.on_mouse_down("right", () => this.openSectionMenu({ g, section: /** @type {DropSection} */ (section) })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
       .child(div().min_w(0).truncate().child(g.title))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)));
+  }
+
+  // A section's or Unsorted's right-click (openPlaceMenu): its agents and its subsections' for Close
+  // all; New section inside it, unless it's Unsorted or at the deepest level.
+  /** @param {{ g: any, section: DropSection }} params */
+  openSectionMenu({ g, section }) {
+    const live = new Set(readModel({ isCollapsed: false }).list.map((a) => a.address));
+    const sections = agentViews().find((v) => v.id === section.viewId)?.sections ?? [];
+    openPlaceMenu({
+      place: { viewId: section.viewId, sectionId: section.sectionId },
+      agents: getGroupAgentAddresses({ groups: [g], live }),
+      newSection: getNewSectionParent({ sections, sectionId: section.sectionId, isUnsorted: section.isUnsorted }),
+    });
+  }
+
+  // The view header's right-click: Close all closes every agent the view shows; New section adds one
+  // at the top level.
+  /** @param {{ viewId: string, groups: any[] }} params */
+  openViewPlaceMenu({ viewId, groups }) {
+    const live = new Set(readModel({ isCollapsed: false }).list.map((a) => a.address));
+    openPlaceMenu({ place: { viewId, sectionId: null }, agents: getGroupAgentAddresses({ groups, live }), newSection: { parentId: null } });
   }
 
   spaceMark(t, space) {
@@ -2347,19 +2379,61 @@ export default class Agents extends View {
   }
 
   // Right-click on a space's or machine's header: New agent there; a space also Close space. On a
-  // custom view's header or a section's (place): New agent… that lands there.
+  // custom view's header or a section's (place): New agent… that lands there, New section and
+  // Close all… (asks first, closeAll).
   /** @param {any} t */
   renderGroupMenu(t) {
-    const { space, machine, place = null } = props().groupMenu;
+    const { space, machine, place = null, agents: toClose = [], newSection = null } = props().groupMenu;
     if (place) {
       return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-        .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus", onPick: () => this.openNewAgent({ space: focused()?.space ?? null, place }) }));
+        .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus", onPick: () => this.openNewAgent({ space: focused()?.space ?? null, place }) }))
+        .when(newSection !== null, (el) => el.child(this.menuItem(t, { id: "new-section", label: "New section", iconName: "view",
+          onPick: () => this.addSectionFromMenu({ viewId: place.viewId, parentId: newSection?.parentId ?? null }) })))
+        .when(toClose.length > 0, (el) => el.child(this.menuItem(t, { id: "close-all", label: "Close all…", iconName: "x", isApart: true, trail: String(toClose.length),
+          onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...CLOSE_ALL_BOX, props: { closeAll: { agents: toClose } } }) })));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
         onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));
+  }
+
+  // New section from a view's or section's menu: the + button's new section (addSection), then the
+  // Edit view sheet with its name field focused.
+  /** @param {{ viewId: string, parentId: string | null }} params */
+  addSectionFromMenu({ viewId, parentId }) {
+    const sectionId = newViewPartId("s");
+    saveAgentViews((views) => addSection({ views, viewId, sectionId, parentId }));
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId, focusSectionId: sectionId } } });
+  }
+
+  // Close all's question: how many agents close, Cancel and Close (↵ closes, Esc cancels). Each
+  // closes like an agent menu's Close; one gone meanwhile is skipped.
+  /** @param {any} t */
+  renderCloseAll(t) {
+    const { agents: toClose } = props().closeAll;
+    const handleCancel = () => closeOverlay(props().overlay);
+    const handleClose = () => {
+      const byAddress = new Map(readModel({ isCollapsed: false }).list.map((a) => [a.address, a]));
+      for (const address of toClose) {
+        const a = byAddress.get(address);
+        if (a) void closeAgent(a);
+      }
+      closeOverlay(props().overlay);
+    };
+    return v_flex().id("close-all").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => {
+        cx.stop_propagation();
+        if (e.key === "escape") handleCancel();
+        else if (e.key === "enter") handleClose();
+      })
+      .child(h_flex().h(MENU_ROW).px(8).items_center().text_color(t.foreground).child(div().min_w(0).truncate().child(getCloseAllPrompt({ agentCount: toClose.length }))))
+      .child(h_flex().h(MENU_ROW).px(4).gap(6).items_center().justify_end()
+        .child(div().id("close-all-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(handleCancel).child("Cancel"))
+        .child(div().id("close-all-confirm").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
+          .bg(t.blocked).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(handleClose).child("Close")));
   }
 
   // ── The Move to section picker ──
@@ -4645,6 +4719,7 @@ export default class Agents extends View {
     if (p.sectionPicker) return this.renderSectionPicker(t);
     if (p.agentMenu) return this.renderMenu(t);
     if (p.groupMenu) return this.renderGroupMenu(t);
+    if (p.closeAll) return this.renderCloseAll(t);
     if (p.closedMenu) return this.renderClosedMenu(t);
     const collapsed = narrow();
     const isFolded = !collapsed && isSectionFolded();
@@ -4727,7 +4802,7 @@ export default class Agents extends View {
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
         .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleSectionFold())
-          .when(!isClosed && editViewId !== null, (el) => el.on_mouse_down("right", () => openPlaceMenu({ viewId: /** @type {string} */ (editViewId), sectionId: null })))
+          .when(!isClosed && editViewId !== null, (el) => el.on_mouse_down("right", () => this.openViewPlaceMenu({ viewId: /** @type {string} */ (editViewId), groups })))
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))

@@ -386,3 +386,32 @@ export const getNewAgentSectionLabels = ({ terminal, viewId, sectionId, terminal
     .filter((s) => s.sectionId === sectionId && s.rank !== null).map((s) => s.rank).sort((x, y) => (x ?? 0) - (y ?? 0));
   return getSectionLabels({ terminal, viewId, sectionId, rank: getDropRank({ ranks, slot: ranks.length }) });
 };
+
+// ── Close all and New section, from a view's or a section's right-click ──
+
+/** @typedef {{ kind: string, lead?: { address: string }, agent?: { address: string }, children?: GroupRow[] }} GroupRow */
+/** @typedef {{ rows: GroupRow[], groups: GroupTree[] }} GroupTree */
+
+// The agents some groups show (a section: its own rows, then its subsections'), each once, top to
+// bottom; a lead's agents under it too. live: the agents still open; others (closed rows) drop out.
+/** @param {{ groups: GroupTree[], live: Set<string> }} params @returns {string[]} */
+export const getGroupAgentAddresses = ({ groups, live }) => {
+  /** @param {GroupRow} r @returns {string[]} */
+  const ofRow = (r) => [(r.kind === "lead" ? r.lead?.address : r.agent?.address) ?? "", ...(r.children ?? []).flatMap(ofRow)];
+  /** @param {GroupTree} g @returns {string[]} */
+  const ofGroup = (g) => [...g.rows.flatMap(ofRow), ...g.groups.flatMap(ofGroup)];
+  return [...new Set(groups.flatMap(ofGroup))].filter((address) => live.has(address));
+};
+
+// What Close all asks before it closes: how many agents close.
+/** @param {{ agentCount: number }} params */
+export const getCloseAllPrompt = ({ agentCount }) => `Close ${agentCount} ${agentCount === 1 ? "agent" : "agents"}?`;
+
+// New section from a right-click: the view's header adds one at the top level (parentId null), a
+// section's header one inside it; none on Unsorted or a section at the deepest level (null).
+/** @param {{ sections: AgentSection[], sectionId: string | null, isUnsorted: boolean }} params @returns {{ parentId: string | null } | null} */
+export const getNewSectionParent = ({ sections, sectionId, isUnsorted }) => {
+  if (isUnsorted) return null;
+  if (sectionId === null) return { parentId: null };
+  return canAddSubsection({ sections, sectionId }) ? { parentId: sectionId } : null;
+};

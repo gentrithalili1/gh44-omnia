@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   readAgentViews, getSectionLabels, getAgentSection, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection,
   getNextSectionColor, getClearSectionLabels, getSectionDrop, getDropRank, getAgentDrop, getSectionMoveToast, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep,
-  isEmptyView, getDeleteViewPrompt,
+  isEmptyView, getDeleteViewPrompt, getNewAgentSectionLabels,
 } from "../gh44-omnia/mods/gh44-agents/views.js";
 
 test("the saved views read back as saved; anything malformed is dropped, a missing name or color gets a default", () => {
@@ -195,4 +195,20 @@ test("Delete view asks first, naming how many agents leave the view's sections",
   assert.equal(getDeleteViewPrompt({ agentCount: 0 }), "Delete this view?");
   assert.equal(getDeleteViewPrompt({ agentCount: 1 }), "Delete this view? 1 agent leaves its sections.");
   assert.equal(getDeleteViewPrompt({ agentCount: 3 }), "Delete this view? 3 agents leave its sections.");
+});
+
+test("New agent… from a section puts the new agent last in it; from the view (or Unsorted) it gets no labels", () => {
+  const terminals = [
+    { address: "t1", labels: { "omnia.section.v1": "s1", "omnia.rank.v1": "3" } },
+    { address: "t2", labels: { "omnia.section.v1": "s1", "omnia.rank.v1": "1" } },
+    { address: "t3", labels: { "omnia.section.v1": "s2", "omnia.rank.v1": "9" } },
+    { address: "t4" },
+  ];
+  assert.deepEqual(getNewAgentSectionLabels({ terminal: "t5", viewId: "v1", sectionId: "s1", terminals }), [
+    { terminal: "t5", labels: ["omnia.section.v1=s1", "omnia.rank.v1=4"] },
+  ]);
+  assert.deepEqual(getNewAgentSectionLabels({ terminal: "t5", viewId: "v1", sectionId: "s3", terminals }), [
+    { terminal: "t5", labels: ["omnia.section.v1=s3", "omnia.rank.v1=1"] },
+  ]);
+  assert.deepEqual(getNewAgentSectionLabels({ terminal: "t5", viewId: "v1", sectionId: null, terminals }), []);
 });

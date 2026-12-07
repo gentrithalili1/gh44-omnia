@@ -12,7 +12,7 @@
 // same drag puts an agent in a section: onto its header (last) or between its rows (views.js ranks).
 // The clock shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
 // One mod, several copies: the list, the view menu (props().viewMenu), the agent menu
-// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's or machine's menu (props().groupMenu), the rename box (props().renameAgent), the new agent box (props().newAgent),
+// (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), the rename box (props().renameAgent), the new agent box (props().newAgent),
 // the Edit view sheet (props().viewSheet) and the Move to section picker (props().sectionPicker). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
 
@@ -26,7 +26,7 @@ import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoic
 import { readRequests, addRequest, getNewRequests } from "./requests.js";
 import {
   readAgentViews, addView, renameView, deleteView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionDrop,
-  getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE,
+  getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE, getNewAgentSectionLabels,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
 import { getLeadModel, getLeadPrompt, getParentOf, getTeamToStop, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
@@ -94,6 +94,9 @@ const MENU_LINE = 9;
 const MENU_FRAME = 10;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
+// A custom view's or section's right-click: New agent… there.
+/** @param {NewAgentPlace} place */
+const openPlaceMenu = (place) => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: 1, lines: 0 }), props: { groupMenu: { space: null, machine: null, place } } });
 // The view menu's box with the four built-in views; the Custom group adds a line, its title, a
 // row per custom view and "+ New view".
 const VIEW_MENU_BOX = { width: 196, height: 138 };
@@ -355,6 +358,8 @@ const UNDO_MOVES_KEPT = 20;
 const PENDING_RANK_MS = 5000;
 // A section of the custom view on screen, as a drop target: its rows top to bottom with their ranks.
 /** @typedef {{ viewId: string, sectionId: string | null, name: string, isUnsorted: boolean, rows: { address: string, rank: number | null }[] }} DropSection */
+// Where New agent… from a custom view's menu (sectionId null) or a section's lands.
+/** @typedef {{ viewId: string, sectionId: string | null }} NewAgentPlace */
 // A move a toast can undo: back under a lead (or out), or back to a section and rank (or Unsorted).
 /**
  * @typedef {{ kind: "lead", agent: string, from: string | null }
@@ -1589,16 +1594,19 @@ export default class Agents extends View {
   // starts with the task's first words as its name; Haiku names it a moment later. With pasted
   // images, it starts with no first message: deliverImages finds exactly that agent (the address
   // omnia-child prints, the tab's new tab, the folder omnia-work prints), pastes them, then sends it.
-  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string, images?: ImageDelivery | null }} params @param {import("gpui-kit").Context} cx */
-  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "", images = null }, cx) {
+  // place: the custom view's section it lands in (placeNewAgent).
+  /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string, images?: ImageDelivery | null, place?: NewAgentPlace | null }} params @param {import("gpui-kit").Context} cx */
+  startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "", images = null, place = null }, cx) {
     const known = agents().map((a) => a.address);
     if (lead) {
       void this.startChild({ lead, name, task: images ? "" : task, childArgs }).then((address) => {
         if (images) this.deliverImages({ known, match: address ? { kind: "address", address } : null, rowId: null, images, cx });
+        if (address && place) void this.placeAgent({ address, place });
       });
       return;
     }
     if (!plan) return;
+    if (place) this.placeNewAgent({ known, space: plan.kind === "tab" ? plan.space : null, place, cx });
     const prompt = asLead ? getLeadPrompt({ task: images ? images.text : task, brief: this.leadBrief }) : images?.text ?? task;
     const first = images ? "" : prompt;
     switch (plan.kind) {
@@ -1652,6 +1660,32 @@ export default class Agents extends View {
         await cx.sleep(LEAD_WATCH.every);
       }
     });
+  }
+
+  // New agent… from a custom view's section: the first agent that wasn't there before (known), in
+  // space when given, goes last in that section (views.js getNewAgentSectionLabels).
+  /** @param {{ known: string[], space: string | null, place: NewAgentPlace, cx: import("gpui-kit").Context }} params */
+  placeNewAgent({ known, space, place, cx }) {
+    if (place.sectionId === null) return;
+    const before = new Set(known);
+    const until = Date.now() + LEAD_WATCH.for;
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      while (Date.now() < until) {
+        const fresh = agents().find((a) => !before.has(a.address) && (!space || a.space === space));
+        if (fresh) {
+          await this.placeAgent({ address: fresh.address, place });
+          cx.notify();
+          return;
+        }
+        await cx.sleep(LEAD_WATCH.every);
+      }
+    });
+  }
+
+  /** @param {{ address: string, place: NewAgentPlace }} params */
+  async placeAgent({ address, place }) {
+    const r = await applyLabels(getNewAgentSectionLabels({ terminal: address, ...place, terminals: toLabeledTerminals(terminals()) }));
+    if (r.status === "failed") notify({ title: "Could not put the new agent in its section", body: `hc label failed for ${address}`, level: "warning" });
   }
 
   // A start's pasted images reach its new agent, matched exactly (match; a row's from the folder
@@ -1896,10 +1930,12 @@ export default class Agents extends View {
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
   // agents carry the weight. A space's or machine's right-click: New agent there (and Close space).
-  // In a custom view, a section's header (section) takes a dragged agent into that section.
+  // In a custom view, a section's header (section) takes a dragged agent into that section, and its
+  // right-click has New agent… there.
   /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null }} options */
   header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined, section = null }) {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
+    const place = section ? { viewId: section.viewId, sectionId: section.sectionId } : null;
     const isOpen = !this.folded.has(g.id);
     return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t,
       { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
@@ -1907,6 +1943,7 @@ export default class Agents extends View {
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
       .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 2 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
+      .when(place !== null, (e) => e.on_mouse_down("right", () => openPlaceMenu(place)))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
       .child(div().min_w(0).truncate().child(g.title))
@@ -1971,13 +2008,14 @@ export default class Agents extends View {
   // space's, machine's or lead's menu (there).
   // One is open already: it takes the keyboard instead (isNewAgentOpen).
   // trigger: what opened it, for its repo hint (a lead's menu says so itself, through lead).
-  /** @param {{ space?: string | null, machine?: string | null, where?: string, lead?: string | null, trigger?: "focused" | "spaceMenu" }} params */
-  openNewAgent({ space = null, machine = null, where = "space", lead = null, trigger = "focused" }) {
+  // place: a custom view's section it lands in (a view's or section's menu).
+  /** @param {{ space?: string | null, machine?: string | null, where?: string, lead?: string | null, trigger?: "focused" | "spaceMenu", place?: NewAgentPlace | null }} params */
+  openNewAgent({ space = null, machine = null, where = "space", lead = null, trigger = "focused", place = null }) {
     if (isNewAgentOpen({ state: shared(NEW_AGENT_OPEN_STORE), now: Date.now() })) {
       setShared(NEW_AGENT_FOCUS_STORE, Date.now());
       return;
     }
-    openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead, trigger } } });
+    openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead, trigger, place } } });
   }
 
   // A row: icon with its status badge, title (and its space when out of its group). Grey = the focused
@@ -2296,10 +2334,15 @@ export default class Agents extends View {
         onPick: () => request({ kind: "hideClosed", session }) }));
   }
 
-  // Right-click on a space's or machine's header: New agent there; a space also Close space.
+  // Right-click on a space's or machine's header: New agent there; a space also Close space. On a
+  // custom view's header or a section's (place): New agent… that lands there.
   /** @param {any} t */
   renderGroupMenu(t) {
-    const { space, machine } = props().groupMenu;
+    const { space, machine, place = null } = props().groupMenu;
+    if (place) {
+      return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+        .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus", onPick: () => this.openNewAgent({ space: focused()?.space ?? null, place }) }));
+    }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
         onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
@@ -3122,7 +3165,10 @@ export default class Agents extends View {
   // Opened from an Omnia row: its task (/skill ref), branch and repo come filled in; the repo stays pickable.
   // The repo (where it works) and the lead (who it reports to) are independent picks.
   /** @param {{ space: string | null, machine?: string | null, where?: string, lead?: string | null, task?: string, branch?: string | null, repo?: string | null, row?: Record<string, any> | null }} params @param {import("gpui-kit").Context} cx */
-  initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null, trigger = "focused" }, cx) {
+  initNewAgent({ space, machine, where = "space", lead = null, task = "", branch = null, repo = null, row = null, trigger = "focused", place = null }, cx) {
+    // The custom view's section the new agent lands in, when a view's or section's menu opened the box.
+    /** @type {NewAgentPlace | null} */
+    this.place = place;
     this.taskInput = TextareaState.new({ placeholder: "What should it do? Paste a ticket or PR link. / skills · @ files · # PRs" });
     this.taskHeight = TASK_HEIGHT.initial;
     // A drag of the task's bottom edge: where the pointer and the height were at its press.
@@ -3803,7 +3849,7 @@ export default class Agents extends View {
         return;
       }
       rememberRepo();
-      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images });
+      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images, place: this.place });
       closeOverlay(props().overlay);
       return;
     }
@@ -3838,7 +3884,7 @@ export default class Agents extends View {
       return;
     }
     rememberRepo();
-    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images });
+    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images, place: this.place });
     closeOverlay(props().overlay);
   }
 
@@ -4566,6 +4612,7 @@ export default class Agents extends View {
       .when(!collapsed, (el) => el.child(h_flex().h(HEADER_PX).pl(10).pr(10).flex_none().gap(8).items_center()
         .child(h_flex().id("agents-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleSectionFold())
+          .when(!isClosed && editViewId !== null, (el) => el.on_mouse_down("right", () => openPlaceMenu({ viewId: /** @type {string} */ (editViewId), sectionId: null })))
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))

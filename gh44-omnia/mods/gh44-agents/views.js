@@ -223,3 +223,18 @@ export const getSectionColorStep = ({ color, step }) => {
   if (at < 0) return SECTION_COLORS[0];
   return SECTION_COLORS[(at + step + SECTION_COLORS.length) % SECTION_COLORS.length];
 };
+
+// ── New agent… from a view's or a section's right-click ──
+
+// The labels that put a new agent last in the section it was started from; sectionId null (the
+// view's own menu, or Unsorted): none, it shows in Unsorted already.
+/**
+ * @param {{ terminal: string, viewId: string, sectionId: string | null, terminals: { address: string, labels?: Record<string, string> }[] }} params
+ * @returns {LabelChange[]}
+ */
+export const getNewAgentSectionLabels = ({ terminal, viewId, sectionId, terminals }) => {
+  if (sectionId === null) return [];
+  const ranks = terminals.map(({ labels }) => getAgentSection({ labels, viewId }))
+    .filter((s) => s.sectionId === sectionId && s.rank !== null).map((s) => s.rank).sort((x, y) => (x ?? 0) - (y ?? 0));
+  return getSectionLabels({ terminal, viewId, sectionId, rank: getDropRank({ ranks, slot: ranks.length }) });
+};

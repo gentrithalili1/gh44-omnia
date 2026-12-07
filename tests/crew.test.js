@@ -82,7 +82,7 @@ test("Minimalist is the default: a ring around a core; the arc spins working, th
   for (const state of STATES) for (const role of ROLES) {
     const icon = ring({ state, role });
     assert.deepEqual(names(icon.body), [...marks[state], ...(role === "lead" ? ["ring-crown"] : [])], `${state}/${role}`);
-    assert.deepEqual([icon.front, icon.badge, icon.bodyMotion, icon.opacity], [[], [], null, 1], state);
+    assert.deepEqual([icon.front, icon.badge, icon.bodyMotion], [[], [], null], state);
   }
   assert.deepEqual(names(moving(ring({ state: "working", role: "agent" }))), ["ring-arc"]);
   assert.deepEqual(ring({ state: "working", role: "agent" }).body[1].motions, [{ prop: "spin", period: 1100 }]);
@@ -145,19 +145,16 @@ test("needs you hops; done is still with its check badge; error tilts the head o
   }
 });
 
-test("idle is faded with shut eyes and only its light breathing; closed is its pose, still; only working's loader spins", () => {
+test("idle hovers in full colour with open eyes and a breathing light; closed is its pose, still; only working's loader spins", () => {
   const idle = astro({ state: "idle", role: "agent" });
-  assert.equal(idle.bodyMotion, null);
-  assert.equal(idle.opacity, 0.55);
+  assert.deepEqual(idle.bodyMotion, PILOT_MOTION.idle);
   assert.deepEqual(names(moving(idle)), ["pilot-bulb"]);
   for (const role of ROLES) {
     const closed = astro({ state: "closed", role });
     assert.deepEqual(moving(closed), [], role);
-    assert.equal(closed.opacity, 0.55);
     assert.ok(!names(closed.body).some((n) => /glint/.test(n)), role);
   }
   assert.deepEqual(names(astro({ state: "closed", role: "agent" }).body), names(idle.body));
-  for (const state of ["working", "needs", "done", "error"]) assert.equal(astro({ state, role: "agent" }).opacity, 1, state);
   for (const state of STATES) for (const role of ROLES) {
     const spins = all(astro({ state, role })).filter((l) => l.motions.some((m) => m.prop === "spin"));
     assert.deepEqual(names(spins), state === "working" ? ["badge-arc"] : [], `${state}/${role}`);

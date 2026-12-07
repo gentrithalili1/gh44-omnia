@@ -29,7 +29,7 @@ const SEGMENT_HEIGHT = 26;
 // Each state's note per style: what it does.
 /** @type {{ state: import("./crew.js").CrewState, label: string, note: Record<import("./crew.js").CrewStyle, string> }[]} */
 const STATES = [
-  { state: "idle", label: "Idle", note: { minimal: "A faint ring", astronaut: "Faded, eyes shut, light breathes" } },
+  { state: "idle", label: "Idle", note: { minimal: "A faint ring", astronaut: "Hovers, its light breathes" } },
   { state: "working", label: "Working", note: { minimal: "The ring spins", astronaut: "Typing, blue loader spins" } },
   { state: "needs", label: "Needs you", note: { minimal: "The ring pulses", astronaut: "Hops, !" } },
   { state: "done", label: "Done", note: { minimal: "A check, until you look", astronaut: "Check, until you look" } },

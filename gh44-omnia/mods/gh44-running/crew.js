@@ -28,8 +28,7 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 /** @typedef {{ name: string, tone: CrewTone, opacity: number, motions: CrewMotion[], box: CrewBox | null, isStroked: boolean }} CrewLayer */
 // body, front, badge: drawn in that order. body takes the state's whole-body loop (bodyMotion); the
 // badge (every state but idle and closed) never moves with the body.
-// opacity: the whole icon's (an Astronaut at rest, idle or closed, is faded).
-/** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null, opacity: number }} CrewIcon */
+/** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null }} CrewIcon */
 
 // size: -2, +2 or +6px on each place's own icon size (the program icon's): list rows 16, 20, 24.
 // motion: full, calm (only working moves) or off (every state's still frame, the reduced-motion path).
@@ -92,7 +91,7 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // The layers drawn only with fills: one file draws them at any size. Every other layer has strokes and
 // comes in icons/omnia/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
-  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-bulb", "pilot-eyes-working", "pilot-face-needs",
+  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-bulb", "pilot-face-idle", "pilot-eyes-working", "pilot-face-needs",
   "pilot-keyboard", "pilot-typing-left", "pilot-typing-right", "badge-disc", "ring-core", "remote-light", "space",
 ]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
@@ -147,13 +146,14 @@ const getMinimalIcon = ({ state, role }) => {
     }
   };
   const crown = role === "lead" ? [layer("ring-crown", { tone: "crown", opacity: state === "closed" ? CLOSED_CROWN_OPACITY : 1 })] : [];
-  return { body: [...getMark(), ...crown], front: [], badge: [], bodyMotion: null, opacity: 1 };
+  return { body: [...getMark(), ...crown], front: [], badge: [], bodyMotion: null };
 };
 
 // ---- Astronaut: the Pilot, whose eyes, pose and one badge bottom right show its state ----
 
 // The Pilot's body loops, from the design (ms, and 16ths of the icon). Loops go from, to and back.
 export const PILOT_MOTION = {
+  idle: loop("top", -0.35, 0.35, 3200),
   needs: loop("top", 0, -1.1, 900),
   error: loop("left", -0.45, 0.45, 420),
 };
@@ -162,8 +162,6 @@ export const SMALL_PX = 13;
 // The badge's loader turns around the badge's centre (12.25, 12.25): its box is centred there.
 const BADGE_BOX = { size: 7, left: 8.75, top: 8.75 };
 const TRACK_OPACITY = 0.35;
-// Idle and closed fade the whole Pilot, so the states that need a look stand out.
-const REST_OPACITY = 0.55;
 // Only idle's antenna light moves: it breathes.
 const BULB_MOTION = loop("opacity", 0.45, 1, 3200);
 const GLINT_MOTION = loop("opacity", 0.35, 1, 2400);
@@ -230,13 +228,13 @@ const getBadge = ({ state }) => {
   }
 };
 
-// Needs you hops, error jitters; the rest hold still.
+// Idle hovers, needs you hops, error jitters; the rest hold still.
 /** @param {CrewState} state @returns {CrewMotion | null} */
 const getBodyMotion = (state) => {
   switch (state) {
+    case "idle":
     case "needs":
     case "error": return PILOT_MOTION[state];
-    case "idle":
     case "working":
     case "done":
     case "closed": return null;
@@ -252,7 +250,6 @@ const getAstronautIcon = ({ state, role, px }) => ({
   front: state === "working" ? getKeyboard({ px }) : [],
   badge: getBadge({ state }),
   bodyMotion: getBodyMotion(state),
-  opacity: state === "idle" || state === "closed" ? REST_OPACITY : 1,
 });
 
 /** @param {CrewLayer[]} layers @returns {CrewLayer[]} */

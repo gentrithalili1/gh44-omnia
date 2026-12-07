@@ -52,11 +52,10 @@ const drawLayer = ({ layer: l, px, color }) => {
 
 // The place's own size (base, px) keeps the box, so names line up as with program icons; the icon
 // (px) sits centred over it.
-/** @param {{ base: number, px: number, opacity?: number, children: any[] }} params */
-const frame = ({ base, px, opacity = 1, children }) => {
+/** @param {{ base: number, px: number, children: any[] }} params */
+const frame = ({ base, px, children }) => {
   const inset = (base - px) / 2;
-  return div().relative().size(base).flex_none()
-    .child(div().absolute().left(inset).top(inset).size(px).when(opacity < 1, (e) => e.opacity(opacity)).children(children));
+  return div().relative().size(base).flex_none().child(div().absolute().left(inset).top(inset).size(px).children(children));
 };
 
 /**
@@ -78,7 +77,7 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
     .when(m?.prop === "left" || m?.prop === "top", (e) => (m && (m.prop === "left" || m.prop === "top")
       ? e.loop(m.prop, { from: m.from * unit, to: m.to * unit, period: m.period })
       : e));
-  return frame({ base, px, opacity: icon.opacity, children: [body, ...draw(icon.front), ...draw(icon.badge)] });
+  return frame({ base, px, children: [body, ...draw(icon.front), ...draw(icon.badge)] });
 }
 
 /**

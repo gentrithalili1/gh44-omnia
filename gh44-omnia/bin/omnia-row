@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# omnia-row [--watch] <lead> [<child>]
+#
+# Gives a lead's child panes equal widths. Herdr opens each adopted pane by halving the last one
+# (1/2, 1/4, 1/4) and gives a closed pane's share to its neighbor. The splits live in hc core's
+# herdr-app document, each pane with a weight, so this sets the weights of the lead's children that
+# share a split to their average; the lead and other panes keep their share. It works on a tab
+# that is not on screen, where pane.resize fails.
+#   <child>  a child just opened: wait until its pane is in the document first.
+#   --watch  even the row again each time a child of <lead> opens or ends, until <lead> ends.
+#            One watcher per lead; omnia-child starts it.
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+DOC=herdr-app
+# How long a pane change takes to reach the document: Herdr writes it after hc reports the terminal.
+SETTLE_TRIES=25 SETTLE_STEP=0.2
+WATCH_CHECK_SECONDS=30
+
+# Children of $1 that share a split get their average weight (Herdr counts a missing weight as 1).
+EVEN_JQ='
+def weight: .size.weight // 1;
+def is_kid: (.content.terminal? // null) as $t | $t != null and ($kids | index($t)) != null;
+def even:
+  if (.children? // null) == null then .
+  else
+    ([.children[] | select(is_kid) | weight]) as $ws
+    | (if ($ws | length) < 2 then . else
+        (($ws | add) / ($ws | length)) as $w
+        | .children |= map(if is_kid and weight != $w then .size = {weight: $w} else . end)
+      end)
+    | .children |= map(even)
+  end;
+.spaces |= map(.tabs |= map(.root |= even))'
+
+# core <method> <params>: one hc core call; prints its result, or fails with its error.
+core() {
+  local reply
+  reply=$(jq -nc --arg m "$1" --argjson p "$2" '{jsonrpc: "2.0", id: 1, method: $m, params: $p}' | hc connect | head -1)
+  jq -e 'has("result")' <<< "$reply" > /dev/null || { printf '%s\n' "$reply" >&2; return 1; }
+  jq -c .result <<< "$reply"
+}
+
+kids_of() {
+  hc ls --json | jq -c --arg l "$1" '[.terminals[] | select((.state // "live") == "live" and .parent == $l) | .address]'
+}
+
+# has_pane <doc> <address>: the document gives that terminal a pane.
+has_pane() { jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? == $t)' <<< "$1" > /dev/null; }
+
+# even_row <lead> [<address> <opened|ended>]: waits until that pane change is in the document, then
+# evens the row. Retries when Herdr writes the document in between.
+even_row() {
+  local lead=$1 address=${2:-} change=${3:-} kids doc version value i
+  kids=$(kids_of "$lead")
+  for ((i = 0; i < SETTLE_TRIES; i++)); do
+    doc=$(core doc.get "{\"name\":\"$DOC\"}")
+    case $change in
+      opened) has_pane "$doc" "$address" && break ;;
+      ended) has_pane "$doc" "$address" || break ;;
+      *) break ;;
+    esac
+    sleep "$SETTLE_STEP"
+  done
+  for ((i = 0; i < SETTLE_TRIES; i++)); do
+    version=$(jq .version <<< "$doc")
+    value=$(jq -c --argjson kids "$kids" ".value | $EVEN_JQ" <<< "$doc")
+    [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
+    core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
+      '{name: $n, version: $v, value: $value}')" > /dev/null 2>&1 && return 0
+    sleep "$SETTLE_STEP"
+    doc=$(core doc.get "{\"name\":\"$DOC\"}")
+  done
+  printf 'omnia-row: could not even the row of %s: the layout kept changing\n' "$lead" >&2
+  return 1
+}
+
+is_live() { [ "$(hc get "$1" --json 2> /dev/null | jq -r '.state // "live"' 2> /dev/null)" = live ]; }
+
+watch_row() {
+  local lead=$1 pid_file="${TMPDIR:-/tmp}/omnia-row-$1.pid" fifo line kind address events_pid
+  if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2> /dev/null; then return 0; fi
+  echo $$ > "$pid_file"
+  # A FIFO, not <(...): macOS bash 3.2 gives no pid for a process substitution, to stop it at the end.
+  fifo=$(mktemp -u "${TMPDIR:-/tmp}/omnia-row-events.XXXXXX")
+  mkfifo "$fifo"
+  hc events --children-of "$lead" --json > "$fifo" &
+  events_pid=$!
+  # Expanded now: the locals are gone when the script exits.
+  trap "kill $events_pid 2> /dev/null; rm -f '$pid_file' '$fifo'" EXIT
+  exec 3< "$fifo"
+  while is_live "$lead"; do
+    # A failed read is a timeout (bash 3.2 gives 1 for it too) unless the event stream ended.
+    IFS= read -r -t "$WATCH_CHECK_SECONDS" line <&3 || { kill -0 "$events_pid" 2> /dev/null && continue; break; }
+    read -r kind address < <(jq -r '.params // empty | "\(.type) \(.terminal)"' <<< "$line" 2> /dev/null) || continue
+    case $kind in
+      created) even_row "$lead" "$address" opened || true ;;
+      finished) even_row "$lead" "$address" ended || true ;;
+    esac
+  done
+}
+
+is_watch=0
+case ${1:-} in
+  --watch) is_watch=1; shift ;;
+  -h | --help) print_help; exit 0 ;;
+esac
+[ $# -ge 1 ] && [ $# -le 2 ] || fail "give a lead, like t7 (see --help)"
+if [ "$is_watch" = 1 ]; then watch_row "$1"
+elif [ $# -eq 2 ]; then even_row "$1" "$2" opened
+else even_row "$1"; fi

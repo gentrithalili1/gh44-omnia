@@ -349,15 +349,7 @@
             "gap": 4
           },
           "panel": {
-            "corners": {
-              "radii": [
-                8,
-                8,
-                8,
-                8
-              ],
-              "outside": "chrome"
-            }
+            "radius": 8
           },
           "sidebar-card": {
             "padding": [
@@ -366,15 +358,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                8,
-                8,
-                8,
-                8
-              ],
-              "outside": "chrome"
-            }
+            "radius": 8
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -439,15 +423,7 @@
             "gap": 6
           },
           "panel": {
-            "corners": {
-              "radii": [
-                10,
-                10,
-                10,
-                10
-              ],
-              "outside": "chrome"
-            }
+            "radius": 10
           },
           "sidebar-card": {
             "padding": [
@@ -456,15 +432,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                10,
-                10,
-                10,
-                10
-              ],
-              "outside": "chrome"
-            }
+            "radius": 10
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -529,15 +497,7 @@
             "gap": 8
           },
           "panel": {
-            "corners": {
-              "radii": [
-                12,
-                12,
-                12,
-                12
-              ],
-              "outside": "chrome"
-            }
+            "radius": 12
           },
           "sidebar-card": {
             "padding": [
@@ -546,15 +506,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                12,
-                12,
-                12,
-                12
-              ],
-              "outside": "chrome"
-            }
+            "radius": 12
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -663,14 +615,18 @@
             "padding": [
               1,
               0
-            ]
+            ],
+            "border": null,
+            "radius": null
           },
           "sidebar-card": {
             "padding": 0
           },
           "sidebar-lists": {
             "background": null,
-            "corners": null
+            "corners": null,
+            "border": null,
+            "radius": null
           },
           "spaces": {
             "background": "chrome"
@@ -729,7 +685,7 @@
               "pane": {
                 "border": {
                   "width": 1,
-                  "color": "border"
+                  "color": "hover"
                 },
                 "focus": {
                   "width": 1,
@@ -740,19 +696,29 @@
           },
           "panel": {
             "background": "background",
-            "padding": 0
+            "padding": 0,
+            "border": {
+              "width": 1,
+              "color": "hover"
+            },
+            "corners": null
           },
           "sidebar-lists": {
-            "background": "background"
+            "background": "background",
+            "border": {
+              "width": 1,
+              "color": "hover"
+            },
+            "corners": null
           },
           "spaces": {
-            "background": "background"
+            "background": null
           },
           "agents": {
-            "background": "background"
+            "background": null
           },
           "running": {
-            "background": "background"
+            "background": null
           },
           "sidebar-bottom-gap": {
             "hidden": false

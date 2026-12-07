@@ -67,7 +67,7 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = getCrewPx({ base, size: options.size, max });
   const unit = px / UNITS;
-  const icon = getCrewIcon({ state, role, style: options.style, motion: options.motion, px });
+  const icon = getCrewIcon({ state, role, style: options.style, motion: options.motion });
   const colors = getCrewColors(t, { state, style: options.style });
   const draw = (/** @type {import("./crew.js").CrewLayer[]} */ layers) => layers
     .filter((l) => colors[l.tone] !== HIDDEN)

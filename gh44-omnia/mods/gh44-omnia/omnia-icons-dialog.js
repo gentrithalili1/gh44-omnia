@@ -34,12 +34,12 @@ const STATES = [
   { state: "needs", label: "Needs you", note: { minimal: "The ring pulses", astronaut: "Hops, !" } },
   { state: "done", label: "Done", note: { minimal: "A check, until you look", astronaut: "Check, until you look" } },
   { state: "error", label: "Error", note: { minimal: "An x", astronaut: "Head tilts, jitters, x" } },
-  { state: "closed", label: "Closed", note: { minimal: "A dashed ring", astronaut: "Idle in greys" } },
+  { state: "closed", label: "Closed", note: { minimal: "A dashed ring", astronaut: "Idle in gray, minus" } },
 ];
 /** @type {Record<import("./crew.js").CrewStyle, string>} */
 const SUBTITLES = {
   minimal: "Every agent is a ring around a small core: the ring shows its state.",
-  astronaut: "Every agent is the same Pilot: its pose and the badge bottom right show its state.",
+  astronaut: "Every agent is the same Pilot: its face and the badge bottom right show its state.",
 };
 // A space's mark by its loudest live agent's status.
 /** @type {{ state: import("./crew.js").SpaceState, label: string }[]} */

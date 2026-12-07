@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
-  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getPilotColors, getCrewOptions, getCrewPx,
-  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, FAMILY_KINDS, PILOT_PALETTE, PILOT_MOTION, SMALL_PX,
+  isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getCrewColors, getCrewOptions, getCrewPx,
+  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, CREW_STYLES, FAMILY_KINDS, PILOT_PALETTE, PILOT_MOTION, SMALL_PX,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
 import { readMasters, isStroked, getSizedSvg, SIZES, OMNIA_ICON_DIR } from "../tools/size-omnia-icons.mjs";
 import { readdirSync } from "node:fs";
@@ -21,7 +21,7 @@ test("Omnia icons are off until someone turns them on, and the switch flips them
   assert.equal(getToggledOmniaIcons(false), true);
 });
 
-test("Herdr's statuses map to Pilot states: blocked is needs you, anything unknown is idle", () => {
+test("Herdr's statuses map to agent icon states: blocked is needs you, anything unknown is idle", () => {
   assert.equal(getCrewState("working"), "working");
   assert.equal(getCrewState("blocked"), "needs");
   assert.equal(getCrewState("done"), "done");
@@ -49,9 +49,13 @@ const plain = (layers) => names(layers).map((n) => n.replace(/-error$/, ""));
 const exists = (file) => existsSync(new URL(file, APP_ROOT));
 const moving = (icon) => all(icon).filter((l) => l.motions.length > 0);
 
-test("every Pilot state, role, motion level and size draws only art that exists", () => {
-  for (const state of STATES) for (const role of ROLES) for (const motion of LEVELS) for (const px of CREW_PX) {
-    for (const l of all(getCrewIcon({ state, role, motion, px }))) assert.ok(exists(getLayerFile({ layer: l, px })), `${state}/${role}: ${l.name}@${px}`);
+const STYLES = ["minimal", "astronaut"];
+const astro = (params) => getCrewIcon({ style: "astronaut", ...params });
+const ring = (params) => getCrewIcon({ style: "minimal", ...params });
+
+test("every style, state, role, motion level and size draws only art that exists", () => {
+  for (const style of STYLES) for (const state of STATES) for (const role of ROLES) for (const motion of LEVELS) for (const px of CREW_PX) {
+    for (const l of all(getCrewIcon({ state, role, style, motion, px }))) assert.ok(exists(getLayerFile({ layer: l, px })), `${style} ${state}/${role}: ${l.name}@${px}`);
   }
 });
 
@@ -63,7 +67,7 @@ test("every family icon draws only art that exists", () => {
 
 test("a layer is stroked exactly when its art has strokes, so fill-only art keeps one file", () => {
   const layers = [
-    ...STATES.flatMap((state) => ROLES.flatMap((role) => all(getCrewIcon({ state, role })))),
+    ...STYLES.flatMap((style) => STATES.flatMap((state) => ROLES.flatMap((role) => all(getCrewIcon({ state, role, style }))))),
     ...FAMILY_KINDS.flatMap((kind) => getFamilyIcon({ kind, isActive: true })),
   ];
   for (const l of layers) {
@@ -72,88 +76,111 @@ test("a layer is stroked exactly when its art has strokes, so fill-only art keep
   }
 });
 
-test("the Pilot: suit, helmet, visor, face; a lead swaps the antenna for a crown and wears stripes; a sub-agent has no suit", () => {
+test("Minimalist is the default: a ring around a core; the arc spins working, the ring pulses needs you, a check done, an x error, dashed closed", () => {
+  assert.deepEqual(getCrewIcon({ state: "working", role: "agent" }), ring({ state: "working", role: "agent" }));
+  const marks = { idle: ["ring-idle", "ring-core"], working: ["ring", "ring-arc", "ring-core"], needs: ["ring-needs", "ring-core"], done: ["ring", "ring-check"], error: ["ring", "ring-x"], closed: ["ring-closed", "ring-core-closed"] };
+  for (const state of STATES) for (const role of ROLES) {
+    const icon = ring({ state, role });
+    assert.deepEqual(names(icon.body), [...marks[state], ...(role === "lead" ? ["ring-crown"] : [])], `${state}/${role}`);
+    assert.deepEqual([icon.front, icon.badge, icon.bodyMotion, icon.opacity], [[], [], null, 1], state);
+  }
+  assert.deepEqual(names(moving(ring({ state: "working", role: "agent" }))), ["ring-arc"]);
+  assert.deepEqual(ring({ state: "working", role: "agent" }).body[1].motions, [{ prop: "spin", period: 1100 }]);
+  assert.equal(moving(ring({ state: "needs", role: "agent" }))[0].motions[0].prop, "opacity");
+  for (const state of ["idle", "done", "error", "closed"]) assert.deepEqual(moving(ring({ state, role: "lead" })), [], state);
+  assert.equal(ring({ state: "closed", role: "lead" }).body.find((l) => l.name === "ring-crown").opacity, 0.5);
+});
+
+test("the Astronaut: suit, helmet, visor, eyes; a lead swaps the antenna for a crown; a sub-agent has no suit; nothing cleaned away comes back", () => {
   for (const state of STATES) {
-    const agent = plain(getCrewIcon({ state, role: "agent" }).body);
+    const agent = plain(astro({ state, role: "agent" }).body);
     for (const part of ["pilot-suit", "pilot-shell", "pilot-visor", "pilot-antenna", "pilot-bulb"]) assert.ok(agent.includes(part), `${state}: ${part}`);
-    const lead = plain(getCrewIcon({ state, role: "lead" }).body);
+    const lead = plain(astro({ state, role: "lead" }).body);
     assert.ok(lead.includes("pilot-crown") && !lead.includes("pilot-antenna"), state);
-    assert.equal(lead.includes("pilot-stripes"), state !== "closed", state);
-    const child = plain(getCrewIcon({ state, role: "child" }).body);
-    assert.ok(!child.includes("pilot-suit") && !child.includes("pilot-arm") && child.includes("pilot-antenna"), state);
+    const child = plain(astro({ state, role: "child" }).body);
+    assert.ok(!child.includes("pilot-suit") && child.includes("pilot-antenna"), state);
+    for (const role of ROLES) assert.ok(!names(all(astro({ state, role }))).some((n) => /shine|stripes|pilot-arm|pilot-hand|sparks|keys|code|badge-rim|badge-cut/.test(n)), `${state}/${role}`);
   }
 });
 
-test("one badge slot for every state but idle and closed, on top and never moving with the body", () => {
-  const marks = { working: "badge-arc", needs: "badge-bang", done: "badge-check", error: "badge-x" };
-  for (const role of ROLES) for (const state of ["idle", "closed"]) assert.deepEqual(getCrewIcon({ state, role }).badge, [], `${state}/${role}`);
+test("one solid badge for every state but idle and closed, on top and never moving with the body; marks in ink", () => {
+  const marks = { working: ["badge-track", "badge-arc"], needs: ["badge-bang"], done: ["badge-check"], error: ["badge-x"] };
+  for (const role of ROLES) for (const state of ["idle", "closed"]) assert.deepEqual(astro({ state, role }).badge, [], `${state}/${role}`);
   for (const state of Object.keys(marks)) for (const role of ROLES) {
-    const icon = getCrewIcon({ state, role });
-    const badge = names(icon.badge);
-    assert.deepEqual(badge.slice(0, 2), ["badge-disc", "badge-rim"], state);
-    assert.ok(badge.includes(marks[state]), `${state}/${role}`);
+    const icon = astro({ state, role });
+    assert.deepEqual(names(icon.badge), ["badge-disc", ...marks[state]], `${state}/${role}`);
+    assert.equal(icon.badge[0].tone, "state");
+    assert.ok(icon.badge.slice(1).every((l) => l.tone === "ink"), state);
     assert.ok(!names([...icon.body, ...icon.front]).some((n) => n.startsWith("badge-")), state);
   }
-  const arc = getCrewIcon({ state: "working", role: "agent" }).badge.find((l) => l.name === "badge-arc");
+  const arc = astro({ state: "working", role: "agent" }).badge.find((l) => l.name === "badge-arc");
   assert.deepEqual(arc.motions, [{ prop: "spin", period: 900 }]);
   assert.ok(arc.box, "the loader turns around the badge's centre");
-  assert.ok(getCrewIcon({ state: "needs", role: "agent" }).badge.every((l) => l.motions[0]?.prop === "opacity"));
+  for (const state of ["needs", "done", "error"]) assert.ok(astro({ state, role: "agent" }).badge.every((l) => l.motions.length === 0), state);
 });
 
-test("working types on a keyboard, hands in opposite phase; at 12px the keyboard only; no orbit or scan", () => {
-  const front = getCrewIcon({ state: "working", role: "agent", px: 20 }).front;
-  assert.deepEqual(names(front), ["pilot-keyboard", "pilot-keyboard-rim", "pilot-keys", "pilot-typing-left", "pilot-typing-left-line", "pilot-typing-right", "pilot-typing-right-line"]);
+test("working types on a keyboard, hands in opposite phase; at 12px the keyboard only", () => {
+  const front = astro({ state: "working", role: "agent", px: 20 }).front;
+  assert.deepEqual(names(front), ["pilot-keyboard", "pilot-keyboard-rim", "pilot-typing-left", "pilot-typing-left-line", "pilot-typing-right", "pilot-typing-right-line"]);
   const left = front.find((l) => l.name === "pilot-typing-left").motions[0];
   const right = front.find((l) => l.name === "pilot-typing-right").motions[0];
   assert.equal(left.from, right.to);
   assert.equal(left.to, right.from);
-  assert.deepEqual(names(getCrewIcon({ state: "working", role: "agent", px: SMALL_PX - 1 }).front), ["pilot-keyboard", "pilot-keyboard-rim"]);
-  assert.deepEqual(names(getCrewIcon({ state: "working", role: "child", px: 20 }).front), names(front));
-  assert.ok(names(getCrewIcon({ state: "working", role: "agent" }).body).includes("pilot-code"));
-  assert.ok(!all(getCrewIcon({ state: "working", role: "agent" })).some((l) => /orbit|scan/.test(l.name)));
+  assert.deepEqual(names(astro({ state: "working", role: "agent", px: SMALL_PX - 1 }).front), ["pilot-keyboard", "pilot-keyboard-rim"]);
+  assert.deepEqual(names(astro({ state: "working", role: "child", px: 20 }).front), names(front));
+  assert.equal(astro({ state: "working", role: "agent" }).bodyMotion, null);
 });
 
-test("needs you raises its left hand and hops; done is still with its check badge; error tilts the head only", () => {
-  const needs = getCrewIcon({ state: "needs", role: "agent" });
-  assert.ok(names(needs.body).includes("pilot-hand"));
-  assert.deepEqual(needs.bodyMotion, PILOT_MOTION.needs);
-  assert.ok(!names(getCrewIcon({ state: "needs", role: "child" }).body).includes("pilot-hand"));
-  const done = getCrewIcon({ state: "done", role: "agent" });
+test("needs you hops; done is still with its check badge; error tilts the head only and jitters", () => {
+  assert.deepEqual(astro({ state: "needs", role: "agent" }).bodyMotion, PILOT_MOTION.needs);
+  const done = astro({ state: "done", role: "agent" });
   assert.equal(done.bodyMotion, null);
   assert.deepEqual(done.front, []);
   assert.deepEqual(moving(done), []);
   for (const role of ROLES) {
-    const error = getCrewIcon({ state: "error", role });
-    for (const n of names(error.body)) assert.equal(n.endsWith("-error") || n === "pilot-face-error", !["pilot-suit", "pilot-stripes"].includes(n), `${role}: ${n}`);
+    const error = astro({ state: "error", role });
+    for (const n of names(error.body)) assert.equal(n.endsWith("-error") || n === "pilot-face-error", n !== "pilot-suit", `${role}: ${n}`);
     assert.deepEqual(error.bodyMotion, PILOT_MOTION.error);
-    assert.deepEqual(names(error.front), ["pilot-sparks"]);
+    assert.deepEqual(error.front, []);
   }
 });
 
-test("idle hovers with a breathing light; closed is its pose, still; only working's loader spins", () => {
-  const idle = getCrewIcon({ state: "idle", role: "agent" });
-  assert.deepEqual(idle.bodyMotion, PILOT_MOTION.idle);
+test("idle is faded with shut eyes and only its light breathing; closed is its pose, still; only working's loader spins", () => {
+  const idle = astro({ state: "idle", role: "agent" });
+  assert.equal(idle.bodyMotion, null);
+  assert.equal(idle.opacity, 0.55);
   assert.deepEqual(names(moving(idle)), ["pilot-bulb"]);
   for (const role of ROLES) {
-    const closed = getCrewIcon({ state: "closed", role });
+    const closed = astro({ state: "closed", role });
     assert.deepEqual(moving(closed), [], role);
-    assert.ok(!names(closed.body).some((n) => /shine|glint|stripes/.test(n)), role);
+    assert.equal(closed.opacity, 0.55);
+    assert.ok(!names(closed.body).some((n) => /glint/.test(n)), role);
   }
-  assert.deepEqual(plain(getCrewIcon({ state: "closed", role: "agent" }).body), plain(getCrewIcon({ state: "idle", role: "agent" }).body).filter((n) => n !== "pilot-shine"));
+  assert.deepEqual(names(astro({ state: "closed", role: "agent" }).body), names(idle.body));
+  for (const state of ["working", "needs", "done", "error"]) assert.equal(astro({ state, role: "agent" }).opacity, 1, state);
   for (const state of STATES) for (const role of ROLES) {
-    const spins = all(getCrewIcon({ state, role })).filter((l) => l.motions.some((m) => m.prop === "spin"));
+    const spins = all(astro({ state, role })).filter((l) => l.motions.some((m) => m.prop === "spin"));
     assert.deepEqual(names(spins), state === "working" ? ["badge-arc"] : [], `${state}/${role}`);
   }
 });
 
+test("one eye weight in every state: dots r.9, strokes 1.1", () => {
+  const faces = ["pilot-face-idle", "pilot-eyes-working", "pilot-face-needs", "pilot-face-done", "pilot-face-error"];
+  for (const face of faces) {
+    const text = readFileSync(new URL(`mods/gh44-agents/icons/omnia/${face}.svg`, APP_ROOT), "utf8").replace(/^<svg[^>]*>/, "");
+    for (const [, r] of text.matchAll(/ r="([\d.]+)"/g)) assert.equal(r, ".9", face);
+    for (const [, w] of text.matchAll(/stroke-width="([\d.]+)"/g)) assert.equal(w, "1.1", face);
+  }
+});
+
 test("motion levels: calm keeps only working's motion, off keeps none; the layers stay the same", () => {
-  for (const state of STATES) {
-    const full = getCrewIcon({ state, role: "agent" });
-    const off = getCrewIcon({ state, role: "agent", motion: "off" });
+  for (const style of STYLES) for (const state of STATES) {
+    const full = getCrewIcon({ state, role: "agent", style });
+    const off = getCrewIcon({ state, role: "agent", style, motion: "off" });
     assert.equal(off.bodyMotion, null, state);
     assert.deepEqual(moving(off), [], state);
     assert.deepEqual(names(all(off)), names(all(full)), state);
-    assert.deepEqual(getCrewIcon({ state, role: "agent", motion: "calm" }), state === "working" ? full : off, state);
+    assert.deepEqual(getCrewIcon({ state, role: "agent", style, motion: "calm" }), state === "working" ? full : off, `${style} ${state}`);
   }
 });
 
@@ -167,10 +194,11 @@ test("the plain family: one colour each; only a reachable remote's light and a r
   assert.ok(!names(getFamilyIcon({ kind: "terminal", isActive: false })).includes("terminal-cursor"));
 });
 
-test("options default to medium and full motion; unknown values fall back", () => {
-  assert.deepEqual(getCrewOptions(undefined), { size: "medium", motion: "full" });
-  assert.deepEqual(getCrewOptions({ size: "large", motion: "off", isVisorTinted: true }), { size: "large", motion: "off" });
-  assert.deepEqual(getCrewOptions({ size: "huge", motion: 3 }), { size: "medium", motion: "full" });
+test("options default to Minimalist, medium and full motion; unknown values fall back", () => {
+  assert.deepEqual(getCrewOptions(undefined), { style: "minimal", size: "medium", motion: "full" });
+  assert.deepEqual(getCrewOptions({ style: "astronaut", size: "large", motion: "off", isVisorTinted: true }), { style: "astronaut", size: "large", motion: "off" });
+  assert.deepEqual(getCrewOptions({ style: "pixel", size: "huge", motion: 3 }), { style: "minimal", size: "medium", motion: "full" });
+  assert.deepEqual(CREW_STYLES.map((o) => o.label), ["Minimalist", "Astronaut"]);
 });
 
 test("sizes are -2, +2 and +6px on each place's own icon size (list rows 16, 20, 24), medium by default, capped where asked", () => {
@@ -181,57 +209,77 @@ test("sizes are -2, +2 and +6px on each place's own icon size (list rows 16, 20,
 });
 
 test("a stroked layer takes the file drawn for the nearest pixel size, so its strokes keep their width; a fill-only one has one file", () => {
-  const line = getCrewIcon({ state: "idle", role: "agent" }).body.find((l) => l.name === "pilot-line");
+  const line = astro({ state: "idle", role: "agent" }).body.find((l) => l.name === "pilot-line");
   assert.equal(getLayerFile({ layer: line, px: 22 }), "mods/gh44-agents/icons/omnia/22/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 21 }), "mods/gh44-agents/icons/omnia/20/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 40 }), "mods/gh44-agents/icons/omnia/28/pilot-line.svg");
-  const shell = getCrewIcon({ state: "error", role: "agent" }).body.find((l) => l.name === "pilot-shell-error");
+  const shell = astro({ state: "error", role: "agent" }).body.find((l) => l.name === "pilot-shell-error");
   assert.equal(getLayerFile({ layer: shell, px: 22 }), "mods/gh44-agents/icons/omnia/pilot-shell-error.svg");
   const width = (px) => +/stroke-width="([\d.]+)"/.exec(readFileSync(new URL(getLayerFile({ layer: line, px }), APP_ROOT), "utf8").replace(/^<svg[^>]*>/, ""))[1];
   // Drawn width in px: units * px / 16, the same at every size.
   assert.ok(Math.abs(width(14) * 14 / 16 - width(24) * 24 / 16) < 0.01);
 });
 
-const dark = { background: "#101114", foreground: "#DFE1E5", done: "#9EBF7A", unknown: "#5C5F66", ansi1: "#FD5D62", ansi3: "#D4B25E", ansi5: "#B48EF0", ansi6: "#5CB8A2", muted: "#A9ADB3", dim: "#8B8F95", idle: "#8B9097" };
-const light = { ...dark, background: "#FAF7F3", foreground: "#2B2D30" };
+const dark = { background: "#131619", foreground: "#DFE1E5", done: "#9EBF7A", unknown: "#5C5F66", ansi1: "#FD5D62", ansi3: "#D4B25E", ansi5: "#B48EF0", ansi6: "#5CB8A2", muted: "#A9ADB3", dim: "#8B8F95" };
+const light = { ...dark, background: "#FAFAF8", foreground: "#2B2D30" };
 
-test("states take the theme's cyan, green and red; needs you is a fixed orange-amber, apart from the crown's gold", () => {
-  assert.deepEqual(getStateColors(dark), { idle: "#DFE1E5", working: "#5CB8A2", needs: "#ff8a3d", done: "#9EBF7A", error: "#FD5D62", closed: "#5C5F66" });
-  assert.equal(getStateColors(light).needs, "#c85a00");
+// WCAG contrast of two #rrggbb colours.
+const contrast = (a, b) => {
+  const lum = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("states take fixed hex: working blue, needs you orange-amber, done green, error red; 4:1 on the panel, the ink 4:1 on each", () => {
+  assert.deepEqual(getStateColors(dark), { idle: "#DFE1E5", working: "#5b9cff", needs: "#ff8a3d", done: "#4fbf86", error: "#ef5d5d", closed: "#5C5F66" });
+  assert.deepEqual(getStateColors(light), { idle: "#2B2D30", working: "#2563eb", needs: "#c85a00", done: "#1f7a4d", error: "#cf3535", closed: "#5C5F66" });
+  for (const t of [dark, light]) for (const state of ["working", "needs", "done", "error"]) {
+    const colors = getCrewColors(t, { state, style: "astronaut" });
+    assert.ok(contrast(colors.state, t.background) >= 4, `${state} on ${t.background}`);
+    assert.ok(contrast(colors.ink, colors.state) >= 4, `ink on ${state}`);
+  }
   assert.equal(getCrownGold(dark), "#f7c948");
   assert.equal(getCrownGold(light), "#c99a06");
 });
 
-test("a lead's crown is gold with a glint that twinkles, still with motion off", () => {
-  const lead = getCrewIcon({ state: "working", role: "lead" }).body;
+test("a lead's crown is gold in both styles, the Astronaut's with a glint that twinkles, still with motion off", () => {
+  const lead = astro({ state: "working", role: "lead" }).body;
   assert.equal(lead.find((l) => l.name === "pilot-crown")?.tone, "crown");
   assert.equal(lead.find((l) => l.name === "pilot-crown-glint")?.motions[0]?.prop, "opacity");
-  assert.deepEqual(getCrewIcon({ state: "idle", role: "lead", motion: "off" }).body.find((l) => l.name === "pilot-crown-glint")?.motions, []);
-  assert.equal(getPilotColors(dark, { state: "idle" }).crown, "#f7c948");
+  assert.deepEqual(astro({ state: "idle", role: "lead", motion: "off" }).body.find((l) => l.name === "pilot-crown-glint")?.motions, []);
+  for (const style of STYLES) assert.equal(getCrewColors(dark, { state: "idle", style }).crown, "#f7c948");
   assert.equal(getFamilyColors(light).leads, "#c99a06");
 });
 
-test("the Pilot's palette: fixed, dark or light; visor and light lit by state; the badge in the state's colour; closed in greys", () => {
-  const idle = getPilotColors(dark, { state: "idle" });
-  assert.equal(idle.shell, "#ece6da");
-  assert.equal(idle.line, "transparent");
-  assert.equal(idle.visor, PILOT_PALETTE.navy);
-  assert.equal(idle.eye, PILOT_PALETTE.glow);
-  const error = getPilotColors(light, { state: "error" });
-  assert.equal(error.shell, "#ffffff");
-  assert.equal(error.line, "#b9c0cf");
-  assert.equal(error.visor, dark.ansi1);
-  assert.equal(error.badge, dark.ansi1);
-  assert.equal(error.eye, PILOT_PALETTE.navy);
-  const closed = getPilotColors(dark, { state: "closed" });
-  assert.deepEqual([closed.shell, closed.suit, closed.visor, closed.eye, closed.light, closed.crown, closed.line], ["#6b7076", "#4f545a", "#2a2e33", "#9aa0a6", "#9aa0a6", "#4f545a", "transparent"]);
-  assert.equal(getPilotColors(light, { state: "closed" }).shell, "#d5d8dc");
+test("Minimalist's colours: the ring in the state's colour; the core muted idle, the foreground working, orange needs you", () => {
+  assert.equal(getCrewColors(dark, { state: "idle", style: "minimal" }).core, dark.muted);
+  assert.equal(getCrewColors(dark, { state: "working", style: "minimal" }).core, dark.foreground);
+  assert.equal(getCrewColors(dark, { state: "working", style: "minimal" }).state, "#5b9cff");
+  assert.equal(getCrewColors(light, { state: "needs", style: "minimal" }).core, "#c85a00");
+  assert.equal(getCrewColors(dark, { state: "closed", style: "minimal" }).state, dark.unknown);
 });
 
-test("every Pilot and family tone has a colour", () => {
-  for (const state of STATES) for (const role of ROLES) {
-    const colors = getPilotColors(dark, { state });
-    for (const l of all(getCrewIcon({ state, role }))) assert.ok(colors[l.tone], `${state}/${role}: ${l.name} ${l.tone}`);
+test("the Astronaut's palette: fixed, dark or light; working neutral with only its badge blue; visor lit by the other states; closed in greys", () => {
+  const idle = getCrewColors(dark, { state: "idle", style: "astronaut" });
+  assert.deepEqual([idle.shell, idle.line, idle.visor, idle.eye], ["#ece6da", "transparent", PILOT_PALETTE.navy, PILOT_PALETTE.glow]);
+  for (const [t, suit] of [[dark, "#8a96b8"], [light, "#6f7fa6"]]) {
+    const working = getCrewColors(t, { state: "working", style: "astronaut" });
+    assert.deepEqual([working.visor, working.eye, working.light, working.suit], [PILOT_PALETTE.navy, "#e8ecf4", suit, suit]);
+  }
+  assert.equal(astro({ state: "working", role: "agent" }).front.find((l) => l.name === "pilot-keyboard-rim").tone, "suit");
+  const error = getCrewColors(light, { state: "error", style: "astronaut" });
+  assert.deepEqual([error.shell, error.line, error.visor, error.state, error.eye, error.ink], ["#ffffff", "#b9c0cf", "#cf3535", "#cf3535", PILOT_PALETTE.navy, "#ffffff"]);
+  assert.equal(getCrewColors(dark, { state: "done", style: "astronaut" }).ink, "#131619");
+  const closed = getCrewColors(dark, { state: "closed", style: "astronaut" });
+  assert.deepEqual([closed.shell, closed.suit, closed.visor, closed.eye, closed.light, closed.crown, closed.line], ["#6b7076", "#4f545a", "#2a2e33", "#9aa0a6", "#9aa0a6", "#4f545a", "transparent"]);
+  assert.equal(getCrewColors(light, { state: "closed", style: "astronaut" }).shell, "#d5d8dc");
+});
+
+test("every agent and family tone has a colour", () => {
+  for (const style of STYLES) for (const state of STATES) for (const role of ROLES) {
+    const colors = getCrewColors(dark, { state, style });
+    for (const l of all(getCrewIcon({ state, role, style }))) assert.ok(colors[l.tone], `${style} ${state}/${role}: ${l.name} ${l.tone}`);
   }
   const tones = { main: "x", ...getFamilyTones(dark) };
   for (const kind of FAMILY_KINDS) {

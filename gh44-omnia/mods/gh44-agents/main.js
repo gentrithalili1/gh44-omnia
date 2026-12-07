@@ -446,7 +446,7 @@ const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
   return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
-// Settings › General's "Use Omnia icons": every agent is the Pilot (crew.js).
+// Settings › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
 const isCrewOn = () => isOmniaIconsShown();
 // A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
 const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);

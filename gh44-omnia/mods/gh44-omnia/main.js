@@ -313,7 +313,7 @@ function loadFocusedRepo({ cx, repoId, folder }) {
   });
 }
 /** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
+const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall", "settings-icons": "icons" };
 // On-call was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
 /** @param {string} url */
@@ -801,11 +801,11 @@ export default class Hub extends View {
           run("layout.show", { id: "panel" });
         }
         // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
-        // gh44-omnia.settings-general / -github / -linear on that one.
+        // gh44-omnia.settings-general / -github / -linear / -oncall / -icons on that one.
         if (command === "settings") this.settingsView.open({ cx });
         const section = SETTINGS_COMMANDS[command];
         if (section) this.settingsView.open({ cx, section });
-        // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General's "Use Omnia icons" (bindable in keys.json).
+        // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › Icons' "Use Omnia icons" (bindable in keys.json).
         if (command === "omnia-icons") toggleOmniaIcons();
         // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
         if (command === "omnia-icons-preview") openOmniaIconsDialog();

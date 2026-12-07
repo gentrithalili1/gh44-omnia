@@ -201,7 +201,7 @@ export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
-// Settings › General's "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
+// Settings › Icons' "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
 const isCrewOn = () => isOmniaIconsShown();
 const CREW_RAIL_ICON = 12;
 // The rail's badge sits on the space's 20px tile: larger would hide its letter.

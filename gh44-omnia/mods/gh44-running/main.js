@@ -99,7 +99,7 @@ function toggleFold() {
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
 }
 
-// Settings › General's "Use Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
+// Settings › Icons' "Use Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
 const isCrewOn = () => isOmniaIconsShown();
 const ROW_MARK = 12;
 // The row is 26px: an Omnia mark grows at most this far.

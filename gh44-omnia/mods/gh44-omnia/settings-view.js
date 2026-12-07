@@ -10,13 +10,13 @@ import {
   bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
-import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons } from "./actions.js";
+import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons, setCrewOptions } from "./actions.js";
 import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn } from "./crew.js";
+import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_SIZES, CREW_MOTIONS } from "./crew.js";
 import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
@@ -24,7 +24,7 @@ import {
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
 } from "./settings.js";
 
-/** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
+/** @typedef {"general" | "github" | "linear" | "oncall" | "icons"} SectionId */
 /** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId} InputId */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
@@ -50,6 +50,7 @@ const SECTIONS = [
   { id: "github", label: "GitHub", iconName: "github" },
   { id: "linear", label: "Linear", iconName: "linear" },
   { id: "oncall", label: "On-call", iconName: "oncall" },
+  { id: "icons", label: "Icons", iconName: "omnia" },
 ];
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
@@ -65,6 +66,12 @@ const ROW_CLICK_OPTIONS = [
 // Where a settings select leaves its pick; the view reads it back each tick.
 const ROW_CLICK_SELECT = "hub.rowClickSelect";
 const START_COLLAPSED_SELECT = "hub.startCollapsedSelect";
+// The Icons section's selects: one per Omnia icons option, each a store and its options.
+const OMNIA_ICON_SELECTS = {
+  style: { store: "hub.omniaIconStyleSelect", title: "Style", options: CREW_STYLES.map((o) => ({ value: o.id, label: o.label })) },
+  size: { store: "hub.omniaIconSizeSelect", title: "Size", options: CREW_SIZES.map((o) => ({ value: o.id, label: o.label })) },
+  motion: { store: "hub.omniaIconMotionSelect", title: "Motion", options: CREW_MOTIONS.map((o) => ({ value: o.id, label: o.label })) },
+};
 // Installed skills offered under the Add skill field.
 const SKILL_SUGGESTIONS = 6;
 const LINEAR_API_KEYS_URL = "https://linear.app/settings/account/security";
@@ -434,6 +441,8 @@ export class SettingsView {
         ];
       case "oncall":
         return this.oncall.groups();
+      case "icons":
+        return [this.omniaIconsBay()];
       default: {
         /** @type {never} */
         const unknownSection = this.sectionId;
@@ -473,14 +482,6 @@ export class SettingsView {
           toggleRow({
             id: "omnia-sidebar", label: "Omnia sidebar", help: "Leads, agent kinds and colors. Off: Herdr's own spaces and agents lists.",
             isOn: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)), onToggle: () => handleOmniaSidebarToggle(),
-          }),
-          // Preview opens the Omnia icons dialog: the whole set, size and motion options.
-          controlRow({
-            id: "omnia-icons", label: "Use Omnia icons", help: "Every agent is an astronaut whose face and color show its state. Off: each program's own icon.",
-            onClick: () => toggleOmniaIcons(),
-            control: h_flex().gap(8).items_center()
-              .child(button({ id: "omnia-icons-preview", label: "Preview", onClick: () => openOmniaIconsDialog() }))
-              .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
           }),
         ],
       }),
@@ -564,6 +565,42 @@ export class SettingsView {
         apply: (value) => {
           const option = ROW_CLICK_OPTIONS.find((o) => o.value === value);
           if (option && option.value !== this.getSettings().rowClick) this.patchSettings({ rowClick: option.value });
+        },
+      }),
+    });
+  }
+
+  // The Icons section: Omnia icons on or off (Preview opens the whole set), and their style, size and motion.
+  omniaIconsBay() {
+    return bay({
+      title: "Omnia icons", description: "Agents, machines, spaces and the rest of the sidebar's marks.",
+      children: [
+        controlRow({
+          id: "omnia-icons", label: "Use Omnia icons", help: "Every agent shows its state as a ring or a small astronaut. Off: each program's own icon.",
+          onClick: () => toggleOmniaIcons(),
+          control: h_flex().gap(8).items_center()
+            .child(button({ id: "omnia-icons-preview", label: "Preview", onClick: () => openOmniaIconsDialog() }))
+            .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
+        }),
+        controlRow({ id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.", control: this.omniaIconSelect("style") }),
+        controlRow({ id: "omnia-icons-size", label: "Size", help: "In the agents list, the tabs and the spaces.", control: this.omniaIconSelect("size") }),
+        controlRow({ id: "omnia-icons-motion", label: "Motion", help: "Calm: only working moves. Off: still icons.", control: this.omniaIconSelect("motion") }),
+      ],
+    });
+  }
+
+  // One Omnia icons option as a select, saved with the dialog's other options.
+  /** @param {"style" | "size" | "motion"} key */
+  omniaIconSelect(key) {
+    const { store, title, options } = OMNIA_ICON_SELECTS[key];
+    const picked = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE))[key];
+    return selectButton({
+      id: `omnia-icon-${key}`, text: options.find((o) => o.value === picked)?.label ?? "",
+      onOpen: ({ anchor }) => this.openSettingSelect({
+        store, title, value: picked, options, anchor,
+        apply: (value) => {
+          const option = options.find((o) => o.value === value);
+          if (option && option.value !== getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE))[key]) setCrewOptions({ [key]: option.value });
         },
       }),
     });

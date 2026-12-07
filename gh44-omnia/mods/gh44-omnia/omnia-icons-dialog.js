@@ -1,6 +1,6 @@
 // The Omnia icons dialog (the Omnia mod opened as a dialog, props().dialog === OMNIA_ICONS_DIALOG),
-// from Settings › General's Preview: the whole set (every Pilot state as an agent, a lead and a
-// sub-agent, moving as in the list, then the other icons), a list sample, and the options: size, motion.
+// from Settings › Icons' Preview: the whole set (every agent state as an agent, a lead and a
+// sub-agent, moving as in the list, then the other icons), a list sample, and the options: style, size, motion.
 // Options save to shared() as they change, so the open list, tabs and spaces follow at once.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -10,7 +10,7 @@ import { button, dialogHeader, dialogSection, dialogFooter, toggleRow, controlRo
 import { setCrewOptions, toggleOmniaIcons } from "./actions.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import {
-  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_SIZES, CREW_MOTIONS, FAMILY_KINDS,
+  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_SIZES, CREW_MOTIONS, FAMILY_KINDS,
 } from "./crew.js";
 
 export const OMNIA_ICONS_DIALOG = "omnia-icons";
@@ -26,15 +26,21 @@ const STATE_LABEL_WIDTH = 150;
 const ICON_CELL = 80;
 const TABLE_ROW = 40;
 const SEGMENT_HEIGHT = 26;
-/** @type {{ state: import("./crew.js").CrewState, label: string, note: string }[]} */
+// Each state's note per style: what it does.
+/** @type {{ state: import("./crew.js").CrewState, label: string, note: Record<import("./crew.js").CrewStyle, string> }[]} */
 const STATES = [
-  { state: "idle", label: "Idle", note: "Hovers, its light breathes" },
-  { state: "working", label: "Working", note: "Typing, loader spins" },
-  { state: "needs", label: "Needs you", note: "Hops, hand up, !" },
-  { state: "done", label: "Done", note: "Check, until you look" },
-  { state: "error", label: "Error", note: "Head tilts, jitters, x" },
-  { state: "closed", label: "Closed", note: "Idle in greys" },
+  { state: "idle", label: "Idle", note: { minimal: "A faint ring", astronaut: "Faded, eyes shut, light breathes" } },
+  { state: "working", label: "Working", note: { minimal: "The ring spins", astronaut: "Typing, blue loader spins" } },
+  { state: "needs", label: "Needs you", note: { minimal: "The ring pulses", astronaut: "Hops, !" } },
+  { state: "done", label: "Done", note: { minimal: "A check, until you look", astronaut: "Check, until you look" } },
+  { state: "error", label: "Error", note: { minimal: "An x", astronaut: "Head tilts, jitters, x" } },
+  { state: "closed", label: "Closed", note: { minimal: "A dashed ring", astronaut: "Idle in greys" } },
 ];
+/** @type {Record<import("./crew.js").CrewStyle, string>} */
+const SUBTITLES = {
+  minimal: "Every agent is a ring around a small core: the ring shows its state.",
+  astronaut: "Every agent is the same Pilot: its pose and the badge bottom right show its state.",
+};
 /** @type {{ role: import("./crew.js").CrewRole, label: string }[]} */
 const ROLES = [{ role: "agent", label: "Agent" }, { role: "lead", label: "Lead" }, { role: "child", label: "Sub-agent" }];
 // The list sample: a lead and its sub-agents, as the agents list draws them.
@@ -77,7 +83,7 @@ export class OmniaIconsDialog {
     const rows = STATES.map((s) => h_flex().id(`crew-state-${s.state}`).flex_none().items_center()
       .child(v_flex().w(STATE_LABEL_WIDTH).flex_none()
         .child(div().text_size(12.5).text_color(t.foreground).child(s.label))
-        .child(div().text_size(11).text_color(t.dim).child(s.note)))
+        .child(div().text_size(11).text_color(t.dim).child(s.note[options.style])))
       .children(ROLES.map((r) => iconCell(crewIcon(t, { state: s.state, role: r.role, size: r.role === "child" ? TABLE_ICON.sub : TABLE_ICON.row })))));
     const sample = v_flex().flex_none().py(4).rounded(6).bg(t.chrome ?? t.surface).border(1).border_color(t.border)
       .children(SAMPLE.map((r, i) => h_flex().id(`crew-sample-${i}`).h(28).flex_none().gap(10).items_center().text_size(12.5)
@@ -92,13 +98,17 @@ export class OmniaIconsDialog {
     return v_flex().id("omnia-icons-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
       .child(dialogHeader({
         tone: ACCENT_TONE, iconName: "settings", title: "Omnia icons",
-        subtitle: "Every agent is the same Pilot: its pose and the badge bottom right show its state.",
+        subtitle: SUBTITLES[options.style],
       }))
       .child(v_flex().id("omnia-icons-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(dialogSection({
           id: "omnia-icons-options", title: "Options",
           children: [
             toggleRow({ id: "omnia-icons-on", label: "Use Omnia icons", help: "Off: each program's own icon.", isOn, onToggle: () => toggleOmniaIcons() }),
+            controlRow({
+              id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.",
+              control: segmented({ id: "crew-style", options: CREW_STYLES, picked: options.style, onPick: (style) => setCrewOptions({ style }) }),
+            }),
             controlRow({
               id: "omnia-icons-size", label: "Size", help: "In the agents list, the tabs and the spaces.",
               control: segmented({ id: "crew-size", options: CREW_SIZES, picked: options.size, onPick: (size) => setCrewOptions({ size }) }),

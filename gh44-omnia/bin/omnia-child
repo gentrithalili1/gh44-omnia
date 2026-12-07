@@ -70,7 +70,12 @@ cmd=("${OMNIA_CLAUDE[@]}")
 [ -n "$task" ] && cmd+=("$task")
 args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
 [ -n "$name" ] && args+=(--name "$name")
+# Herdr halves the last pane for each child; omnia-row gives the children equal widths now, and
+# its watcher again whenever one opens or ends.
+here=$(dirname "$(readlink -f "$0")")
+nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
+"$here/omnia-row" "$parent" "$address" || printf 'Could not even the widths of the children of %s\n' "$parent" >&2
 # A lead for good: it keeps its crown in the sidebar, even when no agent is under it.
 hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %s as a lead\n' "$parent" >&2
 

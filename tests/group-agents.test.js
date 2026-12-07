@@ -133,7 +133,7 @@ test("Collapse all and Expand all reach a lead whose only agents are its sub-age
   assert.deepEqual(getFoldIds({ groups, hasSubAgents: (address) => address === "t3" }), ["space:a", "fold:t3", "space:b"]);
 });
 
-const SPRINT = { id: "v1", name: "Sprint", sections: [{ id: "s1", name: "Review", color: "ansi4" }, { id: "s2", name: "Ship", color: "ansi2" }] };
+const SPRINT = { id: "v1", name: "Sprint", sections: [{ id: "s1", name: "Review", color: "ansi4", parentId: null }, { id: "s2", name: "Ship", color: "ansi2", parentId: null }] };
 const inSection = (address, space, sectionId, rank) => ({
   ...agent(address, space), labels: { "omnia.section.v1": sectionId, ...(rank === undefined ? {} : { "omnia.rank.v1": String(rank) }) },
 });
@@ -200,4 +200,16 @@ test("each custom view folds its own Unsorted; built-in views' groups have no se
   assert.deepEqual(group({ layout: "custom:v2", views }).groups.map((g) => g.id), ["unsorted:v2"]);
   assert.deepEqual(getFoldIds({ groups: group({ layout: "custom:v1", views }).groups }), ["section:s1", "section:s2", "unsorted:v1"]);
   assert.ok(group({ layout: "status" }).groups.every((g) => g.sectionId === null));
+});
+
+test("a custom view nests subsections after a section's own agents; a section counts its subsections' agents", () => {
+  const view = { ...SPRINT, sections: [...SPRINT.sections, { id: "s3", name: "Blocked", color: "ansi3", parentId: "s1" }, { id: "s4", name: "Waiting", color: "ansi5", parentId: "s3" }] };
+  const labeled = [inSection("t1", "a", "s1", 1), inSection("t3", "a", "s3", 1), inSection("t4", "b", "s4", 2), inSection("t5", "b", "s4", 1)];
+  const { groups, order } = group({ agents: labeled, layout: "custom:v1", views: [view] });
+  const [review] = groups;
+  assert.deepEqual(groups.map((g) => [g.id, g.count]), [["section:s1", 4], ["section:s2", 0], ["unsorted:v1", 0]]);
+  assert.deepEqual(review.rows.map((r) => r.agent.address), ["t1"]);
+  assert.deepEqual(review.groups.map((g) => [g.id, g.count, g.rows.map((r) => r.agent.address)]), [["section:s3", 3, ["t3"]]]);
+  assert.deepEqual(review.groups[0].groups.map((g) => [g.id, g.rows.map((r) => r.agent.address)]), [["section:s4", ["t5", "t4"]]]);
+  assert.deepEqual(order, ["t1", "t3", "t5", "t4"]);
 });

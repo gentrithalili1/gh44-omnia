@@ -1,4 +1,4 @@
-// Omnia icons: Settings › Icons' "Use Omnia icons". On, every agent shows its state in one of two
+// Omnia icons: Settings › General › Icons' "Use Omnia icons". On, every agent shows its state in one of two
 // styles: Minimalist (a status ring around a small core, the default) or Astronaut (a small Pilot whose
 // eyes, pose and one badge bottom right tell its state), and the other marks join a plain set (machine,
 // space, worktree, PR, terminal, link...); off, each agent shows its program's icon with a status badge, as before. The
@@ -92,7 +92,7 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // comes in icons/omnia/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
   "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-bulb", "pilot-face-idle", "pilot-eyes-working", "pilot-face-needs",
-  "pilot-keyboard", "pilot-typing-left", "pilot-typing-right", "badge-disc", "ring-core", "remote-light", "space",
+  "pilot-keyboard", "pilot-typing-left", "pilot-typing-right", "badge-disc", "ring-core", "remote-light", "space", "space-screen",
 ]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
 const layer = (name, rest = {}) => ({
@@ -113,7 +113,8 @@ export const getLayerFile = ({ layer: l, px }) => {
   return `${CREW_FOLDER}/${nearest}/${l.name}.svg`;
 };
 
-/** @param {CrewState} state @returns {never} */
+// A switch's default over every state: a new state breaks the build here.
+/** @param {never} state @returns {never} */
 const unknownState = (state) => state;
 
 // ---- Minimalist: a status ring around a small core ----
@@ -153,7 +154,6 @@ const getMinimalIcon = ({ state, role }) => {
 
 // The Pilot's body loops, from the design (ms, and 16ths of the icon). Loops go from, to and back.
 export const PILOT_MOTION = {
-  idle: loop("top", -0.35, 0.35, 3200),
   needs: loop("top", 0, -1.1, 900),
   error: loop("left", -0.45, 0.45, 420),
 };
@@ -228,13 +228,13 @@ const getBadge = ({ state }) => {
   }
 };
 
-// Idle hovers, needs you hops, error jitters; the rest hold still.
+// Needs you hops, error jitters; the rest hold still (idle too: only its light breathes).
 /** @param {CrewState} state @returns {CrewMotion | null} */
 const getBodyMotion = (state) => {
   switch (state) {
-    case "idle":
     case "needs":
     case "error": return PILOT_MOTION[state];
+    case "idle":
     case "working":
     case "done":
     case "closed": return null;
@@ -297,14 +297,15 @@ const pick = (t, pair) => (isLightTheme(t) ? pair.light : pair.dark);
 
 // Fixed hex, dark and light, each at least 4:1 on the panel: working blue (apart from done's green),
 // needs you's orange-amber (apart from a lead's gold crown and error's red), done green, error red; the
-// badge mark's ink; the crown's gold and glint.
+// badge mark's ink (white); the crown's gold and glint.
 const STATE_HEX = {
   working: { dark: "#5b9cff", light: "#2563eb" },
   needs: { dark: "#ff8a3d", light: "#c85a00" },
   done: { dark: "#4fbf86", light: "#1f7a4d" },
   error: { dark: "#ef5d5d", light: "#cf3535" },
 };
-const BADGE_INK = { dark: "#131619", light: "#ffffff" };
+// White marks on every badge, in dark and light themes alike.
+const BADGE_INK = "#ffffff";
 const CROWN_GOLD = { dark: "#f7c948", light: "#c99a06" };
 const GLINT = "#fffbe6";
 /** @param {Record<string, string>} t */
@@ -317,10 +318,10 @@ export const getStateColors = (t) => ({
   error: pick(t, STATE_HEX.error), closed: t.unknown,
 });
 
-// The Pilot's own palette, fixed, dark or light by the background. "transparent" hides the shell's
-// outline on dark. Closed is drawn in its greys only.
+// The Pilot's own palette, fixed, dark or light by the background: a white helmet in both, outlined on
+// light so it keeps its edge ("transparent" hides the outline on dark). Closed is drawn in its greys only.
 export const PILOT_PALETTE = {
-  dark: { shell: "#ece6da", line: "transparent", suit: "#8a96b8" },
+  dark: { shell: "#ffffff", line: "transparent", suit: "#8a96b8" },
   light: { shell: "#ffffff", line: "#b9c0cf", suit: "#6f7fa6" },
   navy: "#1b2640", glow: "#9ff3e8", white: "#ffffff", workingEye: "#e8ecf4",
   closed: {
@@ -337,7 +338,7 @@ export const PILOT_PALETTE = {
 /** @param {Record<string, string>} t @param {{ state: CrewState, style?: CrewStyle }} params @returns {Record<CrewTone, string>} */
 export const getCrewColors = (t, { state, style = DEFAULT_CREW_OPTIONS.style }) => {
   const states = getStateColors(t);
-  const common = { state: states[state], crown: getCrownGold(t), background: t.background, ink: pick(t, BADGE_INK) };
+  const common = { state: states[state], crown: getCrownGold(t), background: t.background, ink: BADGE_INK };
   if (style === "minimal") return { ...common, core: state === "idle" ? t.muted : state === "working" ? t.foreground : states[state] };
   const isIdle = state === "idle";
   // Working stays neutral: navy visor, pale eyes, the bulb in the suit's colour; only its badge is blue.
@@ -358,13 +359,66 @@ export const getCrewColors = (t, { state, style = DEFAULT_CREW_OPTIONS.style }) 
 // ---- The family: the agents list's other marks, round 8 (plain, one colour each) ----
 
 /** @typedef {"machine" | "remote" | "space" | "worktree" | "pr-open" | "pr-merged" | "pr-closed" | "leads" | "nolead" | "link" | "ticket" | "thread" | "terminal"} FamilyKind */
+// A space's status: its loudest live agent's (needs you > error > working > done > idle), "none"
+// without one.
+/** @typedef {"needs" | "error" | "working" | "done" | "idle" | "none"} SpaceState */
+/** @type {SpaceState[]} */
+const SPACE_LOUDNESS = ["needs", "error", "working", "done", "idle"];
+// Each space's status from Herdr's live agents (agents()): space id -> state. A space missing is "none".
+/** @param {{ agents: { space: string, status: string }[] }} params @returns {Map<string, SpaceState>} */
+export const getSpaceStates = ({ agents }) => {
+  /** @type {Map<string, SpaceState>} */
+  const states = new Map();
+  for (const a of agents) {
+    const state = getCrewState(a.status);
+    if (state === "closed") continue;
+    const now = states.get(a.space);
+    if (!now || SPACE_LOUDNESS.indexOf(state) < SPACE_LOUDNESS.indexOf(now)) states.set(a.space, state);
+  }
+  return states;
+};
+
+// The white mark on a space's square, by style. Minimalist: a ring (faint idle, an arc spinning working,
+// pulsing needs you, a tick done, an x error, dashed none). Astronaut: a navy console screen with a
+// readout (a flat line idle, a blip running across working, blinking needs you, a tick done, a zigzag
+// error, a faint line none).
+/** @param {{ state: SpaceState, style: CrewStyle }} params @returns {CrewLayer[]} */
+const getSpaceMark = ({ state, style }) => {
+  const white = (/** @type {string} */ name, /** @type {Partial<CrewLayer>} */ rest = {}) => layer(name, { tone: "white", ...rest });
+  const blink = loop("opacity", 0.2, 1, 700);
+  if (style === "minimal") {
+    switch (state) {
+      case "idle": return [white("space-ring-idle", { opacity: 0.7 })];
+      case "working": return [white("space-ring-idle", { opacity: 0.3 }), white("space-ring-arc", { motions: [spin(1100)] })];
+      case "needs": return [white("space-ring-needs", { motions: [blink] })];
+      case "done": return [white("space-ring-tick")];
+      case "error": return [white("space-ring-x")];
+      case "none": return [white("space-ring-none", { opacity: 0.35 })];
+      default: return unknownState(state);
+    }
+  }
+  /** @returns {CrewLayer[]} */
+  const getReadout = () => {
+    switch (state) {
+      case "idle": return [white("space-line", { opacity: 0.7 })];
+      case "working": return [white("space-line", { opacity: 0.3 }), white("space-blip", { motions: [loop("left", 0, 2.4, 1400)] })];
+      case "needs": return [white("space-line-needs", { motions: [blink] })];
+      case "done": return [white("space-console-tick")];
+      case "error": return [white("space-zigzag")];
+      case "none": return [white("space-line", { opacity: 0.25 })];
+      default: return unknownState(state);
+    }
+  };
+  return [layer("space-screen", { tone: "navy" }), ...getReadout()];
+};
+
 // "main" is the icon's colour (its place's, or getFamilyColors's). Only the remote's link light (while
-// reachable) and a running terminal's cursor move: isActive.
-/** @param {{ kind: FamilyKind, isActive: boolean }} params @returns {CrewLayer[]} */
-const getFamilyLayers = ({ kind, isActive }) => {
+// reachable), a running terminal's cursor and a space's status mark move: isActive, spaceState.
+/** @param {{ kind: FamilyKind, isActive: boolean, style: CrewStyle, spaceState: SpaceState }} params @returns {CrewLayer[]} */
+const getFamilyLayers = ({ kind, isActive, style, spaceState }) => {
   switch (kind) {
     case "remote": return [layer("remote"), layer("remote-light", { tone: "link", motions: isActive ? [loop("opacity", 0.3, 1, 2400)] : [] })];
-    case "space": return [layer("space"), layer("space-highlight", { tone: "white", opacity: 0.55 })];
+    case "space": return [layer("space"), ...getSpaceMark({ state: spaceState, style })];
     case "terminal": return [layer("terminal"), ...(isActive ? [layer("terminal-cursor", { motions: [loop("opacity", 0.1, 1, 1000)] })] : [])];
     case "machine":
     case "worktree":
@@ -386,11 +440,21 @@ const getFamilyLayers = ({ kind, isActive }) => {
 /** @type {FamilyKind[]} */
 export const FAMILY_KINDS = ["machine", "remote", "space", "worktree", "pr-open", "pr-merged", "pr-closed", "leads", "nolead", "link", "ticket", "thread", "terminal"];
 
-// A family icon's layers at a motion level: calm and off keep them still (only working agents move).
-/** @param {{ kind: FamilyKind, motion?: CrewMotionLevel, isActive?: boolean }} params @returns {CrewLayer[]} */
-export const getFamilyIcon = ({ kind, motion = "full", isActive = false }) => {
-  const layers = getFamilyLayers({ kind, isActive });
-  return motion === "full" ? layers : still(layers);
+// A family icon's layers at a style and motion level: calm keeps only a working space's motion, off
+// keeps none. spaceState: a space's status (getSpaceStates).
+/** @param {{ kind: FamilyKind, style?: CrewStyle, motion?: CrewMotionLevel, isActive?: boolean, spaceState?: SpaceState }} params @returns {CrewLayer[]} */
+export const getFamilyIcon = ({ kind, style = DEFAULT_CREW_OPTIONS.style, motion = "full", isActive = false, spaceState = "none" }) => {
+  const layers = getFamilyLayers({ kind, isActive, style, spaceState });
+  switch (motion) {
+    case "full": return layers;
+    case "calm": return kind === "space" && spaceState === "working" ? layers : still(layers);
+    case "off": return still(layers);
+    default: {
+      /** @type {never} */
+      const unknownMotion = motion;
+      return unknownMotion;
+    }
+  }
 };
 
 // Each family icon's own colour (a space's and a worktree's come from their place): muted for machines,
@@ -401,6 +465,6 @@ export const getFamilyColors = (t) => ({
   "pr-closed": t.dim, leads: getCrownGold(t), nolead: t.dim, link: t.muted, ticket: t.muted, thread: t.muted, terminal: t.dim,
 });
 
-// The family's other tones: the remote's link light (green) and the space's highlight (white).
+// The family's other tones: the remote's link light (green), a space's mark (white) and console (navy).
 /** @param {Record<string, string>} t */
-export const getFamilyTones = (t) => ({ link: t.done, white: PILOT_PALETTE.white });
+export const getFamilyTones = (t) => ({ link: t.done, white: PILOT_PALETTE.white, navy: PILOT_PALETTE.navy });

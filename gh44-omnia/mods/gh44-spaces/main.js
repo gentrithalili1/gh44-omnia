@@ -10,7 +10,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { getCrewState } from "./crew.js";
+import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
@@ -201,7 +201,7 @@ export function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 
-// Settings › Icons' "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
+// Settings › General › Icons' "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
 const isCrewOn = () => isOmniaIconsShown();
 const CREW_RAIL_ICON = 12;
 // The rail's badge sits on the space's 20px tile: larger would hide its letter.
@@ -212,6 +212,8 @@ const RAIL_PLANET_MAX = 24;
 
 export default class Spaces extends View {
   init(_props, cx) {
+    /** @type {Map<string, import("./crew.js").SpaceState>} */
+    this.spaceStates = new Map();
     const p = props() ?? {};
     if (p.edit) return this.initEdit(p.edit);
     if (p.machineEdit) return this.initMachineEdit(p.machineEdit.machine);
@@ -615,9 +617,9 @@ export default class Spaces extends View {
       .when(edge === "top", (line) => line.top(-1))
       .when(edge === "bottom", (line) => line.bottom(-1))
       .child(div().absolute().left(-4).top(-3).size(8).rounded(4).border(2).border_color(t.accent).bg(t.chrome));
-    // With Omnia icons, a planet in the space's colour (as the agents list's space header), else its letter.
+    // With Omnia icons, the space's square with its status mark (as the agents list's space header), else its letter.
     const tile = isCrewOn()
-      ? familyIcon(t, { kind: "space", size: 16, max: SPACE_PLANET_MAX, color: fillOf(w, t) })
+      ? familyIcon(t, { kind: "space", size: 16, max: SPACE_PLANET_MAX, color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
       : h_flex().size(16).flex_none().rounded(4).bg(fillOf(w, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name));
     const branch = isCrewOn()
@@ -709,7 +711,7 @@ export default class Spaces extends View {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .child(isCrewOn()
-        ? familyIcon(t, { kind: "space", size: 20, max: RAIL_PLANET_MAX, color: fillOf(w, t) })
+        ? familyIcon(t, { kind: "space", size: 20, max: RAIL_PLANET_MAX, color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
         : h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
           .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
       .child(isCrewOn() && isLoud(w.status)
@@ -874,6 +876,8 @@ export default class Spaces extends View {
     if (this.worktreeDialog) return this.worktreeDialog.render();
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
+    // Each space's loudest live agent, for its Omnia icon's mark.
+    this.spaceStates = getSpaceStates({ agents: agents() });
     const sp = spaces();
     const ids = new Set(sp.map(s => s.id));
     const saved = shared(COLORS_STORE) ?? {};

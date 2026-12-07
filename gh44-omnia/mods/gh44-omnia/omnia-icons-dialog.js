@@ -1,5 +1,5 @@
 // The Omnia icons dialog (the Omnia mod opened as a dialog, props().dialog === OMNIA_ICONS_DIALOG),
-// from Settings › Icons' Preview: the whole set (every agent state as an agent, a lead and a
+// from Settings › General › Icons' Preview: the whole set (every agent state as an agent, a lead and a
 // sub-agent, moving as in the list, then the other icons), a list sample, and the options: style, size, motion.
 // Options save to shared() as they change, so the open list, tabs and spaces follow at once.
 import { div } from "gpui-kit";
@@ -29,7 +29,7 @@ const SEGMENT_HEIGHT = 26;
 // Each state's note per style: what it does.
 /** @type {{ state: import("./crew.js").CrewState, label: string, note: Record<import("./crew.js").CrewStyle, string> }[]} */
 const STATES = [
-  { state: "idle", label: "Idle", note: { minimal: "A faint ring", astronaut: "Hovers, its light breathes" } },
+  { state: "idle", label: "Idle", note: { minimal: "A faint ring", astronaut: "Still, its light breathes" } },
   { state: "working", label: "Working", note: { minimal: "The ring spins", astronaut: "Typing, blue loader spins" } },
   { state: "needs", label: "Needs you", note: { minimal: "The ring pulses", astronaut: "Hops, !" } },
   { state: "done", label: "Done", note: { minimal: "A check, until you look", astronaut: "Check, until you look" } },
@@ -41,6 +41,12 @@ const SUBTITLES = {
   minimal: "Every agent is a ring around a small core: the ring shows its state.",
   astronaut: "Every agent is the same Pilot: its pose and the badge bottom right show its state.",
 };
+// A space's mark by its loudest live agent's status.
+/** @type {{ state: import("./crew.js").SpaceState, label: string }[]} */
+const SPACE_MARKS = [
+  { state: "needs", label: "needs you" }, { state: "error", label: "error" }, { state: "working", label: "working" },
+  { state: "done", label: "done" }, { state: "idle", label: "idle" }, { state: "none", label: "no agents" },
+];
 /** @type {{ role: import("./crew.js").CrewRole, label: string }[]} */
 const ROLES = [{ role: "agent", label: "Agent" }, { role: "lead", label: "Lead" }, { role: "child", label: "Sub-agent" }];
 // The list sample: a lead and its sub-agents, as the agents list draws them.
@@ -90,6 +96,11 @@ export class OmniaIconsDialog {
         .pl(r.role === "child" ? 34 : 12)
         .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON })))
         .child(div().min_w(0).truncate().text_color(r.state === "needs" || r.state === "done" ? t.foreground : t.muted).child(r.name))));
+    // A space's square by its loudest agent's status, in the picked style.
+    const spaceMarks = h_flex().flex_none().flex_wrap().gap(14).py(4)
+      .children(SPACE_MARKS.map((m) => v_flex().id(`omnia-space-${m.state}`).w(64).flex_none().gap(4).items_center()
+        .child(familyIcon(t, { kind: "space", size: FAMILY_ICON, color: t.ansi4, spaceState: m.state }))
+        .child(div().text_size(10.5).text_color(t.dim).child(m.label))));
     // Machines, spaces, worktrees, PRs, groups and links, as the list and the Overview draw them.
     const family = h_flex().flex_none().flex_wrap().gap(14).py(4)
       .children(FAMILY_KINDS.map((kind) => v_flex().id(`omnia-family-${kind}`).w(64).flex_none().gap(4).items_center()
@@ -121,6 +132,7 @@ export class OmniaIconsDialog {
         }))
         .child(dialogSection({ id: "omnia-icons-states", title: "States", children: [header, ...rows] }))
         .child(dialogSection({ id: "omnia-icons-sample", title: "In the agents list", children: [sample] }))
+        .child(dialogSection({ id: "omnia-icons-spaces", title: "Spaces", children: [spaceMarks] }))
         .child(dialogSection({ id: "omnia-icons-family", title: "Other icons", children: [family] })))
       .child(dialogFooter({ buttons: [button({ id: "omnia-icons-close", label: "Close", onClick: () => closeOverlay(props().overlay) })] }));
   }

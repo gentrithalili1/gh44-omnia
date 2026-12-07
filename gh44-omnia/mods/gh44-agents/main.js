@@ -43,7 +43,7 @@ import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
 } from "./triggers.js";
-import { getCrewState, getRawKidStatus, getCrownGold } from "./crew.js";
+import { getCrewState, getRawKidStatus, getCrownGold, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
@@ -446,7 +446,7 @@ const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
   return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
-// Settings › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
+// Settings › General › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
 const isCrewOn = () => isOmniaIconsShown();
 // A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
 const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);
@@ -1914,8 +1914,11 @@ export default class Agents extends View {
   }
 
   spaceMark(t, space) {
-    // With Omnia icons, a planet in the space's colour with its moon (crew.js).
-    if (isCrewOn()) return familyIcon(t, { kind: "space", size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX, color: spaceFill(space, t) });
+    // With Omnia icons, the space's square in its colour with its loudest live agent's mark (crew.js).
+    if (isCrewOn()) {
+      const spaceState = getSpaceStates({ agents: agents() }).get(space);
+      return familyIcon(t, { kind: "space", size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX, color: spaceFill(space, t), spaceState });
+    }
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
   }
 

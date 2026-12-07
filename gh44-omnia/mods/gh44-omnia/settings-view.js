@@ -3,7 +3,7 @@
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, notify, shared, pickFolder } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
@@ -24,7 +24,7 @@ import {
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
 } from "./settings.js";
 
-/** @typedef {"general" | "github" | "linear" | "oncall" | "icons"} SectionId */
+/** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
 /** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId} InputId */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
@@ -50,7 +50,6 @@ const SECTIONS = [
   { id: "github", label: "GitHub", iconName: "github" },
   { id: "linear", label: "Linear", iconName: "linear" },
   { id: "oncall", label: "On-call", iconName: "oncall" },
-  { id: "icons", label: "Icons", iconName: "omnia" },
 ];
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
@@ -140,6 +139,13 @@ export class SettingsView {
     /** @type {Map<string, (value: unknown) => void>} */
     this.openSelects = new Map();
     this.isOpen = false;
+    // The settings list's scroll, so a command can land on one of its sections (scrollTo).
+    this.listScroll = ScrollHandle.new();
+    /** @type {"icons" | null} */
+    this.scrollTo = null;
+    // General's Icons section as last drawn, found again for scrollTo.
+    /** @type {any} */
+    this.iconsBay = null;
     // The last section shown, kept for the session.
     /** @type {SectionId} */
     this.sectionId = "general";
@@ -222,11 +228,12 @@ export class SettingsView {
     return this.focusedInput !== null;
   }
 
-  // section: where to land; without one, the last section shown.
-  /** @param {{ cx: import("gpui-kit").Context, section?: SectionId }} params */
-  open({ cx, section }) {
+  // section: where to land; without one, the last section shown. scrollTo: General's Icons section.
+  /** @param {{ cx: import("gpui-kit").Context, section?: SectionId, scrollTo?: "icons" | null }} params */
+  open({ cx, section, scrollTo = null }) {
     this.isOpen = true;
     if (section) this.sectionId = section;
+    this.scrollTo = scrollTo;
     if (this.sectionId === "oncall") this.oncall.open(cx);
     this.loadSkillList(cx);
     this.gh44.load(cx);
@@ -394,10 +401,13 @@ export class SettingsView {
   render() {
     const t = theme();
     const settings = this.getSettings();
+    const groups = this.settingsGroups(settings);
+    if (this.scrollTo === "icons" && this.iconsBay) this.listScroll.scroll_to_item(groups.indexOf(this.iconsBay));
+    this.scrollTo = null;
     return v_flex().flex_1().min_h(0)
       .child(div().flex_none().px(GUTTER).pt(12).pb(12).border_b(1).border_color(t.border).child(this.sectionSwitch()))
-      .child(v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scrollbar().px(GUTTER).pt(14).pb(14).gap(18)
-        .children(this.settingsGroups(settings)));
+      .child(v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).px(GUTTER).pt(14).pb(14).gap(18)
+        .children(groups));
   }
 
   // [⚙ General | GitHub | Linear]: a full-width segmented control. Every segment keeps a 1px
@@ -441,8 +451,6 @@ export class SettingsView {
         ];
       case "oncall":
         return this.oncall.groups();
-      case "icons":
-        return [this.omniaIconsBay()];
       default: {
         /** @type {never} */
         const unknownSection = this.sectionId;
@@ -485,6 +493,8 @@ export class SettingsView {
           }),
         ],
       }),
+      // Kept so open({ scrollTo: "icons" }) can find it.
+      (this.iconsBay = this.omniaIconsBay()),
       bay({
         title: "New agent", description: "Where Auto and lead children find your repos by name.",
         children: [controlRow({
@@ -570,10 +580,10 @@ export class SettingsView {
     });
   }
 
-  // The Icons section: Omnia icons on or off (Preview opens the whole set), and their style, size and motion.
+  // General's Icons section: Omnia icons on or off (Preview opens the whole set), and their style, size and motion.
   omniaIconsBay() {
     return bay({
-      title: "Omnia icons", description: "Agents, machines, spaces and the rest of the sidebar's marks.",
+      title: "Icons", description: "Omnia icons: agents, machines, spaces and the rest of the sidebar's marks.",
       children: [
         controlRow({
           id: "omnia-icons", label: "Use Omnia icons", help: "Every agent shows its state as a ring or a small astronaut. Off: each program's own icon.",

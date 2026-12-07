@@ -83,15 +83,16 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
 /**
  * One of the family's marks (machine, space, worktree, PR, terminal, link...), sized like the agent icons (up
  * to max), in its own colour or color (a space's, a worktree's, a terminal's). isActive: a reachable
- * remote's link light and a running terminal's cursor move.
+ * remote's link light and a running terminal's cursor move. spaceState: a space's status, drawn in the
+ * picked style on its square (getSpaceStates).
  * @param {Record<string, string>} t
- * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string, isActive?: boolean }} params
+ * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string, isActive?: boolean, spaceState?: import("./crew.js").SpaceState }} params
  */
-export function familyIcon(t, { kind, size: base, max = Infinity, color, isActive = false }) {
+export function familyIcon(t, { kind, size: base, max = Infinity, color, isActive = false, spaceState = "none" }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = getCrewPx({ base, size: options.size, max });
   /** @type {Record<string, string>} */
   const colors = { main: color ?? getFamilyColors(t)[kind], ...getFamilyTones(t) };
-  const layers = getFamilyIcon({ kind, motion: options.motion, isActive }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
+  const layers = getFamilyIcon({ kind, style: options.style, motion: options.motion, isActive, spaceState }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
   return frame({ base, px, children: layers });
 }

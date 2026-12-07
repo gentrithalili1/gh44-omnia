@@ -530,7 +530,7 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", size: 13, max: SPACE_PLANET_MAX - 2 }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
+      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", size: 13, max: SPACE_PLANET_MAX - 2, isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),

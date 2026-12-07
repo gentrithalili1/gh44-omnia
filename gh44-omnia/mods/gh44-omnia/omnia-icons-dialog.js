@@ -29,11 +29,11 @@ const SEGMENT_HEIGHT = 26;
 /** @type {{ state: import("./crew.js").CrewState, label: string, note: string }[]} */
 const STATES = [
   { state: "idle", label: "Idle", note: "Hovers, its light breathes" },
-  { state: "working", label: "Working", note: "Visor scans, moon orbits" },
-  { state: "needs", label: "Needs you", note: "Hops, hand up, light blinks" },
-  { state: "done", label: "Done", note: "Check and twinkle, until seen" },
-  { state: "error", label: "Error", note: "Tilts, jitters, sparks" },
-  { state: "closed", label: "Closed", note: "Dashed" },
+  { state: "working", label: "Working", note: "Typing, loader spins" },
+  { state: "needs", label: "Needs you", note: "Hops, hand up, !" },
+  { state: "done", label: "Done", note: "Check, until you look" },
+  { state: "error", label: "Error", note: "Head tilts, jitters, x" },
+  { state: "closed", label: "Closed", note: "Idle in greys" },
 ];
 /** @type {{ role: import("./crew.js").CrewRole, label: string }[]} */
 const ROLES = [{ role: "agent", label: "Agent" }, { role: "lead", label: "Lead" }, { role: "child", label: "Sub-agent" }];
@@ -92,7 +92,7 @@ export class OmniaIconsDialog {
     return v_flex().id("omnia-icons-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
       .child(dialogHeader({
         tone: ACCENT_TONE, iconName: "settings", title: "Omnia icons",
-        subtitle: "Every agent is the same Pilot: its visor, face, light and motion show its state.",
+        subtitle: "Every agent is the same Pilot: its pose and the badge bottom right show its state.",
       }))
       .child(v_flex().id("omnia-icons-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(dialogSection({

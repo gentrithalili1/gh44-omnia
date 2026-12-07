@@ -2136,7 +2136,8 @@ export default class Agents extends View {
       }
       case "machine": {
         const kind = g.machine ? "remote" : "machine";
-        const mark = isCrewOn() ? familyIcon(t, { kind, size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
+        // A remote's link light pulses while it answers: it lists agents only then.
+        const mark = isCrewOn() ? familyIcon(t, { kind, size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX, isActive: g.groups.length > 0 }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
         return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
       }
       case "space": {

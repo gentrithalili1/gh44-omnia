@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { shared, readTextFile, appHome } from "herdr";
 import {
-  getCrewIcon, getCrewOptions, getCrewPx, getLayerFile, getPilotColors, getFamilyIcon, getFamilyColors, getFamilyVisor, OMNIA_ICONS_OPTIONS_STORE, OMNIA_ICONS_STORE, isOmniaIconsOn,
+  getCrewIcon, getCrewOptions, getCrewPx, getLayerFile, getPilotColors, getFamilyIcon, getFamilyColors, getFamilyTones, OMNIA_ICONS_OPTIONS_STORE, OMNIA_ICONS_STORE, isOmniaIconsOn,
 } from "./crew.js";
 
 // The art lives in gh44-agents: without it (gh44-agents not installed) a mod keeps its own icons.
@@ -67,7 +67,7 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = getCrewPx({ base, size: options.size, max });
   const unit = px / UNITS;
-  const icon = getCrewIcon({ state, role, motion: options.motion });
+  const icon = getCrewIcon({ state, role, motion: options.motion, px });
   const colors = getPilotColors(t, { state });
   const draw = (/** @type {import("./crew.js").CrewLayer[]} */ layers) => layers
     .filter((l) => colors[l.tone] !== HIDDEN)
@@ -77,20 +77,21 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
     .when(m?.prop === "left" || m?.prop === "top", (e) => (m && (m.prop === "left" || m.prop === "top")
       ? e.loop(m.prop, { from: m.from * unit, to: m.to * unit, period: m.period })
       : e));
-  return frame({ base, px, children: [...draw(icon.back), body, ...draw(icon.front)] });
+  return frame({ base, px, children: [body, ...draw(icon.front), ...draw(icon.badge)] });
 }
 
 /**
- * One of the family's marks (machine, space, worktree, PR, link...), sized like the Pilot (up to max),
- * in its own colour or color (a space's).
+ * One of the family's marks (machine, space, worktree, PR, terminal, link...), sized like the Pilot (up
+ * to max), in its own colour or color (a space's, a worktree's, a terminal's). isActive: a reachable
+ * remote's link light and a running terminal's cursor move.
  * @param {Record<string, string>} t
- * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string }} params
+ * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string, isActive?: boolean }} params
  */
-export function familyIcon(t, { kind, size: base, max = Infinity, color }) {
+export function familyIcon(t, { kind, size: base, max = Infinity, color, isActive = false }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = getCrewPx({ base, size: options.size, max });
   /** @type {Record<string, string>} */
-  const colors = { main: color ?? getFamilyColors(t)[kind], visor: getFamilyVisor(t) };
-  const layers = getFamilyIcon({ kind, motion: options.motion }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
+  const colors = { main: color ?? getFamilyColors(t)[kind], ...getFamilyTones(t) };
+  const layers = getFamilyIcon({ kind, motion: options.motion, isActive }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
   return frame({ base, px, children: layers });
 }

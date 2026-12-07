@@ -4,11 +4,42 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, theme, home, openOverlay } from "herdr";
+import { panes, terminals, props, run, theme, home, openOverlay, exec } from "herdr";
 import { getPaneKind, getPaneTitle, getPaneFolder, isLead } from "./header.js";
+import { getContextTokens, formatContext } from "./context.js";
 
 const ICONS = "mods/gh44-pane/icons";
 const MENU_WIDTH = 200;
+// How often an agent pane reads its context size, and looks again for its session (a /clear starts a new one).
+const CONTEXT_MS = 10_000;
+const TRANSCRIPT_FIND_MS = 30_000;
+const SCRIPT_TIMEOUT_MS = 5_000;
+
+// The Claude session running in a Herdr terminal (from gh44-omnia's context/client.js: a mod can't
+// import another mod's files). Claude Code keeps sessions/<pid>.json, and its process has
+// HC_TERMINAL_ID. Prints the transcript's path, or nothing.
+const FIND_TRANSCRIPT = `dir=\${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+for f in "$dir"/sessions/*.json; do
+  [ -f "$f" ] || continue
+  grep -q '"kind":"interactive"' "$f" || continue
+  pid=$(basename "$f" .json)
+  ps eww -o command= -p "$pid" 2>/dev/null | tr ' ' '\\n' | grep -qx "HC_TERMINAL_ID=$1" || continue
+  sid=$(sed -n 's/.*"sessionId":"\\([A-Za-z0-9-]*\\)".*/\\1/p' "$f")
+  [ -n "$sid" ] && ls "$dir"/projects/*/"$sid".jsonl 2>/dev/null | head -1
+  exit 0
+done`;
+// The transcript's recent main-thread replies.
+const READ_TAIL = `tail -c 400000 "$1" | grep '"type":"assistant"' | tail -n 20`;
+
+/** @param {{ script: string, args: string[] }} params @returns {Promise<string | null>} */
+const runScript = async ({ script, args }) => {
+  try {
+    const r = await exec("sh", ["-c", script, "sh", ...args], { timeout: SCRIPT_TIMEOUT_MS });
+    return r.code === 0 ? r.stdout : null;
+  } catch {
+    return null;
+  }
+};
 
 /** @param {{ program: any, size: number, color: string }} params */
 const programIcon = ({ program, size, color }) => {
@@ -32,8 +63,43 @@ const getProgramInk = ({ base, background }) => {
 };
 
 export default class PaneHeader extends View {
-  init() {
+  init(_props, cx) {
     this.isHovered = false;
+    /** @type {number | null} */
+    this.contextTokens = null;
+    /** @type {{ terminal: string, path: string | null, foundAt: number } | null} */
+    this.transcript = null;
+    this.isReading = false;
+    void this.readContext(cx);
+    cx.timer.every(CONTEXT_MS, (cx) => void this.readContext(cx));
+  }
+
+  // Agents on this computer only: one on another machine (machine/ prefix) has no transcript here.
+  async readContext(cx) {
+    const p = panes().find((x) => x.pane === props()?.pane);
+    const terminal = p && getPaneKind(p) === "agent" && !p.terminal.includes("/") ? p.terminal : null;
+    if (!terminal || this.isReading) {
+      if (!terminal && this.contextTokens !== null) {
+        this.contextTokens = null;
+        cx.notify();
+      }
+      return;
+    }
+    this.isReading = true;
+    try {
+      const now = Date.now();
+      const kept = this.transcript?.terminal === terminal && now - this.transcript.foundAt < TRANSCRIPT_FIND_MS ? this.transcript : null;
+      const path = kept ? kept.path : (await runScript({ script: FIND_TRANSCRIPT, args: [terminal] }))?.trim() || null;
+      if (!kept) this.transcript = { terminal, path, foundAt: now };
+      const tail = path ? await runScript({ script: READ_TAIL, args: [path] }) : null;
+      const tokens = tail === null ? null : getContextTokens(tail.split("\n"));
+      if (tokens !== this.contextTokens) {
+        this.contextTokens = tokens;
+        cx.notify();
+      }
+    } finally {
+      this.isReading = false;
+    }
   }
 
   /** @param {any} t @param {{ id: string, icon: string, label: string, isShown: boolean, onClick: (cx: any) => void }} params */
@@ -97,6 +163,7 @@ export default class PaneHeader extends View {
       .child(div().flex_none().truncate().max_w(280).font_medium().text_color(p.focused ? t.foreground : t.muted).child(title))
       .when(isLead({ labels }), (el) => el.child(svg(`${ICONS}/crown.svg`).size(12).flex_none().text_color(t.working)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(folder))
+      .when(kind === "agent" && this.contextTokens !== null, (el) => el.child(div().flex_none().pr(4).text_size(12).text_color(t.dim).tooltip("Tokens in the agent's context, from its last reply").child(formatContext(this.contextTokens ?? 0))))
       .child(h_flex().flex_none().gap(2).items_center()
         .when(Boolean(p.terminal), (el) => el.child(this.iconButton(t, { id: `gh44-pane-menu-${paneId}`, icon: "dots", label: "Pane menu", isShown: isActive, onClick: () => this.handleMenu({ pane: paneId, terminal: p.terminal }) })))
         .child(this.iconButton(t, { id: `gh44-pane-zoom-${paneId}`, icon: p.zoomed ? "unzoom" : "zoom", label: p.zoomed ? "Show all panes" : "Zoom", isShown: isActive, onClick: () => run("pane.zoom", { pane: paneId }) }))

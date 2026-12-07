@@ -474,7 +474,7 @@ export class SettingsView {
             id: "omnia-sidebar", label: "Omnia sidebar", help: "Leads, agent kinds and colors. Off: Herdr's own spaces and agents lists.",
             isOn: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)), onToggle: () => handleOmniaSidebarToggle(),
           }),
-          // Preview opens the Omnia icons dialog: the whole set, size, motion and visor options.
+          // Preview opens the Omnia icons dialog: the whole set, size and motion options.
           controlRow({
             id: "omnia-icons", label: "Use Omnia icons", help: "Every agent is an astronaut whose face and color show its state. Off: each program's own icon.",
             onClick: () => toggleOmniaIcons(),

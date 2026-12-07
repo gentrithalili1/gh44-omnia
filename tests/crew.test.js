@@ -5,6 +5,8 @@ import {
   isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getPilotColors, getCrewOptions, getCrewPx,
   getLayerFile, getFamilyIcon, getFamilyColors, getFamilyVisor, getCrownGold, CREW_PX, FAMILY_KINDS, PILOT_PALETTE, PILOT_MOTION,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
+import { readMasters, isStroked, getSizedSvg, SIZES, OMNIA_ICON_DIR } from "../tools/size-omnia-icons.mjs";
+import { readdirSync } from "node:fs";
 
 const MODS = new URL("../gh44-omnia/mods/", import.meta.url);
 const APP_ROOT = new URL("../gh44-omnia/", import.meta.url);
@@ -220,6 +222,17 @@ test("every Pilot and family tone has a colour", () => {
   }
   assert.equal(getFamilyVisor(dark), dark.background);
   assert.equal(getFamilyVisor(light), light.foreground);
+});
+
+test("the per-size art is what tools/size-omnia-icons.mjs makes from the masters, nothing more", () => {
+  const masters = readMasters();
+  const stroked = masters.filter((m) => isStroked(m.text));
+  assert.ok(stroked.length > 0);
+  assert.deepEqual(SIZES, CREW_PX);
+  for (const px of SIZES) {
+    assert.deepEqual(readdirSync(`${OMNIA_ICON_DIR}${px}`).sort(), stroked.map((m) => `${m.name}.svg`).sort(), String(px));
+    for (const m of stroked) assert.equal(readFileSync(`${OMNIA_ICON_DIR}${px}/${m.name}.svg`, "utf8"), getSizedSvg({ text: m.text, px }), `${px}/${m.name}`);
+  }
 });
 
 test("the copies of crew.js and crewIcon.js in the other mods match gh44-agents'", () => {

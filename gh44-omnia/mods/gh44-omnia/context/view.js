@@ -9,9 +9,8 @@
 // only on a click and is saved per agent.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, notify, shared } from "herdr";
-import { familyIcon } from "../crewIcon.js";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn } from "../crew.js";
+import { theme, notify } from "herdr";
+import { familyIcon, isOmniaIconsShown } from "../crewIcon.js";
 import { icon, palette, MONO_FONT, GUTTER } from "../ui.js";
 import { formatClock, formatElapsed } from "../row-action.js";
 import {
@@ -166,6 +165,8 @@ const getSectionHead = (kind) => {
 const hasAnyLink = (links) => Boolean(links.ticket) || links.pullRequests.length + links.slackThreads.length + links.docs.length > 0;
 
 const LOADING = "loading…";
+// A section head is 12px type: its Omnia mark grows at most this far.
+const SECTION_MARK_MAX = 16;
 // A link row's button shows no agent status: only a PR's or ticket's case runs in the agent.
 /** @type {import("../row-action.js").RowStatus | null} */
 const NO_STATUS = null;
@@ -951,7 +952,7 @@ export class ContextView {
       .cursor_pointer().hover((el) => el.text_color(t.foreground))
       .on_click((_e, cx) => { onToggle(); cx.notify(); })
       .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10))
-      .child(family && isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) ? familyIcon(t, { kind: family, size: 12 }) : svg(icon(iconName)).size(12))
+      .child(family && isOmniaIconsShown() ? familyIcon(t, { kind: family, size: 12, max: SECTION_MARK_MAX }) : svg(icon(iconName)).size(12))
       .child(title.toUpperCase())
       .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));
   }

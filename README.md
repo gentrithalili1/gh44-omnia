@@ -30,6 +30,8 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the options, which apply at once: size (Small, Medium, Large) and motion (Full; Calm, only working moves; Off, still icons). `herdr-app do gh44-omnia.omnia-icons-preview` opens it.
 
+The art is in `gh44-omnia/mods/gh44-agents/icons/omnia/`: after editing a master `.svg`, `node tools/size-omnia-icons.mjs` redraws its per-size copies (stroke widths kept constant across sizes).
+
 ## On-call
 
 The **On-call** tab watches Sentry in the background and notifies you only about issues in your domain, each with an AI report and a suggested fix. Set it up in ⚙ settings › On-call. See [gh44-omnia/mods/gh44-omnia/oncall](gh44-omnia/mods/gh44-omnia/oncall/README.md).

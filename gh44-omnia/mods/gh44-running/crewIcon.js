@@ -2,12 +2,21 @@
 // the Omnia icons dialog: an icon's layers as tinted svgs stacked in one box, with Herdr's native
 // motion (spin, loop), so no timer redraws. It follows the dialog's options (size, motion) from shared().
 // Herdr's motion can't turn a layer by an angle or play once on arrival: error's tilt is its still frame.
-// Copied like crew.js into gh44-omnia, gh44-omnia-tabs and gh44-spaces.
+// Copied like crew.js into gh44-omnia, gh44-omnia-tabs, gh44-spaces and gh44-running.
 import { div, svg } from "gpui-kit";
-import { shared } from "herdr";
+import { shared, readTextFile, appHome } from "herdr";
 import {
-  getCrewIcon, getCrewOptions, getCrewPx, getLayerFile, getPilotColors, getFamilyIcon, getFamilyColors, getFamilyVisor, OMNIA_ICONS_OPTIONS_STORE,
+  getCrewIcon, getCrewOptions, getCrewPx, getLayerFile, getPilotColors, getFamilyIcon, getFamilyColors, getFamilyVisor, OMNIA_ICONS_OPTIONS_STORE, OMNIA_ICONS_STORE, isOmniaIconsOn,
 } from "./crew.js";
+
+// The art lives in gh44-agents: without it (gh44-agents not installed) a mod keeps its own icons.
+// Until the check answers, too.
+const ART_PROBE = "mods/gh44-agents/icons/omnia/pilot-shell.svg";
+/** @type {boolean | null} */
+let hasArt = null;
+readTextFile(`${appHome()}/${ART_PROBE}`).then((text) => { hasArt = text !== null; }, () => { hasArt = false; });
+// Whether a mod draws Omnia icons now: the switch is on and the art is there.
+export const isOmniaIconsShown = () => hasArt === true && isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
 
 const UNITS = 16;
 const HIDDEN = "transparent";

@@ -20,8 +20,7 @@ import {
   getTerminalRows, filterTerminalRows, getTerminalFilter, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS,
   TERMINAL_FILTERS, TERMINAL_FILTER_STORE,
 } from "./running.js";
-import { familyIcon } from "./crewIcon.js";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn } from "./crew.js";
+import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
 
 // A rail cell's width, the same in every sidebar list.
@@ -101,12 +100,14 @@ function toggleFold() {
 }
 
 // Settings › General's "Use Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
-const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+const isCrewOn = () => isOmniaIconsShown();
 const ROW_MARK = 12;
+// The row is 26px: an Omnia mark grows at most this far.
+const ROW_MARK_MAX = 16;
 
 // The program's icon from the app's program table, else a small server (an idle shell: a terminal).
 function programIcon(program, color) {
-  if (isCrewOn() && program?.shell) return familyIcon(theme(), { kind: "terminal", size: ROW_MARK, color });
+  if (isCrewOn() && program?.shell) return familyIcon(theme(), { kind: "terminal", size: ROW_MARK, max: ROW_MARK_MAX, color });
   if (!program?.icon) return svg(icon(program?.shell ? "terminal" : "server")).size(12).flex_none().text_color(color);
   return program.tint ? svg(program.icon).size(12).flex_none().text_color(color) : image(program.icon).w(12).h(12).flex_none();
 }
@@ -375,7 +376,7 @@ export default class Running extends View {
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
       // With Omnia icons, the space's planet in its colour.
-      .child(isCrewOn() ? familyIcon(t, { kind: "space", size: ROW_MARK, color: fill }) : div().size(8).rounded(2).flex_none().bg(fill))
+      .child(isCrewOn() ? familyIcon(t, { kind: "space", size: ROW_MARK, max: ROW_MARK_MAX, color: fill }) : div().size(8).rounded(2).flex_none().bg(fill))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
       .child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName))

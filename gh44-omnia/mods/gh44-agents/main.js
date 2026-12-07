@@ -43,8 +43,8 @@ import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
 } from "./triggers.js";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState, getRawKidStatus, getCrownGold } from "./crew.js";
-import { crewIcon, familyIcon } from "./crewIcon.js";
+import { getCrewState, getRawKidStatus, getCrownGold } from "./crew.js";
+import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
@@ -64,6 +64,10 @@ const AGENT_ICON = 18;
 const SUB_AGENT_ICON = 16;
 // A group header's Omnia icon (machine, space, worktree, Leads, No lead): near an agent row's Pilot in weight.
 const HEADER_MARK = 14;
+// How much an Omnia mark may grow past its place's size before it covers its neighbours (a chip,
+// a header's name), and the status mark's box.
+const MARK_GROWTH_MAX = 4;
+const STATUS_BOX = 16;
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
@@ -443,7 +447,7 @@ const kidStatus = (k, listed) => {
   return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
 // Settings › General's "Use Omnia icons": every agent is the Pilot (crew.js).
-const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+const isCrewOn = () => isOmniaIconsShown();
 // A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
 const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);
 
@@ -1340,7 +1344,7 @@ export default class Agents extends View {
     return v_flex().absolute().left(drag.x + 14).top(drag.y + 10).w(GHOST_WIDTH).px(10).py(7).gap(5)
       .rounded(7).border(1).border_color(t.border).bg(t.popover).shadow_lg()
       .child(h_flex().gap(8).items_center()
-        .child(this.agentIcon(t, { program: a?.program ?? k?.program ?? null, isLead }))
+        .child(this.agentIcon(t, { program: a?.program ?? k?.program ?? null, isLead, state: getCrewState(a?.status) }))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(this.nameOf(model, drag.address)))
         .when(Boolean(space), (e) => e.child(this.spaceTag(t, space, spaceName, true))))
       .child(h_flex().gap(5).items_center().text_size(11.5)
@@ -1819,7 +1823,7 @@ export default class Agents extends View {
   // The status mark on an agent's icon (and a status group's header): a ring (idle), a dot (done),
   // a spinner (working), a ! (needs you). With Omnia icons, the Crew helmet in that state.
   status(t, a) {
-    if (isCrewOn()) return h_flex().w(16).flex_none().items_center().justify_center().child(crewIcon(t, { state: getCrewState(a.status), size: 12 }));
+    if (isCrewOn()) return h_flex().w(STATUS_BOX).flex_none().items_center().justify_center().child(crewIcon(t, { state: getCrewState(a.status), size: 12, max: STATUS_BOX }));
     const mark = (() => {
       switch (a.status) {
         case "working": return svg(chromeIcon("spinner")).size(12).text_color(t.working).spin(900);
@@ -1911,14 +1915,14 @@ export default class Agents extends View {
 
   spaceMark(t, space) {
     // With Omnia icons, a planet in the space's colour with its moon (crew.js).
-    if (isCrewOn()) return familyIcon(t, { kind: "space", size: HEADER_MARK, color: spaceFill(space, t) });
+    if (isCrewOn()) return familyIcon(t, { kind: "space", size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX, color: spaceFill(space, t) });
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
   }
 
   // A worktree's mark in its branch colour: ⑂, or with Omnia icons a pod docked off the branch.
   /** @param {any} t @param {{ color: string, size: number }} params */
   worktreeMark(t, { color, size }) {
-    if (isCrewOn()) return familyIcon(t, { kind: "worktree", size, color });
+    if (isCrewOn()) return familyIcon(t, { kind: "worktree", size, max: size + MARK_GROWTH_MAX, color });
     return svg(chromeIcon("branch")).size(size).flex_none().text_color(color);
   }
 
@@ -2056,10 +2060,10 @@ export default class Agents extends View {
     return built;
   }
 
-  // A group's rows; with a lead in it, every row gets the chevron's gutter.
+  // A group's rows; when a lead in it folds (with Omnia icons, any lead), every row gets the chevron's gutter.
   groupRows(t, rows, ctx) {
-    // Any lead keeps the chevron's slot, folding or not, so every lead's icon and name line up.
-    const hasGutter = rows.some((r) => r.kind === "lead");
+    // With Omnia icons any lead keeps the chevron's slot, folding or not, so every lead lines up.
+    const hasGutter = rows.some((r) => r.kind === "lead" && (isCrewOn() || r.children.length > 0 || ctx.model.tree(r.lead.address).length > 0));
     return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter })));
   }
 
@@ -2096,8 +2100,8 @@ export default class Agents extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
       .child(this.agentBadge(t, a, { isLead: true }))
-      // The name shrinks first, so the space tag stays whole in a narrow sidebar.
-      .child(div().id(`lh-name-${lead.address}`).flex_initial().min_w(0).max_w(140).truncate()
+      // With Omnia icons the name shrinks first, so the space tag stays whole in a narrow sidebar.
+      .child(div().id(`lh-name-${lead.address}`).when(isCrewOn(), (e) => e.flex_initial().min_w(0)).when(!isCrewOn(), (e) => e.flex_none()).max_w(140).truncate()
         .child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())
@@ -2132,7 +2136,7 @@ export default class Agents extends View {
       }
       case "machine": {
         const kind = g.machine ? "remote" : "machine";
-        const mark = isCrewOn() ? familyIcon(t, { kind, size: HEADER_MARK }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
+        const mark = isCrewOn() ? familyIcon(t, { kind, size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
         return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
       }
       case "space": {
@@ -2142,13 +2146,13 @@ export default class Agents extends View {
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
-        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", size: HEADER_MARK }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "status": {
         const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
         return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       }
       case "noLead":
-        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "nolead", size: HEADER_MARK }) : svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "nolead", size: HEADER_MARK, max: HEADER_MARK + MARK_GROWTH_MAX }) : svg(icon("agent")).size(12).flex_none().text_color(t.unknown)}), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "pinned":
         return [this.header(t, g, { mark: null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "section": {

@@ -4,14 +4,14 @@
 // off, each agent shows its program's icon with a status badge, as before. The agents list, the tab
 // bar, the spaces list and the Overview draw them (crewIcon.js). Art: gh44-agents/icons/omnia/*.svg,
 // from the round 7 design (Pilot direction and its other icons).
-// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs and
-// gh44-spaces: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
+// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs, gh44-spaces
+// and gh44-running: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
 // Pure, so tests/ can load it without Herdr.
 
 export const OMNIA_ICONS_STORE = "omnia.icons";
 // The Omnia icons dialog's options (CrewOptions), shared by every mod that draws them.
 export const OMNIA_ICONS_OPTIONS_STORE = "omnia.icons.options";
-export const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
+const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 
 /** @typedef {"idle" | "working" | "needs" | "done" | "error" | "closed"} CrewState */
 /** @typedef {"agent" | "lead" | "child"} CrewRole */
@@ -38,7 +38,7 @@ export const CREW_SIZES = [{ id: "small", label: "Small", step: -2 }, { id: "med
 /** @type {{ id: CrewMotionLevel, label: string }[]} */
 export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
 /** @type {CrewOptions} */
-export const DEFAULT_CREW_OPTIONS = { size: "medium", motion: "full" };
+const DEFAULT_CREW_OPTIONS = { size: "medium", motion: "full" };
 
 // The saved options, each one that's missing or unknown at its default.
 /** @param {unknown} saved @returns {CrewOptions} */
@@ -82,7 +82,7 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 };
 
 // The layers drawn only with fills: one file draws them at any size. Every other layer has strokes and
-// comes in crew/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
+// comes in icons/omnia/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
   "pilot-suit", "pilot-bulb", "pilot-crown-glint", "pilot-stripes", "pilot-shell", "pilot-visor", "pilot-scan", "pilot-hand", "pilot-eyes-working",
   "pilot-orbit-moon",
@@ -115,7 +115,7 @@ export const PILOT_MOTION = {
   error: loop("left", -0.45, 0.45, 420),
 };
 // The orbit's box: it turns around the Pilot's centre (8, 8.2). Only working spins.
-export const ORBIT_BOX = { size: 19.2, left: -1.6, top: -1.4 };
+const ORBIT_BOX = { size: 19.2, left: -1.6, top: -1.4 };
 const ORBIT_SPIN = 2000;
 const ARC_OPACITY = 0.55;
 const SHINE_OPACITY = 0.7;
@@ -228,8 +228,8 @@ const isLightTheme = (t) => (getLuma(t.background) ?? 0) > LIGHT_LUMA;
 
 // Fixed hex, dark and light: needs you's orange-amber, kept apart from a lead's gold crown (about 20°
 // of hue) and from error's red; the crown's glint.
-export const NEEDS_ORANGE = { dark: "#ff8a3d", light: "#c85a00" };
-export const CROWN_GOLD = { dark: "#f7c948", light: "#c99a06" };
+const NEEDS_ORANGE = { dark: "#ff8a3d", light: "#c85a00" };
+const CROWN_GOLD = { dark: "#f7c948", light: "#c99a06" };
 const GLINT = "#fffbe6";
 /** @param {Record<string, string>} t */
 export const getCrownGold = (t) => (isLightTheme(t) ? CROWN_GOLD.light : CROWN_GOLD.dark);

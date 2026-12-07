@@ -1,8 +1,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, exec, nextCommand } from "herdr";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState } from "./crew.js";
-import { crewIcon } from "./crewIcon.js";
+import { getCrewState } from "./crew.js";
+import { crewIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 // How often spaces without a known repo are looked up; idle once all are known.
@@ -286,7 +286,7 @@ export default class Tabs extends View {
       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
     // Settings › General's "Use Omnia icons": an agent's tab shows the Crew helmet in its state, in
     // place of its program's icon and the status spinner or dot.
-    const isCrew = isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+    const isCrew = isOmniaIconsShown();
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;

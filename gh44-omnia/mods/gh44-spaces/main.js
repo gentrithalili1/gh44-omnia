@@ -10,8 +10,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { OMNIA_ICONS_STORE, isOmniaIconsOn, getCrewState } from "./crew.js";
-import { crewIcon, familyIcon } from "./crewIcon.js";
+import { getCrewState } from "./crew.js";
+import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
@@ -202,7 +202,7 @@ export function tone(t, status) {
 }
 
 // Settings › General's "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
-const isCrewOn = () => isOmniaIconsOn(shared(OMNIA_ICONS_STORE));
+const isCrewOn = () => isOmniaIconsShown();
 const CREW_RAIL_ICON = 12;
 // The rail's badge sits on the space's 20px tile: larger would hide its letter.
 const CREW_RAIL_MAX = 14;
@@ -530,7 +530,7 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", size: 13 }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
+      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", size: 13, max: SPACE_PLANET_MAX - 2 }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
@@ -601,7 +601,7 @@ export default class Spaces extends View {
   }
 
   bang(t) {
-    if (isCrewOn()) return crewIcon(t, { state: "needs", size: 14 });
+    if (isCrewOn()) return crewIcon(t, { state: "needs", size: 14, max: SPACE_PLANET_MAX });
     return div().size(14).flex_none().flex().items_center().justify_center().rounded(4).bg(`${t.blocked}2B`)
       .text_size(10).font_bold().text_color(t.blocked).child("!");
   }

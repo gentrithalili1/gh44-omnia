@@ -1956,7 +1956,8 @@ export default class Agents extends View {
   }
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
-  // agents carry the weight. A space's or machine's right-click: New agent there (and Close space).
+  // agents carry the weight. A space's right-click: New tab, New agent there and Close space; a
+  // machine's: New space and New agent there.
   // In a custom view, a section's header (section) takes a dragged agent into that section, and its
   // right-click has New agent… there.
   /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null }} options */
@@ -1969,7 +1970,7 @@ export default class Agents extends View {
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
-      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 2 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
+      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 2, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .when(place !== null, (e) => e.on_mouse_down("right", () => this.openSectionMenu({ g, section: /** @type {DropSection} */ (section) })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
@@ -2413,6 +2414,10 @@ export default class Agents extends View {
       return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5).children(items.map(itemOf));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .when(!space, (el) => el.child(this.menuItem(t, { id: "new-space", label: "New space", iconName: "plus",
+        onPick: () => run("space.new", { machine: machine ?? "" }) })))
+      .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "new-tab", label: "New tab", iconName: "plus",
+        onPick: () => run("tab.new", { space }) })))
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
         onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,

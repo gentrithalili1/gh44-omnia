@@ -719,7 +719,7 @@ export default class Spaces extends View {
         : div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
-  // Beside New space, as in Agents: folds every machine group, or opens them all when all are folded.
+  // In the header, as in Agents: folds every machine group, or opens them all when all are folded.
   foldAllButton(t) {
     const names = this.machineNames ?? [];
     const isAllFolded = names.every((m) => this.folded.has(m));
@@ -915,9 +915,7 @@ export default class Spaces extends View {
           .on_click(() => toggleFold())
           .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child("Spaces")))
-        .when(!collapsed && !folded && (this.machineNames?.length ?? 0) > 1, el => el.child(this.foldAllButton(t)))
-        .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
+        .when(!collapsed && !folded && (this.machineNames?.length ?? 0) > 1, el => el.child(this.foldAllButton(t))))
       .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(collapsed ? 0 : 14).when(collapsed, el => el.gap(2)).overflow_y_scrollbar().mode(collapsed ? "hover" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })

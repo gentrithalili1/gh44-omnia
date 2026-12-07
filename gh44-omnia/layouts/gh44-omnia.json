@@ -327,7 +327,7 @@
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gap",
-      "description": "Space between the cards. Corners grow with it. Islands only.",
+      "description": "Space between the cards and between split panes. Corners grow with it. Islands only.",
       "default": "4",
       "choices": [
         {
@@ -349,15 +349,7 @@
             "gap": 4
           },
           "panel": {
-            "corners": {
-              "radii": [
-                8,
-                8,
-                8,
-                8
-              ],
-              "outside": "chrome"
-            }
+            "radius": 8
           },
           "sidebar-card": {
             "padding": [
@@ -366,15 +358,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                8,
-                8,
-                8,
-                8
-              ],
-              "outside": "chrome"
-            }
+            "radius": 8
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -415,6 +399,22 @@
                 8
               ],
               "outside": "chrome"
+            }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4,
+                "corners": {
+                  "radii": [
+                    8,
+                    8,
+                    8,
+                    8
+                  ],
+                  "outside": "chrome"
+                }
+              }
             }
           }
         },
@@ -423,15 +423,7 @@
             "gap": 6
           },
           "panel": {
-            "corners": {
-              "radii": [
-                10,
-                10,
-                10,
-                10
-              ],
-              "outside": "chrome"
-            }
+            "radius": 10
           },
           "sidebar-card": {
             "padding": [
@@ -440,15 +432,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                10,
-                10,
-                10,
-                10
-              ],
-              "outside": "chrome"
-            }
+            "radius": 10
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -489,6 +473,22 @@
                 10
               ],
               "outside": "chrome"
+            }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 6,
+                "corners": {
+                  "radii": [
+                    10,
+                    10,
+                    10,
+                    10
+                  ],
+                  "outside": "chrome"
+                }
+              }
             }
           }
         },
@@ -497,15 +497,7 @@
             "gap": 8
           },
           "panel": {
-            "corners": {
-              "radii": [
-                12,
-                12,
-                12,
-                12
-              ],
-              "outside": "chrome"
-            }
+            "radius": 12
           },
           "sidebar-card": {
             "padding": [
@@ -514,15 +506,7 @@
             ]
           },
           "sidebar-lists": {
-            "corners": {
-              "radii": [
-                12,
-                12,
-                12,
-                12
-              ],
-              "outside": "chrome"
-            }
+            "radius": 12
           },
           "sidebar-bottom-gap": {
             "size": {
@@ -564,6 +548,22 @@
               ],
               "outside": "chrome"
             }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 8,
+                "corners": {
+                  "radii": [
+                    12,
+                    12,
+                    12,
+                    12
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
           }
         }
       }
@@ -571,7 +571,7 @@
     "pane_style": {
       "kind": "choice",
       "label": "Pane style",
-      "description": "Islands: sidebar, panes and panel as separate cards.",
+      "description": "Islands: sidebar, panel and each pane as separate cards.",
       "default": "islands",
       "choices": [
         {
@@ -615,14 +615,18 @@
             "padding": [
               1,
               0
-            ]
+            ],
+            "border": null,
+            "radius": null
           },
           "sidebar-card": {
             "padding": 0
           },
           "sidebar-lists": {
             "background": null,
-            "corners": null
+            "corners": null,
+            "border": null,
+            "radius": null
           },
           "spaces": {
             "background": "chrome"
@@ -676,33 +680,45 @@
             }
           },
           "main": {
-            "background": "border",
+            "background": "chrome",
             "content": {
               "pane": {
-                "gap": 1,
                 "border": {
                   "width": 1,
-                  "color": "background"
+                  "color": "hover"
                 },
-                "corners": null
+                "focus": {
+                  "width": 1,
+                  "color": "accent"
+                }
               }
             }
           },
           "panel": {
             "background": "background",
-            "padding": 0
+            "padding": 0,
+            "border": {
+              "width": 1,
+              "color": "hover"
+            },
+            "corners": null
           },
           "sidebar-lists": {
-            "background": "background"
+            "background": "background",
+            "border": {
+              "width": 1,
+              "color": "hover"
+            },
+            "corners": null
           },
           "spaces": {
-            "background": "background"
+            "background": null
           },
           "agents": {
-            "background": "background"
+            "background": null
           },
           "running": {
-            "background": "background"
+            "background": null
           },
           "sidebar-bottom-gap": {
             "hidden": false
@@ -720,6 +736,9 @@
           },
           "work-top-gap": {
             "hidden": false
+          },
+          "main-card": {
+            "corners": null
           }
         }
       }

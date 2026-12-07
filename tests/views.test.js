@@ -4,7 +4,7 @@ import {
   readAgentViews, getSectionLabels, getAgentSection, addView, renameView, deleteView, addSection, updateSection, moveSection, deleteSection,
   getNextSectionColor, getClearSectionLabels, getSectionDrop, getDropRank, getAgentDrop, getSectionMoveToast, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep,
   isEmptyView, getDeleteViewPrompt, getNewAgentSectionLabels, getSectionOutline, getSectionSubtreeIds, canNestSection, canAddSubsection, nestSection, indentSection,
-  getDeleteSectionPrompt, getSectionTreeDrop, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent,
+  getDeleteSectionPrompt, getSectionTreeDrop, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent, getPlaceMenuItems,
 } from "../gh44-omnia/mods/gh44-agents/views.js";
 
 test("the saved views read back as saved; anything malformed is dropped, a missing name or color gets a default", () => {
@@ -341,4 +341,17 @@ test("New section: the view's header adds one at the top, a section's inside it,
   // What it adds: the + button's section, last in its parent.
   const [view] = addSection({ views: [TREE], viewId: "v1", sectionId: "n", parentId: "b" });
   assert.deepEqual(view.sections.at(-1), { id: "n", name: "", color: view.sections.at(-1).color, parentId: "b" });
+});
+
+test("a section's right-click at any level has Delete section; Close all only with agents; New section until the third level", () => {
+  const items = (sectionId, agentCount) => getPlaceMenuItems({ sectionId, agentCount, newSection: getNewSectionParent({ sections: TREE.sections, sectionId, isUnsorted: false }) });
+  assert.deepEqual(items("a", 2), ["newAgent", "newSection", "deleteSection", "closeAll"]);
+  // A second- and a third-level section: an empty one still has Delete section.
+  assert.deepEqual(items("b", 1), ["newAgent", "newSection", "deleteSection", "closeAll"]);
+  assert.deepEqual(items("c", 3), ["newAgent", "deleteSection", "closeAll"]);
+  assert.deepEqual(items("c", 0), ["newAgent", "deleteSection"]);
+  // The view's header: no Delete section.
+  assert.deepEqual(items(null, 2), ["newAgent", "newSection", "closeAll"]);
+  // Unsorted: neither New section nor Delete section.
+  assert.deepEqual(getPlaceMenuItems({ sectionId: null, agentCount: 1, newSection: null }), ["newAgent", "closeAll"]);
 });

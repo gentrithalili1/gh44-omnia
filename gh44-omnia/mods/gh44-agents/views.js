@@ -415,3 +415,16 @@ export const getNewSectionParent = ({ sections, sectionId, isUnsorted }) => {
   if (sectionId === null) return { parentId: null };
   return canAddSubsection({ sections, sectionId }) ? { parentId: sectionId } : null;
 };
+
+// The items of a view's or section's right-click, in order. sectionId null: the view's header or
+// Unsorted, which have no Delete section. Close all only with agents to close.
+/**
+ * @param {{ sectionId: string | null, agentCount: number, newSection: { parentId: string | null } | null }} params
+ * @returns {("newAgent" | "newSection" | "deleteSection" | "closeAll")[]}
+ */
+export const getPlaceMenuItems = ({ sectionId, agentCount, newSection }) => [
+  "newAgent",
+  ...(newSection ? /** @type {const} */ (["newSection"]) : []),
+  ...(sectionId !== null ? /** @type {const} */ (["deleteSection"]) : []),
+  ...(agentCount > 0 ? /** @type {const} */ (["closeAll"]) : []),
+];

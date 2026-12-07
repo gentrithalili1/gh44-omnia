@@ -26,7 +26,7 @@ import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoic
 import { readRequests, addRequest, getNewRequests } from "./requests.js";
 import {
   readAgentViews, addView, renameView, deleteView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionTreeDrop,
-  getSectionOutline, getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent,
+  getSectionOutline, getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent, getPlaceMenuItems,
   getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE, getNewAgentSectionLabels,
   AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
@@ -95,13 +95,18 @@ const MENU_LINE = 9;
 const MENU_FRAME = 10;
 /** @param {{ rows: number, lines: number }} params */
 const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
-// A custom view's or section's right-click: New agent… there, New section (newSection: where it
-// goes, null: none) and Close all (agents: the ones it closes; none: no item).
+// A custom view's or section's right-click (getPlaceMenuItems): New agent… there, New section
+// (newSection: where it goes, null: none), Delete section… (a section) and Close all… (agents: the
+// ones it closes; none: no item). The last two sit apart, under a line.
 /** @param {{ place: NewAgentPlace, agents: string[], newSection: { parentId: string | null } | null }} params */
-const openPlaceMenu = ({ place, agents, newSection }) => openOverlay({
-  mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: 1 + (newSection ? 1 : 0) + (agents.length ? 1 : 0), lines: agents.length ? 1 : 0 }),
-  props: { groupMenu: { space: null, machine: null, place, agents, newSection } },
-});
+const openPlaceMenu = ({ place, agents, newSection }) => {
+  const items = getPlaceMenuItems({ sectionId: place.sectionId, agentCount: agents.length, newSection });
+  const hasLine = items.includes("deleteSection") || items.includes("closeAll");
+  openOverlay({
+    mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: items.length, lines: hasLine ? 1 : 0 }),
+    props: { groupMenu: { space: null, machine: null, place, agents, newSection } },
+  });
+};
 // Close all's question: a line and its buttons.
 const CLOSE_ALL_BOX = getMenuBox({ rows: 2, lines: 0 });
 // The view menu's box with the four built-in views; the Custom group adds a line, its title, a
@@ -2385,12 +2390,27 @@ export default class Agents extends View {
   renderGroupMenu(t) {
     const { space, machine, place = null, agents: toClose = [], newSection = null } = props().groupMenu;
     if (place) {
-      return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-        .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus", onPick: () => this.openNewAgent({ space: focused()?.space ?? null, place }) }))
-        .when(newSection !== null, (el) => el.child(this.menuItem(t, { id: "new-section", label: "New section", iconName: "view",
-          onPick: () => this.addSectionFromMenu({ viewId: place.viewId, parentId: newSection?.parentId ?? null }) })))
-        .when(toClose.length > 0, (el) => el.child(this.menuItem(t, { id: "close-all", label: "Close all…", iconName: "x", isApart: true, trail: String(toClose.length),
-          onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...CLOSE_ALL_BOX, props: { closeAll: { agents: toClose } } }) })));
+      const items = getPlaceMenuItems({ sectionId: place.sectionId, agentCount: toClose.length, newSection });
+      const firstApart = items.find((item) => item === "deleteSection" || item === "closeAll");
+      /** @param {ReturnType<typeof getPlaceMenuItems>[number]} item */
+      const itemOf = (item) => {
+        const isApart = item === firstApart;
+        switch (item) {
+          case "newAgent": return this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus", onPick: () => this.openNewAgent({ space: focused()?.space ?? null, place }) });
+          case "newSection": return this.menuItem(t, { id: "new-section", label: "New section", iconName: "view",
+            onPick: () => this.addSectionFromMenu({ viewId: place.viewId, parentId: newSection?.parentId ?? null }) });
+          case "deleteSection": return this.menuItem(t, { id: "delete-section", label: "Delete section…", iconName: "x", isApart,
+            onPick: () => openOverlay({ mod: "gh44-agents", kind: "dialog", ...VIEW_SHEET_BOX, props: { viewSheet: { viewId: place.viewId, focusSectionId: null, deleteSectionId: place.sectionId } } }) });
+          case "closeAll": return this.menuItem(t, { id: "close-all", label: "Close all…", iconName: "x", isApart, trail: String(toClose.length),
+            onPick: () => openOverlay({ mod: "gh44-agents", kind: "popup", ...CLOSE_ALL_BOX, props: { closeAll: { agents: toClose } } }) });
+          default: {
+            /** @type {never} */
+            const unknownItem = item;
+            return unknownItem;
+          }
+        }
+      };
+      return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5).children(items.map(itemOf));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
@@ -2931,8 +2951,9 @@ export default class Agents extends View {
   // Every edit goes straight to shared(AGENT_VIEWS_STORE), so the list follows as you type; Done
   // or Esc closes. Label work (a deleted section's or view's agents) goes to the list via request().
 
-  /** @param {{ viewId: string, focusSectionId: string | null }} params @param {import("gpui-kit").Context} cx */
-  initViewSheet({ viewId, focusSectionId }, cx) {
+  // deleteSectionId: opened from a section's Delete section…: the footer asks about it at once.
+  /** @param {{ viewId: string, focusSectionId: string | null, deleteSectionId?: string | null }} params @param {import("gpui-kit").Context} cx */
+  initViewSheet({ viewId, focusSectionId, deleteSectionId = null }, cx) {
     cx.bind_keys(VIEW_SHEET_KEYS);
     const view = agentViews().find((v) => v.id === viewId);
     /** The field with the keyboard: "view" (its name), a section's id, or null. @type {string | null} */
@@ -2961,6 +2982,10 @@ export default class Agents extends View {
     const focusInput = focusSectionId ? this.sectionInputs.get(focusSectionId) : null;
     if (focusInput) focusInput.focus();
     else this.viewNameInput.focus();
+    if (deleteSectionId && view?.sections.some((s) => s.id === deleteSectionId)) {
+      this.deletingSectionId = deleteSectionId;
+      this.sheetStops.cancelDelete.focus();
+    }
   }
 
   /** @param {import("gpui-kit").Context} cx @returns {SectionStops} */

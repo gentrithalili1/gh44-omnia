@@ -5,8 +5,9 @@
 // - lead: a group per lead (the lead is its header) with the agents it follows, wherever they
 //   are; then No lead.
 // - machine: a group per machine holding its spaces as in By space.
-// - custom:<viewId>: a view someone made (views.js): its sections in order, each agent in the
-//   section its labels name, by rank; then Unsorted with the rest. Leads show flat with the crown.
+// - custom:<viewId>: a view someone made (views.js): its sections in order (subsections nested,
+//   after a section's own agents), each agent in the section its labels name, by rank; then
+//   Unsorted with the rest. Leads show flat with the crown.
 // `order` is what agent.next /
 // agent.prev walk: the shown agents and leads, top to bottom.
 // Pure, so tests/ can load it without Herdr.
@@ -184,12 +185,16 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
         const l = leads.find((x) => x.address === a.address);
         return l ? leadRow(l, true) : agentRow(a, true);
       };
-      for (const s of sections) {
+      // A section: its own agents, then its subsections; its count takes in theirs.
+      /** @param {import("./views.js").AgentSection} s @returns {AgentGroup} */
+      const sectionGroup = (s) => {
         const rows = placed.filter((p) => p.sectionId === s.id)
           .sort((x, y) => (x.rank ?? Infinity) - (y.rank ?? Infinity) || 0)
           .map((p) => row(p.agent));
-        groups.push(group({ id: `section:${s.id}`, kind: "section", title: s.name, color: s.color, sectionId: s.id, rows }));
-      }
+        const inner = sections.filter((x) => x.parentId === s.id).map(sectionGroup);
+        return group({ id: `section:${s.id}`, kind: "section", title: s.name, color: s.color, sectionId: s.id, rows, groups: inner, count: rows.length + inner.reduce((n, g) => n + g.count, 0) });
+      };
+      for (const s of sections.filter((x) => x.parentId === null)) groups.push(sectionGroup(s));
       const sectionIds = new Set(sections.map((s) => s.id));
       // Each view folds its own Unsorted.
       groups.push(group({ id: `unsorted:${viewId}`, kind: "unsorted", title: UNSORTED_TITLE, sectionId: UNSORTED_SECTION, rows: placed.filter((p) => !sectionIds.has(p.sectionId)).map((p) => row(p.agent)) }));

@@ -327,7 +327,7 @@
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gap",
-      "description": "Space between the cards. Corners grow with it. Islands only.",
+      "description": "Space between the cards and between split panes. Corners grow with it. Islands only.",
       "default": "4",
       "choices": [
         {
@@ -416,6 +416,22 @@
               ],
               "outside": "chrome"
             }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4,
+                "corners": {
+                  "radii": [
+                    8,
+                    8,
+                    8,
+                    8
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
           }
         },
         "6": {
@@ -489,6 +505,22 @@
                 10
               ],
               "outside": "chrome"
+            }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 6,
+                "corners": {
+                  "radii": [
+                    10,
+                    10,
+                    10,
+                    10
+                  ],
+                  "outside": "chrome"
+                }
+              }
             }
           }
         },
@@ -564,6 +596,22 @@
               ],
               "outside": "chrome"
             }
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 8,
+                "corners": {
+                  "radii": [
+                    12,
+                    12,
+                    12,
+                    12
+                  ],
+                  "outside": "chrome"
+                }
+              }
+            }
           }
         }
       }
@@ -571,7 +619,7 @@
     "pane_style": {
       "kind": "choice",
       "label": "Pane style",
-      "description": "Islands: sidebar, panes and panel as separate cards.",
+      "description": "Islands: sidebar, panel and each pane as separate cards.",
       "default": "islands",
       "choices": [
         {
@@ -676,15 +724,17 @@
             }
           },
           "main": {
-            "background": "border",
+            "background": "chrome",
             "content": {
               "pane": {
-                "gap": 1,
                 "border": {
                   "width": 1,
-                  "color": "background"
+                  "color": "border"
                 },
-                "corners": null
+                "focus": {
+                  "width": 1,
+                  "color": "accent"
+                }
               }
             }
           },
@@ -720,6 +770,9 @@
           },
           "work-top-gap": {
             "hidden": false
+          },
+          "main-card": {
+            "corners": null
           }
         }
       }

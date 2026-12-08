@@ -5,7 +5,7 @@ import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
   readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
-  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, STEPS_LABEL,
+  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
 } from "./state.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
@@ -40,13 +40,6 @@ export function readLinkLabels(address) {
   return Object.fromEntries(Object.entries(labels).filter(([key, value]) => key.startsWith("link.") && typeof value === "string"));
 }
 
-// The agent's steps label (omnia-steps), read live like its links; null when it has none.
-/** @param {string} address @returns {string | null} */
-export function readStepsLabel(address) {
-  const value = terminals().find((t) => t.address === address)?.labels?.[STEPS_LABEL];
-  return typeof value === "string" ? value : null;
-}
-
 // The interactive Claude Code session in a Herdr terminal: Claude
 // Code keeps sessions/<pid>.json, and its process has HC_TERMINAL_ID in its environment.
 // Prints the transcript's path, or nothing.
@@ -62,8 +55,11 @@ for f in "$dir"/sessions/*.json; do
 done`;
 // Its size, then (when the size changed) only the lines links come from: your prompts, the calls that open a PR, tool results with a PR URL,
 // and the agent's slack_read_thread calls and answers. Then, after TAIL_MARK, the agent's lines among
-// the file's last ones: its last reply and tool calls (readActivity).
+// the file's last ones: its last reply and tool calls (readActivity). Then, after WORK_MARK, your last
+// prompt and the agent's lines after it, the newest WORK_LINES (readWork: the Steps).
 const TAIL_MARK = "@@omnia-tail";
+const WORK_MARK = "@@omnia-work";
+const WORK_LINES = 400;
 const READ_TRANSCRIPT = `size=$(wc -c < "$1" | tr -d ' ')
 echo "$size"
 [ "$size" = "$2" ] && exit 0
@@ -73,7 +69,18 @@ awk 'index($0, "\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"") ||
   (index($0, "slack_read_thread") && index($0, "\\"tool_use\\"")) ||
   (index($0, "\\"tool_result\\"") && index($0, "THREAD PARENT MESSAGE"))' "$1"
 echo "${TAIL_MARK}"
-tail -n 60 "$1" | grep '"type":"assistant"'`;
+tail -n 60 "$1" | grep '"type":"assistant"'
+echo "${WORK_MARK}"
+awk -v max=${WORK_LINES} '
+  index($0, "\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"") && !index($0, "\\"isMeta\\":true") { k++; prompt[k] = $0; promptAt[k] = NR; keep = 1 }
+  index($0, "\\"type\\":\\"assistant\\"") { keep = 1 }
+  keep { m++; line[m % max] = $0; lineAt[m % max] = NR; keep = 0 }
+  END {
+    start = m > max ? m - max + 1 : 1; first = m > 0 ? lineAt[start % max] : NR + 1
+    for (i = k; i >= 1 && c < 3; i--) if (promptAt[i] < first) older[++c] = i
+    for (i = c; i >= 1; i--) print prompt[older[i]]
+    for (i = start; i <= m; i++) print line[i % max]
+  }' "$1"`;
 // A session can start in the terminal later (or /clear makes a new one): look again after this.
 const TRANSCRIPT_FIND_MS = 30_000;
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
@@ -117,11 +124,13 @@ export async function loadTranscript(address) {
   const [size = "", ...lines] = output.split("\n");
   const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
   const tailAt = lines.indexOf(TAIL_MARK);
+  const workAt = lines.indexOf(WORK_MARK);
   const linkLines = tailAt === -1 ? lines : lines.slice(0, tailAt);
-  const tailLines = tailAt === -1 ? [] : lines.slice(tailAt + 1);
+  const tailLines = tailAt === -1 ? [] : lines.slice(tailAt + 1, workAt === -1 ? undefined : workAt);
+  const workLines = workAt === -1 ? [] : lines.slice(workAt + 1);
   const transcript = same && size === same.size
     ? same.transcript
-    : { ...readTranscript(linkLines.join("\n")), activity: readActivity(tailLines.join("\n")), sessionId };
+    : { ...readTranscript(linkLines.join("\n")), activity: readActivity(tailLines.join("\n")), work: readWork(workLines.join("\n")), sessionId };
   transcripts.set(address, { path, foundAt, size, transcript });
   return transcript;
 }

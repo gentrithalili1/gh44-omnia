@@ -5,7 +5,7 @@
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
 // PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
 // actions run in the agent; docs and Slack threads are rows in the same look. Then the detail: the
-// steps it keeps with omnia-steps (its omnia.steps label), the prompts you wrote (a click scrolls the
+// steps since your last prompt (its notes and described calls, from its transcript), the prompts you wrote (a click scrolls the
 // agent's terminal to one) and ✦ Summary, which runs haiku only on a click and is saved per agent.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -17,11 +17,11 @@ import {
   findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, toSummaryText, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
-  readSteps, getStepElapsedMs,
+  toSteps, getStepElapsedMs,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
-  loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion, readStepsLabel,
+  loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion,
 } from "../data.js";
 
 /** @typedef {import("./state.js").AgentLinks} AgentLinks */
@@ -48,7 +48,8 @@ import {
 // The Send to agent footer is off for now; true brings it back.
 const IS_SEND_SHOWN = false;
 // The transcript is looked at again after this; it is read only when it grew.
-const TRANSCRIPT_CHECK_MS = 10_000;
+// Often, so a new prompt and each step show soon; it is read only when it grew.
+const TRANSCRIPT_CHECK_MS = 3000;
 // The ✦ while a summary runs: its glyphs in turn, with a pulse.
 const SPARKLE = "✦";
 const SPARKLE_FRAMES = ["✦", "✧", "✶", "✧"];
@@ -597,7 +598,7 @@ export class ContextView {
       }
     }
     // Steps sit right above Prompts: the agent's plan of work as it goes.
-    if (runIn) children.push(...this.stepsSection({ address }));
+    if (runIn) children.push(...this.stepsSection({ agent: runIn, transcript }));
     // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
     const prompts = this.promptsSection({ agent: runIn, transcript });
     if (prompts.head) children.push(prompts.head);
@@ -696,16 +697,15 @@ export class ContextView {
     return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
   }
 
-  // Steps: the agent's high-level steps in order, on a line, each with its mark and time: ○ to do, a
-  // spinner running, ✓ done, ! blocked with the reason under it. The head counts the done ones.
-  // Without steps, one quiet line. With Reduce Motion on, the spinner and the ! stand still.
-  /** @param {{ address: string }} params @returns {any[]} */
-  stepsSection({ address }) {
+  // Steps: what the agent did since your last prompt, in order, on a line, each with its mark and time:
+  // ✓ done, a spinner on the newest while it works, ! while it needs you. The head counts them. Without
+  // a prompt yet, one quiet line. With Reduce Motion on, the spinner and the ! stand still.
+  /** @param {{ agent: AgentInfo, transcript: AgentTranscript }} params @returns {any[]} */
+  stepsSection({ agent, transcript }) {
     const t = themeColors();
-    const steps = readSteps(readStepsLabel(address));
-    const doneCount = steps.filter((step) => step.status === "done").length;
+    const { steps, hidden } = toSteps({ work: transcript.work, agentStatus: agent.status });
     const head = this.sectionHead({
-      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length > 0 ? `${doneCount}/${steps.length}` : "",
+      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length > 0 ? steps.length + hidden : "",
       isFolded: state.isStepsFolded, onToggle: () => { state.isStepsFolded = !state.isStepsFolded; },
     });
     if (state.isStepsFolded) return [head];
@@ -714,9 +714,14 @@ export class ContextView {
     }
     const canMove = state.isReducedMotion === false;
     const now = Date.now();
+    const rows = steps.map((step, index) => this.stepRow({ step, index, now, canMove }));
+    // The steps left out sit between the first one and the newest.
+    if (hidden > 0) {
+      rows.splice(1, 0, div().id("context-steps-hidden").flex_none().py(3).text_size(12).text_color(t.dim).child(`${hidden} more`));
+    }
     const list = v_flex().id("context-steps-list").relative().flex_none().mx(GUTTER).pl(STEP_INDENT)
       .child(div().absolute().left(STEP_LINE.left).top(STEP_LINE.inset).bottom(STEP_LINE.inset).w(STEP_LINE.width).bg(t.border))
-      .children(steps.map((step, index) => this.stepRow({ step, index, now, canMove })));
+      .children(rows);
     return [head, list];
   }
 

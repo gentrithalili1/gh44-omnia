@@ -16,13 +16,7 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
-The **Overview** tab follows the focused agent. Its **Steps** section, above Prompts, lists the agent's high-level steps in order: ○ to do, a spinner on the running one, ✓ done, and ! blocked with the reason under it, each with its time. Agents keep them with `omnia-steps` (the `omnia-agents.md` rule tells them when); without steps it says "Nothing running".
-
-```sh
-omnia-steps set "Read the code" "Add the hook" "Open the PR"
-omnia-steps step 1 doing   # done, blocked "<question>", todo
-omnia-steps clear
-```
+The **Overview** tab follows the focused agent. Its **Steps** section, above Prompts, shows what the agent did since your last prompt, read from its Claude transcript: your prompt, then each short note the agent wrote and each command it described, ✓ done and a spinner on the newest while it works (! while it needs you), each with its time. A new prompt starts a new list; before the first one it says "Nothing running".
 
 ## Terminals
 
@@ -111,7 +105,7 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | `gh44-omnia/` | The gallery entry, laid out like `~/.config/herdr-app` |
 | `gh44-omnia/layouts/gh44-omnia.json` | The layout |
 | `gh44-omnia/mods/` | `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the sidebar: spaces, agents and leads, running dev servers), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications) |
-| `gh44-omnia/bin/` | Agent commands linked into `~/.local/bin`: `omnia-child` (a lead's child agent, a pane in its tab), `omnia-row` (gives a lead's child panes equal widths; `omnia-child` runs it), `omnia-steps` (the agent's steps, shown in the Overview) and `omnia-work` (New agent's Auto: a worktree space in a repo from your repos folder) |
+| `gh44-omnia/bin/` | Agent commands linked into `~/.local/bin`: `omnia-child` (a lead's child agent, a pane in its tab), `omnia-row` (gives a lead's child panes equal widths; `omnia-child` runs it) and `omnia-work` (New agent's Auto: a worktree space in a repo from your repos folder) |
 | `gh44-omnia/rules/` | The `omnia-agents.md` rule for agents in Herdr, linked into `~/.claude/rules` |
 | `gh44-omnia/mods/gh44-agents/lead-brief.md` | What a lead is told the moment it becomes one: delegate every piece to a child, report as a table |
 | `gh44-omnia/keys.json` | The Omnia keys: cmd-1/2/3/4, cmd-w |

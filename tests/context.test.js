@@ -12,7 +12,7 @@ import {
   countPullRequestsToFix, toPromptNeedle, findPromptRow, countLaterSamePrompts, toTypedPrompt, getNewRows, countPromptRows, readPromptPage, NO_TRANSCRIPT,
   canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
 } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
-import { readSteps, getStepElapsedMs } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
+import { readWork, toSteps, getStepElapsedMs, MAX_STEPS, NO_WORK } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
 import {
   buildGatherPrompt, parseGather, toGatherOutcome, GATHER_TIMEOUT_MS, GATHER_MODEL, GATHER_ARGS,
 } from "../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs";
@@ -855,28 +855,77 @@ test("a prompt sent twice: the search skips the later copies, and stops at the c
 
 // ---------- Steps ----------
 
-test("readSteps reads omnia-steps' label in order, with each step's status, reason and times", () => {
-  const label = JSON.stringify({ steps: [
-    { title: "Read the code", status: "done", startedAt: 1000, endedAt: 61_000 },
-    { title: "Add the hook", status: "doing", startedAt: 61_000 },
-    { title: "Wire the view", status: "blocked", why: "Which tab?", startedAt: 90_000 },
-    { title: "Open the PR", status: "todo" },
-  ] });
-  assert.deepEqual(readSteps(label), [
-    { title: "Read the code", status: "done", why: "", startedAt: 1000, endedAt: 61_000 },
-    { title: "Add the hook", status: "doing", why: "", startedAt: 61_000, endedAt: null },
-    { title: "Wire the view", status: "blocked", why: "Which tab?", startedAt: 90_000, endedAt: null },
-    { title: "Open the PR", status: "todo", why: "", startedAt: null, endedAt: null },
-  ]);
+// Transcript lines as Claude Code writes them: a typed prompt, a slash command, the agent's notes and calls.
+/** @param {{ text: string, at: string, isMeta?: boolean }} params */
+const promptLine = ({ text, at, isMeta = false }) => JSON.stringify({ type: "user", timestamp: at, ...(isMeta ? { isMeta } : {}), message: { role: "user", content: text } });
+/** @param {{ parts: unknown[], at: string }} params */
+const assistantLine = ({ parts, at }) => JSON.stringify({ type: "assistant", timestamp: at, message: { role: "assistant", content: parts } });
+const note = (/** @type {string} */ text) => ({ type: "text", text });
+const call = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ input) => ({ type: "tool_use", id: "x", name, input });
+
+test("readWork keeps the last prompt and what the agent did after it: its notes' first sentence and its described calls", () => {
+  const text = [
+    promptLine({ text: "old task", at: "2026-12-08T10:00:00.000Z" }),
+    assistantLine({ parts: [note("Old work.")], at: "2026-12-08T10:01:00.000Z" }),
+    promptLine({ text: "<command-message>gh44-clarify</command-message>\n<command-name>/gh44-clarify</command-name>\n<command-args>THU-5091</command-args>", at: "2026-12-08T11:00:00.000Z" }),
+    promptLine({ text: "Base directory for this skill: …", at: "2026-12-08T11:00:00.100Z", isMeta: true }),
+    assistantLine({ parts: [call("ToolSearch", { query: "linear" }), call("Bash", { command: "git grep x", description: "Find all flag usages" })], at: "2026-12-08T11:00:05.000Z" }),
+    assistantLine({ parts: [call("Read", { file_path: "/a/b.ts" })], at: "2026-12-08T11:00:06.000Z" }),
+    assistantLine({ parts: [note("**Ticket read**; now checking the 4 flag branches. Then more.")], at: "2026-12-08T11:00:10.000Z" }),
+    assistantLine({ parts: [note("Ticket read; now checking the 4 flag branches.")], at: "2026-12-08T11:00:11.000Z" }),
+    assistantLine({ parts: [call("Skill", { skill: "grilling" })], at: "2026-12-08T11:00:20.000Z" }),
+    "{cut short",
+  ].join("\n");
+  assert.deepEqual(readWork(text), {
+    prompt: "/gh44-clarify THU-5091",
+    promptAt: Date.parse("2026-12-08T11:00:00.000Z"),
+    events: [
+      { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z") },
+      { title: "Ticket read; now checking the 4 flag branches", at: Date.parse("2026-12-08T11:00:10.000Z") },
+      { title: "Run /grilling", at: Date.parse("2026-12-08T11:00:20.000Z") },
+    ],
+  });
 });
 
-test("readSteps gives no steps for a missing or broken label, and skips steps it can't read", () => {
-  assert.deepEqual(readSteps(null), []);
-  assert.deepEqual(readSteps(""), []);
-  assert.deepEqual(readSteps("{not json"), []);
-  assert.deepEqual(readSteps(JSON.stringify({ steps: "no" })), []);
-  const label = JSON.stringify({ steps: [{ title: "", status: "todo" }, { title: "Ok", status: "finished" }, { title: "Kept", status: "todo", why: "only blocked keeps it" }, 7] });
-  assert.deepEqual(readSteps(label), [{ title: "Kept", status: "todo", why: "", startedAt: null, endedAt: null }]);
+test("readWork: a note from another agent is a prompt; Claude Code's own notices are not", () => {
+  const text = [
+    promptLine({ text: "fix the chip", at: "2026-12-08T11:00:00.000Z" }),
+    assistantLine({ parts: [note("Looking at the chip.")], at: "2026-12-08T11:00:01.000Z" }),
+    promptLine({ text: "<task-notification>done</task-notification>", at: "2026-12-08T11:00:02.000Z" }),
+    promptLine({ text: "<bash-stdout>ok</bash-stdout>", at: "2026-12-08T11:00:03.000Z" }),
+  ].join("\n");
+  assert.equal(readWork(text).prompt, "fix the chip");
+  assert.equal(readWork(text).events.length, 1);
+  const fromLead = promptLine({ text: '<hc from="t1">build tasks 1-3</hc>', at: "2026-12-08T12:00:00.000Z" });
+  assert.equal(readWork(`${text}\n${fromLead}`).prompt, "build tasks 1-3");
+  assert.deepEqual(readWork(`${text}\n${fromLead}`).events, []);
+});
+
+test("toSteps: Started first, the newest running while the agent works, blocked while it needs you, done otherwise", () => {
+  const work = { prompt: "/gh44-clarify THU-5091", promptAt: 1000, events: [{ title: "Read the ticket", at: 2000 }, { title: "Ask about the flag", at: 5000 }] };
+  const working = toSteps({ work, agentStatus: "working" });
+  assert.equal(working.hidden, 0);
+  assert.deepEqual(working.steps, [
+    { title: "Started: /gh44-clarify THU-5091", status: "done", why: "", startedAt: 1000, endedAt: 2000 },
+    { title: "Read the ticket", status: "done", why: "", startedAt: 2000, endedAt: 5000 },
+    { title: "Ask about the flag", status: "doing", why: "", startedAt: 5000, endedAt: null },
+  ]);
+  const blocked = toSteps({ work, agentStatus: "blocked" }).steps.at(-1);
+  assert.equal(blocked?.status, "blocked");
+  assert.equal(blocked?.why, "Needs you");
+  assert.equal(toSteps({ work, agentStatus: "idle" }).steps.at(-1)?.status, "done");
+  assert.equal(toSteps({ work: { ...work, events: [] }, agentStatus: "working" }).steps[0]?.status, "doing", "right after the prompt, Started runs");
+  assert.deepEqual(toSteps({ work: NO_WORK, agentStatus: "working" }), { steps: [], hidden: 0 });
+});
+
+test("toSteps keeps Started and the newest steps, and counts the ones left out between them", () => {
+  const events = Array.from({ length: MAX_STEPS + 3 }, (_, i) => ({ title: `Step ${i + 1}`, at: i + 2 }));
+  const { steps, hidden } = toSteps({ work: { prompt: "go", promptAt: 1, events }, agentStatus: "working" });
+  assert.equal(steps.length, MAX_STEPS);
+  assert.equal(hidden, 4);
+  assert.equal(steps[0]?.title, "Started: go");
+  assert.equal(steps[1]?.title, "Step 5");
+  assert.equal(steps.at(-1)?.title, `Step ${MAX_STEPS + 3}`);
 });
 
 test("getStepElapsedMs: a done step's duration, a running or blocked one's time so far, none for to do", () => {

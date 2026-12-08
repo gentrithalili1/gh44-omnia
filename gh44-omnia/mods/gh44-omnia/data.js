@@ -37,7 +37,6 @@ export const loadOncallConfig = pick(oncall.loadOncallConfig, async () => toDemo
 export const findAgentFor = pick(actions.findAgentFor, findDemoAgent);
 export const readFocusedTab = pick(context.readFocusedTab, () => demoContext.toFocusedTab(context.readFocusedTab()));
 export const readLinkLabels = pick(context.readLinkLabels, demoContext.readLinkLabels);
-export const readStepsLabel = pick(context.readStepsLabel, demoContext.readStepsLabel);
 export const loadTranscript = pick(context.loadTranscript, demoContext.loadTranscript);
 export const forgetTranscript = pick(context.forgetTranscript, () => {});
 export const loadLinkedTicket = pick(linear.loadIssue, demoContext.loadLinkedTicket);

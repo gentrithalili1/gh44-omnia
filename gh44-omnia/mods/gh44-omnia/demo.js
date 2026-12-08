@@ -258,6 +258,17 @@ const DEMO_TRANSCRIPT = {
   madePullRequests: [DEMO_PULL_REQUEST],
   slackReads: {},
   activity: { lastReply: "The promo code now survives a failed 3DS challenge; the e2e test covers card payments.", tools: ["Edit cart-store.ts", "Bash pnpm test cart"] },
+  // What the agent did since the prompt: the Steps.
+  work: {
+    prompt: `Pick up ${DEMO_TICKET}: the promo code is lost after a failed 3DS payment`,
+    promptAt: Date.now() - 14 * MINUTE_MS,
+    events: [
+      { title: "Read the checkout store and the 3DS return path", at: Date.now() - 13 * MINUTE_MS },
+      { title: "The promo code is cleared when the payment fails", at: Date.now() - 9 * MINUTE_MS },
+      { title: "Keep the promo code on retry", at: Date.now() - 6 * MINUTE_MS },
+      { title: "Run the cart tests", at: Date.now() - 2 * MINUTE_MS },
+    ],
+  },
 };
 
 // The demo ticket and PR as the Overview loads them: the lists' rows, with their text for the summary.
@@ -294,17 +305,6 @@ export const demoContext = {
   /** @param {import("./context/client.js").FocusedTab | null} focusedTab */
   toFocusedTab: (focusedTab) => (focusedTab ? { ...focusedTab, tabName: "plan", branch: "web-412-keep-promo-code", terminal: focusedTab.terminal ?? "demo" } : null),
   readLinkLabels: () => ({}),
-  // The demo agent's steps: two done, one running, two to do (its omnia.steps label).
-  readStepsLabel: () => {
-    const now = Date.now();
-    return JSON.stringify({ steps: [
-      { title: "Read the checkout code", status: "done", startedAt: now - 14 * MINUTE_MS, endedAt: now - 9 * MINUTE_MS },
-      { title: "Keep the promo code on retry", status: "done", startedAt: now - 9 * MINUTE_MS, endedAt: now - 3 * MINUTE_MS },
-      { title: "Test the retry path", status: "doing", startedAt: now - 3 * MINUTE_MS },
-      { title: "Check PayPal returns", status: "todo" },
-      { title: "Open the PR", status: "todo" },
-    ] });
-  },
   loadTranscript: async () => DEMO_TRANSCRIPT,
   loadLinkedTicket: async () => DEMO_LINKED_TICKET,
   loadLinkedPullRequest: async () => DEMO_LINKED_PULL_REQUEST,

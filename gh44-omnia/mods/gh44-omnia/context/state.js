@@ -51,11 +51,11 @@ const toText = (value) => (typeof value === "string" ? value : "");
 /** @typedef {{ lastReply: string, tools: string[] }} AgentActivity */
 // A terminal's transcript, its last activity, and its Claude session (the file's name), which keys a
 // summary without a ticket.
-/** @typedef {Transcript & { activity: AgentActivity, sessionId: string | null }} AgentTranscript */
+/** @typedef {Transcript & { activity: AgentActivity, work: Work, sessionId: string | null }} AgentTranscript */
 /** @type {AgentActivity} */
 export const NO_ACTIVITY = { lastReply: "", tools: [] };
 /** @type {AgentTranscript} */
-export const NO_TRANSCRIPT = { prompts: [], promptTimes: [], madePullRequests: [], slackReads: {}, activity: NO_ACTIVITY, sessionId: null };
+export const NO_TRANSCRIPT = { prompts: [], promptTimes: [], madePullRequests: [], slackReads: {}, activity: NO_ACTIVITY, work: { prompt: "", promptAt: null, events: [] }, sessionId: null };
 
 // One link (or a bare ticket ID) as the tab keeps it, or null.
 /** @param {string} text @returns {ParsedLink | null} */
@@ -970,41 +970,102 @@ export function readSendFailure(output) {
 
 // ---------- Steps ----------
 
-// The agent's high-level steps, as omnia-steps keeps them in its omnia.steps label: each one's title,
-// status, why it is blocked, and when it started and ended (ms).
+// What the agent did since your last prompt, as steps: the prompt, then each short note it wrote and
+// each call it described (a command's description, a skill, a sub-agent), from its transcript.
 /** @typedef {"todo" | "doing" | "done" | "blocked"} StepStatus */
 /** @typedef {{ title: string, status: StepStatus, why: string, startedAt: number | null, endedAt: number | null }} Step */
-export const STEPS_LABEL = "omnia.steps";
-/** @type {readonly StepStatus[]} */
-const STEP_STATUSES = ["todo", "doing", "done", "blocked"];
-
-/** @param {unknown} value @returns {StepStatus | null} */
-const toStepStatus = (value) => STEP_STATUSES.find((status) => status === value) ?? null;
+/** @typedef {{ title: string, at: number | null }} WorkEvent */
+/** @typedef {{ prompt: string, promptAt: number | null, events: WorkEvent[] }} Work */
+/** @type {Work} */
+export const NO_WORK = { prompt: "", promptAt: null, events: [] };
+const MAX_STEP = 90;
+// The steps shown: the first (Started) and the newest; the ones between are counted.
+export const MAX_STEPS = 8;
+// A note's first sentence: up to its first ".", "!" or "?" before a space, or its line end.
+const FIRST_SENTENCE = /^(.+?)(?:[.!?](?:\s|$)|\n|$)/;
 
 /** @param {unknown} value */
-const toTime = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const toMs = (value) => {
+  const ms = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
 
-// The label's steps, in order; none when it is missing or not omnia-steps' JSON. A step without a
-// title or with an unknown status is left out.
-/** @param {string | null} value @returns {Step[]} */
-export function readSteps(value) {
-  if (!value) return [];
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    return [];
+/** @param {string} text */
+const toStepTitle = (text) => {
+  const plain = text.replace(/[*_`#>]+/g, "").trim();
+  const sentence = FIRST_SENTENCE.exec(plain)?.[1] ?? plain;
+  return toShortLine({ text: sentence, max: MAX_STEP });
+};
+
+// A typed prompt as one line: a slash command keeps its name ("/gh44-clarify THU-5091").
+/** @param {string} content */
+const toPromptLine = (content) => {
+  if (SLASH_COMMAND.test(content)) {
+    const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(content)?.[1]?.trim() ?? "";
+    const args = (COMMAND_ARGS.exec(content)?.[1] ?? "").trim();
+    return toShortLine({ text: `${name} ${args}`, max: MAX_STEP });
   }
-  /** @type {Step[]} */
-  const steps = [];
-  for (const item of toList(toRecord(parsed).steps)) {
-    const step = toRecord(item);
-    const title = toText(step.title).trim();
-    const status = toStepStatus(step.status);
-    if (!title || !status) continue;
-    steps.push({ title, status, why: status === "blocked" ? toText(step.why).trim() : "", startedAt: toTime(step.startedAt), endedAt: toTime(step.endedAt) });
+  // A note from another agent (hc) is a prompt too; Claude Code's own notices are not.
+  const typed = toTypedPrompt(content) ?? HC_NOTE.exec(content)?.[1]?.trim() ?? "";
+  return typed ? toShortLine({ text: typed, max: MAX_STEP }) : "";
+};
+
+// A tool call as a step, only when it says what it is for.
+/** @param {{ name: string, input: Record<string, any> }} params */
+const toToolStep = ({ name, input }) => {
+  if (name === "Skill") return toText(input.skill) ? `Run /${toText(input.skill)}` : "";
+  return toStepTitle(toText(input.description));
+};
+
+// The transcript's lines from the last prompt on (client.js keeps them): the prompt, then its work.
+/** @param {string} text @returns {Work} */
+export function readWork(text) {
+  /** @type {Work} */
+  const work = { prompt: "", promptAt: null, events: [] };
+  for (const line of text.split("\n")) {
+    const entry = parseLine(line);
+    if (!entry) continue;
+    const content = entry.message?.content;
+    if (entry.type === "user" && typeof content === "string") {
+      if (entry.isMeta === true || entry.isCompactSummary === true || NOT_TYPED.test(content)) continue;
+      const prompt = toPromptLine(content);
+      if (!prompt) continue;
+      work.prompt = prompt;
+      work.promptAt = toMs(entry.timestamp);
+      work.events = [];
+      continue;
+    }
+    if (entry.type !== "assistant") continue;
+    const at = toMs(entry.timestamp);
+    for (const part of toList(content)) {
+      const title = part?.type === "text" ? toStepTitle(toText(part.text))
+        : part?.type === "tool_use" ? toToolStep({ name: toText(part.name), input: toRecord(part.input) }) : "";
+      // The same step said twice in a row is one.
+      if (title && work.events.at(-1)?.title !== title) work.events.push({ title, at });
+    }
   }
-  return steps;
+  return work;
+}
+
+// The steps to show: the prompt, then the work, oldest first. The newest one is running while the
+// agent works, blocked while it needs you, else done; the rest are done. Past MAX_STEPS, the first step
+// stays and the newest follow; hidden: how many were left out between them.
+/** @param {{ work: Work, agentStatus: import("herdr").Status | null }} params @returns {{ steps: Step[], hidden: number }} */
+export function toSteps({ work, agentStatus }) {
+  if (!work.prompt) return { steps: [], hidden: 0 };
+  const events = [{ title: `Started: ${work.prompt}`, at: work.promptAt }, ...work.events];
+  /** @type {StepStatus} */
+  const lastStatus = agentStatus === "working" ? "doing" : agentStatus === "blocked" ? "blocked" : "done";
+  const steps = events.map((event, index) => {
+    const isLast = index === events.length - 1;
+    const status = isLast ? lastStatus : "done";
+    return {
+      title: event.title, status, why: status === "blocked" ? "Needs you" : "",
+      startedAt: event.at, endedAt: isLast ? null : events[index + 1]?.at ?? null,
+    };
+  });
+  const hidden = Math.max(0, steps.length - MAX_STEPS);
+  return { steps: hidden > 0 ? [steps[0], ...steps.slice(hidden + 1)] : steps, hidden };
 }
 
 // How long a step took (done) or has run so far (doing, blocked); null for a todo or without a start.

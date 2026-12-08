@@ -5,7 +5,7 @@ import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
   readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
-  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure,
+  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, STEPS_LABEL,
 } from "./state.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
@@ -38,6 +38,13 @@ export function readLinkLabels(address) {
   const labels = terminals().find((t) => t.address === address)?.labels;
   if (!labels || typeof labels !== "object") return {};
   return Object.fromEntries(Object.entries(labels).filter(([key, value]) => key.startsWith("link.") && typeof value === "string"));
+}
+
+// The agent's steps label (omnia-steps), read live like its links; null when it has none.
+/** @param {string} address @returns {string | null} */
+export function readStepsLabel(address) {
+  const value = terminals().find((t) => t.address === address)?.labels?.[STEPS_LABEL];
+  return typeof value === "string" ? value : null;
 }
 
 // The interactive Claude Code session in a Herdr terminal: Claude

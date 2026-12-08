@@ -967,3 +967,59 @@ export function readSendFailure(output) {
   if (error.kind === "not_found") return { reason: "notFound", message };
   return { reason: "failed", message };
 }
+
+// ---------- Steps ----------
+
+// The agent's high-level steps, as omnia-steps keeps them in its omnia.steps label: each one's title,
+// status, why it is blocked, and when it started and ended (ms).
+/** @typedef {"todo" | "doing" | "done" | "blocked"} StepStatus */
+/** @typedef {{ title: string, status: StepStatus, why: string, startedAt: number | null, endedAt: number | null }} Step */
+export const STEPS_LABEL = "omnia.steps";
+/** @type {readonly StepStatus[]} */
+const STEP_STATUSES = ["todo", "doing", "done", "blocked"];
+
+/** @param {unknown} value @returns {StepStatus | null} */
+const toStepStatus = (value) => STEP_STATUSES.find((status) => status === value) ?? null;
+
+/** @param {unknown} value */
+const toTime = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+// The label's steps, in order; none when it is missing or not omnia-steps' JSON. A step without a
+// title or with an unknown status is left out.
+/** @param {string | null} value @returns {Step[]} */
+export function readSteps(value) {
+  if (!value) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return [];
+  }
+  /** @type {Step[]} */
+  const steps = [];
+  for (const item of toList(toRecord(parsed).steps)) {
+    const step = toRecord(item);
+    const title = toText(step.title).trim();
+    const status = toStepStatus(step.status);
+    if (!title || !status) continue;
+    steps.push({ title, status, why: status === "blocked" ? toText(step.why).trim() : "", startedAt: toTime(step.startedAt), endedAt: toTime(step.endedAt) });
+  }
+  return steps;
+}
+
+// How long a step took (done) or has run so far (doing, blocked); null for a todo or without a start.
+/** @param {{ step: Step, now: number }} params @returns {number | null} */
+export function getStepElapsedMs({ step, now }) {
+  if (step.startedAt === null) return null;
+  switch (step.status) {
+    case "todo": return null;
+    case "done": return step.endedAt === null ? null : Math.max(0, step.endedAt - step.startedAt);
+    case "doing":
+    case "blocked": return Math.max(0, now - step.startedAt);
+    default: {
+      /** @type {never} */
+      const unknownStatus = step.status;
+      return unknownStatus;
+    }
+  }
+}

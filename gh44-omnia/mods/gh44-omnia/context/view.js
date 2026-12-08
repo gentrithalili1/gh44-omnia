@@ -5,22 +5,23 @@
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
 // PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
 // actions run in the agent; docs and Slack threads are rows in the same look. Then the detail: the
-// prompts you wrote (a click scrolls the agent's terminal to one) and ✦ Summary, which runs haiku
-// only on a click and is saved per agent.
+// steps it keeps with omnia-steps (its omnia.steps label), the prompts you wrote (a click scrolls the
+// agent's terminal to one) and ✦ Summary, which runs haiku only on a click and is saved per agent.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
 import { familyIcon, isOmniaIconsShown } from "../crewIcon.js";
-import { icon, palette, MONO_FONT, GUTTER } from "../ui.js";
+import { icon, palette, themeColors, MONO_FONT, GUTTER } from "../ui.js";
 import { formatClock, formatElapsed } from "../row-action.js";
 import {
   findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, toSummaryText, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
+  readSteps, getStepElapsedMs,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
-  loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion,
+  loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion, readStepsLabel,
 } from "../data.js";
 
 /** @typedef {import("./state.js").AgentLinks} AgentLinks */
@@ -69,6 +70,15 @@ const HEADLINE_BAR_HEIGHT = 12;
 const GLINT_WIDTH = 96;
 const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
 const GLINT_OPACITY = 0.22;
+// Steps: the section's name, the spinner on the running step (the panel's own), and a blocked step's ! pulse.
+const STEPS_TITLE = "Steps";
+const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
+const SPINNER_PERIOD_MS = 900;
+const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
+const STEP_MARK = 14;
+// The line through the marks: the list's left padding, and the line's offset and width in it.
+const STEP_INDENT = 22;
+const STEP_LINE = { left: 6, width: 1.5, inset: 9 };
 
 // Kept at module scope, so a new panel copy shows the last answers at once.
 const state = {
@@ -128,6 +138,8 @@ const state = {
   copiedSummary: null,
   // The Prompts section: folded by default; all prompts or the newest PROMPTS_SHOWN.
   isPromptsOpen: false,
+  // The Steps section: open by default.
+  isStepsFolded: false,
   isShowingAllPrompts: false,
   // The OS's Reduce Motion: null until read, once. While unknown, nothing moves.
   /** @type {boolean | null} */
@@ -586,6 +598,8 @@ export class ContextView {
         children.push(row.element);
       }
     }
+    // Steps sit right above Prompts: the agent's plan of work as it goes.
+    if (runIn) children.push(...this.stepsSection({ address }));
     // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
     const prompts = this.promptsSection({ agent: runIn, transcript });
     if (prompts.head) children.push(prompts.head);
@@ -682,6 +696,69 @@ export class ContextView {
     const rows = shown.map((index) => this.promptRow({ agent, prompts, index, at: promptTimes[index] ?? null, now }));
     const hidden = newestFirst.length - shown.length;
     return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
+  }
+
+  // Steps: the agent's high-level steps in order, on a line, each with its mark and time: ○ to do, a
+  // spinner running, ✓ done, ! blocked with the reason under it. The head counts the done ones.
+  // Without steps, one quiet line. With Reduce Motion on, the spinner and the ! stand still.
+  /** @param {{ address: string }} params @returns {any[]} */
+  stepsSection({ address }) {
+    const t = themeColors();
+    const steps = readSteps(readStepsLabel(address));
+    const doneCount = steps.filter((step) => step.status === "done").length;
+    const head = this.sectionHead({
+      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length > 0 ? `${doneCount}/${steps.length}` : "",
+      isFolded: state.isStepsFolded, onToggle: () => { state.isStepsFolded = !state.isStepsFolded; },
+    });
+    if (state.isStepsFolded) return [head];
+    if (steps.length === 0) {
+      return [head, div().id("context-steps-empty").flex_none().px(GUTTER).py(2).text_size(12.5).text_color(t.dim).child("Nothing running")];
+    }
+    const canMove = state.isReducedMotion === false;
+    const now = Date.now();
+    const list = v_flex().id("context-steps-list").relative().flex_none().mx(GUTTER).pl(STEP_INDENT)
+      .child(div().absolute().left(STEP_LINE.left).top(STEP_LINE.inset).bottom(STEP_LINE.inset).w(STEP_LINE.width).bg(t.border))
+      .children(steps.map((step, index) => this.stepRow({ step, index, now, canMove })));
+    return [head, list];
+  }
+
+  /** @param {{ step: import("./state.js").Step, index: number, now: number, canMove: boolean }} params */
+  stepRow({ step, index, now, canMove }) {
+    const t = themeColors();
+    const elapsed = getStepElapsedMs({ step, now });
+    const isCurrent = step.status === "doing" || step.status === "blocked";
+    const titleColor = isCurrent ? t.foreground : step.status === "done" ? t.muted : t.dim;
+    return h_flex().id(`context-step-${index}`).relative().flex_none().py(3).gap(8).items_start()
+      .child(div().absolute().left(-STEP_INDENT).top(4).child(this.stepMark({ status: step.status, canMove })))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(12.5).line_height(1.4).text_color(titleColor).when(isCurrent, (el) => el.font_medium()).child(step.title))
+        .when(Boolean(step.why), (el) => el.child(div().text_size(11.5).line_height(1.4).text_color(palette(t).warning).child(step.why))))
+      .when(elapsed !== null, (el) => el.child(div().flex_none().pt(1).font_family(MONO_FONT).text_size(11)
+        .text_color(step.status === "doing" ? t.accent : t.dim).child(formatElapsed(elapsed ?? 0))));
+  }
+
+  // A step's mark, on the panel's background so it covers the line.
+  /** @param {{ status: import("./state.js").StepStatus, canMove: boolean }} params */
+  stepMark({ status, canMove }) {
+    const t = themeColors();
+    const box = div().size(STEP_MARK).flex().items_center().justify_center().rounded(STEP_MARK).bg(t.background);
+    switch (status) {
+      case "todo": return box.border(1.5).border_color(t.dim).tooltip("To do");
+      case "doing": {
+        const spinner = svg(SPINNER_ICON).size(STEP_MARK).text_color(t.accent);
+        return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
+      }
+      case "done": return box.bg(palette(t).success).tooltip("Done").child(svg(icon("check")).size(10).text_color(t.background));
+      case "blocked": {
+        const mark = box.bg(palette(t).warning).tooltip("Blocked").child(div().text_size(10).font_bold().text_color(t.background).child("!"));
+        return canMove ? mark.loop("opacity", BLOCKED_PULSE) : mark;
+      }
+      default: {
+        /** @type {never} */
+        const unknownStatus = status;
+        return unknownStatus;
+      }
+    }
   }
 
   // A list row of the Prompts section: selected like the other rows, run by Enter or a click.
@@ -945,7 +1022,7 @@ export class ContextView {
   }
 
   // A section's head: its icon, name and count over its rows; a click folds them.
-  /** @param {{ id: string, iconName: string, family?: import("../crew.js").FamilyKind, title: string, count: number, isFolded: boolean, onToggle: () => void }} params */
+  /** @param {{ id: string, iconName: string, family?: import("../crew.js").FamilyKind, title: string, count: number | string, isFolded: boolean, onToggle: () => void }} params */
   sectionHead({ id, iconName, family, title, count, isFolded, onToggle }) {
     const t = theme();
     return h_flex().id(id).flex_none().px(GUTTER).pt(14).pb(6).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)

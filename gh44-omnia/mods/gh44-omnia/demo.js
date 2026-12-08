@@ -294,6 +294,17 @@ export const demoContext = {
   /** @param {import("./context/client.js").FocusedTab | null} focusedTab */
   toFocusedTab: (focusedTab) => (focusedTab ? { ...focusedTab, tabName: "plan", branch: "web-412-keep-promo-code", terminal: focusedTab.terminal ?? "demo" } : null),
   readLinkLabels: () => ({}),
+  // The demo agent's steps: two done, one running, two to do (its omnia.steps label).
+  readStepsLabel: () => {
+    const now = Date.now();
+    return JSON.stringify({ steps: [
+      { title: "Read the checkout code", status: "done", startedAt: now - 14 * MINUTE_MS, endedAt: now - 9 * MINUTE_MS },
+      { title: "Keep the promo code on retry", status: "done", startedAt: now - 9 * MINUTE_MS, endedAt: now - 3 * MINUTE_MS },
+      { title: "Test the retry path", status: "doing", startedAt: now - 3 * MINUTE_MS },
+      { title: "Check PayPal returns", status: "todo" },
+      { title: "Open the PR", status: "todo" },
+    ] });
+  },
   loadTranscript: async () => DEMO_TRANSCRIPT,
   loadLinkedTicket: async () => DEMO_LINKED_TICKET,
   loadLinkedPullRequest: async () => DEMO_LINKED_PULL_REQUEST,

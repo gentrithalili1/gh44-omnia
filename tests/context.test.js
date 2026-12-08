@@ -12,6 +12,7 @@ import {
   countPullRequestsToFix, toPromptNeedle, findPromptRow, countLaterSamePrompts, toTypedPrompt, getNewRows, countPromptRows, readPromptPage, NO_TRANSCRIPT,
   canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
 } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
+import { readSteps, getStepElapsedMs } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
 import {
   buildGatherPrompt, parseGather, toGatherOutcome, GATHER_TIMEOUT_MS, GATHER_MODEL, GATHER_ARGS,
 } from "../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs";
@@ -850,4 +851,42 @@ test("a prompt sent twice: the search skips the later copies, and stops at the c
   assert.equal(first.screen[first.row], "❯ status");
   assert.equal(pageToPrompt({ chat, view, needle: "status", skip: 2 }).page.status, "top");
   assert.equal(pageToPrompt({ chat, view, needle: "gone", skip: 0 }).page.status, "top");
+});
+
+// ---------- Steps ----------
+
+test("readSteps reads omnia-steps' label in order, with each step's status, reason and times", () => {
+  const label = JSON.stringify({ steps: [
+    { title: "Read the code", status: "done", startedAt: 1000, endedAt: 61_000 },
+    { title: "Add the hook", status: "doing", startedAt: 61_000 },
+    { title: "Wire the view", status: "blocked", why: "Which tab?", startedAt: 90_000 },
+    { title: "Open the PR", status: "todo" },
+  ] });
+  assert.deepEqual(readSteps(label), [
+    { title: "Read the code", status: "done", why: "", startedAt: 1000, endedAt: 61_000 },
+    { title: "Add the hook", status: "doing", why: "", startedAt: 61_000, endedAt: null },
+    { title: "Wire the view", status: "blocked", why: "Which tab?", startedAt: 90_000, endedAt: null },
+    { title: "Open the PR", status: "todo", why: "", startedAt: null, endedAt: null },
+  ]);
+});
+
+test("readSteps gives no steps for a missing or broken label, and skips steps it can't read", () => {
+  assert.deepEqual(readSteps(null), []);
+  assert.deepEqual(readSteps(""), []);
+  assert.deepEqual(readSteps("{not json"), []);
+  assert.deepEqual(readSteps(JSON.stringify({ steps: "no" })), []);
+  const label = JSON.stringify({ steps: [{ title: "", status: "todo" }, { title: "Ok", status: "finished" }, { title: "Kept", status: "todo", why: "only blocked keeps it" }, 7] });
+  assert.deepEqual(readSteps(label), [{ title: "Kept", status: "todo", why: "", startedAt: null, endedAt: null }]);
+});
+
+test("getStepElapsedMs: a done step's duration, a running or blocked one's time so far, none for to do", () => {
+  const now = 100_000;
+  /** @param {Partial<import("../gh44-omnia/mods/gh44-omnia/context/state.js").Step>} step */
+  const at = (step) => getStepElapsedMs({ step: { title: "x", status: "todo", why: "", startedAt: null, endedAt: null, ...step }, now });
+  assert.equal(at({ status: "done", startedAt: 10_000, endedAt: 70_000 }), 60_000);
+  assert.equal(at({ status: "doing", startedAt: 40_000 }), 60_000);
+  assert.equal(at({ status: "blocked", startedAt: 90_000 }), 10_000);
+  assert.equal(at({ status: "todo" }), null);
+  assert.equal(at({ status: "doing" }), null, "no start, no time");
+  assert.equal(at({ status: "done", startedAt: 10_000 }), null, "no end, no time");
 });

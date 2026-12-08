@@ -1,12 +1,20 @@
 // Look pieces the panel and its settings view share.
 import { div } from "gpui-kit";
+import { theme } from "herdr";
 
 /** @param {string} name */
 export const icon = (name) => `mods/gh44-omnia/icons/${name}.svg`;
 
 // One meaning per color, everywhere in the panel. Accent is for buttons only.
-/** @param {Record<string, string>} t @returns {Record<string, string>} */
+// Generic, so typed colors (themeColors) stay typed.
+/** @template {string} C @param {Record<string, C>} t @returns {Record<string, C>} */
 export const palette = (t) => ({ success: t.ansi2, danger: t.ansi1, warning: t.ansi3, neutral: t.dim, quiet: t.muted });
+
+// The theme's colors typed the way gpui takes them ("#rrggbb"; theme() types them as plain strings).
+// A color that is not one is left out.
+/** @param {[string, string]} entry @returns {entry is [string, `#${string}`]} */
+const isHexEntry = (entry) => entry[1].startsWith("#");
+export const themeColors = () => Object.fromEntries(Object.entries(theme()).filter(isHexEntry));
 
 // PR numbers in the terminal's font.
 export const MONO_FONT = "Lilex";

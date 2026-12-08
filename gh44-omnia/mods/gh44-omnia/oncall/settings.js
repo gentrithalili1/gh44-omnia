@@ -605,7 +605,7 @@ export class OncallSettings {
         children: this.profileRows(config),
       })] : []),
       bay({ title: "My domain", description: this.stepText("domain").help, children: this.domainRows(config) }),
-      bay({ title: "Notify me when…", description: "Plain language. The AI checks every issue against these. With none on, any real defect counts.", children: this.ruleRows({ config, list: "nudgeRules" }) }),
+      bay({ title: "Notify me when…", description: "Plain language. The AI checks every issue against these. With none on, every issue in your domain that passes the never rules notifies you, filtered by the severities you pick.", children: this.ruleRows({ config, list: "nudgeRules" }) }),
       bay({ title: "Never notify me for…", description: "Checked before the rules above. A match never notifies you.", children: this.ruleRows({ config, list: "neverRules" }) }),
       bay({ title: "Before the AI", children: this.checkRows(config) }),
       bay({ title: "Triage", children: this.triageRows(config) }),

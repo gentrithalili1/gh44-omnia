@@ -87,12 +87,13 @@ const formatRules = (rules) => {
 
 // What every triage must do, whichever skill guides the investigation: stay read only, apply
 // the engineer's domain and rules, and end with the verdict line the service reads.
-// What "matches" means. With no nudge rules it is only in the domain and not noise: severity
-// alone decides the nudge, so a real low or medium issue must still match.
+// What "matches" means. With no nudge rules there is no judgement of how real or bad it is: in
+// the domain, no never rule fits and the SDK noise rules don't cover it. Severity alone decides
+// the nudge, so a low or medium issue must still match.
 /** @param {boolean} hasNudgeRules */
 const getMatchRule = (hasNudgeRules) => (hasNudgeRules
   ? '- "Nudge me when" rules are set: it matches only when one of them fits.'
-  : '- No "Nudge me when" rules are set: it matches whenever it is in the domain (or no domain is given) and is not noise. Do not weigh severity, volume or reach here: a real low or medium issue still matches. Severity alone decides whether the engineer gets nudged.');
+  : '- No "Nudge me when" rules are set: it matches when it is in the domain (or no domain is given), no "Never nudge me for" rule fits, and the repo\'s SDK noise rules do not cover it. Nothing else counts: do not judge whether it is a real defect, and do not weigh severity, volume or reach. A low or medium issue still matches. Report the severity; the engineer\'s picked severities alone decide the nudge.');
 
 /** @param {{ tracker: string, hasNudgeRules: boolean }} params */
 const getInstructions = ({ tracker, hasNudgeRules }) => `You triage one ${tracker} issue for an on-call engineer. Answer one question: does this person need to act on it now?

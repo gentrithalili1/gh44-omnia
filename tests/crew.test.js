@@ -223,7 +223,7 @@ test("a space's status is its loudest live agent's: needs you > error > working 
 
 test("a space's square keeps its colour; a white mark shows its status in the picked style; only working and needs you move", () => {
   const marks = {
-    minimal: { idle: ["space-ring-idle"], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-needs"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] },
+    minimal: { idle: [], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-needs"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] },
     astronaut: { idle: ["space-screen", "space-line"], working: ["space-screen", "space-line", "space-blip"], needs: ["space-screen", "space-line-needs"], done: ["space-screen", "space-console-tick"], error: ["space-screen", "space-zigzag"], none: ["space-screen", "space-line"] },
   };
   for (const style of STYLES) for (const spaceState of SPACE_STATES) {

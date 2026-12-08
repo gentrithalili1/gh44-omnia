@@ -363,7 +363,7 @@ export const getSpaceStates = ({ agents }) => {
   return states;
 };
 
-// The white mark on a space's square, by style. Minimalist: a ring (faint idle, an arc spinning working,
+// The white mark on a space's square, by style. Minimalist: nothing idle, else a ring (an arc spinning working,
 // pulsing needs you, a tick done, an x error, dashed none). Astronaut: a navy console screen with a
 // readout (a flat line idle, a blip running across working, blinking needs you, a tick done, a zigzag
 // error, a faint line none).
@@ -373,7 +373,8 @@ const getSpaceMark = ({ state, style }) => {
   const blink = loop("opacity", 0.2, 1, 700);
   if (style === "minimal") {
     switch (state) {
-      case "idle": return [white("space-ring-idle", { opacity: 0.7 })];
+      // Idle: the plain square, no mark.
+      case "idle": return [];
       case "working": return [white("space-ring-idle", { opacity: 0.3 }), white("space-ring-arc", { motions: [spin(1100)] })];
       case "needs": return [white("space-ring-needs", { motions: [blink] })];
       case "done": return [white("space-ring-tick")];

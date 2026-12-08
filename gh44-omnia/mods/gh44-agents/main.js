@@ -68,10 +68,6 @@ const SUB_AGENT_ICON = 16;
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
-// A lead with something under it reads as a nested header: its chevron where a header's sits (ROW_INSET
-// into its column; the 16px box is 2px wider each side than the 12px glyph), its icon TREE_STEP further,
-// where a header's mark sits.
-const FOLD_CHEVRON_LEFT = ROW_INSET - 12 - 2;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
 // ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
@@ -97,6 +93,10 @@ const ROW_LABEL_TEXT = 11;
 // end and the icon (or a lead's chevron), the same on every row.
 const ROW_INSET = 16;
 const ELBOW_GAP = 5;
+// A lead with something under it reads as a nested header: its chevron where a header's sits (ROW_INSET
+// into its column; the 16px box is 2px wider each side than the 12px glyph), its icon TREE_STEP further,
+// where a header's mark sits.
+const FOLD_CHEVRON_LEFT = ROW_INSET - 12 - 2;
 const MENU_WIDTH = 240;
 // A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
 const MENU_ROW = 28;

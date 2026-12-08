@@ -553,9 +553,9 @@ export class ContextView {
     else state.foldedSections.add(kind);
   }
 
-  // Status first: the header (status, tab, branch) and the headline, fixed above the list. Then the
-  // links, a head per kind over its rows (all direct children of the list, so the keyboard can scroll
-  // to a row), then the detail: Prompts and ✦ Summary. Only sections with data show; with no tab, or
+  // Status first: the header (status, tab, branch) and the headline, fixed above the list. Then Steps
+  // and Prompts, then the links, a head per kind over its rows (all direct children of the list, so the
+  // keyboard can scroll to a row), then ✦ Summary. Only sections with data show; with no tab, or
   // a tab with neither an agent nor links, one quiet line.
   render() {
     const { focusedTab, address, links, transcript, summaryKey } = this.focusedLinks();
@@ -585,6 +585,16 @@ export class ContextView {
     const children = [];
     /** @type {(OverviewRow & { index: number })[]} */
     const selectable = [];
+    // Steps first, right above Prompts: the agent's plan of work as it goes.
+    if (runIn) children.push(...this.stepsSection({ agent: runIn, transcript }));
+    // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
+    const prompts = this.promptsSection({ agent: runIn, transcript });
+    if (prompts.head) children.push(prompts.head);
+    for (const row of prompts.rows) {
+      selectable.push({ ...row, index: children.length });
+      children.push(row.element);
+    }
+    // Links under the prompts: a head per kind over its rows.
     for (const section of sections.filter((s) => s.rows.length > 0)) {
       const isFolded = state.foldedSections.has(section.kind);
       const head = getSectionHead(section.kind);
@@ -596,15 +606,6 @@ export class ContextView {
         selectable.push({ ...row, index: children.length });
         children.push(row.element);
       }
-    }
-    // Steps sit right above Prompts: the agent's plan of work as it goes.
-    if (runIn) children.push(...this.stepsSection({ agent: runIn, transcript }));
-    // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
-    const prompts = this.promptsSection({ agent: runIn, transcript });
-    if (prompts.head) children.push(prompts.head);
-    for (const row of prompts.rows) {
-      selectable.push({ ...row, index: children.length });
-      children.push(row.element);
     }
     if (hasTranscript) children.push(this.summarySection({ key: summaryKey, links, transcript }));
     this.hub.visible.context = selectable;

@@ -524,9 +524,10 @@ export const toHeadlineInput = ({ branch, ticket, transcript, pullRequests }) =>
   pullRequests,
 });
 
-// The input's hash, which a saved headline keeps: the same hash, no new run.
+// The input's hash, which a saved headline keeps: the same hash, no new run. Only the task counts
+// (branch, ticket, prompts), so a turn's reply, tools or PR state do not remake the goal.
 /** @param {HeadlineInput} input */
-export const getHeadlineHash = (input) => hashText(JSON.stringify(input));
+export const getHeadlineHash = ({ branch, ticket, prompts }) => hashText(JSON.stringify({ branch, ticket, prompts }));
 
 // A PR's state in a few words, or null when there is nothing to say.
 /** @param {HeadlinePullRequest} pr */

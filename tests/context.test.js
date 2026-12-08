@@ -690,7 +690,7 @@ test("the headline reads your prompts and lead notes, not Claude Code's own mess
   assert.deepEqual(getHeadlineFallback(input), { goal: "Add the copy button", progress: null });
 });
 
-test("the headline input keeps the last 3 prompts and no status; its hash changes with a prompt, a reply or a PR", () => {
+test("the headline input keeps the last 3 prompts and no status; its hash changes with the task only (prompts, ticket, branch)", () => {
   const transcript = { ...NO_TRANSCRIPT, prompts: ["a", "b", "c", "d"], activity: { lastReply: "one", tools: [] } };
   const input = toHeadlineInput({ branch: null, ticket: null, transcript, pullRequests: [] });
   assert.deepEqual(input.prompts, ["b", "c", "d"]);
@@ -698,9 +698,10 @@ test("the headline input keeps the last 3 prompts and no status; its hash change
   const base = getHeadlineHash(input);
   assert.match(base, /^[0-9a-f]{8}$/);
   assert.equal(getHeadlineHash({ ...input }), base, "the same input, the same hash: no new run");
-  assert.notEqual(getHeadlineHash({ ...input, lastReply: "two" }), base);
+  assert.equal(getHeadlineHash({ ...input, lastReply: "two" }), base, "a new turn keeps the goal");
+  assert.equal(getHeadlineHash({ ...input, pullRequests: [OPEN_PR] }), base, "a PR's state keeps the goal");
   assert.notEqual(getHeadlineHash({ ...input, prompts: ["c", "d", "e"] }), base);
-  assert.notEqual(getHeadlineHash({ ...input, pullRequests: [OPEN_PR] }), base);
+  assert.notEqual(getHeadlineHash({ ...input, ticket: "ABC-1" }), base);
 });
 
 test("the headline prompt asks for goal, then progress and next step or blocker, never the status, with the prompts as data", () => {

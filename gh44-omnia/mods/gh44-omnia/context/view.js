@@ -1,7 +1,7 @@
 // The Overview tab (id: context): what the focused agent is doing and every link it works with.
-// On top, a header (the agent's status, tab and branch) and a headline: the goal, then progress and the
-// next step or blocker, from haiku over the last prompts and activity, made when the tab opens on the
-// agent and that input changed, else lines made without AI.
+// On top, a header (tab and branch) and a headline: the goal, from haiku over the last prompts and
+// activity, made when the tab opens on the agent and its task changed, else a line made without AI. It
+// stays still while the agent works: its status shows in the sidebar and in Steps.
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
 // PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
 // actions run in the agent; docs and Slack threads are rows in the same look. Then the detail: the
@@ -63,10 +63,9 @@ const PROMPTS_SHOWN = 8;
 // How long the summary's copy button shows its check.
 const COPIED_MS = 1500;
 const MAX_PROMPT_TIP = 600;
-const STATUS_DOT = 7;
 const BRANCH_MAX_WIDTH = 190;
-// The first headline's loading look: two bars a glint sweeps across, at their own pace.
-const HEADLINE_BARS = /** @type {const} */ ([{ width: "94%", period: 1500 }, { width: "58%", period: 1900 }]);
+// The first headline's loading look: a bar the size of the goal line, a glint sweeping it.
+const HEADLINE_BARS = /** @type {const} */ ([{ width: "94%", period: 1500 }]);
 const HEADLINE_BAR_HEIGHT = 12;
 const GLINT_WIDTH = 96;
 const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
@@ -553,7 +552,7 @@ export class ContextView {
     else state.foldedSections.add(kind);
   }
 
-  // Status first: the header (status, tab, branch) and the headline, fixed above the list. Then Steps
+  // Status first: the header (tab, branch) and the headline, fixed above the list. Then Steps
   // and Prompts, then the links, a head per kind over its rows (all direct children of the list, so the
   // keyboard can scroll to a row), then ✦ Summary. Only sections with data show; with no tab, or
   // a tab with neither an agent nor links, one quiet line.
@@ -618,8 +617,8 @@ export class ContextView {
       .when(IS_SEND_SHOWN && (hasLinks || Boolean(gather)), (el) => el.child(this.sendFooter({ focusedTab, links, gather, hasLinks })));
   }
 
-  // The header: the agent's status, its tab and branch on one line, then the headline: the goal, and the
-  // progress and next step or blocker under it when there is one. A remote agent says its machine.
+  // The header: the tab and branch on one line, then the headline: the goal. No status cue and no
+  // per-turn progress: it changes only when the task does. A remote agent says its machine.
   /**
    * @param {{ focusedTab: FocusedTab, address: string, links: AgentLinks, transcript: AgentTranscript, summaryKey: string, isRemote: boolean }} params
    */
@@ -632,7 +631,6 @@ export class ContextView {
     const isFirstRun = isRunning && !headline;
     const canMove = state.isReducedMotion === false;
     const statusLine = h_flex().id("context-status").gap(8).items_center().min_w(0)
-      .children(this.statusCue({ status: focusedTab.agent?.status ?? null, canMove }))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(focusedTab.tabName))
       .when(Boolean(focusedTab.branch), (el) => el.child(h_flex().id("context-branch").flex_none().max_w(BRANCH_MAX_WIDTH).gap(4).items_center()
         .text_color(t.dim).tooltip(focusedTab.branch ?? "")
@@ -641,34 +639,13 @@ export class ContextView {
     return v_flex().id("context-header").flex_none().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
       .child(statusLine)
       .when(isFirstRun, (el) => el.child(this.headlineLoading({ canMove })))
-      .when(!isFirstRun && lines !== null, (el) => el.child(v_flex().id("context-headline").gap(2)
-        .child(div().text_size(14.5).line_height(1.4).font_medium().text_color(t.foreground).child(lines?.goal ?? ""))
-        .when(Boolean(lines?.progress), (block) => block.child(div().id("context-headline-progress").text_size(12.5).line_height(1.45).text_color(t.muted)
-          .child(lines?.progress ?? "")))))
+      .when(!isFirstRun && lines !== null, (el) => el.child(div().id("context-headline")
+        .text_size(14.5).line_height(1.4).font_medium().text_color(t.foreground).child(lines?.goal ?? "")))
       .when(isRemote, (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`On ${getMachine(address)}`)));
   }
 
-  // The agent's state, without words: a working agent's ✦ cycles and pulses (still with Reduce Motion);
-  // one that needs you gets a red dot. Idle, done or no agent: nothing.
-  /** @param {{ status: import("herdr").Status | null, canMove: boolean }} params @returns {any[]} */
-  statusCue({ status, canMove }) {
-    const t = theme();
-    switch (status) {
-      case "working": return [div().id("context-working").flex_none().tooltip("Working").child(this.sparkle({ isRunning: canMove, size: 12 }))];
-      case "blocked": return [div().id("context-blocked").flex_none().size(STATUS_DOT).rounded(STATUS_DOT).bg(palette(t).danger).tooltip("Needs you")];
-      case "done":
-      case "idle":
-      case null: return [];
-      default: {
-        /** @type {never} */
-        const unknownStatus = status;
-        return unknownStatus;
-      }
-    }
-  }
-
-  // The first headline loading: two bars where the line will be, an accent glint sweeping each at its own
-  // pace. With Reduce Motion on, the bars stand still.
+  // The first headline loading: a bar where the goal will be, an accent glint sweeping it. With Reduce
+  // Motion on, the bar stands still.
   /** @param {{ canMove: boolean }} params */
   headlineLoading({ canMove }) {
     const t = theme();

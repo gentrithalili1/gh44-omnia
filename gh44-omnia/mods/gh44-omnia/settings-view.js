@@ -476,7 +476,7 @@ export class SettingsView {
           toggleRow({ id: "context", label: "Show the Overview tab", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
           toggleRow({
             id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline,
-            help: "The focused agent's goal, then its progress and next step or blocker, from haiku. Made when you open the Overview on an agent, only if anything changed. Off: the last prompt.",
+            help: "The focused agent's goal, from haiku. Made when you open the Overview on an agent, only if its task changed. Off: the last prompt.",
             onToggle: () => this.patchSettings({ shouldAutoHeadline: !settings.shouldAutoHeadline }),
           }),
           controlRow({ id: "context-headline-usage", label: "Headline runs today", help: getHeadlineUsageText(this.headlineUsage) }),

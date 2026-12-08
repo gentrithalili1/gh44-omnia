@@ -4,8 +4,10 @@
 
 /** @typedef {import("../config.js").RepoProfile} RepoProfile */
 /** @typedef {import("../providers/catalog.js").Provider} Provider */
-// noiseRules: each noise key of the provider's SDK setup (ignoreErrors, denyUrls…) and its patterns.
-/** @typedef {{ codeowners: string, codeownersPath: string | null, setupFiles: string[], noiseRules: Record<string, string[]>, spreads: string[] }} RepoFacts */
+// noiseRules: each noise key of the provider's SDK setup (ignoreErrors, denyUrls…) and its patterns,
+// merged over all setup files. noiseRulesByFile: the same per setup file, only files that have some.
+/** @typedef {Record<string, string[]>} NoiseRules */
+/** @typedef {{ codeowners: string, codeownersPath: string | null, setupFiles: string[], noiseRules: NoiseRules, noiseRulesByFile: Record<string, NoiseRules>, spreads: string[] }} RepoFacts */
 
 export const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 // The SDK setup files read, at most: found with the provider's git grep pattern, tests left out.
@@ -57,23 +59,52 @@ export function extractArrayPatterns({ source, key }) {
   return { patterns, spreads };
 }
 
-// The noise rules of the SDK setup files under each key, each pattern once.
-/** @param {{ files: { path: string, source: string }[], keys: readonly string[] }} params @returns {Pick<RepoFacts, "noiseRules" | "spreads">} */
+/** @param {string[]} list */
+const unique = (list) => [...new Set(list.filter(Boolean))].slice(0, MAX_PATTERNS);
+
+// The noise rules of the SDK setup files under each key, each pattern once: merged, and per file.
+/** @param {{ files: { path: string, source: string }[], keys: readonly string[] }} params @returns {Pick<RepoFacts, "noiseRules" | "noiseRulesByFile" | "spreads">} */
 export function collectNoiseRules({ files, keys }) {
-  /** @type {Record<string, string[]>} */
+  /** @type {NoiseRules} */
   const found = {};
   for (const key of keys) found[key] = [];
+  /** @type {Record<string, NoiseRules>} */
+  const noiseRulesByFile = {};
   const spreads = [];
   for (const file of files) {
+    /** @type {NoiseRules} */
+    const own = {};
     for (const key of keys) {
       const r = extractArrayPatterns({ source: file.source, key });
       found[key].push(...r.patterns);
       spreads.push(...r.spreads);
+      own[key] = unique(r.patterns);
     }
+    if (Object.values(own).some((list) => list.length)) noiseRulesByFile[file.path] = own;
   }
-  /** @param {string[]} list */
-  const unique = (list) => [...new Set(list.filter(Boolean))].slice(0, MAX_PATTERNS);
-  return { noiseRules: Object.fromEntries(keys.map((key) => [key, unique(found[key])])), spreads: unique(spreads) };
+  return { noiseRules: Object.fromEntries(keys.map((key) => [key, unique(found[key])])), noiseRulesByFile, spreads: unique(spreads) };
+}
+
+// The app a setup file belongs to, by its apps/<name>/ folder; null for shared code (packages…).
+/** @param {string} path */
+export const getSetupApp = (path) => path.match(/(?:^|\/)apps\/([^/]+)\//)?.[1] ?? null;
+
+// Whether a tracker project is that app: the same name, or the name with a prefix or suffix.
+/** @param {{ project: string, app: string }} params */
+const isProjectApp = ({ project, app }) => {
+  const p = project.toLowerCase();
+  const a = app.toLowerCase();
+  return p === a || p.endsWith(`-${a}`) || p.startsWith(`${a}-`);
+};
+
+// The setup files whose noise rules apply to a project: its own app's, and shared ones.
+/** @param {{ byFile: Record<string, NoiseRules>, project: string }} params @returns {{ path: string, rules: NoiseRules, isShared: boolean }[]} */
+export function pickNoiseRules({ byFile, project }) {
+  return Object.entries(byFile).flatMap(([path, rules]) => {
+    const app = getSetupApp(path);
+    if (app && !isProjectApp({ project, app })) return [];
+    return [{ path, rules, isShared: !app }];
+  });
 }
 
 /** @param {string[]} list */
@@ -99,7 +130,7 @@ The flows that block users when broken (login, signup, checkout, payment, publis
 Files that report other code's errors and so are never the cause (GraphQL error links, HTTP interceptors, error boundaries, global handlers), each with what to look at instead. A micro-frontend host whose project collects remote apps' errors goes here too.
 
 ## Noise already filtered
-What the ${provider.setupScan.sdkName} setup drops, in plain words, including the spread constants listed below once resolved.
+What the ${provider.setupScan.sdkName} setup drops, in plain words, including the spread constants listed below once resolved. Group it by app: each setup file applies only to its own app, and a shared package only to the apps that use it. Never say a rule applies to every app unless every app's setup has it.
 
 ## Ownership notes
 Anything that makes ownership tricky: shared packages, generated code, code moved between teams.`;
@@ -107,7 +138,10 @@ Anything that makes ownership tricky: shared packages, generated code, code move
 // The prompt for the AI part of the scan: the facts code read, then what to find out.
 /** @param {{ folder: string, facts: RepoFacts, provider: Provider }} params */
 export function buildScanPrompt({ folder, facts, provider }) {
-  const noise = Object.entries(facts.noiseRules).map(([key, patterns]) => `## ${key} found\n${bullets(patterns)}`).join("\n\n");
+  const files = Object.entries(facts.noiseRulesByFile);
+  const noise = files.length
+    ? files.map(([path, rules]) => `## Noise rules in ${path}\n${formatRules(rules)}`).join("\n\n")
+    : "## Noise rules found\n- (none)";
   return `${getScanInstructions(provider)}
 
 ## Repo
@@ -126,14 +160,32 @@ ${bullets(facts.spreads)}
 `;
 }
 
+// Each noise key that has patterns, as "key:" and its bullets.
+/** @param {NoiseRules} rules */
+const formatRules = (rules) => Object.entries(rules).filter(([, patterns]) => patterns.length)
+  .map(([key, patterns]) => `${key}:\n${bullets(patterns)}`).join("\n") || "- (none)";
+
+// The noise rules part of a triage prompt: only the setup files of the issue's project and
+// shared ones. A profile scanned before rules were kept per file has only the merged list.
+/** @param {{ profile: RepoProfile, project: string }} params */
+function formatNoise({ profile, project }) {
+  const hasByFile = Object.keys(profile.noiseRulesByFile).length > 0;
+  if (!hasByFile) {
+    const merged = formatRules(profile.noiseRules);
+    if (merged === "- (none)") return "";
+    return `\n## Noise rules in the repo's SDK setup (all apps merged)\nMerged from every setup file: a rule here may drop events for one app only, so it proves nothing about project ${project} on its own.\n${merged}\n`;
+  }
+  const picked = pickNoiseRules({ byFile: profile.noiseRulesByFile, project });
+  const files = picked.map(({ path, rules, isShared }) => `${path}${isShared ? " (shared: applies only where the app uses it)" : ""}:\n${formatRules(rules)}`);
+  const body = files.length ? files.join("\n") : `- (no setup file of project ${project} has noise rules)`;
+  return `\n## Noise rules in the SDK setup of project ${project}\nOnly these setup files apply. Rules in other apps' setup files are not noise for this project.\n${body}\n`;
+}
+
 // The repo part of a triage prompt; "" without a profile.
-/** @param {RepoProfile | null} profile */
-export function formatRepoContext(profile) {
+/** @param {{ profile: RepoProfile | null, project: string }} params */
+export function formatRepoContext({ profile, project }) {
   if (!profile) return "";
-  const rules = Object.entries(profile.noiseRules).filter(([, patterns]) => patterns.length);
-  const noise = rules.length
-    ? `\n## Noise rules in the repo's SDK setup\n${rules.map(([key, patterns]) => `${key}:\n${bullets(patterns)}`).join("\n")}\n`
-    : "";
+  const noise = formatNoise({ profile, project });
   return `
 ## Repo profile (${profile.folder}, scanned ${profile.scannedAt.slice(0, 10)})
 ${profile.summary || "(no summary)"}

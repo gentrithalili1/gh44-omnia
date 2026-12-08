@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { PROVIDERS, getProvider, DEFAULT_PROVIDER } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/catalog.js";
 import { toAlert, toAlerts, toOrgs, toProjects, buildIssuesPath, toEventContext } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/sentry-parse.mjs";
 import { selectWork, runFreeFilters, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions } from "../gh44-omnia/mods/gh44-omnia/oncall/service/triage.mjs";
-import { extractArrayPatterns, collectNoiseRules, cleanCodeowners, buildScanPrompt, formatRepoContext } from "../gh44-omnia/mods/gh44-omnia/oncall/service/repo-scan.mjs";
+import { extractArrayPatterns, collectNoiseRules, cleanCodeowners, buildScanPrompt, formatRepoContext, getSetupApp, pickNoiseRules } from "../gh44-omnia/mods/gh44-omnia/oncall/service/repo-scan.mjs";
 import { buildTriagePrompt, getTriageTabName, readDecisions, filterDecisions, getTodayStats, getNewNudges, seenKey, countUnseen, getDecidedBy, isRerunPending, getCountdownLeft, isCheckPending, splitReport } from "../gh44-omnia/mods/gh44-omnia/oncall/decisions.js";
 
 const org = { slug: "acme", name: "Acme", apiUrl: "https://de.sentry.io" };
@@ -315,10 +315,12 @@ test("the scan reads ignoreErrors and denyUrls literals, regexes and spreads, ea
 
 test("CODEOWNERS loses comments and blanks; the scan prompt carries what code read", () => {
   assert.equal(cleanCodeowners("# owners\n\n/apps/web/ @acme/web\n  /packages/ui/ @acme/platform  \n"), "/apps/web/ @acme/web\n/packages/ui/ @acme/platform");
-  const prompt = buildScanPrompt({ folder: "/code/web", facts: { codeowners: "/apps/web/ @acme/web", codeownersPath: ".github/CODEOWNERS", setupFiles: ["apps/web/sentry.ts"], noiseRules: { ignoreErrors: ["ResizeObserver"], denyUrls: [] }, spreads: ["COMMON_IGNORED"] }, provider: PROVIDERS.sentry });
+  const prompt = buildScanPrompt({ folder: "/code/web", facts: { codeowners: "/apps/web/ @acme/web", codeownersPath: ".github/CODEOWNERS", setupFiles: ["apps/web/sentry.ts"], noiseRules: { ignoreErrors: ["ResizeObserver"], denyUrls: [] }, noiseRulesByFile: { "apps/web/sentry.ts": { ignoreErrors: ["ResizeObserver"], denyUrls: [] } }, spreads: ["COMMON_IGNORED"] }, provider: PROVIDERS.sentry });
   assert.match(prompt, /## CODEOWNERS \(\.github\/CODEOWNERS\)\n\/apps\/web\/ @acme\/web/);
   assert.match(prompt, /## Spread into them \(resolve these\)\n- COMMON_IGNORED/);
-  assert.match(prompt, /## denyUrls found\n- \(none\)/);
+  assert.match(prompt, /## Noise rules in apps\/web\/sentry.ts\nignoreErrors:\n- ResizeObserver/);
+  assert.doesNotMatch(prompt, /denyUrls/);
+  assert.match(prompt, /Group it by app/);
 });
 
 test("a saved repo profile is read back safely and goes into the triage and domain prompts", () => {
@@ -328,12 +330,41 @@ test("a saved repo profile is read back safely and goes into the triage and doma
   assert.deepEqual(c.repoProfile?.setupFiles, ["apps/web/sentry.ts"]);
   assert.deepEqual(c.repoProfile?.noiseRules, { ignoreErrors: ["ResizeObserver"], denyUrls: [] });
   assert.equal(readOncallConfig({ repoProfile: { summary: "no folder" } }).repoProfile, null);
-  assert.equal(formatRepoContext(null), "");
+  assert.equal(formatRepoContext({ profile: null, project: "web" }), "");
   const prompt = buildPrompt({ config: c, alert: alert(), context: null, trigger: "new" });
   assert.match(prompt, /## Repo profile \(\/code\/web, scanned 2026-11-24\)\n## Apps and areas/);
-  assert.match(prompt, /ignoreErrors:\n- ResizeObserver/);
+  assert.match(prompt, /all apps merged\)\n.*project web on its own\.\nignoreErrors:\n- ResizeObserver/);
   assert.match(prompt, /## CODEOWNERS\n\/apps\/web\/ @acme\/web/);
   assert.match(buildDomainPrompt({ config: { ...c, domain: "apps/web" }, alert: alert(), context: null }), /## Repo profile/);
+});
+
+test("noise rules stay per setup file, and a triage gets only its own app's and shared ones", () => {
+  const files = [
+    { path: "apps/recruiter-app/src/sentry.ts", source: "ignoreErrors: ['network error', 'ResizeObserver']" },
+    { path: "apps/candidate-app/src/instrumentation-client.ts", source: "ignoreErrors: ['ChunkLoadError']" },
+    { path: "packages/sentry/src/generateOptions.ts", source: "denyUrls: [/extensions\\//i]" },
+    { path: "apps/auth-app/src/instrumentation-client.ts", source: "Sentry.init({})" },
+  ];
+  const facts = collectNoiseRules({ files, keys: PROVIDERS.sentry.setupScan.noiseKeys });
+  assert.deepEqual(Object.keys(facts.noiseRulesByFile), files.slice(0, 3).map((f) => f.path));
+  assert.deepEqual(facts.noiseRulesByFile["apps/recruiter-app/src/sentry.ts"], { ignoreErrors: ["network error", "ResizeObserver"], denyUrls: [] });
+  assert.equal(facts.noiseRules.ignoreErrors.length, 3);
+  assert.equal(getSetupApp("apps/candidate-app/src/sentry.ts"), "candidate-app");
+  assert.equal(getSetupApp("packages/sentry/src/generateOptions.ts"), null);
+  assert.deepEqual(pickNoiseRules({ byFile: facts.noiseRulesByFile, project: "frontend-candidate-app" }).map((f) => f.path), ["apps/candidate-app/src/instrumentation-client.ts", "packages/sentry/src/generateOptions.ts"]);
+
+  const profile = { folder: "/code/fe", scannedAt: "2026-12-01T09:00:00Z", codeowners: "", setupFiles: files.map((f) => f.path), summary: "", costUsd: null, ...facts };
+  const c = readOncallConfig({ ...config, repoProfile: profile });
+  assert.deepEqual(c.repoProfile?.noiseRulesByFile, facts.noiseRulesByFile);
+  const candidate = buildPrompt({ config: c, alert: alert({ project: "candidate-app" }), context: null, trigger: "new" });
+  assert.match(candidate, /## Noise rules in the SDK setup of project candidate-app\n/);
+  assert.match(candidate, /- ChunkLoadError/);
+  assert.match(candidate, /packages\/sentry\/src\/generateOptions.ts \(shared/);
+  assert.doesNotMatch(candidate, /network error/);
+  assert.match(buildPrompt({ config: c, alert: alert({ project: "recruiter-app" }), context: null, trigger: "new" }), /- network error/);
+  assert.match(buildDomainPrompt({ config: { ...c, domain: "apps" }, alert: alert({ project: "candidate-app" }), context: null }), /project candidate-app/);
+  const auth = formatRepoContext({ profile: { ...c.repoProfile, noiseRulesByFile: { "apps/recruiter-app/src/sentry.ts": { ignoreErrors: ["x"] } } }, project: "auth-app" });
+  assert.match(auth, /no setup file of project auth-app has noise rules/);
 });
 
 test("the verdict keeps whose code broke; anything else is no owner", () => {

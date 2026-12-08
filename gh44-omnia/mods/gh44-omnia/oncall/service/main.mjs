@@ -408,7 +408,7 @@ async function scanRepo() {
   /** @type {import("../config.js").RepoProfile} */
   const profile = {
     folder, scannedAt: new Date().toISOString(), codeowners: facts.codeowners, setupFiles: facts.setupFiles,
-    noiseRules: facts.noiseRules, summary: run.text.trim(), costUsd: run.costUsd,
+    noiseRules: facts.noiseRules, noiseRulesByFile: facts.noiseRulesByFile, summary: run.text.trim(), costUsd: run.costUsd,
   };
   return { status: "success", profile };
 }

@@ -624,7 +624,7 @@ const agentSince = (agent) => {
 const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
 // The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent.
-const NEW_AGENT_BOX = { width: 620 };
+const NEW_AGENT_BOX = { width: 660 };
 
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.

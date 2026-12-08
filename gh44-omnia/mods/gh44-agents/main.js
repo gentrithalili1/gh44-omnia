@@ -141,7 +141,7 @@ const VIEW_SHEET_KEYS = [
   { keystroke: "cmd-[", action: "sheet-outdent" },
 ].flatMap((k) => [{ ...k, context: VIEW_SHEET_CONTEXT }, { ...k, context: `${VIEW_SHEET_CONTEXT} > Input` }]);
 // Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
-const NEW_AGENT_BOX = { width: 620 };
+const NEW_AGENT_BOX = { width: 660 };
 // How often an open New agent box checks whether another opener asked it to take the keyboard, or a
 // picker closed from the keyboard (ms).
 const FOCUS_POLL_MS = 150;
@@ -3467,7 +3467,7 @@ export default class Agents extends View {
     /** @type {Map<string, import("./newAgent.js").RepoWorktree[]>} */
     this.worktreeCache = new Map();
     // A new worktree's branch: the suggested one (a row's, a ticket's) until you type your own.
-    this.branchInput = InputState.new({ placeholder: "branch (empty: named for you)" });
+    this.branchInput = InputState.new({ placeholder: "branch (auto)" });
     this.branchSuggested = "";
     this.isBranchEdited = false;
     this.branchInput.on("change", (_e, cx) => { this.isBranchEdited = this.branchInput.value() !== this.branchSuggested; cx.notify(); });
@@ -4324,9 +4324,9 @@ export default class Agents extends View {
         })
         .on_click((_e, cx) => { cx.stop_propagation(); onOpen(this.partBoxes[partId] ?? null, cx); })
         .child(svg(icon("chevron")).size(10));
-      return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_none().items_center().rounded(6).bg(`${t.accent}1F`)
+      return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).bg(`${t.accent}1F`)
         .child(svg(icon("worktree-new")).size(13).flex_none().text_color(t.accent))
-        .child(div().w(150).on_mouse_down("left", stop)
+        .child(div().id("worktree-branch").w(150).flex_shrink(1).min_w(60).tooltip("Branch name; empty: named for you").on_mouse_down("left", stop)
           .child(Input.new(this.branchInput).w_full().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground)))
         .child(this.rememberPart(this.focusChip(pick, t, { ...focus, onOpen, partId }), partId));
     }

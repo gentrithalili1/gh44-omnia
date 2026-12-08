@@ -36,7 +36,7 @@ import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
-  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
+  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
@@ -159,6 +159,12 @@ const REPO_PICK_STORE = "omnia.agents.new.repo";
 // The agent type: on its own, as a lead, or a lead's address (the new agent starts as its child).
 const LEAD_PICK_STORE = "omnia.agents.new.lead";
 const CHECKOUT_PICK_STORE = "omnia.agents.new.checkout";
+// The machine it starts on (MACHINE_HERE: this computer) and, on another machine, its open space
+// the agent opens a tab in (MACHINE_NEW_SPACE: a new space there).
+const MACHINE_PICK_STORE = "omnia.agents.new.machine";
+const MACHINE_SPACE_PICK_STORE = "omnia.agents.new.machineSpace";
+const MACHINE_HERE = "machine:here";
+const MACHINE_NEW_SPACE = "space:new";
 // A row started with pasted images: gh44-omnia writes { id, folder } here once it started it (folder
 // null: it did not), so deliverImages finds that agent. gh44-omnia keeps a copy of the name.
 const ROW_STARTED_STORE = "omnia.agents.rowStarted";
@@ -1601,6 +1607,7 @@ export default class Agents extends View {
   handleRequest(req, cx) {
     switch (req.kind) {
       case "newAgent": this.startNewAgent(req, cx); break;
+      case "useStart": void changeNewAgentFile({ kind: "useStart", start: req.start, tokens: req.tokens ?? [] }); break;
       case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
       case "deliverImages": this.deliverImages({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, images: req.images, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
@@ -1957,7 +1964,7 @@ export default class Agents extends View {
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
   // agents carry the weight. A space's right-click: New tab, New agent there and Close space; a
-  // machine's: New space and New agent there.
+  // machine's: New agent there.
   // In a custom view, a section's header (section) takes a dragged agent into that section, and its
   // right-click has New agent… there.
   /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null }} options */
@@ -1970,7 +1977,7 @@ export default class Agents extends View {
       .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
-      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 2, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
+      .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .when(place !== null, (e) => e.on_mouse_down("right", () => this.openSectionMenu({ g, section: /** @type {DropSection} */ (section) })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
       .when(Boolean(mark), (e) => e.child(mark))
@@ -2414,8 +2421,6 @@ export default class Agents extends View {
       return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5).children(items.map(itemOf));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .when(!space, (el) => el.child(this.menuItem(t, { id: "new-space", label: "New space", iconName: "plus",
-        onPick: () => run("space.new", { machine: machine ?? "" }) })))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "new-tab", label: "New tab", iconName: "plus",
         onPick: () => run("tab.new", { space }) })))
       .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
@@ -2741,7 +2746,7 @@ export default class Agents extends View {
   // Docs link…, Instructions…, then the repo's recent tokens.
   /** @returns {{ id: string, label: string, iconName: string, trail?: string, isRecent?: boolean, onPick: (cx: import("gpui-kit").Context) => void }[]} */
   plusRows() {
-    const { machine } = props().newAgent;
+    const machine = this.machine;
     const q = this.plusSearch.value().trim().toLowerCase();
     const recent = getNewAgentSettings().recentTokens?.[this.newAgentRepo()] ?? [];
     const rows = [
@@ -3422,8 +3427,20 @@ export default class Agents extends View {
       this.taskInput.focus();
       cx.notify();
     });
-    /** @type {Record<"repo" | "lead" | "checkout", string | null>} */
-    this.taken = { repo: null, lead: null, checkout: null };
+    /** @type {Record<"repo" | "lead" | "checkout" | "machine" | "machineSpace", string | null>} */
+    this.taken = { repo: null, lead: null, checkout: null, machine: null, machineSpace: null };
+    // The machine it starts on (null: this computer): the one it was opened for, else its space's.
+    const ownMachine = space ? spaces().find((x) => x.id === space)?.machine ?? null : null;
+    /** @type {string | null} */
+    this.machine = machine || ownMachine || null;
+    // On another machine: its open space for a new tab (null: a new space there). Its own space first.
+    /** @type {string | null} */
+    this.machineSpace = this.machine && ownMachine === this.machine ? space : null;
+    // The connected machines, for the machine pick (hc machine ls).
+    /** @type {string[]} */
+    this.connected = [];
+    /** @type {string | null} */
+    this.skillsOn = this.machine;
     const spaceRepos = readSpaceRepos();
     // The repo and the lead are separate picks: a lead never sets the repo, nor its hint.
     const prefill = row && this.rowRepoName
@@ -3502,9 +3519,9 @@ export default class Agents extends View {
     this.noteInput = TextareaState.new({ placeholder: "Instructions for the agent. ↵ adds, ⇧↵ new line" });
     cx.bind_keys([...TRIGGER_KEYS, ...TASK_KEYS, ...BOX_KEYS, ...ATTACH_KEYS, ...PLUS_KEYS, ...PLUS_NOTE_KEYS]);
     // The box's chips and buttons, for Tab (boxStops) and the focus ring.
-    /** @type {Record<"plus" | "slash" | "repo" | "branch" | "checkout" | "type" | "cancel" | "start", import("gpui-kit").FocusHandle>} */
+    /** @type {Record<"plus" | "slash" | "machine" | "machineSpace" | "repo" | "branch" | "checkout" | "type" | "cancel" | "start", import("gpui-kit").FocusHandle>} */
     this.stops = {
-      plus: cx.focus_handle(), slash: cx.focus_handle(), repo: cx.focus_handle(), branch: cx.focus_handle(), checkout: cx.focus_handle(), type: cx.focus_handle(),
+      plus: cx.focus_handle(), slash: cx.focus_handle(), machine: cx.focus_handle(), machineSpace: cx.focus_handle(), repo: cx.focus_handle(), branch: cx.focus_handle(), checkout: cx.focus_handle(), type: cx.focus_handle(),
       cancel: cx.focus_handle(), start: cx.focus_handle(),
     };
     this.recentStops = Array.from({ length: RECENT_SHOWN }, () => cx.focus_handle());
@@ -3515,10 +3532,20 @@ export default class Agents extends View {
     /** @type {Record<string, import("./newAgent.js").PartBox>} */
     this.partBoxes = {};
     // The chip a picker opened from by keyboard, and its store: the keyboard goes back to it on close.
-    /** @type {{ stop: "repo" | "checkout" | "type", store: string } | null} */
+    /** @type {{ stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string } | null} */
     this.openedFrom = null;
     this.closedAt = /** @type {{ at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE))?.at ?? null;
     cx.timer.every(FOCUS_POLL_MS, (cx) => {
+      // Another machine picked: its skills for /.
+      if (this.skillsOn !== this.machine) {
+        /** @type {string | null} */
+        const on = this.machine;
+        this.skillsOn = on;
+        cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+          const skills = await loadSkills({ space: on ? this.machineSpace : space, machine: on });
+          if (this.skillsOn === on) { this.skills = skills; cx.notify(); }
+        });
+      }
       const closed = /** @type {{ store?: unknown, at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE));
       if (!closed || closed.at === this.closedAt) return;
       this.closedAt = closed.at;
@@ -3529,7 +3556,7 @@ export default class Agents extends View {
     });
     this.taskInput.on("change", (_e, cx) => this.handleTaskChange(cx));
     // A paste with no text: an image becomes an [Image #n] token (this computer's clipboard only).
-    this.taskInput.on("paste_other", (_e, cx) => { if (!machine) this.handlePasteImage(cx); });
+    this.taskInput.on("paste_other", (_e, cx) => { if (!this.machine) this.handlePasteImage(cx); });
     // ⌘↵ starts too.
     this.taskInput.on("submit", (e) => { if (e.secondary) this.handleNewAgent(); });
     // Back in the task (a click, a pick): the + menu closes.
@@ -3537,10 +3564,19 @@ export default class Agents extends View {
     this.taskInput.on("blur", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.focus();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      this.skills = await loadSkills({ space, machine });
+      this.skills = await loadSkills({ space, machine: this.machine });
       cx.notify();
     });
-    if (machine) return;
+    cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        const listed = r.code === 0 ? JSON.parse(r.stdout).machines ?? [] : [];
+        this.connected = listed.filter((/** @type {any} */ m) => m.state === "connected" && !m.temporary).map((/** @type {any} */ m) => String(m.name)).sort();
+      } catch {
+        this.connected = [];
+      }
+      cx.notify();
+    });
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       const settings = await loadNewAgentSettings();
       // Nothing to go on but the last used repo, read only now: it fills in, unless you picked one.
@@ -3569,7 +3605,7 @@ export default class Agents extends View {
   // The folder @ lists files of and # asks gh in: the picked repo's, on Auto the focused space's;
   // null on a machine or when unknown.
   triggerRoot() {
-    if (props().newAgent.machine) return null;
+    if (this.machine) return null;
     const repo = this.newAgentRepo();
     if (repo !== AUTO_REPO) return this.repoFolder(repo);
     const focusedSpace = focused()?.space ?? null;
@@ -3583,7 +3619,7 @@ export default class Agents extends View {
     if (trigger === "/") return { items: this.skills.map((x) => ({ kind: /** @type {const} */ ("skill"), value: x.name, title: x.description })), index: null, note: null, source: this.skills };
     const root = this.triggerRoot();
     const none = (/** @type {string} */ note) => ({ items: [], index: null, note, source: null });
-    if (props().newAgent.machine) return none(trigger === "@" ? "@ files are on this computer only" : "# lists are on this computer only");
+    if (this.machine) return none(trigger === "@" ? "@ files are on this computer only" : "# lists are on this computer only");
     if (!root) return none(trigger === "@" ? "pick a repo for @ files" : "pick a repo for # PRs and issues");
     const list = trigger === "@" ? this.pathLists.get(root) : this.linkLists.get(root);
     if (!list || list.status === "loading") return none("loading…");
@@ -3849,7 +3885,7 @@ export default class Agents extends View {
   // Picks this box's menus made since the last render. Each only sets its own part: a repo never
   // drops the lead, a lead never changes the repo.
   syncPicks() {
-    /** @param {{ store: string, key: "repo" | "lead" | "checkout" }} params */
+    /** @param {{ store: string, key: "repo" | "lead" | "checkout" | "machine" | "machineSpace" }} params */
     const take = ({ store, key }) => {
       const pick = /** @type {{ value?: unknown, box?: unknown } | undefined} */ (shared(store));
       if (pick?.box !== this.boxId || typeof pick.value !== "string" || pick.value === this.taken[key]) return null;
@@ -3862,10 +3898,54 @@ export default class Agents extends View {
     if (lead) this.leadValue = lead;
     const checkout = take({ store: CHECKOUT_PICK_STORE, key: "checkout" });
     if (checkout) this.checkoutPick = checkout;
+    const machine = take({ store: MACHINE_PICK_STORE, key: "machine" });
+    if (machine) this.pickMachine(machine === MACHINE_HERE ? null : machine);
+    const machineSpace = take({ store: MACHINE_SPACE_PICK_STORE, key: "machineSpace" });
+    if (machineSpace) this.machineSpace = machineSpace === MACHINE_NEW_SPACE ? null : machineSpace;
+  }
+
+  // Another machine (null: this computer): a new space there until one of its spaces is picked.
+  /** @param {string | null} machine */
+  pickMachine(machine) {
+    if (machine === this.machine) return;
+    this.machine = machine;
+    this.machineSpace = null;
+  }
+
+  // The machines the pick offers: this computer, the connected ones, and the box's own.
+  machineOptions() {
+    const names = [...new Set([...this.connected, ...(this.machine ? [this.machine] : [])])].sort();
+    return [
+      { value: MACHINE_HERE, label: machineName(null), icon: icon("laptop") },
+      ...names.map((m) => ({ value: m, label: machineName(m), icon: icon("server") })),
+    ];
+  }
+
+  /** @param {any} anchor */
+  openMachinePick(anchor) {
+    this.openPick({ store: MACHINE_PICK_STORE, key: "machine", title: "Machine", value: this.machine ?? MACHINE_HERE, options: this.machineOptions(), anchor });
+  }
+
+  // On another machine: a new space, or a tab in one of its open spaces.
+  /** @param {any} anchor */
+  openMachineSpacePick(anchor) {
+    const open = spaces().filter((x) => x.machine === this.machine).map((x) => ({ value: x.id, label: x.name, icon: icon("repo") }));
+    this.openPick({
+      store: MACHINE_SPACE_PICK_STORE, key: "machineSpace", title: "Space", value: this.machineSpace ?? MACHINE_NEW_SPACE, anchor,
+      options: [{ value: MACHINE_NEW_SPACE, label: "New space", icon: icon("plus") }, ...open],
+    });
+  }
+
+  // The picked space on another machine, while it is still open.
+  liveMachineSpace() {
+    const s = this.machineSpace ? spaces().find((x) => x.id === this.machineSpace && x.machine === this.machine) : null;
+    return s ?? null;
   }
 
   // Where it opens: on its own, as a lead, or beside a lead on this computer (a pane in its tab).
   newAgentLead() {
+    // Leads and their children run on this computer.
+    if (this.machine) return { asLead: false, lead: null };
     const under = this.model?.leads ?? readModel({ isCollapsed: false }).leads;
     const lead = under.find((l) => l.address === this.leadValue && isLocal(l.address)) ?? null;
     return { asLead: this.leadValue === AGENT_TYPE.lead, lead };
@@ -3944,14 +4024,16 @@ export default class Agents extends View {
   // a task (omnia-work names a worktree's branch work-<id>; Auto with no task asks you for the repo).
   newAgentPlan() {
     if (this.newAgentBlock()) return null;
-    const { machine, space } = props().newAgent;
+    const { space } = props().newAgent;
+    const machine = this.machine;
+    if (machine) return getStartPlan({ task: this.taskInput.value().trim(), machine, machineSpace: this.liveMachineSpace()?.id ?? null });
     const { asLead, lead } = this.newAgentLead();
     if (lead) return { kind: /** @type {const} */ ("child") };
     // An Omnia row not under a lead: the panel starts it (as a lead too), in its checkout.
     if (this.rowStart) return { kind: /** @type {const} */ ("row") };
     return getStartPlan({
       task: this.taskInput.value().trim(), repo: this.newAgentRepo(), checkout: this.startCheckout(this.checkoutState()), isLead: asLead,
-      spaceRepos: readSpaceRepos(), ownSpace: space ?? null, machine,
+      spaceRepos: readSpaceRepos(), ownSpace: space ?? null,
     });
   }
 
@@ -3960,7 +4042,7 @@ export default class Agents extends View {
   newAgentBlock() {
     const { asLead, lead } = this.newAgentLead();
     if (asLead && !this.taskInput.value().trim()) return "A lead needs a task";
-    if (props().newAgent.machine) return this.taskInput.tokens().some((x) => getTokenKind(x.token) === "image") ? "Pasted images can't go to another machine: remove them" : null;
+    if (this.machine) return this.taskInput.tokens().some((x) => getTokenKind(x.token) === "image") ? "Pasted images can't go to another machine: remove them" : null;
     const needsBranch = Boolean(lead || this.rowStart) && this.checkoutState().value === NEW_WORKTREE && !this.newAgentBranch();
     return needsBranch ? "Name the new worktree's branch" : null;
   }
@@ -4048,14 +4130,24 @@ export default class Agents extends View {
   // with no first message and the list copy hands it the images, then the task (deliverImages).
   /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, tokens: import("gpui-base").InlineToken[], images: ImageDelivery | null }} params */
   startFromBox({ plan, task, tokens, images }) {
-    const { space, machine } = props().newAgent;
+    const { space } = props().newAgent;
+    const machine = this.machine;
     const { asLead, lead } = this.newAgentLead();
     const repo = this.newAgentRepo();
     const checkout = this.checkoutState();
     const branch = this.newAgentBranch();
     const name = task ? getQuickName(task) : DEFAULT_NAME;
-    // Recent records the repo (and the task's tokens, the + menu's Recent) only once a start goes ahead.
-    const rememberRepo = () => { if (!machine && repo !== AUTO_REPO) void changeNewAgentFile({ kind: "useRepo", repo, tokens }); };
+    // Recent records where it started (and the task's tokens, the + menu's Recent) only once a start
+    // goes ahead. The list writes it: this box closes before a write of its own would finish.
+    const rememberRepo = () => {
+      const machineSpace = machine ? this.liveMachineSpace() : null;
+      /** @type {import("./newAgent.js").RecentStart} */
+      const start = {
+        machine, repo: machine ? "" : repo, space: machineSpace?.id ?? null, label: machineSpace?.name ?? null,
+        checkout: !machine && checkout.value === NEW_WORKTREE ? "worktree" : "main", type: asLead ? "lead" : "agent",
+      };
+      request({ kind: "useStart", start, tokens });
+    };
     if (lead) {
       // On Auto the child works in its lead's repo: omnia-child can't pick one.
       const leadCwd = panes().find((p) => p.terminal === lead.address)?.cwd ?? null;
@@ -4107,7 +4199,7 @@ export default class Agents extends View {
 
   // Opens the Omnia panel's select menu under the pressed part (its box from the mouse down). Its
   // pick comes back in store, tagged with this box (syncPicks).
-  /** @param {{ store: string, key: "repo" | "lead" | "checkout", title: string, value: string, options?: { value: string, label: string }[], groups?: { title: string, options: { value: string, label: string }[] }[], anchor: any }} params */
+  /** @param {{ store: string, key: "repo" | "lead" | "checkout" | "machine" | "machineSpace", title: string, value: string, options?: { value: string, label: string }[], groups?: { title: string, options: { value: string, label: string }[] }[], anchor: any }} params */
   openPick({ store, key, title, value, options = [], groups = [{ title, options }], anchor }) {
     setShared(store, { value, box: this.boxId });
     this.taken[key] = value;
@@ -4155,7 +4247,7 @@ export default class Agents extends View {
   }
 
   // A chip in the Tab order: its focus ring, and ↵, Space or ↓ open its picker.
-  /** @param {any} el @param {any} t @param {{ stop: "repo" | "checkout" | "type", store: string, onOpen: (anchor: any, cx: import("gpui-kit").Context) => void, partId: string }} params */
+  /** @param {any} el @param {any} t @param {{ stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string, onOpen: (anchor: any, cx: import("gpui-kit").Context) => void, partId: string }} params */
   focusChip(el, t, { stop, store, onOpen, partId }) {
     const handle = this.stops[stop];
     return el.track_focus(handle).border(1).border_color(handle.is_focused() ? t.accent : NO_RING)
@@ -4171,7 +4263,7 @@ export default class Agents extends View {
   // is boxed. onOpen gets the part's box from its mouse down.
   // mark: an element in place of the icon (the agent's own program icon). trail: an element after the text.
   // focus: the chip's place in the Tab order (focusChip).
-  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null, focus?: { stop: "repo" | "checkout" | "type", store: string } | null }} params */
+  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null, focus?: { stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string } | null }} params */
   destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null, focus = null }) {
     const partId = `dest-${id}`;
     const isFocused = Boolean(focus) && this.stops[focus?.stop ?? "repo"].is_focused();
@@ -4248,7 +4340,8 @@ export default class Agents extends View {
   // Where it starts: repo / checkout → the agent type, then the folder, where it opens and why each part is what it is.
   /** @param {any} t */
   destination(t) {
-    const { machine, space } = props().newAgent;
+    const { space } = props().newAgent;
+    const machine = this.machine;
     const plan = this.newAgentPlan();
     const repo = this.newAgentRepo();
     const isAuto = repo === AUTO_REPO;
@@ -4263,9 +4356,31 @@ export default class Agents extends View {
       spaceName: opensKind === "tab" && plan?.kind === "tab" ? spaceName(plan.space) : opensKind === "row" ? spaceName(rowSpace) ?? spaceName(focused()?.space ?? null) : null,
     });
     const claude = this.claudeProgram();
+    // Machine first: this computer or a connected one.
+    const machinePart = this.destPart(t, {
+      id: "machine", iconPath: icon(machine ? "server" : "laptop"), text: machineName(machine), isBoxed: true,
+      onOpen: (anchor) => this.openMachinePick(anchor), focus: { stop: "machine", store: MACHINE_PICK_STORE },
+    });
     if (machine) {
-      const machinePart = this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program: claude, size: 13 }), text: opens, isShrinking: true });
-      return v_flex().flex_none().p(10).rounded(8).border(1).border_color(t.border).bg(t.hover).child(h_flex().items_center().child(machinePart));
+      // Another machine: one of its open spaces (a new tab there) or a new space; an agent, no lead.
+      const machineSpace = this.liveMachineSpace();
+      const spacePart = this.destPart(t, {
+        id: "machine-space", iconPath: icon(machineSpace ? "repo" : "plus"), text: machineSpace?.name ?? "New space", isBoxed: true, isShrinking: true,
+        onOpen: (anchor) => this.openMachineSpacePick(anchor), focus: { stop: "machineSpace", store: MACHINE_SPACE_PICK_STORE },
+      });
+      const where = machineSpace ? `new tab in ${machineSpace.name}` : opens;
+      return v_flex().flex_none().px(12).py(10).gap(6).rounded(8).border(1).border_color(t.border).bg(t.hover)
+        .child(h_flex().gap(4).items_center().min_w(0)
+          .child(machinePart)
+          .child(this.destSep(t, "/"))
+          .child(spacePart)
+          .child(this.destSep(t, "→"))
+          .child(this.destPart(t, { id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program: claude, size: TYPE_CHIP_ICON }), text: "Agent" })))
+        .child(h_flex().gap(10).pl(2).items_center().min_w(0)
+          .child(div().flex_1().min_w(0).truncate().font_family(MONO_FONT).text_size(11).text_color(t.dim)
+            .child(machineSpace?.folder || "its home folder"))
+          .child(h_flex().flex_none().gap(4).text_size(10.5).text_color(t.unknown)
+            .child("opens as").child(div().text_color(t.dim).child(where))));
     }
     const typePart = this.typePart(t, {
       program: claude, asLead, lead,
@@ -4278,6 +4393,8 @@ export default class Agents extends View {
     // A raised surface, lighter than the box, so the destination reads as one thing.
     return v_flex().flex_none().px(12).py(10).gap(6).rounded(8).border(1).border_color(t.border).bg(t.hover)
       .child(h_flex().gap(4).items_center().min_w(0)
+        .child(machinePart)
+        .child(this.destSep(t, "/"))
         .child(this.destPart(t, {
           id: "repo", iconPath: isAuto ? chromeIcon("search") : icon("repo"), text: isAuto ? "Auto" : repo, isBoxed: true,
           onOpen: (anchor) => this.openRepoMenu(anchor), tip: isAuto ? "Claude picks the repo from the task" : null,
@@ -4330,12 +4447,12 @@ export default class Agents extends View {
       .font_family(MONO_FONT).text_size(8.5).font_semibold().text_color(color).child(letters);
   }
 
-  // The recent repos, a section of its own: a click picks one, × forgets it, Clear forgets them all.
+  // The last starts, a section of its own: a click fills in where it ran (machine, repo or space,
+  // checkout, Agent or Lead), never the task; × forgets one, Clear forgets them all.
   /** @param {any} t */
-  recentRepos(t) {
-    const recent = getNewAgentSettings().recent.slice(0, RECENT_SHOWN);
-    if (recent.length === 0) return null;
-    const current = this.newAgentRepo();
+  recentStarts(t) {
+    const starts = getNewAgentSettings().recentStarts.slice(0, RECENT_SHOWN);
+    if (starts.length === 0) return null;
     const open = new Set(readSpaceRepos().map((s) => s.repo));
     return v_flex().flex_none().gap(6)
       .child(h_flex().items_center().text_size(10.5)
@@ -4345,45 +4462,83 @@ export default class Agents extends View {
           .on_click((_e, cx) => { void changeNewAgentFile({ kind: "clearRecent" }).then(() => cx.notify()); })
           .child("Clear")))
       .child(h_flex().gap(6).items_center().min_w(0)
-        .children(recent.map((repo, i) => {
-          const isOn = repo === current;
+        .children(starts.map((start, i) => {
+          const key = getRecentStartKey(start);
+          const live = start.machine && start.space ? spaces().find((x) => x.id === start.space) ?? null : null;
+          const place = start.machine ? live?.name ?? start.label ?? "new space" : start.repo;
+          const text = start.machine ? `${machineName(start.machine)} · ${place}` : place;
+          const isOpen = start.machine ? Boolean(live) || !start.space : open.has(start.repo);
+          const isOn = this.isRecentStartShown(start);
           const handle = this.recentStops[i];
           /** @param {import("gpui-kit").Context} cx */
-          const handlePick = (cx) => { this.pickRepo(repo); cx.notify(); };
-          return h_flex().id(`recent-${repo}`).track_focus(handle)
+          const handlePick = (cx) => { this.pickRecentStart(start); cx.notify(); };
+          return h_flex().id(`recent-${key}`).track_focus(handle).tooltip(this.recentStartTip(start, text))
             .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); handlePick(cx); } }).h(26).pl(5).pr(2).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).border(1)
             .border_color(handle.is_focused() ? t.accent : isOn ? t.input : t.border).bg(isOn ? t.selected : t.popover).cursor_pointer()
             .hover((s) => s.bg(t.hover))
             .on_mouse_down("left", stop)
             .on_click((_e, cx) => handlePick(cx))
-            .child(this.repoMonogram(t, repo))
-            .child(div().min_w(0).max_w(150).truncate().text_size(12).text_color(isOn ? t.foreground : t.muted).child(repo))
-            .when(open.has(repo), (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done)))
-            .child(div().id(`recent-x-${repo}`).role("button").accessibility_label(`Forget ${repo}`).tooltip("Forget")
+            .child(start.machine ? svg(icon("server")).size(12).flex_none().text_color(t.dim) : this.repoMonogram(t, start.repo))
+            .child(div().min_w(0).max_w(150).truncate().text_size(12).text_color(isOn ? t.foreground : t.muted).child(text))
+            .when(start.type === "lead", (el) => el.child(svg(icon("crown")).size(10).flex_none().text_color(crownColor(t))))
+            .when(start.checkout === "worktree", (el) => el.child(svg(icon("worktree-new")).size(10).flex_none().text_color(t.accent)))
+            .when(isOpen, (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.done)))
+            .child(div().id(`recent-x-${key}`).role("button").accessibility_label(`Forget ${text}`).tooltip("Forget")
               .size(18).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.unknown)
               .hover((s) => s.bg(t.raised).text_color(t.foreground))
               .on_mouse_down("left", stop)
-              .on_click((_e, cx) => { cx.stop_propagation(); void changeNewAgentFile({ kind: "removeRecent", repo }).then(() => cx.notify()); })
+              .on_click((_e, cx) => { cx.stop_propagation(); void changeNewAgentFile({ kind: "removeStart", key }).then(() => cx.notify()); })
               .child(svg(icon("x")).size(9)));
         })));
   }
 
+  /** @param {import("./newAgent.js").RecentStart} start @param {string} text */
+  recentStartTip(start, text) {
+    const how = [start.type === "lead" ? "Lead" : "Agent", ...(start.machine ? [] : [start.checkout === "worktree" ? "new worktree" : "main checkout"])];
+    return `${text} · ${how.join(", ")}`;
+  }
+
+  // The box shows what this start would fill in.
+  /** @param {import("./newAgent.js").RecentStart} start */
+  isRecentStartShown(start) {
+    if ((start.machine ?? null) !== this.machine) return false;
+    if (start.machine) return (this.liveMachineSpace()?.id ?? null) === (start.space && spaces().some((x) => x.id === start.space) ? start.space : null);
+    const isWorktree = this.checkoutState().value === NEW_WORKTREE;
+    return this.newAgentRepo() === start.repo && isWorktree === (start.checkout === "worktree") && this.isLead === (start.type === "lead");
+  }
+
+  // Fills in where a recent start ran: its machine, then its space there or its repo and checkout,
+  // and Agent or Lead. A space since closed: a new space on that machine.
+  /** @param {import("./newAgent.js").RecentStart} start */
+  pickRecentStart(start) {
+    this.pickMachine(start.machine);
+    if (start.machine) {
+      this.machineSpace = start.space && spaces().some((x) => x.id === start.space) ? start.space : null;
+      return;
+    }
+    this.pickRepo(start.repo);
+    this.checkoutPick = start.checkout === "worktree" ? NEW_WORKTREE : MAIN_CHECKOUT;
+    this.leadValue = start.type === "lead" ? AGENT_TYPE.lead : AGENT_TYPE.agent;
+  }
+
   // The box's Tab order: task, + and / (the task's bar), repo, checkout (a new worktree's branch,
-  // then its pick), agent type, the Recent repos, Cancel, Start. On a machine: task, + and /, Cancel, Start.
+  // then its pick), agent type, the Recent starts, Cancel, Start. On another machine: task, + and /,
+  // machine, space, Recent, Cancel, Start.
   boxStops() {
-    const { machine } = props().newAgent;
+    const machine = this.machine;
     /** @param {import("gpui-kit").FocusHandle} h */
     const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
     const task = { focus: () => this.taskInput.focus(), isFocused: () => Boolean(this.isTaskFocused) };
     const footer = [of(this.stops.cancel), of(this.stops.start)];
     const bar = [of(this.stops.plus), of(this.stops.slash)];
-    if (machine !== null && machine !== undefined) return [task, ...bar, ...footer];
+    const recentCount = Math.min(RECENT_SHOWN, getNewAgentSettings().recentStarts.length);
+    const recent = this.recentStops.slice(0, recentCount).map(of);
+    if (machine) return [task, ...bar, of(this.stops.machine), of(this.stops.machineSpace), ...recent, ...footer];
     const isNewWorktree = this.checkoutState().value === NEW_WORKTREE;
     const branch = { focus: () => this.branchInput.focus(), isFocused: () => Boolean(this.isBranchFocused) };
-    const recentCount = Math.min(RECENT_SHOWN, getNewAgentSettings().recent.length);
     return [
-      task, ...bar, of(this.stops.repo), ...(isNewWorktree ? [branch] : []), of(this.stops.checkout), of(this.stops.type),
-      ...this.recentStops.slice(0, recentCount).map(of), ...footer,
+      task, ...bar, of(this.stops.machine), of(this.stops.repo), ...(isNewWorktree ? [branch] : []), of(this.stops.checkout), of(this.stops.type),
+      ...recent, ...footer,
     ];
   }
 
@@ -4395,14 +4550,14 @@ export default class Agents extends View {
   }
 
   renderNewAgent(t) {
-    const { machine } = props().newAgent;
-    const isMachine = machine !== null && machine !== undefined;
+    const isMachine = Boolean(this.machine);
     const model = readModel({ isCollapsed: false });
     this.model = model;
     this.syncPicks();
     if (!isMachine) this.syncPrRepo();
     this.syncBranch();
     const block = this.newAgentBlock();
+    const recent = this.recentStarts(t);
     // The window's size, for where pickers fit (getPopupAt).
     // GPUI's window global (viewport_size), not herdr's imported window() (platform, titlebar, focus).
     const gpuiWindow = /** @type {any} */ (globalThis).window;
@@ -4426,16 +4581,13 @@ export default class Agents extends View {
       })
       .on_window_mouse_up("left", (_e, cx) => { if (this.taskDrag) { this.taskDrag = null; cx.notify(); } })
       .child(this.boxHeader(t, {
-        title: isMachine ? `New agent on ${machineName(machine || null)}` : this.isLead ? "New lead" : "New agent",
+        title: this.isLead ? "New lead" : "New agent",
         // Claude's own icon, as a running Claude agent's row shows it.
         mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
       }))
       .child(this.taskField(t))
       .child(this.destination(t))
-      .when(!machine, (el) => {
-        const recent = this.recentRepos(t);
-        return recent ? el.child(recent.mt(4)) : el;
-      })
+      .when(Boolean(recent), (el) => el.child(recent?.mt(4)))
       .child(this.boxFooter(t, { hint: block ?? "", label: "Start ↵", isReady: !block, onSave: () => this.handleNewAgent(), stops: this.stops }));
   }
 

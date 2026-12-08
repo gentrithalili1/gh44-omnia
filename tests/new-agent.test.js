@@ -4,7 +4,7 @@ import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
   getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
-  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, isWebUrl, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
+  AUTO_REPO, DEFAULT_NAME, RECENT_MAX, RECENT_STARTS_MAX, getRecentStartKey, isWebUrl, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
 
 /** @type {import("../gh44-omnia/mods/gh44-agents/newAgent.js").SpaceRepo[]} */
@@ -14,8 +14,35 @@ const SPACE_REPOS = [
   { space: "api", repo: "api", main: "/c/api", isWorktree: false },
 ];
 
-test("opened on a machine: a new space there", () => {
+test("on another machine: a new space there, or a tab in its picked open space", () => {
   assert.deepEqual(getStartPlan({ task: "fix it", repo: "web", machine: "vps" }), { kind: "machine", machine: "vps" });
+  assert.deepEqual(getStartPlan({ task: "fix it", repo: "web", machine: "vps", machineSpace: "vps/sp1" }), { kind: "tab", space: "vps/sp1" });
+});
+
+test("Recent starts: newest first, one per place, capped; a start here uses its repo; × and Clear forget", () => {
+  /** @param {Partial<import("../gh44-omnia/mods/gh44-agents/newAgent.js").RecentStart>} start */
+  const at = (start) => ({ machine: null, repo: "", space: null, label: null, checkout: /** @type {const} */ ("main"), type: /** @type {const} */ ("agent"), ...start });
+  let text = changeNewAgentSettings({ text: null, change: { kind: "useStart", start: at({ repo: "web", checkout: "worktree" }) } });
+  text = changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ machine: "vps", space: "vps/sp1", label: "api" }) } });
+  text = changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ machine: "vps" }) } });
+  text = changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ repo: "docs", type: "lead" }) } });
+  text = changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ repo: "web" }) } });
+  const settings = readNewAgentSettings(text);
+  assert.deepEqual(settings.recentStarts.map(getRecentStartKey), ["web", "docs", "vps/", "vps/sp1"]);
+  assert.equal(settings.recentStarts[0].checkout, "main");
+  // Only this computer's starts are recent repos.
+  assert.deepEqual(settings.recent, ["web", "docs"]);
+  text = changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ repo: "api" }) } });
+  assert.equal(readNewAgentSettings(text).recentStarts.length, RECENT_STARTS_MAX);
+  // Auto, or no repo here, is no recent start.
+  assert.equal(changeNewAgentSettings({ text, change: { kind: "useStart", start: at({ repo: AUTO_REPO }) } }), text);
+  text = changeNewAgentSettings({ text, change: { kind: "removeStart", key: "docs" } });
+  assert.deepEqual(readNewAgentSettings(text).recentStarts.map(getRecentStartKey), ["api", "web", "vps/"]);
+  text = changeNewAgentSettings({ text, change: { kind: "clearRecent" } });
+  assert.deepEqual(readNewAgentSettings(text).recentStarts, []);
+  assert.deepEqual(readNewAgentSettings(text).recent, []);
+  // A broken entry is dropped on read.
+  assert.deepEqual(readNewAgentSettings(JSON.stringify({ recentStarts: [{ repo: 3 }, at({ repo: "web", type: "boss" })] })).recentStarts, []);
 });
 
 const NEW = /** @type {const} */ ({ kind: "new", branch: null });
@@ -220,7 +247,7 @@ test("where it opens, as the destination line says it", () => {
 });
 
 test("New agent settings: recent repos newest first and capped, pins and folded folders toggle, other keys kept", () => {
-  assert.deepEqual(readNewAgentSettings(null), { reposFolder: null, recent: [], hasRecent: false, pinned: [], collapsed: [], recentTokens: {} });
+  assert.deepEqual(readNewAgentSettings(null), { reposFolder: null, recent: [], hasRecent: false, pinned: [], collapsed: [], recentTokens: {}, recentStarts: [] });
   assert.deepEqual(readNewAgentSettings("not json").recent, []);
   let text = JSON.stringify({ reposFolder: "~/Programming" });
   for (const repo of ["a", "b", "c", "d", "e", "f", "b"]) text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo } });
@@ -228,8 +255,6 @@ test("New agent settings: recent repos newest first and capped, pins and folded 
   assert.equal(readNewAgentSettings(text).recent.length, RECENT_MAX);
   assert.equal(readNewAgentSettings(text).reposFolder, "~/Programming");
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "useRepo", repo: AUTO_REPO } })).recent, ["b", "f", "e", "d", "c"]);
-  text = changeNewAgentSettings({ text, change: { kind: "removeRecent", repo: "f" } });
-  assert.deepEqual(readNewAgentSettings(text).recent, ["b", "e", "d", "c"]);
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "clearRecent" } })).recent, []);
   text = changeNewAgentSettings({ text, change: { kind: "togglePin", repo: "web" } });
   assert.deepEqual(readNewAgentSettings(text).pinned, ["web"]);
@@ -250,7 +275,10 @@ test("Recent seeds once from the open spaces, the last active first; a Start rec
   assert.deepEqual(getSeedRecent({ spaceRepos, agents: [] }), ["web", "api", "docs"]);
   let text = JSON.stringify({ pinnedRepos: ["web"], collapsedFolders: [] });
   text = changeNewAgentSettings({ text, change: { kind: "seedRecent", repos: ["api", "web"] } });
-  assert.deepEqual(readNewAgentSettings(text), { reposFolder: null, recent: ["api", "web"], hasRecent: true, pinned: ["web"], collapsed: [], recentTokens: {} });
+  assert.deepEqual(readNewAgentSettings(text), {
+    reposFolder: null, recent: ["api", "web"], hasRecent: true, pinned: ["web"], collapsed: [], recentTokens: {},
+    recentStarts: [{ machine: null, repo: "api", space: null, label: null, checkout: "main", type: "agent" }, { machine: null, repo: "web", space: null, label: null, checkout: "main", type: "agent" }],
+  });
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text, change: { kind: "seedRecent", repos: ["docs"] } })).recent, ["api", "web"]);
   assert.deepEqual(readNewAgentSettings(changeNewAgentSettings({ text: null, change: { kind: "useRepo", repo: "docs" } })).recent, ["docs"]);
   text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo: "docs" } });

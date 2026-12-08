@@ -4,9 +4,9 @@
 // an agent needs you and how many agents it has. Worktrees sit under their checkout. Click to
 // switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
 // drag to reorder within a machine.
-// One mod, five copies: the list, the name and color box (props().edit), the machine name box
-// (props().machineEdit), the space menu (props().spaceMenu), the machine menu (props().machineMenu)
-// and the Open worktree dialog (props().worktreeOpen, worktreeDialog.js).
+// One mod, six copies: the list, the name and color box (props().edit), the machine name box
+// (props().machineEdit), the space menu (props().spaceMenu), the machine menu (props().machineMenu),
+// the header +'s machine pick (props().newSpaceMenu) and the Open worktree dialog (props().worktreeOpen, worktreeDialog.js).
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
@@ -218,7 +218,7 @@ export default class Spaces extends View {
     if (p.edit) return this.initEdit(p.edit);
     if (p.machineEdit) return this.initMachineEdit(p.machineEdit.machine);
     if (p.worktreeOpen) { this.worktreeDialog = new WorktreeDialog({ cx }); return; }
-    if (p.spaceMenu || p.machineMenu) return;
+    if (p.spaceMenu || p.machineMenu || p.newSpaceMenu) return;
     this.hovered = null;
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
@@ -854,6 +854,24 @@ export default class Spaces extends View {
     ]);
   }
 
+  // The header's +: a new space on a connected machine, picked from a menu; straight away when
+  // this computer is the only one.
+  openNewSpaceMenu() {
+    const remote = this.machines.filter((k) => k.state === "connected").map((k) => k.name).sort();
+    if (!remote.length) { run("space.new", { machine: "" }); return; }
+    openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: remote.length + 1, lines: 0 }), props: { newSpaceMenu: { machines: [null, ...remote] } } });
+  }
+
+  /** @param {any} t */
+  renderNewSpaceMenu(t) {
+    const { machines: onMachines } = props().newSpaceMenu;
+    const names = shared(MACHINE_NAMES_STORE);
+    return this.menuList(t, "new-space-menu", onMachines.map((/** @type {string | null} */ m) => ({
+      id: `new-space-${m ?? "local"}`, label: getMachineLabel({ names, machine: m }).name, iconPath: icon(m ? "server" : "laptop"),
+      onPick: () => run("space.new", { machine: m ?? "" }),
+    })));
+  }
+
   /** @param {any} t @param {string} id @param {{ id: string, label: string, iconPath: string, onPick: () => void, isApart?: boolean }[]} items */
   menuList(t, id, items) {
     return v_flex().id(id).w_full().p(5).bg(t.popover).text_size(12.8)
@@ -873,6 +891,7 @@ export default class Spaces extends View {
     if (p.machineEdit) return this.renderMachineEdit(t);
     if (p.spaceMenu) return this.renderMenu(t);
     if (p.machineMenu) return this.renderMachineMenu(t);
+    if (p.newSpaceMenu) return this.renderNewSpaceMenu(t);
     if (this.worktreeDialog) return this.worktreeDialog.render();
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
@@ -917,7 +936,7 @@ export default class Spaces extends View {
           .child("Spaces")))
         .when(!collapsed && !folded && (this.machineNames?.length ?? 0) > 1, el => el.child(this.foldAllButton(t)))
         .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("space.new")).child(svg(chromeIcon("plus")).size(13))))
+          .on_click(() => this.openNewSpaceMenu()).child(svg(chromeIcon("plus")).size(13))))
       .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(collapsed ? 0 : 14).when(collapsed, el => el.gap(2)).overflow_y_scrollbar().mode(collapsed ? "hover" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })

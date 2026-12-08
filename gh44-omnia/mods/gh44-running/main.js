@@ -1,8 +1,8 @@
 // Omnia terminals: the sidebar's third list, under Agents. Every terminal that is not an agent, in
 // any space or machine: running a program in front of its shell (a dev server, docker, a watcher),
 // with the TCP ports it listens on, or idle at its prompt (running.js). Click a row to go to its
-// tab, a port to open it in the browser, the pen to rename it, the x to close it (as an agent
-// row's x); right-click for those and, while it runs, Stop (ctrl+c, the program ends, its shell stays).
+// tab, a port to open it in the browser; right-click to rename or close it and, while it runs,
+// Stop (ctrl+c, the program ends, its shell stays). No hover buttons, as in Spaces and Agents.
 // Ports come from `ps` and `lsof` on this computer, so rows on another machine show none.
 // The view menu beside "Terminals" picks All, Running, Idle or Scripts (scripts.js): the
 // package.json scripts of the shown space's project (the focused folder's package and the ones
@@ -342,14 +342,6 @@ export default class Running extends View {
           .on_click(() => this.handleRename()).child("Save")));
   }
 
-  iconButton({ t, id, name, tip, onClick }) {
-    return div().id(id).size(20).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground)).tooltip(tip)
-      .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(); })
-      .child(svg(icon(name)).size(12));
-  }
-
   handleHover({ id, isOn, cx }) {
     if (isOn) this.hovered = id;
     else if (this.hovered === id) this.hovered = null;
@@ -373,13 +365,11 @@ export default class Running extends View {
 
   row(t, r) {
     const id = `run-${r.pane}`;
-    const isHovered = this.hovered === id;
     const fill = (shared(FILLS_STORE) ?? {})[r.space] ?? t.dim;
     return h_flex().id(id).h(26).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
-      .on_hover((isOn, cx) => this.handleHover({ id, isOn, cx }))
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
       // With Omnia icons, the space's square in its colour with its status mark.
@@ -387,14 +377,11 @@ export default class Running extends View {
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning))
       .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
       .child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName))
-      .children(this.portChips(t, r))
-      .when(isHovered, (el) => el
-        .child(this.iconButton({ t, id: `rename-${r.pane}`, name: "pen", tip: "Rename", onClick: () => this.openRename(r.pane) }))
-        .child(this.iconButton({ t, id: `close-${r.pane}`, name: "x", tip: "Close", onClick: () => closeRunning(r.pane) })));
+      .children(this.portChips(t, r));
   }
 
   // A script row, the hub menu's look: the play icon first, then its name and command; a click runs
-  // it. A running one shows its dot there instead, goes to its tab on click and has the close button.
+  // it. A running one shows its dot there instead, goes to its tab on click and right-clicks to its terminal's menu.
   scriptRow(t, { pkg, script, rows, space }) {
     const id = `script-${pkg.dir}-${script.name}`;
     const isHovered = this.hovered === id;
@@ -404,12 +391,12 @@ export default class Running extends View {
       .hover((s) => s.bg(t.hover)).tooltip(tip)
       .on_hover((isOn, cx) => this.handleHover({ id, isOn, cx }))
       .on_click((_e, cx) => { if (running) run("pane.focus", { pane: running.pane }); else cx.spawn(async (cx) => { await this.runScript({ pkg, script, cx }); }); })
+      .when(Boolean(running), (el) => el.on_mouse_down("right", () => running && this.openMenu(running)))
       .child(h_flex().w(11).flex_none().justify_center().child(running
         ? div().size(6).rounded_full().bg(t.ansi2)
         : svg(icon("play")).size(11).text_color(t.accent)))
       .child(div().flex_none().max_w(150).truncate().font_family(MONO_FONT).text_size(12).text_color(running || isHovered ? t.foreground : t.muted).child(script.name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(running && !isHovered ? "running" : script.command))
-      .when(Boolean(running) && isHovered, (el) => el.child(this.iconButton({ t, id: `script-close-${id}`, name: "x", tip: "Close", onClick: () => closeRunning(running.pane) })));
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(running && !isHovered ? "running" : script.command));
   }
 
   scriptsView(t, rows) {

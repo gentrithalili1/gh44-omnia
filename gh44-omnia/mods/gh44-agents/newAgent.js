@@ -1,6 +1,9 @@
 // The New agent box (⌘⇧N): what a start does and what the new agent is called. Pure, so tests/
 // can load it without Herdr.
-// Where it starts reads as one line: repo / checkout → where it opens. Each part is a pick.
+// Where it starts reads as one line: machine / repo / checkout → where it opens. Each part is a pick.
+// - The machine: this computer, or a connected one (opened from it, or from one of its spaces). On
+//   another machine the repo and checkout give way to its open spaces: a new tab in the picked one,
+//   else a new space there. Leads, worktrees and @ # lists stay on this computer.
 // - The repo, where the agent works: the one picked from (a space's or a lead's menu, a ticket or PR
 //   row), else the focused space's, else the last used one, else Auto. The shown repo is the one
 //   used; Claude picks only on Auto.
@@ -195,7 +198,52 @@ const readRecentTokens = (value) => {
   }));
 };
 
-/** @typedef {{ reposFolder: string | null, recent: string[], hasRecent: boolean, pinned: string[], collapsed: string[], recentTokens: Record<string, SavedToken[]> }} NewAgentSettings */
+// A start the box's Recent offers again: where it ran, never its task. machine null: this computer.
+// On this computer: repo and checkout ("main" or "worktree", a new one). On another machine: space,
+// the open space it opened a tab in (null: a new space there), and label, that space's name then.
+/** @typedef {{ machine: string | null, repo: string, space: string | null, label: string | null, checkout: "main" | "worktree", type: "agent" | "lead" }} RecentStart */
+
+export const RECENT_STARTS_MAX = 4;
+
+// A recent start's identity, one per place: the repo here; on another machine its open space (its
+// id names the machine) or "<machine>/" for a new space there.
+/** @param {RecentStart} start */
+export const getRecentStartKey = (start) => (start.machine ? start.space ?? `${start.machine}/` : start.repo);
+
+/** @param {unknown} value @returns {value is RecentStart} */
+const isRecentStart = (value) => {
+  const v = /** @type {Record<string, unknown> | null} */ (value && typeof value === "object" ? value : null);
+  if (!v) return false;
+  const isText = (/** @type {unknown} */ x) => x === null || typeof x === "string";
+  if (!isText(v.machine) || !isText(v.space) || !isText(v.label) || typeof v.repo !== "string") return false;
+  if (v.checkout !== "main" && v.checkout !== "worktree") return false;
+  if (v.type !== "agent" && v.type !== "lead") return false;
+  return v.machine ? true : Boolean(v.repo) && v.repo !== AUTO_REPO;
+};
+
+/** @param {RecentStart[]} starts */
+const uniqueStarts = (starts) => {
+  const seen = new Set();
+  return starts.filter((x) => {
+    const key = getRecentStartKey(x);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, RECENT_STARTS_MAX);
+};
+
+// A recent repo as a start here: its main checkout, an agent.
+/** @param {string} repo @returns {RecentStart} */
+const getRepoStart = (repo) => ({ machine: null, repo, space: null, label: null, checkout: "main", type: "agent" });
+
+// The recent starts; before the first one, the recent repos as plain starts on this computer.
+/** @param {{ value: unknown, recent: string[] }} params @returns {RecentStart[]} */
+const readRecentStarts = ({ value, recent }) => {
+  if (Array.isArray(value)) return uniqueStarts(value.filter(isRecentStart).map((x) => ({ ...x, machine: x.machine || null })));
+  return recent.slice(0, RECENT_STARTS_MAX).map(getRepoStart);
+};
+
+/** @typedef {{ reposFolder: string | null, recent: string[], hasRecent: boolean, pinned: string[], collapsed: string[], recentTokens: Record<string, SavedToken[]>, recentStarts: RecentStart[] }} NewAgentSettings */
 
 // New agent's settings (hub/new-agent.json): the repos folder, the recent repos (newest first), the
 // pinned repos, the repo menu's collapsed folders and each repo's recent tokens (the + menu's Recent).
@@ -203,18 +251,21 @@ const readRecentTokens = (value) => {
 export const readNewAgentSettings = (text) => {
   const value = parseSettings(text);
   const folder = typeof value.reposFolder === "string" && value.reposFolder.trim() ? value.reposFolder : null;
+  const recent = readNames(value.recentRepos).slice(0, RECENT_MAX);
   return {
     reposFolder: folder,
-    recent: readNames(value.recentRepos).slice(0, RECENT_MAX),
+    recent,
     // The file has a recent list, even an empty (cleared) one: only a missing list gets seeded.
     hasRecent: Array.isArray(value.recentRepos),
     pinned: readNames(value.pinnedRepos),
     collapsed: readNames(value.collapsedFolders),
     recentTokens: readRecentTokens(value.recentTokens),
+    recentStarts: readRecentStarts({ value: value.recentStarts, recent }),
   };
 };
 
-/** @typedef {{ kind: "useRepo", repo: string, tokens?: SavedToken[] } | { kind: "seedRecent", repos: string[] } | { kind: "removeRecent", repo: string } | { kind: "clearRecent" }
+/** @typedef {{ kind: "useRepo", repo: string, tokens?: SavedToken[] } | { kind: "useStart", start: RecentStart, tokens?: SavedToken[] } | { kind: "seedRecent", repos: string[] }
+ *   | { kind: "removeStart", key: string } | { kind: "clearRecent" }
  *   | { kind: "togglePin", repo: string } | { kind: "toggleFolder", folder: string }} SettingsChange */
 
 // A start's tokens before the repo's earlier ones, each once, capped. A pasted image is no recent: the box alone holds it.
@@ -233,16 +284,23 @@ export const changeNewAgentSettings = ({ text, change }) => {
   const now = readNewAgentSettings(text);
   /** @param {{ list: string[], item: string }} params */
   const toggle = ({ list, item }) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
-  const next = (() => {
+  /** @param {SettingsChange} change @returns {Record<string, unknown>} */
+  const changeOf = (change) => {
     switch (change.kind) {
       // A start: its repo first in Recent, and its tokens first in the repo's recent tokens.
       case "useRepo": return change.repo === AUTO_REPO ? {} : {
         recentRepos: [change.repo, ...now.recent.filter((r) => r !== change.repo)].slice(0, RECENT_MAX),
         ...(change.tokens?.length ? { recentTokens: { ...now.recentTokens, [change.repo]: getRecentTokens({ used: change.tokens, before: now.recentTokens[change.repo] ?? [] }) } } : {}),
       };
+      // A start: first in the recent starts; on this computer its repo is used too (useRepo).
+      case "useStart": {
+        if (!isRecentStart(change.start)) return {};
+        const used = change.start.machine ? {} : changeOf({ kind: "useRepo", repo: change.start.repo, tokens: change.tokens });
+        return { ...used, recentStarts: uniqueStarts([change.start, ...now.recentStarts]) };
+      }
       case "seedRecent": return now.hasRecent ? {} : { recentRepos: readNames(change.repos).slice(0, RECENT_MAX) };
-      case "removeRecent": return { recentRepos: now.recent.filter((r) => r !== change.repo) };
-      case "clearRecent": return { recentRepos: [] };
+      case "removeStart": return { recentStarts: now.recentStarts.filter((x) => getRecentStartKey(x) !== change.key) };
+      case "clearRecent": return { recentRepos: [], recentStarts: [] };
       case "togglePin": return { pinnedRepos: toggle({ list: now.pinned, item: change.repo }) };
       case "toggleFolder": return { collapsedFolders: toggle({ list: now.collapsed, item: change.folder }) };
       default: {
@@ -251,8 +309,8 @@ export const changeNewAgentSettings = ({ text, change }) => {
         return unknownChange;
       }
     }
-  })();
-  return `${JSON.stringify({ ...value, ...next }, null, 2)}\n`;
+  };
+  return `${JSON.stringify({ ...value, ...changeOf(change) }, null, 2)}\n`;
 };
 
 // The first recent repos, before any start was recorded: the repos of the open spaces, the one whose
@@ -321,11 +379,12 @@ const findMainSpace = ({ repo, spaceRepos, ownSpace }) => {
  * repo; only on Auto does Claude pick one (a PR link names its own). A PR from another repo than the
  * shown one is no PR to check out there: a plain new worktree (the box offers the PR's repo first).
  * @param {{ task: string, repo?: string, checkout?: StartCheckout, isLead?: boolean,
- *   spaceRepos?: SpaceRepo[], ownSpace?: string | null, machine?: string | null }} params
+ *   spaceRepos?: SpaceRepo[], ownSpace?: string | null, machine?: string | null, machineSpace?: string | null }} params
+ * machine: another machine; machineSpace: its open space the agent opens a tab in (null: a new space there).
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ task, repo = AUTO_REPO, checkout = { kind: "main" }, isLead = false, spaceRepos = [], ownSpace = null, machine = null }) => {
-  if (machine) return { kind: "machine", machine };
+export const getStartPlan = ({ task, repo = AUTO_REPO, checkout = { kind: "main" }, isLead = false, spaceRepos = [], ownSpace = null, machine = null, machineSpace = null }) => {
+  if (machine) return machineSpace ? { kind: "tab", space: machineSpace } : { kind: "machine", machine };
   const link = task.match(PR);
   const ticket = getTicket(task);
   const target = repo !== AUTO_REPO ? repo : link ? link[1] : AUTO_REPO;

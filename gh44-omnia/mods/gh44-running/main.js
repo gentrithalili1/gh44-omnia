@@ -102,16 +102,14 @@ function toggleFold() {
 
 // Settings › General › Icons' "Use Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
 const isCrewOn = () => isOmniaIconsShown();
-const ROW_MARK = 12;
-// The row is 26px: an Omnia mark grows at most this far.
-const ROW_MARK_MAX = 16;
+// With Omnia icons a row's terminal takes the row tier and its space the inline tier (crew.js CREW_TIERS).
 
 // The program's icon from the app's program table, else a small server (an idle shell: a terminal).
 // With Omnia icons a shell is a terminal: bright with a blinking cursor while it runs, dim at its prompt.
 function programIcon(program, color, isRunning = false) {
   if (isCrewOn() && program?.shell) {
     const t = theme();
-    return familyIcon(t, { kind: "terminal", size: ROW_MARK, max: ROW_MARK_MAX, color: isRunning ? t.foreground : t.dim, isActive: isRunning });
+    return familyIcon(t, { kind: "terminal", tier: "row", color: isRunning ? t.foreground : t.dim, isActive: isRunning });
   }
   if (!program?.icon) return svg(icon(program?.shell ? "terminal" : "server")).size(12).flex_none().text_color(color);
   return program.tint ? svg(program.icon).size(12).flex_none().text_color(color) : image(program.icon).w(12).h(12).flex_none();
@@ -373,7 +371,7 @@ export default class Running extends View {
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
       // With Omnia icons, the space's square in its colour with its status mark.
-      .child(isCrewOn() ? familyIcon(t, { kind: "space", size: ROW_MARK, max: ROW_MARK_MAX, color: fill, spaceState: this.spaceStates.get(r.space) }) : div().size(8).rounded(2).flex_none().bg(fill))
+      .child(isCrewOn() ? familyIcon(t, { kind: "space", tier: "inline", color: fill, spaceState: this.spaceStates.get(r.space) }) : div().size(8).rounded(2).flex_none().bg(fill))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning))
       .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
       .child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName))

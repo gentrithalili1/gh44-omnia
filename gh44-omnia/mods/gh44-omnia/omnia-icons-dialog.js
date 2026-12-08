@@ -17,9 +17,8 @@ export const OMNIA_ICONS_DIALOG = "omnia-icons";
 const DIALOG_SIZE = { width: 600, height: 900 };
 export const openOmniaIconsDialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: OMNIA_ICONS_DIALOG } });
 
-// The sizes the agents list draws: a row's icon, a sub-agent's. The states table draws them larger.
-const ROW_ICON = 18;
-const SUB_ICON = 16;
+// The list preview draws the row tier at the picked size, as every list does; the states table and the
+// family showcase draw fixed, larger sizes.
 const TABLE_ICON = { row: 28, sub: 24 };
 const FAMILY_ICON = 20;
 const STATE_LABEL_WIDTH = 150;
@@ -94,7 +93,7 @@ export class OmniaIconsDialog {
     const sample = v_flex().flex_none().py(4).rounded(6).bg(t.chrome ?? t.surface).border(1).border_color(t.border)
       .children(SAMPLE.map((r, i) => h_flex().id(`crew-sample-${i}`).h(28).flex_none().gap(10).items_center().text_size(12.5)
         .pl(r.role === "child" ? 34 : 12)
-        .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, size: r.role === "child" ? SUB_ICON : ROW_ICON })))
+        .child(h_flex().flex_none().justify_center().child(crewIcon(t, { state: r.state, role: r.role, tier: "row" })))
         .child(div().min_w(0).truncate().text_color(r.state === "needs" || r.state === "done" ? t.foreground : t.muted).child(r.name))));
     // A space's square by its loudest agent's status, in the picked style.
     const spaceMarks = h_flex().flex_none().flex_wrap().gap(14).py(4)

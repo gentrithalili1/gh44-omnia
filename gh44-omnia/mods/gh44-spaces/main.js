@@ -203,12 +203,7 @@ export function tone(t, status) {
 
 // Settings › General › Icons' "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
 const isCrewOn = () => isOmniaIconsShown();
-const CREW_RAIL_ICON = 12;
-// The rail's badge sits on the space's 20px tile: larger would hide its letter.
-const CREW_RAIL_MAX = 14;
-// A space's planet: a row's stays inside its 24px row, the rail's inside its cell.
-const SPACE_PLANET_MAX = 20;
-const RAIL_PLANET_MAX = 24;
+// Omnia icons take their tier's size (crew.js CREW_TIERS): rows, the machine header, the rail.
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -532,7 +527,7 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", size: 13, max: SPACE_PLANET_MAX - 2, isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
+      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", tier: "header", isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
       const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
@@ -603,7 +598,7 @@ export default class Spaces extends View {
   }
 
   bang(t) {
-    if (isCrewOn()) return crewIcon(t, { state: "needs", size: 14, max: SPACE_PLANET_MAX });
+    if (isCrewOn()) return crewIcon(t, { state: "needs", tier: "inline" });
     return div().size(14).flex_none().flex().items_center().justify_center().rounded(4).bg(`${t.blocked}2B`)
       .text_size(10).font_bold().text_color(t.blocked).child("!");
   }
@@ -619,11 +614,11 @@ export default class Spaces extends View {
       .child(div().absolute().left(-4).top(-3).size(8).rounded(4).border(2).border_color(t.accent).bg(t.chrome));
     // With Omnia icons, the space's square with its status mark (as the agents list's space header), else its letter.
     const tile = isCrewOn()
-      ? familyIcon(t, { kind: "space", size: 16, max: SPACE_PLANET_MAX, color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
+      ? familyIcon(t, { kind: "space", tier: "row", color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
       : h_flex().size(16).flex_none().rounded(4).bg(fillOf(w, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name));
     const branch = isCrewOn()
-      ? familyIcon(t, { kind: "worktree", size: 12, max: SPACE_PLANET_MAX, color: fillOf(w, t) })
+      ? familyIcon(t, { kind: "worktree", tier: "header", color: fillOf(w, t) })
       : svg(chromeIcon("branch")).size(12).flex_none().text_color(fillOf(w, t));
     return h_flex()
       .relative()
@@ -711,11 +706,11 @@ export default class Spaces extends View {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .child(isCrewOn()
-        ? familyIcon(t, { kind: "space", size: 20, max: RAIL_PLANET_MAX, color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
+        ? familyIcon(t, { kind: "space", tier: "rail", color: fillOf(w, t), spaceState: this.spaceStates.get(w.id) })
         : h_flex().size(20).rounded(5).bg(fillOf(w, t)).items_center().justify_center()
           .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name)))
       .child(isCrewOn() && isLoud(w.status)
-        ? div().absolute().right(-2).bottom(-3).child(crewIcon(t, { state: getCrewState(w.status), size: CREW_RAIL_ICON, max: CREW_RAIL_MAX }))
+        ? div().absolute().right(-2).bottom(-3).child(crewIcon(t, { state: getCrewState(w.status), tier: "inline" }))
         : div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 

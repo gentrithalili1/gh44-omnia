@@ -50,22 +50,23 @@ const drawLayer = ({ layer: l, px, color }) => {
   return move(div().absolute().size(box).left(at.left).top(at.top).child(inner), second, at);
 };
 
-// The place's own size (base, px) keeps the box, so names line up as with program icons; the icon
-// (px) sits centred over it.
-/** @param {{ base: number, px: number, children: any[] }} params */
-const frame = ({ base, px, children }) => {
-  const inset = (base - px) / 2;
-  return div().relative().size(base).flex_none().child(div().absolute().left(inset).top(inset).size(px).children(children));
-};
+// The icon's box is its own size, so the gap to a name stays the same at every picked size.
+/** @param {{ px: number, children: any[] }} params */
+const frame = ({ px, children }) => div().relative().size(px).flex_none().children(children);
+
+// tier: the place's row of CREW_TIERS, scaled by the size option; size: a fixed px instead (the Icons
+// dialog's showcase).
+/** @param {{ tier?: import("./crew.js").CrewTier, size?: number, picked: import("./crew.js").CrewSize }} params */
+const toPx = ({ tier, size, picked }) => (tier ? getCrewPx({ tier, size: picked }) : size ?? getCrewPx({ tier: "row", size: picked }));
 
 /**
- * An agent in the picked style (a ring or a Pilot), made larger by the size option (up to max).
+ * An agent in the picked style (a ring or a Pilot), at its place's tier and the picked size.
  * @param {Record<string, string>} t
- * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, size: number, max?: number }} params
+ * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, tier?: import("./crew.js").CrewTier, size?: number }} params
  */
-export function crewIcon(t, { state, role = "agent", size: base, max = Infinity }) {
+export function crewIcon(t, { state, role = "agent", tier, size }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const px = getCrewPx({ base, size: options.size, max });
+  const px = toPx({ tier, size, picked: options.size });
   const unit = px / UNITS;
   const icon = getCrewIcon({ state, role, style: options.style, motion: options.motion });
   const colors = getCrewColors(t, { state, style: options.style });
@@ -77,22 +78,21 @@ export function crewIcon(t, { state, role = "agent", size: base, max = Infinity 
     .when(m?.prop === "left" || m?.prop === "top", (e) => (m && (m.prop === "left" || m.prop === "top")
       ? e.loop(m.prop, { from: m.from * unit, to: m.to * unit, period: m.period })
       : e));
-  return frame({ base, px, children: [body, ...draw(icon.front), ...draw(icon.badge)] });
+  return frame({ px, children: [body, ...draw(icon.front), ...draw(icon.badge)] });
 }
 
 /**
- * One of the family's marks (machine, space, worktree, PR, terminal, link...), sized like the agent icons (up
- * to max), in its own colour or color (a space's, a worktree's, a terminal's). isActive: a reachable
+ * One of the family's marks (machine, space, worktree, PR, terminal, link...), at its place's tier, in its own colour or color (a space's, a worktree's, a terminal's). isActive: a reachable
  * remote's link light and a running terminal's cursor move. spaceState: a space's status, drawn in the
  * picked style on its square (getSpaceStates).
  * @param {Record<string, string>} t
- * @param {{ kind: import("./crew.js").FamilyKind, size: number, max?: number, color?: string, isActive?: boolean, spaceState?: import("./crew.js").SpaceState }} params
+ * @param {{ kind: import("./crew.js").FamilyKind, tier?: import("./crew.js").CrewTier, size?: number, color?: string, isActive?: boolean, spaceState?: import("./crew.js").SpaceState }} params
  */
-export function familyIcon(t, { kind, size: base, max = Infinity, color, isActive = false, spaceState = "none" }) {
+export function familyIcon(t, { kind, tier, size, color, isActive = false, spaceState = "none" }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const px = getCrewPx({ base, size: options.size, max });
+  const px = toPx({ tier, size, picked: options.size });
   /** @type {Record<string, string>} */
   const colors = { main: color ?? getFamilyColors(t)[kind], ...getFamilyTones(t) };
   const layers = getFamilyIcon({ kind, style: options.style, motion: options.motion, isActive, spaceState }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
-  return frame({ base, px, children: layers });
+  return frame({ px, children: layers });
 }

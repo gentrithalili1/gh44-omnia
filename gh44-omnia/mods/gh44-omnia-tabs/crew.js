@@ -30,7 +30,7 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 // badge (every state but idle and closed) never moves with the body.
 /** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null }} CrewIcon */
 
-// size: -2, +2 or +6px on each place's own icon size (the program icon's): list rows 16, 20, 24.
+// size: Small, Medium or Large, one column of CREW_TIERS: every place picks a tier, so all icons scale together.
 // motion: full, calm (only working moves) or off (every state's still frame, the reduced-motion path).
 /** @typedef {"small" | "medium" | "large"} CrewSize */
 /** @typedef {"full" | "calm" | "off"} CrewMotionLevel */
@@ -40,7 +40,20 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 /** @type {{ id: CrewStyle, label: string }[]} */
 export const CREW_STYLES = [{ id: "minimal", label: "Minimalist" }, { id: "astronaut", label: "Astronaut" }];
 /** @type {{ id: CrewSize, label: string, step: number }[]} */
-export const CREW_SIZES = [{ id: "small", label: "Small", step: -2 }, { id: "medium", label: "Medium", step: 2 }, { id: "large", label: "Large", step: 6 }];
+export const CREW_SIZES = [{ id: "small", label: "Small" }, { id: "medium", label: "Medium" }, { id: "large", label: "Large" }];
+// Every Omnia icon's size (px) by place and picked size, all in CREW_PX (one drawn file per size, so
+// strokes stay sharp). row: a list row (agent, sub-agent, space, terminal, an Overview link); header: a
+// group or section header; tab: the tab bar; inline: a mark beside small text (a chip, a badge); rail:
+// the folded Spaces rail. Each tier grows by about the same ratio.
+/** @typedef {"row" | "header" | "tab" | "inline" | "rail"} CrewTier */
+/** @type {Record<CrewTier, Record<CrewSize, number>>} */
+export const CREW_TIERS = {
+  row: { small: 14, medium: 18, large: 22 },
+  header: { small: 12, medium: 14, large: 18 },
+  tab: { small: 12, medium: 16, large: 20 },
+  inline: { small: 10, medium: 12, large: 14 },
+  rail: { small: 18, medium: 22, large: 26 },
+};
 /** @type {{ id: CrewMotionLevel, label: string }[]} */
 export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
 /** @type {CrewOptions} */
@@ -56,9 +69,9 @@ export const getCrewOptions = (saved) => {
   return { style, size, motion };
 };
 
-// A place's icon size (px) at the picked size, at most max (where a bigger one would cover its neighbours).
-/** @param {{ base: number, size: CrewSize, max?: number }} params */
-export const getCrewPx = ({ base, size, max = Infinity }) => Math.min(max, base + (CREW_SIZES.find((o) => o.id === size)?.step ?? 0));
+// A place's icon size (px) at the picked size.
+/** @param {{ tier: CrewTier, size: CrewSize }} params */
+export const getCrewPx = ({ tier, size }) => CREW_TIERS[tier][size];
 
 // Unset means off: Omnia icons are opt-in.
 /** @param {unknown} saved */
@@ -103,7 +116,7 @@ const spin = (period) => ({ prop: "spin", period });
 const loop = (prop, from, to, period) => ({ prop, from, to, period });
 
 // The pixel sizes a stroked layer is drawn for. Other sizes take the nearest.
-export const CREW_PX = [12, 14, 16, 18, 20, 22, 24, 26, 28];
+export const CREW_PX = [10, 12, 14, 16, 18, 20, 22, 24, 26, 28];
 // A layer's file at a pixel size.
 /** @param {{ layer: CrewLayer, px: number }} params */
 export const getLayerFile = ({ layer: l, px }) => {

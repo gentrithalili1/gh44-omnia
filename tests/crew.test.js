@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
   isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getCrewColors, getCrewOptions, getCrewPx,
-  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, CREW_STYLES, FAMILY_KINDS, getSpaceStates, PILOT_PALETTE, PILOT_MOTION,
+  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, CREW_STYLES, CREW_SIZES, CREW_TIERS, FAMILY_KINDS, getSpaceStates, PILOT_PALETTE, PILOT_MOTION,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
 import { readMasters, isStroked, getSizedSvg, SIZES, OMNIA_ICON_DIR } from "../tools/size-omnia-icons.mjs";
 import { readdirSync } from "node:fs";
@@ -249,11 +249,26 @@ test("options default to Minimalist, medium and full motion; unknown values fall
   assert.deepEqual(CREW_STYLES.map((o) => o.label), ["Minimalist", "Astronaut"]);
 });
 
-test("sizes are -2, +2 and +6px on each place's own icon size (list rows 16, 20, 24), medium by default, capped where asked", () => {
-  assert.equal(getCrewPx({ base: 18, size: "small" }), 16);
-  assert.equal(getCrewPx({ base: 18, size: getCrewOptions(undefined).size }), 20);
-  assert.equal(getCrewPx({ base: 18, size: "large" }), 24);
-  assert.equal(getCrewPx({ base: 12, size: "large", max: 14 }), 14);
+test("every place takes its tier's size: a row 14, 18, 22, medium by default", () => {
+  assert.equal(getCrewPx({ tier: "row", size: "small" }), 14);
+  assert.equal(getCrewPx({ tier: "row", size: getCrewOptions(undefined).size }), 18);
+  assert.equal(getCrewPx({ tier: "row", size: "large" }), 22);
+});
+
+test("each tier grows from small to large, every size has its own drawn file, and the tiers keep their order", () => {
+  const order = ["inline", "header", "tab", "row", "rail"];
+  assert.deepEqual(Object.keys(CREW_TIERS).sort(), [...order].sort());
+  for (const size of CREW_SIZES.map((o) => o.id)) {
+    const sizes = order.map((tier) => getCrewPx({ tier: /** @type {any} */ (tier), size }));
+    for (const px of sizes) assert.ok(CREW_PX.includes(px), `${size}: ${px}px has no drawn file`);
+    assert.deepEqual([...sizes].sort((a, b) => a - b), sizes, `${size}: tiers out of order`);
+  }
+  for (const [tier, s] of Object.entries(CREW_TIERS)) {
+    assert.ok(s.small < s.medium && s.medium < s.large, tier);
+    // About the same growth everywhere: large is 1.15 to 1.3 times medium.
+    const ratio = s.large / s.medium;
+    assert.ok(ratio >= 1.15 && ratio <= 1.3, `${tier}: large/medium ${ratio}`);
+  }
 });
 
 test("a stroked layer takes the file drawn for the nearest pixel size, so its strokes keep their width; a fill-only one has one file", () => {

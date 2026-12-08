@@ -13,11 +13,13 @@ import { getProvider, DEFAULT_PROVIDER } from "./providers/catalog.js";
 /** @typedef {{ id: string, text: string, isOn: boolean }} Rule */
 /** @typedef {"nudgeRules" | "neverRules"} RuleList */
 // What the setup scan learned about the repo: CODEOWNERS and the SDK's noise rules as code read
-// them, and the AI's short summary, which the engineer can edit.
+// them, and the AI's short summary, which the engineer can edit. noiseRules merges every setup
+// file (for the count); noiseRulesByFile keeps each file's own, so a triage gets only its app's.
 /**
  * @typedef {{
  *   folder: string, scannedAt: string, codeowners: string, setupFiles: string[],
- *   noiseRules: Record<string, string[]>, summary: string, costUsd: number | null,
+ *   noiseRules: Record<string, string[]>, noiseRulesByFile: Record<string, Record<string, string[]>>,
+ *   summary: string, costUsd: number | null,
  * }} RepoProfile
  */
 /** @typedef {"token" | "org" | "projects" | "repo" | "domain"} SetupStep */
@@ -159,6 +161,11 @@ function readNoiseRules(p) {
   return Object.fromEntries(entries.map(([key, list]) => [key, readTexts(list)]));
 }
 
+// Each setup file's noise rules; {} for profiles scanned before they were kept per file.
+/** @param {unknown} value @returns {Record<string, Record<string, string[]>>} */
+const readNoiseRulesByFile = (value) => Object.fromEntries(Object.entries(toRecord(value))
+  .map(([path, rules]) => [path, Object.fromEntries(Object.entries(toRecord(rules)).map(([key, list]) => [key, readTexts(list)]))]));
+
 /** @param {unknown} value @returns {RepoProfile | null} */
 function readRepoProfile(value) {
   const p = toRecord(value);
@@ -169,6 +176,7 @@ function readRepoProfile(value) {
     codeowners: typeof p.codeowners === "string" ? p.codeowners.slice(0, MAX_PROFILE_CODEOWNERS) : "",
     setupFiles: readTexts(p.setupFiles ?? p.sentryFiles),
     noiseRules: readNoiseRules(p),
+    noiseRulesByFile: readNoiseRulesByFile(p.noiseRulesByFile),
     summary: typeof p.summary === "string" ? p.summary.slice(0, MAX_PROFILE_SUMMARY) : "",
     costUsd: typeof p.costUsd === "number" ? p.costUsd : null,
   };

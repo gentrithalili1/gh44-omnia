@@ -129,7 +129,7 @@ export function buildDomainPrompt({ config, alert, context }) {
 
 ## The engineer's domain
 ${config.domain}
-${formatRepoContext(config.repoProfile)}
+${formatRepoContext({ profile: config.repoProfile, project: alert.project })}
 ## Issue
 Short id: ${alert.shortId}
 Title: ${alert.title}
@@ -189,7 +189,7 @@ ${formatRules(config.nudgeRules)}
 
 ## Never nudge me for
 ${formatRules(config.neverRules)}
-${domain}${formatRepoContext(config.repoProfile)}
+${domain}${formatRepoContext({ profile: config.repoProfile, project: alert.project })}
 ## Issue
 ${issue}
 

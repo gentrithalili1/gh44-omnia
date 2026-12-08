@@ -10,15 +10,15 @@ import { button, dialogHeader, dialogSection, dialogFooter, toggleRow, controlRo
 import { setCrewOptions, toggleOmniaIcons } from "./actions.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import {
-  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_SIZES, CREW_MOTIONS, FAMILY_KINDS,
+  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_MOTIONS, FAMILY_KINDS,
 } from "./crew.js";
 
 export const OMNIA_ICONS_DIALOG = "omnia-icons";
 const DIALOG_SIZE = { width: 600, height: 900 };
 export const openOmniaIconsDialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: OMNIA_ICONS_DIALOG } });
 
-// The list preview draws the row tier at the picked size, as every list does; the states table and the
-// family showcase draw fixed, larger sizes.
+// The list preview draws the row size, as every list does; the states table and the family showcase draw
+// fixed, larger sizes.
 const TABLE_ICON = { row: 28, sub: 24 };
 const FAMILY_ICON = 20;
 const STATE_LABEL_WIDTH = 150;
@@ -118,10 +118,6 @@ export class OmniaIconsDialog {
             controlRow({
               id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.",
               control: segmented({ id: "crew-style", options: CREW_STYLES, picked: options.style, onPick: (style) => setCrewOptions({ style }) }),
-            }),
-            controlRow({
-              id: "omnia-icons-size", label: "Size", help: "In the agents list, the tabs and the spaces.",
-              control: segmented({ id: "crew-size", options: CREW_SIZES, picked: options.size, onPick: (size) => setCrewOptions({ size }) }),
             }),
             controlRow({
               id: "omnia-icons-motion", label: "Motion", help: "Calm: only working moves. Off: still icons.",

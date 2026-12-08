@@ -16,7 +16,7 @@ import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
-import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_SIZES, CREW_MOTIONS } from "./crew.js";
+import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_MOTIONS } from "./crew.js";
 import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
@@ -68,7 +68,6 @@ const START_COLLAPSED_SELECT = "hub.startCollapsedSelect";
 // The Icons section's selects: one per Omnia icons option, each a store and its options.
 const OMNIA_ICON_SELECTS = {
   style: { store: "hub.omniaIconStyleSelect", title: "Style", options: CREW_STYLES.map((o) => ({ value: o.id, label: o.label })) },
-  size: { store: "hub.omniaIconSizeSelect", title: "Size", options: CREW_SIZES.map((o) => ({ value: o.id, label: o.label })) },
   motion: { store: "hub.omniaIconMotionSelect", title: "Motion", options: CREW_MOTIONS.map((o) => ({ value: o.id, label: o.label })) },
 };
 // Installed skills offered under the Add skill field.
@@ -593,14 +592,13 @@ export class SettingsView {
             .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
         }),
         controlRow({ id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.", control: this.omniaIconSelect("style") }),
-        controlRow({ id: "omnia-icons-size", label: "Size", help: "In the agents list, the tabs and the spaces.", control: this.omniaIconSelect("size") }),
         controlRow({ id: "omnia-icons-motion", label: "Motion", help: "Calm: only working moves. Off: still icons.", control: this.omniaIconSelect("motion") }),
       ],
     });
   }
 
   // One Omnia icons option as a select, saved with the dialog's other options.
-  /** @param {"style" | "size" | "motion"} key */
+  /** @param {"style" | "motion"} key */
   omniaIconSelect(key) {
     const { store, title, options } = OMNIA_ICON_SELECTS[key];
     const picked = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE))[key];

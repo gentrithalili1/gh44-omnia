@@ -54,19 +54,18 @@ const drawLayer = ({ layer: l, px, color }) => {
 /** @param {{ px: number, children: any[] }} params */
 const frame = ({ px, children }) => div().relative().size(px).flex_none().children(children);
 
-// tier: the place's row of CREW_TIERS, scaled by the size option; size: a fixed px instead (the Icons
-// dialog's showcase).
-/** @param {{ tier?: import("./crew.js").CrewTier, size?: number, picked: import("./crew.js").CrewSize }} params */
-const toPx = ({ tier, size, picked }) => (tier ? getCrewPx({ tier, size: picked }) : size ?? getCrewPx({ tier: "row", size: picked }));
+// tier: the place's size in CREW_TIERS; size: a fixed px instead (the Icons dialog's showcase).
+/** @param {{ tier?: import("./crew.js").CrewTier, size?: number }} params */
+const toPx = ({ tier, size }) => (tier ? getCrewPx({ tier }) : size ?? getCrewPx({ tier: "row" }));
 
 /**
- * An agent in the picked style (a ring or a Pilot), at its place's tier and the picked size.
+ * An agent in the picked style (a ring or a Pilot), at its place's size.
  * @param {Record<string, string>} t
  * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, tier?: import("./crew.js").CrewTier, size?: number }} params
  */
 export function crewIcon(t, { state, role = "agent", tier, size }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const px = toPx({ tier, size, picked: options.size });
+  const px = toPx({ tier, size });
   const unit = px / UNITS;
   const icon = getCrewIcon({ state, role, style: options.style, motion: options.motion });
   const colors = getCrewColors(t, { state, style: options.style });
@@ -90,7 +89,7 @@ export function crewIcon(t, { state, role = "agent", tier, size }) {
  */
 export function familyIcon(t, { kind, tier, size, color, isActive = false, spaceState = "none" }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
-  const px = toPx({ tier, size, picked: options.size });
+  const px = toPx({ tier, size });
   /** @type {Record<string, string>} */
   const colors = { main: color ?? getFamilyColors(t)[kind], ...getFamilyTones(t) };
   const layers = getFamilyIcon({ kind, style: options.style, motion: options.motion, isActive, spaceState }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));

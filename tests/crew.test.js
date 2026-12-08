@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import {
   isOmniaIconsOn, getToggledOmniaIcons, getCrewState, getRawKidStatus, getCrewIcon, getStateColors, getCrewColors, getCrewOptions, getCrewPx,
-  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, CREW_STYLES, CREW_SIZES, CREW_TIERS, FAMILY_KINDS, getSpaceStates, PILOT_PALETTE, PILOT_MOTION,
+  getLayerFile, getFamilyIcon, getFamilyColors, getFamilyTones, getCrownGold, CREW_PX, CREW_STYLES, CREW_TIERS, FAMILY_KINDS, getSpaceStates, PILOT_PALETTE, PILOT_MOTION,
 } from "../gh44-omnia/mods/gh44-agents/crew.js";
 import { readMasters, isStroked, getSizedSvg, SIZES, OMNIA_ICON_DIR } from "../tools/size-omnia-icons.mjs";
 import { readdirSync } from "node:fs";
@@ -238,36 +238,23 @@ test("a space's square keeps its colour; a white mark shows its status in the pi
     assert.ok(getFamilyIcon({ kind: "space", style, spaceState, motion: "off" }).every((l) => l.motions.length === 0));
   }
   assert.deepEqual(getFamilyIcon({ kind: "space", style: "minimal", spaceState: "working" })[2].motions, [{ prop: "spin", period: 1100 }]);
-  assert.deepEqual(getFamilyIcon({ kind: "space", style: "astronaut", spaceState: "working" })[3].motions, [{ prop: "left", from: 0, to: 2.4, period: 1400 }]);
+  assert.deepEqual(getFamilyIcon({ kind: "space", style: "astronaut", spaceState: "working" })[3].motions, [{ prop: "left", from: 0, to: 2.4 * (14 / 10.5), period: 1400 }]);
   assert.deepEqual(getFamilyIcon({ kind: "space" }), getFamilyIcon({ kind: "space", style: "minimal", spaceState: "none" }));
 });
 
-test("options default to Minimalist, medium and full motion; unknown values fall back", () => {
-  assert.deepEqual(getCrewOptions(undefined), { style: "minimal", size: "medium", motion: "full" });
-  assert.deepEqual(getCrewOptions({ style: "astronaut", size: "large", motion: "off", isVisorTinted: true }), { style: "astronaut", size: "large", motion: "off" });
-  assert.deepEqual(getCrewOptions({ style: "pixel", size: "huge", motion: 3 }), { style: "minimal", size: "medium", motion: "full" });
+test("options default to Minimalist and full motion; unknown values fall back", () => {
+  assert.deepEqual(getCrewOptions(undefined), { style: "minimal", motion: "full" });
+  // A size saved before the option went away is left out.
+  assert.deepEqual(getCrewOptions({ style: "astronaut", size: "large", motion: "off", isVisorTinted: true }), { style: "astronaut", motion: "off" });
+  assert.deepEqual(getCrewOptions({ style: "pixel", size: "huge", motion: 3 }), { style: "minimal", motion: "full" });
   assert.deepEqual(CREW_STYLES.map((o) => o.label), ["Minimalist", "Astronaut"]);
 });
 
-test("every place takes its tier's size: a row 14, 18, 22, medium by default", () => {
-  assert.equal(getCrewPx({ tier: "row", size: "small" }), 14);
-  assert.equal(getCrewPx({ tier: "row", size: getCrewOptions(undefined).size }), 18);
-  assert.equal(getCrewPx({ tier: "row", size: "large" }), 22);
-});
-
-test("each tier grows from small to large, every size has its own drawn file, and the tiers keep their order", () => {
-  const order = ["inline", "header", "tab", "row", "rail"];
-  assert.deepEqual(Object.keys(CREW_TIERS).sort(), [...order].sort());
-  for (const size of CREW_SIZES.map((o) => o.id)) {
-    const sizes = order.map((tier) => getCrewPx({ tier: /** @type {any} */ (tier), size }));
-    for (const px of sizes) assert.ok(CREW_PX.includes(px), `${size}: ${px}px has no drawn file`);
-    assert.deepEqual([...sizes].sort((a, b) => a - b), sizes, `${size}: tiers out of order`);
-  }
-  for (const [tier, s] of Object.entries(CREW_TIERS)) {
-    assert.ok(s.small < s.medium && s.medium < s.large, tier);
-    // About the same growth everywhere: large is 1.15 to 1.3 times medium.
-    const ratio = s.large / s.medium;
-    assert.ok(ratio >= 1.15 && ratio <= 1.3, `${tier}: large/medium ${ratio}`);
+test("every place has one fixed size, as Omnia's other icons there, each with its own drawn file", () => {
+  assert.deepEqual(CREW_TIERS, { row: 16, header: 12, tab: 14, inline: 12, rail: 20 });
+  for (const [tier, px] of Object.entries(CREW_TIERS)) {
+    assert.equal(getCrewPx({ tier: /** @type {any} */ (tier) }), px);
+    assert.ok(CREW_PX.includes(px), `${tier}: ${px}px has no drawn file`);
   }
 });
 

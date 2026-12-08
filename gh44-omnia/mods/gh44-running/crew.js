@@ -30,48 +30,38 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 // badge (every state but idle and closed) never moves with the body.
 /** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null }} CrewIcon */
 
-// size: Small, Medium or Large, one column of CREW_TIERS: every place picks a tier, so all icons scale together.
 // motion: full, calm (only working moves) or off (every state's still frame, the reduced-motion path).
-/** @typedef {"small" | "medium" | "large"} CrewSize */
 /** @typedef {"full" | "calm" | "off"} CrewMotionLevel */
 // style: Minimalist (a status ring around a small core, the default) or Astronaut (the Pilot).
 /** @typedef {"minimal" | "astronaut"} CrewStyle */
-/** @typedef {{ style: CrewStyle, size: CrewSize, motion: CrewMotionLevel }} CrewOptions */
+/** @typedef {{ style: CrewStyle, motion: CrewMotionLevel }} CrewOptions */
 /** @type {{ id: CrewStyle, label: string }[]} */
 export const CREW_STYLES = [{ id: "minimal", label: "Minimalist" }, { id: "astronaut", label: "Astronaut" }];
-/** @type {{ id: CrewSize, label: string, step: number }[]} */
-export const CREW_SIZES = [{ id: "small", label: "Small" }, { id: "medium", label: "Medium" }, { id: "large", label: "Large" }];
-// Every Omnia icon's size (px) by place and picked size, all in CREW_PX (one drawn file per size, so
-// strokes stay sharp). row: a list row (agent, sub-agent, space, terminal, an Overview link); header: a
-// group or section header; tab: the tab bar; inline: a mark beside small text (a chip, a badge); rail:
-// the folded Spaces rail. Each tier grows by about the same ratio.
+// Every Omnia icon's size (px) by place, the same as Omnia's other icons there, each in CREW_PX (one drawn
+// file per size, so strokes stay sharp). row: a list row (agent, sub-agent, space, terminal, an Overview
+// link), as a Spaces tile; header: a section mark (Spaces' machine and worktree rows, Overview's sections);
+// tab: the tab bar, as a program icon there; inline: a mark beside small text (a chip, a badge); rail: the
+// folded Spaces rail's tile.
 /** @typedef {"row" | "header" | "tab" | "inline" | "rail"} CrewTier */
-/** @type {Record<CrewTier, Record<CrewSize, number>>} */
-export const CREW_TIERS = {
-  row: { small: 14, medium: 18, large: 22 },
-  header: { small: 12, medium: 14, large: 18 },
-  tab: { small: 12, medium: 16, large: 20 },
-  inline: { small: 10, medium: 12, large: 14 },
-  rail: { small: 18, medium: 22, large: 26 },
-};
+/** @type {Record<CrewTier, number>} */
+export const CREW_TIERS = { row: 16, header: 12, tab: 14, inline: 12, rail: 20 };
 /** @type {{ id: CrewMotionLevel, label: string }[]} */
 export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
 /** @type {CrewOptions} */
-const DEFAULT_CREW_OPTIONS = { style: "minimal", size: "medium", motion: "full" };
+const DEFAULT_CREW_OPTIONS = { style: "minimal", motion: "full" };
 
 // The saved options, each one that's missing or unknown at its default.
 /** @param {unknown} saved @returns {CrewOptions} */
 export const getCrewOptions = (saved) => {
   const s = /** @type {Record<string, unknown>} */ (saved && typeof saved === "object" ? saved : {});
   const style = CREW_STYLES.find((o) => o.id === s.style)?.id ?? DEFAULT_CREW_OPTIONS.style;
-  const size = CREW_SIZES.find((o) => o.id === s.size)?.id ?? DEFAULT_CREW_OPTIONS.size;
   const motion = CREW_MOTIONS.find((o) => o.id === s.motion)?.id ?? DEFAULT_CREW_OPTIONS.motion;
-  return { style, size, motion };
+  return { style, motion };
 };
 
-// A place's icon size (px) at the picked size.
-/** @param {{ tier: CrewTier, size: CrewSize }} params */
-export const getCrewPx = ({ tier, size }) => CREW_TIERS[tier][size];
+// A place's icon size (px).
+/** @param {{ tier: CrewTier }} params */
+export const getCrewPx = ({ tier }) => CREW_TIERS[tier];
 
 // Unset means off: Omnia icons are opt-in.
 /** @param {unknown} saved */
@@ -116,7 +106,7 @@ const spin = (period) => ({ prop: "spin", period });
 const loop = (prop, from, to, period) => ({ prop, from, to, period });
 
 // The pixel sizes a stroked layer is drawn for. Other sizes take the nearest.
-export const CREW_PX = [10, 12, 14, 16, 18, 20, 22, 24, 26, 28];
+export const CREW_PX = [12, 14, 16, 18, 20, 22, 24, 26, 28];
 // A layer's file at a pixel size.
 /** @param {{ layer: CrewLayer, px: number }} params */
 export const getLayerFile = ({ layer: l, px }) => {
@@ -407,13 +397,23 @@ const getSpaceMark = ({ state, style }) => {
   return [layer("space-screen", { tone: "navy" }), ...getReadout()];
 };
 
+// A space's square is 10.5 of 16 units; an agent's ring and Pilot are 14 across. Every space layer is
+// drawn 4/3 as big around the centre (its moves too), so a space and an agent at one size look one size.
+const SPACE_SCALE = 14 / 10.5;
+/** @param {CrewLayer} l @returns {CrewLayer} */
+const toSpaceScale = (l) => ({
+  ...l,
+  box: { size: 16 * SPACE_SCALE, left: 8 - 8 * SPACE_SCALE, top: 8 - 8 * SPACE_SCALE },
+  motions: l.motions.map((m) => (m.prop === "left" || m.prop === "top" ? { ...m, from: m.from * SPACE_SCALE, to: m.to * SPACE_SCALE } : m)),
+});
+
 // "main" is the icon's colour (its place's, or getFamilyColors's). Only the remote's link light (while
 // reachable), a running terminal's cursor and a space's status mark move: isActive, spaceState.
 /** @param {{ kind: FamilyKind, isActive: boolean, style: CrewStyle, spaceState: SpaceState }} params @returns {CrewLayer[]} */
 const getFamilyLayers = ({ kind, isActive, style, spaceState }) => {
   switch (kind) {
     case "remote": return [layer("remote"), layer("remote-light", { tone: "link", motions: isActive ? [loop("opacity", 0.3, 1, 2400)] : [] })];
-    case "space": return [layer("space"), ...getSpaceMark({ state: spaceState, style })];
+    case "space": return [layer("space"), ...getSpaceMark({ state: spaceState, style })].map(toSpaceScale);
     case "terminal": return [layer("terminal"), ...(isActive ? [layer("terminal-cursor", { motions: [loop("opacity", 0.1, 1, 1000)] })] : [])];
     case "machine":
     case "worktree":

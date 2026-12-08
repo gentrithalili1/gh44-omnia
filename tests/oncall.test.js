@@ -184,6 +184,20 @@ test("the prompt carries the rules that are on, the issue and the stack; a triag
   assert.ok(buildPrompt({ config: { ...config, triageSkill: "team-triage" }, alert: alert(), context: null, trigger: "new" }).startsWith("/team-triage\n"));
 });
 
+test("with no nudge rules a match is in the domain and not noise, and severity alone decides the nudge", () => {
+  const prompt = buildPrompt({ config, alert: alert(), context: null, trigger: "new" });
+  assert.match(prompt, /No "Nudge me when" rules are set: it matches whenever it is in the domain/);
+  assert.match(prompt, /a real low or medium issue still matches/);
+  assert.doesNotMatch(prompt, /real defect worth on-call attention/);
+  const withRule = addRule({ config, list: "nudgeRules", text: "Team Checkout issues", id: "n1" });
+  assert.match(buildPrompt({ config: withRule, alert: alert(), context: null, trigger: "new" }), /rules are set: it matches only when one of them fits/);
+  const offRule = toggleRule({ config: withRule, list: "nudgeRules", id: "n1" });
+  assert.match(buildPrompt({ config: offRule, alert: alert(), context: null, trigger: "new" }), /No "Nudge me when" rules are set/);
+  const lowToo = { ...config, notifySeverities: [...config.notifySeverities, "low"] };
+  assert.equal(shouldNotify({ verdict: { severity: "low", matches: true, rule: null, summary: "", owner: "mine" }, config: lowToo }), true);
+  assert.equal(shouldNotify({ verdict: { severity: "low", matches: true, rule: null, summary: "", owner: "mine" }, config }), false);
+});
+
 test("the verdict is the last marker line; broken ones are null and the marker is cut from the report", () => {
   const text = 'report\nONCALL_VERDICT {"severity":"HIGH","matches":true,"rule":"Team Checkout issues","summary":"Apply is broken"}';
   assert.deepEqual(parseVerdict(text), { severity: "high", matches: true, rule: "Team Checkout issues", summary: "Apply is broken", owner: null });

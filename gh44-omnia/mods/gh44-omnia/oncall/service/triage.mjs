@@ -87,8 +87,15 @@ const formatRules = (rules) => {
 
 // What every triage must do, whichever skill guides the investigation: stay read only, apply
 // the engineer's domain and rules, and end with the verdict line the service reads.
-/** @param {string} tracker */
-const getInstructions = (tracker) => `You triage one ${tracker} issue for an on-call engineer. Answer one question: does this person need to act on it now?
+// What "matches" means. With no nudge rules it is only in the domain and not noise: severity
+// alone decides the nudge, so a real low or medium issue must still match.
+/** @param {boolean} hasNudgeRules */
+const getMatchRule = (hasNudgeRules) => (hasNudgeRules
+  ? '- "Nudge me when" rules are set: it matches only when one of them fits.'
+  : '- No "Nudge me when" rules are set: it matches whenever it is in the domain (or no domain is given) and is not noise. Do not weigh severity, volume or reach here: a real low or medium issue still matches. Severity alone decides whether the engineer gets nudged.');
+
+/** @param {{ tracker: string, hasNudgeRules: boolean }} params */
+const getInstructions = ({ tracker, hasNudgeRules }) => `You triage one ${tracker} issue for an on-call engineer. Answer one question: does this person need to act on it now?
 
 Rules:
 - You run unattended. Read only: never change anything in ${tracker}, never post anywhere, never edit files.
@@ -98,7 +105,7 @@ Rules:
 Does it match:
 - If a domain is given, an issue outside it never matches.
 - "Never nudge me for" rules win over everything.
-- With "Nudge me when" rules set, it matches only when one of them fits. With none set, it matches when it is a real defect worth on-call attention.
+${getMatchRule(hasNudgeRules)}
 
 Severity is one of: critical, high, medium, low, ignore.
 
@@ -182,7 +189,7 @@ export function buildPrompt({ config, alert, context, trigger, domainVerdict = n
     `Why now: ${trigger}`, `Events: ${alert.count}`, `Users: ${alert.userCount}`, `First seen: ${alert.firstSeen}`, `Last seen: ${alert.lastSeen}`,
     `Unhandled: ${alert.isUnhandled ? "yes" : "no"}`, `Link: ${alert.url}`,
   ].join("\n");
-  return `${getGuide({ config, builtInGuide })}${getInstructions(provider.name)}
+  return `${getGuide({ config, builtInGuide })}${getInstructions({ tracker: provider.name, hasNudgeRules: config.nudgeRules.some((r) => r.isOn) })}
 
 ## Nudge me when
 ${formatRules(config.nudgeRules)}

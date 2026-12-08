@@ -71,6 +71,8 @@ const REQUEST_MS = 250;
 // A lead row's fold chevron, centred on its tree line (a row starts 12px right of its column, the line
 // TREE_GUIDE in): left of the row's box, in the header chevrons' column.
 const FOLD_CHEVRON_LEFT = -17;
+// How far the tree line stays from a lead chevron's middle, above and below (its 12px glyph, plus 1).
+const CHEVRON_CLEAR = 7;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
 // ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
@@ -1957,8 +1959,9 @@ export default class Agents extends View {
 
   // One child of a tree: its elements, and where its elbow meets it. reach: where a row's icon (or
   // chevron) starts, so its elbow ends ELBOW_GAP before it; null (a group header) keeps ELBOW_W.
-  node(els, mid = ROW_MID, reach = null) {
-    return { els, mid, reach };
+  // hasChevron: a lead's fold chevron sits on the line there, so the line stops around it, no elbow.
+  node(els, mid = ROW_MID, reach = null, hasChevron = false) {
+    return { els, mid, reach, hasChevron };
   }
 
   // Indented under a parent: a line in the parent's colour runs down; each child branches off it
@@ -1966,10 +1969,19 @@ export default class Agents extends View {
   // isContinued: more children follow in another call, so the line runs past the last one.
   kids(nodes, { color, indent = TREE_STEP, guide = TREE_GUIDE, isContinued = false }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
-    return v_flex().ml(indent).children(nodes.map((n, i) => v_flex().relative().children(n.els)
-      .when(isContinued || i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
-      .child(div().absolute().left(guide).top(0).w(n.reach === null ? ELBOW_W + LINE_W : n.reach - ELBOW_GAP - guide).h(n.mid)
-        .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
+    const segment = (/** @type {number} */ top, /** @type {number | null} */ height) => div().absolute().left(guide).top(top).w(LINE_W).bg(line)
+      .when(height === null, (e) => e.bottom(0)).when(height !== null, (e) => e.h(height ?? 0));
+    return v_flex().ml(indent).children(nodes.map((n, i) => {
+      const isLast = !isContinued && i === nodes.length - 1;
+      const el = v_flex().relative().children(n.els);
+      // A lead's chevron on the line: the line stops CHEVRON_CLEAR short of its middle and picks up after.
+      if (n.hasChevron) {
+        return el.child(segment(0, n.mid - CHEVRON_CLEAR)).when(!isLast, (e) => e.child(segment(n.mid + CHEVRON_CLEAR, null)));
+      }
+      return el.when(!isLast, (e) => e.child(segment(4, null)))
+        .child(div().absolute().left(guide).top(0).w(n.reach === null ? ELBOW_W + LINE_W : n.reach - ELBOW_GAP - guide).h(n.mid)
+          .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS));
+    }));
   }
 
   // A group header: chevron, a mark (space square, status, crown, machine), name, count. Quiet:
@@ -2150,7 +2162,7 @@ export default class Agents extends View {
   /** @param {any} t @param {{ address: string, foldKey: string, isFolded: boolean }} params */
   foldChevron(t, { address, foldKey, isFolded }) {
     return div().id(`fold-${address}`).absolute().left(FOLD_CHEVRON_LEFT).top(5).size(16).flex().items_center().justify_center().rounded(4)
-      .bg(t.chrome).text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
+      .text_color(t.unknown).hover((s) => s.text_color(t.foreground)).tooltip(isFolded ? "Show its agents" : "Fold its agents")
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
       .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12));
@@ -2178,14 +2190,20 @@ export default class Agents extends View {
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx, color))];
     if (r.kind === "lead" && r.children.length && !isFolded) {
       // One tree step under the lead's icon.
-      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, ctx), ROW_MID, ROW_INSET)), { color }));
+      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, ctx), ROW_MID, ROW_INSET, this.hasFoldChevron(c, ctx))), { color }));
     }
     return built;
   }
 
   // A group's rows, every icon in one column (a lead's chevron sits on the line).
   groupRows(t, rows, ctx) {
-    return rows.map((r) => this.node(this.rowTree(t, r, ctx), ROW_MID, ROW_INSET));
+    return rows.map((r) => this.node(this.rowTree(t, r, ctx), ROW_MID, ROW_INSET, this.hasFoldChevron(r, ctx)));
+  }
+
+  // A lead row shows its fold chevron when something is under it (row and closedRow's isFoldable).
+  /** @param {any} r @param {any} ctx */
+  hasFoldChevron(r, ctx) {
+    return r.kind === "lead" && (r.children.length > 0 || (!ctx.closed && ctx.model.tree(r.lead.address).length > 0));
   }
 
   // The sub-agents an agent or a lead started (readModel leaves them out of the list for this).

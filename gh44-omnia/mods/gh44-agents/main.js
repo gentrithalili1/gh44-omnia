@@ -68,9 +68,9 @@ const SUB_AGENT_ICON = 16;
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
-// A lead row's fold chevron, centred on its tree line (a row starts 12px right of its column; the line is
-// 5px in): left of the row's box.
-const FOLD_CHEVRON_LEFT = -14;
+// A lead row's fold chevron, centred on its tree line (a row starts 12px right of its column, the line
+// TREE_GUIDE in): left of the row's box, in the header chevrons' column.
+const FOLD_CHEVRON_LEFT = -17;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
 // ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
@@ -82,11 +82,12 @@ const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
 // The line's colour: the parent's, mixed into the sidebar's (a solid colour, not opacity).
 const LINE_MIX = 0.55;
-// One tree step: a child's icon sits this far right of its parent's, its line ELBOW_GAP + elbow before it.
-const TREE_STEP = 16;
-// By lead: its agents' icons line up under the lead's icon; the guide stays under its chevron.
-const LEAD_KIDS_INDENT = 19;
-const LEAD_KIDS_GUIDE = 2;
+// The tree grid, the same at every level: a parent's chevron (a header's) or icon (a row's) starts ROW_INSET
+// into its column; its children's column starts TREE_STEP further, so a child's icon or chevron sits right
+// under its header's mark, and their line runs TREE_GUIDE into that column (ELBOW_GAP right of the parent's
+// start), with an elbow that ends ELBOW_GAP before the child.
+const TREE_STEP = 19;
+const TREE_GUIDE = 2;
 // Every agent row's title (top level, grouped, lead, sub-agent), and every label on a row (space and
 // branch chips, its lead's name).
 const ROW_TEXT = 13;
@@ -1963,7 +1964,7 @@ export default class Agents extends View {
   // Indented under a parent: a line in the parent's colour runs down; each child branches off it
   // with a rounded elbow, and the line ends at the last child. Rows start right of the elbow.
   // isContinued: more children follow in another call, so the line runs past the last one.
-  kids(nodes, { color, indent = 16, guide = 5, isContinued = false }) {
+  kids(nodes, { color, indent = TREE_STEP, guide = TREE_GUIDE, isContinued = false }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     return v_flex().ml(indent).children(nodes.map((n, i) => v_flex().relative().children(n.els)
       .when(isContinued || i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
@@ -1983,7 +1984,7 @@ export default class Agents extends View {
     const isOpen = !this.folded.has(g.id);
     return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t,
       { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
-      .text_size(11.5).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
+      .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold(g.id, cx))
       .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
@@ -2177,7 +2178,7 @@ export default class Agents extends View {
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx, color))];
     if (r.kind === "lead" && r.children.length && !isFolded) {
       // One tree step under the lead's icon.
-      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, ctx), ROW_MID, ROW_INSET)), { color, indent: TREE_STEP }));
+      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, ctx), ROW_MID, ROW_INSET)), { color }));
     }
     return built;
   }
@@ -2210,7 +2211,7 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(9).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
       .text_size(ROW_TEXT).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
@@ -2252,20 +2253,20 @@ export default class Agents extends View {
         if (!isOpen) return [head];
         const sub = this.subRows(t, g.lead.address, ctx, color);
         // A lead started as one, with nobody under it yet: say so, and that a drag adds one.
-        const empty = g.rows.length || sub.length || ctx.closed ? [] : [div().pl(LEAD_KIDS_INDENT + 18).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
+        const empty = g.rows.length || sub.length || ctx.closed ? [] : [div().pl(TREE_STEP + ROW_INSET + 2).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
         return [head, ...sub, ...empty,
-          ...(g.rows.length ? [this.kids(rows(), { color, indent: LEAD_KIDS_INDENT, guide: LEAD_KIDS_GUIDE })] : [])];
+          ...(g.rows.length ? [this.kids(rows(), { color })] : [])];
       }
       case "machine": {
         const kind = g.machine ? "remote" : "machine";
         // A remote's link light pulses while it answers: it lists agents only then.
         const mark = isCrewOn() ? familyIcon(t, { kind, tier: "row", isActive: g.groups.length > 0 }) : svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
-        return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID)), { color: t.unknown, indent: 10 })] : [])];
+        return [this.header(t, g, { mark, isMachine: true, menuMachine: g.machine ?? "" }), ...(isOpen ? [this.kids(g.groups.map((/** @type {any} */ inner) => this.node(this.groupTree(t, inner, ctx), HEADER_MID, ROW_INSET)), { color: t.unknown })] : [])];
       }
       case "space": {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
         const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12, tier: "row" }) : this.spaceMark(t, g.space);
-        const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID))];
+        const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID, ROW_INSET))];
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "leads":
@@ -2282,7 +2283,7 @@ export default class Agents extends View {
         const fill = t[g.color] ?? t.unknown;
         const section = this.dropSections.get(g.id) ?? null;
         // Its own agents, then its subsections.
-        const inner = () => [...this.groupRows(t, g.rows, { ...ctx, section }), ...g.groups.map((/** @type {any} */ sub) => this.node(this.groupTree(t, sub, ctx), HEADER_MID))];
+        const inner = () => [...this.groupRows(t, g.rows, { ...ctx, section }), ...g.groups.map((/** @type {any} */ sub) => this.node(this.groupTree(t, sub, ctx), HEADER_MID, ROW_INSET))];
         return [this.header(t, g, { mark: this.sectionMark(t, { g, model: ctx.model, color: fill }), section }), ...(isOpen ? [this.kids(inner(), { color: fill })] : [])];
       }
       case "unsorted":
@@ -2296,7 +2297,7 @@ export default class Agents extends View {
   }
 
   // isCustom: in a custom view a lead takes no drops; its section slot (around it) does.
-  // Its tree lines as the other rows': one TREE_STEP per level, a rounded elbow in its parent's colour.
+  // Its tree lines on the tree grid: one TREE_STEP per level, a rounded elbow in its parent's colour.
   /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean, color: string }} params */
   subRow(t, { s, shown, model, worktree = null, isCustom = false, color }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
@@ -2307,7 +2308,7 @@ export default class Agents extends View {
     const el = h_flex()
       .id(`sub-${k.address}`)
       .ml(12)
-      .pl(ROW_INSET + 5 - 12)
+      .pl(ROW_INSET + ELBOW_GAP - 12)
       .pr(10)
       .mr(6)
       .rounded(6)

@@ -64,28 +64,19 @@ const KIDS = [
   { address: "t4", parent: "t1" },
 ];
 
-test("omnia-row gives the children in the row below the lead equal weights", () => {
-  // Herdr's halving: the first child takes half the row, each next one half of the last.
-  const root = {
-    id: "tb1", type: "column", children: [
-      block({ terminal: "t1" }),
-      { id: "row", type: "row", size: { weight: 0.4 }, children: [
-        block({ terminal: "t2" }), block({ terminal: "t3", weight: 0.5 }), block({ terminal: "t4", weight: 0.5 }),
-      ] },
-    ],
-  };
-  const { home, docFile } = setup({ root, terminals: KIDS });
-  const r = runRow({ home, args: ["t1"] });
-  assert.equal(r.status, 0, r.stderr);
-  const doc = JSON.parse(readFileSync(docFile, "utf8"));
-  assert.equal(doc.version, 8);
-  const w = weights(doc.value.spaces[0].tabs[0].root);
-  assert.equal(w.t2, w.t3);
-  assert.equal(w.t3, w.t4);
-  assert.equal(doc.value.spaces[0].tabs[0].root.children[1].size.weight, 0.4, "the row keeps its height");
-});
+/** @param {string} docFile */
+const readRoot = (docFile) => JSON.parse(readFileSync(docFile, "utf8")).value.spaces[0].tabs[0].root;
 
-test("omnia-row keeps the lead's share when it shares the row with its children", () => {
+/** @param {unknown} node @returns {unknown} The tree as types and terminals, with weights. */
+const shape = (node) => {
+  const n = /** @type {{ type: string, content?: { terminal: string }, size?: { weight: number }, children?: unknown[] }} */ (node);
+  const w = n.size?.weight ?? 1;
+  if (n.content) return `${n.content.terminal}:${w}`;
+  return { [`${n.type}:${w}`]: (n.children ?? []).map(shape) };
+};
+
+test("omnia-row puts the lead on top and its children in one even row below it", () => {
+  // Herdr's halving: each child takes half of the last pane; t9 is no child of t1.
   const root = { id: "tb1", type: "row", children: [
     block({ terminal: "t1", weight: 0.5 }), block({ terminal: "t2", weight: 0.25 }),
     block({ terminal: "t3", weight: 0.125 }), block({ terminal: "t9", weight: 0.125 }),
@@ -93,14 +84,61 @@ test("omnia-row keeps the lead's share when it shares the row with its children"
   const { home, docFile } = setup({ root, terminals: [...KIDS.slice(0, 3), { address: "t9", parent: null }] });
   const r = runRow({ home, args: ["t1"] });
   assert.equal(r.status, 0, r.stderr);
-  const w = weights(JSON.parse(readFileSync(docFile, "utf8")).value.spaces[0].tabs[0].root);
-  assert.deepEqual(w, { t1: 0.5, t2: 0.1875, t3: 0.1875, t9: 0.125 });
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [
+    { "column:0.5": ["t1:0.5", { "row:0.5": ["t2:1", "t3:1"] }] },
+    "t9:0.125",
+  ] });
 });
 
-test("omnia-row leaves an even row as it is", () => {
-  const root = { id: "tb1", type: "row", children: [block({ terminal: "t2" }), block({ terminal: "t3" })] };
+test("omnia-row leaves a tab it already laid out as it is", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
   const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  assert.equal(JSON.parse(readFileSync(docFile, "utf8")).version, 8);
   const r = runRow({ home, args: ["t1"] });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(readFileSync(docFile, "utf8")).version, 7);
+  assert.equal(JSON.parse(readFileSync(docFile, "utf8")).version, 8, "no second write");
+});
+
+test("omnia-row keeps a dragged height and evens the row when a child opens", () => {
+  const root = { id: "tb1", type: "row", children: [
+    { id: "omnia-lead:t1", type: "column", children: [
+      block({ terminal: "t1", weight: 0.7 }),
+      { id: "omnia-kids:t1", type: "row", size: { weight: 0.3 }, children: [block({ terminal: "t2", weight: 1 }), block({ terminal: "t3", weight: 0.5 })] },
+    ] },
+    block({ terminal: "t4", weight: 0.5 }),
+  ] };
+  const { home, docFile } = setup({ root, terminals: KIDS });
+  const r = runRow({ home, args: ["t1", "t4"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [
+    { "column:1": ["t1:0.7", { "row:0.3": ["t2:1", "t3:1", "t4:1"] }] },
+  ] });
+});
+
+test("omnia-row gives the lead its place back when its last child ends", () => {
+  const root = { id: "tb1", type: "row", children: [
+    block({ terminal: "t9", weight: 0.4 }),
+    { id: "omnia-lead:t1", type: "column", size: { weight: 0.6 }, children: [
+      block({ terminal: "t1", weight: 0.5 }),
+      { id: "omnia-kids:t1", type: "row", size: { weight: 0.5 }, children: [] },
+    ] },
+  ] };
+  const { home, docFile } = setup({ root, terminals: [{ address: "t1", parent: null }, { address: "t9", parent: null }] });
+  const r = runRow({ home, args: ["t1"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": ["t9:0.4", "t1:0.6"] });
+});
+
+test("omnia-row keeps a pane in the lead group that is no live child", () => {
+  const root = { id: "tb1", type: "row", children: [
+    { id: "omnia-lead:t1", type: "column", children: [
+      block({ terminal: "t1", weight: 0.5 }),
+      { id: "omnia-kids:t1", type: "row", size: { weight: 0.5 }, children: [block({ terminal: "t2", weight: 1 }), block({ terminal: "t8", weight: 1 })] },
+    ] },
+  ] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 2) });
+  const r = runRow({ home, args: ["t1"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(Object.keys(weights(readRoot(docFile))).sort(), ["t1", "t2", "t8"]);
 });

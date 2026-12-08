@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # omnia-child [--worktree <repo> <branch> | --folder <dir>] [--name <name>] [--model <model>] [--effort <level>] [task]
 #
-# Starts a Claude agent as a child of the agent that runs this: a pane in its tab, nested under
-# it in the Omnia sidebar. The agent that starts its first child becomes a lead: it gets the lead
-# brief (mods/gh44-agents/lead-brief.md) on stderr, or, with --notify-lead, typed into its session.
+# Starts a Claude agent as a child of the agent that runs this: a pane in its tab, in the row of
+# children under it (omnia-row), and nested under it in the Omnia sidebar. The agent that starts
+# its first child becomes a lead: it gets the lead brief (mods/gh44-agents/lead-brief.md) on
+# stderr, or, with --notify-lead, typed into its session.
 #   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a name in the repos folder)
 #   --folder <dir>              work in <dir> (default: the current folder)
 #   --name <name>               its name until Claude names the session (default: the branch)
@@ -70,12 +71,12 @@ cmd=("${OMNIA_CLAUDE[@]}")
 [ -n "$task" ] && cmd+=("$task")
 args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
 [ -n "$name" ] && args+=(--name "$name")
-# Herdr halves the last pane for each child; omnia-row gives the children equal widths now, and
-# its watcher again whenever one opens or ends.
+# Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in
+# one row of equal widths below it now, and its watcher again whenever one opens or ends.
 here=$(dirname "$(readlink -f "$0")")
 nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
-"$here/omnia-row" "$parent" "$address" || printf 'Could not even the widths of the children of %s\n' "$parent" >&2
+"$here/omnia-row" "$parent" "$address" || printf 'Could not lay out the tab of %s\n' "$parent" >&2
 # A lead for good: it keeps its crown in the sidebar, even when no agent is under it.
 hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %s as a lead\n' "$parent" >&2
 

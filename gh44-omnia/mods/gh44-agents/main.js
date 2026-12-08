@@ -60,8 +60,11 @@ const REPOS_STORE = "omnia.space.repos";
 const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
-// A row's agent icon (a lead's too); its sub-agents' a little smaller. A lead's crown sits on top of it.
-const AGENT_ICON = 18;
+// A row's agent icon (a lead's and a sub-agent's too), as big as a Spaces row's tile, and the most the
+// Omnia icons' size option may grow it to (Spaces' cap). A lead's crown sits on top of it.
+const AGENT_ICON = 16;
+const AGENT_ICON_MAX = 20;
+// The New agent box's agent icons.
 const SUB_AGENT_ICON = 16;
 // A group header's Omnia icon (machine, space, worktree, Leads, No lead): near an agent row's Pilot in weight.
 const HEADER_MARK = 14;
@@ -78,7 +81,7 @@ const FOLD_GUTTER = 14;
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
 // ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
 const ROW_GAP = 2;
-const ROW_MID = 14 + ROW_GAP / 2;
+const ROW_MID = 13 + ROW_GAP / 2;
 const HEADER_MID = 18;
 const ELBOW_W = 7;
 const ELBOW_RADIUS = 7;
@@ -1230,7 +1233,7 @@ export default class Agents extends View {
   // A closed agent's row: a live row's look (icon, crown, its lead, its space) without a status,
   // and when it closed.
   /** @param {any} t @param {any} r @param {any} ctx */
-  closedRow(t, r, { closed, now, hasGutter = false }) {
+  closedRow(t, r, { closed, now }) {
     const isLeadRow = r.kind === "lead";
     const address = isLeadRow ? r.lead.address : r.agent.address;
     const a = closed.byAddress.get(address);
@@ -1239,7 +1242,7 @@ export default class Agents extends View {
     const isFoldable = isLeadRow && r.children.length > 0;
     const isFolded = isFoldable && this.folded.has(foldKey);
     const leadName = isLeadRow ? null : (r.lead?.name ?? (a.liveLead ? closed.liveName(a.liveLead) : null));
-    return this.rowBox(`row-${address}`, hasGutter).hover((s) => s.bg(t.hover))
+    return this.rowBox(`row-${address}`, isFoldable).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(address))
       .on_mouse_down("right", () => this.openClosedMenu({ a, count: this.reopenCount({ closed, address, isLead: isLeadRow }) }))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
@@ -1915,7 +1918,7 @@ export default class Agents extends View {
   // wears a gold crown on its top right. With Omnia icons, the Crew helmet in its state (idle when
   // not given), whatever its program; a lead's wears its crown, a sub-agent's is outlined.
   agentIcon(t, { program = null, isLead = false, isChild = false, state = "idle", color = null, size = AGENT_ICON }) {
-    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size });
+    if (isCrewOn()) return crewIcon(t, { state, role: isLead ? "lead" : isChild ? "child" : "agent", size, max: AGENT_ICON_MAX });
     const box = h_flex().w(size).h(size).flex_none().relative().items_center().justify_center();
     const glyph = program?.icon
       ? (program.tint ? svg(program.icon).size(size).text_color(color ?? program.color ?? t.muted) : image(program.icon).w(size).h(size))
@@ -2041,10 +2044,10 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { agentMenu: { address } } });
   }
 
-  // A row's box, in its group right of the guide line; hasGutter: room on the left for a lead's
-  // fold chevron, given to every row of that group so their icons line up.
-  rowBox(id, hasGutter = false) {
-    return h_flex().id(id).relative().h(28).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasGutter ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(10).items_center().rounded(6);
+  // A row's box, in its group right of the guide line, sized like a Spaces row; hasChevron: room on
+  // the left for a lead's fold chevron (only that row moves right).
+  rowBox(id, hasChevron = false) {
+    return h_flex().id(id).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasChevron ? FOLD_GUTTER : 0)).pr(10).mr(6).gap(9).items_center().rounded(6);
   }
 
   // The Move to section picker for an agent, in a custom view: from the palette (centered, for the
@@ -2087,7 +2090,7 @@ export default class Agents extends View {
   // tab, sky + check = picked. A lead's row looks like any row but for its crown.
   row(t, r, ctx) {
     if (ctx.closed) return this.closedRow(t, r, ctx);
-    const { model, hasGutter = false } = ctx;
+    const { model } = ctx;
     const isLeadRow = r.kind === "lead";
     const lead = isLeadRow ? r.lead : null;
     const a = isLeadRow ? (model.list.find((x) => x.address === lead.address) ?? null) : r.agent;
@@ -2104,7 +2107,7 @@ export default class Agents extends View {
     const isLoud = a?.status === "blocked" || a?.status === "done";
     const hidden = isLeadRow ? r.children : [];
     const hiddenCount = hidden.length + subs.length;
-    const box = this.rowBox(`row-${address}`, hasGutter)
+    const box = this.rowBox(`row-${address}`, isFoldable)
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(this.drag?.address === address, (e) => e.opacity(DRAGGED_OPACITY))
@@ -2160,19 +2163,15 @@ export default class Agents extends View {
     const isFolded = r.kind === "lead" && this.folded.has(`fold:${r.lead.address}`);
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx))];
     if (r.kind === "lead" && r.children.length && !isFolded) {
-      const inner = { ...ctx, hasGutter: false };
-      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, inner), ROW_MID, ROW_INSET)), { color: spaceFill(r.lead.space, t), indent: 14 + (ctx.hasGutter ? FOLD_GUTTER : 0) }));
+      // A lead with agents under it has its chevron, so they line up under its icon.
+      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, ctx), ROW_MID, ROW_INSET)), { color: spaceFill(r.lead.space, t), indent: 14 + FOLD_GUTTER }));
     }
     return built;
   }
 
-  // A group's rows; when a lead in it folds (with Omnia icons, any lead), every row gets the chevron's gutter.
+  // A group's rows. Only a lead that folds gets the chevron's room, so plain rows keep no empty gap.
   groupRows(t, rows, ctx) {
-    // With Omnia icons any lead keeps the chevron's slot, folding or not, so every lead lines up.
-    const hasGutter = rows.some((r) => r.kind === "lead" && (isCrewOn() || r.children.length > 0 || ctx.model.tree(r.lead.address).length > 0));
-    // A row with no chevron in the gutter: its elbow runs across it to the icon.
-    const hasChevron = (/** @type {any} */ r) => r.kind === "lead" && (r.children.length > 0 || (!ctx.closed && ctx.model.tree(r.lead.address).length > 0));
-    return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter }), ROW_MID, ROW_INSET + (hasGutter && !hasChevron(r) ? FOLD_GUTTER : 0)));
+    return rows.map((r) => this.node(this.rowTree(t, r, ctx), ROW_MID, ROW_INSET));
   }
 
   // The sub-agents an agent or a lead started (readModel leaves them out of the list for this).
@@ -2311,7 +2310,7 @@ export default class Agents extends View {
       .children(s.lines.map((l) => div().self_start().mt(-4 - ROW_GAP).w(9).h(16 + ROW_GAP).mr(4).flex_none()
         .when(Boolean(l), (el) => el.border_l(1).border_color(t.border))
         .when(l === "└" || l === "├", (el) => el.border_b(1).rounded_bl(6))))
-      .child(h_flex().w(AGENT_ICON).mr(10).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { isChild: true, size: SUB_AGENT_ICON })))
+      .child(h_flex().w(AGENT_ICON).mr(9).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { isChild: true })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }

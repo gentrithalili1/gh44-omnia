@@ -88,6 +88,14 @@ const LINE_MIX = 0.55;
 // By lead: its agents' icons line up under the lead's icon; the guide stays under its chevron.
 const LEAD_KIDS_INDENT = 19;
 const LEAD_KIDS_GUIDE = 2;
+// Every agent row's title (top level, grouped, lead, sub-agent), and every label on a row (space and
+// branch chips, its lead's name).
+const ROW_TEXT = 13;
+const ROW_LABEL_TEXT = 11;
+// Where a row's icon starts in its tree column (rowBox's ml + pl), and the gap between a tree line's
+// end and the icon (or a lead's chevron), the same on every row.
+const ROW_INSET = 16;
+const ELBOW_GAP = 5;
 const MENU_WIDTH = 240;
 // A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
 const MENU_ROW = 28;
@@ -1237,9 +1245,9 @@ export default class Agents extends View {
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
       .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow, state: "closed" }))
       .child(h_flex().flex_1().min_w(0).items_center()
-        .child(div().flex_initial().min_w(0).truncate().text_color(t.muted).child(a.name))
+        .child(div().flex_initial().min_w(0).truncate().text_size(ROW_TEXT).text_color(t.muted).child(a.name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(r.children.length))))
-        .when(Boolean(leadName), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
+        .when(Boolean(leadName), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(ROW_LABEL_TEXT).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(crownColor(t)))
           .child(div().min_w(0).truncate().child(leadName ?? "")))))
       .children(this.closedTrail(t, { a, closed, now, isLead: isLeadRow, hasSpace: r.isCross }));
@@ -1252,7 +1260,7 @@ export default class Agents extends View {
     const a = closed.byAddress.get(lead.address);
     const isOpen = !this.folded.has(g.id);
     return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
-      .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover))
+      .text_size(ROW_TEXT).text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(lead.address))
       .when(Boolean(a), (e) => e.on_mouse_down("right", () => a && this.openClosedMenu({ a, count: this.reopenCount({ closed, address: lead.address, isLead: true }) })))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
@@ -1933,7 +1941,7 @@ export default class Agents extends View {
     const isHex = /^#[0-9a-f]{6}$/i.test(fill);
     const tint = isHex ? `${fill}${isCalm ? "14" : "24"}` : t.hover;
     return h_flex().flex_none().max_w(120).ml(8).h(16).px(6).items_center().rounded(4).bg(tint)
-      .text_size(11).text_color(isCalm ? mixHex(fill, t.muted, 0.45) : fill)
+      .text_size(ROW_LABEL_TEXT).text_color(isCalm ? mixHex(fill, t.muted, 0.45) : fill)
       .child(div().min_w(0).truncate().child(name));
   }
 
@@ -1941,14 +1949,15 @@ export default class Agents extends View {
   /** @param {any} t @param {string} branch @param {string} tone */
   branchTag(t, branch, tone) {
     return h_flex().flex_none().max_w(130).ml(8).h(16).px(5).gap(3).items_center().rounded(4).bg(/^#[0-9a-f]{6}$/i.test(tone) ? `${tone}1F` : t.hover)
-      .text_size(11).text_color(tone)
+      .text_size(ROW_LABEL_TEXT).text_color(tone)
       .child(this.worktreeMark(t, { color: tone, size: 10 }))
       .child(div().min_w(0).truncate().child(branch));
   }
 
-  // One child of a tree: its elements, and where its elbow meets it.
-  node(els, mid = ROW_MID) {
-    return { els, mid };
+  // One child of a tree: its elements, and where its elbow meets it. reach: where a row's icon (or
+  // chevron) starts, so its elbow ends ELBOW_GAP before it; null (a group header) keeps ELBOW_W.
+  node(els, mid = ROW_MID, reach = null) {
+    return { els, mid, reach };
   }
 
   // Indented under a parent: a line in the parent's colour runs down; each child branches off it
@@ -1958,7 +1967,7 @@ export default class Agents extends View {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     return v_flex().ml(indent).children(nodes.map((n, i) => v_flex().relative().children(n.els)
       .when(isContinued || i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
-      .child(div().absolute().left(guide).top(0).w(ELBOW_W + LINE_W).h(n.mid)
+      .child(div().absolute().left(guide).top(0).w(n.reach === null ? ELBOW_W + LINE_W : n.reach - ELBOW_GAP - guide).h(n.mid)
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
 
@@ -2108,11 +2117,11 @@ export default class Agents extends View {
       .child(this.agentBadge(t, a, { isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
-        .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate()
+        .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate().text_size(ROW_TEXT)
           .text_color(isLoud || a?.focused ? t.foreground : t.muted).when(isLoud, (e) => e.font_semibold())
           .child(name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(hiddenCount))))
-        .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(11.5).text_color(t.unknown)
+        .when(!isLeadRow && Boolean(r.lead), (e) => e.child(h_flex().flex_shrink(100).min_w(10).ml(6).gap(4).items_center().text_size(ROW_LABEL_TEXT).text_color(t.unknown)
           .child(svg(icon("crown")).size(10).flex_none().text_color(crownColor(t)))
           .child(div().min_w(0).truncate().child(r.lead?.name ?? "")))))
       // Its space's chip sits at the right when the row is out of its space's group.
@@ -2152,7 +2161,7 @@ export default class Agents extends View {
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx))];
     if (r.kind === "lead" && r.children.length && !isFolded) {
       const inner = { ...ctx, hasGutter: false };
-      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, inner))), { color: spaceFill(r.lead.space, t), indent: 14 + (ctx.hasGutter ? FOLD_GUTTER : 0) }));
+      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, inner), ROW_MID, ROW_INSET)), { color: spaceFill(r.lead.space, t), indent: 14 + (ctx.hasGutter ? FOLD_GUTTER : 0) }));
     }
     return built;
   }
@@ -2161,7 +2170,9 @@ export default class Agents extends View {
   groupRows(t, rows, ctx) {
     // With Omnia icons any lead keeps the chevron's slot, folding or not, so every lead lines up.
     const hasGutter = rows.some((r) => r.kind === "lead" && (isCrewOn() || r.children.length > 0 || ctx.model.tree(r.lead.address).length > 0));
-    return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter })));
+    // A row with no chevron in the gutter: its elbow runs across it to the icon.
+    const hasChevron = (/** @type {any} */ r) => r.kind === "lead" && (r.children.length > 0 || (!ctx.closed && ctx.model.tree(r.lead.address).length > 0));
+    return rows.map((r) => this.node(this.rowTree(t, r, { ...ctx, hasGutter }), ROW_MID, ROW_INSET + (hasGutter && !hasChevron(r) ? FOLD_GUTTER : 0)));
   }
 
   // The sub-agents an agent or a lead started (readModel leaves them out of the list for this).
@@ -2188,7 +2199,7 @@ export default class Agents extends View {
     return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(9).flex_none().items_center().rounded(5)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
-      .text_size(12.5).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
+      .text_size(ROW_TEXT).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.openAgentMenu(lead.address)))
@@ -2288,7 +2299,7 @@ export default class Agents extends View {
       .my(ROW_GAP / 2)
       .flex_none()
       .items_center()
-      .text_size(12)
+      .text_size(ROW_TEXT)
       .relative()
       .when(on, (el) => el.bg(t.selected))
       .when(!this.drag, (e) => e.hover((x) => x.bg(t.hover)))

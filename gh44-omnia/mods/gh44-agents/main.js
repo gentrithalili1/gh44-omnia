@@ -2015,6 +2015,20 @@ export default class Agents extends View {
     openPlaceMenu({ place: { viewId, sectionId: null }, agents: getGroupAgentAddresses({ groups, live }), newSection: { parentId: null } });
   }
 
+  // A custom view's section (or Unsorted): with Omnia icons, a space's square in its colour with its
+  // loudest live agent's mark, as a space's header; without them, a dot in its colour.
+  /** @param {any} t @param {{ g: any, model: any, color: string }} params */
+  sectionMark(t, { g, model, color }) {
+    if (!isCrewOn()) return div().size(8).rounded(4).flex_none().bg(color);
+    /** @type {(group: any) => any[]} */
+    const agentsOf = (group) => [
+      ...group.rows.map((/** @type {any} */ r) => (r.kind === "lead" ? model.list.find((/** @type {any} */ x) => x.address === r.lead.address) : r.agent)).filter(Boolean),
+      ...(group.groups ?? []).flatMap(agentsOf),
+    ];
+    const spaceState = getSpaceStates({ agents: agentsOf(g).map((a) => ({ ...a, space: g.id })) }).get(g.id) ?? "none";
+    return familyIcon(t, { kind: "space", tier: "row", color, spaceState });
+  }
+
   spaceMark(t, space) {
     // With Omnia icons, the space's square in its colour with its loudest live agent's mark (crew.js).
     if (isCrewOn()) {
@@ -2269,10 +2283,10 @@ export default class Agents extends View {
         const section = this.dropSections.get(g.id) ?? null;
         // Its own agents, then its subsections.
         const inner = () => [...this.groupRows(t, g.rows, { ...ctx, section }), ...g.groups.map((/** @type {any} */ sub) => this.node(this.groupTree(t, sub, ctx), HEADER_MID))];
-        return [this.header(t, g, { mark: div().size(8).rounded(4).flex_none().bg(fill), section }), ...(isOpen ? [this.kids(inner(), { color: fill })] : [])];
+        return [this.header(t, g, { mark: this.sectionMark(t, { g, model: ctx.model, color: fill }), section }), ...(isOpen ? [this.kids(inner(), { color: fill })] : [])];
       }
       case "unsorted":
-        return [this.header(t, g, { mark: null, section: this.dropSections.get(g.id) ?? null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+        return [this.header(t, g, { mark: isCrewOn() ? this.sectionMark(t, { g, model: ctx.model, color: t.unknown }) : null, section: this.dropSections.get(g.id) ?? null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       default: {
         /** @type {never} */
         const unknownKind = g.kind;

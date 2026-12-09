@@ -365,7 +365,7 @@ const CLOSED_HIDDEN_KEPT = 100;
 // Copy session id shows its first characters.
 const SHORT_SESSION = 8;
 // A closed agent's Undo toast: how often the list looks for live Claude agents gone (ms), its
-// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia/keys.json).
+// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia.undo hands it on when no On-call undo shows).
 const CLOSE_WATCH_MS = 1_000;
 // How long after a lead closes its agents' deaths count as its close (ms).
 const LEAD_CLOSE_GRACE_MS = 5_000;

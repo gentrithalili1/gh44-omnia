@@ -16,7 +16,7 @@ import {
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
 } from "./data.js";
 import {
-  icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
+  icon, palette, stop, toAnchor, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
   DISABLED_OPACITY,
 } from "./ui.js";
 import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills, toggleOmniaIcons } from "./actions.js";
@@ -74,6 +74,13 @@ const GITHUB_URL = "https://github.com";
  */
 // A strip button's main part: a row's main action, dimmed and not clickable when isDisabled.
 /** @typedef {ReturnType<Hub["primaryFor"]> & { isDisabled?: boolean }} StripPrimary */
+// A strip's bulk selection (the On-call list): its holder shows a checkbox while isBoxShown, and
+// onClick gets a click first; it returns true when the click changed the selection.
+/**
+ * @typedef {{ isSelected: boolean, isBoxShown: boolean,
+ *   onClick: (params: { modifiers: import("gpui-kit").Modifiers, isOnBox: boolean }) => boolean,
+ *   onHover: (params: { isHovered: boolean, cx: import("gpui-kit").Context }) => void }} StripSelect
+ */
 
 const STORE = {
   tab: "hub.tab",
@@ -136,6 +143,8 @@ const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "a
 const STRIP_MIN_HEIGHT = 46;
 const IDLE_RING_SIZE = 8;
 const HOLDER_GLYPH_SIZE = 13;
+// The checkbox that takes the holder glyph's slot while rows are picked.
+const HOLDER_BOX_SIZE = 15;
 const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", review: "warning" };
 const URGENT = 1;
 const HIGH = 2;
@@ -807,6 +816,8 @@ export default class Hub extends View {
           if (command === "oncall-triage") openOncallTriageDialog();
           // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
           if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
+          // ⌘Z in the Omnia layout (keys.json): the On-call Mark as seen undo, else gh44-agents' undo close.
+          if (command === "undo") this.oncallView.handleUndoKey();
           if (command === "cleanup") await this.runCleanup(cx);
           // `herdr-app do gh44-omnia.setup-state` / `gh44-omnia.setup-apply`: setup.sh reads and sets the settings.
           if (command === "setup-state") await runSetupStep("state");
@@ -1160,6 +1171,12 @@ export default class Hub extends View {
       if (e.key === "escape" || e.key === "enter") { this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       return;
     }
+    // The On-call list's selection keys (Esc, cmd+A) go first: cmd+A carries a modifier.
+    if (currentTab() === "oncall" && this.oncallView.handleKey(e)) {
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
     if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
     const tab = currentTab();
     const rows = this.visible[tab];
@@ -1376,29 +1393,51 @@ export default class Hub extends View {
   // and the action column with the split button.
   /**
    * @param {{ id: string, holder: { tone: string, icon: string, tip: string, family?: import("./crew.js").FamilyKind }, title: string, isTitleDim?: boolean, meta: any,
-   *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void }} params
+   *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void, select?: StripSelect | null }} params
    */
-  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails }) {
+  strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails, select = null }) {
     const t = theme();
     const tab = currentTab();
     const isSelected = this.selected[tab] === id;
+    const isPicked = Boolean(select?.isSelected);
     const look = holderLook({ t, tone: holder.tone });
+    const pickedLook = selectedRowLook({ t });
     const isClickOpening = getPanelSettings().rowClick === "details";
-    return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
-      .bg(t.popover).border(1).border_color(isSelected ? t.input : t.border)
-      // A click opens the row's details: it shows as clickable.
-      .when(isClickOpening, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => {
-        this.selected[tab] = id;
-        this.handle.focus();
-        if (isClickOpening) openDetails();
+    // While rows are picked a click toggles: the row shows as clickable then too.
+    const isClickable = isClickOpening || Boolean(select?.isBoxShown);
+    const rowBorder = isSelected ? t.input : t.border;
+    /** @param {{ modifiers: import("gpui-kit").Modifiers, isOnBox: boolean, cx: import("gpui-kit").Context }} params */
+    const handleClick = ({ modifiers, isOnBox, cx }) => {
+      this.handle.focus();
+      if (select?.onClick({ modifiers, isOnBox })) {
         cx.notify();
-      })
-      .child(div().w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg).tooltip(holder.tip)
-        // With Omnia icons, a link's holder shows its family icon (crew.js) in its own colour.
-        .child(holder.family && isOmniaIconsShown()
-          ? familyIcon(t, { kind: holder.family, tier: "row" })
-          : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph)))
+        return;
+      }
+      this.selected[tab] = id;
+      if (isClickOpening) openDetails();
+      cx.notify();
+    };
+    const getHolderGlyph = () => {
+      // The checkbox takes the glyph's slot: in the glyph's ink on a toned holder, the accent on a quiet one once picked.
+      if (select?.isBoxShown) {
+        const quietBoxColor = isPicked ? t.accent : t.muted;
+        return svg(icon(isPicked ? "checkbox-checked" : "checkbox")).size(HOLDER_BOX_SIZE).text_color(isNeutralTone(holder.tone) ? quietBoxColor : look.glyph);
+      }
+      // With Omnia icons, a link's holder shows its family icon (crew.js) in its own colour.
+      return holder.family && isOmniaIconsShown()
+        ? familyIcon(t, { kind: holder.family, tier: "row" })
+        : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph);
+    };
+    return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
+      .bg(isPicked ? pickedLook.bg : t.popover).border(1).border_color(isPicked ? pickedLook.border : rowBorder)
+      // A click opens the row's details, or toggles it while rows are picked: it shows as clickable.
+      .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.bg(isPicked ? pickedLook.hoverBg : t.hover)))
+      .when(select !== null, (el) => el.on_hover((isHovered, cx) => select?.onHover({ isHovered, cx })))
+      .on_click((e, cx) => handleClick({ modifiers: e.modifiers, isOnBox: false, cx }))
+      .child(div().id(`holder-${id}`).w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg)
+        .tooltip(select?.isBoxShown ? `${isPicked ? "Deselect" : "Select"} · ${holder.tip}` : holder.tip)
+        .when(select !== null, (el) => el.on_click((e, cx) => { cx.stop_propagation(); handleClick({ modifiers: e.modifiers, isOnBox: true, cx }); }))
+        .child(getHolderGlyph()))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
         .child(div().truncate().text_size(13.5).font_medium().text_color(isTitleDim ? t.muted : t.foreground).child(title))
         .child(meta))

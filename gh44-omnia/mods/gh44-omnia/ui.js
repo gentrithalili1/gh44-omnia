@@ -71,6 +71,19 @@ const SPLIT_LINE = "40";
 const HOVER_FILL = "d9";
 const HOVER_TINT = "33";
 
+// Alpha suffixes for a selected row: an accent wash, a stronger one on hover, an accent border.
+const SELECTED_TINT = "17";
+const SELECTED_HOVER_TINT = "21";
+const SELECTED_BORDER = "8c";
+
+// A row picked for a bulk action (the On-call list's selection).
+/** @param {{ t: Record<string, string> }} params @returns {{ bg: string, border: string, hoverBg: string }} */
+export const selectedRowLook = ({ t }) => ({ bg: `${t.accent}${SELECTED_TINT}`, border: `${t.accent}${SELECTED_BORDER}`, hoverBg: `${t.accent}${SELECTED_HOVER_TINT}` });
+
+// A bar or toast docked over the bottom of a list: raised, with a deep shadow.
+/** @template {import("gpui-kit").Element} E @param {E} el @returns {E} */
+export const dockShadow = (el) => el.shadow_lg();
+
 // The split button's colors per style (row-action.js RowActionStyle).
 /**
  * @param {{ t: Record<string, string>, style: import("./row-action.js").RowActionStyle }} params

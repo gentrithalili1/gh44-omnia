@@ -1,7 +1,8 @@
 // The Overview tab's pure part. This file: when to check Linear and gh again, the app link each link
 // opens with, the link rows' actions and hc send's errors. The rest lives beside it and is re-exported
-// here: transcript.js (links, transcript, live line), work.js, slack.js, headline.js, terminal-prompts.js,
-// agent-command.js and link-details.js (what Linear and gh say, as types). Pure, so tests/ can load it without Herdr.
+// here: transcript.js (links, transcript, live line), work.js, slack.js, headline.js,
+// terminal-prompts.js, agent-command.js and link-details.js (what Linear and gh say, as types).
+// Pure, so tests/ can load it without Herdr.
 import { toRecord, toText } from "../guards.js";
 
 export { NO_ACTIVITY, NO_TRANSCRIPT, findLinks, readTranscript, readActivity, formatShortElapsed, toToolActivity, getLiveLine } from "./transcript.js";

@@ -2,7 +2,8 @@
 import { toRecord, toText } from "../guards.js";
 import { toTypedPrompt, HC_NOTE } from "./terminal-prompts.js";
 import { toShortLine } from "./short-line.js";
-import { NOT_TYPED, SLASH_COMMAND, COMMAND_ARGS, toList, parseLine, toToolActivity } from "./transcript.js";
+import { NOT_TYPED, SLASH_COMMAND, COMMAND_ARGS, toList, parseLine } from "./transcript-lines.js";
+import { toToolActivity } from "./transcript.js";
 
 /** @typedef {import("./transcript.js").ToolActivity} ToolActivity */
 

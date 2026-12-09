@@ -1,10 +1,11 @@
 // The focused agent's links (from terminal labels, its Claude transcript and its branch), what its
-// transcript says it did (activity), and the header's live line. Pure. Work since the last prompt: work.js.
+// transcript says it did (activity), and the header's live line (work since the last prompt: work.js). Pure.
 import { formatElapsed } from "../row-action.js";
 import { toRecord, toText } from "../guards.js";
 import { SECOND_MS, MINUTE_MS } from "../time.js";
 import { toShortLine } from "./short-line.js";
 import { getSlackThreadKey, readThreadParent, SLACK_READ_THREAD_TOOL } from "./slack.js";
+import { NOT_TYPED, SLASH_COMMAND, COMMAND_ARGS, toList, parseLine } from "./transcript-lines.js";
 
 // A Linear key: 2 to 6 letters, a dash, a number ("WEB-412").
 export const WHOLE_TICKET_ID = /^[A-Z]{2,6}-\d+$/;
@@ -19,16 +20,8 @@ const PULL_REQUEST_URLS = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-
 // A Bash call that opens a PR, or an MCP tool that does.
 const CREATES_PULL_REQUEST = /\bgh pr create\b/;
 const CREATE_PULL_REQUEST_TOOL = /create_pull_request/i;
-// User lines Claude Code writes itself: shell and slash-command output.
-export const NOT_TYPED = /^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>/;
-// A slash command's record: only its args are what you typed ("/debug <Slack link>").
-export const SLASH_COMMAND = /^\s*<command-(?:name|message|args)>/;
-export const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 // The link.* label value for "not this one".
 const UNLINKED = "none";
-
-/** @param {unknown} value @returns {any[]} */
-export const toList = (value) => (Array.isArray(value) ? value : []);
 
 /** @typedef {{ id: string, url: string | null }} TicketRef */
 /** @typedef {{ url: string, repo: string, number: number }} PullRequestLink */
@@ -153,16 +146,6 @@ export function findLinks({ labels, prompts, madePullRequests, branch, pullReque
     docs: toUnique(fromPrompts).flatMap((l) => (l.kind === "doc" ? [l.doc] : [])),
   };
 }
-
-/** @param {string} line @returns {Record<string, any> | null} */
-export const parseLine = (line) => {
-  try {
-    const value = JSON.parse(line);
-    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-  } catch {
-    return null;
-  }
-};
 
 /** @param {unknown} content */
 const toResultText = (content) => (typeof content === "string" ? content : toList(content).map((c) => toText(c?.text)).join("\n"));

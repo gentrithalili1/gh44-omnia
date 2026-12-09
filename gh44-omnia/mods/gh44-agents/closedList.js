@@ -400,7 +400,7 @@ export class ClosedListMethods {
     const isFoldable = isLeadRow && r.children.length > 0;
     const isFolded = isFoldable && this.folded.has(foldKey);
     const leadName = isLeadRow ? null : (r.lead?.name ?? (a.liveLead ? closed.liveName(a.liveLead) : null));
-    return this.rowBox(`row-${address}`, isFoldable).hover((s) => s.bg(t.hover))
+    return this.rowBox(`row-${address}`).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(address))
       .on_mouse_down("right", () => this.openClosedMenu({ a, count: this.reopenCount({ closed, address, isLead: isLeadRow }) }))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))

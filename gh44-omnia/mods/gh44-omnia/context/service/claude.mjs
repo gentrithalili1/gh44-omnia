@@ -1,4 +1,4 @@
-// Headless claude for the Overview's headline (headline.mjs): one `claude -p` run with the caller's
+// Headless claude for the Overview's headline (headline.mjs) and the On-call service: one `claude -p` run with the caller's
 // args, in its own process group, stopped after a timeout; and the input file the panel writes for it.
 import { readFile, rm, realpath } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -8,7 +8,17 @@ import { join, dirname, basename } from "node:path";
 const KILL_GRACE_MS = 5_000;
 const INPUT_FILE = /^[A-Za-z0-9-]+\.input\.json$/;
 
-/** @typedef {{ text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null, usage: unknown }} ClaudeRun */
+/** @typedef {{ sessionId: string, text: string, isError: boolean, isTimedOut: boolean, costUsd: number | null, usage: unknown }} ClaudeRun */
+
+// Each live run's group stopper, so a service that stops can take its runs with it.
+/** @type {Set<(signal: "SIGTERM" | "SIGKILL") => void>} */
+const running = new Set();
+
+// SIGKILL to every live run's group: the caller is about to exit and can't wait for a grace.
+export function stopRunningClaude() {
+  for (const stopGroup of running) stopGroup("SIGKILL");
+  running.clear();
+}
 
 // Headless claude with the given args, in its own process group, stopped after timeoutMs.
 /** @param {{ claude: string, prompt: string, cwd: string, args: string[], timeoutMs: number }} params @returns {Promise<ClaudeRun>} */
@@ -29,6 +39,7 @@ export function runClaude({ claude, prompt, cwd, args, timeoutMs }) {
         child.kill(signal);
       }
     };
+    running.add(stopGroup);
     const timer = setTimeout(() => {
       isTimedOut = true;
       stopGroup("SIGTERM");
@@ -36,6 +47,7 @@ export function runClaude({ claude, prompt, cwd, args, timeoutMs }) {
     }, timeoutMs);
     // Once timed out, the SIGKILL still comes after the grace: claude may exit first and leave its group running.
     const clearTimers = () => {
+      running.delete(stopGroup);
       clearTimeout(timer);
       if (killTimer && !isTimedOut) clearTimeout(killTimer);
     };
@@ -46,13 +58,13 @@ export function runClaude({ claude, prompt, cwd, args, timeoutMs }) {
     child.on("close", (code) => {
       clearTimers();
       if (isTimedOut) {
-        resolve({ text: "", isError: true, isTimedOut: true, costUsd: null, usage: null });
+        resolve({ sessionId: "", text: "", isError: true, isTimedOut: true, costUsd: null, usage: null });
         return;
       }
       try {
         const parsed = JSON.parse(stdout);
         resolve({
-          text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false,
+          sessionId: String(parsed.session_id ?? ""), text: String(parsed.result ?? ""), isError: parsed.is_error === true, isTimedOut: false,
           costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null, usage: parsed.usage ?? null,
         });
       } catch {

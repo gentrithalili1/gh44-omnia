@@ -271,34 +271,12 @@ const DEMO_TRANSCRIPT = {
   },
 };
 
-// The demo ticket and PR as the Overview loads them: the lists' rows, with their text for the summary.
+// The demo ticket and PR as the Overview loads them: the lists' rows.
 /** @type {import("./context/state.js").LinkedTicket} */
-const DEMO_LINKED_TICKET = {
-  status: "success",
-  issue: ISSUES[0],
-  description: "A failed 3DS challenge reloads the cart and drops the promo code.",
-  comments: [
-    { author: "Lena (Product)", body: "Keep it for 30 min, same as the cart TTL.", createdAt: ago(2 * DAY_MS) },
-    { author: "Marco (QA)", body: "Repro: Visa 3DS test card, cancel the challenge, the code is gone.", createdAt: ago(DAY_MS) },
-  ],
-};
+const DEMO_LINKED_TICKET = { status: "success", issue: ISSUES[0] };
 
 /** @type {import("./context/state.js").LinkedPullRequest} */
-const DEMO_LINKED_PULL_REQUEST = { status: "success", pr: PULL_REQUESTS[0], state: "open", body: "Keeps the promo code on the cart through a 3DS retry." };
-
-// The demo summary of WEB-412, as haiku would answer it.
-/** @type {import("./context/state.js").Gather} */
-const DEMO_GATHER = {
-  key: "agent-demo",
-  gatheredAt: ago(2 * HOUR_MS),
-  summary: [
-    "A failed 3DS challenge reloads the cart and drops the promo code; Product wants it kept for 30 min.",
-    "PR #1284 keeps the code on the cart and waits for review; checks pass.",
-    "Open: PayPal returns may hit the same path (Slack thread).",
-  ],
-  nextStep: "Cover PayPal returns in the e2e test, then ask for review on #1284.",
-  costUsd: 0.002,
-};
+const DEMO_LINKED_PULL_REQUEST = { status: "success", pr: PULL_REQUESTS[0], state: "open" };
 
 export const demoContext = {
   // The demo agent works on WEB-412, whatever tab is shown.
@@ -328,12 +306,5 @@ export const demoContext = {
       ],
     };
     return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
-  },
-  // No summary until the first click; then the made-up one.
-  isGathered: false,
-  loadGather: async () => (demoContext.isGathered ? DEMO_GATHER : null),
-  gather: () => {
-    demoContext.isGathered = true;
-    return { status: "success", gather: DEMO_GATHER };
   },
 };

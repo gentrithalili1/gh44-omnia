@@ -16,7 +16,7 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
-The **Overview** tab follows the focused agent. Its **Steps** section, above Prompts, shows what the agent did since your last prompt, read from its Claude transcript: your prompt, then each short note the agent wrote and each command it described, ✓ done and a spinner on the newest while it works (! while it needs you), each with its time. A new prompt starts a new list; before the first one it says "Nothing running".
+The **Overview** tab follows the focused agent. Its header shows the agent's whole state: the goal, a live line (what it does now and for how long, its question while it needs you, or how its turn ended) and its work as up to 5 tasks marked done, now and next. The goal and tasks come from one haiku run over your last prompts and the work since, made again as the work changes, at most every 30s. Below it are your prompts and the agent's links.
 
 ## Terminals
 

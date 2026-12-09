@@ -45,13 +45,6 @@ export const loadSlackCache = pick(context.loadSlackCache, demoContext.loadSlack
 // Demo mode saves nothing.
 export const saveSlackRead = pick(context.saveSlackRead, async ({ cache, url, entry }) => ({ ...cache, [url]: entry }));
 export const readSlackThread = pick(context.readSlackThread, demoContext.readSlackThread);
-export const loadGather = pick(context.loadGather, demoContext.loadGather);
-// The demo summary takes a few seconds, so the running state shows.
-const DEMO_GATHER_SECONDS = "3";
-export const runGather = pick(context.runGather, async () => {
-  await exec("sleep", [DEMO_GATHER_SECONDS]);
-  return demoContext.gather();
-});
 export const readReducedMotion = context.readReducedMotion;
 // Demo mode: no saved headline, then a made-up one after a few seconds, so the first-run animation shows.
 export const loadHeadline = pick(context.loadHeadline, demoContext.loadHeadline);

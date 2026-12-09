@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Overview's headline: one short headless haiku run over the agent's last prompts, reply, tool calls
+// Overview's headline: one short headless haiku run over the agent's last prompts, work since, reply
 // and PR states (state.js buildHeadlinePrompt), with no tools, MCP, settings or CLAUDE.md, in a fresh
-// empty folder (removed after). The panel runs it only when the Overview opens on an agent whose
-// input's hash changed (view.js); it prints one JSON line, saves the goal and tasks to
+// empty folder (removed after). The panel runs it when the Overview opens on an agent, and again as
+// its work changes (view.js tickHeadline); it prints one JSON line, saves the goal and tasks to
 // <home>/context/<key>.headline.json and logs the run's cost and tokens to headline-runs.jsonl.
 //
 //   headline.mjs --key <key> --hash <input hash> --input-file <home>/context/<name>.input.json --home <dir> [--claude <path>]
@@ -11,8 +11,8 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
-import { buildHeadlinePrompt, readHeadlineAnswer, readHeadlineUsage, isSummaryKey } from "../state.js";
-import { runClaude, takeInputFile } from "./gather.mjs";
+import { buildHeadlinePrompt, readHeadlineAnswer, readHeadlineUsage, isAgentKey } from "../state.js";
+import { runClaude, takeInputFile } from "./claude.mjs";
 
 export const HEADLINE_MODEL = "claude-haiku-5-5";
 const HEADLINE_TIMEOUT_MS = 30_000;
@@ -82,7 +82,7 @@ async function main() {
   const inputHash = values.hash ?? "";
   const text = await takeInputFile({ file: values["input-file"], home: values.home });
   const input = text === null ? null : readInput(text);
-  if (!isSummaryKey(key) || !HASH.test(inputHash) || !input || !values.home) return { status: "error", message: "--key, --hash, --input-file and --home are required" };
+  if (!isAgentKey(key) || !HASH.test(inputHash) || !input || !values.home) return { status: "error", message: "--key, --hash, --input-file and --home are required" };
   const cwd = await mkdtemp(join(values.home, "context", "run-"));
   try {
     const run = await runClaude({ claude: values.claude ?? "claude", prompt: buildHeadlinePrompt(input), cwd, args: HEADLINE_ARGS, timeoutMs: HEADLINE_TIMEOUT_MS });

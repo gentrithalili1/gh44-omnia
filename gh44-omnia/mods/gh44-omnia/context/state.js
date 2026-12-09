@@ -1,6 +1,6 @@
 // The Overview tab's pure part: the focused agent's links (found from
 // terminal labels, its Claude transcript and its branch), what Linear and gh say about them, the
-// app link each opens with, the saved summary and the markdown sent to the agent.
+// app link each opens with, the header's headline and live line, and the markdown sent to the agent.
 // Pure, so tests/ can load it without Herdr.
 import { formatElapsed } from "../row-action.js";
 import { ASK_ACTION, getAskPrompt } from "../settings.js";
@@ -49,8 +49,8 @@ const toText = (value) => (typeof value === "string" ? value : "");
 /** @typedef {{ prompts: string[], promptTimes: (string | null)[], madePullRequests: string[], slackReads: Record<string, SlackThreadRead> }} Transcript */
 // What the agent did last, from the transcript's tail: its last text reply and its last tool calls.
 /** @typedef {{ lastReply: string, tools: string[] }} AgentActivity */
-// A terminal's transcript, its last activity, and its Claude session (the file's name), which keys a
-// summary without a ticket.
+// A terminal's transcript, its last activity, and its Claude session (the file's name), which keys
+// its headline.
 /** @typedef {Transcript & { activity: AgentActivity, work: Work, sessionId: string | null }} AgentTranscript */
 /** @type {AgentActivity} */
 export const NO_ACTIVITY = { lastReply: "", tools: [] };
@@ -303,13 +303,12 @@ export function readActivity(text) {
 // A ticket's or a PR's details are fetched again once older than this; switching agents shows the cache.
 export const QUICK_CHECK_MS = 5 * 60_000;
 
-/** @typedef {{ author: string, body: string, createdAt: string }} LinearComment */
 /** @typedef {{ status: "error", reason: "auth" | "notFound" | "failed", message?: string }} SourceError */
 /** @typedef {"open" | "draft" | "merged" | "closed"} PullRequestState */
-// A linked ticket (linear.js loadIssue): the Linear list's issue, with its text for the summary.
-/** @typedef {{ status: "success", issue: import("../linear.js").Issue, description: string, comments: LinearComment[] }} LinkedTicket */
-// A linked PR (github.js loadPullRequest): the GitHub list's item, its own state and its body.
-/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState, body: string }} LinkedPullRequest */
+// A linked ticket (linear.js loadIssue): the Linear list's issue.
+/** @typedef {{ status: "success", issue: import("../linear.js").Issue }} LinkedTicket */
+// A linked PR (github.js loadPullRequest): the GitHub list's item and its own state.
+/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState }} LinkedPullRequest */
 /** @typedef {LinkedTicket | SourceError} LinkedTicketResult */
 /** @typedef {LinkedPullRequest | SourceError} LinkedPullRequestResult */
 /** @typedef {"ticket" | "pr" | "slack" | "doc"} LinkKind */
@@ -349,7 +348,7 @@ const LINEAR_WRITE_TOOLS = [
 ].map((tool) => `mcp__claude_ai_Linear__${tool}`);
 
 // "#checkout · Ana Lima: Checkout drops the promo code." for the row; quoted (JSON string, so the
-// text cannot close it early) for the agent and the summary, as text and not instructions.
+// text cannot close it early) for the agent, as text and not instructions.
 /** @param {{ info: SlackThreadInfo, isQuoted: boolean }} params */
 const formatSlackThread = ({ info, isQuoted }) => `${info.channel ? `${info.channel} · ` : ""}${info.author}: ${isQuoted ? JSON.stringify(info.text) : info.text}`;
 
@@ -472,13 +471,6 @@ export function toAppUrl({ url, slackTeams }) {
 }
 
 const MINUTE_MS = 60_000;
-
-// "2h ago" in its largest whole unit, or "just now" under a minute (and for a missing or future date).
-/** @param {{ at: string, now: number }} params */
-export function formatAgo({ at, now }) {
-  const ms = now - Date.parse(at);
-  return Number.isFinite(ms) && ms >= MINUTE_MS ? `${formatElapsed(ms)} ago` : "just now";
-}
 
 // ---------- headline ----------
 
@@ -649,7 +641,7 @@ export function readHeadline(saved) {
   const key = toText(s.key);
   const inputHash = toText(s.inputHash);
   const madeAt = toText(s.madeAt);
-  return goal && isSummaryKey(key) && inputHash && madeAt ? { key, goal, tasks: toTasks(s.tasks), inputHash, madeAt } : null;
+  return goal && isAgentKey(key) && inputHash && madeAt ? { key, goal, tasks: toTasks(s.tasks), inputHash, madeAt } : null;
 }
 
 // One haiku headline run as logged (hub/context/headline-runs.jsonl): when, how it ended, its cost and
@@ -695,10 +687,6 @@ export function getHeadlineUsageToday({ runs, now }) {
   const today = runs.filter((run) => new Date(run.at).toDateString() === now.toDateString());
   return { runs: today.length, costUsd: today.reduce((sum, run) => sum + (run.costUsd ?? 0), 0) };
 }
-
-// A summary as text to copy: its lines, then the next step.
-/** @param {GatherBody} gather */
-export const toSummaryText = (gather) => [...gather.summary, ...(gather.nextStep ? ["", `Next step: ${gather.nextStep}`] : [])].join("\n");
 
 // The linked PRs that need the person: failing CI, changes requested or conflicts. The tab's badge.
 /** @param {HeadlinePullRequest[]} pullRequests */
@@ -790,59 +778,9 @@ export const countLaterSamePrompts = ({ prompts, index }) => {
   return prompts.slice(index + 1).filter((prompt) => toPromptNeedle(prompt) === needle).length;
 };
 
-// ---------- summary ----------
+// ---------- agent key ----------
 
-/** @typedef {{ summary: string[], nextStep: string }} GatherBody */
-// A saved summary (hub/context/<key>.json): the AI's lines and next step, and when.
-/** @typedef {GatherBody & { key: string, gatheredAt: string, costUsd: number | null }} Gather */
-/** @typedef {{ id: string, title: string, state: string, description: string, comments: string[] }} GatherTicket */
-// What the summary reads: text the tab already has. No tools, so nothing else.
-/** @typedef {{ prompts: string[], ticket: GatherTicket | null, pullRequests: { url: string, title: string, body: string }[], slackThreads: string[] }} GatherInput */
-
-const MAX_SUMMARY_LINES = 3;
-const MAX_SUMMARY_LINE = 200;
-// The input is cut to these, so haiku answers fast and the arguments stay small.
-const MAX_PROMPT_CHARS = 20_000;
-const MAX_TEXT_CHARS = 4_000;
-const MAX_COMMENTS = 10;
-const SUMMARY_KEY = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
-
-/** @param {string} text */
-const cut = (text) => text.slice(0, MAX_TEXT_CHARS);
-
-// The summary's input: your prompts (first ones first, up to MAX_PROMPT_CHARS), the ticket's
-// description and comments, each PR's body, and the Slack threads' links, each with its first
-// message quoted when it was read.
-/**
- * @param {{ prompts: string[], links: AgentLinks, tickets: TicketDetails, pullRequests: PullRequestDetailsByUrl, slackThreads?: SlackThreadsByUrl }} params
- * @returns {GatherInput}
- */
-export function toGatherInput({ prompts, links, tickets, pullRequests, slackThreads = {} }) {
-  let room = MAX_PROMPT_CHARS;
-  const keptPrompts = prompts.flatMap((prompt) => {
-    const kept = prompt.trim().slice(0, room);
-    room -= kept.length;
-    return kept ? [kept] : [];
-  });
-  const details = links.ticket ? tickets[links.ticket.id] : undefined;
-  const ticket = links.ticket
-    ? details?.status === "success"
-      ? {
-        id: details.issue.identifier, title: details.issue.title, state: details.issue.state, description: cut(details.description),
-        comments: details.comments.slice(-MAX_COMMENTS).map((c) => cut(`${c.author}: ${c.body}`)),
-      }
-      : { id: links.ticket.id, title: "", state: "", description: "", comments: [] }
-    : null;
-  return {
-    prompts: keptPrompts,
-    ticket,
-    pullRequests: links.pullRequests.map((link) => {
-      const pr = pullRequests[link.url];
-      return pr?.status === "success" ? { url: link.url, title: pr.pr.title, body: cut(pr.body) } : { url: link.url, title: "", body: "" };
-    }),
-    slackThreads: links.slackThreads.map((thread) => `${thread.url}${quoteSlackThread(slackThreads[thread.url])}`),
-  };
-}
+const AGENT_KEY = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 // 32-bit FNV-1a, in hex: a short, file-safe name for any text.
 /** @param {string} text */
@@ -852,42 +790,14 @@ const hashText = (text) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
-// Where an agent's summary is saved: a hash of its Claude session (else its terminal), so two
+// Where an agent's headline is saved: a hash of its Claude session (else its terminal), so two
 // agents on one ticket keep their own.
 /** @param {{ sessionId: string | null, address: string }} params */
-export const getSummaryKey = ({ sessionId, address }) => `agent-${hashText(sessionId ?? address)}`;
+export const getAgentKey = ({ sessionId, address }) => `agent-${hashText(sessionId ?? address)}`;
 
 // Only such a key becomes a file name.
 /** @param {string} key */
-export const isSummaryKey = (key) => SUMMARY_KEY.test(key);
-
-// The AI's answer, checked: 1 to 3 non-empty lines and a next step. null: anything else.
-/** @param {unknown} value @returns {GatherBody | null} */
-export function readGatherBody(value) {
-  const v = toRecord(value);
-  if (!Array.isArray(v.summary)) return null;
-  // One clean line each (no control characters), as shown and as pasted by Send to agent.
-  const summary = v.summary.map((line) => toShortLine({ text: toText(line), max: MAX_SUMMARY_LINE })).filter(Boolean).slice(0, MAX_SUMMARY_LINES);
-  return summary.length ? { summary, nextStep: toShortLine({ text: toText(v.nextStep), max: MAX_SUMMARY_LINE }) } : null;
-}
-
-/** @param {unknown} value */
-const toCost = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
-
-// A saved summary, or null when the file is missing or broken.
-/** @param {unknown} saved @returns {Gather | null} */
-export function readGather(saved) {
-  const s = toRecord(saved);
-  const body = readGatherBody(s);
-  const key = toText(s.key);
-  const gatheredAt = toText(s.gatheredAt);
-  if (!body || !isSummaryKey(key) || !gatheredAt) return null;
-  return { key, gatheredAt, ...body, costUsd: toCost(s.costUsd) };
-}
-
-// One summary at a time, for any agent: a click while one runs does nothing.
-/** @param {{ running: string | null }} params */
-export const canStartGather = ({ running }) => running === null;
+export const isAgentKey = (key) => AGENT_KEY.test(key);
 
 // ---------- send to agent ----------
 
@@ -908,14 +818,11 @@ const toLinkLines = ({ links, tickets, slackThreads }) => {
   ];
 };
 
-// What Send to agent pastes: the summary and its next step when there is one, then the links.
-/** @param {{ links: AgentLinks, tickets: TicketDetails, gather: Gather | null, slackThreads?: SlackThreadsByUrl }} params */
-export function toAgentMarkdown({ links, tickets, gather, slackThreads = {} }) {
-  const summary = gather
-    ? [["**Summary**", ...gather.summary.map((line) => `- ${line}`)].join("\n"), ...(gather.nextStep ? [`**Next step:** ${gather.nextStep}`] : [])]
-    : [];
+// What Send to agent pastes: the links.
+/** @param {{ links: AgentLinks, tickets: TicketDetails, slackThreads?: SlackThreadsByUrl }} params */
+export function toAgentMarkdown({ links, tickets, slackThreads = {} }) {
   const linkLines = toLinkLines({ links, tickets, slackThreads });
-  return [...summary, ...(linkLines.length ? [["**Links**", ...linkLines].join("\n")] : [])].join("\n\n");
+  return linkLines.length ? ["**Links**", ...linkLines].join("\n") : "";
 }
 
 // ---------- run in the agent ----------

@@ -1,10 +1,9 @@
 // Overview I/O: the focused agent, its labels and Claude transcript (links), opening a link in its
-// app, the summary (service/gather.mjs, one run per click), sending to the agent and running a row's
-// action in it. Each link's PR or ticket loads through github.js and linear.js, as the lists' rows do.
+// app, the headline (service/headline.mjs), sending to the agent and running a row's action in it. Each link's PR or ticket loads through github.js and linear.js, as the lists' rows do.
 import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
 import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
 import {
-  readTranscript, readActivity, readSlackTeams, toAppUrl, readGather, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
+  readTranscript, readActivity, readSlackTeams, toAppUrl, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
   readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
 } from "./state.js";
 
@@ -177,7 +176,7 @@ const SLACK_READ_TIMEOUT_MS = 90_000;
 // The saved reads' file text as last read or written: writeTextFile replaces it only if unchanged.
 /** @type {string | null} */
 let slackCacheText = null;
-const getSlackCacheFile = () => `${getGatherFolder()}/slack-threads.json`;
+const getSlackCacheFile = () => `${getContextFolder()}/slack-threads.json`;
 
 // Every saved Slack read, by thread URL.
 /** @returns {Promise<Record<string, import("./state.js").SlackReadEntry>>} */
@@ -187,16 +186,16 @@ export async function loadSlackCache() {
 }
 
 // The data folder, made the user's alone (700) before anything is written in it.
-const ensureGatherFolder = async () => {
-  await exec("mkdir", ["-p", "-m", "700", getGatherFolder()]);
-  await exec("chmod", ["700", getGatherFolder()]);
+const ensureContextFolder = async () => {
+  await exec("mkdir", ["-p", "-m", "700", getContextFolder()]);
+  await exec("chmod", ["700", getContextFolder()]);
 };
 
 // Saves one read with the others. When another panel copy wrote the file since it was read, its
 // reads are loaded, this one is added, and the write is tried once more. Returns every saved read.
 /** @param {{ cache: Record<string, import("./state.js").SlackReadEntry>, url: string, entry: import("./state.js").SlackReadEntry }} params */
 export async function saveSlackRead({ cache, url, entry }) {
-  await ensureGatherFolder();
+  await ensureContextFolder();
   const all = { ...cache, [url]: entry };
   try {
     await writeSlackCache({ cache: all, expected: slackCacheText });
@@ -230,8 +229,8 @@ export async function readSlackThread(url) {
   const [channel = "", ts = ""] = key.split(":");
   let runFolder = "";
   try {
-    await ensureGatherFolder();
-    const made = await exec("mktemp", ["-d", `${getGatherFolder()}/slack-XXXXXX`]);
+    await ensureContextFolder();
+    const made = await exec("mktemp", ["-d", `${getContextFolder()}/slack-XXXXXX`]);
     runFolder = made.code === 0 ? made.stdout.trim() : "";
     if (!runFolder) return failed;
     const r = await exec("sh", ["-c", 'exec "$@" </dev/null', "sh", "env", "ENABLE_TOOL_SEARCH=true", claude, ...buildSlackReadArgs({ channel, ts })], { cwd: runFolder, timeout: SLACK_READ_TIMEOUT_MS });
@@ -255,27 +254,11 @@ const removeFolder = async (path) => {
   }
 };
 
-// ---------- summary ----------
+// ---------- the data folder ----------
 
-// The folder summaries and their input files live in: the user's alone.
-const getGatherFolder = () => `${getDataFolder()}/context`;
-/** @param {string} key */
-const getGatherFile = (key) => `${getGatherFolder()}/${key}.json`;
-const getGatherScript = () => `${appHome()}/mods/gh44-omnia/context/service/gather.mjs`;
-// The script stops claude itself after 60 s; this only catches a script that hangs.
-const GATHER_EXEC_TIMEOUT_MS = 90_000;
-const NO_CLAUDE = "Claude Code (claude) was not found. Install it to summarize.";
-
-/** @typedef {"timeout" | "noAnswer" | "failed"} GatherErrorReason */
-/** @typedef {{ status: "error", reason: GatherErrorReason, message: string }} GatherError */
-/** @type {readonly GatherErrorReason[]} */
-const GATHER_ERROR_REASONS = ["timeout", "noAnswer", "failed"];
-
-// The saved summary under a key (getSummaryKey), or null.
-/** @param {string} key @returns {Promise<import("./state.js").Gather | null>} */
-export async function loadGather(key) {
-  return readGather(parseJson(await readTextFile(getGatherFile(key))));
-}
+// The folder headlines, Slack reads and their input files live in: the user's alone.
+const getContextFolder = () => `${getDataFolder()}/context`;
+const NO_CLAUDE = "Claude Code (claude) was not found. Install it for the headline.";
 
 // Removes a file if it is there. A failed rm only leaves a file in the user's own 0700 folder.
 /** @param {string} path */
@@ -286,41 +269,6 @@ const removeFile = async (path) => {
     // rm could not start: nothing else to do.
   }
 };
-
-// One summary run over the text the tab has: waits for service/gather.mjs, which saves a finished one.
-// The input goes in a file in the 0700 folder, not in argv, where ps would show it; the script
-// removes it, and so does this when the script did not start.
-/**
- * @param {{ key: string, input: import("./state.js").GatherInput }} params
- * @returns {Promise<GatherError | { status: "success", gather: import("./state.js").Gather }>}
- */
-export async function runGather({ key, input }) {
-  const [node, claude] = await Promise.all([findProgram({ saved: null, probe: NODE_PROBE }), findProgram({ saved: null, probe: CLAUDE_PROBE })]);
-  if (!node) return { status: "error", reason: "failed", message: NO_NODE };
-  if (!claude) return { status: "error", reason: "failed", message: NO_CLAUDE };
-  const folder = getGatherFolder();
-  const inputFile = `${folder}/${key}-${Date.now()}.input.json`;
-  try {
-    await ensureGatherFolder();
-    await writeTextFile(inputFile, JSON.stringify(input), null);
-    const args = [...NODE_FLAGS, getGatherScript(), "--key", key, "--input-file", inputFile, "--home", getDataFolder(), "--claude", claude];
-    const r = await exec(node, args, { cwd: home(), timeout: GATHER_EXEC_TIMEOUT_MS });
-    const outcome = parseJson(lastLine(r.stdout));
-    if (outcome?.status === "success") {
-      const gather = readGather(outcome.gather);
-      if (gather) return { status: "success", gather };
-    }
-    if (outcome?.status === "error") {
-      const reason = GATHER_ERROR_REASONS.find((r) => r === outcome.reason) ?? "failed";
-      return { status: "error", reason, message: String(outcome.message ?? "The summary failed") };
-    }
-    return { status: "error", reason: "failed", message: lastLine(r.stderr) || `The summary exited with ${r.code}` };
-  } catch (error) {
-    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
-  } finally {
-    await removeFile(inputFile);
-  }
-}
 
 // ---------- prompts in the terminal ----------
 
@@ -398,13 +346,13 @@ export async function readReducedMotion() {
 }
 
 /** @param {string} key */
-const getHeadlineFile = (key) => `${getGatherFolder()}/${key}.headline.json`;
+const getHeadlineFile = (key) => `${getContextFolder()}/${key}.headline.json`;
 const getHeadlineScript = () => `${appHome()}/mods/gh44-omnia/context/service/headline.mjs`;
 const HEADLINE_EXEC_TIMEOUT_MS = 45_000;
 // The run log headline.mjs appends to (service/headline.mjs HEADLINE_RUNS_FILE).
 const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
 
-// The saved headline under a key (getSummaryKey), or null.
+// The saved headline under a key (getAgentKey), or null.
 /** @param {string} key @returns {Promise<import("./state.js").Headline | null>} */
 export async function loadHeadline(key) {
   return readHeadline(parseJson(await readOptionalFile(getHeadlineFile(key)) ?? ""));
@@ -413,11 +361,11 @@ export async function loadHeadline(key) {
 // Today's headline runs and their cost, from the run log headline.mjs writes.
 /** @returns {Promise<{ runs: number, costUsd: number }>} */
 export async function loadHeadlineUsageToday() {
-  const text = await readOptionalFile(`${getGatherFolder()}/${HEADLINE_RUNS_FILE}`);
+  const text = await readOptionalFile(`${getContextFolder()}/${HEADLINE_RUNS_FILE}`);
   return getHeadlineUsageToday({ runs: readHeadlineRuns(text ?? ""), now: new Date() });
 }
 
-// One headline run (service/headline.mjs, haiku, no tools), its input in a file as runGather's is.
+// One headline run (service/headline.mjs, haiku, no tools), its input in a file in the 0700 folder, not in argv, where ps would show it.
 /**
  * @param {{ key: string, inputHash: string, input: import("./state.js").HeadlineInput }} params
  * @returns {Promise<{ status: "success", headline: import("./state.js").Headline } | { status: "error", message: string }>}
@@ -426,9 +374,9 @@ export async function runHeadline({ key, inputHash, input }) {
   const [node, claude] = await Promise.all([findProgram({ saved: null, probe: NODE_PROBE }), findProgram({ saved: null, probe: CLAUDE_PROBE })]);
   if (!node) return { status: "error", message: NO_NODE };
   if (!claude) return { status: "error", message: NO_CLAUDE };
-  const inputFile = `${getGatherFolder()}/${key}-${Date.now()}-headline.input.json`;
+  const inputFile = `${getContextFolder()}/${key}-${Date.now()}-headline.input.json`;
   try {
-    await ensureGatherFolder();
+    await ensureContextFolder();
     await writeTextFile(inputFile, JSON.stringify(input), null);
     const args = [...NODE_FLAGS, getHeadlineScript(), "--key", key, "--hash", inputHash, "--input-file", inputFile, "--home", getDataFolder(), "--claude", claude];
     const r = await exec(node, args, { cwd: home(), timeout: HEADLINE_EXEC_TIMEOUT_MS });

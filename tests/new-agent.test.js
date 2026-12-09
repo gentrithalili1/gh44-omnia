@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getStartPlan, getQuickName, readNameReply, getNameArgs, readSpaceRepo, getRepoGroups, getDefaultRepo,
-  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
+  getWorkLinkReason, getSuggestedBranch, getOpensLabel, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getWorkPromptArgs, getLeadMenu, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
   readWorktreeList, toWorktreeValue, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, getRepoMenu, getRepoFolder, getSeedRecent, shortenHome, readNewAgentSettings, changeNewAgentSettings,
   AUTO_REPO, DEFAULT_NAME, RECENT_MAX, RECENT_STARTS_MAX, getRecentStartKey, isWebUrl, getPopupAt, getMenuStep, getTabStep, POPUP_GAP, POPUP_MARGIN, getMenuHeight,
 } from "../gh44-omnia/mods/gh44-agents/newAgent.js";
@@ -400,4 +400,15 @@ test("recent link tokens that are not web links are dropped on read; other kinds
     { id: "file:a", text: "@src/a.js" },
   ] };
   assert.deepEqual(readNewAgentSettings(JSON.stringify({ recentTokens })).recentTokens.web.map((t) => t.id), ["pr:1", "file:a"]);
+});
+
+test("omnia-work names a lead's branch from its topic: the brief goes in --prompt", () => {
+  const first = "You are a lead now. Never do the work yourself.\n\nYour topic: fix the login redirect";
+  assert.deepEqual(getWorkPromptArgs({ first, task: "fix the login redirect" }), ["--prompt", first, "--", "fix the login redirect"]);
+});
+
+test("omnia-work gets an agent's task once, images with --prompt-later, no task bare", () => {
+  assert.deepEqual(getWorkPromptArgs({ first: "fix it", task: "fix it" }), ["--", "fix it"]);
+  assert.deepEqual(getWorkPromptArgs({ first: "", task: "fix it", images: "fix it" }), ["--prompt-later", "--", "fix it"]);
+  assert.deepEqual(getWorkPromptArgs({ first: "", task: "" }), ["--"]);
 });

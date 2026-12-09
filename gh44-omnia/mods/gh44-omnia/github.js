@@ -3,6 +3,7 @@
 import { exec, appHome } from "herdr";
 import { toMessage } from "./guards.js";
 
+export const GITHUB_URL = "https://github.com";
 export const PAGE_SIZE = 30;
 // Checks per PR read for their names; a PR with more rarely fails past these.
 const CHECKS_FETCHED = 30;

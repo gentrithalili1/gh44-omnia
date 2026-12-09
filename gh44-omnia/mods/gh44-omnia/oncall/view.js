@@ -1,6 +1,5 @@
 // The On-call tab: today's numbers, what the AI decided, and an all-clear while nothing needs you.
-// It reads the files the background service writes, toasts new nudges, and keeps the service's
-// heartbeat fresh so alerts show in Herdr while it is open. Rows are the panel's strips.
+// It reads the files the background service writes and toasts new nudges. Rows are the panel's strips.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { theme, shared, setShared, notify, run } from "herdr";
@@ -17,7 +16,7 @@ import { focusAgent, openFolderTab } from "../actions.js";
 import {
   ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending,
 } from "./decisions.js";
-import { touchHeartbeat, playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
+import { playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
 import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, getUndoTarget, UNDO_CLOSE_COMMAND, UNDO_MS } from "./selection.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
 import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
@@ -37,7 +36,6 @@ const STORE = {
 // Files are read this often while the tab shows, and this often in the background (for toasts).
 const READ_SHOWN_MS = 3_000;
 const READ_HIDDEN_MS = 15_000;
-const HEARTBEAT_MS = 10_000;
 const KEEP_SEEN = 500;
 const COUNTDOWN_BAR_HEIGHT = 2;
 // The all-clear badge and its rings.
@@ -78,7 +76,6 @@ const state = {
   /** @type {Decision[]} */
   decisions: [],
   readAt: 0,
-  heartbeatAt: 0,
   isReading: false,
   isStarting: false,
   // The last Check now: when, and the next check time the service had then.
@@ -299,15 +296,11 @@ export class OncallView {
     this.undo = null;
   }
 
-  // Every panel tick: keep the heartbeat fresh, read the service's files now and then, toast new
+  // Every panel tick: read the service's files now and then, toast new
   // nudges, and redraw each second while the tab shows (the next-check countdown).
   /** @param {{ cx: import("gpui-kit").Context, isShown: boolean }} params */
   tick({ cx, isShown }) {
     const now = Date.now();
-    if (state.config?.isOn && now - state.heartbeatAt > HEARTBEAT_MS) {
-      state.heartbeatAt = now;
-      void touchHeartbeat();
-    }
     const every = isShown ? READ_SHOWN_MS : READ_HIDDEN_MS;
     if (!state.isReading && now - state.readAt > every) {
       state.isReading = true;

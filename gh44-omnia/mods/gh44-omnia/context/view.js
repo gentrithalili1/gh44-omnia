@@ -1,10 +1,10 @@
 // The Overview tab (id: context): what the focused agent is doing and every link it works with.
 // On top, the header gives the agent's whole state in two lines under its tab and branch. The goal: one
-// haiku run over the last prompts (state.js buildHeadlinePrompt), made when the tab opens on the agent
+// haiku run over the last prompts (headline.js buildHeadlinePrompt), made when the tab opens on the agent
 // and its task changed; without AI, the last prompt. The live line, made without AI: what the agent does
 // this moment (its running call, a wait, the question it needs you for, or what it finished last).
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
-// PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
+// PRs and ticket are the GitHub and Linear tabs' rows (github-view.js pullRequestEntry, linear-view.js issueEntry), whose
 // actions run in the agent; docs and Slack threads are rows in the same look. Then the prompts you wrote
 // (a click scrolls the agent's terminal to one).
 import { div, svg } from "gpui-kit";
@@ -189,7 +189,7 @@ const getMachine = (address) => address.split("/")[0];
 
 export class ContextView {
   // hub: the panel (main.js), whose rows, strips and lists the tab shares.
-  /** @param {{ hub: import("../main.js").default }} params */
+  /** @param {{ hub: import("../main.js").Panel }} params */
   constructor({ hub }) {
     this.hub = hub;
     /** @type {{ key: string, transcript: import("./state.js").Transcript, links: AgentLinks } | null} */
@@ -327,7 +327,7 @@ export class ContextView {
 
   // A PR as fresh as the panel knows it: the Overview's own fetch, or a GitHub list's copy when that
   // list loaded later (so CI and review match the GitHub tab). state: null until either is known.
-  /** @param {string} url @returns {{ pr: import("../main.js").PullRequestItem | null, state: PullRequestState | null }} */
+  /** @param {string} url @returns {{ pr: import("../panel-data.js").PullRequestItem | null, state: PullRequestState | null }} */
   freshPullRequest(url) {
     const details = state.pullRequests[url];
     const loaded = details?.status === "success" ? details : null;
@@ -781,7 +781,7 @@ export class ContextView {
       ...main, kind: /** @type {const} */ ("link"), isLoading: isWaiting && isLoading, isDisabled: isWaiting,
       tip: isWaiting ? waitTip : main.tip, status: NO_STATUS, url, skill: NO_SKILL, run,
     };
-    // No skills: the menu is only its own actions (main.js skillRows), run by the panel on this row.
+    // No skills: the menu is only its own actions (menu-view.js skillRows), run by the panel on this row.
     /** @type {string[]} */
     const skills = [];
     const menu = isWaiting ? null : { skills, sections, tab: "context", listTab: "context", rowId };

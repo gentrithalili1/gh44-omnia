@@ -42,6 +42,33 @@ test("our new agent, matched exactly: by the address its start printed, its new 
   assert.equal(getNewAgent({ known: ["t1", "t5", "t6"], agents, match: { kind: "folder", folder: "/c/api" } }), null);
 });
 
+// The shapes main.js findNewAgent hands getNewAgent for a start on another machine (PR #94): an
+// agent in the start's tab space counts as local there, and a new remote space becomes a tab match
+// with no known tabs. The marking itself lives in main.js and is not importable here.
+test("a new agent in a tab on another machine is found once it is marked as in the tab's space", () => {
+  const agents = [
+    { address: "vps:t1", space: "vps-web", tab: "tab1", cwd: "/c/web", isLocal: true },
+    { address: "vps:t2", space: "vps-web", tab: "tab2", cwd: "/c/web", isLocal: true },
+    { address: "vps:t3", space: "vps-api", tab: "tab3", cwd: "/c/api", isLocal: false },
+  ];
+  assert.equal(getNewAgent({ known: ["vps:t1"], agents, match: { kind: "tab", space: "vps-web", knownTabs: ["tab1"] } }), "vps:t2");
+  // Another space's agent on that machine is not marked, so it is never the one.
+  assert.equal(getNewAgent({ known: [], agents, match: { kind: "tab", space: "vps-api", knownTabs: [] } }), null);
+  // Unmarked (a remote agent before findNewAgent's tab rule), the same tab start finds nothing.
+  const unmarked = agents.map((a) => ({ ...a, isLocal: false }));
+  assert.equal(getNewAgent({ known: ["vps:t1"], agents: unmarked, match: { kind: "tab", space: "vps-web", knownTabs: ["tab1"] } }), null);
+});
+
+test("a new space on another machine, as a tab match with no known tabs, takes its first new agent", () => {
+  const agents = [
+    { address: "vps:t1", space: "old", tab: "tab1", cwd: "/c/web", isLocal: false },
+    { address: "vps:t7", space: "new-space", tab: "tab7", cwd: "/c/web", isLocal: true },
+  ];
+  assert.equal(getNewAgent({ known: ["vps:t1"], agents, match: { kind: "tab", space: "new-space", knownTabs: [] } }), "vps:t7");
+  // An agent in it without a tab yet is not picked.
+  assert.equal(getNewAgent({ known: [], agents: [{ ...agents[1], tab: null }], match: { kind: "tab", space: "new-space", knownTabs: [] } }), null);
+});
+
 test("a failure names the images Claude did not get: the failed one and every one after it", () => {
   const images = [{ number: 3, as: 1 }, { number: 1, as: 2 }, { number: 4, as: 3 }];
   assert.deepEqual(getMissedImages({ images, delivered: 1 }), "[Image #2], [Image #3]");

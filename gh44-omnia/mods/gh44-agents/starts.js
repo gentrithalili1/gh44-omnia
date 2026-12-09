@@ -4,7 +4,7 @@
 import { agents, terminals, panes, spaces, run, hc, notify, shared, exec } from "herdr";
 import { getNewAgentSectionLabels } from "./views.js";
 import { getLeadPrompt, LEAD_ROLE_LABEL } from "./leads.js";
-import { getNameArgs, readNameReply } from "./newAgent.js";
+import { getNameArgs, readNameReply, getWorkPromptArgs } from "./newAgent.js";
 import { getNewAgent, getMissedImages } from "./handover.js";
 import { SHARED_KEYS } from "./stores.js";
 import { OPEN_WORK, isLocal, toLabeledTerminals, applyLabels, removeImageFolder } from "./common.js";
@@ -98,10 +98,11 @@ export class StartsMethods {
       }
       case "work":
         notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        // With images omnia-work still gets the task, for its repo pick and branch name, and opens
-        // Claude without it (--prompt-later); its note for Claude, if any, goes after the task.
+        // omnia-work gets your own words, for its repo pick and branch name: a lead's brief would name
+        // every lead's branch you-are-a-lead-now, so it goes in --prompt. With images Claude opens
+        // without a message (--prompt-later); its note for Claude, if any, goes after the task.
         void this.openWork({
-          name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...(images ? ["--prompt-later"] : []), "--", ...(images ? [images.text] : first ? [first] : [])],
+          name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...getWorkPromptArgs({ first, task, images: images ? images.text : null })],
         }).then((opened) => {
           /** @type {StartMatch | null} */
           const match = opened ? { kind: "folder", folder: opened.folder } : null;

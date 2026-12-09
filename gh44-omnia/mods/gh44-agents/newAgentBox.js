@@ -57,7 +57,7 @@ const MACHINE_HERE = "machine:here";
 const MACHINE_NEW_SPACE = "space:new";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
 const WORKTREE_WHERE = "worktree";
-// The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
+// The Omnia menu's sizes (gh44-omnia/menu-view.js): its width, a row, its padding and search box, its cap.
 // A titled group adds its title's row; an untitled one, in a menu of several, a line.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5, title: 24, line: 7 };
 // The agent type menu, a small agents list: its width, a row, the "Under a lead" header, the line

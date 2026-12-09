@@ -88,10 +88,10 @@ export const getRemoveStep = ({ isDirty, isMerged, hasSubmodules, isConfirmed })
 };
 
 // The git runs a removal makes, from the main checkout: the worktree, then its branch when asked.
-// -D: whether its work is merged was asked before.
-/** @param {{ path: string, branch: string | null, isForced: boolean, shouldDeleteBranch: boolean }} params */
-export const getRemoveCommands = ({ path, branch, isForced, shouldDeleteBranch }) => ({
-  worktree: ["worktree", "remove", ...(isForced ? ["--force"] : []), path],
+// -D: whether its work is merged was asked before. A locked worktree needs --force twice.
+/** @param {{ path: string, branch: string | null, isForced: boolean, isLocked: boolean, shouldDeleteBranch: boolean }} params */
+export const getRemoveCommands = ({ path, branch, isForced, isLocked, shouldDeleteBranch }) => ({
+  worktree: ["worktree", "remove", ...(isLocked ? ["--force", "--force"] : isForced ? ["--force"] : []), path],
   branch: shouldDeleteBranch && branch ? ["branch", "-D", branch] : null,
 });
 

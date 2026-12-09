@@ -174,11 +174,11 @@ function spaceAvatar(name) {
 
 // A space speaks up only when something in it needs you.
 const isLoud = (status) => status === "blocked" || status === "done";
-export function glyph(status) {
+function glyph(status) {
   return isLoud(status) ? "●" : "·";
 }
 
-export function tone(t, status) {
+function tone(t, status) {
   return t[status] ?? t.unknown;
 }
 

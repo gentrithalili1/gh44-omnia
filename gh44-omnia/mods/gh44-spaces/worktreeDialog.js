@@ -11,7 +11,7 @@ import {
   getRemoveStep, getRemoveCommands, getRiskText, getChosenAfterRemove,
 } from "./worktreeList.js";
 
-export const WORKTREE_DIALOG_SIZE = { width: 560, height: 480 };
+const WORKTREE_DIALOG_SIZE = { width: 560, height: 480 };
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 const REMOVE_TIMEOUT_MS = 600_000;
@@ -203,7 +203,7 @@ export class WorktreeDialog {
       await cx.sleep(STOP_POLL_MS);
     }
     const main = this.repo?.main ?? c.path;
-    const commands = getRemoveCommands({ path: c.path, branch: c.branch, isForced, shouldDeleteBranch: this.shouldDeleteBranch });
+    const commands = getRemoveCommands({ path: c.path, branch: c.branch, isForced, isLocked: c.isLocked, shouldDeleteBranch: this.shouldDeleteBranch });
     const removed = await git({ cwd: main, args: commands.worktree, on: this.on, timeout: REMOVE_TIMEOUT_MS });
     if (!removed.isOk) return removed.err || "git worktree remove failed.";
     if (!commands.branch) return "";

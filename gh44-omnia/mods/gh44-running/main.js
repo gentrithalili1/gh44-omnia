@@ -22,7 +22,7 @@ import {
 } from "./running.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getSpaceStates } from "./crew.js";
-import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
+import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptShellCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
 import { SHARED_KEYS } from "./stores.js";
 
 // A rail cell's width, the same in every sidebar list.
@@ -270,7 +270,7 @@ export default class Running extends View {
     const shell = await this.shellOn(project.machine);
     const command = getScriptCommand({ manager: this.manager, name: script.name });
     const known = new Set(panes().map((p) => p.pane));
-    run("tab.new", { space: project.space, name: script.name, folder: pkg.dir, argv: [shell, "-lic", `${command}; exec ${shell} -l`], focus: false });
+    run("tab.new", { space: project.space, name: script.name, folder: pkg.dir, argv: [shell, "-lic", getScriptShellCommand({ command, shell })], focus: false });
     try { localStorage.setItem(recentKey(pkg.dir), JSON.stringify(addRecent({ recent: readRecent(pkg.dir), name: script.name }))); } catch { /* recent is a convenience */ }
     cx.notify();
     const tabIds = () => new Set(spaces().find((s) => s.id === project.space)?.tabs.filter((tab) => tab.name === script.name).map((tab) => tab.id) ?? []);

@@ -232,12 +232,12 @@ export class OncallView {
     if (!isDemo()) this.toastNewNudges();
   }
 
-  // A toast per new nudge since the last one toasted. The very first read only remembers where it is.
+  // A toast per new nudge since the last one toasted. The very first read only remembers where it is:
+  // now when there is no decision yet, so the first nudge after setup still toasts.
   toastNewNudges() {
     const since = shared(STORE.toastedAt);
-    const newest = state.decisions[0]?.decidedAt ?? null;
     if (typeof since !== "string") {
-      if (newest) setShared(STORE.toastedAt, newest);
+      setShared(STORE.toastedAt, state.decisions[0]?.decidedAt ?? new Date().toISOString());
       return;
     }
     const nudges = getNewNudges({ decisions: state.decisions, since });

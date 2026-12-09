@@ -618,10 +618,10 @@ export class ContextView {
   liveMark({ kind, canMove }) {
     const t = themeColors();
     switch (kind) {
-      case "working": return this.mark({ status: "doing", canMove });
+      case "working": return this.mark({ status: "working", canMove });
       case "waiting": return svg(icon("ci-pending")).size(MARK).text_color(t.muted);
       case "blocked": return this.mark({ status: "blocked", canMove: false });
-      case "idle": return this.mark({ status: "todo", canMove: false });
+      case "idle": return this.mark({ status: "idle", canMove: false });
       default: {
         /** @type {never} */
         const unknownKind = kind;
@@ -632,17 +632,16 @@ export class ContextView {
 
   // A state's mark: a quiet ring when idle, the spinner running, the alert ring while it needs you.
   // With Reduce Motion on, nothing moves.
-  /** @param {{ status: "todo" | "doing" | "blocked", canMove: boolean }} params */
+  /** @param {{ status: "idle" | "working" | "blocked", canMove: boolean }} params */
   mark({ status, canMove }) {
     const t = themeColors();
     const box = div().size(MARK).flex().items_center().justify_center().rounded(MARK).bg(t.background);
     switch (status) {
-      case "todo": return box.border(1.5).border_color(t.dim).tooltip("Idle");
-      case "doing": {
+      case "idle": return box.border(1.5).border_color(t.dim).tooltip("Idle");
+      case "working": {
         const spinner = svg(SPINNER_ICON).size(MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
       }
-      // A soft tint of the success color behind the check: a node on the line, quieter than a solid disc.
       case "blocked": {
         const mark = box.border(1.5).border_color(palette(t).warning).tooltip("Needs you").child(svg(icon("alert")).size(10).text_color(palette(t).warning));
         return canMove ? mark.loop("opacity", BLOCKED_PULSE) : mark;

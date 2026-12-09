@@ -10,11 +10,12 @@
 //   main.mjs preview --home <dir>                    what the next check would do, without the AI
 //   main.mjs domain-test --home <dir>                the domain check on the latest issues (cheap model)
 //   main.mjs scan --home <dir>                       the setup scan of the picked repo (cheap model)
+//   --claude-timeout-ms <ms>                         each claude run's limit (default 15 minutes)
 //
 // <dir> is the Omnia mod's data folder. The panel asks for a check or a re-run by dropping a file in
 // <dir>/oncall/requests. Every command but run prints one JSON line.
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
-import { spawn, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { readOncallConfig, DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL } from "../config.js";
@@ -22,8 +23,9 @@ import { getProvider } from "../providers/catalog.js";
 import { PROVIDER_APIS } from "../providers/index.mjs";
 import { ProviderError, UNAUTHORIZED } from "../providers/contract.js";
 import { CODEOWNERS_PATHS, MAX_SETUP_FILES, cleanCodeowners, collectNoiseRules, buildScanPrompt } from "./repo-scan.mjs";
+import { runClaude as runClaudeProcess, stopRunningClaude } from "../../context/service/claude.mjs";
 import {
-  selectWork, runFreeFilters, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
+  selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
 } from "./triage.mjs";
 
 const MINUTE_MS = 60_000;
@@ -31,7 +33,6 @@ const MINUTE_MS = 60_000;
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
 const MAX_AI_RUNS_PER_CHECK = 3;
-const CLAUDE_TIMEOUT_MS = 15 * MINUTE_MS;
 // The panel touches the heartbeat while Herdr runs; older than this, alerts go to macOS instead.
 const HEARTBEAT_STALE_MS = 45_000;
 const CHECK_NOW = "check-now";
@@ -43,8 +44,10 @@ const DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "mcp__claude_ai_Slack
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { home: { type: "string" }, "token-file": { type: "string" }, provider: { type: "string" } },
+  options: { home: { type: "string" }, "token-file": { type: "string" }, provider: { type: "string" }, "claude-timeout-ms": { type: "string" } },
 });
+// The panel's one-shot commands pass a limit below their own exec timeout, so claude stops before node is killed.
+const CLAUDE_TIMEOUT_MS = Number(values["claude-timeout-ms"]) || 15 * MINUTE_MS;
 const [command] = positionals;
 if (!values.home) {
   print({ status: "error", reason: "failed", message: "--home is required" });
@@ -152,36 +155,16 @@ const loadEventContext = ({ config, token, issueId }) => (config.org
 // Headless `claude -p` with read-only tools, in the code folder when one is set.
 // The domain check runs with no tools at all: it answers from the prompt.
 /** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
-function runClaude({ config, prompt, cwd, model = config.model, isToolless = false }) {
-  return new Promise((resolve, reject) => {
-    // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
-    const { aiTools } = getProvider(config.provider);
-    const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(config.triageSkill === BUILT_IN_TRIAGE_SKILL ? [] : ["Skill"])];
-    const tools = isToolless ? ["--tools", ""] : ["--allowedTools", ...allowed, "--disallowedTools", ...DISALLOWED_TOOLS, ...aiTools.disallowed];
-    const args = ["-p", "--output-format", "json", "--model", model, ...tools];
-    // Its own process group, so nothing claude signals on exit reaches the service.
-    const child = spawn(config.claudePath ?? "claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], detached: true });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), CLAUDE_TIMEOUT_MS);
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.on("error", (error) => { clearTimeout(timer); reject(error); });
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      if (signal) {
-        reject(new Error(`claude stopped after ${CLAUDE_TIMEOUT_MS / MINUTE_MS} minutes`));
-        return;
-      }
-      try {
-        const parsed = JSON.parse(stdout);
-        resolve({ sessionId: String(parsed.session_id ?? ""), text: String(parsed.result ?? ""), isError: parsed.is_error === true, costUsd: typeof parsed.total_cost_usd === "number" ? parsed.total_cost_usd : null });
-      } catch {
-        reject(new Error(`claude exited ${code}: ${(stderr || stdout).trim().slice(0, 300)}`));
-      }
-    });
-    child.stdin.end(prompt);
-  });
+async function runClaude({ config, prompt, cwd, model = config.model, isToolless = false }) {
+  // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
+  const { aiTools } = getProvider(config.provider);
+  const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(config.triageSkill === BUILT_IN_TRIAGE_SKILL ? [] : ["Skill"])];
+  const tools = isToolless ? ["--tools", ""] : ["--allowedTools", ...allowed, "--disallowedTools", ...DISALLOWED_TOOLS, ...aiTools.disallowed];
+  const args = ["-p", "--output-format", "json", "--model", model, ...tools];
+  // Its own process group, stopped as a whole on timeout (SIGTERM, then SIGKILL) and on stop().
+  const run = await runClaudeProcess({ claude: config.claudePath ?? "claude", prompt, cwd, args, timeoutMs: CLAUDE_TIMEOUT_MS });
+  if (run.isTimedOut) throw new Error(`claude stopped after ${CLAUDE_TIMEOUT_MS / MINUTE_MS} minutes`);
+  return { sessionId: run.sessionId, text: run.text, isError: run.isError, costUsd: run.costUsd };
 }
 
 const BUILT_IN_SKILL_FILE = new URL("../skills/oncall-triage/SKILL.md", import.meta.url);
@@ -307,6 +290,8 @@ async function runService() {
     return writeJson(paths.status, status);
   };
   const stop = async () => {
+    // A triage still running would keep running and billing after Off call.
+    stopRunningClaude();
     await writeJson(paths.status, { ...status, pid: null, current: null, stoppedAt: new Date().toISOString() }).catch(() => {});
     process.exit(0);
   };
@@ -328,17 +313,16 @@ async function runService() {
       /** @type {Record<string, Decision>} */
       let decisions = (await readJson(paths.decisions))?.items ?? {};
       const work = selectWork({ alerts, decisions, now: Date.now(), hours: config.catchUpHours });
-      for (const id of rerunIds) {
+      /** @type {Alert[]} */
+      const reruns = [];
+      for (const id of new Set(rerunIds)) {
         const alert = alerts.find((a) => a.id === id) ?? (await PROVIDER_APIS[config.provider].getIssue({ token, org, id }));
-        if (alert) work.unshift({ alert, trigger: "rerun" });
+        if (alert) reruns.push(alert);
       }
-      rerunIds = [];
-      let aiRuns = 0;
-      for (const { alert, trigger } of work) {
-        const filtered = runFreeFilters({ alert, trigger, config });
-        if (!filtered && aiRuns >= MAX_AI_RUNS_PER_CHECK) continue;
+      const plan = planCheck({ work, reruns, config, maxAiRuns: MAX_AI_RUNS_PER_CHECK });
+      rerunIds = plan.deferredRerunIds;
+      for (const { alert, trigger, filtered } of plan.steps) {
         if (!filtered) {
-          aiRuns += 1;
           await writeStatus({ current: { shortId: alert.shortId, title: alert.title } });
           log(`${alert.shortId}: AI triage (${trigger})`);
         }
@@ -362,7 +346,8 @@ async function runService() {
       await sleep(REQUEST_POLL_MS);
       const requests = await takeRequests();
       rerunIds = [...rerunIds, ...requests.rerunIds];
-      if (requests.isCheckNow || rerunIds.length > 0) break;
+      // Deferred reruns wait for the next check; only a new request starts one early.
+      if (requests.isCheckNow || requests.rerunIds.length > 0) break;
       if (!(await readConfig()).isOn) await stop();
     }
   }

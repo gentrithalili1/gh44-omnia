@@ -66,6 +66,35 @@ export function selectWork({ alerts, decisions, now, hours }) {
   });
 }
 
+// One check's plan: reruns first, one item per alert (a rerun wins), the free filters on each, and
+// at most maxAiRuns AI runs. A rerun past the budget is deferred to the next check; other work past
+// it is picked again by selectWork.
+/**
+ * @param {{ work: { alert: Alert, trigger: Trigger }[], reruns: Alert[], config: OncallConfig, maxAiRuns: number }} params
+ * @returns {{ steps: { alert: Alert, trigger: Trigger, filtered: ReturnType<typeof runFreeFilters> }[], deferredRerunIds: string[] }}
+ */
+export function planCheck({ work, reruns, config, maxAiRuns }) {
+  const seen = new Set();
+  const items = [...reruns.map((alert) => ({ alert, trigger: /** @type {Trigger} */ ("rerun") })), ...work].filter(({ alert }) => {
+    if (seen.has(alert.id)) return false;
+    seen.add(alert.id);
+    return true;
+  });
+  const steps = [];
+  const deferredRerunIds = [];
+  let aiRuns = 0;
+  for (const { alert, trigger } of items) {
+    const filtered = runFreeFilters({ alert, trigger, config });
+    if (!filtered && aiRuns >= maxAiRuns) {
+      if (trigger === "rerun") deferredRerunIds.push(alert.id);
+      continue;
+    }
+    if (!filtered) aiRuns += 1;
+    steps.push({ alert, trigger, filtered });
+  }
+  return { steps, deferredRerunIds };
+}
+
 // Checks that cost nothing, before the AI. Null: the AI looks at it.
 /** @param {{ alert: Alert, trigger: Trigger, config: OncallConfig }} params @returns {{ stage: Stage, outcome: Outcome, summary: string } | null} */
 export function runFreeFilters({ alert, trigger, config }) {

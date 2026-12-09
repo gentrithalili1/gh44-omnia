@@ -3,9 +3,9 @@
 
 import { SHARED_KEYS } from "./stores.js";
 
-export const AGENT_NAME_LABEL = SHARED_KEYS.nameLabel;
-export const ROLE_LABEL = SHARED_KEYS.roleLabel;
-export const LEAD_ROLE = SHARED_KEYS.leadRole;
+const AGENT_NAME_LABEL = SHARED_KEYS.nameLabel;
+const ROLE_LABEL = SHARED_KEYS.roleLabel;
+const LEAD_ROLE = SHARED_KEYS.leadRole;
 
 // A program that sets no title leaves the terminal's address ("t16"), which isn't a name.
 const ADDRESS_TITLE = /^(?:[\w.-]+\/)?t\d+(?:r[0-9a-z]+)?$/;

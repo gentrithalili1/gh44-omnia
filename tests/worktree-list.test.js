@@ -72,9 +72,10 @@ test("uncommitted or unmerged work asks once, and the confirmed removal forces",
 });
 
 test("the branch stays unless deleting it was ticked", () => {
-  assert.deepEqual(getRemoveCommands({ path: "/w/a", branch: "a", isForced: false, shouldDeleteBranch: false }), { worktree: ["worktree", "remove", "/w/a"], branch: null });
-  assert.deepEqual(getRemoveCommands({ path: "/w/a", branch: "a", isForced: true, shouldDeleteBranch: true }), { worktree: ["worktree", "remove", "--force", "/w/a"], branch: ["branch", "-D", "a"] });
-  assert.equal(getRemoveCommands({ path: "/w/a", branch: null, isForced: false, shouldDeleteBranch: true }).branch, null);
+  assert.deepEqual(getRemoveCommands({ path: "/w/a", branch: "a", isForced: false, isLocked: false, shouldDeleteBranch: false }), { worktree: ["worktree", "remove", "/w/a"], branch: null });
+  assert.deepEqual(getRemoveCommands({ path: "/w/a", branch: "a", isForced: true, isLocked: false, shouldDeleteBranch: true }), { worktree: ["worktree", "remove", "--force", "/w/a"], branch: ["branch", "-D", "a"] });
+  assert.equal(getRemoveCommands({ path: "/w/a", branch: null, isForced: false, isLocked: false, shouldDeleteBranch: true }).branch, null);
+  assert.deepEqual(getRemoveCommands({ path: "/w/a", branch: "a", isForced: false, isLocked: true, shouldDeleteBranch: false }).worktree, ["worktree", "remove", "--force", "--force", "/w/a"]);
 });
 
 test("the ask names what would be lost", () => {

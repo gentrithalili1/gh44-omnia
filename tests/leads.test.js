@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadModel, getOwnStatus, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -146,4 +146,13 @@ test("a closed lead's team to stop: live agents under it by hc parent or label, 
 test("a lead label loop doesn't spin", () => {
   const terminals = [{ address: "t1", labels: { "omnia.lead": "t2" } }, { address: "t2", labels: { "omnia.lead": "t1" } }];
   assert.deepEqual(getTeamToStop({ lead: "t1", terminals }), ["t2"]);
+});
+
+test("an agent whose turn ended reads idle while only its background shells run (a lead's hc wait on a working child)", () => {
+  assert.equal(getOwnStatus({ status: "working", report: { state: "working", msg: "1 shell still running" } }), "idle");
+  assert.equal(getOwnStatus({ status: "working", report: { state: "working", msg: "3 shells still running" } }), "idle");
+  assert.equal(getOwnStatus({ status: "working", report: { state: "working", msg: "Reading files" } }), "working");
+  assert.equal(getOwnStatus({ status: "working", report: null }), "working");
+  assert.equal(getOwnStatus({ status: "blocked", report: { state: "blocked", msg: "1 shell still running" } }), "blocked");
+  assert.equal(getOwnStatus({ status: "done" }), "done");
 });

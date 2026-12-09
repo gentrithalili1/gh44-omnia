@@ -34,6 +34,12 @@ export const getParentOf = (terminal) => {
   return label || terminal.parent || null;
 };
 
+// Claude Code keeps reporting working after its turn ends while a background shell runs, e.g. a
+// lead's `hc wait` on a working child: that is the child's work, so the agent itself is idle.
+const SHELLS_ONLY_MSG = /^\d+ shells? still running$/;
+/** @param {{ status: string, report?: { msg?: string | null } | null }} params @returns {string} */
+export const getOwnStatus = ({ status, report = null }) => (status === "working" && SHELLS_ONLY_MSG.test(report?.msg ?? "") ? "idle" : status);
+
 // A closed lead's team: every live terminal under it, its agents' too, by hc parent or by label.
 // hc ends its own children with the lead; dragged-in ones and those started to outlive it stay
 // unless stopped. seen: a lead label loop can't spin.

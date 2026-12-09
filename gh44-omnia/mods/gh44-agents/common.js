@@ -3,7 +3,7 @@
 
 import { agents, terminals, panes, spaces, hc, shared, setShared, settings } from "herdr";
 import { addRequest } from "./requests.js";
-import { getLeadModel, getParentOf } from "./leads.js";
+import { getLeadModel, getOwnStatus, getParentOf } from "./leads.js";
 import { getDisplayName } from "./names.js";
 import { getCrownGold } from "./crew.js";
 import { isOmniaIconsShown } from "./crewIcon.js";
@@ -89,9 +89,11 @@ export async function applyLabels(changes) {
 
 // The live list's agents with what a row needs: its words, the lead model and the layout's sections.
 export function readModel({ isCollapsed }) {
-  let list = agents();
-  const listed = new Map(list.map((a) => [a.address, a.status]));
   const all = terminals();
+  // Its own status: not working while it only waits on a background shell (leads.js getOwnStatus).
+  const reports = new Map(all.map((x) => [x.address, x.report]));
+  let list = agents().map((a) => ({ ...a, status: getOwnStatus({ status: a.status, report: reports.get(a.address) }) }));
+  const listed = new Map(list.map((a) => [a.address, a.status]));
   // Under its lead: its hc parent, or the lead a drag moved it to. seen: a label loop can't recurse.
   const tree = (addr, lead = [], seen = new Set([addr])) => {
     const kids = all.filter((k) => getParentOf(k) === addr && k.state === "live" && !seen.has(k.address));

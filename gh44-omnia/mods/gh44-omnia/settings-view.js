@@ -587,7 +587,7 @@ export class SettingsView {
             .child(button({ id: "omnia-icons-preview", label: "Preview", onClick: () => openOmniaIconsDialog() }))
             .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
         }),
-        controlRow({ id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.", control: this.omniaIconSelect("style") }),
+        controlRow({ id: "omnia-icons-style", label: "Style", help: "Minimalist: a status disc. Astronaut: a small Pilot.", control: this.omniaIconSelect("style") }),
       ],
     });
   }

@@ -1,5 +1,5 @@
 // Omnia icons: Settings › General › Icons' "Use Omnia icons". On, every agent shows its state in one of two
-// styles: Minimalist (a status ring around a small core, the default) or Astronaut (a small Pilot whose
+// styles: Minimalist (a solid status disc, the default) or Astronaut (a small Pilot whose
 // eyes, pose and one badge bottom right tell its state), and the other marks join a plain set (machine,
 // space, worktree, PR, terminal, link...); off, each agent shows its program's icon with a status badge, as before. The
 // agents list, the tab bar, the spaces and terminals lists and the Overview draw them (crewIcon.js).
@@ -30,7 +30,7 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 // badge (every state but idle and closed) never moves with the body.
 /** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null }} CrewIcon */
 
-// style: Minimalist (a status ring around a small core, the default) or Astronaut (the Pilot).
+// style: Minimalist (a solid status disc, the default) or Astronaut (the Pilot).
 /** @typedef {"minimal" | "astronaut"} CrewStyle */
 // Motion is always on.
 /** @typedef {{ style: CrewStyle }} CrewOptions */
@@ -90,7 +90,7 @@ export const getRawKidStatus = ({ status, hasErrorState }) => {
 // The layers drawn only with fills: one file draws them at any size. Every other layer has strokes and
 // comes in icons/omnia/<px>/, its strokes as wide at every size (Herdr's svg renderer ignores non-scaling-stroke).
 const FILL_ONLY = new Set([
-  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-face-idle", "badge-disc", "ring-core", "remote-light", "space", "space-screen",
+  "pilot-suit", "pilot-shell", "pilot-visor", "pilot-crown-glint", "pilot-face-idle", "badge-disc", "ring-disc", "ring-dot", "remote-light", "space", "space-screen",
 ]);
 /** @param {string} name @param {Partial<CrewLayer>} [rest] @returns {CrewLayer} */
 const layer = (name, rest = {}) => ({
@@ -115,31 +115,31 @@ export const getLayerFile = ({ layer: l, px }) => {
 /** @param {never} state @returns {never} */
 const unknownState = (state) => state;
 
-// ---- Minimalist: a status ring around a small core ----
+// ---- Minimalist: a solid status disc, readable by colour and fill at a row's 16px ----
 
 // The ring's arc turns around the ring's centre (8, 9): its box is centred there.
 const RING_BOX = { size: 16, left: 0, top: 1 };
-const RING_IDLE_OPACITY = 0.55;
-const RING_TRACK_OPACITY = 0.22;
+const RING_TRACK_OPACITY = 0.3;
+const RING_PULSE = loop("opacity", 0.45, 1, 900);
 const CLOSED_CROWN_OPACITY = 0.5;
 
-// Idle: a faint ring around a muted core. Working: the arc spins around a lit core. Needs you: the ring
-// pulses around an orange core. Done and error: a closed ring with a check or an x. Closed: dashed and
-// hollow. A lead wears the crown on top (faded when closed).
+// Idle: a hollow muted ring. Working: a blue arc spins on a faint track around a blue dot. Needs you,
+// done and error: a solid disc in the state's colour with a white !, check or x; needs you pulses.
+// Closed: dashed and hollow. A lead wears the crown on top (faded when closed).
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewIcon} */
 const getMinimalIcon = ({ state, role }) => {
   /** @returns {CrewLayer[]} */
   const getMark = () => {
     switch (state) {
-      case "idle": return [layer("ring-idle", { tone: "state", opacity: RING_IDLE_OPACITY }), layer("ring-core", { tone: "core" })];
+      case "idle": return [layer("ring", { tone: "rest" })];
       case "working": return [
         layer("ring", { tone: "state", opacity: RING_TRACK_OPACITY }),
         layer("ring-arc", { tone: "state", box: RING_BOX, motions: [spin(1100)] }),
-        layer("ring-core", { tone: "core" }),
+        layer("ring-dot", { tone: "state" }),
       ];
-      case "needs": return [layer("ring-needs", { tone: "state", motions: [loop("opacity", 0.3, 1, 900)] }), layer("ring-core", { tone: "core" })];
-      case "done": return [layer("ring", { tone: "state" }), layer("ring-check", { tone: "state" })];
-      case "error": return [layer("ring", { tone: "state" }), layer("ring-x", { tone: "state" })];
+      case "needs": return [layer("ring-disc", { tone: "state", motions: [RING_PULSE] }), layer("ring-bang", { tone: "ink", motions: [RING_PULSE] })];
+      case "done": return [layer("ring-disc", { tone: "state" }), layer("ring-check", { tone: "ink" })];
+      case "error": return [layer("ring-disc", { tone: "state" }), layer("ring-x", { tone: "ink" })];
       case "closed": return [layer("ring-closed", { tone: "state" }), layer("ring-core-closed", { tone: "state" })];
       default: return unknownState(state);
     }
@@ -301,15 +301,15 @@ export const PILOT_PALETTE = {
   },
 };
 
-// Every tone of an agent icon in a state. Minimalist: the ring in the state's colour, the core muted
-// idle, the foreground working, orange needs you; the crown gold. Astronaut: its palette, the eyes pale
+// Every tone of an agent icon in a state. Minimalist: the disc or arc in the state's colour, its mark
+// white (ink), the idle ring muted (rest); the crown gold. Astronaut: its palette, the eyes pale
 // on the navy visor, the crown gold with a glint, the badge in the state's colour with a white mark;
 // closed in greys.
 /** @param {Record<string, string>} t @param {{ state: CrewState, style?: CrewStyle }} params @returns {Record<CrewTone, string>} */
 export const getCrewColors = (t, { state, style = DEFAULT_CREW_OPTIONS.style }) => {
   const states = getStateColors(t);
   const common = { state: states[state], crown: getCrownGold(t), background: t.background, ink: BADGE_INK };
-  if (style === "minimal") return { ...common, core: state === "idle" ? t.muted : state === "working" ? t.foreground : states[state] };
+  if (style === "minimal") return { ...common, rest: t.muted };
   const palette = isLightTheme(t) ? PILOT_PALETTE.light : PILOT_PALETTE.dark;
   const base = { ...common, ...palette, navy: PILOT_PALETTE.navy, glint: GLINT, visor: PILOT_PALETTE.navy, eye: PILOT_PALETTE.eye };
   if (state !== "closed") return base;

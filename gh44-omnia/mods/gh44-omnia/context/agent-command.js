@@ -4,7 +4,7 @@ import { WHOLE_TICKET_ID } from "./transcript.js";
 import { quoteSlackThread } from "./slack.js";
 
 /** @typedef {import("./transcript.js").AgentLinks} AgentLinks */
-/** @typedef {import("./state.js").TicketDetails} TicketDetails */
+/** @typedef {import("./link-details.js").TicketDetails} TicketDetails */
 /** @typedef {import("./slack.js").SlackThreadsByUrl} SlackThreadsByUrl */
 
 // ---------- send to agent ----------

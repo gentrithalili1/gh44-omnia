@@ -16,7 +16,6 @@ const getConfigFile = () => `${getOncallFolder()}/config.json`;
 const getStatusFile = () => `${getOncallFolder()}/status.json`;
 const getDecisionsFile = () => `${getOncallFolder()}/decisions.json`;
 const getRequestsFolder = () => `${getOncallFolder()}/requests`;
-const getHeartbeatFile = () => `${getOncallFolder()}/heartbeat`;
 const ALERT_SOUND = "/System/Library/Sounds/Glass.aiff";
 const getServiceFile = () => `${appHome()}/mods/gh44-omnia/oncall/service/main.mjs`;
 const SERVICE_TIMEOUT_MS = 120_000;
@@ -217,9 +216,6 @@ async function sendRequest(name) {
 export const requestCheckNow = () => sendRequest("check-now");
 /** @param {string} issueId */
 export const requestRerun = (issueId) => sendRequest(`rerun-${issueId.replace(/[^\w-]/g, "")}`);
-
-// Tells the service Herdr is open, so its alerts show as Herdr toasts instead of macOS ones.
-export const touchHeartbeat = () => exec("sh", ["-c", 'mkdir -p "$0" && touch "$1"', getOncallFolder(), getHeartbeatFile()]);
 
 export const playAlertSound = () => exec("afplay", [ALERT_SOUND]);
 

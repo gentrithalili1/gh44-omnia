@@ -37,8 +37,6 @@ import { MINUTE_MS } from "../../time.js";
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
 const MAX_AI_RUNS_PER_CHECK = 3;
-// The panel touches the heartbeat while Herdr runs; older than this, alerts go to macOS instead.
-const HEARTBEAT_STALE_MS = 45_000;
 const CHECK_NOW = "check-now";
 const RERUN_PREFIX = "rerun-";
 
@@ -62,7 +60,6 @@ const paths = {
   decisions: join(ONCALL, "decisions.json"),
   reports: join(ONCALL, "reports"),
   requests: join(ONCALL, "requests"),
-  heartbeat: join(ONCALL, "heartbeat"),
 };
 
 /** @param {unknown} value */
@@ -198,16 +195,6 @@ async function readSkillGuide({ name, cwd }) {
 
 /** @param {string} path */
 const isFolder = async (path) => Boolean(await stat(path).then((s) => s.isDirectory()).catch(() => false));
-
-// Herdr shows its own toast while the panel's heartbeat is fresh; without it, macOS does.
-/** @param {{ config: OncallConfig, decision: Decision }} params */
-async function notifyOutsideHerdr({ config, decision }) {
-  const beat = await stat(paths.heartbeat).catch(() => null);
-  if (beat && Date.now() - beat.mtimeMs < HEARTBEAT_STALE_MS) return;
-  const title = `${(decision.severity ?? "").toUpperCase()} · ${decision.shortId}`;
-  const script = `display notification ${JSON.stringify(decision.summary)} with title ${JSON.stringify(title)} subtitle ${JSON.stringify(decision.title.slice(0, 120))}${config.isSoundOn ? ' sound name "Glass"' : ""}`;
-  await new Promise((resolve) => execFile("/usr/bin/osascript", ["-e", script], () => resolve(null)));
-}
 
 /** @param {{ config: OncallConfig, alert: Alert, trigger: import("./triage.mjs").Trigger, token: string }} params @returns {Promise<Decision>} */
 async function triageWithAi({ config, alert, trigger, token }) {
@@ -357,7 +344,6 @@ async function runService() {
           : await triageWithAi({ config, alert, trigger, token });
         decisions = pruneDecisions({ decisions: { ...decisions, [alert.id]: decision }, now: Date.now() });
         await writeJson(paths.decisions, { items: decisions });
-        if (decision.isNotified) await notifyOutsideHerdr({ config, decision });
         log(`${alert.shortId} → ${decision.outcome}${decision.severity ? ` ${decision.severity}` : ""}: ${decision.summary}`);
       }
       await writeStatus({ current: null });

@@ -3,10 +3,9 @@
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
-import { loadAvatar } from "./github.js";
+import { GITHUB_URL, loadAvatar } from "./github.js";
 import { stop } from "./ui.js";
 
-export const GITHUB_URL = "https://github.com";
 // login -> its avatar's image() path; null while loading or when it failed.
 /** @type {Map<string, string | null>} */
 const avatars = new Map();

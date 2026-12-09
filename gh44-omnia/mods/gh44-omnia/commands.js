@@ -17,7 +17,7 @@ import { toMessage } from "./guards.js";
 // Closing a menu hands focus back after its start ran; a foreground tab is selected again after this.
 const REFOCUS_AFTER_MENU_MS = 200;
 /** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-export const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
+const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
 // What a popup or a dialog asked the panel to run on its next command.
 export const pending = {
   // A skill picked in a popup; the panel runs it (`gh44-omnia.start`), since a closed popup's
@@ -88,7 +88,7 @@ const NEW_AGENT_BOX = { width: 660 };
 
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
-export const ROW_START_STORE = "omnia.agents.rowStart";
+const ROW_START_STORE = "omnia.agents.rowStart";
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the

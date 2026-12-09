@@ -38,18 +38,18 @@ export const STORE = {
   settings: "hub.settings",
 };
 // GitHub filters are kept per repo ("hub.github.filters|<repo id>"); Linear's are shared.
-export const isGithubStore = (store) => store.startsWith(STORE.github);
+const isGithubStore = (store) => store.startsWith(STORE.github);
 /** @param {string} store */
 export const defaultsFor = (store) => {
   if (store === ONCALL_FILTERS_STORE) return ONCALL_DEFAULTS;
   return isGithubStore(store) ? GITHUB_DEFAULTS : LINEAR_DEFAULTS;
 };
 
-export const REFRESH_MS = 120_000;
+const REFRESH_MS = 120_000;
 // Other repos' PR lists load in the background at most this often, while the panel is open.
 const PREFETCH_MS = REFRESH_MS;
 // A failed load or "not a repo" is retried this soon, so a hiccup never sticks.
-export const ERROR_RETRY_MS = 5_000;
+const ERROR_RETRY_MS = 5_000;
 // Opening the panel or switching space/tab refreshes the shown list, at most this often.
 const MIN_REVALIDATE_MS = 15_000;
 // Typing in the PR search runs the GitHub query once it pauses this long.
@@ -67,12 +67,12 @@ export function cacheSet(key, value) {
   while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
 }
 // folder -> repo id (shared git dir) or null; when a null was last checked.
-export const repoIds = new Map();
-export const repoCheckedAt = new Map();
+const repoIds = new Map();
+const repoCheckedAt = new Map();
 export const repoNames = new Map();
 export const repoLabels = new Map();
 export const repoUsers = new Map();
-export const repoNameCheckedAt = new Map();
+const repoNameCheckedAt = new Map();
 // org -> its teams, mine marked, for the Team filter.
 /** @type {Map<string, { value: string, label: string, isMine: boolean }[]>} */
 export const orgTeams = new Map();
@@ -202,7 +202,7 @@ function findNode(node, id) {
 }
 
 // The Omnia panel is open and showing this mod (not Files or Changes).
-export const isPanelShown = () => {
+const isPanelShown = () => {
   const root = layout();
   const panel = findNode(root, "panel");
   return Boolean(panel) && !panel.hidden && findNode(root, "panel-body")?.active === "omnia";

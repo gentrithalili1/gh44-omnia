@@ -7,14 +7,13 @@ import {
   CI_OPTIONS, GITHUB_DEFAULTS, GITHUB_SCOPES, NO_ASSIGNEE, REVIEW_OPTIONS, SORT_OPTIONS, filterPullRequests, getTeamOptions, getUserOptions, groupPullRequests, isAlreadyReviewed,
   isGithubQuery, isMyPullRequest, isReviewScope, toOptions,
 } from "./filters.js";
-import { GITHUB_URL } from "./avatars.js";
 import { GUTTER, icon } from "./ui.js";
 import { OPEN_ENTRY, getCaseRun, getGithubSituation, isLinkEntry } from "./settings.js";
 import { cache, countPicked, getFilters, getRole, getRowSkills, isCollapsed, orgTeams, repoLabels, repoNames, repoUsers, session, toRowAgent } from "./panel-data.js";
 import { findAgentFor, nudgeReviewers } from "./data.js";
 import { formatNames, getPullRequestActions, getPullRequestFacts, getPullRequestLinks, getRowDetails } from "./row-action.js";
 import { getCaseLabel } from "./case-editor.js";
-import { getPullRequestRepo } from "./github.js";
+import { GITHUB_URL, getPullRequestRepo } from "./github.js";
 import { getRunFor, openRowBox, runSkill } from "./commands.js";
 import { openRowDetails } from "./row-details.js";
 

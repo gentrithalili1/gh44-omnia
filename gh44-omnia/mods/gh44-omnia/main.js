@@ -4,16 +4,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
 import { theme, settings, run, spaces, shared, setShared, props, checking, nextCommand, notify } from "herdr";
-import {
-
-  filterPullRequests, filterIssues,
-  getPullRequestGroup, PULL_REQUEST_GROUPS,
-} from "./filters.js";
+import { filterPullRequests, filterIssues, getPullRequestGroup, PULL_REQUEST_GROUPS } from "./filters.js";
 import { PAGE_SIZE } from "./github.js";
-import {
-  loadGithubLogin,
-  findAgentFor, runInAgent,
-} from "./data.js";
+import { loadGithubLogin, findAgentFor, runInAgent } from "./data.js";
 import {
   icon, palette, stop, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
   DISABLED_OPACITY,
@@ -21,10 +14,7 @@ import {
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
 import { getFittingCount, getChipWidth, doTabsFit } from "./label-fit.js";
-import {
-  getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks,
-
-} from "./row-action.js";
+import { getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor } from "./case-editor.js";
 import { Gh44Dialog, GH44_DIALOG } from "./gh44-dialog.js";
@@ -131,6 +121,8 @@ const savedSetGroups = (store) => {
 
 /** @typedef {import("./panel-data.js").PullRequestItem} PullRequestItem */
 /** @typedef {import("./panel-data.js").IssueItem} IssueItem */
+// The panel with the methods copied onto Hub from the files at the bottom of this one.
+/** @typedef {Hub & PanelDataMethods & CommandMethods & MenuViewMethods & CleanupMethods & GithubViewMethods & LinearViewMethods} Panel */
 
 export default class Hub extends View {
   init(_props, cx) {
@@ -1143,6 +1135,8 @@ export default class Hub extends View {
 // prototype, so they are its own methods as if written in the class.
 for (const part of [PanelDataMethods, CommandMethods, MenuViewMethods, CleanupMethods, GithubViewMethods, LinearViewMethods]) {
   for (const name of Object.getOwnPropertyNames(part.prototype)) {
-    if (name !== "constructor") Object.defineProperty(Hub.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(part.prototype, name)));
+    if (name === "constructor") continue;
+    if (Object.hasOwn(Hub.prototype, name)) throw new Error(`Hub.${name} is defined twice`);
+    Object.defineProperty(Hub.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(part.prototype, name)));
   }
 }

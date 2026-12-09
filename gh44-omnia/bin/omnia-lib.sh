@@ -45,11 +45,6 @@ list_repo_paths() {
   done | sort -u
 }
 
-# The repos in the repos folder, one name per line.
-list_repos() {
-  list_repo_paths | sed -E 's#.*/##' | sort -u
-}
-
 # A folder's main checkout; fails when the folder is not in a git repo.
 main_checkout() {
   local dir
@@ -71,16 +66,23 @@ fast_forward() {
   return 0
 }
 
-# A repo's main checkout from a folder, or a repo name in the repos folder (1 to 3 deep).
+# A repo's main checkout from a folder, a path relative to the repos folder, or a repo name in it
+# (1 to 3 deep). A name two repos share is refused, said on stderr: give its relative path.
 repo_dir() {
-  local root folder
+  local root folder found=()
   if [ -d "$1" ]; then main_checkout "$1"; return; fi
   root=$(repos_folder)
   [ -n "$root" ] || return 1
-  for folder in "$root/$1" "$root"/*/"$1" "$root"/*/*/"$1"; do
-    if [ -e "$folder/.git" ]; then printf '%s\n' "$folder"; return 0; fi
+  if [ -e "$root/$1/.git" ]; then printf '%s\n' "$root/$1"; return 0; fi
+  for folder in "$root"/*/"$1" "$root"/*/*/"$1"; do
+    [ -e "$folder/.git" ] && found+=("$folder")
   done
-  return 1
+  [ "${#found[@]}" -gt 0 ] || return 1
+  if [ "${#found[@]}" -gt 1 ]; then
+    printf '%s is in several groups (%s): give its path in the repos folder\n' "$1" "${found[*]#"$root"/}" >&2
+    return 1
+  fi
+  printf '%s\n' "${found[0]}"
 }
 
 # Herdr's worktrees folder: settings.json worktrees.directory, else ~/.herdr/worktrees.

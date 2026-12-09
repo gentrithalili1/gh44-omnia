@@ -112,9 +112,20 @@ lay_out() {
 is_live() { [ "$(hc get "$1" --json 2> /dev/null | jq -r '.state // "live"' 2> /dev/null)" = live ]; }
 
 watch_row() {
-  local lead=$1 pid_file="${TMPDIR:-/tmp}/omnia-row-$1.pid" fifo line kind address events_pid
-  if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2> /dev/null; then return 0; fi
-  echo $$ > "$pid_file"
+  local lead=$1 pid_file="${TMPDIR:-/tmp}/omnia-row-$1.pid" owner is_taken fifo line kind address events_pid
+  # One watcher per lead: the pid file is made only if it is not there (noclobber), so parallel
+  # omnia-child starts can't both pass. An empty file is a watcher still writing its pid. A file
+  # whose watcher is gone is taken over under a mkdir lock, so two takeovers can't both win.
+  if ! (set -C; echo $$ > "$pid_file") 2> /dev/null; then
+    owner=$(cat "$pid_file" 2> /dev/null || true)
+    { [ -z "$owner" ] || kill -0 "$owner" 2> /dev/null; } && return 0
+    mkdir "$pid_file.lock" 2> /dev/null || return 0
+    [ "$(cat "$pid_file" 2> /dev/null || true)" = "$owner" ] && rm -f "$pid_file"
+    is_taken=0
+    (set -C; echo $$ > "$pid_file") 2> /dev/null || is_taken=1
+    rmdir "$pid_file.lock"
+    [ "$is_taken" = 0 ] || return 0
+  fi
   # A FIFO, not <(...): macOS bash 3.2 gives no pid for a process substitution, to stop it at the end.
   fifo=$(mktemp -u "${TMPDIR:-/tmp}/omnia-row-events.XXXXXX")
   mkfifo "$fifo"

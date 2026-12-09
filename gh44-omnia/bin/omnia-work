@@ -7,7 +7,8 @@
 #   --repo auto  Claude picks the repo from your repos folder (⚙ › General › Repos folder):
 #                from the ticket (--linear, read in Linear) or the task (--extra: your own words).
 #                No clear repo: Claude opens in the repos folder and asks you which.
-#   --repo <r>   a folder, or a repo name in the repos folder
+#   --repo <r>   a folder, a path in the repos folder (group/repo), or a repo name there (a name
+#                two groups share is refused: give its path)
 #   --pr <n>     the PR's branch (a fork PR: a local pr-<n>-<branch>); --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
 #   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
@@ -52,7 +53,7 @@ root=$(repos_folder)
 # Claude's pick: one repo name from the list, or none.
 pick_repo() {
   local repos prompt reply tools=()
-  repos=$(list_repos | paste -sd ' ' -)
+  repos=$(list_repo_paths | paste -sd ' ' -)
   [ -n "$repos" ] || return 0
   prompt="Pick the ONE repo this work starts in. Repos: $repos."
   if [ -n "$linear" ]; then
@@ -60,9 +61,9 @@ pick_repo() {
     prompt+=" Read Linear ticket $linear with $LINEAR_TOOL (its labels, title and description) to decide."
   fi
   if [ "$is_extra" = 1 ] || [ -z "$linear" ]; then prompt+=" The task: <task>$task</task>"; fi
-  prompt+=" Reply with only the repo name, or none when it is not clear, spans several repos or is not about code."
-  reply=$(claude -p --model "$PICK_MODEL" ${tools[@]+"${tools[@]}"} "$prompt" < /dev/null 2> /dev/null | tail -1 | tr -d '[:space:]`' || true)
-  grep -qxF -- "$reply" <<< "$(list_repos)" && printf '%s\n' "$reply"
+  prompt+=" Reply with only the repo as listed, or none when it is not clear, spans several repos or is not about code."
+  reply=$(claude -p --model "$PICK_MODEL" ${tools[@]+"${tools[@]}"} -- "$prompt" < /dev/null 2> /dev/null | tail -1 | tr -d '[:space:]`' || true)
+  grep -qxF -- "$reply" <<< "$(list_repo_paths)" && printf '%s\n' "$reply"
   return 0
 }
 
@@ -85,7 +86,7 @@ if [ -z "$repo" ]; then
     printf '%s\n%s\n' "$root" "$note"
     exit 0
   fi
-  open_space "$root" "${OMNIA_CLAUDE[@]}" "$task
+  open_space "$root" "${OMNIA_CLAUDE[@]}" -- "$task
 
 $note" > /dev/null || fail "Could not open Claude in $root."
   printf '%s\n' "$root"
@@ -94,12 +95,13 @@ fi
 
 main=$(repo_dir "$repo") || fail "No repo $repo in ${root:-the repos folder (⚙ › General › Repos folder)}."
 if [ "$is_worktree" = 0 ]; then
-  open_space "$main" "${OMNIA_CLAUDE[@]}" ${first:+"$first"} > /dev/null || fail "Could not open Claude in $main."
+  open_space "$main" "${OMNIA_CLAUDE[@]}" ${first:+-- "$first"} > /dev/null || fail "Could not open Claude in $main."
   printf '%s\n' "$main"
   exit 0
 fi
 if [ -n "$pr" ]; then
-  github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+  github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##') \
+    || fail "No origin remote in $(basename "$main")."
   head=$(gh pr view "$pr" --repo "$github" --json number,headRefName,isCrossRepository \
     -q '[.number, .headRefName, .isCrossRepository] | @tsv') || fail "No PR $pr in $github."
   IFS=$'\t' read -r number branch is_fork <<< "$head"
@@ -114,5 +116,5 @@ if [ -n "$pr" ]; then
 fi
 [ -n "$branch" ] || branch=$(branch_from_task)
 folder=$(make_worktree "$main" "$branch") || fail "Could not make the worktree $branch in $(basename "$main")."
-open_space "$folder" "${OMNIA_CLAUDE[@]}" ${first:+"$first"} > /dev/null || fail "Could not open Claude in $folder."
+open_space "$folder" "${OMNIA_CLAUDE[@]}" ${first:+-- "$first"} > /dev/null || fail "Could not open Claude in $folder."
 printf '%s\n' "$folder"

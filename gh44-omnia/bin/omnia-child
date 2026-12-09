@@ -5,7 +5,7 @@
 # children under it (omnia-row), and nested under it in the Omnia sidebar. The agent that starts
 # its first child becomes a lead: it gets the lead brief (mods/gh44-agents/lead-brief.md) on
 # stderr, or, with --notify-lead, typed into its session.
-#   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a name in the repos folder)
+#   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a path or name in the repos folder)
 #   --folder <dir>              work in <dir> (default: the current folder)
 #   --name <name>               its name until Claude names the session (default: the branch)
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
@@ -41,16 +41,18 @@ task="$*"
 [ -d "$folder" ] || fail "no folder $folder"
 
 # hc names: 1-32 of a-z 0-9 - _, unique among live terminals.
+NAME_MAX=32
 if [ -z "$name" ]; then
   branch=$(git -C "$folder" branch --show-current 2> /dev/null || true)
   case $branch in main | master | develop | '') ;; *) name=$branch ;; esac
 fi
 terminals=$(hc ls --json)
 if [ -n "$name" ]; then
-  name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g' | cut -c1-29)
+  name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g' | cut -c1-"$NAME_MAX")
   candidate=$name i=2
   while jq -e --arg n "$candidate" 'any(.terminals[]; .name == $n)' <<< "$terminals" > /dev/null; do
-    candidate="$name-$i" i=$((i + 1))
+    suffix="-$i" i=$((i + 1))
+    candidate="${name:0:$((NAME_MAX - ${#suffix}))}$suffix"
   done
   name=$candidate
 fi
@@ -74,7 +76,7 @@ alert=$(jq -nc --arg c "\"$here/omnia-alert\"" \
 cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
-[ -n "$task" ] && cmd+=("$task")
+[ -n "$task" ] && cmd+=(-- "$task")
 args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
 [ -n "$name" ] && args+=(--name "$name")
 # Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in

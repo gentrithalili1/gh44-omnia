@@ -179,6 +179,7 @@ export default class Running extends View {
     cx.timer.every(PROJECT_MS, (cx) => this.checkProject(cx));
     this.ports = {}; // terminal -> listening ports
     this.roots = {}; // terminal -> its own process id (its shell), from hc get
+    this.isRefreshingPorts = false; // a slow look is not stacked on by the next tick
     void this.refreshPorts(cx);
     cx.timer.every(PORTS_MS, (cx) => { void this.refreshPorts(cx); });
   }
@@ -186,11 +187,16 @@ export default class Running extends View {
   // Looks only while the window is in front, the list is open and something local runs.
   async refreshPorts(cx) {
     if (!window().active || isFolded()) return;
+    if (this.isRefreshingPorts) return;
     const local = getTerminalRows({ panes: panes(), spaces: spaces() }).filter((r) => r.isRunning && !r.machine);
+    // Terminals that stopped running drop their shell's pid: a new program there gets a fresh look.
+    const live = new Set(local.map((r) => r.terminal));
+    for (const terminal of Object.keys(this.roots)) if (!live.has(terminal)) delete this.roots[terminal];
     if (!local.length) {
       if (Object.keys(this.ports).length) { this.ports = {}; cx.notify(); }
       return;
     }
+    this.isRefreshingPorts = true;
     try {
       for (const row of local) {
         if (this.roots[row.terminal]) continue;
@@ -208,6 +214,8 @@ export default class Running extends View {
     } catch (error) {
       // A missing lsof or a terminal that just closed: no ports this round, the next look tries again.
       console.warn("gh44-running: ports", error);
+    } finally {
+      this.isRefreshingPorts = false;
     }
   }
 

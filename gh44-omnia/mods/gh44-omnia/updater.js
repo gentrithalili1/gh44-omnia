@@ -3,10 +3,10 @@
 import { exec, appHome } from "herdr";
 import { OMNIA_REPO } from "./version.js";
 import { parseVersionTags, getLatestVersion, getSwapPlan, readOmniaVersion, MOD_MARKER } from "./update.js";
+import { lastLines } from "./find-program.js";
 
 const LS_REMOTE_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
-const ERROR_TAIL_LINES = 3;
 // The gallery entry's mods inside the release tarball.
 const RELEASE_MODS_PATH = "gh44-omnia/mods";
 
@@ -26,9 +26,6 @@ for name in "$@"; do mv "$mods/$name" "$mods/.$name.old" && mv "$mods/.$name.new
 for name in "$@"; do rm -rf "$mods/.$name.old"; done
 rm -rf "$tmp"
 `;
-
-/** @param {string} output */
-const lastLines = (output) => output.trim().split("\n").slice(-ERROR_TAIL_LINES).join("\n");
 
 // The newest vX.Y.Z tag. null: offline, or no release yet.
 /** @returns {Promise<string | null>} */

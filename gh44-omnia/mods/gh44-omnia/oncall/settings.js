@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, notify, pickFolder, shared, setShared } from "herdr";
 import { ONCALL_SHOW_TODAY_STORE, isTodayShown } from "./decisions.js";
 import { openOncallTextDialog, ONCALL_TEXT_SAVED_STORE } from "./text-dialog.js";
-import { icon, palette, stop, MONO_FONT, ACCENT_TONE } from "../ui.js";
+import { icon, palette, stop, MONO_FONT, ACCENT_TONE, SPINNER_ICON, SPINNER_PERIOD_MS } from "../ui.js";
 import {
   bay, controlRow, toggleRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
 } from "../controls.js";
@@ -23,6 +23,8 @@ import {
 import { loadInstalledSkills, loadRepoSkills } from "../actions.js";
 import { isValidSkillName } from "../settings.js";
 import { getProvider } from "./providers/catalog.js";
+import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
+import { plural } from "../guards.js";
 
 /** @typedef {"trackerToken" | "nudgeRules" | "neverRules" | "environments"} OncallInputId */
 /** @typedef {import("./config.js").SetupStep} SetupStep */
@@ -43,13 +45,7 @@ const capitalize = (text) => `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
 const STATUS_REFRESH_MS = 5_000;
 // The token and the org's projects are checked again on opening only when older than this; until
 // then, and while a check runs, the last answer stays on screen so nothing jumps.
-const ACCOUNT_REFRESH_MS = 10 * 60_000;
-const SECOND_MS = 1_000;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
-const SPINNER = "mods/workspace-chrome/spinner.svg";
-const SPINNER_PERIOD_MS = 900;
+const ACCOUNT_REFRESH_MS = 10 * MINUTE_MS;
 const LOCKED_OPACITY = 0.5;
 const ENVIRONMENTS_FIELD_WIDTH = 170;
 const DOMAIN_TEST_LABEL_WIDTH = 52;
@@ -91,9 +87,6 @@ const formatRelative = (iso) => {
   };
   return ms < 0 ? `${getText()} ago` : `in ${getText()}`;
 };
-
-/** @param {{ count: number, word: string }} params */
-const plural = ({ count, word }) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // A strip's body: its title over one dim line.
 /** @param {{ title: string, meta?: string | null, isMono?: boolean }} params */
@@ -762,7 +755,7 @@ export class OncallSettings {
     };
     const actions = h_flex().flex_none().gap(6).items_center()
       .when(Boolean(profile), (el) => el.child(button({ id: "oncall-profile-edit", label: "Edit…", onClick: () => openOncallTextDialog("summary") })))
-      .when(isScanning, (el) => el.child(svg(SPINNER).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)))
+      .when(isScanning, (el) => el.child(svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)))
       .when(!isScanning, (el) => el.child(button({ id: "oncall-repo-scan", label: profile ? "Rescan" : "Scan", onClick: (cx) => { void this.runScan(cx); } })))
       .child(div().flex_1().min_w(0).text_size(11.5).text_color(this.scan.status === "failed" ? palette(t).warning : t.dim).child(getStatus()));
     return [...(profile ? [this.textPreview({ id: "oncall-profile", text: profile.summary, isMono: false })] : []), actions];

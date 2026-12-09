@@ -13,10 +13,17 @@ export const NO_NODE = "Node.js was not found. Install Node 22 or newer.";
 const FROM_LOGIN_SHELL = 'exec "${SHELL:-/bin/zsh}" -lic "$0" 2>/dev/null';
 // The real node binary, not a version manager's per-shell shim.
 export const NODE_PROBE = ["node", "-p", "process.execPath"];
-export const CLAUDE_PROBE = ["command", "-v", "claude"];
+const CLAUDE_PROBE = ["command", "-v", "claude"];
+// Callers add what claude is for: `${NO_CLAUDE_BASE} Install it for the headline.`
+export const NO_CLAUDE_BASE = "Claude Code (claude) was not found.";
 
 /** @param {string} text */
 export const lastLine = (text) => text.trim().split("\n").pop() ?? "";
+
+// The last lines of a failed command's output, for its error message.
+const ERROR_TAIL_LINES = 3;
+/** @param {string} output */
+export const lastLines = (output) => output.trim().split("\n").slice(-ERROR_TAIL_LINES).join("\n");
 
 /** @param {string | null} text */
 export const parseJson = (text) => {
@@ -41,3 +48,7 @@ export async function findProgram({ saved, probe }) {
   const path = shell ? lastLine(shell.stdout) : "";
   return path.startsWith("/") ? path : null;
 }
+
+// claude: the saved path while it still runs, else found as findProgram finds it.
+/** @param {{ saved: string | null }} params */
+export const findClaude = ({ saved }) => findProgram({ saved, probe: CLAUDE_PROBE });

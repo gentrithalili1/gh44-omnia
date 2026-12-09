@@ -20,6 +20,11 @@ export const themeColors = () => Object.fromEntries(Object.entries(theme()).filt
 export const MONO_FONT = "Lilex";
 // Side space of the panel's header, search and list.
 export const GUTTER = 14;
+// The working spinner and its turn period.
+export const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
+export const SPINNER_PERIOD_MS = 900;
+// A control or strip that waits.
+export const DISABLED_OPACITY = 0.5;
 
 // A radio's circle: a filled dot when picked.
 /** @param {{ t: Record<string, any>, isOn: boolean }} params */

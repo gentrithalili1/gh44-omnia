@@ -35,7 +35,7 @@ import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESH
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
-  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
+  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getWorkPromptArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
   LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
 } from "./newAgent.js";
@@ -1728,10 +1728,11 @@ export default class Agents extends View {
       }
       case "work":
         notify({ title: `Starting ${name}`, body: `${plan.what} · ${plan.how}`, level: "info" });
-        // With images omnia-work still gets the task, for its repo pick and branch name, and opens
-        // Claude without it (--prompt-later); its note for Claude, if any, goes after the task.
+        // omnia-work gets your own words, for its repo pick and branch name: a lead's brief would name
+        // every lead's branch you-are-a-lead-now, so it goes in --prompt. With images Claude opens
+        // without a message (--prompt-later); its note for Claude, if any, goes after the task.
         void this.openWork({
-          name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...(images ? ["--prompt-later"] : []), "--", ...(images ? [images.text] : first ? [first] : [])],
+          name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...getWorkPromptArgs({ first, task, images: images ? images.text : null })],
         }).then((opened) => {
           /** @type {StartMatch | null} */
           const match = opened ? { kind: "folder", folder: opened.folder } : null;

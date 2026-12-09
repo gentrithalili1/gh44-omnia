@@ -179,6 +179,8 @@ const DECISIONS = [
   }),
 ];
 
+const DEMO_REFUSED = "Demo mode: nothing is saved or run.";
+
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
   loadRepoName: async () => DEMO_REPO,
@@ -190,6 +192,11 @@ export const demo = {
   loadGithubLogin: async () => DEMO_LOGIN,
   loadWorktrees: async () => WORKTREES,
   loadMergedWorktrees: async () => MERGED_WORKTREES,
+  // Demo worktrees and PRs are made up: Clean up skips every worktree (as dirty, so no space closes),
+  // removing one is refused in case it is reached anyway, and nudging asks no one.
+  isWorktreeDirty: async () => true,
+  removeWorktree: async () => ({ status: "failed", reason: "dirty", message: DEMO_REFUSED }),
+  nudgeReviewers: async () => ({ status: "error", reason: "failed", detail: DEMO_REFUSED }),
   loadPullRequests: async () => ({ status: "success", items: PULL_REQUESTS, total: PULL_REQUESTS.length, cursor: NO_TEXT, hasMore: false }),
   loadIssues: async () => ({ status: "success", items: ISSUES, isCapped: false }),
   loadLinearMeta: async () => ({
@@ -236,7 +243,7 @@ export const demoSettings = {
   loadLinearViewer: async () => ({ status: "success", name: "Mara K" }),
   loadTrackerAccount: async () => ({ status: "success", user: "Mara K", orgs: [DEMO_ORG] }),
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
-  refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
+  refused: async () => ({ status: "error", reason: "failed", message: DEMO_REFUSED }),
 };
 
 // ---------- Overview tab ----------

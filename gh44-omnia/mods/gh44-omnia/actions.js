@@ -11,7 +11,8 @@ import { lastLines } from "./find-program.js";
 import { toMessage } from "./guards.js";
 
 async function startIssue(issue) {
-  const r = await moveIssueToInProgress(issue);
+  /** @type {Awaited<ReturnType<typeof moveIssueToInProgress>>} */
+  const r = await moveIssueToInProgress(issue).catch((error) => ({ status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("failed"), message: toMessage(error) }));
   if (r.status === "success") {
     notify({ title: `${issue.identifier} moved to ${r.state}`, level: "info" });
     return;
@@ -49,12 +50,13 @@ async function loadModLink() {
 }
 
 // Whether this mod is linked from a gh44-omnia checkout (install.sh), so its uninstall.sh is known.
-/** @returns {Promise<boolean>} */
+// null: couldn't check.
+/** @returns {Promise<boolean | null>} */
 export async function loadIsLinked() {
   try {
     return getCheckoutFolder(await loadModLink()) !== null;
   } catch {
-    return false;
+    return null;
   }
 }
 

@@ -10,9 +10,9 @@ import {
   filterPullRequests, filterIssues, groupIssuesByState, toOptions, getUserOptions, getTeamOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
   isAlreadyReviewed, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, removeWorktree, isWorktreeDirty, nudgeReviewers, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
+import { PAGE_SIZE, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
 import {
-  loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
+  removeWorktree, isWorktreeDirty, nudgeReviewers, loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
 } from "./data.js";
 import {
@@ -21,6 +21,7 @@ import {
 } from "./ui.js";
 import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills, toggleOmniaIcons } from "./actions.js";
 import { getTicketBranch } from "./worktree-path.js";
+import { toMessage } from "./guards.js";
 import { SettingsView } from "./settings-view.js";
 import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
 import { button } from "./controls.js";
@@ -264,6 +265,8 @@ let blockedAgent = null;
 let hasAppliedStartCollapsed = false;
 // Labels of items whose new worktree is being prepared (fetch, branch): their button shows a spinner.
 const preparing = new Set();
+// Bumped by each Linear meta load and key change: only the newest load writes session.meta.
+let metaLoad = 0;
 // linearAccount: who the saved Linear key belongs to, checked when the settings open.
 const session = {
   login: null,
@@ -279,17 +282,19 @@ const session = {
 };
 
 // The focused repo's name ("owner/name", else its folder's name) and its .claude skills.
-// Kept only while the panel still shows that repo.
+// Loaded again for another worktree of the same repo; kept only while the panel still shows that folder.
 /** @param {{ cx: import("gpui-kit").Context, repoId: string | null, folder: string | null }} params */
 function loadFocusedRepo({ cx, repoId, folder }) {
+  const isOtherFolder = session.repo.folder !== folder;
   session.repo = session.repo.id === repoId ? { ...session.repo, folder } : { id: repoId, folder, name: null, skills: null };
   if (!repoId) return;
   const machine = activeMachine();
   cx.spawn(async (cx) => {
     const [name, skills] = await Promise.all([loadRepoName({ folder, machine }), loadRepoSkills({ folder, machine })]);
-    if (session.repo.id !== repoId) return;
+    // A newer focus (another repo or worktree) loads its own.
+    if (session.repo.id !== repoId || session.repo.folder !== folder) return;
     const fallbackName = repoId.replace(/\/\.git\/?$/, "").split("/").pop() ?? null;
-    session.repo = { ...session.repo, name: name ?? fallbackName, skills: skills ?? session.repo.skills };
+    session.repo = { ...session.repo, name: name ?? fallbackName, skills: skills ?? (isOtherFolder ? null : session.repo.skills) };
     cx.notify();
   });
 }
@@ -851,6 +856,8 @@ export default class Hub extends View {
               let folder = null;
               try {
                 folder = await runSkill(start);
+              } catch (error) {
+                notify({ title: `Could not start ${start.target.label}`, body: toMessage(error), level: "error" });
               } finally {
                 // A start with pasted images: the agents mod finds its agent by this folder.
                 if (rowId) setShared(SHARED_KEYS.rowStarted, { id: rowId, folder });
@@ -869,6 +876,8 @@ export default class Hub extends View {
               try {
                 await runSkill(start);
                 if (start.skill === ASK_ACTION) cx.timer.after(REFOCUS_AFTER_MENU_MS, () => selectTabNamed(getAskTabName(start.target)));
+              } catch (error) {
+                notify({ title: `Could not start ${start.target.label}`, body: toMessage(error), level: "error" });
               } finally {
                 preparing.delete(start.target.label);
                 cx.notify();
@@ -943,7 +952,8 @@ export default class Hub extends View {
     const isShown = isPanelShown();
     if (repoId !== this.repoId) this.shouldRevalidate = true;
     this.repoId = repoId;
-    if (repoId !== session.repo.id) loadFocusedRepo({ cx, repoId, folder });
+    // Another worktree of the same repo has its own .claude skills.
+    if (repoId !== session.repo.id || folder !== session.repo.folder) loadFocusedRepo({ cx, repoId, folder });
 
     const ln = getFilters(STORE.linear);
     const linearKey = `ln|${JSON.stringify(buildIssueFilter(ln))}`;
@@ -1088,7 +1098,14 @@ export default class Hub extends View {
       cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const result = await load();
+          /** @type {{ status: string, reason?: string, message?: string }} */
+          let result;
+          try {
+            result = await load();
+          } catch (error) {
+            // A loader that throws shows as a failed load, retried after ERROR_RETRY_MS.
+            result = { status: "error", reason: "failed", message: toMessage(error) };
+          }
           // A failed refresh keeps the last good list on screen.
           const keepOld = result.status !== "success" && entry?.result.status === "success";
           cacheSet(key, { result: keepOld ? entry.result : result, at: Date.now() });
@@ -1105,10 +1122,20 @@ export default class Hub extends View {
   }
 
   loadMeta(cx) {
+    if (session.meta.status === "loading") return;
     session.meta = { ...session.meta, status: "loading" };
+    const load = ++metaLoad;
     cx.spawn(async (cx) => {
-      const result = await loadLinearMeta();
-      session.meta = result.status === "success" ? result : { ...result, teams: [], projects: [] };
+      let meta;
+      try {
+        const result = await loadLinearMeta();
+        meta = result.status === "success" ? result : { ...result, teams: [], projects: [] };
+      } catch (error) {
+        meta = { status: "error", reason: "failed", message: toMessage(error), teams: [], projects: [] };
+      }
+      // A load started before a key change answers for the old key.
+      if (load !== metaLoad) return;
+      session.meta = meta;
       cx.notify();
     });
   }
@@ -2031,6 +2058,7 @@ export default class Hub extends View {
   /** @param {import("gpui-kit").Context} cx */
   reloadLinear(cx) {
     for (const key of [...cache.keys()]) if (key.startsWith("ln|")) cache.delete(key);
+    metaLoad++;
     session.meta = { status: "idle", teams: [], projects: [] };
     if (getPanelSettings().shouldShowLinear) this.loadMeta(cx);
     this.tick(cx);
@@ -2376,8 +2404,13 @@ export default class Hub extends View {
             iconColor: t.muted, hint: item.key, isDisabled: isTriaging, isLoading: isTriaging,
             onClick: (cx) => {
               cx.spawn(async () => {
-                await runOncallAction({ action: item.id, decision: menu.oncall.decision, config: menu.oncall.config });
-                close();
+                try {
+                  await runOncallAction({ action: item.id, decision: menu.oncall.decision, config: menu.oncall.config });
+                } catch (error) {
+                  notify({ title: `Could not ${ONCALL_MENU_ITEMS[item.id].label.toLowerCase()}`, body: toMessage(error), level: "error" });
+                } finally {
+                  close();
+                }
               });
             },
           });

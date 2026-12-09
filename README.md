@@ -116,7 +116,7 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | `sync.sh` | Copies the live layout, keys and settings back here |
 | `reload.sh` | Reloads the linked mods |
 | `docs/` | Banner, screenshots and the gallery card's source |
-| `tests/` | `node --test tests/` |
+| `tests/` | `node --test tests/*.test.js` |
 
 ## Screenshots
 

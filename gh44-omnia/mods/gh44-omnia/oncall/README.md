@@ -43,6 +43,7 @@ On-call works with Sentry. It needs a personal token with `org:read`, `project:r
 | Path          | What                                                          |
 | ------------- | ------------------------------------------------------------- |
 | `view.js`     | The tab: list, filters, status line and row actions           |
+| `selection.js` | The list's bulk selection, its bar and the undo of Mark as seen |
 | `triage-dialog.js` | The Triage dialog: one issue by its link, with a skill   |
 | `settings.js` | The settings section and its setup steps                      |
 | `config.js`   | The saved setup, read safely by the panel and the service     |
@@ -51,7 +52,7 @@ On-call works with Sentry. It needs a personal token with `org:read`, `project:r
 | `providers/`  | The Sentry connection, behind a provider contract             |
 | `skills/`     | The default triage skill                                      |
 
-Tests: `node --test tests/oncall.test.js`.
+Tests: `node --test tests/oncall.test.js tests/oncall-selection.test.js`.
 
 ## For contributors
 

@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
-import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH } from "./ui.js";
+import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, DISABLED_OPACITY } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
 
@@ -14,7 +14,6 @@ const SWITCH_HEIGHT = 16;
 const SWITCH_KNOB = 12;
 const BUTTON_HEIGHT = 26;
 const KEY_CELL_SIZE = 22;
-const DISABLED_OPACITY = 0.5;
 const HOLDER_GLYPH_SIZE = 12;
 const CLOSE_SIZE = 26;
 const SPINNER = "mods/workspace-chrome/spinner.svg";

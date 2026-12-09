@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { theme, shared, setShared, notify } from "herdr";
-import { icon, palette, GUTTER, MONO_FONT } from "../ui.js";
+import { icon, palette, stop, splitButtonLook, dockShadow, GUTTER, MONO_FONT, DISABLED_OPACITY } from "../ui.js";
 import { bay, button, statusLine } from "../controls.js";
 import { getMissingSetup } from "./config.js";
 import { getProvider } from "./providers/catalog.js";
@@ -18,10 +18,12 @@ import {
   ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending,
 } from "./decisions.js";
 import { touchHeartbeat, playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
+import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, UNDO_MS } from "./selection.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
 
 /** @typedef {import("./decisions.js").Decision} Decision */
 /** @typedef {import("./decisions.js").OncallViewId} OncallViewId */
+/** @typedef {import("./selection.js").Selection} Selection */
 
 const STORE = {
   seen: "hub.oncall.seen",
@@ -46,6 +48,13 @@ const RING_FROM = 64;
 const RING_TO = 150;
 const RING_PERIOD_MS = 2_600;
 const HERO_HEIGHT = 180;
+// The dock over the list's bottom: the selection bar, or the undo toast after Mark as seen.
+const DOCK_HEIGHT = 44;
+const DOCK_BOTTOM = 10;
+// The list's bottom space while the dock shows, so its last row is not under it.
+const DOCK_SPACE = DOCK_HEIGHT + DOCK_BOTTOM + 10;
+const DOCK_BUTTON_SIZE = 28;
+const UNDO_TIMER_HEIGHT = 2;
 // A nudge's toast level, by its severity.
 /** @type {Record<string, "error" | "warning" | "info">} */
 const SEVERITY_LEVEL = { critical: "error", high: "warning" };
@@ -98,8 +107,11 @@ const markSeen = (decisions) => {
   const added = decisions.map(seenKey).filter((k) => !seen.includes(k));
   if (added.length > 0) setShared(STORE.seen, [...seen, ...added].slice(-KEEP_SEEN));
 };
-/** @param {Decision} decision */
-const markUnseen = (decision) => setShared(STORE.seen, getSeen().filter((k) => k !== seenKey(decision)));
+/** @param {Decision[]} decisions */
+const markUnseen = (decisions) => {
+  const keys = decisions.map(seenKey);
+  setShared(STORE.seen, getSeen().filter((k) => !keys.includes(k)));
+};
 /** @returns {Record<string, string>} */
 const getRerunning = () => {
   const saved = shared(STORE.rerunning);
@@ -129,7 +141,11 @@ const getOncallFilters = () => {
 // trackerName: the issue tracker the row came from, for "Open in Sentry" and the prompts.
 /** @typedef {{ claudePath: string | null, codeFolder: string | null, trackerName: string }} RunConfig */
 // What every row of one render reads.
-/** @typedef {{ rowSkills: import("../settings.js").Skills, rerunning: Record<string, string>, runConfig: RunConfig, currentShortId: string | null, now: number }} RowContext */
+// drawnIds: the rows the list draws, for a shift+click range.
+/**
+ * @typedef {{ rowSkills: import("../settings.js").Skills, rerunning: Record<string, string>, runConfig: RunConfig, currentShortId: string | null, now: number,
+ *   drawnIds: string[] }} RowContext
+ */
 // Rows drawn at first and added by each "Show more".
 const ROW_PAGE = 50;
 const ASK = ASK_ACTION;
@@ -173,7 +189,7 @@ export async function runOncallAction({ action, decision, config }) {
       markSeen([decision]);
       return;
     case "unseen":
-      markUnseen(decision);
+      markUnseen([decision]);
       return;
     case "rerun": {
       const r = await requestRerun(decision.issueId);
@@ -199,6 +215,75 @@ export class OncallView {
     this.rowLimit = ROW_PAGE;
     this.search.on("focus", (_e, cx) => { hub.isSearchFocused = true; cx.notify(); });
     this.search.on("blur", (_e, cx) => { hub.isSearchFocused = false; cx.notify(); });
+    // The rows picked for Mark as seen, by issue id; pruned to the drawn rows each render.
+    /** @type {Selection} */
+    this.selection = { ids: [], anchor: null };
+    // The row under the pointer: its holder shows the checkbox.
+    /** @type {string | null} */
+    this.hoveredId = null;
+    // The last Mark as seen, while its toast can undo it.
+    /** @type {import("./selection.js").Undo | null} */
+    this.undo = null;
+    // The rows matching the filters at the last render: what cmd+A picks.
+    /** @type {Decision[]} */
+    this.drawn = [];
+  }
+
+  // A new selection hides the undo toast.
+  /** @param {Selection} selection */
+  setSelection(selection) {
+    if (selection.ids.length > 0) this.undo = null;
+    this.selection = selection;
+  }
+
+  // Esc, cmd+A and cmd+Z while the list has focus (the panel calls this first on the On-call tab).
+  // Returns true when the key was the selection's.
+  /** @param {import("gpui-kit").KeyEvent} e */
+  handleKey(e) {
+    const key = getSelectionKey(e.keystroke);
+    switch (key) {
+      case null:
+        return false;
+      case "clear":
+        if (this.selection.ids.length === 0) return false;
+        this.clearSelection();
+        return true;
+      case "selectAll":
+        this.selectAllDrawn();
+        return true;
+      case "undo":
+        if (!isUndoShown({ undo: this.undo, now: Date.now() })) return false;
+        this.handleUndo();
+        return true;
+      default: {
+        /** @type {never} */
+        const unknownKey = key;
+        return unknownKey;
+      }
+    }
+  }
+
+  clearSelection() {
+    this.setSelection({ ...this.selection, ids: [] });
+  }
+
+  // cmd+A and Select all: every row the list draws (not the ones past Show more).
+  selectAllDrawn() {
+    this.setSelection(selectAll({ selection: this.selection, shown: this.drawn.map((d) => d.issueId) }));
+  }
+
+  // Marks the picks in Needs you as seen, clears the selection and shows the undo toast.
+  /** @param {Decision[]} toMark */
+  handleMarkSeen(toMark) {
+    if (toMark.length === 0) return;
+    markSeen(toMark);
+    this.selection = { ...this.selection, ids: [] };
+    this.undo = { decisions: toMark, at: Date.now() };
+  }
+
+  handleUndo() {
+    if (this.undo) markUnseen(this.undo.decisions);
+    this.undo = null;
   }
 
   // Every panel tick: keep the heartbeat fresh, read the service's files now and then, toast new
@@ -287,6 +372,12 @@ export class OncallView {
     const seen = getSeen();
     const search = this.search.value();
     const shown = filterDecisions({ decisions: state.decisions, filters, search, seen });
+    // The rows the list draws: what the selection, cmd+A and a shift+click range work on.
+    const drawn = shown.slice(0, this.rowLimit);
+    const drawnIds = drawn.map((d) => d.issueId);
+    this.drawn = drawn;
+    this.selection = pruneSelection({ selection: this.selection, shown: drawnIds });
+    if (!isUndoShown({ undo: this.undo, now: Date.now() })) this.undo = null;
     const defs = this.filterDefs(filters);
     const hasFilters = defs.some((def) => {
       const value = filters[def.field];
@@ -301,23 +392,112 @@ export class OncallView {
       runConfig: { claudePath: config.claudePath ?? null, codeFolder: config.codeFolder ?? null, trackerName: getProvider(config.provider).name },
       currentShortId: state.service?.current?.shortId ?? null,
       now: Date.now(),
+      drawnIds,
     };
-    const rows = shown.slice(0, this.rowLimit).map((d) => this.entry({ decision: d, isSeen: seen.includes(seenKey(d)), context }));
+    const rows = drawn.map((d) => this.entry({ decision: d, isSeen: seen.includes(seenKey(d)), context }));
     const hiddenCount = shown.length - rows.length;
     this.hub.visible.oncall = rows.map((r, index) => ({ ...r, index: index + 1 }));
+    const dock = this.dock({ drawn, seen, now: context.now });
+    const listSpace = dock ? DOCK_SPACE : 4;
     return v_flex().flex_1().min_h(0)
       .child(v_flex().flex_none().px(GUTTER).pt(12).pb(10).gap(10).border_b(1).border_color(t.border)
         .child(this.hub.searchRow({ store: ONCALL_FILTERS_STORE, scopeDef: this.viewDef(seen), state: this.search, defs }))
         .child(this.statusBar({ config }))
         .when(isTodayShown(shared(ONCALL_SHOW_TODAY_STORE)), (el) => el.child(this.statTiles(seen))))
-      // All clear sits in the middle of the free space; a list scrolls from the top.
-      .when(isAllClear, (el) => el.child(v_flex().id("oncall-list").flex_1().min_h(0)
-        .on_mouse_down("left", () => this.hub.handle.focus())
-        .child(v_flex().flex_1().min_h(0).justify_center().child(this.allClear()))))
-      .when(!isAllClear, (el) => el.child(v_flex().id("oncall-list").flex_1().min_h(0).pt(12).pb(4).overflow_y_scrollbar().track_scroll(this.hub.scroll)
-        .on_mouse_down("left", () => this.hub.handle.focus())
-        .children(rows.length ? rows.map((r) => r.element) : [this.hub.message({ title: "Nothing here", body: hasFilters || search.trim() ? "No decisions match these filters." : "No decisions in this view yet." })])
-        .when(hiddenCount > 0, (list) => list.child(this.showMoreRow(hiddenCount)))));
+      // The list and the dock over its bottom.
+      .child(v_flex().relative().flex_1().min_h(0)
+        // All clear sits in the middle of the free space; a list scrolls from the top.
+        .when(isAllClear, (el) => el.child(v_flex().id("oncall-list").flex_1().min_h(0)
+          .on_mouse_down("left", () => this.hub.handle.focus())
+          .child(v_flex().flex_1().min_h(0).justify_center().child(this.allClear()))))
+        .when(!isAllClear, (el) => el.child(v_flex().id("oncall-list").flex_1().min_h(0).pt(12).pb(listSpace).overflow_y_scrollbar().track_scroll(this.hub.scroll)
+          .on_mouse_down("left", () => this.hub.handle.focus())
+          .children(rows.length ? rows.map((r) => r.element) : [this.hub.message({ title: "Nothing here", body: hasFilters || search.trim() ? "No decisions match these filters." : "No decisions in this view yet." })])
+          .when(hiddenCount > 0, (list) => list.child(this.showMoreRow(hiddenCount)))))
+        .when(dock !== null, (el) => el.child(dock)));
+  }
+
+  // The selection bar while rows are picked, else the undo toast while it shows, else nothing.
+  /** @param {{ drawn: Decision[], seen: string[], now: number }} params */
+  dock({ drawn, seen, now }) {
+    if (this.selection.ids.length > 0) {
+      const selected = drawn.filter((d) => this.selection.ids.includes(d.issueId));
+      return this.selectionBar(getSelectionBar({ selected, shownCount: drawn.length, seen }));
+    }
+    if (this.undo && isUndoShown({ undo: this.undo, now })) return this.undoToast({ undo: this.undo, now });
+    return null;
+  }
+
+  // The dock's box: raised, over the list's bottom, with a deep shadow. Clicks stop at it.
+  /** @param {string} id */
+  dockBox(id) {
+    const t = theme();
+    return dockShadow(h_flex().id(id).absolute().left(GUTTER - 4).right(GUTTER - 4).bottom(DOCK_BOTTOM).h(DOCK_HEIGHT).gap(6).items_center()
+      .bg(t.raised).border(1).border_color(t.input).rounded(8)
+      .on_mouse_down("left", () => this.hub.handle.focus())
+      .on_click(stop));
+  }
+
+  // A square icon button in the dock: the bar's checkbox, cancel and the toast's dismiss.
+  /** @param {{ id: string, iconName: string, iconSize: number, color: string, tip: string, onClick: () => void }} params */
+  dockIconButton({ id, iconName, iconSize, color, tip, onClick }) {
+    const t = theme();
+    return div().id(id).size(DOCK_BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(6).text_color(color)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
+      .child(svg(icon(iconName)).size(iconSize));
+  }
+
+  // [☐ 3 selected  Select all 12          ✓ Mark as seen | ✕]: the checkbox is mixed while only some
+  // rows are picked (a click picks them all) and checked when all are (a click clears).
+  /** @param {ReturnType<typeof getSelectionBar>} bar */
+  selectionBar(bar) {
+    const t = theme();
+    const look = splitButtonLook({ t, style: "suggested" });
+    const { shownCount } = bar;
+    const clear = () => this.clearSelection();
+    const pickAll = () => this.selectAllDrawn();
+    const mark = h_flex().id("oncall-bar-mark").h(DOCK_BUTTON_SIZE).flex_none().px(9).gap(5).items_center().rounded(6).border(1)
+      .text_size(12).font_medium().tooltip(bar.markTip)
+      .when(bar.isMarkDisabled, (el) => el.bg(t.popover).border_color(t.input).text_color(t.muted).opacity(DISABLED_OPACITY))
+      .when(!bar.isMarkDisabled, (el) => el.bg(look.bg).border_color(look.border).text_color(look.text).cursor_pointer()
+        .hover((s) => s.bg(look.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.handleMarkSeen(bar.toMark); cx.notify(); }))
+      .child(svg(icon("check")).size(13))
+      .child(div().child(bar.markLabel));
+    return this.dockBox("oncall-selection-bar").pl(7).pr(6)
+      .child(this.dockIconButton({
+        id: "oncall-bar-check", iconName: bar.isAll ? "checkbox-checked" : "checkbox-some", iconSize: 15, color: t.accent,
+        tip: bar.isAll ? "Deselect all" : `Select all ${shownCount}`, onClick: bar.isAll ? clear : pickAll,
+      }))
+      .child(div().flex_none().text_size(12.5).font_semibold().child(`${bar.count} selected`))
+      .when(!bar.isAll, (el) => el.child(div().id("oncall-bar-all").flex_none().px(6).py(4).rounded(5).text_size(12).text_color(t.accent)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); pickAll(); cx.notify(); })
+        .child(`Select all ${shownCount}`)))
+      .child(div().flex_1().min_w(0))
+      .child(mark)
+      .child(div().w(1).h(20).mx(2).flex_none().bg(t.input))
+      .child(this.dockIconButton({ id: "oncall-bar-cancel", iconName: "x", iconSize: 12, color: t.muted, tip: "Cancel · Esc", onClick: clear }));
+  }
+
+  // [✓ Marked 3 issues as seen · out of Needs you   Undo ⌘Z  ✕], with a thin bar running out over UNDO_MS.
+  /** @param {{ undo: import("./selection.js").Undo, now: number }} params */
+  undoToast({ undo, now }) {
+    const t = theme();
+    const left = Math.max(0, Math.round((1 - (now - undo.at) / UNDO_MS) * 100));
+    return this.dockBox("oncall-undo-toast").pl(12).pr(6).gap(10).overflow_hidden()
+      .child(svg(icon("check")).size(14).flex_none().text_color(palette(t).success))
+      .child(h_flex().flex_1().min_w(0).gap(4).text_size(12.5)
+        .child(div().flex_none().child(getUndoText(undo.decisions.length)))
+        .child(div().min_w(0).truncate().text_color(t.muted).child("· out of Needs you")))
+      .child(h_flex().id("oncall-undo").flex_none().px(8).py(5).gap(6).items_center().rounded(5).text_size(12).font_semibold().text_color(t.accent)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Undo · ⌘Z")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.handleUndo(); cx.notify(); })
+        .child("Undo")
+        .child(div().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.dim).child("⌘Z")))
+      .child(this.dockIconButton({ id: "oncall-undo-dismiss", iconName: "x", iconSize: 11, color: t.muted, tip: "Dismiss", onClick: () => { this.undo = null; } }))
+      .child(div().absolute().left(0).bottom(0).h(UNDO_TIMER_HEIGHT).w(`${left}%`).bg(t.muted).opacity(0.6).transition("width", SECOND_MS));
   }
 
   // ● Listening to 5 projects · next check in 29s · [Check now] (or [Go on call]), and under it a
@@ -523,8 +703,25 @@ export class OncallView {
         refs: [d.shortId, ...(d.project ? [d.project] : [])], caseLabel: getCaseLabel({ tab: "oncall", situation }),
       });
     };
+    const isPicked = this.selection.ids.includes(d.issueId);
+    const select = {
+      isSelected: isPicked,
+      isBoxShown: this.selection.ids.length > 0 || this.hoveredId === d.issueId,
+      /** @param {{ modifiers: import("gpui-kit").Modifiers, isOnBox: boolean }} params */
+      onClick: ({ modifiers, isOnBox }) => {
+        const click = getRowClick({ selection: this.selection, shown: context.drawnIds, id: d.issueId, modifiers, isOnBox });
+        this.setSelection(click.selection);
+        return click.kind === "select";
+      },
+      /** @param {{ isHovered: boolean, cx: import("gpui-kit").Context }} params */
+      onHover: ({ isHovered, cx }) => {
+        if (isHovered) this.hoveredId = d.issueId;
+        else if (this.hoveredId === d.issueId) this.hoveredId = null;
+        cx.notify();
+      },
+    };
     const element = this.hub.strip({
-      id, holder, title: d.title, isTitleDim: d.outcome !== "reported", primary, menu, openDetails,
+      id, holder, title: d.title, isTitleDim: d.outcome !== "reported", primary, menu, openDetails, select,
       meta: this.hub.metaLine({
         id: d.shortId,
         refs: [{ text: d.shortId, url: d.url, tip: `Open in ${runConfig.trackerName}` }],

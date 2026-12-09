@@ -7,7 +7,7 @@ import {
 import { readFileSync } from "node:fs";
 import { PROVIDERS, getProvider, DEFAULT_PROVIDER } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/catalog.js";
 import { toAlert, toAlerts, toOrgs, toProjects, buildIssuesPath, toEventContext } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/sentry-parse.mjs";
-import { selectWork, runFreeFilters, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions } from "../gh44-omnia/mods/gh44-omnia/oncall/service/triage.mjs";
+import { selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions } from "../gh44-omnia/mods/gh44-omnia/oncall/service/triage.mjs";
 import { extractArrayPatterns, collectNoiseRules, cleanCodeowners, buildScanPrompt, formatRepoContext, getSetupApp, pickNoiseRules } from "../gh44-omnia/mods/gh44-omnia/oncall/service/repo-scan.mjs";
 import { buildTriagePrompt, getTriageTabName, readDecisions, filterDecisions, getTodayStats, getNewNudges, seenKey, countUnseen, getDecidedBy, isRerunPending, getCountdownLeft, isCheckPending, splitReport } from "../gh44-omnia/mods/gh44-omnia/oncall/decisions.js";
 
@@ -163,6 +163,21 @@ test("work: new issues in the window, held ones that grew, and ones that turned 
   const held = decided({ stage: "impact", outcome: "held" });
   assert.deepEqual(work([alert({ count: 1, userCount: 1 })], { 42: held }), []);
   assert.deepEqual(work([alert({ count: 9, userCount: 1 })], { 42: held }), ["grew"]);
+});
+
+test("check plan: reruns first and deduped by alert, AI runs capped, reruns past the cap deferred", () => {
+  const a = (id, patch = {}) => alert({ id, shortId: `WEB-${id}`, ...patch });
+  const plan = planCheck({
+    work: [{ alert: a("1"), trigger: "new" }, { alert: a("2"), trigger: "new" }, { alert: a("3", { priority: "low" }), trigger: "new" }, { alert: a("4"), trigger: "new" }],
+    reruns: [a("2"), a("5"), a("6"), a("7")],
+    config,
+    maxAiRuns: 3,
+  });
+  assert.deepEqual(plan.steps.map((s) => `${s.alert.id}:${s.trigger}`), ["2:rerun", "5:rerun", "6:rerun", "3:new"]);
+  assert.equal(plan.steps.find((s) => s.alert.id === "3")?.filtered?.stage, "priority");
+  assert.deepEqual(plan.deferredRerunIds, ["7"]);
+  const noReruns = planCheck({ work: [{ alert: a("1"), trigger: "new" }, { alert: a("1"), trigger: "regressed" }], reruns: [], config, maxAiRuns: 3 });
+  assert.deepEqual(noReruns.steps.map((s) => s.trigger), ["new"]);
 });
 
 test("free filters: other Sentry priorities skip the AI, small new issues wait, a re-run skips both", () => {

@@ -1,12 +1,13 @@
 // The Overview tab (id: context): what the focused agent is doing and every link it works with.
-// On top, a header (tab and branch) and a headline: the goal, from haiku over the last prompts and
-// activity, made when the tab opens on the agent and its task changed, else a line made without AI. It
-// stays still while the agent works: its status shows in the sidebar and in Steps.
+// On top, the header gives the agent's whole state: its tab and branch, the goal, a live line made
+// without AI (what it does now and for how long, its question while it needs you, or how its turn
+// ended) and its work as a few tasks (done, now, next). Goal and tasks come from one haiku run over the
+// last prompts and the work since (state.js buildHeadlinePrompt), made when the tab opens on the agent
+// and again as its work changes, at most every HEADLINE_REFRESH_MS; without AI, the goal is the last prompt.
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
 // PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
-// actions run in the agent; docs and Slack threads are rows in the same look. Then the detail: the
-// steps since your last prompt (its notes and described calls, from its transcript), the prompts you wrote (a click scrolls the
-// agent's terminal to one) and ✦ Summary, which runs haiku only on a click and is saved per agent.
+// actions run in the agent; docs and Slack threads are rows in the same look. Then the prompts you wrote
+// (a click scrolls the agent's terminal to one) and ✦ Summary, which runs haiku only on a click.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
@@ -17,7 +18,7 @@ import {
   findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, toSummaryText, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
-  toSteps, getStepElapsedMs, formatStepTime,
+  getAgentStateLine, formatShortElapsed,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
@@ -56,6 +57,8 @@ const SPARKLE_FRAMES = ["✦", "✧", "✶", "✧"];
 const SPARKLE_FRAME_MS = 180;
 const SPARKLE_PULSE = { from: 0.45, to: 1, period: 900 };
 const SKELETON_WIDTHS = /** @type {const} */ (["96%", "88%", "70%"]);
+// While you stay on an agent, its headline is made again as its work changes, at most this often.
+const HEADLINE_REFRESH_MS = 30_000;
 // After a failed headline run, the next one waits this long.
 const HEADLINE_RETRY_MS = 5 * 60_000;
 // The prompts list shows this many until "Show all".
@@ -70,17 +73,13 @@ const HEADLINE_BAR_HEIGHT = 12;
 const GLINT_WIDTH = 96;
 const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
 const GLINT_OPACITY = 0.22;
-// Steps: the section's name, the spinner on the running step (the panel's own), and a blocked step's ! pulse.
-const STEPS_TITLE = "Steps";
+// The header's marks: the spinner while the agent works (the panel's own), the needs-you alert's pulse and a done check's tint.
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
 // A done step's tint behind its check.
 const DONE_TINT = 0.18;
-const STEP_MARK = 14;
-// The line through the marks: the list's left padding, and the line's offset and width in it.
-const STEP_INDENT = 22;
-const STEP_LINE = { left: 6, width: 1.5, inset: 9 };
+const MARK = 14;
 
 // Kept at module scope, so a new panel copy shows the last answers at once.
 const state = {
@@ -135,15 +134,14 @@ const state = {
   headlinesDue: new Set(),
   /** @type {Record<string, number>} */
   headlineFailedAt: {},
+  // When each agent's headline last ran, so a refresh waits HEADLINE_REFRESH_MS.
+  /** @type {Record<string, number>} */
+  headlineRanAt: {},
   // The summary just copied, by key, so its button shows a check for COPIED_MS.
   /** @type {string | null} */
   copiedSummary: null,
   // The Prompts section: folded by default; all prompts or the newest PROMPTS_SHOWN.
   isPromptsOpen: false,
-  // The Steps section: open by default; all its steps shown for the prompt at this time ("Show n earlier").
-  isStepsFolded: false,
-  /** @type {number | null} */
-  allStepsPromptAt: null,
   isShowingAllPrompts: false,
   // The OS's Reduce Motion: null until read, once. While unknown, nothing moves.
   /** @type {boolean | null} */
@@ -348,13 +346,21 @@ export class ContextView {
       });
       return;
     }
-    // Due, nothing else running, the transcript read since the open, and no failure just now.
-    if (!state.headlinesDue.has(key) || state.headlineRunning || state.transcriptsCheckedAt[address] === undefined) return;
-    if (Date.now() - (state.headlineFailedAt[key] ?? 0) < HEADLINE_RETRY_MS) return;
-    state.headlinesDue.delete(key);
+    // Nothing else running, the transcript read since the open, and no failure just now.
+    if (state.headlineRunning || state.transcriptsCheckedAt[address] === undefined) return;
+    const now = Date.now();
+    if (now - (state.headlineFailedAt[key] ?? 0) < HEADLINE_RETRY_MS) return;
     const input = this.headlineInput({ focusedTab, links, transcript });
     const inputHash = getHeadlineHash(input);
-    if (state.headlines[key]?.inputHash === inputHash) return;
+    if (state.headlines[key]?.inputHash === inputHash) {
+      state.headlinesDue.delete(key);
+      return;
+    }
+    // Due on opening the agent; while you stay on it, again as its work changes, at most every HEADLINE_REFRESH_MS.
+    const isRefreshDue = now - (state.headlineRanAt[key] ?? 0) >= HEADLINE_REFRESH_MS;
+    if (!state.headlinesDue.has(key) && !isRefreshDue) return;
+    state.headlinesDue.delete(key);
+    state.headlineRanAt[key] = now;
     state.headlineRunning = key;
     cx.spawn(async (cx) => {
       try {
@@ -588,8 +594,6 @@ export class ContextView {
     const children = [];
     /** @type {(OverviewRow & { index: number })[]} */
     const selectable = [];
-    // Steps first, right above Prompts: the agent's plan of work as it goes.
-    if (runIn) children.push(...this.stepsSection({ agent: runIn, transcript }));
     // Prompt rows are list rows too: ↑↓ reach them and Enter scrolls the agent to one.
     const prompts = this.promptsSection({ agent: runIn, transcript });
     if (prompts.head) children.push(prompts.head);
@@ -640,11 +644,18 @@ export class ContextView {
         .text_color(t.dim).tooltip(focusedTab.branch ?? "")
         .child(svg(icon("branch")).size(11).flex_none())
         .child(div().min_w(0).truncate().font_family(MONO_FONT).text_size(11).child(focusedTab.branch ?? ""))));
+    const agentState = getAgentStateLine({
+      status: focusedTab.agent?.status ?? null, work: transcript.work, lastReply: transcript.activity.lastReply, now: Date.now(),
+    });
+    const tasks = lines?.tasks ?? [];
     return v_flex().id("context-header").flex_none().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
       .child(statusLine)
       .when(isFirstRun, (el) => el.child(this.headlineLoading({ canMove })))
       .when(!isFirstRun && lines !== null, (el) => el.child(div().id("context-headline")
         .text_size(14.5).line_height(1.4).font_medium().text_color(t.foreground).child(lines?.goal ?? "")))
+      .when(agentState !== null, (el) => el.child(this.agentStateRow({ line: agentState, canMove })))
+      .when(tasks.length > 0, (el) => el.child(v_flex().id("context-tasks").pt(4).gap(4)
+        .children(tasks.map((task, index) => this.taskRow({ task, index, status: focusedTab.agent?.status ?? null, canMove })))))
       .when(isRemote, (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`On ${getMachine(address)}`)));
   }
 
@@ -679,88 +690,49 @@ export class ContextView {
     return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
   }
 
-  // Steps: your last prompt, then what the agent did since, in order, on a line, each with its mark and
-  // time: ✓ done, a spinner on the newest while it works, a pulsing alert while it needs you. Older steps
-  // fold behind "Show n earlier", like Prompts. Without a prompt, one quiet line. With Reduce Motion on,
-  // nothing moves.
-  /** @param {{ agent: AgentInfo, transcript: AgentTranscript }} params @returns {any[]} */
-  stepsSection({ agent, transcript }) {
+  // The live line under the goal: the agent's state mark, then what it does now and for how long, its
+  // question, or how its last turn ended.
+  /** @param {{ line: import("./state.js").AgentStateLine, canMove: boolean }} params */
+  agentStateRow({ line, canMove }) {
     const t = themeColors();
-    const { work } = transcript;
-    const isShowingAll = state.allStepsPromptAt !== null && state.allStepsPromptAt === work.promptAt;
-    const { prompt, steps, hidden } = toSteps({ work, agentStatus: agent.status, isShowingAll });
-    const head = this.sectionHead({
-      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length + hidden > 0 ? steps.length + hidden : "",
-      isFolded: state.isStepsFolded, onToggle: () => { state.isStepsFolded = !state.isStepsFolded; },
-    });
-    if (state.isStepsFolded) return [head];
-    if (!prompt) {
-      return [head, div().id("context-steps-empty").flex_none().px(GUTTER).py(2).text_size(12.5).text_color(t.dim).child("Nothing running")];
-    }
-    const canMove = state.isReducedMotion === false;
-    const now = Date.now();
-    const rows = [
-      this.stepPromptRow(prompt),
-      ...(hidden > 0 ? [this.showEarlierSteps({ hidden, promptAt: work.promptAt })] : []),
-      ...steps.map((step, index) => this.stepRow({ step, index, now, canMove })),
-    ];
-    const list = v_flex().id("context-steps-list").relative().flex_none().mx(GUTTER).pl(STEP_INDENT)
-      .when(rows.length > 1, (el) => el.child(div().absolute().left(STEP_LINE.left).top(STEP_LINE.inset).bottom(STEP_LINE.inset).w(STEP_LINE.width).bg(t.border)))
-      .children(rows);
-    return [head, list];
+    const mark = line.kind === "working" ? "doing" : line.kind;
+    return h_flex().id("context-agent-state").gap(8).items_start().min_w(0)
+      .child(div().flex_none().pt(1).child(this.mark({ status: mark, canMove })))
+      .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4)
+        .text_color(line.kind === "blocked" ? palette(t).warning : t.muted).child(line.text))
+      .when(line.elapsedMs !== null, (el) => el.child(div().flex_none().pt(1).font_family(MONO_FONT).text_size(11).text_color(t.dim)
+        .child(formatShortElapsed(line.elapsedMs ?? 0))));
   }
 
-  // The list's first row: the prompt the steps answer, quiet, with the Prompts section's mark.
-  /** @param {string} prompt */
-  stepPromptRow(prompt) {
+  // One task of the agent's work, from the headline: done, the one it is on now, or next. Now spins
+  // only while the agent works, and shows the alert while it needs you.
+  /** @param {{ task: import("./state.js").HeadlineTask, index: number, status: import("herdr").Status | null, canMove: boolean }} params */
+  taskRow({ task, index, status, canMove }) {
     const t = themeColors();
-    return h_flex().id("context-step-prompt").relative().flex_none().py(3).items_start().tooltip(prompt)
-      .child(div().absolute().left(-STEP_INDENT).top(4).size(STEP_MARK).flex().items_center().justify_center().rounded(STEP_MARK)
-        .bg(t.background).border(1.5).border_color(t.border)
-        .child(svg(icon("prompt")).size(8).text_color(t.muted)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).line_height(1.4).text_color(t.muted).child(prompt));
+    const isNow = task.status === "now";
+    const mark = task.status === "done" ? "done" : isNow && status === "working" ? "doing" : isNow && status === "blocked" ? "blocked" : "todo";
+    return h_flex().id(`context-task-${index}`).gap(8).items_start().min_w(0)
+      .child(div().flex_none().pt(1).child(this.mark({ status: mark, canMove })))
+      .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4)
+        .text_color(isNow ? t.foreground : task.status === "done" ? t.muted : t.dim)
+        .when(isNow, (el) => el.font_medium()).child(task.title));
   }
 
-  // The older steps, folded: a click shows them all until the next prompt.
-  /** @param {{ hidden: number, promptAt: number | null }} params */
-  showEarlierSteps({ hidden, promptAt }) {
+  // A state's mark: a ring to do, the spinner running, a check on a soft tint done, the alert ring
+  // while it needs you. With Reduce Motion on, nothing moves.
+  /** @param {{ status: "todo" | "doing" | "done" | "blocked", canMove: boolean }} params */
+  mark({ status, canMove }) {
     const t = themeColors();
-    return div().id("context-steps-earlier").flex_none().py(3).text_size(12).text_color(t.muted).cursor_pointer()
-      .hover((el) => el.text_color(t.foreground))
-      .on_click((_e, cx) => { state.allStepsPromptAt = promptAt; cx.notify(); })
-      .child(`Show ${hidden} earlier`);
-  }
-
-  /** @param {{ step: import("./state.js").Step, index: number, now: number, canMove: boolean }} params */
-  stepRow({ step, index, now, canMove }) {
-    const t = themeColors();
-    const elapsed = getStepElapsedMs({ step, now });
-    const isCurrent = step.status === "doing" || step.status === "blocked";
-    const titleColor = isCurrent ? t.foreground : t.muted;
-    return h_flex().id(`context-step-${index}`).relative().flex_none().py(3).gap(8).items_start()
-      .child(div().absolute().left(-STEP_INDENT).top(4).child(this.stepMark({ status: step.status, canMove })))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(12.5).line_height(1.4).text_color(titleColor).when(isCurrent, (el) => el.font_medium())
-          .child(step.count > 1 ? `${step.title} ×${step.count}` : step.title))
-        .when(Boolean(step.why), (el) => el.child(div().text_size(11.5).line_height(1.4).text_color(palette(t).warning).child(step.why))))
-      .when(elapsed !== null, (el) => el.child(div().flex_none().pt(1).font_family(MONO_FONT).text_size(11)
-        .text_color(step.status === "doing" ? t.accent : t.dim).child(formatStepTime(elapsed ?? 0))));
-  }
-
-  // A step's mark, on the panel's background so it covers the line.
-  /** @param {{ status: import("./state.js").StepStatus, canMove: boolean }} params */
-  stepMark({ status, canMove }) {
-    const t = themeColors();
-    const box = div().size(STEP_MARK).flex().items_center().justify_center().rounded(STEP_MARK).bg(t.background);
+    const box = div().size(MARK).flex().items_center().justify_center().rounded(MARK).bg(t.background);
     switch (status) {
       case "todo": return box.border(1.5).border_color(t.dim).tooltip("To do");
       case "doing": {
-        const spinner = svg(SPINNER_ICON).size(STEP_MARK).text_color(t.accent);
+        const spinner = svg(SPINNER_ICON).size(MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
       }
       // A soft tint of the success color behind the check: a node on the line, quieter than a solid disc.
       case "done": return box.relative().tooltip("Done")
-        .child(div().absolute().top(0).left(0).size(STEP_MARK).rounded(STEP_MARK).bg(palette(t).success).opacity(DONE_TINT))
+        .child(div().absolute().top(0).left(0).size(MARK).rounded(MARK).bg(palette(t).success).opacity(DONE_TINT))
         .child(svg(icon("check")).size(9).text_color(palette(t).success));
       case "blocked": {
         const mark = box.border(1.5).border_color(palette(t).warning).tooltip("Needs you").child(svg(icon("alert")).size(10).text_color(palette(t).warning));

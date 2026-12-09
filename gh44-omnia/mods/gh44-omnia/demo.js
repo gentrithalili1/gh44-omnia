@@ -320,6 +320,12 @@ export const demoContext = {
   headline: ({ key, inputHash }) => {
     demoContext.savedHeadline = {
       key, inputHash, goal: "Keep the promo code through 3DS retries", madeAt: new Date().toISOString(),
+      tasks: [
+        { title: "Find where the promo code is lost", status: /** @type {const} */ ("done") },
+        { title: "Keep the promo code on retry", status: /** @type {const} */ ("done") },
+        { title: "Run the cart tests", status: /** @type {const} */ ("now") },
+        { title: "Check PayPal returns", status: /** @type {const} */ ("next") },
+      ],
     };
     return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
   },

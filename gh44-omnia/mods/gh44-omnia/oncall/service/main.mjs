@@ -17,6 +17,7 @@
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { readOncallConfig, DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL } from "../config.js";
 import { getProvider } from "../providers/catalog.js";
@@ -396,6 +397,17 @@ async function scanRepo() {
     noiseRules: facts.noiseRules, noiseRulesByFile: facts.noiseRulesByFile, summary: run.text.trim(), costUsd: run.costUsd,
   };
   return { status: "success", profile };
+}
+
+// A one-shot command killed by the panel's exec timeout takes its claude runs with it (run has its own stop).
+if (command !== "run") {
+  for (const signal of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"])) {
+    process.on(signal, () => {
+      stopRunningClaude();
+      // 128 + the signal's number, the shell's code for "killed by it".
+      process.exit(128 + constants.signals[signal]);
+    });
+  }
 }
 
 try {

@@ -12,8 +12,17 @@ LAYOUT=gh44-omnia
 EXTRA_LAYOUTS=""
 
 # The home folder is recorded as $HOME, so the setup works for any user; install.sh fills it in.
+# Matched as plain text (awk index), so a home folder with regex or sed characters stays whole.
 copy_without_home() {
-  sed -E "s#$HOME([/\"])#\$HOME\1#g" "$1" > "$2"
+  awk '{
+    home = ENVIRON["HOME"]; line = $0; out = ""
+    while (home != "" && (i = index(line, home)) > 0) {
+      next_char = substr(line, i + length(home), 1)
+      out = out substr(line, 1, i - 1) (next_char == "/" || next_char == "\"" ? "$HOME" : home)
+      line = substr(line, i + length(home))
+    }
+    print out line
+  }' "$1" > "$2"
 }
 
 mkdir -p "$ENTRY/layouts"

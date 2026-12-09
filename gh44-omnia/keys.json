@@ -6,6 +6,6 @@
     "cmd-4": "gh44-omnia-tabs.work",
     "cmd-w": "gh44-omnia-tabs.closeTab",
     "cmd-shift-n": "gh44-agents.new",
-    "cmd-z": "gh44-agents.undo-close"
+    "cmd-z": "gh44-omnia.undo"
   }
 }

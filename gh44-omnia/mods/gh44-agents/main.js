@@ -60,6 +60,8 @@ const SUB_AGENT_ICON = 16;
 const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
+// How often the list sends on what its last render drew (syncList), ms.
+const LIST_SYNC_MS = 250;
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
 // ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
@@ -195,9 +197,9 @@ const OPEN_WORK = "omnia-work";
 const OPEN_WORK_MS = 180_000;
 const LIST_REPOS_MS = 10_000;
 const NAME_MS = 60_000;
-// A lead started from a tab or an Omnia row gets omnia.role=lead once its agent shows: looked for
-// this often, this long (ms). omnia-work --lead labels its own.
-const LEAD_WATCH = { every: 500, for: 60_000 };
+// How long a lead's crown or a section's place waits for its new tab or space (ms): a tab
+// opened by hand much later in that space is not it.
+const NEW_AGENT_WATCH_MS = 60_000;
 // The / @ # picker: matches listed at most (the list scrolls), and the rows it shows at once.
 const TRIGGER_SUGGESTIONS = 100;
 const TRIGGER_ROWS = 6;
@@ -235,6 +237,8 @@ const READ_CLIPBOARD_IMAGE = 'f=$(mktemp -t omnia-image) || exit 1; '
   + "-e 'write (the clipboard as «class PNGf») to f' -e 'close access f' -e 'end run' \"$f\" >/dev/null 2>&1 "
   + '&& [ -s "$f" ] && { if [ "$(stat -f %z "$f")" -gt "$1" ]; then rm -f "$f"; exit 3; fi; base64 -i "$f"; }; code=$?; rm -f "$f"; exit $code';
 const IMAGE_TOO_LARGE = 3;
+// Its exit when the clipboard holds no image (osascript can't write it as a PNG).
+const NO_CLIPBOARD_IMAGE = 1;
 // The largest PNG a paste takes: its base64 (4 bytes per 3) has to fit exec's 8 MiB of output.
 const IMAGE_MAX_BYTES = Math.floor(((8 * 1024 * 1024) / 4) * 3) - 1024;
 const READ_IMAGE_MS = 10_000;
@@ -354,12 +358,14 @@ const CLOSED_BAND_ALPHA = "12";
 // often it is looked for, and how long a row says Resuming before it gives up waiting (ms).
 const REOPEN_PANE_WAIT = { every: 250, for: 5_000 };
 const RESUMING_MS = 30_000;
+// How long Reopen remembers a session it started (ms): a slow resume isn't started twice.
+const REOPEN_KEEP_MS = 600_000;
 // Sessions removed from the closed list, at most this many (older ones are past the day anyway).
 const CLOSED_HIDDEN_KEPT = 100;
 // Copy session id shows its first characters.
 const SHORT_SESSION = 8;
 // A closed agent's Undo toast: how often the list looks for live Claude agents gone (ms), its
-// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia/keys.json).
+// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia.undo hands it on when no On-call undo shows).
 const CLOSE_WATCH_MS = 1_000;
 // How long after a lead closes its agents' deaths count as its close (ms).
 const LEAD_CLOSE_GRACE_MS = 5_000;
@@ -652,13 +658,32 @@ async function loadRepoLinks(root) {
 
 /** @typedef {{ dir: string, files: string[], images: import("./handover.js").HandoverImage[], text: string }} ImageDelivery */
 
-// The agent a start made, matched exactly (getNewAgent): by address, new tab or folder.
-/** @param {{ known: string[], match: import("./handover.js").AgentMatch }} params */
+// How a start's new agent is found: exactly (AgentMatch), or, for a new space on another machine
+// (space.new prints nothing), as the agent in the space of that name there that wasn't there before.
+/** @typedef {import("./handover.js").AgentMatch | { kind: "space", machine: string, name: string, knownSpaces: string[] }} StartMatch */
+
+// The agent a start made, matched exactly (getNewAgent): by address, new tab, folder or new space.
+/** @param {{ known: string[], match: StartMatch }} params */
 const findNewAgent = ({ known, match }) => {
+  const exact = match.kind === "space" ? toNewSpaceMatch(match) : match;
+  if (!exact) return null;
+  // A tab's space is on one machine: an agent in it counts even on another machine (getNewAgent
+  // takes only this computer's otherwise).
+  const tabSpace = exact.kind === "tab" ? exact.space : null;
   const seen = agents().map((a) => ({
-    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null, isLocal: isLocal(a.address),
+    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null,
+    isLocal: isLocal(a.address) || (tabSpace !== null && a.space === tabSpace),
   }));
-  return getNewAgent({ known, agents: seen, match });
+  return getNewAgent({ known, agents: seen, match: exact });
+};
+
+// A new space on another machine as a tab match: the one space of that name there that wasn't
+// there before; null until it shows, or while two do.
+/** @param {{ machine: string, name: string, knownSpaces: string[] }} match @returns {import("./handover.js").AgentMatch | null} */
+const toNewSpaceMatch = ({ machine, name, knownSpaces }) => {
+  const found = spaces().filter((x) => x.machine === machine && x.name === name && !knownSpaces.includes(x.id));
+  // Two new spaces of that name: either could be it, so neither is.
+  return found.length === 1 ? { kind: "tab", space: found[0].id, knownTabs: [] } : null;
 };
 
 // Deletes a start's image folder: only a folder mktemp made for it.
@@ -812,6 +837,11 @@ export default class Agents extends View {
     /** @type {string[]} */
     this.groupIds = [];
     cx.timer.every(SCROLL_STEP_MS, (cx) => this.stepDragScroll(cx));
+    // The order the last render drew (syncList sends it on), and the one sent.
+    /** @type {string[] | null} */
+    this.order = null;
+    this.syncedOrder = "";
+    cx.timer.every(LIST_SYNC_MS, (cx) => this.syncList(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -830,7 +860,27 @@ export default class Agents extends View {
     });
   }
 
-  // Stamps agents whose state changed. Done and idle count as one: looking at a
+  // What render leaves out, so it writes nothing: the state stamps (track), the order the other
+  // mods read, the rail's size, and the pending ranks the list shows by now. From what the last
+  // render drew (this.model, this.order, this.dropSections); a new stamp draws again.
+  /** @param {import("gpui-kit").Context} cx */
+  syncList(cx) {
+    if (!this.model || !this.order) return;
+    const now = Date.now();
+    const isStamped = this.track(this.model.list, now);
+    const orderKey = this.order.join("\n");
+    if (orderKey !== this.syncedOrder) {
+      setAgentOrder(this.order);
+      this.syncedOrder = orderKey;
+    }
+    fitRail(BLOCK_ID, { px: 17 + this.order.length * RAIL_STEP });
+    // A pending rank goes once the list shows it, or after PENDING_RANK_MS (its hc label failed).
+    const shownRanks = new Map([...this.dropSections.values()].flatMap((sec) => sec.rows.map((r) => [r.address, r.rank])));
+    for (const [address, p] of this.pendingRanks) if (shownRanks.get(address) === p.rank || now - p.at > PENDING_RANK_MS) this.pendingRanks.delete(address);
+    if (isStamped) cx.notify();
+  }
+
+  // Stamps agents whose state changed; whether any did. Done and idle count as one: looking at a
   // finished agent turns done into idle, and looking isn't the agent doing anything.
   track(list, now) {
     let dirty = false;
@@ -840,11 +890,12 @@ export default class Agents extends View {
       this.changed[a.address] = { s, at: now };
       dirty = true;
     }
-    if (!dirty) return;
+    if (!dirty) return false;
     // Gone and old: the list alone is empty right after a start.
     const listed = new Set(list.map((a) => a.address));
     for (const [k, c] of Object.entries(this.changed)) if (!listed.has(k) && now - c.at > 30 * 86400000) delete this.changed[k];
     localStorage.setItem("changed", JSON.stringify(this.changed));
+    return true;
   }
 
   since(a) {
@@ -1177,6 +1228,8 @@ export default class Agents extends View {
     if (plan.length === 0) return /** @type {const} */ ({ status: "gone" });
     const finishedAt = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.finishedAt ?? 0;
     const liveSessions = new Set(terminals().map(getLiveSession).filter((x) => x !== null));
+    // A start whose session is live is busy anyway (liveSessions); one older than REOPEN_KEEP_MS came back or failed.
+    for (const [session, at] of this.reopenedAt) if (liveSessions.has(session) || Date.now() - at > REOPEN_KEEP_MS) this.reopenedAt.delete(session);
     const steps = plan.map((step) => ({ session: step.session, finishedAt: finishedAt(step.address) }));
     if (isReopenBusy({ steps, liveSessions, startedAt: this.reopenedAt })) return /** @type {const} */ ({ status: "busy", name: nameOf(address) });
     const until = Date.now() + RESUMING_MS;
@@ -1621,7 +1674,7 @@ export default class Agents extends View {
     switch (req.kind) {
       case "newAgent": this.startNewAgent(req, cx); break;
       case "useStart": void changeNewAgentFile({ kind: "useStart", start: req.start, tokens: req.tokens ?? [] }); break;
-      case "watchLead": this.labelNewLead({ known: req.known ?? [], space: null, cx }); break;
+      case "watchLead": this.labelNewLead({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, cx }); break;
       case "deliverImages": this.deliverImages({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, images: req.images, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
       case "editView": this.openViewSheet({ viewId: req.viewId ?? null }); break;
@@ -1649,22 +1702,27 @@ export default class Agents extends View {
       void this.startChild({ lead, name, task: images ? "" : task, childArgs }).then((address) => {
         if (images) this.deliverImages({ known, match: address ? { kind: "address", address } : null, rowId: null, images, cx });
         if (address && place) void this.placeAgent({ address, place });
-      });
+      }).catch((error) => this.reportStartError({ name, error, images }));
       return;
     }
     if (!plan) return;
-    if (place) this.placeNewAgent({ known, space: plan.kind === "tab" ? plan.space : null, place, cx });
     const prompt = asLead ? getLeadPrompt({ task: images ? images.text : task, brief: this.leadBrief }) : images?.text ?? task;
     const first = images ? "" : prompt;
     switch (plan.kind) {
-      case "machine":
+      case "machine": {
+        const knownSpaces = spaces().map((x) => x.id);
         run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
+        if (place) this.placeNewAgent({ known, match: { kind: "space", machine: plan.machine, name, knownSpaces }, place, cx });
         return;
+      }
       case "tab": {
         const knownTabs = spaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
         run("tab.new", { space: plan.space, name, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
-        if (images) this.deliverImages({ known, match: { kind: "tab", space: plan.space, knownTabs }, rowId: null, images: { ...images, text: prompt }, cx });
-        if (asLead) this.labelNewLead({ known, space: plan.space, cx });
+        /** @type {StartMatch} */
+        const match = { kind: "tab", space: plan.space, knownTabs };
+        if (images) this.deliverImages({ known, match, rowId: null, images: { ...images, text: prompt }, cx });
+        if (asLead) this.labelNewLead({ known, match, rowId: null, cx });
+        if (place) this.placeNewAgent({ known, match, place, cx });
         if (!isNamed && task) void this.autoName({ space: plan.space, knownTabs, from: name, task });
         return;
       }
@@ -1675,10 +1733,13 @@ export default class Agents extends View {
         void this.openWork({
           name, args: [...plan.args, ...(asLead ? ["--lead"] : []), ...(images ? ["--prompt-later"] : []), "--", ...(images ? [images.text] : first ? [first] : [])],
         }).then((opened) => {
+          /** @type {StartMatch | null} */
+          const match = opened ? { kind: "folder", folder: opened.folder } : null;
+          if (match && place) this.placeNewAgent({ known, match, place, cx });
           if (!images) return;
           const text = opened?.note ? `${prompt}\n\n${opened.note}` : prompt;
-          this.deliverImages({ known, match: opened ? { kind: "folder", folder: opened.folder } : null, rowId: null, images: { ...images, text }, cx });
-        });
+          this.deliverImages({ known, match, rowId: null, images: { ...images, text }, cx });
+        }).catch((error) => this.reportStartError({ name, error, images }));
         return;
       default: {
         /** @type {never} */
@@ -1688,44 +1749,38 @@ export default class Agents extends View {
     }
   }
 
-  // A lead just started (a tab, an Omnia row): the first agent on this computer that wasn't there
-  // before (known), in space when given, gets omnia.role=lead, so it wears the crown and is in the
-  // type menu before it has agents. Herdr's start commands take no labels.
-  /** @param {{ known: string[], space: string | null, cx: import("gpui-kit").Context }} params */
-  labelNewLead({ known, space, cx }) {
-    const before = new Set(known);
-    const until = Date.now() + LEAD_WATCH.for;
+  // A start that threw after it began: it says so, and its image folder goes.
+  /** @param {{ name: string, error: unknown, images: ImageDelivery | null }} params */
+  reportStartError({ name, error, images }) {
+    notify({ title: `${name} may not have started`, body: error instanceof Error ? error.message : String(error), level: "error" });
+    if (images) void removeImageFolder(images.dir);
+  }
+
+  // A lead just started (a tab, an Omnia row): its agent, matched exactly like a start's images
+  // (match, or a row's folder under rowId: waitForNewAgent), gets omnia.role=lead, so it wears the
+  // crown and is in the type menu before it has agents. Herdr's start commands take no labels.
+  /** @param {{ known: string[], match: StartMatch | null, rowId: string | null, cx: import("gpui-kit").Context }} params */
+  labelNewLead({ known, match, rowId, cx }) {
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      while (Date.now() < until) {
-        const fresh = agents().find((a) => !before.has(a.address) && isLocal(a.address) && (!space || a.space === space));
-        if (fresh) {
-          const r = await applyLabels([{ terminal: fresh.address, labels: [LEAD_ROLE_LABEL] }]);
-          if (r.status === "failed") notify({ title: "Could not mark the new lead", body: `hc label failed for ${fresh.address}`, level: "warning" });
-          cx.notify();
-          return;
-        }
-        await cx.sleep(LEAD_WATCH.every);
-      }
+      // A row's folder names it exactly, however long it takes; a tab or space only for a while.
+      const address = await this.waitForNewAgent({ known, match, rowId, forMs: rowId ? IMAGE_HANDOVER.agentFor : NEW_AGENT_WATCH_MS, cx });
+      if (!address) return;
+      const r = await applyLabels([{ terminal: address, labels: [LEAD_ROLE_LABEL] }]);
+      if (r.status === "failed") notify({ title: "Could not mark the new lead", body: `hc label failed for ${address}`, level: "warning" });
+      cx.notify();
     });
   }
 
-  // New agent… from a custom view's section: the first agent that wasn't there before (known), in
-  // space when given, goes last in that section (views.js getNewAgentSectionLabels).
-  /** @param {{ known: string[], space: string | null, place: NewAgentPlace, cx: import("gpui-kit").Context }} params */
-  placeNewAgent({ known, space, place, cx }) {
+  // New agent… from a custom view's section: the start's agent, matched exactly (waitForNewAgent),
+  // goes last in that section (views.js getNewAgentSectionLabels).
+  /** @param {{ known: string[], match: StartMatch, place: NewAgentPlace, cx: import("gpui-kit").Context }} params */
+  placeNewAgent({ known, match, place, cx }) {
     if (place.sectionId === null) return;
-    const before = new Set(known);
-    const until = Date.now() + LEAD_WATCH.for;
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      while (Date.now() < until) {
-        const fresh = agents().find((a) => !before.has(a.address) && (!space || a.space === space));
-        if (fresh) {
-          await this.placeAgent({ address: fresh.address, place });
-          cx.notify();
-          return;
-        }
-        await cx.sleep(LEAD_WATCH.every);
-      }
+      const address = await this.waitForNewAgent({ known, match, rowId: null, forMs: NEW_AGENT_WATCH_MS, cx });
+      if (!address) return;
+      await this.placeAgent({ address, place });
+      cx.notify();
     });
   }
 
@@ -1804,9 +1859,9 @@ export default class Agents extends View {
 
   // The start's new agent (getNewAgent), looked for until IMAGE_HANDOVER.agentFor; null when it
   // never shows or its start failed. A row's match comes from gh44-omnia once it started the row.
-  /** @param {{ known: string[], match: import("./handover.js").AgentMatch | null, rowId: string | null, cx: import("gpui-kit").AsyncContext }} params */
-  async waitForNewAgent({ known, match, rowId, cx }) {
-    const until = Date.now() + IMAGE_HANDOVER.agentFor;
+  /** @param {{ known: string[], match: StartMatch | null, rowId: string | null, forMs?: number, cx: import("gpui-kit").AsyncContext }} params */
+  async waitForNewAgent({ known, match, rowId, forMs = IMAGE_HANDOVER.agentFor, cx }) {
+    const until = Date.now() + forMs;
     let target = match;
     while (Date.now() < until) {
       if (!target && rowId) {
@@ -2953,13 +3008,18 @@ export default class Agents extends View {
   }
 
   // A paste with no text: when the clipboard holds an image, it is kept in the box (base64) and an
-  // [Image #n] token goes in at the cursor. Anything else pastes nothing, quietly.
+  // [Image #n] token goes in at the cursor. No image (exit 1) pastes nothing, quietly; a script that
+  // could not run, timed out or failed another way says so.
   /** @param {import("gpui-kit").Context} cx */
   handlePasteImage(cx) {
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       const r = await exec("sh", ["-c", READ_CLIPBOARD_IMAGE, "sh", String(IMAGE_MAX_BYTES)], { timeout: READ_IMAGE_MS }).catch(() => null);
       if (r?.code === IMAGE_TOO_LARGE) {
         notify({ title: "That image is too large to paste", body: `Images up to ${Math.floor(IMAGE_MAX_BYTES / 1024 / 1024)} MB go into the task.`, level: "warning" });
+        return;
+      }
+      if (!r || (r.code !== 0 && r.code !== NO_CLIPBOARD_IMAGE)) {
+        notify({ title: "Could not read the pasted image", body: r.stderr.trim() || "Reading the clipboard failed or timed out.", level: "warning" });
         return;
       }
       const png = r?.code === 0 ? r.stdout.replace(/\s+/g, "") : "";
@@ -3609,9 +3669,11 @@ export default class Agents extends View {
     this.taskInput.on("focus", (_e, cx) => { this.isTaskFocused = true; this.plus = null; cx.notify(); });
     this.taskInput.on("blur", (_e, cx) => { this.isTaskFocused = false; cx.notify(); });
     this.taskInput.focus();
+    // The first load; a machine or space picked meanwhile wins (the timer above loads its own).
+    const firstSkillsOn = this.skillsOn;
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      this.skills = await loadSkills({ space, machine: this.machine });
-      cx.notify();
+      const skills = await loadSkills({ space, machine: this.machine });
+      if (this.skillsOn === firstSkillsOn) { this.skills = skills; cx.notify(); }
     });
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
       try {
@@ -4120,16 +4182,18 @@ export default class Agents extends View {
 
   // Start. With pasted images, they are written to temporary files first (the box closes on
   // Start and the list copy pastes them into the new agent: deliverImages); without, it starts now.
-  // The plan, the task and its tokens are taken before the wait, so the start matches what was there at Start.
+  // The plan, the task, its tokens and the picks are taken before the wait, so the start matches
+  // what was there at Start.
   handleNewAgent() {
     const plan = this.newAgentPlan();
     if (!plan || this.isStarting) return;
     const task = this.taskInput.value().trim();
     const tokens = this.taskInput.tokens().map((x) => x.token);
+    const picks = this.startPicks();
     // The token ranges are offsets in the untrimmed value.
     const handover = getImageHandover({ task: this.taskInput.value(), spans: this.taskInput.tokens() });
     if (handover.images.length === 0) {
-      this.startFromBox({ plan, task, tokens, images: null });
+      this.startFromBox({ plan, task, tokens, picks, images: null });
       return;
     }
     this.isStarting = true;
@@ -4139,8 +4203,23 @@ export default class Agents extends View {
         if (images) await removeImageFolder(images.dir);
         return;
       }
-      this.startFromBox({ plan, task, tokens, images });
+      this.startFromBox({ plan, task, tokens, picks, images });
+    }).catch((error) => {
+      // The folder may be the list's by now (deliverImages): it stays for the hourly sweep.
+      this.abortStart(null);
+      notify({ title: "Could not start the agent", body: error instanceof Error ? error.message : String(error), level: "error" });
     });
+  }
+
+  // What Start reads from the box's picks, taken when it is pressed (handleNewAgent).
+  startPicks() {
+    const machine = this.machine;
+    const branch = this.newAgentBranch();
+    return {
+      space: props().newAgent.space, machine, machineSpace: machine ? this.liveMachineSpace() : null, ...this.newAgentLead(),
+      repo: this.newAgentRepo(), checkout: this.checkoutState(), branch, isSuggestedBranch: branch === this.branchSuggested,
+      isRowRepoChanged: this.isRowRepoChanged(), place: this.place,
+    };
   }
 
   // A start that can't go ahead after all: Start works again, and its image files go.
@@ -4179,19 +4258,13 @@ export default class Agents extends View {
 
   // Starts what the box shows. images: the task's pasted images, written out: the agent then starts
   // with no first message and the list copy hands it the images, then the task (deliverImages).
-  /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, tokens: import("gpui-base").InlineToken[], images: ImageDelivery | null }} params */
-  startFromBox({ plan, task, tokens, images }) {
-    const { space } = props().newAgent;
-    const machine = this.machine;
-    const { asLead, lead } = this.newAgentLead();
-    const repo = this.newAgentRepo();
-    const checkout = this.checkoutState();
-    const branch = this.newAgentBranch();
+  /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, tokens: import("gpui-base").InlineToken[], picks: ReturnType<Agents["startPicks"]>, images: ImageDelivery | null }} params */
+  startFromBox({ plan, task, tokens, picks, images }) {
+    const { space, machine, machineSpace, asLead, lead, repo, checkout, branch, isSuggestedBranch, isRowRepoChanged, place } = picks;
     const name = task ? getQuickName(task) : DEFAULT_NAME;
     // Recent records where it started (and the task's tokens, the + menu's Recent) only once a start
     // goes ahead. The list writes it: this box closes before a write of its own would finish.
     const rememberRepo = () => {
-      const machineSpace = machine ? this.liveMachineSpace() : null;
       /** @type {import("./newAgent.js").RecentStart} */
       const start = {
         machine, repo: machine ? "" : repo, space: machineSpace?.id ?? null, label: machineSpace?.name ?? null,
@@ -4209,13 +4282,13 @@ export default class Agents extends View {
         return;
       }
       rememberRepo();
-      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images, place: this.place });
+      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images, place });
       closeOverlay(props().overlay);
       return;
     }
     if (plan.kind === "row" && this.rowStart) {
       const { skill, role, isBackground, store, target: base } = this.rowStart;
-      const isRowRepo = !this.isRowRepoChanged();
+      const isRowRepo = !isRowRepoChanged;
       const main = isRowRepo ? this.rowRepo ?? base.main ?? checkout.mainFolder : checkout.mainFolder;
       if (!main) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
@@ -4225,18 +4298,19 @@ export default class Agents extends View {
       const isWorktree = checkout.value !== MAIN_CHECKOUT;
       const target = (() => {
         if (checkout.worktree) return { ...base, main, worktree: checkout.worktree.folder, space: this.folderSpace(checkout.worktree.folder) ?? undefined };
-        if (isWorktree) return { ...base, main, branch, worktree: undefined, space: undefined, folderName: isRowRepo && branch === this.branchSuggested ? base.folderName : undefined };
+        if (isWorktree) return { ...base, main, branch, worktree: undefined, space: undefined, folderName: isRowRepo && isSuggestedBranch ? base.folderName : undefined };
         return isRowRepo ? base : { ...base, main, folder: main, worktree: undefined, space: undefined, folderName: undefined };
       })();
       const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
       rememberRepo();
       const known = agents().map((a) => a.address);
-      if (asLead) request({ kind: "watchLead", known });
       /** @param {string} words */
       const promptOf = (words) => (asLead ? getLeadPrompt({ task: words, brief: this.leadBrief }) : words);
-      // With images, Claude starts with no prompt (isPromptLater) and gets it after them: gh44-omnia
-      // reports the folder it started in under rowId (SHARED_KEYS.rowStarted), which finds the agent.
-      const rowId = images ? this.boxId : null;
+      // With images, Claude starts with no prompt (isPromptLater) and gets it after them. With images
+      // or as a lead, gh44-omnia reports the folder it started in under rowId (SHARED_KEYS.rowStarted),
+      // which finds the agent.
+      const rowId = images || asLead ? this.boxId : null;
+      if (asLead) request({ kind: "watchLead", known, rowId });
       if (images) request({ kind: "deliverImages", known, rowId, images: { ...images, text: promptOf(images.text) } });
       setShared(store, { skill, target, role, isBackground, isWorktree, prompt: images ? "" : promptOf(task), isPromptLater: Boolean(images), rowId, space: pickedSpace });
       run("gh44-omnia.start-row");
@@ -4244,7 +4318,7 @@ export default class Agents extends View {
       return;
     }
     rememberRepo();
-    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images, place: this.place });
+    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images, place });
     closeOverlay(props().overlay);
   }
 
@@ -4962,7 +5036,6 @@ export default class Agents extends View {
     this.model = model;
     const shown = focused()?.agent;
     const now = Date.now();
-    this.track(model.list, now);
     const listed = new Set(model.list.map((a) => a.address));
     // By status walks the stock priority order: most recently changed first.
     const byRecent = layoutId === "status" ? [...model.list].sort((x, y) => this.since(y) - this.since(x) || y.seq - x.seq) : model.list;
@@ -4972,7 +5045,7 @@ export default class Agents extends View {
     const { groups, order } = groupAgents({
       agents: grouped, layout: layoutId, leads: model.leads, machines, views, spaces: groupSpaces(),
     });
-    setAgentOrder(order);
+    this.order = order;
     const byAddress = new Map(model.list.map((a) => [a.address, a]));
     const viewId = getCustomViewId(layoutId);
     // A custom view's sections (subsections too) and Unsorted as drop targets, by group id.
@@ -4987,9 +5060,6 @@ export default class Agents extends View {
         return { address, rank: getAgentSection({ labels: model.labelsOf.get(address), viewId }).rank };
       }),
     }]));
-    // A pending rank goes once the list shows it, or after PENDING_RANK_MS (its hc label failed).
-    const shownRanks = new Map([...this.dropSections.values()].flatMap((sec) => sec.rows.map((r) => [r.address, r.rank])));
-    for (const [address, p] of this.pendingRanks) if (shownRanks.get(address) === p.rank || now - p.at > PENDING_RANK_MS) this.pendingRanks.delete(address);
     const closed = this.readClosed();
     // The closed list shows in the full sidebar only; the rail keeps the live agents.
     const isClosed = this.isClosedView && !collapsed;
@@ -5011,7 +5081,6 @@ export default class Agents extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
-    fitRail(BLOCK_ID, { px: 17 + order.length * RAIL_STEP });
     const rows = collapsed
       ? order.map((address) => compactRow(byAddress.get(address)))
       : shownGroups.map((g) => this.groupBlock(t, g, ctx));

@@ -6,7 +6,10 @@ import { loadIsLinked } from "./actions.js";
 import { OMNIA_VERSION } from "./version.js";
 import { isCheckDue, getUpdateState, shouldToastUpdate, isFreshlyUpdated } from "./update.js";
 import { loadLatestVersion, applyUpdate } from "./updater.js";
+import { toMessage } from "./guards.js";
 
+// A started swap that never reloads this mod frees the button after this.
+const SWAP_SETTLE_MS = 60_000;
 // { checkedAt, latest, toastedVersion, lastRunVersion }, kept across restarts.
 const UPDATE_STORE = "gh44-omnia.update";
 const UPDATE_ERRORS = {
@@ -26,7 +29,9 @@ const patchRecord = (patch) => setShared(UPDATE_STORE, { ...readRecord(), ...pat
 // Started once per Herdr run, however often the panel is drawn; every copy of the panel shares it.
 let hasStarted = false;
 // Linked from a gh44-omnia checkout by install.sh. A gallery copy has no uninstall.sh either.
-let isModLinked = false;
+// null: not checked yet, or the check failed. Unknown is never self-updated: a swap would replace a linked checkout with a copy.
+/** @type {boolean | null} */
+let isModLinked = null;
 
 export class OmniaUpdate {
   constructor() {
@@ -35,7 +40,12 @@ export class OmniaUpdate {
   }
 
   get isLinked() {
-    return isModLinked;
+    return isModLinked === true;
+  }
+
+  // Whether the self-update stays off: linked, or not known.
+  get isUpdateOff() {
+    return isModLinked !== false;
   }
 
   // On the first draw: says so after an update, then checks for a release once a day.
@@ -50,7 +60,7 @@ export class OmniaUpdate {
     if (lastRunVersion !== OMNIA_VERSION) patchRecord({ lastRunVersion: OMNIA_VERSION });
     cx.spawn(async (cx) => {
       isModLinked = await loadIsLinked();
-      if (!this.isLinked && isCheckDue({ checkedAt: readRecord().checkedAt, now: Date.now() })) await this.check(cx);
+      if (!this.isUpdateOff && isCheckDue({ checkedAt: readRecord().checkedAt, now: Date.now() })) await this.check(cx);
       cx.notify();
     });
   }
@@ -67,7 +77,7 @@ export class OmniaUpdate {
       return;
     }
     patchRecord({ checkedAt: Date.now(), latest });
-    const state = getUpdateState({ current: OMNIA_VERSION, latest, isLinked: this.isLinked });
+    const state = getUpdateState({ current: OMNIA_VERSION, latest, isLinked: this.isUpdateOff });
     if (shouldToastUpdate({ state, toastedVersion: readRecord().toastedVersion }) && state.status === "available") {
       notify({ title: `Omnia v${state.latest} is out`, body: "Update it in the Omnia panel's ⚙ settings › General.", level: "info", action: { name: "gh44-omnia.settings-general" } });
       patchRecord({ toastedVersion: state.latest });
@@ -81,10 +91,19 @@ export class OmniaUpdate {
     this.run = { status: "updating" };
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await applyUpdate({ version });
-      // Once the swap reaches this mod, Herdr reloads it and the new version says so on its first start.
+      /** @type {import("./updater.js").UpdateOutcome} */
+      const r = await applyUpdate({ version }).catch((error) => ({ status: /** @type {const} */ ("failed"), reason: /** @type {const} */ ("start"), message: toMessage(error) }));
+      if (r.status === "started" && r.count > 0) {
+        // Once the swap reaches this mod, Herdr reloads it and the new version says so on its first start.
+        // Until then the button stays busy, so a second click can't race the running swap.
+        cx.timer.after(SWAP_SETTLE_MS, (cx) => {
+          this.run = { status: "idle" };
+          cx.notify();
+        });
+        return;
+      }
       this.run = { status: "idle" };
-      if (r.status === "started" && r.count === 0) notify({ title: "Nothing to update", body: "No gh44-omnia mods were found to replace.", level: "warning" });
+      if (r.status === "started") notify({ title: "Nothing to update", body: "No gh44-omnia mods were found to replace.", level: "warning" });
       if (r.status === "failed") notify({ title: "Could not update Omnia", body: r.message || UPDATE_ERRORS[r.reason], level: "warning" });
       cx.notify();
     });
@@ -97,7 +116,7 @@ export class OmniaUpdate {
   }
 
   bay() {
-    const state = getUpdateState({ current: OMNIA_VERSION, latest: readRecord().latest, isLinked: this.isLinked });
+    const state = getUpdateState({ current: OMNIA_VERSION, latest: readRecord().latest, isLinked: this.isUpdateOff });
     return bay({
       title: "Updates",
       children: [controlRow({ id: "omnia-version", label: `Omnia v${OMNIA_VERSION}`, help: this.help(state), control: this.control(state) })],
@@ -107,7 +126,9 @@ export class OmniaUpdate {
   /** @param {import("./update.js").UpdateState} state @returns {string} */
   help(state) {
     switch (state.status) {
-      case "linked": return "Linked from your gh44-omnia checkout: update it with git pull.";
+      case "linked": return this.isLinked
+        ? "Linked from your gh44-omnia checkout: update it with git pull."
+        : "Could not tell how Omnia is installed, so it does not update itself. Restart Herdr to check again.";
       case "unknown": return "No release found yet.";
       case "upToDate": return "Up to date. Checked once a day.";
       case "available": return `v${state.latest} is out. Your layout, keys and settings stay as they are.`;

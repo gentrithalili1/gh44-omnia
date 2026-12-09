@@ -163,9 +163,24 @@ const DECISIONS = [
     summary: "Checkout summary crashes when a cart line has no price yet: 214 events, 87 users since v12.4.0. Guard the price in CartSummary.",
   }),
   toDecision({
+    id: "9005", shortId: "ACCOUNT-1K", title: "Error: Invariant failed: missing session in ProfileForm", project: "account",
+    priority: "high", count: 96, userCount: 58, age: 14 * MINUTE_MS, severity: "high", outcome: "reported", stage: "ai", isNotified: true,
+    summary: "ProfileForm renders before the session loads after a login redirect. Wait for the session in the profile route loader.",
+  }),
+  toDecision({
+    id: "9006", shortId: "STOREFRONT-3J", title: "TypeError: Failed to fetch (api/recommendations)", project: "storefront",
+    priority: "medium", count: 62, userCount: 40, age: 27 * MINUTE_MS, severity: "medium", outcome: "reported", stage: "ai", isNotified: true,
+    summary: "The recommendations call has no retry and fails on flaky mobile networks. Retry once and hide the carousel on failure.",
+  }),
+  toDecision({
     id: "9002", shortId: "STOREFRONT-3H", title: "ChunkLoadError: Loading chunk 812 failed", project: "storefront",
     priority: "medium", count: 41, userCount: 33, age: 48 * MINUTE_MS, severity: "medium", outcome: "reported", stage: "ai", isNotified: true,
     summary: "Old tabs request a chunk from the previous deploy. Reload once on ChunkLoadError instead of showing the error page.",
+  }),
+  toDecision({
+    id: "9007", shortId: "ACCOUNT-1H", title: "RangeError: Invalid time value in formatInvoiceDate", project: "account",
+    priority: "medium", count: 18, userCount: 11, age: 75 * MINUTE_MS, severity: "low", outcome: "reported", stage: "ai", isNotified: true,
+    summary: "Invoices without a due date pass null to formatInvoiceDate. Show a dash when the date is missing.",
   }),
   toDecision({
     id: "9003", shortId: "ACCOUNT-1F", title: "ApolloError: Response not successful: 502", project: "account",
@@ -179,6 +194,8 @@ const DECISIONS = [
   }),
 ];
 
+const DEMO_REFUSED = "Demo mode: nothing is saved or run.";
+
 export const demo = {
   loadRepoId: async () => DEMO_REPO_ID,
   loadRepoName: async () => DEMO_REPO,
@@ -190,6 +207,11 @@ export const demo = {
   loadGithubLogin: async () => DEMO_LOGIN,
   loadWorktrees: async () => WORKTREES,
   loadMergedWorktrees: async () => MERGED_WORKTREES,
+  // Demo worktrees and PRs are made up: Clean up skips every worktree (as dirty, so no space closes),
+  // removing one is refused in case it is reached anyway, and nudging asks no one.
+  isWorktreeDirty: async () => true,
+  removeWorktree: async () => ({ status: "failed", reason: "dirty", message: DEMO_REFUSED }),
+  nudgeReviewers: async () => ({ status: "error", reason: "failed", detail: DEMO_REFUSED }),
   loadPullRequests: async () => ({ status: "success", items: PULL_REQUESTS, total: PULL_REQUESTS.length, cursor: NO_TEXT, hasMore: false }),
   loadIssues: async () => ({ status: "success", items: ISSUES, isCapped: false }),
   loadLinearMeta: async () => ({
@@ -236,7 +258,7 @@ export const demoSettings = {
   loadLinearViewer: async () => ({ status: "success", name: "Mara K" }),
   loadTrackerAccount: async () => ({ status: "success", user: "Mara K", orgs: [DEMO_ORG] }),
   loadTrackerProjects: async () => ({ status: "success", projects: DEMO_PROJECTS }),
-  refused: async () => ({ status: "error", reason: "failed", message: "Demo mode: nothing is saved or run." }),
+  refused: async () => ({ status: "error", reason: "failed", message: DEMO_REFUSED }),
 };
 
 // ---------- Overview tab ----------

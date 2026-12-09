@@ -15,49 +15,57 @@
 // (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), Close all's question (props().closeAll), the rename box (props().renameAgent), the new agent box (props().newAgent),
 // the Edit view sheet (props().viewSheet) and the Move to section picker (props().sectionPicker). The popups hand their actions to the list through shared(REQUEST_STORE),
 // so the work outlives them.
+// Shared helpers are in common.js and the pure row naming in rowNames.js.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar, Popup } from "gpui-base";
 import {
-  agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder,
-  openOverlay, closeOverlay, props, window, layout, exec, appHome, home, readTextFile, writeTextFile, settings, pickFiles, pickFolder, checking,
+  agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, exec, appHome,
+  home, readTextFile, writeTextFile, pickFiles, pickFolder, checking,
 } from "herdr";
 import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewChoices, getViewLabel, AGENTS_LAYOUT_STORE, UNSORTED_SECTION } from "./groupAgents.js";
-import { readRequests, addRequest, getNewRequests } from "./requests.js";
+import { readRequests, getNewRequests } from "./requests.js";
 import {
-  readAgentViews, addView, renameView, deleteView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionTreeDrop,
-  getSectionOutline, getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent, getPlaceMenuItems,
-  getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks, getSectionColorStep, UNSORTED_TITLE, getNewAgentSectionLabels,
-  AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
+  addView, renameView, isEmptyView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionTreeDrop, getSectionOutline,
+  getSectionSubtreeIds, indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getGroupAgentAddresses, getCloseAllPrompt, getNewSectionParent,
+  getPlaceMenuItems, getAgentSection, getSectionLabels, getAgentDrop, getSectionMoveToast, getSectionName, getSectionChoices, getNudgeRank, withPendingRanks,
+  getSectionColorStep, UNSORTED_TITLE, getNewAgentSectionLabels, CUSTOM_LAYOUT_PREFIX, SECTION_COLORS,
 } from "./views.js";
-import { getLeadModel, getLeadPrompt, getParentOf, getTeamToStop, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
+import { getLeadPrompt, getParentOf, getTeamToStop, getLeadMove, getMoveNotes, LEAD_BRIEF_FILE, LEAD_ROLE_LABEL } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
-  getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
-  getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
-  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
-  AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
+  getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch, getCheckoutOptions, getDefaultCheckout,
+  keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel,
+  getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, AUTO_REPO, DEFAULT_NAME, AGENT_TYPE, getPrRepo, getPrRepoSwitch,
+  getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
 import { getImageHandover, getNewAgent, getMissedImages } from "./handover.js";
 import {
-  getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber, getShownText, shouldLoadList,
+  getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber,
+  getShownText, shouldLoadList,
 } from "./triggers.js";
-import { getCrewState, getRawKidStatus, getCrownGold, getSpaceStates } from "./crew.js";
-import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { getCrewState, getRawKidStatus, getSpaceStates } from "./crew.js";
+import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
-import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
+import {
+  getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy,
+  getTeamSessions, getPendingTeam,
+} from "./closed.js";
+import {
+  REQUEST_STORE, MONO_FONT, LEAD_CROWN, ROW_TEXT, ROW_LABEL_TEXT, MENU_ROW, MENU_LINE, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX,
+  NEW_AGENT_SETTINGS_STORE, OPEN_WORK, IMAGE_FOLDER_PREFIX, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, DRAGGED_OPACITY, UNDO_TOAST_MS, CLOSED_VIEW_KEY,
+  CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, isCrewOn, crownColor, isLocal, toLabeledTerminals, machineName, agentViews, saveAgentViews, newViewPartId, currentLayout,
+  isPinnable, request, applyLabels, readModel, groupSpaces, removeImageFolder, getNewAgentFile, changeNewAgentFile, removeView,
+} from "./common.js";
+import { mixHex, repoNameOf } from "./rowNames.js";
 
-const REQUEST_STORE = "omnia.agents.request";
-const MONO_FONT = "Lilex";
-// The agent icon in a row, and the crown a lead wears on it.
 // A row's agent icon (a lead's and a sub-agent's too), as big as a Spaces row's tile. With Omnia icons
 // every mark takes its tier's size instead (crew.js CREW_TIERS). A lead's crown sits on top of it.
 const AGENT_ICON = 16;
 // The New agent box's agent icons.
 const SUB_AGENT_ICON = 16;
-const LEAD_CROWN = 12;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
 // How often the list sends on what its last render drew (syncList), ms.
@@ -79,10 +87,6 @@ const LINE_MIX = 0.55;
 // start), with an elbow that ends ELBOW_GAP before the child.
 const TREE_STEP = 19;
 const TREE_GUIDE = 2;
-// Every agent row's title (top level, grouped, lead, sub-agent), and every label on a row (space and
-// branch chips, its lead's name).
-const ROW_TEXT = 13;
-const ROW_LABEL_TEXT = 11;
 // Where a row's icon starts in its tree column (rowBox's ml + pl), and the gap between a tree line's
 // end and the icon (or a lead's chevron), the same on every row.
 const ROW_INSET = 16;
@@ -91,13 +95,6 @@ const ELBOW_GAP = 5;
 // into its column; the 16px box is 2px wider each side than the 12px glyph), its icon TREE_STEP further,
 // where a header's mark sits.
 const FOLD_CHEVRON_LEFT = ROW_INSET - 12 - 2;
-const MENU_WIDTH = 240;
-// A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
-const MENU_ROW = 28;
-const MENU_LINE = 9;
-const MENU_FRAME = 10;
-/** @param {{ rows: number, lines: number }} params */
-const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // A custom view's or section's right-click (getPlaceMenuItems): New agent… there, New section
 // (newSection: where it goes, null: none), Delete section… (a section) and Close all… (agents: the
 // ones it closes; none: no item). The last two sit apart, under a line.
@@ -115,19 +112,15 @@ const CLOSE_ALL_BOX = getMenuBox({ rows: 2, lines: 0 });
 // The view menu's box with the four built-in views; the Custom group adds a line, its title, a
 // row per custom view and "+ New view".
 const VIEW_MENU_BOX = { width: 196, height: 138 };
-const VIEW_MENU_ROW = 26;
 const VIEW_MENU_TITLE = 24;
 /** @param {{ customViews: number }} params */
 const getViewMenuBox = ({ customViews }) => ({ ...VIEW_MENU_BOX, height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1) * VIEW_MENU_ROW });
 const RENAME_BOX = { width: 360, height: 150 };
-// The Move to section picker: a title, a row per section and Unsorted, a hint line.
-const SECTION_PICKER_BOX = { width: 240, row: 26, frame: 62 };
 // A subsection's indent in the picker (px).
 const PICKER_SECTION_INDENT = 12;
-// The Edit view sheet: a dialog as tall as its sections. Tab and ⇧Tab walk its fields and buttons,
-// ⌥↑ and ⌥↓ move the focused section among its siblings, ⌘] and ⌘[ nest it under the one above or
-// take it out a level; bound in its inputs too, so they win over the input's own (and the list's ⌘[ ⌘]).
-const VIEW_SHEET_BOX = { width: 420 };
+// The Edit view sheet: Tab and ⇧Tab walk its fields and buttons, ⌥↑ and ⌥↓ move the focused section
+// among its siblings, ⌘] and ⌘[ nest it under the one above or take it out a level; bound in its
+// inputs too, so they win over the input's own (and the list's ⌘[ ⌘]).
 const VIEW_SHEET_CONTEXT = "ViewSheet";
 // The gap between the sheet's section rows (px), for where a dragged section lands.
 const SECTION_ROW_GAP = 4;
@@ -143,8 +136,6 @@ const VIEW_SHEET_KEYS = [
   { keystroke: "cmd-]", action: "sheet-indent" },
   { keystroke: "cmd-[", action: "sheet-outdent" },
 ].flatMap((k) => [{ ...k, context: VIEW_SHEET_CONTEXT }, { ...k, context: `${VIEW_SHEET_CONTEXT} > Input` }]);
-// Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
-const NEW_AGENT_BOX = { width: 660 };
 // How often an open New agent box checks whether another opener asked it to take the keyboard, or a
 // picker closed from the keyboard (ms).
 const FOCUS_POLL_MS = 150;
@@ -168,8 +159,6 @@ const MACHINE_PICK_STORE = "omnia.agents.new.machine";
 const MACHINE_SPACE_PICK_STORE = "omnia.agents.new.machineSpace";
 const MACHINE_HERE = "machine:here";
 const MACHINE_NEW_SPACE = "space:new";
-// hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
-const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
 const WORKTREE_WHERE = "worktree";
 // omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab,
@@ -191,10 +180,9 @@ const REPO_MENU = { row: 28, header: 28 };
 const TYPE_CHIP_ICON = 13;
 // The widest a lead's name gets in the type chip, so the destination stays on one line; its tip has it whole.
 const LEAD_NAME_MAX = 170;
-// omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
-// It lists the repos folder's repos for the Repo select too.
-const OPEN_WORK = "omnia-work";
+// How long omnia-work gets to open the work, and Haiku to name a new tab (ms).
 const OPEN_WORK_MS = 180_000;
+// How long omnia-work --list-repos gets (ms).
 const LIST_REPOS_MS = 10_000;
 const NAME_MS = 60_000;
 // How long a lead's crown or a section's place waits for its new tab or space (ms): a tab
@@ -242,11 +230,7 @@ const NO_CLIPBOARD_IMAGE = 1;
 // The largest PNG a paste takes: its base64 (4 bytes per 3) has to fit exec's 8 MiB of output.
 const IMAGE_MAX_BYTES = Math.floor(((8 * 1024 * 1024) / 4) * 3) - 1024;
 const READ_IMAGE_MS = 10_000;
-// Start with pasted images: they go to a temporary folder (mktemp -d, its owner's only), each a
-// PNG decoded from the box's base64 (DECODE_IMAGE: $1 the base64 file, deleted, $2 the PNG). The
-// list copy pastes them into the new agent (deliverImages) and deletes each file once pasted, and
-// the folder at the end or on any failure.
-const IMAGE_FOLDER_PREFIX = "omnia-images";
+// Decodes a pasted image: $1 the base64 file, deleted, $2 the PNG (see IMAGE_FOLDER_PREFIX).
 const DECODE_IMAGE = 'base64 -D -i "$1" -o "$2" && chmod 600 "$2"; code=$?; rm -f "$1"; exit $code';
 // Image folders older than an hour in $TMPDIR, only mktemp's omnia-images.* ones: deleted when the list starts.
 const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +60 -exec rm -rf {} + 2>/dev/null; exit 0`;
@@ -316,11 +300,6 @@ const PICK_KEYS = [
 ].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
 // Keys on a focused chip that open its picker.
 const CHIP_OPEN_KEYS = ["enter", "space", "down"];
-// A see-through border, so a chip's focus ring doesn't move it.
-const NO_RING = "#00000000";
-
-const icon = (name) => `mods/gh44-agents/icons/${name}.svg`;
-const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 // A checkout's icon, the same on the destination line and in its picker: a branch for the lead's
 // and the main checkout, a fork for a worktree, with a plus for a new one.
 /** @param {string} value */
@@ -328,28 +307,13 @@ const checkoutIcon = (value) => {
   if (value === NEW_WORKTREE) return icon("worktree-new");
   return value === LEAD_CHECKOUT || value === MAIN_CHECKOUT ? chromeIcon("git-branch") : icon("worktree");
 };
-const stop = (_e, cx) => cx.stop_propagation();
-// An element's box (window px) from a pointer event on it; null before it is painted.
-/** @param {{ position: { x: number, y: number }, local_position?: { x: number, y: number }, bounds?: { width: number, height: number } }} e @returns {{ left: number, top: number, width: number, height: number } | null} */
-const toPartBox = (e) => (e.local_position && e.bounds
-  ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height }
-  : null);
-// Event positions are window px; layout is in script px.
-const zoom = () => Number(settings().zoom) || 1;
 // The drag's ghost width, how often the edge scroll steps, how long a moved row stays lit and fades,
 // and how long its toast (with Undo) stays (ms).
 const GHOST_WIDTH = 230;
-const DRAGGED_OPACITY = 0.4;
 const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
 const SETTLE_FADE_MS = 700;
-const UNDO_TOAST_MS = 8000;
-// Recently closed (closed.js): the clock in the header swaps the list to the Claude agents closed
-// in the last day, remembered. hc ls has no labels or finish time, so each finished Claude terminal
-// gets one hc get, kept: read this often while the closed list shows, not at all while it is off
-// (ms). Remove from list hides a session here only.
-const CLOSED_VIEW_KEY = "closedView";
-const CLOSED_HIDDEN_KEY = "closedHidden";
+// How often the closed list is read while it shows (ms).
 const CLOSED_POLL_MS = 5_000;
 // The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
 const CLOSED_LIT_ALPHA = "38";
@@ -369,7 +333,6 @@ const SHORT_SESSION = 8;
 const CLOSE_WATCH_MS = 1_000;
 // How long after a lead closes its agents' deaths count as its close (ms).
 const LEAD_CLOSE_GRACE_MS = 5_000;
-const UNDO_CLOSE_COMMAND = "undo-close-";
 // Undo of a lead waits for its agents to finish (they die a moment after it), this long at most,
 // looking this often (ms).
 const TEAM_WAIT = { every: 500, for: 7_000 };
@@ -381,10 +344,8 @@ const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on it
 const UNDO_MOVE_COMMAND = "undo-move-";
 const UNDO_MOVES_KEPT = 20;
 const PENDING_RANK_MS = 5000;
-// A section of the custom view on screen, as a drop target: its rows top to bottom with their ranks.
-/** @typedef {{ viewId: string, sectionId: string | null, name: string, isUnsorted: boolean, rows: { address: string, rank: number | null }[] }} DropSection */
-// Where New agent… from a custom view's menu (sectionId null) or a section's lands.
-/** @typedef {{ viewId: string, sectionId: string | null }} NewAgentPlace */
+/** @typedef {import("./common.js").DropSection} DropSection */
+/** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
 // A move a toast can undo: back under a lead (or out), or back to a section and rank (or Unsorted).
 /**
  * @typedef {{ kind: "lead", agent: string, from: string | null }
@@ -444,145 +405,18 @@ function toggleSectionFold() {
   if (weight) setShared(WEIGHT_STORE, { ...weights, [BLOCK_ID]: weight });
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
 }
-
-// Drops what an agent puts before its title: a status glyph or spinner and the separator
-// after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
-// Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it,
-// and at an emoji ("🔴 login", "❤️ deploy"), except for known status marks.
-const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]️?(?=\s)|(?!(?:\p{Emoji}️|[#*]⃣))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
-
-function leadPanes(all) {
-  const leads = new Map();
-  for (const p of all) {
-    if (!p.terminal) continue;
-    const current = leads.get(p.tab);
-    // First agent, else first focused terminal, else first terminal in the tab.
-    if (!current || (!current.program?.agent && (p.program?.agent || (!current.focused && p.focused)))) leads.set(p.tab, p);
-  }
-  return leads;
-}
-
-function title(tab, l) {
-  const prog = l?.program?.name;
-  const live = clean(l?.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
-}
 // A sub-agent without a pane isn't in agents(): its raw word (crew.js getRawKidStatus).
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
 const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
   return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
 };
-// Settings › General › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
-const isCrewOn = () => isOmniaIconsShown();
-// A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
-const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);
-
-// a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
-const mixHex = (a, b, w) => {
-  const hex = /^#([0-9a-f]{6})/i;
-  const [ma, mb] = [hex.exec(a ?? ""), hex.exec(b ?? "")];
-  if (!ma || !mb) return a;
-  const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
-  return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
-};
-// An agent on this computer (a remote one's address is machine/terminal): omnia-child runs here.
-/** @param {string} address */
-const isLocal = (address) => !address.includes("/");
-// Terminals as the section label helpers read them: an address and its labels.
-/** @param {any[]} list @returns {{ address: string, labels: Record<string, string> | undefined }[]} */
-const toLabeledTerminals = (list) => list.map((x) => ({ address: String(x.address), labels: x.labels }));
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
 const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];
 const spaceFill = (space, t) => (shared(SHARED_KEYS.spaceFills) ?? {})[space] ?? t.dim;
-// A machine's name as the omnia spaces list shows it (its machineNames.js getMachineLabel; mods
-// can't import each other's files).
-const machineName = (machine) => {
-  const own = (shared(SHARED_KEYS.machineNames) ?? {})[machine ?? ""];
-  return typeof own === "string" && own ? own : machine ?? "This computer";
-};
-// The custom views (views.js) and the picked view; a custom view that's gone is By status.
-const agentViews = () => readAgentViews(shared(AGENT_VIEWS_STORE));
-/** @param {(views: import("./views.js").AgentView[]) => import("./views.js").AgentView[]} change */
-const saveAgentViews = (change) => setShared(AGENT_VIEWS_STORE, { views: change(agentViews()) });
-/** @param {string} prefix */
-const newViewPartId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const currentLayout = () => getAgentsLayout({ saved: shared(AGENTS_LAYOUT_STORE), views: agentViews() });
-// Pinning only shows in By status, the one view with a Pinned group.
-const isPinnable = () => currentLayout() === "status";
 
 // Closes an agent: its pane, or a sub-agent without one, its terminal.
 const closeAgent = (a) => (a.pane ? run("pane.close", { pane: a.pane }) : run("terminal.kill", { terminal: a.address }));
-
-// Hands an action to the list copy, which runs it (a popup closes before async work ends). A queue
-// (requests.js): two sent within one poll both run, in order.
-const request = (action) => setShared(REQUEST_STORE, addRequest({
-  saved: shared(REQUEST_STORE), action, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, now: Date.now(),
-}));
-
-// Sets each terminal's labels; failed: the terminals hc refused.
-async function applyLabels(changes) {
-  const failed = [];
-  for (const c of changes) {
-    try {
-      const r = await hc(["label", c.terminal, ...c.labels]);
-      if (r.code !== 0) failed.push(c.terminal);
-    } catch {
-      failed.push(c.terminal);
-    }
-  }
-  return failed.length ? { status: "failed", failed } : { status: "done" };
-}
-
-// The live list's agents with what a row needs: its words, the lead model and the layout's sections.
-function readModel({ isCollapsed }) {
-  let list = agents();
-  const listed = new Map(list.map((a) => [a.address, a.status]));
-  const all = terminals();
-  // Under its lead: its hc parent, or the lead a drag moved it to. seen: a label loop can't recurse.
-  const tree = (addr, lead = [], seen = new Set([addr])) => {
-    const kids = all.filter((k) => getParentOf(k) === addr && k.state === "live" && !seen.has(k.address));
-    return kids.flatMap((k, i) => {
-      const last = i === kids.length - 1;
-      return [{ t: k, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"], new Set([...seen, k.address]))];
-    });
-  };
-  // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
-  // it, it gets no row of its own, unless it's pinned.
-  const nested = new Set(isCollapsed ? [] : list.flatMap((a) => tree(a.address).map((s) => s.t.address)));
-  list = list.filter((a) => a.pinned || !nested.has(a.address));
-  // A row reads "space · detail": the detail is a tab someone named or the agent's own title,
-  // never an automatic tab number unless two rows would otherwise read the same.
-  const tabCounts = new Map();
-  for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
-  const tabLeads = leadPanes(panes());
-  const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
-  const labels = new Map(list.map((a) => {
-    const tab = tabs.get(a.tab);
-    const many = tabCounts.get(a.tab) > 1;
-    return [a.address, tab ? title(many ? { ...tab, named: false } : tab, many ? a : tabLeads.get(a.tab)) : (a.title || a.program?.name || "")];
-  }));
-  const label = (a) => labels.get(a.address) ?? "";
-  const detail = new Map(list.map((a) => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
-  const seen = {};
-  for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
-  for (const a of list) if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
-  const labelsOf = new Map(all.map((x) => [x.address, x.labels ?? {}]));
-  // Its own title; a name someone gave it (omnia.name) wins.
-  const autoWords = (a) => detail.get(a.address) ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
-  const words = (a) => getDisplayName({ labels: labelsOf.get(a.address), fallback: autoWords(a) });
-  // A lead's tab holds its children's panes too, so its tab title follows whichever one shows:
-  // a lead is named by its own session's title instead.
-  const ownWords = (a) => getDisplayName({ labels: labelsOf.get(a.address), fallback: a.title || autoWords(a) });
-  const model = getLeadModel({ agents: list.map((a) => ({ address: a.address, space: a.space, title: ownWords(a) })), terminals: all });
-  return { list, all, listed, tree, label, detail, words, autoWords, labelsOf, leads: model.leads, leadOf: model.leadOf };
-}
-
-// Herdr's spaces as the views group them: a worktree space under its main checkout's.
-const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
 
 // A space's folder: a pane's cwd in it, else the folder it was opened on; "" when it has neither.
 /** @param {string | null} space @returns {string} */
@@ -656,7 +490,7 @@ async function loadRepoLinks(root) {
   return { status: "success", items: readLinkList({ prs: prs?.code === 0 ? prs.stdout : "", issues: issues?.code === 0 ? issues.stdout : "" }) };
 }
 
-/** @typedef {{ dir: string, files: string[], images: import("./handover.js").HandoverImage[], text: string }} ImageDelivery */
+/** @typedef {import("./common.js").ImageDelivery} ImageDelivery */
 
 // How a start's new agent is found: exactly (AgentMatch), or, for a new space on another machine
 // (space.new prints nothing), as the agent in the space of that name there that wasn't there before.
@@ -686,15 +520,6 @@ const toNewSpaceMatch = ({ machine, name, knownSpaces }) => {
   return found.length === 1 ? { kind: "tab", space: found[0].id, knownTabs: [] } : null;
 };
 
-// Deletes a start's image folder: only a folder mktemp made for it.
-/** @param {string} dir */
-async function removeImageFolder(dir) {
-  if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;
-  await exec("rm", ["-rf", dir]).catch(() => null);
-}
-
-const getNewAgentFile = () => `${appHome()}/hub/new-agent.json`;
-
 // The New agent settings as last read or written; empty until the file is read.
 /** @returns {import("./newAgent.js").NewAgentSettings} */
 const getNewAgentSettings = () => /** @type {any} */ (shared(NEW_AGENT_SETTINGS_STORE)) ?? readNewAgentSettings(null);
@@ -710,43 +535,6 @@ async function loadNewAgentSettings() {
   await changeNewAgentFile({ kind: "seedRecent", repos });
   return getNewAgentSettings();
 }
-
-// The last queued write: each change reads the file only after the one before it wrote, so two quick
-// toggles don't race on the same text and fail the second write's check.
-/** @type {Promise<void>} */
-let newAgentFileWrites = Promise.resolve();
-
-// Writes a change to hub/new-agent.json (omnia-work and setup.sh read its repos folder too).
-/** @param {import("./newAgent.js").SettingsChange} change @returns {Promise<void>} */
-function changeNewAgentFile(change) {
-  newAgentFileWrites = newAgentFileWrites.then(() => writeNewAgentChange(change));
-  return newAgentFileWrites;
-}
-
-/** @param {import("./newAgent.js").SettingsChange} change */
-async function writeNewAgentChange(change) {
-  try {
-    await exec("mkdir", ["-p", `${appHome()}/hub`]);
-    const before = await readTextFile(getNewAgentFile());
-    const next = changeNewAgentSettings({ text: before, change });
-    await writeTextFile(getNewAgentFile(), next, before);
-    setShared(NEW_AGENT_SETTINGS_STORE, readNewAgentSettings(next));
-  } catch (error) {
-    notify({ title: "Could not save the New agent settings", body: String(error), level: "warning" });
-  }
-}
-
-// A repo's name from its main checkout's folder: "/c/web" -> web, "/c/web.git" -> web.
-/** @param {string} folder */
-const repoNameOf = (folder) => (folder.replace(/\/+$/, "").split("/").pop() ?? "").replace(/\.git$/, "");
-
-// Deletes a view: the list falls back to By status, and its agents lose their section labels.
-/** @param {string} viewId */
-const removeView = (viewId) => {
-  saveAgentViews((views) => deleteView({ views, viewId }));
-  if (shared(AGENTS_LAYOUT_STORE) === `${CUSTOM_LAYOUT_PREFIX}${viewId}`) setShared(AGENTS_LAYOUT_STORE, "status");
-  request({ kind: "clearSectionLabels", viewId, sectionIds: null });
-};
 
 export default class Agents extends View {
   // A popup going: an empty new view's sheet drops its view; the New agent box lets other openers open one again.
@@ -3050,7 +2838,6 @@ export default class Agents extends View {
     const { startY, startHeight } = this.taskDrag;
     this.taskHeight = Math.min(TASK_HEIGHT.max, Math.max(TASK_HEIGHT.min, startHeight + y - startY));
   }
-
 
   renderRename(t) {
     const { address } = props().renameAgent;

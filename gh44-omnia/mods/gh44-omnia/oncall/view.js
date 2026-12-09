@@ -215,6 +215,8 @@ export class OncallView {
       cx.spawn(async (cx) => {
         try {
           await this.read();
+        } catch (error) {
+          console.warn("gh44-omnia: on-call read", error);
         } finally {
           state.isReading = false;
           cx.notify();

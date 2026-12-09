@@ -213,6 +213,8 @@ export default class Spaces extends View {
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
+    this.isRefreshingMachines = false; // one hc machine ls at a time
+    this.isMachinesStale = false; // asked again while one ran (a reconnect): look once more after it
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -229,9 +231,12 @@ export default class Spaces extends View {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    const due = this.due(now, sp, panes());
+    const ps = panes();
+    const due = this.due(now, sp, ps);
     if (due.size) this.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+    const isShownChanged = this.showReady(now, sp, ps);
+    const isMoved = this.syncOrder(now, sp, ps);
+    if (isShownChanged || isMoved) cx.notify();
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -284,10 +289,28 @@ export default class Spaces extends View {
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
-  refreshMachines(cx) {
+  refreshMachines(cx, { isAfterChange = false } = {}) {
+    if (this.isRefreshingMachines) {
+      if (isAfterChange) this.isMachinesStale = true;
+      return;
+    }
+    this.isRefreshingMachines = true;
     cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
+        else console.warn("gh44-spaces: machine ls", r.stderr || r.code);
+      } catch (error) {
+        // Keep the last list; the next look tries again.
+        console.warn("gh44-spaces: machine ls", error);
+      } finally {
+        this.isRefreshingMachines = false;
+      }
       cx.notify();
+      if (this.isMachinesStale) {
+        this.isMachinesStale = false;
+        this.refreshMachines(cx);
+      }
     });
   }
 
@@ -333,7 +356,7 @@ export default class Spaces extends View {
         state.busy = false;
       }
       localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
-      this.refreshMachines(cx);
+      this.refreshMachines(cx, { isAfterChange: true });
       cx.notify();
     });
   }
@@ -436,11 +459,21 @@ export default class Spaces extends View {
       && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
   }
 
-  // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
-    const sp = spaces(), ps = panes();
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
+  // Shows a new space once its git is known, or after 1.5 s without it. True when one was added.
+  showReady(now, sp, ps) {
+    let isAdded = false;
+    for (const w of sp) {
+      if (this.shown.has(w.id)) continue;
+      if (where(w, ps) in this.git || now - (this.born[w.id] ?? now) > 1500) {
+        this.shown.add(w.id);
+        isAdded = true;
+      }
+    }
+    return isAdded;
+  }
+
+  // Spaces in order, each worktree space under its main checkout's. Reads only: syncOrder moves them.
+  tree(sp, ps) {
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
@@ -454,6 +487,17 @@ export default class Spaces extends View {
       const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
+    return out;
+  }
+
+  // The shown rows, in tree order.
+  ordered() {
+    return this.tree(spaces(), panes()).filter(r => this.shown.has(r.w.id));
+  }
+
+  // Moves Herdr's spaces into tree order, from the timer, not from render. True when it sent a move.
+  syncOrder(now, sp, ps) {
+    const out = this.tree(sp, ps);
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
@@ -461,19 +505,20 @@ export default class Spaces extends View {
     const key = JSON.stringify([order, target, machines()]);
     if (order.every((id, i) => id === target[i])) {
       this.ordering = null;
-    } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
-      const moved = new Set();
-      this.ordering = { key, at: Date.now(), machines: [] };
-      for (let i = 0; i < out.length; i++) {
-        const from = order.indexOf(out[i].w.id);
-        if (from === i) continue;
-        run("space.move", { id: out[i].w.id, index: i + 1 });
-        moved.add(out[i].w.machine ?? null);
-        order.splice(i, 0, order.splice(from, 1)[0]);
-      }
-      this.ordering.machines = [...moved];
+      return false;
     }
-    return out.filter(r => this.shown.has(r.w.id));
+    if (this.ordering?.key === key && !this.orderingDue(now)) return false;
+    const moved = new Set();
+    this.ordering = { key, at: now, machines: [] };
+    for (let i = 0; i < out.length; i++) {
+      const from = order.indexOf(out[i].w.id);
+      if (from === i) continue;
+      run("space.move", { id: out[i].w.id, index: i + 1 });
+      moved.add(out[i].w.machine ?? null);
+      order.splice(i, 0, order.splice(from, 1)[0]);
+    }
+    this.ordering.machines = [...moved];
+    return moved.size > 0;
   }
 
   // The rows, under a section per machine once one isn't this computer.

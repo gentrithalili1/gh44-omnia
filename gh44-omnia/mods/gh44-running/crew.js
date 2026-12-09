@@ -32,7 +32,7 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 
 // style: Minimalist (a status ring around a small core, the default) or Astronaut (the Pilot).
 /** @typedef {"minimal" | "astronaut"} CrewStyle */
-// Motion is always on: there is no option for it. A saved "motion" (from before) is ignored.
+// Motion is always on.
 /** @typedef {{ style: CrewStyle }} CrewOptions */
 /** @type {{ id: CrewStyle, label: string }[]} */
 export const CREW_STYLES = [{ id: "minimal", label: "Minimalist" }, { id: "astronaut", label: "Astronaut" }];

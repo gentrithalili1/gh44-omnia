@@ -471,12 +471,18 @@ const runSetupStep = async (step) => {
 };
 // One render reads settings and the shown tab for every row; build them once per render.
 // Outside a render (handlers, ticks) they are read fresh.
-/** @type {{ settings: import("./settings.js").Settings, tab: import("./settings.js").PanelTab } | null} */
+/** @type {{ settings: import("./settings.js").Settings, tab: import("./settings.js").PanelTab, rowSkills?: import("./settings.js").Skills } | null} */
 let frame = null;
 const readPanelSettings = () => getSettings({ saved: shared(STORE.settings), installedSkills: session.installedSkills });
 const getPanelSettings = () => frame?.settings ?? readPanelSettings();
-// The skills rows run: the settings' ones without those not installed.
-const getRowSkills = () => getRunnableSkills({ skills: getPanelSettings().skills, installedSkills: session.installedSkills, repo: session.repo });
+// The skills rows run: the settings' ones without those not installed. Once per render: every
+// row reads them, and fitting each tab's cases per row ran the render past its time limit.
+const readRowSkills = () => getRunnableSkills({ skills: getPanelSettings().skills, installedSkills: session.installedSkills, repo: session.repo });
+const getRowSkills = () => {
+  if (!frame) return readRowSkills();
+  frame.rowSkills ??= readRowSkills();
+  return frame.rowSkills;
+};
 /** @param {string} skill */
 const getRole = (skill) => getSkillRole({ skills: getPanelSettings().skills, skill });
 const currentTab = () => frame?.tab ?? getShownTab({ saved: shared(STORE.tab), settings: getPanelSettings() });

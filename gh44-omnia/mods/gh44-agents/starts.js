@@ -5,7 +5,8 @@ import { agents, terminals, panes, spaces, run, hc, notify, shared, exec } from 
 import { getNewAgentSectionLabels } from "./views.js";
 import { getLeadPrompt, LEAD_ROLE_LABEL } from "./leads.js";
 import { getNameArgs, readNameReply, getWorkPromptArgs } from "./newAgent.js";
-import { getNewAgent, getMissedImages } from "./handover.js";
+import { getMissedImages } from "./handover.js";
+import { findStartAgent, readRowMatch, getLeadWaitMs, NEW_AGENT_WAIT_MS } from "./startMatch.js";
 import { SHARED_KEYS } from "./stores.js";
 import { OPEN_WORK, isLocal, toLabeledTerminals, applyLabels, removeImageFolder } from "./common.js";
 
@@ -16,46 +17,26 @@ const START_CHILD_MS = 120_000;
 // How long omnia-work gets to open the work, and Haiku to name a new tab (ms).
 const OPEN_WORK_MS = 180_000;
 const NAME_MS = 60_000;
-// How long a lead's crown or a section's place waits for its new tab or space (ms): a tab
-// opened by hand much later in that space is not it.
-const NEW_AGENT_WATCH_MS = 60_000;
 // The image on the macOS clipboard, from its file (argv 1).
 const IMAGE_TO_CLIPBOARD = ["-e", "on run argv", "-e", "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)", "-e", "end run"];
 // Handing images over: how long the new agent gets to show (a new worktree may install first) and
 // to be idle at its prompt, how long each paste gets to show as [Image #n], how often it looks (ms),
 // and how many ctrl+v presses an image gets.
-const IMAGE_HANDOVER = { agentFor: 600_000, idleSeconds: "120", pasteFor: 10_000, every: 400, pasteAttempts: 2 };
+const IMAGE_HANDOVER = { agentFor: NEW_AGENT_WAIT_MS.handover, idleSeconds: "120", pasteFor: 10_000, every: 400, pasteAttempts: 2 };
 
 /** @typedef {import("./common.js").ImageDelivery} ImageDelivery */
 /** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
 
-// How a start's new agent is found: exactly (AgentMatch), or, for a new space on another machine
-// (space.new prints nothing), as the agent in the space of that name there that wasn't there before.
-/** @typedef {import("./handover.js").AgentMatch | { kind: "space", machine: string, name: string, knownSpaces: string[] }} StartMatch */
+/** @typedef {import("./startMatch.js").StartMatch} StartMatch */
 
-// The agent a start made, matched exactly (getNewAgent): by address, new tab, folder or new space.
+// The agent a start made (findStartAgent), from Herdr's live agents and spaces.
 /** @param {{ known: string[], match: StartMatch }} params */
-const findNewAgent = ({ known, match }) => {
-  const exact = match.kind === "space" ? toNewSpaceMatch(match) : match;
-  if (!exact) return null;
-  // A tab's space is on one machine: an agent in it counts even on another machine (getNewAgent
-  // takes only this computer's otherwise).
-  const tabSpace = exact.kind === "tab" ? exact.space : null;
-  const seen = agents().map((a) => ({
-    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null,
-    isLocal: isLocal(a.address) || (tabSpace !== null && a.space === tabSpace),
-  }));
-  return getNewAgent({ known, agents: seen, match: exact });
-};
-
-// A new space on another machine as a tab match: the one space of that name there that wasn't
-// there before; null until it shows, or while two do.
-/** @param {{ machine: string, name: string, knownSpaces: string[] }} match @returns {import("./handover.js").AgentMatch | null} */
-const toNewSpaceMatch = ({ machine, name, knownSpaces }) => {
-  const found = spaces().filter((x) => x.machine === machine && x.name === name && !knownSpaces.includes(x.id));
-  // Two new spaces of that name: either could be it, so neither is.
-  return found.length === 1 ? { kind: "tab", space: found[0].id, knownTabs: [] } : null;
-};
+const findNewAgent = ({ known, match }) => findStartAgent({
+  known, match, spaces: match.kind === "space" ? spaces() : [],
+  agents: agents().map((a) => ({
+    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null, isLocal: isLocal(a.address),
+  })),
+});
 
 export class StartsMethods {
   // A new agent: a Claude tab in its space, a new space on a machine, or a new space (a worktree,
@@ -133,8 +114,7 @@ export class StartsMethods {
   /** @param {{ known: string[], match: StartMatch | null, rowId: string | null, cx: import("gpui-kit").Context }} params */
   labelNewLead({ known, match, rowId, cx }) {
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      // A row's folder names it exactly, however long it takes; a tab or space only for a while.
-      const address = await this.waitForNewAgent({ known, match, rowId, forMs: rowId ? IMAGE_HANDOVER.agentFor : NEW_AGENT_WATCH_MS, cx });
+      const address = await this.waitForNewAgent({ known, match, rowId, forMs: getLeadWaitMs({ rowId }), cx });
       if (!address) return;
       const r = await applyLabels([{ terminal: address, labels: [LEAD_ROLE_LABEL] }]);
       if (r.status === "failed") notify({ title: "Could not mark the new lead", body: `hc label failed for ${address}`, level: "warning" });
@@ -148,7 +128,7 @@ export class StartsMethods {
   placeNewAgent({ known, match, place, cx }) {
     if (place.sectionId === null) return;
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      const address = await this.waitForNewAgent({ known, match, rowId: null, forMs: NEW_AGENT_WATCH_MS, cx });
+      const address = await this.waitForNewAgent({ known, match, rowId: null, forMs: NEW_AGENT_WAIT_MS.watch, cx });
       if (!address) return;
       await this.placeAgent({ address, place });
       cx.notify();
@@ -228,7 +208,7 @@ export class StartsMethods {
     });
   }
 
-  // The start's new agent (getNewAgent), looked for until IMAGE_HANDOVER.agentFor; null when it
+  // The start's new agent (findStartAgent), looked for until IMAGE_HANDOVER.agentFor; null when it
   // never shows or its start failed. A row's match comes from gh44-omnia once it started the row.
   /** @param {{ known: string[], match: StartMatch | null, rowId: string | null, forMs?: number, cx: import("gpui-kit").AsyncContext }} params */
   async waitForNewAgent({ known, match, rowId, forMs = IMAGE_HANDOVER.agentFor, cx }) {
@@ -236,11 +216,9 @@ export class StartsMethods {
     let target = match;
     while (Date.now() < until) {
       if (!target && rowId) {
-        const started = /** @type {{ id?: unknown, folder?: unknown } | undefined} */ (shared(SHARED_KEYS.rowStarted));
-        if (started?.id === rowId) {
-          if (typeof started.folder !== "string" || !started.folder) return null;
-          target = { kind: "folder", folder: started.folder };
-        }
+        const row = readRowMatch({ rowId, started: shared(SHARED_KEYS.rowStarted) });
+        if (row.status === "failed") return null;
+        if (row.status === "found") target = row.match;
       }
       if (!target && !rowId) return null;
       const address = target ? findNewAgent({ known, match: target }) : null;

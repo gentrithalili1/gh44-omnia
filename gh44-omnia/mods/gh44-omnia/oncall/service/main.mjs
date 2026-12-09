@@ -28,8 +28,9 @@ import { runClaude as runClaudeProcess, stopRunningClaude } from "../../context/
 import {
   selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
 } from "./triage.mjs";
+import { toMessage } from "../../guards.js";
+import { MINUTE_MS } from "../../time.js";
 
-const MINUTE_MS = 60_000;
 // While waiting for the next check, the requests folder is looked at this often.
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
@@ -73,9 +74,6 @@ function print(value) {
 
 /** @param {string} line */
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
 
 /** @param {string} path */
 async function readJson(path) {

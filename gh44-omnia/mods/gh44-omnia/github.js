@@ -1,6 +1,7 @@
 // GitHub data through the user's own `gh` login: one search query per page of PRs.
 // Filters run on GitHub's side (see buildPullRequestQuery), so a page is all we load.
 import { exec, appHome } from "herdr";
+import { toMessage } from "./guards.js";
 
 export const PAGE_SIZE = 30;
 // Checks per PR read for their names; a PR with more rarely fails past these.
@@ -319,7 +320,7 @@ export async function nudgeReviewers({ pr, reviewers }) {
     const detail = (r.stderr || r.stdout).trim();
     return { status: "error", reason: toFailure(detail).reason, detail };
   } catch (error) {
-    return { status: "error", reason: "failed", detail: error instanceof Error ? error.message : String(error) };
+    return { status: "error", reason: "failed", detail: toMessage(error) };
   }
 }
 
@@ -388,7 +389,7 @@ export async function loadPullRequests({ query, after = null }) {
     if (r.code !== 0) return toFailure(r.stderr || r.stdout);
     return toPullRequestPage(JSON.parse(r.stdout).data);
   } catch (error) {
-    return { status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("failed"), message: error instanceof Error ? error.message : String(error) };
+    return { status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("failed"), message: toMessage(error) };
   }
 }
 
@@ -423,6 +424,6 @@ export async function loadPullRequest({ url }) {
     if (r.code !== 0) return toFailure(r.stderr || r.stdout);
     return toLinkedPullRequest(JSON.parse(r.stdout).data);
   } catch (error) {
-    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
+    return { status: "error", reason: "failed", message: toMessage(error) };
   }
 }

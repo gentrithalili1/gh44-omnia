@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
-import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH } from "./ui.js";
+import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, SPINNER_ICON, SPINNER_PERIOD_MS, DISABLED_OPACITY } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
 
@@ -14,11 +14,17 @@ const SWITCH_HEIGHT = 16;
 const SWITCH_KNOB = 12;
 const BUTTON_HEIGHT = 26;
 const KEY_CELL_SIZE = 22;
-const DISABLED_OPACITY = 0.5;
 const HOLDER_GLYPH_SIZE = 12;
 const CLOSE_SIZE = 26;
-const SPINNER = "mods/workspace-chrome/spinner.svg";
-const SPINNER_PERIOD_MS = 900;
+
+// A dialog's fixed parts, for sizing it to its rows: dialogHeader, each dialogSection's title and padding, dialogFooter.
+export const DIALOG_HEADER_HEIGHT = 84;
+export const DIALOG_SECTION_CHROME_HEIGHT = 38;
+export const DIALOG_FOOTER_HEIGHT = 44;
+
+// A dialog's height: header, body and footer, capped at maxHeight (past it the body scrolls).
+/** @param {{ bodyHeight: number, maxHeight: number }} params */
+export const toDialogHeight = ({ bodyHeight, maxHeight }) => Math.min(maxHeight, DIALOG_HEADER_HEIGHT + bodyHeight + DIALOG_FOOTER_HEIGHT);
 
 // A bay: a group of settings, its name with an optional count, a help line, then its strips.
 /** @param {{ title: string, count?: number | null, description?: string | null, children: Element[] }} params */
@@ -120,7 +126,7 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
       // No border color: GPUI leaves the 1px border transparent, so it lines up with the others.
       case "ghost": return base.text_color(t.muted);
       case "busy": return base.bg(t.raised).border_color(t.input).text_color(t.muted)
-        .child(svg(SPINNER).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS));
+        .child(svg(SPINNER_ICON).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS));
       case "danger": return base.border_color(danger).text_color(danger);
       case "dangerConfirm": return base.bg(danger).border_color(danger).text_color(t.background);
       default: {
@@ -150,7 +156,7 @@ export const statusLine = ({ id, tone, text, help = null, action = null, tip = n
   const mark = () => {
     switch (tone) {
       case "connected": return dot(colors.success);
-      case "checking": return svg(SPINNER).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS);
+      case "checking": return svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS);
       case "rejected": return dot(colors.danger);
       case "warning": return dot(colors.warning);
       case "off": return dot(t.dim);
@@ -299,7 +305,7 @@ export const dialogSection = ({ id, title = null, children }) => {
 
 // A dialog footer: something on the left, the buttons on the right (the primary one last).
 /** @param {{ left?: Element | null, buttons: Element[] }} params */
-export const dialogFooter = ({ left = null, buttons }) => h_flex().flex_none().h(44).px(12).gap(8).items_center()
+export const dialogFooter = ({ left = null, buttons }) => h_flex().flex_none().h(DIALOG_FOOTER_HEIGHT).px(12).gap(8).items_center()
   .child(div().flex_1().min_w(0).when(left !== null, (el) => el.child(left)))
   .children(buttons);
 

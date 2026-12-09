@@ -1,10 +1,10 @@
 // New agent's repos folder in hub/new-agent.json text. Pure, so tests/ can load it without Herdr.
+import { toRecord } from "./guards.js";
 
 /** @param {string} text @returns {Record<string, unknown>} */
 const parse = (text) => {
   try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    return toRecord(JSON.parse(text));
   } catch {
     return {};
   }

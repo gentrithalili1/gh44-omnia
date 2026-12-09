@@ -7,6 +7,8 @@ import { getWorktreesRoot, getWorktreePath } from "./worktree-path.js";
 import { getCheckoutFolder, getGh44ReposFolder } from "./gh44-folder.js";
 import { moveIssueToInProgress } from "./linear.js";
 import { shouldMoveIssue, shortSkill, getAskPrompt, isValidSkillName, ASK_ACTION } from "./settings.js";
+import { lastLines } from "./find-program.js";
+import { toMessage } from "./guards.js";
 
 async function startIssue(issue) {
   const r = await moveIssueToInProgress(issue);
@@ -31,7 +33,6 @@ export async function loadHasGh44Theme() {
 const GITHUB_OWNER_URL = "https://github.com/gentrithalili1";
 const CLONE_TIMEOUT_MS = 60_000;
 const BRAIN_INSTALL_TIMEOUT_MS = 600_000;
-const ERROR_TAIL_LINES = 3;
 
 /** @typedef {{ status: "success" } | { status: "failed", reason: "clone" | "install", message?: string }} InstallOutcome */
 /** @type {Record<"clone" | "install", string>} */
@@ -56,9 +57,6 @@ export async function loadIsLinked() {
     return false;
   }
 }
-
-/** @param {string} output */
-const lastLines = (output) => output.trim().split("\n").slice(-ERROR_TAIL_LINES).join("\n");
 
 // Clones a gh44 repo next to the gh44-omnia checkout, or into ~/.herdr/gh44 without one. A clone already there is reused.
 /** @param {{ name: "gh44-theme" | "gh44-brain" }} params @returns {Promise<{ status: "success", folder: string } | InstallOutcome>} */
@@ -338,7 +336,7 @@ async function startInWorktree({ target, name, prompt }) {
     run("space.new", { folder: path, tab: name, argv: ["bash", script, prompt, "--prepare"] });
     return path;
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    fail(toMessage(error));
     return null;
   }
 }

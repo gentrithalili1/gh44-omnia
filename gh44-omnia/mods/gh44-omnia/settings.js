@@ -264,8 +264,10 @@ export const isValidSkillName = (name) => SKILL_NAME.test(name);
 /** @param {{ name: string, tab: Tab }} params */
 const isListName = ({ name, tab }) => isValidSkillName(name) || (tab === "github" && isLinkEntry(name));
 
+// Unlike guards.js toRecord: an array reads as an index-keyed record, and the result is a copy, which
+// applySetupAnswers writes into.
 /** @param {unknown} value @returns {Record<string, any>} */
-const toRecord = (value) => (value && typeof value === "object" ? Object.fromEntries(Object.entries(value)) : {});
+const copyRecord = (value) => (value && typeof value === "object" ? Object.fromEntries(Object.entries(value)) : {});
 
 // Saved before cases, a tab held one default per situation, and some situations split since.
 /** @type {Record<string, Situation[]>} */
@@ -288,8 +290,8 @@ const SIZE_VALUE = /^[1-9]\d*$/;
 // A rule as saved, or null when it is not one this tab's rows can use.
 /** @param {{ value: unknown, tab: Tab }} params @returns {CaseRule | null} */
 const toRule = ({ value, tab }) => {
-  const r = toRecord(value);
-  const when = toRecord(r.when);
+  const r = copyRecord(value);
+  const when = copyRecord(r.when);
   const kind = RULE_KINDS[tab].find((k) => k === when.kind);
   const text = typeof when.value === "string" ? when.value.trim() : "";
   const isValue = kind === "size" ? SIZE_VALUE.test(text) : text !== "";
@@ -304,10 +306,10 @@ const toRules = ({ value, tab }) => (Array.isArray(value) ? value.map((rule) => 
 // the defaults saved before cases. A case the save lacks is left out, for fitCases to build in.
 /** @param {{ saved: Record<string, any>, tab: Tab, names: string[] }} params @returns {TabSkills["cases"]} */
 function readSavedCases({ saved, tab, names }) {
-  if (!saved.cases) return toCases({ tab, defaults: splitLegacyDefaults(toRecord(saved.defaults)), names });
-  const cases = toRecord(saved.cases);
+  if (!saved.cases) return toCases({ tab, defaults: splitLegacyDefaults(copyRecord(saved.defaults)), names });
+  const cases = copyRecord(saved.cases);
   return Object.fromEntries(SITUATIONS[tab].filter((sit) => cases[sit.id] !== undefined).map((sit) => {
-    const c = toRecord(cases[sit.id]);
+    const c = copyRecord(cases[sit.id]);
     const hidden = toNames(c.hidden);
     const run = { where: CASE_WHERES.find((w) => w === c.where) ?? "default", afterDone: typeof c.afterDone === "string" ? c.afterDone : null };
     const order = Array.isArray(c.order) ? { order: toNames(c.order), hidden } : toCase({ skill: c.default, hidden, names });
@@ -327,9 +329,9 @@ const withAsk = (list) => withBuiltIn({ list, name: ASK_ACTION, key: ASK_KEY });
 // A saved tab's skills, read back safely: unknown entries dropped, cases only from its list.
 /** @param {{ saved: unknown, tab: Tab }} params @returns {TabSkills | null} */
 function readTabSkills({ saved, tab }) {
-  const s = toRecord(saved);
+  const s = copyRecord(saved);
   if (!Array.isArray(s.list)) return null;
-  const read = withAsk(s.list.map(toRecord).filter((e) => typeof e.name === "string" && isListName({ name: e.name, tab }))
+  const read = withAsk(s.list.map(copyRecord).filter((e) => typeof e.name === "string" && isListName({ name: e.name, tab }))
     .map((e) => ({
       name: String(e.name), key: typeof e.key === "string" && KEY_LETTER.test(e.key) ? e.key : null,
       ...(typeof e.repo === "string" && e.repo ? { repo: e.repo } : {}),
@@ -352,8 +354,8 @@ function getDefaultTabSkills({ tab, installedSkills }) {
 // What shared("hub.settings") holds, over the defaults. A tab's skills, once saved, are kept as is.
 /** @param {{ saved: unknown, installedSkills?: string[] | null }} params @returns {Settings} */
 export function getSettings({ saved, installedSkills = null }) {
-  const s = toRecord(saved);
-  const skills = toRecord(s.skills);
+  const s = copyRecord(saved);
+  const skills = copyRecord(s.skills);
   const shouldShowLinear = s.shouldShowLinear !== false;
   return {
     // One tab always shows: with Linear hidden, GitHub stays.
@@ -409,17 +411,17 @@ const removePlainSkill = ({ skills, tab, skill }) => {
 // and picked ones not listed yet are added; the rest of the tab stays as it was.
 /** @param {{ saved: unknown, answers: unknown, installedSkills: string[] | null }} params @returns {Record<string, unknown>} */
 export function applySetupAnswers({ saved, answers, installedSkills }) {
-  const s = toRecord(saved);
-  const a = toRecord(answers);
-  const tabs = toRecord(a.tabs);
-  const answeredSkills = toRecord(a.skills);
+  const s = copyRecord(saved);
+  const a = copyRecord(answers);
+  const tabs = copyRecord(a.tabs);
+  const answeredSkills = copyRecord(a.skills);
   const next = { ...s };
   for (const [tab, key] of SETUP_TAB_KEYS) if (typeof tabs[tab] === "boolean") next[key] = tabs[tab];
   let skills = getSettings({ saved: s, installedSkills }).skills;
-  const savedSkills = toRecord(s.skills);
+  const savedSkills = copyRecord(s.skills);
   let hasSkills = "skills" in s;
   for (const tab of SETUP_SKILL_TABS) {
-    const answer = toRecord(answeredSkills[tab]);
+    const answer = copyRecord(answeredSkills[tab]);
     if (!Array.isArray(answer.picked)) continue;
     const picked = toNames(answer.picked).filter(isValidSkillName);
     for (const skill of toNames(answer.offered)) if (!picked.includes(skill)) skills = removePlainSkill({ skills, tab, skill });
@@ -743,15 +745,15 @@ const copyTab = (tab) => ({
 /** @returns {Skills} */
 export const getGh44Setup = () => ({ github: copyTab(DEFAULT_SKILLS.github), linear: copyTab(DEFAULT_SKILLS.linear), oncall: copyTab(DEFAULT_SKILLS.oncall) });
 
+/** @param {{ a: string[], b: string[] }} params */
+export const isSameList = ({ a, b }) => a.length === b.length && a.every((value, i) => value === b[i]);
+
 // Link entries leave the comparison, so a gh44 setup saved before them still reads as in use.
 /** @param {{ a: string[], b: string[] }} params */
-const isSameList = ({ a, b }) => {
-  const [left, right] = [a.filter((name) => !isLinkEntry(name)), b.filter((name) => !isLinkEntry(name))];
-  return left.length === right.length && left.every((name, i) => name === right[i]);
-};
+const isSameNames = ({ a, b }) => isSameList({ a: a.filter((name) => !isLinkEntry(name)), b: b.filter((name) => !isLinkEntry(name)) });
 
 /** @param {{ a?: CaseSettings, b?: CaseSettings }} params */
-const isSameCase = ({ a, b }) => isSameList({ a: a?.order ?? [], b: b?.order ?? [] }) && isSameList({ a: a?.hidden ?? [], b: b?.hidden ?? [] })
+const isSameCase = ({ a, b }) => isSameNames({ a: a?.order ?? [], b: b?.order ?? [] }) && isSameNames({ a: a?.hidden ?? [], b: b?.hidden ?? [] })
   && a?.where === b?.where && a?.afterDone === b?.afterDone && JSON.stringify(a?.rules ?? []) === JSON.stringify(b?.rules ?? []);
 
 /** @param {{ a: TabSkills, b: TabSkills, tab: Tab }} params */

@@ -16,7 +16,8 @@ import {
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
 } from "./data.js";
 import {
-  icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT,
+  icon, palette, stop, toAnchor, holderLook, splitButtonLook, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
+  DISABLED_OPACITY,
 } from "./ui.js";
 import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, loadRepoSkills, toggleOmniaIcons } from "./actions.js";
 import { getTicketBranch } from "./worktree-path.js";
@@ -59,8 +60,6 @@ const PICK_KEYS = [
   { keystroke: "escape", action: "pick-close" },
 ].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
 const GITHUB_URL = "https://github.com";
-// A strip button that waits (an Overview ticket still loading, or one that did not load).
-const DISABLED_OPACITY = 0.5;
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
@@ -134,8 +133,6 @@ const SKELETON_ROWS = 4;
 /** @type {Record<string, string>} */
 const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
 const STRIP_MIN_HEIGHT = 46;
-const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
-const SPINNER_PERIOD_MS = 900;
 const IDLE_RING_SIZE = 8;
 const HOLDER_GLYPH_SIZE = 13;
 const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", review: "warning" };
@@ -1496,7 +1493,7 @@ export default class Hub extends View {
       .border(1).border_color(t.border).bg(t.raised).text_color(isLoading ? t.muted : t.foreground)
       .when(!isLoading, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.loadMore(cx)))
       .child(isLoading
-        ? svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)
+        ? svg(SPINNER_ICON).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS)
         : svg(icon("chevron")).size(12).text_color(t.muted))
       .child(isLoading ? "Loading…" : `Load ${next} more`);
     return v_flex().id("gh-more").flex_none().py(14).gap(6).items_center()
@@ -1618,7 +1615,7 @@ export default class Hub extends View {
       .child(merged.some((w) => removing.has(w.path))
         ? h_flex().id("wt-merged-all").flex_none().w(88).h(24).gap(6).items_center().justify_center().rounded(6)
           .bg(done + "33").text_size(12).font_semibold().text_color(done)
-          .child(svg("mods/workspace-chrome/spinner.svg").size(12).spin(900)).child("Removing")
+          .child(svg(SPINNER_ICON).size(12).spin(SPINNER_PERIOD_MS)).child("Removing")
         : button({ id: "wt-merged-all", label: count === 1 ? "Clean up" : "Clean up all", variant: "primary", onClick: () => this.openCleanup(merged) }))
       .child(div().id("wt-merged-dismiss").flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Hide until another worktree merges")
@@ -1641,7 +1638,7 @@ export default class Hub extends View {
         // A red ✕ in the banner ✕'s column: removes this one worktree.
         .child(removing.has(w.path)
           ? div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().tooltip(`Removing ${key}…`)
-            .child(svg("mods/workspace-chrome/spinner.svg").size(14).text_color(rose).spin(900))
+            .child(svg(SPINNER_ICON).size(14).text_color(rose).spin(SPINNER_PERIOD_MS))
           : div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
             .bg(rose + "1f").text_color(rose).hover((s) => s.bg(rose + "40")).tooltip(`Remove ${key}`)
             .on_click((_e, cx) => { cx.stop_propagation(); this.openCleanup([w]); })
@@ -2185,7 +2182,7 @@ export default class Hub extends View {
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
         .child(isLoading
-          ? svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)
+          ? svg(SPINNER_ICON).size(11).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)
           : svg(icon(actionIcon ?? "x")).size(11).flex_none().text_color(t.dim))
         .child(div().flex_1().truncate().child(label));
     }
@@ -2823,7 +2820,7 @@ export default class Hub extends View {
         .child(div().id("hub-refresh").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover)).tooltip("Refresh")
           .on_click((_e, cx) => this.handleRefresh(cx))
-          .child(isLoading ? svg("mods/workspace-chrome/spinner.svg").size(14).text_color(t.working).spin(900) : svg(icon("refresh")).size(14)))
+          .child(isLoading ? svg(SPINNER_ICON).size(14).text_color(t.working).spin(SPINNER_PERIOD_MS) : svg(icon("refresh")).size(14)))
         .child(div().id("hub-settings").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
           .tooltip(this.settingsView.isOpen ? "Close settings" : "Settings")

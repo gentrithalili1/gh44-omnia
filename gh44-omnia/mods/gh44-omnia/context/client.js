@@ -1,11 +1,12 @@
 // Overview I/O: the focused agent, its labels and Claude transcript (links), opening a link in its
 // app, the headline (service/headline.mjs), sending to the agent and running a row's action in it. Each link's PR or ticket loads through github.js and linear.js, as the lists' rows do.
 import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome, readTextFile, writeTextFile, run } from "herdr";
-import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
+import { findProgram, findClaude, getDataFolder, lastLine, parseJson, NODE_PROBE, NODE_FLAGS, NO_NODE, NO_CLAUDE_BASE } from "../find-program.js";
 import {
   readTranscript, readActivity, readSlackTeams, toAppUrl, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
   readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
 } from "./state.js";
+import { toMessage } from "../guards.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
 // terminal: the agent's address (isAgent), else the tab's terminal. agent: the focused pane's, else the tab's first, whose
@@ -224,7 +225,7 @@ export async function readSlackThread(url) {
   /** @type {import("./state.js").SlackReadEntry} */
   const failed = { status: "failed", failedAt: Date.now() };
   const key = getSlackThreadKeyOfUrl(url);
-  const claude = key ? await findProgram({ saved: null, probe: CLAUDE_PROBE }) : null;
+  const claude = key ? await findClaude({ saved: null }) : null;
   if (!key || !claude) return failed;
   const [channel = "", ts = ""] = key.split(":");
   let runFolder = "";
@@ -258,7 +259,7 @@ const removeFolder = async (path) => {
 
 // The folder headlines, Slack reads and their input files live in: the user's alone.
 const getContextFolder = () => `${getDataFolder()}/context`;
-const NO_CLAUDE = "Claude Code (claude) was not found. Install it for the headline.";
+const NO_CLAUDE = `${NO_CLAUDE_BASE} Install it for the headline.`;
 
 // Removes a file if it is there. A failed rm only leaves a file in the user's own 0700 folder.
 /** @param {string} path */
@@ -371,7 +372,7 @@ export async function loadHeadlineUsageToday() {
  * @returns {Promise<{ status: "success", headline: import("./state.js").Headline } | { status: "error", message: string }>}
  */
 export async function runHeadline({ key, inputHash, input }) {
-  const [node, claude] = await Promise.all([findProgram({ saved: null, probe: NODE_PROBE }), findProgram({ saved: null, probe: CLAUDE_PROBE })]);
+  const [node, claude] = await Promise.all([findProgram({ saved: null, probe: NODE_PROBE }), findClaude({ saved: null })]);
   if (!node) return { status: "error", message: NO_NODE };
   if (!claude) return { status: "error", message: NO_CLAUDE };
   const inputFile = `${getContextFolder()}/${key}-${Date.now()}-headline.input.json`;
@@ -385,7 +386,7 @@ export async function runHeadline({ key, inputHash, input }) {
     if (headline) return { status: "success", headline };
     return { status: "error", message: String(outcome?.message ?? (lastLine(r.stderr) || `The headline exited with ${r.code}`)) };
   } catch (error) {
-    return { status: "error", message: error instanceof Error ? error.message : String(error) };
+    return { status: "error", message: toMessage(error) };
   } finally {
     await removeFile(inputFile);
   }
@@ -420,6 +421,6 @@ export async function runInAgent({ terminal, text }) {
     const failure = readSendFailure(r.stderr || r.stdout);
     return { status: "error", reason: failure.reason, message: failure.message || `hc send exited with ${r.code}` };
   } catch (error) {
-    return { status: "error", reason: "failed", message: error instanceof Error ? error.message : String(error) };
+    return { status: "error", reason: "failed", message: toMessage(error) };
   }
 }

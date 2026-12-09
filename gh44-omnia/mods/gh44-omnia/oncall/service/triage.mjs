@@ -4,6 +4,8 @@
 import { BUILT_IN_TRIAGE_SKILL } from "../config.js";
 import { formatRepoContext } from "./repo-scan.mjs";
 import { getProvider } from "../providers/catalog.js";
+import { HOUR_MS, DAY_MS } from "../../time.js";
+import { plural } from "../../guards.js";
 
 /** @typedef {import("../config.js").OncallConfig} OncallConfig */
 /** @typedef {import("../config.js").Severity} Severity */
@@ -35,8 +37,6 @@ export const IMPACT_GATE = { minEvents: 3, minUsers: 2 };
 // Decisions kept on disk: the newest ones, and none older than this.
 const KEEP_DECISIONS = 500;
 const KEEP_DAYS = 14;
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 const TRIGGER_KINDS = ["regressed", "escalating"];
 const SEVERITY_WORDS = ["critical", "high", "medium", "low", "ignore"];
 const OWNED_ANSWERS = ["mine", "unclear"];
@@ -103,7 +103,7 @@ export function runFreeFilters({ alert, trigger, config }) {
     return { stage: "priority", outcome: "ignored", summary: `${getProvider(config.provider).priorityLabel} ${alert.priority}; the AI looks at ${config.aiPriorities.join(", ")}` };
   }
   if ((trigger === "new" || trigger === "grew") && isBelowImpact(alert)) {
-    return { stage: "impact", outcome: "held", summary: `Waiting for impact: ${alert.count} event${alert.count === 1 ? "" : "s"}, ${alert.userCount} user${alert.userCount === 1 ? "" : "s"}` };
+    return { stage: "impact", outcome: "held", summary: `Waiting for impact: ${plural({ count: alert.count, word: "event" })}, ${plural({ count: alert.userCount, word: "user" })}` };
   }
   return null;
 }

@@ -21,7 +21,7 @@ import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
-  getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES,
+  getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES, isSameList,
 } from "./settings.js";
 
 /** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
@@ -89,9 +89,6 @@ const handleOmniaSidebarToggle = () => setOmniaSidebar(!isOmniaSidebarOn(shared(
 // (offline) or was never checked (Linear tab hidden) keeps the rest shown.
 /** @param {Session["linearAccount"]["status"]} status */
 const isLinearKeyPending = (status) => status === "missing" || status === "checking";
-
-/** @param {{ a: string[], b: string[] }} params */
-const isSameList = ({ a, b }) => a.length === b.length && a.every((value, i) => value === b[i]);
 
 
 // Today's headline runs as a line: "3 runs, $0.0042". Small sums keep 4 decimals so a cent's fraction shows.

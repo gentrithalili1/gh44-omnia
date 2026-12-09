@@ -9,6 +9,7 @@ import { theme, props, shared, openOverlay, closeOverlay, run } from "herdr";
 import { icon, palette, splitButtonLook, MONO_FONT, SPLIT_BUTTON_HEIGHT } from "./ui.js";
 import {
   controlRow, switchMark, actionChip, selectButton, button, listTag, fieldBox, holderStrip, dialogHeader, dialogSection, dialogFooter, toneText,
+  toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT,
 } from "./controls.js";
 import {
   setCaseHidden, moveCaseEntry, setCaseRun, getCaseRun, resetCase, addCaseSkill, getDefaultSkill, getCaseActions, getSkillCandidates,
@@ -17,6 +18,7 @@ import {
 } from "./settings.js";
 import { getRowAction, getOncallRowAction, getCaseRunPlace, getPullRequestActions, getTicketActions } from "./row-action.js";
 import { PRIORITY_OPTIONS } from "./filters.js";
+import { plural } from "./guards.js";
 
 /** @typedef {import("./settings.js").Skills} Skills */
 /** @typedef {import("./settings.js").Situation} Situation */
@@ -39,12 +41,9 @@ import { PRIORITY_OPTIONS } from "./filters.js";
 export const CASE_EDITOR_DIALOG = "case-editor";
 const DIALOG_WIDTH = 560;
 const DIALOG_MAX_HEIGHT = 720;
-const HEADER_HEIGHT = 84;
-const SECTION_CHROME_HEIGHT = 38;
 const ENTRY_ROW_HEIGHT = 30;
 const CONTROL_ROW_HEIGHT = 38;
 const PREVIEW_HEIGHT = 56;
-const FOOTER_HEIGHT = 44;
 // The drop line sits in the gap between entry rows: 3px out, 2px tall.
 const DROP_LINE_OFFSET = -3;
 const HIDDEN_OPACITY = 0.5;
@@ -175,7 +174,7 @@ export const getCaseLabel = ({ tab, situation }) => SITUATIONS[tab].find((s) => 
 const formatMatchCount = (matches) => {
   if (!matches) return "";
   if (matches.count === 0) return "0";
-  return `${matches.count} row${matches.count === 1 ? "" : "s"}`;
+  return plural({ count: matches.count, word: "row" });
 };
 
 // "Matches 2 rows now: #15, #16"; nothing when the tab's list is not loaded.
@@ -185,7 +184,7 @@ const formatMatches = (matches) => {
   if (matches.count === 0) return "No rows match right now";
   const refs = matches.refs.slice(0, MATCH_REFS_SHOWN).join(", ");
   const more = matches.count > MATCH_REFS_SHOWN ? ` +${matches.count - MATCH_REFS_SHOWN}` : "";
-  return `Matches ${matches.count} row${matches.count === 1 ? "" : "s"} now: ${refs}${more}`;
+  return `Matches ${plural({ count: matches.count, word: "row" })} now: ${refs}${more}`;
 };
 
 // Tall enough for the case's rows; past DIALOG_MAX_HEIGHT the body scrolls.
@@ -193,10 +192,10 @@ const formatMatches = (matches) => {
 const getDialogHeight = ({ props: p, skills }) => {
   const entries = skills[p.tab].cases[p.situation]?.order.length ?? 0;
   const rules = skills[p.tab].cases[p.situation]?.rules.length ?? 0;
-  const narrowHeight = RULE_KINDS[p.tab].length > 0 ? SECTION_CHROME_HEIGHT + (rules + 1) * CONTROL_ROW_HEIGHT : 0;
-  const height = HEADER_HEIGHT + SECTION_CHROME_HEIGHT + (entries + 1) * ENTRY_ROW_HEIGHT + narrowHeight
-    + SECTION_CHROME_HEIGHT + 2 * CONTROL_ROW_HEIGHT + SECTION_CHROME_HEIGHT + PREVIEW_HEIGHT + FOOTER_HEIGHT;
-  return Math.min(DIALOG_MAX_HEIGHT, height);
+  const narrowHeight = RULE_KINDS[p.tab].length > 0 ? DIALOG_SECTION_CHROME_HEIGHT + (rules + 1) * CONTROL_ROW_HEIGHT : 0;
+  const bodyHeight = DIALOG_SECTION_CHROME_HEIGHT + (entries + 1) * ENTRY_ROW_HEIGHT + narrowHeight
+    + DIALOG_SECTION_CHROME_HEIGHT + 2 * CONTROL_ROW_HEIGHT + DIALOG_SECTION_CHROME_HEIGHT + PREVIEW_HEIGHT;
+  return toDialogHeight({ bodyHeight, maxHeight: DIALOG_MAX_HEIGHT });
 };
 
 /** @param {{ editor: CaseEditorProps, skills: Skills }} params */

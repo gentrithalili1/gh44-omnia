@@ -43,6 +43,7 @@ import { MenuViewMethods, PICK_KEYS, SAVED_FIELD, openMenu, openSelect, pressMen
 import { CleanupMethods } from "./cleanup.js";
 import { GithubViewMethods, PR_GROUP_GLYPH } from "./github-view.js";
 import { LinearViewMethods, STAGE_STATUS } from "./linear-view.js";
+import { mixMethods } from "./mixins.js";
 
 // A strip button's main part: a row's main action, dimmed and not clickable when isDisabled.
 /** @typedef {ReturnType<Hub["primaryFor"]> & { isDisabled?: boolean }} StripPrimary */
@@ -1131,12 +1132,5 @@ export default class Hub extends View {
   }
 }
 
-// Hub's methods that live in their own files (PanelDataMethods and the like): copied onto its
-// prototype, so they are its own methods as if written in the class.
-for (const part of [PanelDataMethods, CommandMethods, MenuViewMethods, CleanupMethods, GithubViewMethods, LinearViewMethods]) {
-  for (const name of Object.getOwnPropertyNames(part.prototype)) {
-    if (name === "constructor") continue;
-    if (Object.hasOwn(Hub.prototype, name)) throw new Error(`Hub.${name} is defined twice`);
-    Object.defineProperty(Hub.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(part.prototype, name)));
-  }
-}
+// Hub's methods from their own files.
+mixMethods({ target: Hub, parts: [PanelDataMethods, CommandMethods, MenuViewMethods, CleanupMethods, GithubViewMethods, LinearViewMethods] });

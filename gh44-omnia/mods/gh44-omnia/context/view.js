@@ -1,9 +1,8 @@
 // The Overview tab (id: context): what the focused agent is doing and every link it works with.
-// On top, the header gives the agent's whole state: its tab and branch, the goal, a live line made
-// without AI (what it does now and for how long, its question while it needs you, or how its turn
-// ended) and its work as a few tasks (done, now, next). Goal and tasks come from one haiku run over the
-// last prompts and the work since (state.js buildHeadlinePrompt), made when the tab opens on the agent
-// and again as its work changes, at most every HEADLINE_REFRESH_MS; without AI, the goal is the last prompt.
+// On top, the header gives the agent's whole state in two lines under its tab and branch. The goal: one
+// haiku run over the last prompts (state.js buildHeadlinePrompt), made when the tab opens on the agent
+// and its task changed; without AI, the last prompt. The live line, made without AI: what the agent does
+// this moment (its running call, a wait, the question it needs you for, or what it finished last).
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its
 // PRs and ticket are the GitHub and Linear tabs' rows (main.js pullRequestEntry, issueEntry), whose
 // actions run in the agent; docs and Slack threads are rows in the same look. Then the prompts you wrote
@@ -18,7 +17,7 @@ import {
   findLinks, needsQuickCheck, toAgentMarkdown, getAgentKey, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
-  getAgentStateLine, formatShortElapsed,
+  getLiveLine, formatShortElapsed,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, pasteIntoAgent,
@@ -50,8 +49,6 @@ const IS_SEND_SHOWN = false;
 // The transcript is looked at again after this; it is read only when it grew.
 // Often, so a new prompt and each step show soon; it is read only when it grew.
 const TRANSCRIPT_CHECK_MS = 3000;
-// While you stay on an agent, its headline is made again as its work changes, at most this often.
-const HEADLINE_REFRESH_MS = 30_000;
 // After a failed headline run, the next one waits this long.
 const HEADLINE_RETRY_MS = 5 * 60_000;
 // The prompts list shows this many until "Show all".
@@ -64,14 +61,13 @@ const HEADLINE_BAR_HEIGHT = 12;
 const GLINT_WIDTH = 96;
 const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
 const GLINT_OPACITY = 0.22;
-// The header's marks: the spinner while the agent works (the panel's own), the needs-you alert's pulse and a done check's tint.
+// The live line's marks: the spinner while the agent works (the panel's own) and the needs-you alert.
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
-// A done step's tint behind its check.
-const DONE_TINT = 0.18;
 const MARK = 14;
-const NOW_DOT = 6;
+// The live line's height: one row, so the header never jumps.
+const LIVE_HEIGHT = 18;
 
 // Kept at module scope, so a new panel copy shows the last answers at once.
 const state = {
@@ -112,9 +108,6 @@ const state = {
   headlinesDue: new Set(),
   /** @type {Record<string, number>} */
   headlineFailedAt: {},
-  // When each agent's headline last ran, so a refresh waits HEADLINE_REFRESH_MS.
-  /** @type {Record<string, number>} */
-  headlineRanAt: {},
   // The Prompts section: folded by default; all prompts or the newest PROMPTS_SHOWN.
   isPromptsOpen: false,
   isShowingAllPrompts: false,
@@ -269,10 +262,10 @@ export class ContextView {
     if (isHeadlineOn) this.tickHeadline({ cx });
   }
 
-  // The headline: the saved one read once, then a haiku run only when the Overview opens on this agent
-  // and the input's hash changed since the saved one. Opening re-reads the transcript first, so the
+  // The headline: the saved one read once, then a haiku run only when the input's hash (the task:
+  // branch, ticket, prompts) changed since the saved one. Opening re-reads the transcript first, so the
   // run sees the last reply. Only an agent with a transcript gets one; one run at a time; after a
-  // failure, an open within HEADLINE_RETRY_MS does not run again.
+  // failure, none runs again within HEADLINE_RETRY_MS.
   /** @param {{ cx: import("gpui-kit").Context }} params */
   tickHeadline({ cx }) {
     const { focusedTab, address, links, transcript, agentKey: key } = this.focusedLinks();
@@ -310,11 +303,8 @@ export class ContextView {
       state.headlinesDue.delete(key);
       return;
     }
-    // Due on opening the agent; while you stay on it, again as its work changes, at most every HEADLINE_REFRESH_MS.
-    const isRefreshDue = now - (state.headlineRanAt[key] ?? 0) >= HEADLINE_REFRESH_MS;
-    if (!state.headlinesDue.has(key) && !isRefreshDue) return;
+    // The hash counts only the task (branch, ticket, prompts): a new run only when the task changed.
     state.headlinesDue.delete(key);
-    state.headlineRanAt[key] = now;
     state.headlineRunning = key;
     cx.spawn(async (cx) => {
       try {
@@ -487,7 +477,7 @@ export class ContextView {
     else state.foldedSections.add(kind);
   }
 
-  // Status first: the header (tab, branch, goal, live line, tasks), fixed above the list. Then Prompts,
+  // Status first: the header (tab, branch, goal, live line), fixed above the list. Then Prompts,
   // then the links, a head per kind over its rows (all direct children of the list, so the keyboard
   // can scroll to a row). Only sections with data show; with no tab, or a tab with neither an agent
   // nor links, one quiet line.
@@ -547,8 +537,8 @@ export class ContextView {
       .when(IS_SEND_SHOWN && hasLinks, (el) => el.child(this.sendFooter({ focusedTab, links })));
   }
 
-  // The header: the tab and branch on one line, then the headline: the goal. No status cue and no
-  // per-turn progress: it changes only when the task does. A remote agent says its machine.
+  // The header: the tab and branch on one line, then the goal (it changes only when the task does),
+  // then the live line (an agent's tab only): what it does now. A remote agent says its machine.
   /**
    * @param {{ focusedTab: FocusedTab, address: string, links: AgentLinks, transcript: AgentTranscript, agentKey: string, isRemote: boolean }} params
    */
@@ -566,18 +556,12 @@ export class ContextView {
         .text_color(t.dim).tooltip(focusedTab.branch ?? "")
         .child(svg(icon("branch")).size(11).flex_none())
         .child(div().min_w(0).truncate().font_family(MONO_FONT).text_size(11).child(focusedTab.branch ?? ""))));
-    const agentState = getAgentStateLine({
-      status: focusedTab.agent?.status ?? null, work: transcript.work, lastReply: transcript.activity.lastReply, now: Date.now(),
-    });
-    const tasks = lines?.tasks ?? [];
     return v_flex().id("context-header").flex_none().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
       .child(statusLine)
       .when(isFirstRun, (el) => el.child(this.headlineLoading({ canMove })))
       .when(!isFirstRun && lines !== null, (el) => el.child(div().id("context-headline")
         .text_size(14.5).line_height(1.4).font_medium().text_color(t.foreground).child(lines?.goal ?? "")))
-      .when(agentState !== null, (el) => el.child(this.agentStateRow({ line: agentState, canMove })))
-      .when(tasks.length > 0, (el) => el.child(v_flex().id("context-tasks").pt(4).gap(4)
-        .children(tasks.map((task, index) => this.taskRow({ task, index, status: focusedTab.agent?.status ?? null, canMove })))))
+      .when(focusedTab.agent !== null, (el) => el.child(this.liveLine({ agent: focusedTab.agent, transcript, canMove })))
       .when(isRemote, (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`On ${getMachine(address)}`)));
   }
 
@@ -612,51 +596,53 @@ export class ContextView {
     return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
   }
 
-  // The live line under the goal: the agent's state mark, then what it does now and for how long, its
-  // question, or how its last turn ended.
-  /** @param {{ line: import("./state.js").AgentStateLine, canMove: boolean }} params */
-  agentStateRow({ line, canMove }) {
+  // The live line under the goal: a spinner only while the agent works, a still mark while it waits,
+  // needs you or is idle, in a fixed box; one line, cut short, so the header keeps its height. Its time:
+  // how long the agent has been in this state (none when idle).
+  /** @param {{ agent: AgentInfo | null, transcript: AgentTranscript, canMove: boolean }} params */
+  liveLine({ agent, transcript, canMove }) {
     const t = themeColors();
-    const mark = line.kind === "working" ? "doing" : line.kind;
-    return h_flex().id("context-agent-state").gap(8).items_start().min_w(0)
-      .child(div().flex_none().pt(1).child(this.mark({ status: mark, canMove })))
-      .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4)
-        .text_color(line.kind === "blocked" ? palette(t).warning : t.muted).child(line.text))
-      .when(line.elapsedMs !== null, (el) => el.child(div().flex_none().pt(1).font_family(MONO_FONT).text_size(11).text_color(t.dim)
-        .child(formatShortElapsed(line.elapsedMs ?? 0))));
+    const live = getLiveLine({ agentStatus: agent?.status ?? null, work: transcript.work });
+    const since = agent?.since ?? null;
+    const elapsed = since !== null && live.kind !== "idle" ? formatShortElapsed(Math.max(0, Date.now() - since)) : "";
+    const textColor = live.kind === "blocked" ? palette(t).warning : live.kind === "idle" ? t.dim : t.muted;
+    return h_flex().id("context-live").h(LIVE_HEIGHT).gap(8).items_center().min_w(0)
+      .child(div().flex_none().size(MARK).flex().items_center().justify_center().child(this.liveMark({ kind: live.kind, canMove })))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(textColor).tooltip(live.text).child(live.text))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(elapsed));
   }
 
-  // One task of the agent's work, from the headline: done, the one it is on now, or next. Now is a still
-  // accent ring (the live line above carries the spinner), the alert while the agent needs you.
-  /** @param {{ task: import("./state.js").HeadlineTask, index: number, status: import("herdr").Status | null, canMove: boolean }} params */
-  taskRow({ task, index, status, canMove }) {
+  // The live line's mark: only "working" moves; waiting is a still ring with a dot, needs-you the alert
+  // ring held still, idle a quiet empty ring.
+  /** @param {{ kind: import("./state.js").LiveKind, canMove: boolean }} params */
+  liveMark({ kind, canMove }) {
     const t = themeColors();
-    const isNow = task.status === "now";
-    const mark = task.status === "done" ? "done" : isNow && status === "blocked" ? "blocked" : isNow ? "now" : "todo";
-    return h_flex().id(`context-task-${index}`).gap(8).items_start().min_w(0)
-      .child(div().flex_none().pt(1).child(this.mark({ status: mark, canMove })))
-      .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4)
-        .text_color(isNow ? t.foreground : task.status === "done" ? t.muted : t.dim)
-        .when(isNow, (el) => el.font_medium()).child(task.title));
+    switch (kind) {
+      case "working": return this.mark({ status: "doing", canMove });
+      case "waiting": return svg(icon("ci-pending")).size(MARK).text_color(t.muted);
+      case "blocked": return this.mark({ status: "blocked", canMove: false });
+      case "idle": return this.mark({ status: "todo", canMove: false });
+      default: {
+        /** @type {never} */
+        const unknownKind = kind;
+        return unknownKind;
+      }
+    }
   }
 
-  // A state's mark: a ring to do, an accent ring with a dot for the task on now, the spinner running, a
-  // check on a soft tint done, the alert ring while it needs you. With Reduce Motion on, nothing moves.
-  /** @param {{ status: "todo" | "now" | "doing" | "done" | "blocked", canMove: boolean }} params */
+  // A state's mark: a quiet ring when idle, the spinner running, the alert ring while it needs you.
+  // With Reduce Motion on, nothing moves.
+  /** @param {{ status: "todo" | "doing" | "blocked", canMove: boolean }} params */
   mark({ status, canMove }) {
     const t = themeColors();
     const box = div().size(MARK).flex().items_center().justify_center().rounded(MARK).bg(t.background);
     switch (status) {
-      case "todo": return box.border(1.5).border_color(t.dim).tooltip("Next");
-      case "now": return box.border(1.5).border_color(t.accent).tooltip("Now").child(div().size(NOW_DOT).rounded(NOW_DOT).bg(t.accent));
+      case "todo": return box.border(1.5).border_color(t.dim).tooltip("Idle");
       case "doing": {
         const spinner = svg(SPINNER_ICON).size(MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
       }
       // A soft tint of the success color behind the check: a node on the line, quieter than a solid disc.
-      case "done": return box.relative().tooltip("Done")
-        .child(div().absolute().top(0).left(0).size(MARK).rounded(MARK).bg(palette(t).success).opacity(DONE_TINT))
-        .child(svg(icon("check")).size(9).text_color(palette(t).success));
       case "blocked": {
         const mark = box.border(1.5).border_color(palette(t).warning).tooltip("Needs you").child(svg(icon("alert")).size(10).text_color(palette(t).warning));
         return canMove ? mark.loop("opacity", BLOCKED_PULSE) : mark;

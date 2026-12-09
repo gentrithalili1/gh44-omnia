@@ -258,7 +258,7 @@ const DEMO_TRANSCRIPT = {
   madePullRequests: [DEMO_PULL_REQUEST],
   slackReads: {},
   activity: { lastReply: "The promo code now survives a failed 3DS challenge; the e2e test covers card payments.", tools: ["Edit cart-store.ts", "Bash pnpm test cart"] },
-  // What the agent did since the prompt: the Steps.
+  // What the agent did since the prompt: the header's live line.
   work: {
     prompt: `Pick up ${DEMO_TICKET}: the promo code is lost after a failed 3DS payment`,
     promptAt: Date.now() - 14 * MINUTE_MS,
@@ -268,6 +268,9 @@ const DEMO_TRANSCRIPT = {
       { title: "Keep the promo code on retry", at: Date.now() - 6 * MINUTE_MS, count: 1 },
       { title: "Run the cart tests", at: Date.now() - 2 * MINUTE_MS, count: 1 },
     ],
+    current: { kind: "tool", name: "Bash", activity: "working", text: "Running tests" },
+    lastNote: "Keep the promo code on retry",
+    children: [],
   },
 };
 
@@ -298,12 +301,6 @@ export const demoContext = {
   headline: ({ key, inputHash }) => {
     demoContext.savedHeadline = {
       key, inputHash, goal: "Keep the promo code through 3DS retries", madeAt: new Date().toISOString(),
-      tasks: [
-        { title: "Find where the promo code is lost", status: /** @type {const} */ ("done") },
-        { title: "Keep the promo code on retry", status: /** @type {const} */ ("done") },
-        { title: "Run the cart tests", status: /** @type {const} */ ("now") },
-        { title: "Check PayPal returns", status: /** @type {const} */ ("next") },
-      ],
     };
     return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
   },

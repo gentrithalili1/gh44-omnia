@@ -63,9 +63,11 @@ for target in "$RULES_HOME"/omnia-*.md; do
 done
 echo "rules: removed"
 
-# 3. Keys and settings: the newest backup, or none for Herdr's defaults.
+# 3. Keys and settings: the copy from before Omnia (.bak-pre-omnia, else the oldest .bak-<stamp>
+# from an older setup), or none for Herdr's defaults. Later backups are Omnia's own copies.
 for name in keys.json settings.json; do
-  backup=$(ls -t "$APP_HOME/$name".bak-* 2> /dev/null | head -1 || true)
+  backup="$APP_HOME/$name.bak-pre-omnia"
+  [ -e "$backup" ] || backup=$(ls -d "$APP_HOME/$name".bak-[0-9]* 2> /dev/null | sort | head -1 || true)
   if [ -n "$backup" ]; then
     mv "$backup" "$APP_HOME/$name"
     echo "$name: restored $(basename "$backup")"

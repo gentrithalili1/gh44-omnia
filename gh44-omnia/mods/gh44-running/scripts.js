@@ -65,8 +65,17 @@ export const getPackageManager = ({ declared, files }) => {
   return "npm";
 };
 
+// One word for sh: as is when it is plain, else in single quotes ("a&b" -> 'a&b', "it's" -> 'it'\''s').
+const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+/** @param {string} word */
+export const shellQuote = (word) => (PLAIN_WORD.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
+
 /** @param {{ manager: PackageManager, name: string }} params */
-export const getScriptCommand = ({ manager, name }) => `${manager} run ${name}`;
+export const getScriptCommand = ({ manager, name }) => `${manager} run ${shellQuote(name)}`;
+
+// What the script's login shell runs: the script, then the shell again, so its output stays.
+/** @param {{ command: string, shell: string }} params */
+export const getScriptShellCommand = ({ command, shell }) => `${command}; exec ${shellQuote(shell)} -l`;
 
 // Recently run first (most recent on top), then the rest in file order; a filter keeps names or
 // commands that contain it.

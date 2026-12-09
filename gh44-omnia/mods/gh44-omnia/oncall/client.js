@@ -21,6 +21,9 @@ const getServiceFile = () => `${appHome()}/mods/gh44-omnia/oncall/service/main.m
 const SERVICE_TIMEOUT_MS = 120_000;
 // The repo scan reads the repo with the AI: give it longer.
 const SCAN_TIMEOUT_MS = 600_000;
+// A one-shot command's claude stops this long before the panel's exec timeout kills node (and would
+// leave claude running in its own process group).
+const CLAUDE_MARGIN_MS = 30_000;
 const NO_CLAUDE = "Claude Code (claude) was not found. Install it to run the AI triage.";
 
 /** @typedef {import("./config.js").OncallConfig} OncallConfig */
@@ -67,7 +70,8 @@ const findClaude = (config) => findProgram({ saved: config.claudePath, probe: CL
 async function runServiceCommand({ args, config, timeout = SERVICE_TIMEOUT_MS }) {
   const node = await findNode(config);
   if (!node) return { status: "error", reason: "noNode", message: NO_NODE };
-  const r = await exec(node, [...NODE_FLAGS, getServiceFile(), ...args, "--home", getDataFolder()], { timeout });
+  const claudeTimeout = String(timeout - CLAUDE_MARGIN_MS);
+  const r = await exec(node, [...NODE_FLAGS, getServiceFile(), ...args, "--home", getDataFolder(), "--claude-timeout-ms", claudeTimeout], { timeout });
   return parseJson(lastLine(r.stdout)) ?? { status: "error", reason: "failed", message: lastLine(r.stderr) || `The service exited with ${r.code}` };
 }
 

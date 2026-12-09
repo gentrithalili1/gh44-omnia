@@ -1,7 +1,8 @@
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import {
-  getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptList, addRecent, isScriptTitle,
+  getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptShellCommand, getScriptList, addRecent, isScriptTitle, shellQuote,
 } from "../gh44-omnia/mods/gh44-running/scripts.js";
 
 test("package folders go from the focused folder up to the space's folder", () => {
@@ -42,4 +43,19 @@ test("a terminal runs a script when its title reads like its command or its name
   assert.equal(isScriptTitle({ title: "dev", name: "dev" }), true);
   assert.equal(isScriptTitle({ title: "pnpm dev:web", name: "dev" }), false);
   assert.equal(isScriptTitle({ title: "vite", name: "dev" }), false);
+});
+
+test("a script name or shell path sh would split is quoted", () => {
+  assert.equal(getScriptCommand({ manager: "npm", name: "a&b" }), "npm run 'a&b'");
+  assert.equal(getScriptCommand({ manager: "npm", name: "test (ci)" }), "npm run 'test (ci)'");
+  assert.equal(getScriptCommand({ manager: "npm", name: "it's" }), "npm run 'it'\\''s'");
+  assert.equal(getScriptShellCommand({ command: "npm run dev", shell: "/bin/zsh" }), "npm run dev; exec /bin/zsh -l");
+  assert.equal(getScriptShellCommand({ command: "npm run dev", shell: "/My Apps/zsh" }), "npm run dev; exec '/My Apps/zsh' -l");
+});
+
+test("sh reads a quoted script name back as one word", () => {
+  for (const name of ["a&b", "test (ci)", "it's", "$(touch x)", "a b"]) {
+    const r = spawnSync("sh", ["-c", `printf '%s\\n' ${shellQuote(name)}`], { encoding: "utf8" });
+    assert.equal(r.stdout, `${name}\n`, name);
+  }
 });

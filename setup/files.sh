@@ -14,10 +14,20 @@ EXTRA_LAYOUTS=""
 MOD_MARKER=".gh44-omnia"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
+# The file as it was before Omnia, kept once as .bak-pre-omnia: uninstall.sh restores it. Each run
+# also keeps a .bak-<stamp>; on a setup from before .bak-pre-omnia, the oldest of those is the original.
+keep_original() {
+  local target=$1 oldest
+  [ -e "$target.bak-pre-omnia" ] && return 0
+  oldest=$(ls -d "$target".bak-[0-9]* 2> /dev/null | sort | head -1 || true)
+  cp "${oldest:-$target}" "$target.bak-pre-omnia"
+}
+
 # A file that differs from ours is kept aside, never lost.
 place() {
   local source=$1 target=$2
   if [ -f "$target" ] && ! cmp -s "$source" "$target"; then
+    keep_original "$target"
     mv "$target" "$target.bak-$STAMP"
     ui_ok "kept your $(basename "$target") as $(basename "$target").bak-$STAMP"
   fi

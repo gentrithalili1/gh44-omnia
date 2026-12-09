@@ -8,7 +8,7 @@
 #                from the ticket (--linear, read in Linear) or the task (--extra: your own words).
 #                No clear repo: Claude opens in the repos folder and asks you which.
 #   --repo <r>   a folder, or a repo name in the repos folder
-#   --pr <n>     the PR's branch; --branch a branch; else one named from the task
+#   --pr <n>     the PR's branch (a fork PR: a local pr-<n>-<branch>); --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
 #   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
 #   --prompt-later the task still picks the repo and names the branch, but Claude opens with no
@@ -100,7 +100,17 @@ if [ "$is_worktree" = 0 ]; then
 fi
 if [ -n "$pr" ]; then
   github=$(git -C "$main" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
-  branch=$(gh pr view "$pr" --repo "$github" --json headRefName -q .headRefName) || fail "No PR $pr in $github."
+  head=$(gh pr view "$pr" --repo "$github" --json number,headRefName,isCrossRepository \
+    -q '[.number, .headRefName, .isCrossRepository] | @tsv') || fail "No PR $pr in $github."
+  IFS=$'\t' read -r number branch is_fork <<< "$head"
+  # A fork's branch is not on origin: its head goes into a local pr-<n>-<branch>. A failed fetch is
+  # fine when that branch is there already (checked out, or moved on locally).
+  if [ "$is_fork" = true ]; then
+    branch="pr-$number-$branch"
+    git -C "$main" fetch -q origin "pull/$number/head:refs/heads/$branch" >&2 \
+      || git -C "$main" show-ref -q --verify "refs/heads/$branch" \
+      || fail "Could not fetch PR $pr from $github."
+  fi
 fi
 [ -n "$branch" ] || branch=$(branch_from_task)
 folder=$(make_worktree "$main" "$branch") || fail "Could not make the worktree $branch in $(basename "$main")."

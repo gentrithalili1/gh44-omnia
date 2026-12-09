@@ -703,9 +703,20 @@ async function loadNewAgentSettings() {
   return getNewAgentSettings();
 }
 
+// The last queued write: each change reads the file only after the one before it wrote, so two quick
+// toggles don't race on the same text and fail the second write's check.
+/** @type {Promise<void>} */
+let newAgentFileWrites = Promise.resolve();
+
 // Writes a change to hub/new-agent.json (omnia-work and setup.sh read its repos folder too).
+/** @param {import("./newAgent.js").SettingsChange} change @returns {Promise<void>} */
+function changeNewAgentFile(change) {
+  newAgentFileWrites = newAgentFileWrites.then(() => writeNewAgentChange(change));
+  return newAgentFileWrites;
+}
+
 /** @param {import("./newAgent.js").SettingsChange} change */
-async function changeNewAgentFile(change) {
+async function writeNewAgentChange(change) {
   try {
     await exec("mkdir", ["-p", `${appHome()}/hub`]);
     const before = await readTextFile(getNewAgentFile());
@@ -788,6 +799,9 @@ export default class Agents extends View {
     this.reopenedAt = new Map();
     /** @type {Promise<void> | null} */
     this.loading = null;
+    // The read chained after the one in flight, for loadClosed({ isFresh: true }).
+    /** @type {Promise<void> | null} */
+    this.freshLoading = null;
     // The live Claude agents at the last look (null: not looked yet), and the closes still undoable.
     /** @type {import("./closed.js").SeenAgent[] | null} */
     this.seenAgents = null;
@@ -890,7 +904,14 @@ export default class Agents extends View {
   // ── Recently closed ──
 
   // One read at a time: the poll, a close, an Undo and the clock share the one in flight.
-  loadClosed() {
+  // isFresh: a read that starts after this call, chained after the one in flight (a close needs one
+  // that sees the session finished).
+  /** @param {{ isFresh?: boolean }} [params] @returns {Promise<void>} */
+  loadClosed({ isFresh = false } = {}) {
+    if (isFresh && this.loading) {
+      this.freshLoading ??= this.loading.then(() => this.loadClosed()).finally(() => { this.freshLoading = null; });
+      return this.freshLoading;
+    }
     this.loading ??= this.readClosedRecords().finally(() => { this.loading = null; });
     return this.loading;
   }
@@ -1052,7 +1073,7 @@ export default class Agents extends View {
     // Gone from the list isn't closed yet (an hc reconnect, a label change, Claude left for its
     // shell): only a session hc shows finished gets its toast.
     cx.spawn(async (cx) => {
-      await this.loadClosed();
+      await this.loadClosed({ isFresh: true });
       const finished = new Set(this.readClosed().agents.map((a) => a.session));
       for (const a of closed) {
         if (!finished.has(a.session)) continue;
@@ -3479,8 +3500,9 @@ export default class Agents extends View {
     // The connected machines, for the machine pick (hc machine ls).
     /** @type {string[]} */
     this.connected = [];
+    // The machine and its space the / skills were read for: a new pick of either reloads them.
     /** @type {string | null} */
-    this.skillsOn = this.machine;
+    this.skillsOn = this.skillsKey();
     const spaceRepos = readSpaceRepos();
     // The repo and the lead are separate picks: a lead never sets the repo, nor its hint.
     const prefill = row && this.rowRepoName
@@ -3576,14 +3598,15 @@ export default class Agents extends View {
     this.openedFrom = null;
     this.closedAt = /** @type {{ at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE))?.at ?? null;
     cx.timer.every(FOCUS_POLL_MS, (cx) => {
-      // Another machine picked: its skills for /.
-      if (this.skillsOn !== this.machine) {
+      // Another machine or space picked: its skills for /.
+      const key = this.skillsKey();
+      if (this.skillsOn !== key) {
         /** @type {string | null} */
         const on = this.machine;
-        this.skillsOn = on;
+        this.skillsOn = key;
         cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
           const skills = await loadSkills({ space: on ? this.machineSpace : space, machine: on });
-          if (this.skillsOn === on) { this.skills = skills; cx.notify(); }
+          if (this.skillsOn === key) { this.skills = skills; cx.notify(); }
         });
       }
       const closed = /** @type {{ store?: unknown, at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE));
@@ -3942,6 +3965,11 @@ export default class Agents extends View {
     if (machine) this.pickMachine(machine === MACHINE_HERE ? null : machine);
     const machineSpace = take({ store: MACHINE_SPACE_PICK_STORE, key: "machineSpace" });
     if (machineSpace) this.machineSpace = machineSpace === MACHINE_NEW_SPACE ? null : machineSpace;
+  }
+
+  // Which skills / shows: the machine and, on another machine, its picked space.
+  skillsKey() {
+    return this.machine ? `${this.machine}|${this.machineSpace ?? ""}` : "";
   }
 
   // Another machine (null: this computer): a new space there until one of its spaces is picked.

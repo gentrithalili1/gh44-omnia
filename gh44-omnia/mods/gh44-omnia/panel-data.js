@@ -14,6 +14,7 @@ import { getTicketBranch } from "./worktree-path.js";
 import { loadRepoSkills } from "./actions.js";
 import { requestAvatars } from "./avatars.js";
 import { toMessage } from "./guards.js";
+import { getLegacyStore } from "./legacy-stores.js";
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
@@ -27,17 +28,17 @@ import { toMessage } from "./guards.js";
  */
 
 export const STORE = {
-  tab: "hub.tab",
+  tab: "omnia.tab",
   // The header tabs' order, changed by dragging a tab.
-  tabOrder: "hub.tabOrder",
-  github: "hub.github.filters",
-  linear: "hub.linear.filters",
-  collapsed: "hub.collapsed",
+  tabOrder: "omnia.tabOrder",
+  github: "omnia.github.filters",
+  linear: "omnia.linear.filters",
+  collapsed: "omnia.collapsed",
   // Merged worktree paths whose notice was closed with ✕.
-  dismissedMerged: "hub.dismissedMerged",
-  settings: "hub.settings",
+  dismissedMerged: "omnia.dismissedMerged",
+  settings: "omnia.settings",
 };
-// GitHub filters are kept per repo ("hub.github.filters|<repo id>"); Linear's are shared.
+// GitHub filters are kept per repo ("omnia.github.filters|<repo id>"); Linear's are shared.
 const isGithubStore = (store) => store.startsWith(STORE.github);
 /** @param {string} store */
 export const defaultsFor = (store) => {
@@ -117,8 +118,12 @@ export function loadFocusedRepo({ cx, repoId, folder }) {
 }
 
 export const getFilters = (store) => {
-  // A repo without its own filters starts from the ones saved before filters were per repo.
-  const saved = shared(store) ?? (isGithubStore(store) ? shared(STORE.github) : null) ?? {};
+  // A repo without its own filters reads its hub.* key (older versions), then the ones saved before
+  // filters were per repo. moveLegacyStores can't move per-repo keys: the repos aren't known up front.
+  const isRepoStore = isGithubStore(store) && store !== STORE.github;
+  const legacyStore = isRepoStore ? getLegacyStore(store) : null;
+  const legacy = legacyStore ? shared(legacyStore) : null;
+  const saved = shared(store) ?? legacy ?? (isGithubStore(store) ? shared(STORE.github) : null) ?? {};
   const f = { ...defaultsFor(store), ...saved };
   // A scope saved by an older version falls back to review requests.
   if (isGithubStore(store) && !GITHUB_SCOPES.some((o) => o.value === f.scope)) f.scope = "review";

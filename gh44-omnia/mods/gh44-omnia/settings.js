@@ -351,7 +351,7 @@ function getDefaultTabSkills({ tab, installedSkills }) {
   return keepSkills({ tabSkills, list: tabSkills.list.filter((e) => isInstalled(e.name)), tab });
 }
 
-// What shared("hub.settings") holds, over the defaults. A tab's skills, once saved, are kept as is.
+// What shared("omnia.settings") holds, over the defaults. A tab's skills, once saved, are kept as is.
 /** @param {{ saved: unknown, installedSkills?: string[] | null }} params @returns {Settings} */
 export function getSettings({ saved, installedSkills = null }) {
   const s = copyRecord(saved);

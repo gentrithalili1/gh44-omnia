@@ -44,6 +44,7 @@ import { CleanupMethods } from "./cleanup.js";
 import { GithubViewMethods, PR_GROUP_GLYPH } from "./github-view.js";
 import { LinearViewMethods, STAGE_STATUS } from "./linear-view.js";
 import { mixMethods } from "./mixins.js";
+import { moveLegacyStores } from "./legacy-stores.js";
 
 // A strip button's main part: a row's main action, dimmed and not clickable when isDisabled.
 /** @typedef {ReturnType<Hub["primaryFor"]> & { isDisabled?: boolean }} StripPrimary */
@@ -81,6 +82,8 @@ const HOVER_CARD_DELAY_MS = 200;
 
 // The groups set to start collapsed are collapsed once per app run.
 let hasAppliedStartCollapsed = false;
+// The hub.* keys move to omnia.* once per app run.
+let hasMovedLegacyStores = false;
 
 // On-call was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
@@ -127,6 +130,12 @@ const savedSetGroups = (store) => {
 
 export default class Hub extends View {
   init(_props, cx) {
+    // Before any copy reads a store, the first one moves the hub.* keys older versions saved.
+    // Not in herdr-app check, which runs init for real while the running panel still reads them.
+    if (!hasMovedLegacyStores && !checking()) {
+      hasMovedLegacyStores = true;
+      moveLegacyStores({ read: shared, write: setShared });
+    }
     if (props()?.dialog === GH44_DIALOG) {
       this.gh44Dialog = new Gh44Dialog({ cx, getSettings: readPanelSettings, patchSettings });
       return;

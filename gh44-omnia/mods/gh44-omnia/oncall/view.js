@@ -27,11 +27,11 @@ import { toRecord } from "../guards.js";
 /** @typedef {import("./selection.js").Selection} Selection */
 
 const STORE = {
-  seen: "hub.oncall.seen",
+  seen: "omnia.oncall.seen",
   // The newest decision already toasted; older nudges never toast again.
-  toastedAt: "hub.oncall.toastedAt",
+  toastedAt: "omnia.oncall.toastedAt",
   // issueId -> when a re-run was asked for: its row spins until a newer decision lands.
-  rerunning: "hub.oncall.rerunning",
+  rerunning: "omnia.oncall.rerunning",
 };
 // Files are read this often while the tab shows, and this often in the background (for toasts).
 const READ_SHOWN_MS = 3_000;

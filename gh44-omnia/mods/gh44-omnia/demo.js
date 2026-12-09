@@ -19,10 +19,10 @@ const NO_CURRENT = null;
 /** @type {{ reason: string, message: string } | null} */
 const NO_ERROR = null;
 
-export const DEMO_LOGIN = "mara-k";
-export const DEMO_REPO = "orbit-labs/storefront";
+const DEMO_LOGIN = "mara-k";
+const DEMO_REPO = "orbit-labs/storefront";
 const DEMO_MAIN = "/demo/orbit-labs/storefront";
-export const DEMO_REPO_ID = `${DEMO_MAIN}/.git`;
+const DEMO_REPO_ID = `${DEMO_MAIN}/.git`;
 const PULL_URL = `https://github.com/${DEMO_REPO}/pull`;
 const LINEAR_URL = "https://linear.app/orbit/issue";
 

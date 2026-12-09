@@ -45,6 +45,13 @@ test("the lead brief file says to delegate and to report as a table", () => {
   assert.match(brief, /\| \| PR \| Ticket \| What \| Status \/ next step \|/);
 });
 
+test("the lead brief says to always watch its children and report on each alert", () => {
+  const brief = readFileSync(new URL("../gh44-omnia/mods/gh44-agents/lead-brief.md", import.meta.url), "utf8");
+  assert.match(brief, /Always watch, never wait to be asked/);
+  assert.match(brief, /`hc wait --children any` in the background/);
+  assert.match(brief, /\[omnia\] child <name> \(<address>\) done\|blocked\|needs-permission/);
+});
+
 test("a lead label moves an agent under that lead; none takes it from its hc parent", () => {
   const { leads, leadOf } = getLeadModel({
     agents: [agent("t1", "a"), agent("t2", "b")],

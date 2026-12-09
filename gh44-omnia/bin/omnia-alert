@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# omnia-alert
+#
+# Claude Code's Stop and Notification hook for a child agent (omnia-child passes it with
+# --settings): when the child's turn ends or it waits on a permission prompt, it types a one-line
+# alert into its parent lead with hc send, so the lead hears of it without polling:
+#   [omnia] child <name> (t7) done: <last line of its reply>
+# States: done, blocked (its reply ends in a question), needs-permission. Reads the hook's JSON on
+# stdin. Prints nothing and never fails the hook: outside Herdr or without an hc parent it does nothing.
+set -uo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;; esac
+self=${HC_TERMINAL_ID:-}
+[ -n "$self" ] || exit 0
+input=$(cat)
+MAX_RESULT=160
+
+event=$(jq -r '.hook_event_name // ""' <<< "$input" 2> /dev/null)
+case $event in
+  Stop)
+    [ "$(jq -r '.stop_hook_active // false' <<< "$input")" = true ] && exit 0
+    reply=$(jq -r '.last_assistant_message // ""' <<< "$input")
+    transcript=$(jq -r '.transcript_path // ""' <<< "$input")
+    # Older Claude Code: the last assistant text in the transcript.
+    if [ -z "$reply" ] && [ -f "$transcript" ]; then
+      reply=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // ""' "$transcript" 2> /dev/null)
+    fi
+    result=$(printf '%s\n' "$reply" | sed -e 's/[[:space:]]*$//' | grep -v '^[[:space:]]*$' | tail -n 1)
+    state=done
+    case $result in *\?) state=blocked ;; esac ;;
+  Notification)
+    [ "$(jq -r '.notification_type // ""' <<< "$input")" = permission_prompt ] || exit 0
+    state=needs-permission
+    result=$(jq -r '.message // ""' <<< "$input") ;;
+  *) exit 0 ;;
+esac
+
+me=$(hc get "$self" --json 2> /dev/null) || exit 0
+parent=$(jq -r '.parent // ""' <<< "$me")
+[ -n "$parent" ] || exit 0
+name=$(jq -r '.name // ""' <<< "$me")
+# Markdown marks and the reply's leading bullet say nothing in one line.
+result=$(printf '%s' "$result" | sed -E 's/[*`]//g; s/^[[:space:]]*([-⏺•][[:space:]]+)?//' | cut -c1-"$MAX_RESULT")
+alert="[omnia] child ${name:-$self} ($self) $state${result:+: $result}"
+
+# hc send waits for the lead's unsent draft (up to a minute): never hold up the child's turn.
+if [ -n "${OMNIA_ALERT_SYNC:-}" ]; then
+  hc send "$parent" "$alert" > /dev/null 2>&1
+else
+  nohup hc send "$parent" "$alert" > /dev/null 2>&1 &
+fi
+exit 0

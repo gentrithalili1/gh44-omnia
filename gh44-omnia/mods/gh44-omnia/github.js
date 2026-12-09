@@ -38,9 +38,9 @@ const SEARCH_QUERY = `query($q: String!, $first: Int!, $after: String) {
   }
 }`;
 
-// One PR, as an Overview row: what a list row reads, its state (merged or closed too) and its body for the summary.
+// One PR, as an Overview row: what a list row reads and its state (merged or closed too).
 const PULL_REQUEST_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PULL_REQUEST_FIELDS} state body } }
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PULL_REQUEST_FIELDS} state } }
 }`;
 
 const CI_BY_ROLLUP = { SUCCESS: "passing", FAILURE: "failing", ERROR: "failing", PENDING: "pending", EXPECTED: "pending" };
@@ -386,7 +386,7 @@ const toPullRequestState = (pr) => {
   return pr.isDraft ? "draft" : "open";
 };
 
-// The single-PR query's answer (its data): the list's item, its state and body.
+// The single-PR query's answer (its data): the list's item and its state.
 /**
  * @param {Record<string, any>} data
  * @returns {import("./context/state.js").LinkedPullRequest | { status: "error", reason: "notFound" }}
@@ -394,7 +394,7 @@ const toPullRequestState = (pr) => {
 export function toLinkedPullRequest(data) {
   const pr = data?.repository?.pullRequest;
   if (!pr) return { status: "error", reason: "notFound" };
-  return { status: "success", pr: toPullRequest(pr), state: toPullRequestState(pr), body: pr.body ?? "" };
+  return { status: "success", pr: toPullRequest(pr), state: toPullRequestState(pr) };
 }
 
 // One PR by its URL (any repo), in the list's shape, for an Overview row.

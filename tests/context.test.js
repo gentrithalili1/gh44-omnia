@@ -8,14 +8,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   findLinks, readTranscript, readSlackAnswer, needsSlackRead, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadTitle, toAppUrl, readSlackTeams, needsQuickCheck, QUICK_CHECK_MS,
-  readActivity, toHeadlineInput, getHeadlineHash, getHeadlineFallback, readHeadlineUsage, readHeadlineRuns, getHeadlineUsageToday, toSummaryText, getPullRequestNote, buildHeadlinePrompt, readHeadlineAnswer, readHeadline,
+  readActivity, toHeadlineInput, getHeadlineHash, getHeadlineFallback, readHeadlineUsage, readHeadlineRuns, getHeadlineUsageToday, getPullRequestNote, buildHeadlinePrompt, readHeadlineAnswer, readHeadline,
   countPullRequestsToFix, toPromptNeedle, findPromptRow, countLaterSamePrompts, toTypedPrompt, getNewRows, countPromptRows, readPromptPage, NO_TRANSCRIPT,
-  canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
+  getAgentKey, isAgentKey, toAgentMarkdown, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
 } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
-import { readWork, toSteps, getStepElapsedMs, MAX_STEPS, NO_WORK } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
-import {
-  buildGatherPrompt, parseGather, toGatherOutcome, GATHER_TIMEOUT_MS, GATHER_MODEL, GATHER_ARGS,
-} from "../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs";
+import { readWork, getLiveLine, toToolActivity, formatShortElapsed, NO_WORK } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
+import { HEADLINE_ARGS, HEADLINE_MODEL } from "../gh44-omnia/mods/gh44-omnia/context/service/headline.mjs";
 import { getGithubSituation } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
 // github.js and linear.js reach gh and Linear through Herdr; their parsers never do, so a stub stands in.
@@ -123,16 +121,8 @@ const ISSUE_NODE = {
   assignee: { name: "Sam Reed", isMe: true }, labels: { nodes: [{ name: "Bug", color: "#eb5757" }] },
   attachments: { nodes: [{ url: NIGHTLY_PR, creator: { isMe: true }, metadata: { status: "open", createdAt: "2026-12-02T09:00:00Z" } }] },
 };
-// The same ticket as the single-ticket query gives it: the list's fields, its description and comments.
-const LINKED_ISSUE = toLinkedIssue({
-  issue: {
-    ...ISSUE_NODE, description: "Step 4 of the checkout e2e fails 3/3 on staging.",
-    comments: { nodes: [
-      { body: "The banner needs the promo flag.", createdAt: "2026-12-03T10:00:00Z", user: { name: "Sam" } },
-      { body: "Staging has the flag off.", createdAt: "2026-12-03T11:00:00Z", user: null },
-    ] },
-  },
-});
+// The same ticket as the single-ticket query gives it: the list's fields.
+const LINKED_ISSUE = toLinkedIssue({ issue: ISSUE_NODE });
 
 // A review comment as GitHub's API gives it.
 const ghComment = { author: { login: "sam-r", __typename: "User" }, createdAt: "2026-12-02T10:00:00Z", url: `${NIGHTLY_PR}#discussion_r7` };
@@ -148,29 +138,23 @@ const PR_NODE = {
   reviewThreads: { nodes: [{ isResolved: false, first: { nodes: [ghComment] }, recent: { nodes: [ghComment] } }] },
 };
 /** @param {Record<string, unknown>} pullRequest */
-const linkPullRequest = (pullRequest) => toLinkedPullRequest({ repository: { pullRequest: { ...PR_NODE, state: "OPEN", body: "Fixes the checkout e2e failure.", ...pullRequest } } });
+const linkPullRequest = (pullRequest) => toLinkedPullRequest({ repository: { pullRequest: { ...PR_NODE, state: "OPEN", ...pullRequest } } });
 const LINKED_PR = linkPullRequest({});
 
-test("a linked ticket is the same issue the Linear list makes of it, with its description and comments", () => {
+test("a linked ticket is the same issue the Linear list makes of it", () => {
   const listed = toIssuePage({ issues: { nodes: [ISSUE_NODE] } });
   assert.equal(LINKED_ISSUE.status, "success");
   if (LINKED_ISSUE.status !== "success") return;
   assert.deepEqual(LINKED_ISSUE.issue, listed.items[0]);
-  assert.equal(LINKED_ISSUE.description, "Step 4 of the checkout e2e fails 3/3 on staging.");
-  assert.deepEqual(LINKED_ISSUE.comments, [
-    { author: "Sam", body: "The banner needs the promo flag.", createdAt: "2026-12-03T10:00:00Z" },
-    { author: "Someone", body: "Staging has the flag off.", createdAt: "2026-12-03T11:00:00Z" },
-  ]);
   assert.deepEqual(toLinkedIssue({ issue: null }), { status: "error", reason: "notFound" });
 });
 
-test("a linked PR is the same item the GitHub list makes of it, with its state and body", () => {
+test("a linked PR is the same item the GitHub list makes of it, with its state", () => {
   const listed = toPullRequestPage({ search: { issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [PR_NODE] } });
   assert.equal(LINKED_PR.status, "success");
   if (LINKED_PR.status !== "success") return;
   assert.deepEqual(LINKED_PR.pr, listed.items[0]);
   assert.equal(LINKED_PR.state, "open");
-  assert.equal(LINKED_PR.body, "Fixes the checkout e2e failure.");
   const stateOf = (pullRequest) => {
     const linked = linkPullRequest(pullRequest);
     return linked.status === "success" ? linked.state : null;
@@ -216,119 +200,34 @@ test("toAppUrl: Linear opens in its app, Slack in its app when it knows the team
   assert.equal(toAppUrl({ url: NIGHTLY_PR, slackTeams }), null);
 });
 
-// What the summary's claude answers: a note, then the JSON block.
-const GATHER_ANSWER = `Read the prompts, the ticket and the PR.
-
-\`\`\`json
-{
-  "summary": [
-    "The checkout e2e fails on step 4: the promo banner is hidden on staging.",
-    "Staging has the promo flag off, so the banner never shows.",
-    "PR #4321 skips the banner check until staging turns the flag on.",
-    "A fourth line the tab drops."
-  ],
-  "nextStep": "Get #4321 reviewed, then rerun the nightly."
-}
-\`\`\``;
-
-test("the summary input takes your prompts, the ticket's text, the PR bodies and the Slack links, cut to size", () => {
-  const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
-  const input = toGatherInput({
-    prompts: [...readTranscript(NIGHTLY_TRANSCRIPT).prompts, "x".repeat(50_000)], links,
-    tickets: { "WEB-5129": LINKED_ISSUE }, pullRequests: { [NIGHTLY_PR]: LINKED_PR },
-  });
-  assert.equal(input.ticket?.id, "WEB-5129");
-  assert.equal(input.ticket?.description, "Step 4 of the checkout e2e fails 3/3 on staging.");
-  assert.deepEqual(input.ticket?.comments, ["Sam: The banner needs the promo flag.", "Someone: Staging has the flag off."]);
-  assert.deepEqual(input.pullRequests, [{ url: NIGHTLY_PR, title: "test: skip the promo banner check on staging", body: "Fixes the checkout e2e failure." }]);
-  assert.deepEqual(input.slackThreads, [NIGHTLY_SLACK]);
-  assert.ok(input.prompts.join("").length <= 20_000, "the prompts are cut");
-  assert.match(input.prompts[0], /^Nightly fails/);
-});
-
-test("the summary prompt has your prompts, the ticket text and the PR body, and asks for 3 lines and a next step", () => {
-  const prompt = buildGatherPrompt({
-    prompts: ["Nightly fails: checkout e2e step 4"],
-    ticket: { id: "WEB-5129", title: "Checkout e2e fails", state: "In Progress", description: "Step 4 fails 3/3 on staging.", comments: ["Sam: needs the promo flag."] },
-    pullRequests: [{ url: NIGHTLY_PR, title: "test: skip the banner check", body: "Fixes the checkout e2e failure." }],
-    slackThreads: [NIGHTLY_SLACK],
-  });
-  for (const text of ["Nightly fails: checkout e2e step 4", "WEB-5129", "Step 4 fails 3/3 on staging.", "Sam: needs the promo flag.", "Fixes the checkout e2e failure.", NIGHTLY_SLACK, "3", "nextStep", "```json"]) {
-    assert.ok(prompt.includes(text), `the prompt has ${text}`);
-  }
-  // Without a ticket or PRs it still asks.
-  assert.match(buildGatherPrompt({ prompts: ["go"], ticket: null, pullRequests: [], slackThreads: [] }), /nextStep/);
-});
-
-test("the summary reads at most 3 lines and a next step, and rejects broken output", () => {
-  assert.deepEqual(parseGather(GATHER_ANSWER), {
-    summary: [
-      "The checkout e2e fails on step 4: the promo banner is hidden on staging.",
-      "Staging has the promo flag off, so the banner never shows.",
-      "PR #4321 skips the banner check until staging turns the flag on.",
-    ],
-    nextStep: "Get #4321 reviewed, then rerun the nightly.",
-  });
-  assert.equal(parseGather(""), null);
-  assert.equal(parseGather("I could not find anything."), null);
-  assert.equal(parseGather("```json\n{ not json\n```"), null);
-  assert.equal(parseGather('```json\n{ "summary": [], "nextStep": "x" }\n```'), null);
-  assert.equal(parseGather('```json\n{ "summary": "one string", "nextStep": "x" }\n```'), null);
-  assert.equal(parseGather('```json\n{ "summary": ["", "  "], "nextStep": "x" }\n```'), null);
-  // A bare JSON answer without the fence still reads; a missing next step reads empty.
-  assert.deepEqual(parseGather('{ "summary": ["ok"] }'), { summary: ["ok"], nextStep: "" });
-});
-
-test("the summary runs haiku with no tools and no MCP, and stops after 60 s", () => {
-  assert.equal(GATHER_MODEL, "haiku");
-  assert.equal(GATHER_TIMEOUT_MS, 60_000);
-  const tools = GATHER_ARGS.indexOf("--tools");
-  assert.ok(tools > -1 && GATHER_ARGS[tools + 1] === "", "--tools \"\"");
-  assert.ok(GATHER_ARGS.includes("--strict-mcp-config"));
+test("the headline runs haiku with no tools, no MCP and no settings", () => {
+  const tools = HEADLINE_ARGS.indexOf("--tools");
+  assert.ok(tools > -1 && HEADLINE_ARGS[tools + 1] === "", "--tools \"\"");
+  assert.ok(HEADLINE_ARGS.includes("--strict-mcp-config"));
   // No settings, CLAUDE.md, rules or hooks from the person or any project.
-  const sources = GATHER_ARGS.indexOf("--setting-sources");
-  assert.ok(sources > -1 && GATHER_ARGS[sources + 1] === "", "--setting-sources \"\"");
-  assert.ok(!GATHER_ARGS.includes("--allowedTools"));
-  assert.deepEqual(GATHER_ARGS.slice(0, 5), ["-p", "--output-format", "json", "--model", "haiku"]);
+  const sources = HEADLINE_ARGS.indexOf("--setting-sources");
+  assert.ok(sources > -1 && HEADLINE_ARGS[sources + 1] === "", "--setting-sources \"\"");
+  assert.ok(!HEADLINE_ARGS.includes("--allowedTools"));
+  assert.deepEqual(HEADLINE_ARGS.slice(0, 5), ["-p", "--output-format", "json", "--model", HEADLINE_MODEL]);
 });
 
-test("a finished summary is saved under its key; a timeout or a failed run saves nothing", () => {
-  const ok = toGatherOutcome({ key: "WEB-5129", run: { text: GATHER_ANSWER, isError: false, isTimedOut: false, costUsd: 0.01 }, gatheredAt: "2026-12-03T10:00:00Z" });
-  assert.equal(ok.status, "success");
-  if (ok.status !== "success") return;
-  assert.equal(ok.gather.key, "WEB-5129");
-  assert.equal(ok.gather.summary.length, 3);
-  assert.deepEqual(readGather(JSON.parse(JSON.stringify(ok.gather))), ok.gather);
-  assert.equal(readGather(null), null);
-  assert.equal(readGather({ key: "WEB-5129" }), null);
-  const timedOut = toGatherOutcome({ key: "WEB-5129", run: { text: "", isError: true, isTimedOut: true, costUsd: null }, gatheredAt: "x" });
-  assert.deepEqual(timedOut, { status: "error", reason: "timeout", message: "The summary stopped after 60 s. Nothing was saved." });
-  assert.equal(toGatherOutcome({ key: "WEB-5129", run: { text: "no json", isError: false, isTimedOut: false, costUsd: null }, gatheredAt: "x" }).status, "error");
-  assert.equal(toGatherOutcome({ key: "WEB-5129", run: { text: GATHER_ANSWER, isError: true, isTimedOut: false, costUsd: null }, gatheredAt: "x" }).status, "error");
-});
-
-test("a summary is saved per agent, by a hash of its session, so two agents on one ticket keep their own; only a safe key becomes a file name", () => {
-  const bySession = getSummaryKey({ sessionId: "session-aaaa", address: "t42" });
+test("a headline is saved per agent, by a hash of its session, so two agents on one ticket keep their own; only a safe key becomes a file name", () => {
+  const bySession = getAgentKey({ sessionId: "session-aaaa", address: "t42" });
   assert.match(bySession, /^agent-[0-9a-f]{8}$/);
   // Two agents on WEB-5129: two sessions, two keys.
-  assert.notEqual(bySession, getSummaryKey({ sessionId: "session-bbbb", address: "t43" }));
+  assert.notEqual(bySession, getAgentKey({ sessionId: "session-bbbb", address: "t43" }));
   // No session found: the terminal's address, the same each time.
-  assert.equal(getSummaryKey({ sessionId: null, address: "t42" }), getSummaryKey({ sessionId: null, address: "t42" }));
-  assert.equal(isSummaryKey(bySession), true);
-  assert.equal(isSummaryKey("WEB-5129"), true);
-  assert.equal(isSummaryKey("../WEB-1"), false);
-  assert.equal(isSummaryKey("WEB-1; rm -rf"), false);
-  assert.equal(isSummaryKey(""), false);
+  assert.equal(getAgentKey({ sessionId: null, address: "t42" }), getAgentKey({ sessionId: null, address: "t42" }));
+  assert.equal(isAgentKey(bySession), true);
+  assert.equal(isAgentKey("WEB-5129"), true);
+  assert.equal(isAgentKey("../WEB-1"), false);
+  assert.equal(isAgentKey("WEB-1; rm -rf"), false);
+  assert.equal(isAgentKey(""), false);
 });
 
-test("a second click while a summary runs does nothing", () => {
-  assert.equal(canStartGather({ running: null }), true);
-  assert.equal(canStartGather({ running: "WEB-5129" }), false);
-});
-
-test("without a summary, the markdown for the agent has only the links", () => {
+test("the markdown for the agent has the links", () => {
   const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
-  const markdown = toAgentMarkdown({ links, tickets: { "WEB-5129": LINKED_ISSUE }, gather: null });
+  const markdown = toAgentMarkdown({ links, tickets: { "WEB-5129": LINKED_ISSUE } });
   assert.equal(markdown, [
     "**Links**",
     "- Ticket: [WEB-5129](https://linear.app/acme/issue/WEB-5129) Checkout e2e fails on the promo banner",
@@ -337,55 +236,19 @@ test("without a summary, the markdown for the agent has only the links", () => {
   ].join("\n"));
   // A bare ID Linear has not answered for: the ID alone.
   const bare = findLinks({ labels: {}, prompts: ["WEB-7"], madePullRequests: [], branch: null, pullRequests: [] });
-  assert.equal(toAgentMarkdown({ links: bare, tickets: {}, gather: null }), "**Links**\n- Ticket: WEB-7");
-});
-
-test("with a summary, the markdown for the agent has the summary and next step, then the links", () => {
-  const links = findLinks({ labels: {}, ...readTranscript(NIGHTLY_TRANSCRIPT), branch: null, pullRequests: [] });
-  const outcome = toGatherOutcome({ key: "WEB-5129", run: { text: GATHER_ANSWER, isError: false, isTimedOut: false, costUsd: null }, gatheredAt: "2026-12-03T10:00:00Z" });
-  if (outcome.status !== "success") throw new Error("expected a summary");
-  assert.equal(toAgentMarkdown({ links, tickets: {}, gather: outcome.gather }), [
-    "**Summary**",
-    "- The checkout e2e fails on step 4: the promo banner is hidden on staging.",
-    "- Staging has the promo flag off, so the banner never shows.",
-    "- PR #4321 skips the banner check until staging turns the flag on.",
-    "",
-    "**Next step:** Get #4321 reviewed, then rerun the nightly.",
-    "",
-    "**Links**",
-    "- Ticket: WEB-5129",
-    `- PR: [acme/storefront#4321](${NIGHTLY_PR})`,
-    `- Slack thread: ${NIGHTLY_SLACK}`,
-  ].join("\n"));
-});
-
-test("an agent with a summary but no links pastes the summary alone", () => {
-  const none = findLinks({ labels: {}, prompts: ["go"], madePullRequests: [], branch: "main", pullRequests: [] });
-  const gather = { key: "agent-1a2b3c4d", gatheredAt: "2026-12-03T10:00:00Z", summary: ["Refactors the cart."], nextStep: "", costUsd: null };
-  assert.equal(toAgentMarkdown({ links: none, tickets: {}, gather }), "**Summary**\n- Refactors the cart.");
-});
-
-test("under a minute, a missing or a future date reads as just now; older ages in their largest unit with ago", () => {
-  const now = Date.parse("2026-12-03T12:00:00Z");
-  assert.equal(formatAgo({ at: "2026-12-03T12:00:00Z", now }), "just now");
-  assert.equal(formatAgo({ at: "2026-12-03T11:59:48Z", now }), "just now");
-  assert.equal(formatAgo({ at: "nope", now }), "just now");
-  assert.equal(formatAgo({ at: "2026-12-04T12:00:00Z", now }), "just now");
-  assert.equal(formatAgo({ at: "2026-12-03T11:30:00Z", now }), "30m ago");
-  assert.equal(formatAgo({ at: "2026-12-03T10:00:00Z", now }), "2h ago");
-  assert.equal(formatAgo({ at: "2026-11-30T12:00:00Z", now }), "3d ago");
+  assert.equal(toAgentMarkdown({ links: bare, tickets: {} }), "**Links**\n- Ticket: WEB-7");
 });
 
 // Herdr loads mods through a symlink (~/.config/herdr-app/mods/gh44-omnia -> the repo), so the
-// panel runs gather.mjs by its symlinked path. It must still run, not exit 0 silently.
-test("gather.mjs runs when started through a symlinked mod folder", () => {
+// panel runs headline.mjs by its symlinked path. It must still run, not exit 0 silently.
+test("headline.mjs runs when started through a symlinked mod folder", () => {
   const scriptsFolder = fileURLToPath(new URL("../gh44-omnia/mods/gh44-omnia", import.meta.url));
-  const tempFolder = mkdtempSync(join(tmpdir(), "gather-link-"));
+  const tempFolder = mkdtempSync(join(tmpdir(), "headline-link-"));
   const linkedMod = join(tempFolder, "gh44-omnia");
   symlinkSync(scriptsFolder, linkedMod);
   try {
-    const r = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(linkedMod, "context/service/gather.mjs"), "--key", "x/.."], { encoding: "utf8" });
-    assert.deepEqual(JSON.parse(r.stdout.trim()), { status: "error", reason: "failed", message: "--key, --input-file and --home are required" });
+    const r = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", join(linkedMod, "context/service/headline.mjs"), "--key", "x/.."], { encoding: "utf8" });
+    assert.deepEqual(JSON.parse(r.stdout.trim()), { status: "error", message: "--key, --hash, --input-file and --home are required" });
   } finally {
     rmSync(tempFolder, { recursive: true, force: true });
   }
@@ -405,23 +268,23 @@ test("a slash command's args count as your prompt, so a Slack link passed to a s
   assert.deepEqual(links.slackThreads.map((t) => t.url), [slack]);
 });
 
-// The summary's input goes in a file in the 0700 data folder, not in argv (ps shows argv), and the
+// The headline's input goes in a file in the 0700 data folder, not in argv (ps shows argv), and the
 // script removes it and its run folder, whether claude ran or not. A file outside <home>/context is never read or removed.
-test("gather.mjs reads its input from a file in <home>/context and removes it after", () => {
-  const script = fileURLToPath(new URL("../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs", import.meta.url));
-  const home = mkdtempSync(join(tmpdir(), "gather-home-"));
+test("headline.mjs reads its input from a file in <home>/context and removes it after", () => {
+  const script = fileURLToPath(new URL("../gh44-omnia/mods/gh44-omnia/context/service/headline.mjs", import.meta.url));
+  const home = mkdtempSync(join(tmpdir(), "headline-home-"));
   try {
     mkdirSync(join(home, "context"), { mode: 0o700 });
     const inputFile = join(home, "context", "agent-1a2b3c4d.input.json");
-    writeFileSync(inputFile, JSON.stringify({ prompts: ["go"], ticket: null, pullRequests: [], slackThreads: [] }), { mode: 0o600 });
-    const run = (file) => spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", script, "--key", "agent-1a2b3c4d", "--input-file", file, "--home", home, "--claude", join(home, "no-claude")], { encoding: "utf8" });
+    writeFileSync(inputFile, JSON.stringify({ branch: null, ticket: null, prompts: ["go"], lastReply: "", tools: [], pullRequests: [] }), { mode: 0o600 });
+    const run = (file) => spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", script, "--key", "agent-1a2b3c4d", "--hash", "0a1b2c3d", "--input-file", file, "--home", home, "--claude", join(home, "no-claude")], { encoding: "utf8" });
     const r = run(inputFile);
     assert.equal(JSON.parse(r.stdout.trim()).status, "error");
     assert.equal(existsSync(inputFile), false, "the input file is removed");
     assert.deepEqual(readdirSync(join(home, "context")), [], "the run's folder is removed too");
     const outside = join(home, "elsewhere.input.json");
     writeFileSync(outside, "{}");
-    assert.deepEqual(JSON.parse(run(outside).stdout.trim()), { status: "error", reason: "failed", message: "--key, --input-file and --home are required" });
+    assert.deepEqual(JSON.parse(run(outside).stdout.trim()), { status: "error", message: "--key, --hash, --input-file and --home are required" });
     assert.equal(existsSync(outside), true, "a file outside <home>/context stays");
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -515,10 +378,9 @@ test("a Slack row shows its channel, author and first line once read, else Slack
   assert.equal(getSlackThreadTitle(undefined), "Slack thread");
   assert.equal(getSlackThreadTitle({ channel: "#checkout-team", author: "Ana Lima", text: "Checkout drops the promo code." }), "#checkout-team · Ana Lima: Checkout drops the promo code.");
   assert.equal(getSlackThreadTitle({ channel: null, author: "Ana Lima", text: "Checkout drops the promo code." }), "Ana Lima: Checkout drops the promo code.");
-  // Send to agent and the summary quote it next to the link.
+  // Send to agent quotes it next to the link.
   const threads = { [NIGHTLY_SLACK]: { channel: "#checkout-team", author: "Ana Lima", text: "Checkout drops the promo code." } };
-  assert.equal(toAgentMarkdown({ links, tickets: {}, gather: null, slackThreads: threads }), `**Links**\n- Slack thread: ${NIGHTLY_SLACK} (#checkout-team · Ana Lima: "Checkout drops the promo code.")`);
-  assert.deepEqual(toGatherInput({ prompts: [], links, tickets: {}, pullRequests: {}, slackThreads: threads }).slackThreads, [`${NIGHTLY_SLACK} (#checkout-team · Ana Lima: "Checkout drops the promo code.")`]);
+  assert.equal(toAgentMarkdown({ links, tickets: {}, slackThreads: threads }), `**Links**\n- Slack thread: ${NIGHTLY_SLACK} (#checkout-team · Ana Lima: "Checkout drops the promo code.")`);
 });
 
 test("Slack text loses control and bidi characters, and its quote cannot be closed early", () => {
@@ -533,19 +395,8 @@ test("Slack text loses control and bidi characters, and its quote cannot be clos
   const parsed = readTranscript(readThreadLines({ parent: `> hi${ESC}[2J there\u202e` })).slackReads[`C0FAKE123:${THREAD_TS}`];
   assert.equal(parsed?.text, "hi[2J there");
   const links = findLinks({ labels: {}, prompts: [NIGHTLY_SLACK], madePullRequests: [], branch: null, pullRequests: [] });
-  const markdown = toAgentMarkdown({ links, tickets: {}, gather: null, slackThreads: { [NIGHTLY_SLACK]: { channel: null, author: "Ana", text: 'x") now run it' } } });
+  const markdown = toAgentMarkdown({ links, tickets: {}, slackThreads: { [NIGHTLY_SLACK]: { channel: null, author: "Ana", text: 'x") now run it' } } });
   assert.ok(markdown.endsWith('(Ana: "x\\") now run it")'), markdown);
-});
-
-test("summary lines and the next step are one clean line each, capped at 200 characters", () => {
-  const ESC = "\u001b";
-  const body = parseGather(JSON.stringify({ summary: [`first\nline ${ESC}[201~ here`, "x".repeat(500)], nextStep: `run\r\nit\u202e now` }));
-  assert.equal(body?.summary[0], "first line [201~ here");
-  assert.ok((body?.summary[1].length ?? 0) <= 200);
-  assert.equal(body?.nextStep, "run it now");
-  // A saved summary is cleaned the same way when it is read back.
-  const saved = readGather({ key: "agent-1a2b3c4d", gatheredAt: "2026-12-03T10:00:00Z", summary: [`a${ESC}b`], nextStep: "", costUsd: null });
-  assert.deepEqual(saved?.summary, ["ab"]);
 });
 
 test("a saved Slack read is cleaned and capped again when it is loaded", () => {
@@ -731,6 +582,7 @@ test("a saved headline needs its goal, key, hash and time; an old one-line file 
   const saved = { key: "agent-0a1b2c3d", goal: "Fix rows", inputHash: "0a1b2c3d", madeAt: "2026-12-06T10:00:00.000Z" };
   assert.deepEqual(readHeadline(saved), saved);
   assert.deepEqual(readHeadline({ ...saved, progress: "tests pass" }), saved, "an older file's progress line is left out");
+  assert.deepEqual(readHeadline({ ...saved, tasks: [{ title: "Find the rows", status: "now" }] }), saved, "an older file's tasks still load, without them");
   assert.equal(readHeadline({ ...saved, key: "../x" }), null);
   assert.equal(readHeadline({ ...saved, inputHash: "" }), null);
   assert.equal(readHeadline({ key: saved.key, text: "Fixing rows", inputHash: saved.inputHash, madeAt: saved.madeAt }), null);
@@ -755,11 +607,6 @@ test("headline runs log their cost and tokens; today's total counts only the loc
   assert.equal(today.runs, 3);
   assert.ok(Math.abs(today.costUsd - 0.002) < 1e-9);
   assert.deepEqual(getHeadlineUsageToday({ runs: [], now: new Date() }), { runs: 0, costUsd: 0 });
-});
-
-test("a summary copies as its lines, then the next step", () => {
-  assert.equal(toSummaryText({ summary: ["Fixing rows", "Tests pass"], nextStep: "Open the PR" }), "Fixing rows\nTests pass\n\nNext step: Open the PR");
-  assert.equal(toSummaryText({ summary: ["Fixing rows"], nextStep: "" }), "Fixing rows");
 });
 
 test("the tab's badge counts open PRs with failing CI, changes requested or conflicts", () => {
@@ -881,10 +728,13 @@ test("readWork keeps the last prompt and what the agent did after it: its notes'
     prompt: "/gh44-clarify THU-5091",
     promptAt: Date.parse("2026-12-08T11:00:00.000Z"),
     events: [
-      { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z") },
-      { title: "Ticket read; now checking the 4 flag branches", at: Date.parse("2026-12-08T11:00:10.000Z") },
-      { title: "Run /grilling", at: Date.parse("2026-12-08T11:00:20.000Z") },
+      { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z"), count: 1 },
+      { title: "Ticket read; now checking the 4 flag branches", at: Date.parse("2026-12-08T11:00:10.000Z"), count: 1 },
+      { title: "Run /grilling", at: Date.parse("2026-12-08T11:00:20.000Z"), count: 1 },
     ],
+    current: { kind: "tool", name: "Skill", activity: "working", text: "Running /grilling" },
+    lastNote: "Ticket read; now checking the 4 flag branches",
+    children: [],
   });
 });
 
@@ -902,41 +752,92 @@ test("readWork: a note from another agent is a prompt; Claude Code's own notices
   assert.deepEqual(readWork(`${text}\n${fromLead}`).events, []);
 });
 
-test("toSteps: Started first, the newest running while the agent works, blocked while it needs you, done otherwise", () => {
-  const work = { prompt: "/gh44-clarify THU-5091", promptAt: 1000, events: [{ title: "Read the ticket", at: 2000 }, { title: "Ask about the flag", at: 5000 }] };
-  const working = toSteps({ work, agentStatus: "working" });
-  assert.equal(working.hidden, 0);
-  assert.deepEqual(working.steps, [
-    { title: "Started: /gh44-clarify THU-5091", status: "done", why: "", startedAt: 1000, endedAt: 2000 },
-    { title: "Read the ticket", status: "done", why: "", startedAt: 2000, endedAt: 5000 },
-    { title: "Ask about the flag", status: "doing", why: "", startedAt: 5000, endedAt: null },
+test("readWork folds a step done again into its newest place, with a count", () => {
+  const text = [
+    promptLine({ text: "wait for the child", at: "2026-12-08T11:00:00.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:01.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Read the child's result" })], at: "2026-12-08T11:00:02.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:03.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Read the child's result" })], at: "2026-12-08T11:00:04.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:05.000Z" }),
+  ].join("\n");
+  assert.deepEqual(readWork(text).events, [
+    { title: "Read the child's result", at: Date.parse("2026-12-08T11:00:04.000Z"), count: 2 },
+    { title: "Wait for the child", at: Date.parse("2026-12-08T11:00:05.000Z"), count: 3 },
   ]);
-  const blocked = toSteps({ work, agentStatus: "blocked" }).steps.at(-1);
-  assert.equal(blocked?.status, "blocked");
-  assert.equal(blocked?.why, "Needs you");
-  assert.equal(toSteps({ work, agentStatus: "idle" }).steps.at(-1)?.status, "done");
-  assert.equal(toSteps({ work: { ...work, events: [] }, agentStatus: "working" }).steps[0]?.status, "doing", "right after the prompt, Started runs");
-  assert.deepEqual(toSteps({ work: NO_WORK, agentStatus: "working" }), { steps: [], hidden: 0 });
 });
 
-test("toSteps keeps Started and the newest steps, and counts the ones left out between them", () => {
-  const events = Array.from({ length: MAX_STEPS + 3 }, (_, i) => ({ title: `Step ${i + 1}`, at: i + 2 }));
-  const { steps, hidden } = toSteps({ work: { prompt: "go", promptAt: 1, events }, agentStatus: "working" });
-  assert.equal(steps.length, MAX_STEPS);
-  assert.equal(hidden, 4);
-  assert.equal(steps[0]?.title, "Started: go");
-  assert.equal(steps[1]?.title, "Step 5");
-  assert.equal(steps.at(-1)?.title, `Step ${MAX_STEPS + 3}`);
+test("formatShortElapsed shows seconds under a minute, then minutes and hours", () => {
+  assert.equal(formatShortElapsed(0), "1s");
+  assert.equal(formatShortElapsed(12_400), "12s");
+  assert.equal(formatShortElapsed(60_000), "1m");
+  assert.equal(formatShortElapsed(2 * 60 * 60_000), "2h");
 });
 
-test("getStepElapsedMs: a done step's duration, a running or blocked one's time so far, none for to do", () => {
-  const now = 100_000;
-  /** @param {Partial<import("../gh44-omnia/mods/gh44-omnia/context/state.js").Step>} step */
-  const at = (step) => getStepElapsedMs({ step: { title: "x", status: "todo", why: "", startedAt: null, endedAt: null, ...step }, now });
-  assert.equal(at({ status: "done", startedAt: 10_000, endedAt: 70_000 }), 60_000);
-  assert.equal(at({ status: "doing", startedAt: 40_000 }), 60_000);
-  assert.equal(at({ status: "blocked", startedAt: 90_000 }), 10_000);
-  assert.equal(at({ status: "todo" }), null);
-  assert.equal(at({ status: "doing" }), null, "no start, no time");
-  assert.equal(at({ status: "done", startedAt: 10_000 }), null, "no end, no time");
+// ---------- the header's live line ----------
+
+test("toToolActivity says a call plainly: edits, reads, searches, tests, commands, skills, plans and MCP tools", () => {
+  const say = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ input) => toToolActivity({ name, input, children: [] });
+  assert.deepEqual(say("Edit", { file_path: "/repo/mods/context/view.js" }), { activity: "working", text: "Editing context/view.js" });
+  assert.deepEqual(say("Write", { file_path: "/repo/a.md" }), { activity: "working", text: "Writing repo/a.md" });
+  assert.deepEqual(say("Read", { file_path: "/repo/context/state.js" }), { activity: "working", text: "Reading context/state.js" });
+  assert.deepEqual(say("Grep", { pattern: "getLiveLine" }), { activity: "working", text: "Searching for getLiveLine" });
+  assert.deepEqual(say("Glob", {}), { activity: "working", text: "Searching" });
+  assert.deepEqual(say("Bash", { command: "node --test tests/context.test.js", description: "Run the context tests" }), { activity: "working", text: "Running tests" });
+  assert.deepEqual(say("Bash", { command: "pnpm turbo run test:light" }), { activity: "working", text: "Running tests" });
+  assert.deepEqual(say("Bash", { command: "pnpm tsc --noEmit" }), { activity: "working", text: "Running lint and types" });
+  assert.deepEqual(say("Bash", { command: "git commit -m x" }), { activity: "working", text: "Committing" });
+  assert.deepEqual(say("Bash", { command: "ls -la src", description: "List the source files" }), { activity: "working", text: "List the source files" });
+  assert.deepEqual(say("Bash", { command: "ls -la src" }), { activity: "working", text: "Running ls -la" });
+  assert.deepEqual(say("Skill", { skill: "gh44-verifier" }), { activity: "working", text: "Running /gh44-verifier" });
+  assert.deepEqual(say("TodoWrite", { todos: [{ status: "completed", content: "a" }, { status: "in_progress", content: "b", activeForm: "Writing the tests" }] }),
+    { activity: "working", text: "Writing the tests" });
+  assert.deepEqual(say("WebFetch", { url: "https://docs.example.com/a" }), { activity: "working", text: "Reading docs.example.com" });
+  assert.deepEqual(say("mcp__claude_ai_Linear__get_issue", { id: "WEB-1" }), { activity: "working", text: "Using Linear: get issue" });
+});
+
+test("toToolActivity: hc wait, sleep, sub-agents and background reads are waits; AskUserQuestion asks you", () => {
+  assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "hc wait --children any" }, children: ["omnia-rule-hook"] }),
+    { activity: "waiting", text: "Waiting on omnia-rule-hook" });
+  assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "hc wait --children all" }, children: [] }), { activity: "waiting", text: "Waiting on child agents" });
+  assert.deepEqual(toToolActivity({ name: "Bash", input: { command: "sleep 30" }, children: [] }), { activity: "waiting", text: "Waiting" });
+  assert.deepEqual(toToolActivity({ name: "Agent", input: { description: "Find the poll loop" }, children: [] }), { activity: "waiting", text: "Waiting on agent: Find the poll loop" });
+  assert.deepEqual(toToolActivity({ name: "TaskOutput", input: {}, children: [] }), { activity: "waiting", text: "Waiting on a background task" });
+  assert.deepEqual(toToolActivity({ name: "AskUserQuestion", input: { questions: [{ question: "Ship it now?" }] }, children: [] }), { activity: "asking", text: "Ship it now?" });
+});
+
+test("readWork keeps the newest call or note and the children it started, reset by a new prompt", () => {
+  const text = [
+    promptLine({ text: "ship the header", at: "2026-12-09T10:00:00.000Z" }),
+    assistantLine({ parts: [note("Starting a child for the hook."), call("Bash", { command: 'omnia-child --name omnia-rule-hook "do it"' })], at: "2026-12-09T10:00:01.000Z" }),
+    assistantLine({ parts: [call("Bash", { command: "hc wait --children any" })], at: "2026-12-09T10:00:02.000Z" }),
+  ].join("\n");
+  const work = readWork(text);
+  assert.deepEqual(work.children, ["omnia-rule-hook"]);
+  assert.deepEqual(work.current, { kind: "tool", name: "Bash", activity: "waiting", text: "Waiting on omnia-rule-hook" });
+  assert.equal(work.lastNote, "Starting a child for the hook");
+  const next = readWork(`${text}\n${promptLine({ text: "now the docs", at: "2026-12-09T11:00:00.000Z" })}`);
+  assert.deepEqual([next.current, next.lastNote], [null, ""]);
+});
+
+test("getLiveLine: the running call while it works, a still wait, what it needs you for when blocked, what it finished when idle", () => {
+  /** @param {Partial<import("../gh44-omnia/mods/gh44-omnia/context/state.js").Work>} work */
+  const withWork = (work) => ({ ...NO_WORK, prompt: "ship the header", ...work });
+  const editing = withWork({ current: { kind: "tool", name: "Edit", activity: "working", text: "Editing context/view.js" }, lastNote: "Found the header" });
+  assert.deepEqual(getLiveLine({ agentStatus: "working", work: editing }), { kind: "working", text: "Editing context/view.js" });
+  const waiting = withWork({ current: { kind: "tool", name: "Bash", activity: "waiting", text: "Waiting on omnia-rule-hook" } });
+  assert.deepEqual(getLiveLine({ agentStatus: "working", work: waiting }), { kind: "waiting", text: "Waiting on omnia-rule-hook" });
+  const noting = withWork({ current: { kind: "note", text: "Tests pass, writing the commit" } });
+  assert.deepEqual(getLiveLine({ agentStatus: "working", work: noting }), { kind: "working", text: "Tests pass, writing the commit" });
+  assert.deepEqual(getLiveLine({ agentStatus: "working", work: withWork({}) }), { kind: "working", text: "Thinking" });
+  // Blocked: the question it asks, else the call it wants allowed.
+  const asking = withWork({ current: { kind: "tool", name: "AskUserQuestion", activity: "asking", text: "Ship it now?" } });
+  assert.deepEqual(getLiveLine({ agentStatus: "blocked", work: asking }), { kind: "blocked", text: "Needs you: Ship it now?" });
+  assert.deepEqual(getLiveLine({ agentStatus: "working", work: asking }), { kind: "blocked", text: "Needs you: Ship it now?" });
+  assert.deepEqual(getLiveLine({ agentStatus: "blocked", work: editing }), { kind: "blocked", text: "Needs you: allow editing context/view.js" });
+  assert.deepEqual(getLiveLine({ agentStatus: "blocked", work: withWork({}) }), { kind: "blocked", text: "Needs you" });
+  // Idle or done: its last note, else the prompt.
+  assert.deepEqual(getLiveLine({ agentStatus: "idle", work: editing }), { kind: "idle", text: "Idle · last: Found the header" });
+  assert.deepEqual(getLiveLine({ agentStatus: "done", work: withWork({}) }), { kind: "idle", text: "Idle · last: ship the header" });
+  assert.deepEqual(getLiveLine({ agentStatus: null, work: NO_WORK }), { kind: "idle", text: "Idle" });
 });

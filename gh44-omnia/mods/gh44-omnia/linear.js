@@ -19,9 +19,9 @@ const ISSUES_QUERY = `query($filter: IssueFilter, $first: Int) {
   issues(filter: $filter, first: $first, orderBy: updatedAt) { nodes { ${ISSUE_FIELDS} } }
 }`;
 
-// One issue, as an Overview row: what a list row reads, and its description and comments for the summary.
+// One issue, as an Overview row: what a list row reads.
 const ISSUE_QUERY = `query($id: String!) {
-  issue(id: $id) { ${ISSUE_FIELDS} description comments(first: 20) { nodes { body createdAt user { name } } } }
+  issue(id: $id) { ${ISSUE_FIELDS} }
 }`;
 
 const META_QUERY = `query {
@@ -177,9 +177,7 @@ export async function loadIssues(filters) {
 }
 
 // A comment without its author's name (a removed user, an integration).
-const NO_AUTHOR = "Someone";
-
-// The single-issue query's answer (its data): the list's issue, its description and comments.
+// The single-issue query's answer (its data): the list's issue.
 /**
  * @param {Record<string, any>} data
  * @returns {import("./context/state.js").LinkedTicket | { status: "error", reason: "notFound" }}
@@ -187,12 +185,7 @@ const NO_AUTHOR = "Someone";
 export function toLinkedIssue(data) {
   const n = data?.issue;
   if (!n) return { status: "error", reason: "notFound" };
-  /** @type {{ body?: string, createdAt?: string, user?: { name?: string } | null }[]} */
-  const comments = n.comments?.nodes ?? [];
-  return {
-    status: "success", issue: toIssue(n), description: n.description ?? "",
-    comments: comments.map((c) => ({ author: c.user?.name || NO_AUTHOR, body: c.body ?? "", createdAt: c.createdAt ?? "" })),
-  };
+  return { status: "success", issue: toIssue(n) };
 }
 
 // Linear answers an unknown ID with an error, not a null issue.

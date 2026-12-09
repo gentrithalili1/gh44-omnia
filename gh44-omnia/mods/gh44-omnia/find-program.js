@@ -1,9 +1,9 @@
-// What the panel needs to run its node scripts (On-call's service, the Overview tab's gather): where
+// What the panel needs to run its node scripts (On-call's service, the Overview tab's headline): where
 // node and claude are, the data folder they share, and reading the one JSON line a script prints.
 // Herdr's own PATH often lacks node and claude: fnm, nvm and asdf set them up in the login shell.
 import { exec, appHome } from "herdr";
 
-// The mod's data folder: tokens, On-call's files, saved gathers.
+// The mod's data folder: tokens, On-call's files, saved headlines.
 export const getDataFolder = () => `${appHome()}/hub`;
 // The scripts import the panel's .js files, which Node reads as ES modules with a warning.
 export const NODE_FLAGS = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"];

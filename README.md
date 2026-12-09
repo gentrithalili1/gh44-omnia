@@ -16,7 +16,7 @@ Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh
 
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
-The **Overview** tab follows the focused agent. Its **Steps** section, above Prompts, shows what the agent did since your last prompt, read from its Claude transcript: your prompt, then each short note the agent wrote and each command it described, ✓ done and a spinner on the newest while it works (! while it needs you), each with its time. A new prompt starts a new list; before the first one it says "Nothing running".
+The **Overview** tab follows the focused agent. Its header shows two lines under the tab and branch. The goal comes from one haiku run over your last prompts, made again only when the task changes. The live line, made without AI, says what the agent does this moment ("Editing context/view.js", "Running tests", "Waiting on omnia-rule-hook"), the question it needs you for, or "Idle · last: ..." with what it finished. A spinner shows only while it works. Below it are your prompts and the agent's links.
 
 ## Terminals
 
@@ -35,7 +35,7 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 A lead wears a gold crown in both styles. A space's mark is a rounded square in its color with a white mark for its loudest live agent (needs you, error, working, done, idle, or none without agents): a ring in Minimalist, a console readout in Astronaut. The other marks become a plain set: laptop and server for machines, a git branch for worktrees, git-style PR icons, a terminal for shells, a crown for Leads, a crossed-out crown for No lead, and link, ticket and thread icons. Off, every icon is as before. `herdr-app do gh44-omnia.omnia-icons` flips it.
 
-The same section sets the style, size (Small, Medium, Large) and motion (Full; Calm, only working moves; Off, still icons); they apply at once. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
+The same section sets the style (Minimalist or Astronaut); it applies at once. Icons always move: there is no motion setting. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
 
 The art is in `gh44-omnia/mods/gh44-agents/icons/omnia/`: after editing a master `.svg`, `node tools/size-omnia-icons.mjs` redraws its per-size copies (stroke widths kept constant across sizes).
 

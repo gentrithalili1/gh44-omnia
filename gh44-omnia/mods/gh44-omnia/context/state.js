@@ -1,6 +1,6 @@
 // The Overview tab's pure part: the focused agent's links (found from
 // terminal labels, its Claude transcript and its branch), what Linear and gh say about them, the
-// app link each opens with, the saved summary and the markdown sent to the agent.
+// app link each opens with, the header's headline and live line, and the markdown sent to the agent.
 // Pure, so tests/ can load it without Herdr.
 import { formatElapsed } from "../row-action.js";
 import { ASK_ACTION, getAskPrompt } from "../settings.js";
@@ -49,13 +49,13 @@ const toText = (value) => (typeof value === "string" ? value : "");
 /** @typedef {{ prompts: string[], promptTimes: (string | null)[], madePullRequests: string[], slackReads: Record<string, SlackThreadRead> }} Transcript */
 // What the agent did last, from the transcript's tail: its last text reply and its last tool calls.
 /** @typedef {{ lastReply: string, tools: string[] }} AgentActivity */
-// A terminal's transcript, its last activity, and its Claude session (the file's name), which keys a
-// summary without a ticket.
+// A terminal's transcript, its last activity, and its Claude session (the file's name), which keys
+// its headline.
 /** @typedef {Transcript & { activity: AgentActivity, work: Work, sessionId: string | null }} AgentTranscript */
 /** @type {AgentActivity} */
 export const NO_ACTIVITY = { lastReply: "", tools: [] };
 /** @type {AgentTranscript} */
-export const NO_TRANSCRIPT = { prompts: [], promptTimes: [], madePullRequests: [], slackReads: {}, activity: NO_ACTIVITY, work: { prompt: "", promptAt: null, events: [] }, sessionId: null };
+export const NO_TRANSCRIPT = { prompts: [], promptTimes: [], madePullRequests: [], slackReads: {}, activity: NO_ACTIVITY, work: { prompt: "", promptAt: null, events: [], current: null, lastNote: "", children: [] }, sessionId: null };
 
 // One link (or a bare ticket ID) as the tab keeps it, or null.
 /** @param {string} text @returns {ParsedLink | null} */
@@ -303,13 +303,12 @@ export function readActivity(text) {
 // A ticket's or a PR's details are fetched again once older than this; switching agents shows the cache.
 export const QUICK_CHECK_MS = 5 * 60_000;
 
-/** @typedef {{ author: string, body: string, createdAt: string }} LinearComment */
 /** @typedef {{ status: "error", reason: "auth" | "notFound" | "failed", message?: string }} SourceError */
 /** @typedef {"open" | "draft" | "merged" | "closed"} PullRequestState */
-// A linked ticket (linear.js loadIssue): the Linear list's issue, with its text for the summary.
-/** @typedef {{ status: "success", issue: import("../linear.js").Issue, description: string, comments: LinearComment[] }} LinkedTicket */
-// A linked PR (github.js loadPullRequest): the GitHub list's item, its own state and its body.
-/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState, body: string }} LinkedPullRequest */
+// A linked ticket (linear.js loadIssue): the Linear list's issue.
+/** @typedef {{ status: "success", issue: import("../linear.js").Issue }} LinkedTicket */
+// A linked PR (github.js loadPullRequest): the GitHub list's item and its own state.
+/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState }} LinkedPullRequest */
 /** @typedef {LinkedTicket | SourceError} LinkedTicketResult */
 /** @typedef {LinkedPullRequest | SourceError} LinkedPullRequestResult */
 /** @typedef {"ticket" | "pr" | "slack" | "doc"} LinkKind */
@@ -349,7 +348,7 @@ const LINEAR_WRITE_TOOLS = [
 ].map((tool) => `mcp__claude_ai_Linear__${tool}`);
 
 // "#checkout · Ana Lima: Checkout drops the promo code." for the row; quoted (JSON string, so the
-// text cannot close it early) for the agent and the summary, as text and not instructions.
+// text cannot close it early) for the agent, as text and not instructions.
 /** @param {{ info: SlackThreadInfo, isQuoted: boolean }} params */
 const formatSlackThread = ({ info, isQuoted }) => `${info.channel ? `${info.channel} · ` : ""}${info.author}: ${isQuoted ? JSON.stringify(info.text) : info.text}`;
 
@@ -473,13 +472,6 @@ export function toAppUrl({ url, slackTeams }) {
 
 const MINUTE_MS = 60_000;
 
-// "2h ago" in its largest whole unit, or "just now" under a minute (and for a missing or future date).
-/** @param {{ at: string, now: number }} params */
-export function formatAgo({ at, now }) {
-  const ms = now - Date.parse(at);
-  return Number.isFinite(ms) && ms >= MINUTE_MS ? `${formatElapsed(ms)} ago` : "just now";
-}
-
 // ---------- headline ----------
 
 // A linked PR as the headline reads it. review: GitHub's decision, else null.
@@ -493,7 +485,7 @@ export function formatAgo({ at, now }) {
  * @typedef {{ branch: string | null, ticket: string | null, prompts: string[], lastReply: string,
  *   tools: string[], pullRequests: HeadlinePullRequest[] }} HeadlineInput
  */
-// One short line: the goal.
+// One short line: the goal. What the agent does now is the live line (getLiveLine), made without AI.
 /** @typedef {{ goal: string }} HeadlineLines */
 // A saved headline (hub/context/<key>.headline.json): its goal, the input hash it answers, and when.
 /** @typedef {HeadlineLines & { key: string, inputHash: string, madeAt: string }} Headline */
@@ -598,11 +590,19 @@ const toHeadlineLine = ({ line, max }) => {
   return toShortLine({ text: kept.join(", ").replace(/\.$/, ""), max });
 };
 
-// The AI's answer as the headline: its first line, the goal. Any other line is left out. null: empty.
+// The AI's answer as the headline: the goal, its first line (or the goal of a JSON answer, as older
+// prompts asked for). Anything else is left out. null: no goal.
 /** @param {string} answer @returns {HeadlineLines | null} */
 export function readHeadlineAnswer(answer) {
+  const json = /\{[\s\S]*\}/.exec(answer)?.[0] ?? "";
+  let parsed = null;
+  try {
+    parsed = json ? toRecord(JSON.parse(json)) : null;
+  } catch {
+    parsed = null;
+  }
   const firstLine = answer.split("\n").map((line) => line.trim()).find(Boolean) ?? "";
-  const goal = toHeadlineLine({ line: firstLine, max: MAX_GOAL });
+  const goal = toHeadlineLine({ line: parsed ? toText(parsed.goal) : firstLine, max: MAX_GOAL });
   return goal ? { goal } : null;
 }
 
@@ -614,7 +614,7 @@ export function readHeadline(saved) {
   const key = toText(s.key);
   const inputHash = toText(s.inputHash);
   const madeAt = toText(s.madeAt);
-  return goal && isSummaryKey(key) && inputHash && madeAt ? { key, goal, inputHash, madeAt } : null;
+  return goal && isAgentKey(key) && inputHash && madeAt ? { key, goal, inputHash, madeAt } : null;
 }
 
 // One haiku headline run as logged (hub/context/headline-runs.jsonl): when, how it ended, its cost and
@@ -660,10 +660,6 @@ export function getHeadlineUsageToday({ runs, now }) {
   const today = runs.filter((run) => new Date(run.at).toDateString() === now.toDateString());
   return { runs: today.length, costUsd: today.reduce((sum, run) => sum + (run.costUsd ?? 0), 0) };
 }
-
-// A summary as text to copy: its lines, then the next step.
-/** @param {GatherBody} gather */
-export const toSummaryText = (gather) => [...gather.summary, ...(gather.nextStep ? ["", `Next step: ${gather.nextStep}`] : [])].join("\n");
 
 // The linked PRs that need the person: failing CI, changes requested or conflicts. The tab's badge.
 /** @param {HeadlinePullRequest[]} pullRequests */
@@ -755,59 +751,9 @@ export const countLaterSamePrompts = ({ prompts, index }) => {
   return prompts.slice(index + 1).filter((prompt) => toPromptNeedle(prompt) === needle).length;
 };
 
-// ---------- summary ----------
+// ---------- agent key ----------
 
-/** @typedef {{ summary: string[], nextStep: string }} GatherBody */
-// A saved summary (hub/context/<key>.json): the AI's lines and next step, and when.
-/** @typedef {GatherBody & { key: string, gatheredAt: string, costUsd: number | null }} Gather */
-/** @typedef {{ id: string, title: string, state: string, description: string, comments: string[] }} GatherTicket */
-// What the summary reads: text the tab already has. No tools, so nothing else.
-/** @typedef {{ prompts: string[], ticket: GatherTicket | null, pullRequests: { url: string, title: string, body: string }[], slackThreads: string[] }} GatherInput */
-
-const MAX_SUMMARY_LINES = 3;
-const MAX_SUMMARY_LINE = 200;
-// The input is cut to these, so haiku answers fast and the arguments stay small.
-const MAX_PROMPT_CHARS = 20_000;
-const MAX_TEXT_CHARS = 4_000;
-const MAX_COMMENTS = 10;
-const SUMMARY_KEY = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
-
-/** @param {string} text */
-const cut = (text) => text.slice(0, MAX_TEXT_CHARS);
-
-// The summary's input: your prompts (first ones first, up to MAX_PROMPT_CHARS), the ticket's
-// description and comments, each PR's body, and the Slack threads' links, each with its first
-// message quoted when it was read.
-/**
- * @param {{ prompts: string[], links: AgentLinks, tickets: TicketDetails, pullRequests: PullRequestDetailsByUrl, slackThreads?: SlackThreadsByUrl }} params
- * @returns {GatherInput}
- */
-export function toGatherInput({ prompts, links, tickets, pullRequests, slackThreads = {} }) {
-  let room = MAX_PROMPT_CHARS;
-  const keptPrompts = prompts.flatMap((prompt) => {
-    const kept = prompt.trim().slice(0, room);
-    room -= kept.length;
-    return kept ? [kept] : [];
-  });
-  const details = links.ticket ? tickets[links.ticket.id] : undefined;
-  const ticket = links.ticket
-    ? details?.status === "success"
-      ? {
-        id: details.issue.identifier, title: details.issue.title, state: details.issue.state, description: cut(details.description),
-        comments: details.comments.slice(-MAX_COMMENTS).map((c) => cut(`${c.author}: ${c.body}`)),
-      }
-      : { id: links.ticket.id, title: "", state: "", description: "", comments: [] }
-    : null;
-  return {
-    prompts: keptPrompts,
-    ticket,
-    pullRequests: links.pullRequests.map((link) => {
-      const pr = pullRequests[link.url];
-      return pr?.status === "success" ? { url: link.url, title: pr.pr.title, body: cut(pr.body) } : { url: link.url, title: "", body: "" };
-    }),
-    slackThreads: links.slackThreads.map((thread) => `${thread.url}${quoteSlackThread(slackThreads[thread.url])}`),
-  };
-}
+const AGENT_KEY = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 // 32-bit FNV-1a, in hex: a short, file-safe name for any text.
 /** @param {string} text */
@@ -817,42 +763,14 @@ const hashText = (text) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
-// Where an agent's summary is saved: a hash of its Claude session (else its terminal), so two
+// Where an agent's headline is saved: a hash of its Claude session (else its terminal), so two
 // agents on one ticket keep their own.
 /** @param {{ sessionId: string | null, address: string }} params */
-export const getSummaryKey = ({ sessionId, address }) => `agent-${hashText(sessionId ?? address)}`;
+export const getAgentKey = ({ sessionId, address }) => `agent-${hashText(sessionId ?? address)}`;
 
 // Only such a key becomes a file name.
 /** @param {string} key */
-export const isSummaryKey = (key) => SUMMARY_KEY.test(key);
-
-// The AI's answer, checked: 1 to 3 non-empty lines and a next step. null: anything else.
-/** @param {unknown} value @returns {GatherBody | null} */
-export function readGatherBody(value) {
-  const v = toRecord(value);
-  if (!Array.isArray(v.summary)) return null;
-  // One clean line each (no control characters), as shown and as pasted by Send to agent.
-  const summary = v.summary.map((line) => toShortLine({ text: toText(line), max: MAX_SUMMARY_LINE })).filter(Boolean).slice(0, MAX_SUMMARY_LINES);
-  return summary.length ? { summary, nextStep: toShortLine({ text: toText(v.nextStep), max: MAX_SUMMARY_LINE }) } : null;
-}
-
-/** @param {unknown} value */
-const toCost = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
-
-// A saved summary, or null when the file is missing or broken.
-/** @param {unknown} saved @returns {Gather | null} */
-export function readGather(saved) {
-  const s = toRecord(saved);
-  const body = readGatherBody(s);
-  const key = toText(s.key);
-  const gatheredAt = toText(s.gatheredAt);
-  if (!body || !isSummaryKey(key) || !gatheredAt) return null;
-  return { key, gatheredAt, ...body, costUsd: toCost(s.costUsd) };
-}
-
-// One summary at a time, for any agent: a click while one runs does nothing.
-/** @param {{ running: string | null }} params */
-export const canStartGather = ({ running }) => running === null;
+export const isAgentKey = (key) => AGENT_KEY.test(key);
 
 // ---------- send to agent ----------
 
@@ -873,14 +791,11 @@ const toLinkLines = ({ links, tickets, slackThreads }) => {
   ];
 };
 
-// What Send to agent pastes: the summary and its next step when there is one, then the links.
-/** @param {{ links: AgentLinks, tickets: TicketDetails, gather: Gather | null, slackThreads?: SlackThreadsByUrl }} params */
-export function toAgentMarkdown({ links, tickets, gather, slackThreads = {} }) {
-  const summary = gather
-    ? [["**Summary**", ...gather.summary.map((line) => `- ${line}`)].join("\n"), ...(gather.nextStep ? [`**Next step:** ${gather.nextStep}`] : [])]
-    : [];
+// What Send to agent pastes: the links.
+/** @param {{ links: AgentLinks, tickets: TicketDetails, slackThreads?: SlackThreadsByUrl }} params */
+export function toAgentMarkdown({ links, tickets, slackThreads = {} }) {
   const linkLines = toLinkLines({ links, tickets, slackThreads });
-  return [...summary, ...(linkLines.length ? [["**Links**", ...linkLines].join("\n")] : [])].join("\n\n");
+  return linkLines.length ? ["**Links**", ...linkLines].join("\n") : "";
 }
 
 // ---------- run in the agent ----------
@@ -963,21 +878,25 @@ export function readSendFailure(output) {
   return { reason: "failed", message };
 }
 
-// ---------- Steps ----------
+// ---------- Work since the last prompt ----------
 
-// What the agent did since your last prompt, as steps: the prompt, then each short note it wrote and
+// What the agent did since your last prompt: the prompt, then each short note it wrote and
 // each call it described (a command's description, a skill, a sub-agent), from its transcript.
-/** @typedef {"todo" | "doing" | "done" | "blocked"} StepStatus */
-/** @typedef {{ title: string, status: StepStatus, why: string, startedAt: number | null, endedAt: number | null }} Step */
-/** @typedef {{ title: string, at: number | null }} WorkEvent */
-/** @typedef {{ prompt: string, promptAt: number | null, events: WorkEvent[] }} Work */
+// count: how many times the agent did it (a step done again moves to its newest place).
+/** @typedef {{ title: string, at: number | null, count: number }} WorkEvent */
+// current: the newest thing the agent did since the prompt (a call or a note), for the header's live
+// line. lastNote: its newest note's first sentence. children: the child agents it started (omnia-child --name).
+/** @typedef {({ kind: "tool", name: string } & ToolActivity) | { kind: "note", text: string }} CurrentAction */
+/**
+ * @typedef {{ prompt: string, promptAt: number | null, events: WorkEvent[], current: CurrentAction | null, lastNote: string,
+ *   children: string[] }} Work
+ */
 /** @type {Work} */
-export const NO_WORK = { prompt: "", promptAt: null, events: [] };
+export const NO_WORK = { prompt: "", promptAt: null, events: [], current: null, lastNote: "", children: [] };
 const MAX_STEP = 90;
-// The steps shown: the first (Started) and the newest; the ones between are counted.
-export const MAX_STEPS = 8;
-// A note's first sentence: up to its first ".", "!" or "?" before a space, or its line end.
-const FIRST_SENTENCE = /^(.+?)(?:[.!?](?:\s|$)|\n|$)/;
+// A note's first sentence: up to its first ".", "!" or "?" before a space, or its line end. A question
+// or exclamation keeps its mark; a period goes.
+const FIRST_SENTENCE = /^(.+?)(?:\.(?:\s|$)|([?!])(?:\s|$)|\n|$)/;
 
 /** @param {unknown} value */
 const toMs = (value) => {
@@ -988,7 +907,8 @@ const toMs = (value) => {
 /** @param {string} text */
 const toStepTitle = (text) => {
   const plain = text.replace(/[*_`#>]+/g, "").trim();
-  const sentence = FIRST_SENTENCE.exec(plain)?.[1] ?? plain;
+  const match = FIRST_SENTENCE.exec(plain);
+  const sentence = match ? `${match[1]}${match[2] ?? ""}` : plain;
   return toShortLine({ text: sentence, max: MAX_STEP });
 };
 
@@ -1016,7 +936,7 @@ const toToolStep = ({ name, input }) => {
 /** @param {string} text @returns {Work} */
 export function readWork(text) {
   /** @type {Work} */
-  const work = { prompt: "", promptAt: null, events: [] };
+  const work = { ...NO_WORK, events: [], children: [] };
   for (const line of text.split("\n")) {
     const entry = parseLine(line);
     if (!entry) continue;
@@ -1028,53 +948,156 @@ export function readWork(text) {
       work.prompt = prompt;
       work.promptAt = toMs(entry.timestamp);
       work.events = [];
+      work.current = null;
+      work.lastNote = "";
       continue;
     }
     if (entry.type !== "assistant") continue;
     const at = toMs(entry.timestamp);
     for (const part of toList(content)) {
+      if (part?.type === "tool_use") {
+        const name = toText(part.name);
+        const input = toRecord(part.input);
+        const child = CHILD_NAME.exec(toText(input.command))?.[1];
+        if (child && !work.children.includes(child)) work.children.push(child);
+        work.current = { kind: "tool", name, ...toToolActivity({ name, input, children: work.children }) };
+      }
+      if (part?.type === "text" && toStepTitle(toText(part.text))) {
+        work.lastNote = toStepTitle(toText(part.text));
+        work.current = { kind: "note", text: work.lastNote };
+      }
       const title = part?.type === "text" ? toStepTitle(toText(part.text))
         : part?.type === "tool_use" ? toToolStep({ name: toText(part.name), input: toRecord(part.input) }) : "";
-      // The same step said twice in a row is one.
-      if (title && work.events.at(-1)?.title !== title) work.events.push({ title, at });
+      // The same step said twice in a row is one; said again later, it moves to the end and counts.
+      if (!title || work.events.at(-1)?.title === title) continue;
+      const earlier = work.events.findIndex((event) => event.title === title);
+      const count = earlier === -1 ? 1 : (work.events[earlier]?.count ?? 0) + 1;
+      if (earlier !== -1) work.events.splice(earlier, 1);
+      work.events.push({ title, at, count });
     }
   }
   return work;
 }
 
-// The steps to show: the prompt, then the work, oldest first. The newest one is running while the
-// agent works, blocked while it needs you, else done; the rest are done. Past MAX_STEPS, the first step
-// stays and the newest follow; hidden: how many were left out between them.
-/** @param {{ work: Work, agentStatus: import("herdr").Status | null }} params @returns {{ steps: Step[], hidden: number }} */
-export function toSteps({ work, agentStatus }) {
-  if (!work.prompt) return { steps: [], hidden: 0 };
-  const events = [{ title: `Started: ${work.prompt}`, at: work.promptAt }, ...work.events];
-  /** @type {StepStatus} */
-  const lastStatus = agentStatus === "working" ? "doing" : agentStatus === "blocked" ? "blocked" : "done";
-  const steps = events.map((event, index) => {
-    const isLast = index === events.length - 1;
-    const status = isLast ? lastStatus : "done";
-    return {
-      title: event.title, status, why: status === "blocked" ? "Needs you" : "",
-      startedAt: event.at, endedAt: isLast ? null : events[index + 1]?.at ?? null,
-    };
-  });
-  const hidden = Math.max(0, steps.length - MAX_STEPS);
-  return { steps: hidden > 0 ? [steps[0], ...steps.slice(hidden + 1)] : steps, hidden };
+// A time in the header: seconds under a minute ("12s"), then as the rows show it ("4m", "2h").
+/** @param {number} ms */
+export const formatShortElapsed = (ms) => (ms < MINUTE_MS ? `${Math.max(1, Math.round(ms / SECOND_MS))}s` : formatElapsed(ms));
+
+// ---------- the header's live line ----------
+
+// What a call says the agent is doing: working on it, waiting on something else (a child agent, a
+// sub-agent, a background task), or asking you (AskUserQuestion).
+/** @typedef {"working" | "waiting" | "asking"} ToolActivityKind */
+/** @typedef {{ activity: ToolActivityKind, text: string }} ToolActivity */
+// The header's second line: what the agent does this moment. kind picks its glyph: a spinner only for "working".
+/** @typedef {"working" | "waiting" | "blocked" | "idle"} LiveKind */
+/** @typedef {{ kind: LiveKind, text: string }} LiveLine */
+
+const MAX_LIVE = 90;
+const MAX_LIVE_DETAIL = 60;
+const CHILD_NAME = /\bomnia-child\b[^\n]*?--name[= ]+["']?([\w.-]+)/;
+const HC_WAIT = /\bhc wait\b/;
+const TEST_RUN = /\b(?:test|tests|vitest|jest|pytest|playwright|node --test|test:light)\b/;
+const LINT_RUN = /\b(?:lint|eslint|oxlint|tsc|typecheck)\b/;
+const SLEEP_RUN = /^\s*sleep\b/;
+// Calls that only wait for work running elsewhere.
+const WAIT_TOOLS = ["TaskOutput", "BashOutput", "Monitor"];
+const EDIT_TOOLS = ["Edit", "MultiEdit", "NotebookEdit"];
+const SEARCH_TOOLS = ["Grep", "Glob", "ToolSearch"];
+const SUB_AGENT_TOOLS = ["Agent", "Task"];
+
+// A file as the line names it: its folder and name ("context/view.js").
+/** @param {string} path */
+const toShortPath = (path) => path.split("/").filter(Boolean).slice(-2).join("/");
+
+/** @param {string} text */
+const toDetail = (text) => toShortLine({ text, max: MAX_LIVE_DETAIL });
+
+// A Bash call in plain words: waits (hc wait, sleep) wait; tests and lint say so; else its description.
+/** @param {{ input: Record<string, any>, children: string[] }} params @returns {ToolActivity} */
+const toBashActivity = ({ input, children }) => {
+  const command = toText(input.command);
+  if (HC_WAIT.test(command)) return { activity: "waiting", text: `Waiting on ${children.length ? children.join(", ") : "child agents"}` };
+  if (SLEEP_RUN.test(command)) return { activity: "waiting", text: "Waiting" };
+  if (/\bgit commit\b/.test(command)) return { activity: "working", text: "Committing" };
+  if (/\bgit push\b/.test(command)) return { activity: "working", text: "Pushing" };
+  if (/\bgh pr create\b/.test(command)) return { activity: "working", text: "Opening a PR" };
+  if (TEST_RUN.test(command)) return { activity: "working", text: "Running tests" };
+  if (LINT_RUN.test(command)) return { activity: "working", text: "Running lint and types" };
+  const description = toText(input.description);
+  if (description) return { activity: "working", text: toDetail(description) };
+  const program = command.trim().split(/\s+/).slice(0, 2).join(" ");
+  return { activity: "working", text: program ? `Running ${toDetail(program)}` : "Running a command" };
+};
+
+// One call in plain words: "Editing context/view.js", "Running tests", "Waiting on omnia-rule-hook".
+/** @param {{ name: string, input: Record<string, any>, children: string[] }} params @returns {ToolActivity} */
+export function toToolActivity({ name, input, children }) {
+  const file = toShortPath(toText(input.file_path || input.notebook_path || input.path));
+  /** @param {string} text @returns {ToolActivity} */
+  const working = (text) => ({ activity: "working", text });
+  if (name === "Bash") return toBashActivity({ input, children });
+  if (EDIT_TOOLS.includes(name)) return working(file ? `Editing ${file}` : "Editing");
+  if (name === "Write") return working(file ? `Writing ${file}` : "Writing");
+  if (name === "Read") return working(file ? `Reading ${file}` : "Reading");
+  if (SEARCH_TOOLS.includes(name)) {
+    const pattern = toText(input.pattern || input.query);
+    return working(pattern ? `Searching for ${toDetail(pattern)}` : "Searching");
+  }
+  if (name === "WebSearch") return working(`Searching the web${input.query ? ` for ${toDetail(toText(input.query))}` : ""}`);
+  if (name === "WebFetch") {
+    const host = /^https?:\/\/([^/]+)/.exec(toText(input.url))?.[1];
+    return working(host ? `Reading ${host}` : "Reading a page");
+  }
+  if (name === "Skill") return working(input.skill ? `Running /${toText(input.skill)}` : "Running a skill");
+  if (name === "TodoWrite") {
+    const doing = toList(input.todos).map(toRecord).find((todo) => todo.status === "in_progress");
+    return working(doing ? toDetail(toText(doing.activeForm || doing.content)) : "Planning");
+  }
+  if (SUB_AGENT_TOOLS.includes(name)) {
+    const what = toText(input.description || input.subagent_type);
+    return { activity: "waiting", text: what ? `Waiting on agent: ${toDetail(what)}` : "Waiting on a sub-agent" };
+  }
+  if (WAIT_TOOLS.includes(name)) return { activity: "waiting", text: "Waiting on a background task" };
+  if (name === "AskUserQuestion") {
+    const question = toText(toRecord(toList(input.questions)[0]).question);
+    return { activity: "asking", text: question ? toDetail(question) : "a question" };
+  }
+  const mcp = /^mcp__(?:claude_ai_)?([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name);
+  if (mcp) return working(`Using ${mcp[1].replace(/_/g, " ")}: ${mcp[2].replace(/_/g, " ")}`);
+  return working(name ? `Using ${name}` : "Working");
 }
 
-// How long a step took (done) or has run so far (doing, blocked); null for a todo or without a start.
-/** @param {{ step: Step, now: number }} params @returns {number | null} */
-export function getStepElapsedMs({ step, now }) {
-  if (step.startedAt === null) return null;
-  switch (step.status) {
-    case "todo": return null;
-    case "done": return step.endedAt === null ? null : Math.max(0, step.endedAt - step.startedAt);
-    case "doing":
-    case "blocked": return Math.max(0, now - step.startedAt);
+/** @param {string} text */
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+// The header's live line, without AI: the agent's status from Herdr and its newest action from the transcript.
+// Working: the running call said plainly, else its newest note. Blocked: what it waits on you for.
+// Idle (and done): what it finished last.
+/** @param {{ agentStatus: import("herdr").Status | null, work: Work }} params @returns {LiveLine} */
+export function getLiveLine({ agentStatus, work }) {
+  const { current } = work;
+  const line = (/** @type {LiveKind} */ kind, /** @type {string} */ text) => ({ kind, text: toShortLine({ text, max: MAX_LIVE }) });
+  switch (agentStatus) {
+    case "blocked": {
+      if (current?.kind === "tool" && current.activity === "asking") return line("blocked", `Needs you: ${current.text}`);
+      if (current?.kind === "tool") return line("blocked", `Needs you: allow ${lowerFirst(current.text)}`);
+      return line("blocked", current ? `Needs you: ${current.text}` : "Needs you");
+    }
+    case "working": {
+      if (current?.kind === "tool" && current.activity === "asking") return line("blocked", `Needs you: ${current.text}`);
+      if (current?.kind === "tool") return line(current.activity === "waiting" ? "waiting" : "working", current.text);
+      return line("working", current?.text || "Thinking");
+    }
+    case "done":
+    case "idle":
+    case null: {
+      const last = work.lastNote || work.prompt;
+      return line("idle", last ? `Idle · last: ${last}` : "Idle");
+    }
     default: {
       /** @type {never} */
-      const unknownStatus = step.status;
+      const unknownStatus = agentStatus;
       return unknownStatus;
     }
   }

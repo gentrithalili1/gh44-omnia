@@ -3,7 +3,7 @@
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
-import { theme, settings, run, focused, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, notify } from "herdr";
+import { theme, settings, run, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, notify } from "herdr";
 import {
   GITHUB_DEFAULTS, LINEAR_DEFAULTS, GITHUB_SCOPES, LINEAR_SCOPES, CI_OPTIONS, PRIORITY_OPTIONS, UNASSIGNED,
   REVIEW_OPTIONS, SORT_OPTIONS, LINEAR_SORT_OPTIONS, NO_ASSIGNEE,
@@ -13,33 +13,31 @@ import {
 import { PAGE_SIZE, getPullRequestRepo, toPullRequestUrl } from "./github.js";
 import {
   removeWorktree, isWorktreeDirty, nudgeReviewers, loadGithubLogin,
-  findAgentFor, runInAgent, DEMO_STORE, isDemo,
+  findAgentFor, runInAgent,
 } from "./data.js";
 import {
   icon, palette, stop, toAnchor, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
   DISABLED_OPACITY,
 } from "./ui.js";
-import { findSpaceOnBranch, findRepoSpace, focusAgent, startSkill, selectTabNamed, getAskTabName, toggleOmniaIcons } from "./actions.js";
+import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { toMessage } from "./guards.js";
 import { SettingsView } from "./settings-view.js";
-import { applySetupAnswersFile, writeSetupState } from "./setup-answers.js";
 import { button } from "./controls.js";
 import { getFittingCount, getChipWidth, doTabsFit } from "./label-fit.js";
 import {
-  getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getCaseRunPlace, getPullRequestLinks, getPullRequestActions, getRowBoxStart,
+  getRowAction, getRowMenu, getPullRequestFacts, getFactParts, getRowDetails, getPullRequestLinks, getPullRequestActions,
   getTicketActions, formatNames,
 } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
-import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
-import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
+import { Gh44Dialog, GH44_DIALOG } from "./gh44-dialog.js";
+import { OmniaIconsDialog, OMNIA_ICONS_DIALOG } from "./omnia-icons-dialog.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { GITHUB_URL, AVATAR_SIZE, avatarChip, personChip } from "./avatars.js";
-import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
+import { SHARED_KEYS } from "./stores.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
-import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
+import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
-import { loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { OncallView, ReportView, runSkillOnIssue, runOncallAction, ONCALL_MENU_ITEMS } from "./oncall/view.js";
 import { ContextView } from "./context/view.js";
 import { toAgentCommand } from "./context/state.js";
@@ -48,13 +46,14 @@ import { FilterSavePopup, SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import {
   getGithubSituation, getLinearSituation,
   getKeySkills, getReviewSkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, moveTab,
-  getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
+  getCaseRun, withStartCollapsed, isLinkEntry, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 import {
-  PanelDataMethods, STORE, activeMachine, blockedAgent, cache, cacheSet, countPicked, currentFolder, currentTab, defaultsFor, getFilters, getPanelSettings, getRole, getRowSkills,
-  getSavedSets, getSavedSettings, inflight, isCollapsed, loadFocusedRepo, orgTeams, patchFilters, patchSettings, readPanelSettings, repoLabels, repoNames, repoUsers, saveSkills,
-  session, setFrame, tabOfStore, toRowAgent, toggleCollapsed,
+  PanelDataMethods, STORE, activeMachine, cache, cacheSet, countPicked, currentFolder, currentTab, defaultsFor, getFilters, getPanelSettings, getRole, getRowSkills, getSavedSets,
+  inflight, isCollapsed, loadFocusedRepo, orgTeams, patchFilters, patchSettings, readPanelSettings, repoLabels, repoNames, repoUsers, saveSkills, session, setFrame, tabOfStore,
+  toRowAgent, toggleCollapsed,
 } from "./panel-data.js";
+import { CommandMethods, getRunFor, openRowBox, pending, preparing, runSetupStep, runSkill } from "./commands.js";
 
 const NO_MENU_ROW = -1;
 // The menu's search field: ↑↓ move the highlight (wrapping), ↵ picks, Esc closes; typing still searches.
@@ -92,8 +91,6 @@ const WHERE_OPTIONS = [
   { id: "here", label: "This space", icon: "play", isWorktree: false },
 ];
 const MENU_WIDTH = 240;
-// Closing a menu hands focus back after its start ran; a foreground tab is selected again after this.
-const REFOCUS_AFTER_MENU_MS = 200;
 // The Filters popover is frameless and this big; its visible box grows with the open section.
 const FILTER_POPOVER_WIDTH = 260;
 // The scope picker in the search box: a long saved set name truncates instead of squeezing the search.
@@ -134,33 +131,9 @@ const PEOPLE_FIELDS = ["authors", "assignees"];
 let pendingCleanup = null;
 // Merged worktree paths being removed right now: their rows show a spinner.
 const removing = new Set();
-// A skill picked in a popup; the panel runs it (`gh44-omnia.start`), since a closed popup's
-// async work (creating a worktree) would be cancelled.
-let pendingStart = null;
-// A skill picked in a row's details, or a row whose details its menu asked for: the panel runs
-// it on that row (`gh44-omnia.row-start`, `gh44-omnia.details`), where the row's own start and data live. Same for
-// an On-call row's own action picked in its details (`gh44-omnia.row-action`).
-// tab: the panel tab the row is on (an Overview row's is "context").
-/** @type {{ tab: import("./settings.js").PanelTab, rowId: string, skill: string } | null} */
-let pendingRowStart = null;
-/** @type {{ tab: import("./settings.js").PanelTab, rowId: string } | null} */
-let pendingDetails = null;
-// A row whose button Enter in its details ran (`gh44-omnia.row-run`).
-/** @type {{ tab: import("./settings.js").PanelTab, rowId: string } | null} */
-let pendingRowRun = null;
-/** @type {{ tab: import("./settings.js").PanelTab, rowId: string, action: import("./row-action.js").OncallMenuId | import("./context/state.js").LinkRowAction } | null} */
-let pendingRowAction = null;
-// A case whose editor a row's details or menu asked for: the panel opens it (`gh44-omnia.edit-case`) with
-// the rows it matches now.
-/** @type {{ tab: import("./settings.js").Tab, situation: import("./settings.js").Situation } | null} */
-let pendingCaseEdit = null;
 // The groups set to start collapsed are collapsed once per app run.
 let hasAppliedStartCollapsed = false;
-// Labels of items whose new worktree is being prepared (fetch, branch): their button shows a spinner.
-const preparing = new Set();
 
-/** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
 // On-call was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
 /** @param {string} url */
@@ -262,24 +235,6 @@ const findLinearIssueUrl = (key) => {
   return base ? `${base}${key}` : null;
 };
 
-// setup.sh's answers and state files (setup-answers.js). setup.sh repeats its command until the
-// file shows, so a step already running skips the repeat. A failure is told, the panel goes on.
-let isSetupStepRunning = false;
-const SETUP_STEP_ERRORS = { apply: "setup.sh's answers were not applied", state: "The settings were not handed to setup.sh" };
-/** @param {"apply" | "state"} step */
-const runSetupStep = async (step) => {
-  if (isSetupStepRunning) return;
-  isSetupStepRunning = true;
-  try {
-    if (step === "apply") await applySetupAnswersFile({ readSaved: getSavedSettings, writeSaved: (next) => setShared(STORE.settings, next) });
-    else await writeSetupState({ readSaved: getSavedSettings });
-  } catch (error) {
-    notify({ title: SETUP_STEP_ERRORS[step], body: String(error), level: "error" });
-  } finally {
-    isSetupStepRunning = false;
-  }
-};
-
 // The panel's select with search, for a setting: the pick (a list when isMulti) lands in
 // shared(store).value, where the setting reads it back.
 /**
@@ -345,55 +300,6 @@ function openMenu(menu) {
   openOverlay({ mod: "gh44-omnia", kind: "popup", width: MENU_WIDTH, height, at: menuSpot({ anchor, align, width: MENU_WIDTH }), props: { menu: { ...menu, anchor, height } } });
 }
 
-// Where a row's skill runs (row-action.js getCaseRunPlace): its case's own pick, else a ticket's
-// worktree when it has one, else what "Where runs go" says; a PR's reviews in a background tab.
-/**
- * @param {{ tab: "github" | "linear", situation: import("./settings.js").Situation, skill: string,
- *   target: Record<string, any> }} params
- */
-const getRunFor = ({ tab, situation, skill, target }) => {
-  const settings = getPanelSettings();
-  return getCaseRunPlace({
-    caseWhere: getCaseRun({ skills: settings.skills, tab, situation }).where, where: settings.whereToRun, role: getRole(skill),
-    hasWorktreeTarget: Boolean(target.main && target.branch), hasWorktree: Boolean(target.worktree), isBackgroundDefault: tab === "github",
-  });
-};
-
-// startSkill with the Linear setting that lets a work skill move its ticket.
-/** @param {Parameters<typeof startSkill>[0]} start */
-// Demo mode starts nothing: its rows are made up, and a real start could move a real ticket.
-const runSkill = async (start) => {
-  if (isDemo()) return null;
-  return startSkill({ ...start, shouldMoveToInProgress: getPanelSettings().shouldMoveToInProgress });
-};
-
-// The agents mod's New agent box (gh44-agents NEW_AGENT_BOX): it starts the agent.
-const NEW_AGENT_BOX = { width: 660 };
-
-// The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
-// worktree and moves the ticket, as a row's own start does.
-const ROW_START_STORE = "omnia.agents.rowStart";
-
-// A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
-// the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
-// repo's own space). Only a lead's own menu starts under a lead. false: start as before (demo, Ask).
-/** @param {{ skill: string, target: { ref: string } & Record<string, any>, place: string, isBackground?: boolean }} params */
-const openRowBox = ({ skill, target, place, isBackground = false }) => {
-  if (skill === ASK_ACTION || isDemo()) return false;
-  const role = getRole(skill);
-  const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
-  const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
-  if (focusOpenNewAgent({ shared, setShared })) return true;
-  openOverlay({
-    mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
-    props: { newAgent: {
-      space: start.space, machine: null, where: start.where, task: start.task, branch: start.branch, repo: start.repo,
-      row: { skill, target, role, isBackground, canWorktree: start.canWorktree, worktreeName: start.worktreeName, store: ROW_START_STORE },
-    } },
-  });
-  return true;
-};
-
 function startTicketSkill({ skill, menu }) {
   const { place, isBackground } = getRunFor({ tab: "linear", situation: menu.situation, skill, target: menu.target });
   if (openRowBox({ skill, target: menu.target, place, isBackground })) return;
@@ -436,8 +342,8 @@ export default class Hub extends View {
       const details = props().details;
       this.rowDetailsDialog = new RowDetailsDialog({
         cx, details,
-        onRunMain: () => { pendingRowRun = { tab: details.listTab ?? details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
-        onEditCase: () => { pendingCaseEdit = { tab: details.tab, situation: details.situation }; run("gh44-omnia.edit-case"); },
+        onRunMain: () => { pending.rowRun = { tab: details.listTab ?? details.tab, rowId: details.rowId }; run("gh44-omnia.row-run"); },
+        onEditCase: () => { pending.caseEdit = { tab: details.tab, situation: details.situation }; run("gh44-omnia.edit-case"); },
         loadReport,
       });
       return;
@@ -536,112 +442,7 @@ export default class Hub extends View {
         const command = await nextCommand();
         // One failed command must not end the loop: later commands still run.
         try {
-          if (command === "focus") this.handle.focus();
-          // `herdr-app do gh44-omnia.github` / `.linear` / `.context` (the Overview tab): show that tab (bindable in keys.json).
-          if (command === "github" || command === "linear" || command === "context") setShared(STORE.tab, command);
-          // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
-          if (command === "oncall") {
-            setShared(STORE.tab, "oncall");
-            this.settingsView.close();
-            run("layout.select", { stack: "panel-body", child: "omnia" });
-            run("layout.show", { id: "panel" });
-          }
-          // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
-          // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
-          if (command === "settings") this.settingsView.open({ cx });
-          const section = SETTINGS_COMMANDS[command];
-          if (section) this.settingsView.open({ cx, section });
-          if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
-          // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Icons' "Use Omnia icons" (bindable in keys.json).
-          if (command === "omnia-icons") toggleOmniaIcons();
-          // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
-          if (command === "omnia-icons-preview") openOmniaIconsDialog();
-          // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
-          if (command === "gh44-skills") openGh44Dialog();
-          // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
-          if (command === "oncall-triage") openOncallTriageDialog();
-          // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
-          if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
-          // ⌘Z in the Omnia layout (keys.json): the On-call Mark as seen undo, else gh44-agents' undo close.
-          if (command === "undo") this.oncallView.handleUndoKey();
-          if (command === "cleanup") await this.runCleanup(cx);
-          // `herdr-app do gh44-omnia.setup-state` / `gh44-omnia.setup-apply`: setup.sh reads and sets the settings.
-          if (command === "setup-state") await runSetupStep("state");
-          if (command === "setup-apply") { await runSetupStep("apply"); cx.notify(); }
-          // `herdr-app do gh44-omnia.demo-on` / `gh44-omnia.demo-off`, then ./reload.sh: made-up data for screenshots (data.js).
-          if (command === "demo-on" || command === "demo-off") {
-            setShared(DEMO_STORE, command === "demo-on");
-            this.resetLoadedData();
-            session.login = await loadGithubLogin();
-          }
-          if (command === "row-start" && pendingRowStart) {
-            const { tab, rowId, skill } = pendingRowStart;
-            pendingRowStart = null;
-            this.visible[tab].find((r) => r.id === rowId)?.start({ skill, cx });
-          }
-          if (command === "row-action" && pendingRowAction) {
-            const { tab, rowId, action } = pendingRowAction;
-            pendingRowAction = null;
-            const row = this.visible[tab].find((r) => r.id === rowId);
-            if (row?.runAction) cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await row.runAction({ action, cx }); cx.notify(); });
-          }
-          if (command === "edit-case" && pendingCaseEdit) {
-            const edit = pendingCaseEdit;
-            pendingCaseEdit = null;
-            this.openCaseEditorFor(edit);
-          }
-          // A "needs you" notification clicked: its agent's tab.
-          if (command === "agent-needs-you" && blockedAgent) focusAgent(blockedAgent);
-          if (command === "row-run" && pendingRowRun) {
-            const { tab, rowId } = pendingRowRun;
-            pendingRowRun = null;
-            this.visible[tab].find((r) => r.id === rowId)?.primary(cx);
-          }
-          if (command === "details" && pendingDetails) {
-            const { tab, rowId } = pendingDetails;
-            pendingDetails = null;
-            this.visible[tab].find((r) => r.id === rowId)?.openDetails();
-          }
-          // The New agent box's Start for a row, without a lead: its pick, run as the row's own start.
-          if (command === "start-row" && shared(ROW_START_STORE)) {
-            const { rowId = null, ...start } = /** @type {Parameters<typeof runSkill>[0] & { rowId?: string | null }} */ (shared(ROW_START_STORE));
-            setShared(ROW_START_STORE, null);
-            cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-              preparing.add(start.target.label);
-              cx.notify();
-              /** @type {string | null} */
-              let folder = null;
-              try {
-                folder = await runSkill(start);
-              } catch (error) {
-                notify({ title: `Could not start ${start.target.label}`, body: toMessage(error), level: "error" });
-              } finally {
-                // A start with pasted images: the agents mod finds its agent by this folder.
-                if (rowId) setShared(SHARED_KEYS.rowStarted, { id: rowId, folder });
-                preparing.delete(start.target.label);
-                cx.notify();
-              }
-            });
-          }
-          if (command === "start" && pendingStart) {
-            const start = pendingStart;
-            pendingStart = null;
-            // Its own task, so the command loop keeps going while the branch is prepared.
-            cx.spawn(async (cx) => {
-              preparing.add(start.target.label);
-              cx.notify();
-              try {
-                await runSkill(start);
-                if (start.skill === ASK_ACTION) cx.timer.after(REFOCUS_AFTER_MENU_MS, () => selectTabNamed(getAskTabName(start.target)));
-              } catch (error) {
-                notify({ title: `Could not start ${start.target.label}`, body: toMessage(error), level: "error" });
-              } finally {
-                preparing.delete(start.target.label);
-                cx.notify();
-              }
-            });
-          }
-          cx.notify();
+          await this.handleCommand(command, cx);
         } catch (error) {
           notify({ title: `Omnia command "${command}" failed`, body: String(error), level: "error" });
         }
@@ -663,14 +464,6 @@ export default class Hub extends View {
   async close() {
     if (this.caseEditorDialog) await this.caseEditorDialog.close();
     if (this.rowDetailsDialog && !this.rowDetailsDialog.hasActed) run("gh44-omnia.focus");
-  }
-
-  /** @param {{ isOn: boolean }} params */
-  async switchOncall({ isOn }) {
-    const config = await loadOncallConfig();
-    const r = isOn ? await startOncall(config) : await stopOncall(config);
-    if (r.status === "success") notify({ title: isOn ? "You are on call" : "Off call", level: "info" });
-    else notify({ title: isOn ? "Could not start On-call" : "Could not stop On-call", body: r.message, level: "warning" });
   }
 
   // One handler per event: the input may keep only one.
@@ -1849,7 +1642,7 @@ export default class Hub extends View {
     const listTab = menu.listTab ?? menu.tab;
     /** @param {string} skill */
     const startOnRow = (skill) => {
-      pendingRowStart = { tab: listTab, rowId: menu.rowId, skill };
+      pending.rowStart = { tab: listTab, rowId: menu.rowId, skill };
       close();
       run("gh44-omnia.row-start");
     };
@@ -1921,11 +1714,11 @@ export default class Hub extends View {
         });
         case "details": return this.menuRow({
           id: "details", label: "Details", actionIcon: "chevron-right", iconColor: t.muted, hint: "space",
-          onClick: () => { pendingDetails = { tab: listTab, rowId: menu.rowId }; close(); run("gh44-omnia.details"); },
+          onClick: () => { pending.details = { tab: listTab, rowId: menu.rowId }; close(); run("gh44-omnia.details"); },
         });
         case "editCase": return this.menuRow({
           id: "edit-case", label: "Edit this case", actionIcon: "settings", iconColor: t.muted,
-          onClick: () => { pendingCaseEdit = { tab: menu.tab, situation: menu.situation }; close(); run("gh44-omnia.edit-case"); },
+          onClick: () => { pending.caseEdit = { tab: menu.tab, situation: menu.situation }; close(); run("gh44-omnia.edit-case"); },
         });
         // A panel command (`gh44-omnia.oncall-triage`), for a menu that is not a row's.
         case "command": return this.menuRow({
@@ -1935,7 +1728,7 @@ export default class Hub extends View {
         // An Overview link row's own action (open in its app, copy the link): the panel runs it on the row.
         case "rowAction": return this.menuRow({
           id: `row-action-${item.id}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
-          onClick: () => { pendingRowAction = { tab: listTab, rowId: menu.rowId, action: item.id }; close(); run("gh44-omnia.row-action"); },
+          onClick: () => { pending.rowAction = { tab: listTab, rowId: menu.rowId, action: item.id }; close(); run("gh44-omnia.row-action"); },
         });
         default: {
           /** @type {never} */
@@ -2003,7 +1796,7 @@ export default class Hub extends View {
 
   // The panel runs the start (`gh44-omnia.start`): this popup closes, which would cancel its async work.
   queueStart(start) {
-    pendingStart = start;
+    pending.start = start;
     closeOverlay(props().overlay);
     run("gh44-omnia.start");
   }
@@ -2370,7 +2163,7 @@ export default class Hub extends View {
 
 // Hub's methods that live in their own files (PanelDataMethods and the like): copied onto its
 // prototype, so they are its own methods as if written in the class.
-for (const part of [PanelDataMethods]) {
+for (const part of [PanelDataMethods, CommandMethods]) {
   for (const name of Object.getOwnPropertyNames(part.prototype)) {
     if (name !== "constructor") Object.defineProperty(Hub.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(part.prototype, name)));
   }

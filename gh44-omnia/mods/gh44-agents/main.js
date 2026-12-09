@@ -176,7 +176,7 @@ const WORKTREE_WHERE = "worktree";
 // working in the lead's folder unless its options (getChildArgs) name another.
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_CHILD_MS = 120_000;
-// The Omnia menu's sizes (gh44-omnia/main.js): its width, a row, its padding and search box, its cap.
+// The Omnia menu's sizes (gh44-omnia/menu-view.js): its width, a row, its padding and search box, its cap.
 // A titled group adds its title's row; an untitled one, in a menu of several, a line.
 const PICK_MENU = { width: 240, row: 30, padding: 12, search: 38, max: 420, gap: 5, title: 24, line: 7 };
 // The agent type menu, a small agents list: its width, a row, the "Under a lead" header, the line

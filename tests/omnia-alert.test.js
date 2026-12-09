@@ -59,9 +59,9 @@ test("a permission prompt sends needs-permission; other notifications send nothi
   assert.deepEqual(runAlert({ input: { hook_event_name: "Notification", notification_type: "idle_prompt", message: "waiting" } }).sent, []);
 });
 
-test("a long result is cut to 160 characters", () => {
-  const r = runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "x".repeat(300) } });
-  assert.equal(r.sent[0], `t1\t[omnia] child fix-login (t7) done: ${"x".repeat(160)}`);
+test("a long result is cut to 300 characters", () => {
+  const r = runAlert({ input: { hook_event_name: "Stop", last_assistant_message: "x".repeat(400) } });
+  assert.equal(r.sent[0], `t1\t[omnia] child fix-login (t7) done: ${"x".repeat(300)}`);
 });
 
 test("it sends nothing outside Herdr, without a parent, or on a Stop hook's own continuation", () => {

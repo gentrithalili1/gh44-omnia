@@ -975,8 +975,10 @@ export function readSendFailure(output) {
 /** @type {Work} */
 export const NO_WORK = { prompt: "", promptAt: null, events: [] };
 const MAX_STEP = 90;
-// The steps shown: the first (Started) and the newest; the ones between are counted.
+// The steps shown: the newest; the older ones behave like Prompts' "Show n older".
 export const MAX_STEPS = 8;
+// The step a working agent shows before its first note or described call.
+const THINKING = "Thinking";
 // A note's first sentence: up to its first ".", "!" or "?" before a space, or its line end.
 const FIRST_SENTENCE = /^(.+?)(?:[.!?](?:\s|$)|\n|$)/;
 
@@ -1047,15 +1049,18 @@ export function readWork(text) {
   return work;
 }
 
-// The steps to show: the prompt, then the work, oldest first. The newest one is running while the
-// agent works, blocked while it needs you, else done; the rest are done. Past MAX_STEPS, the first step
-// stays and the newest follow; hidden: how many were left out between them.
-/** @param {{ work: Work, agentStatus: import("herdr").Status | null }} params @returns {{ steps: Step[], hidden: number }} */
-export function toSteps({ work, agentStatus }) {
-  if (!work.prompt) return { steps: [], hidden: 0 };
-  const events = [{ title: `Started: ${work.prompt}`, at: work.promptAt, count: 1 }, ...work.events];
+// The steps to show under your prompt, oldest first. The newest one is running while the agent works,
+// blocked while it needs you, else done; the rest are done. Before its first step, a working agent shows
+// THINKING. Past MAX_STEPS only the newest show unless isShowingAll; hidden: how many older ones are left out.
+/**
+ * @param {{ work: Work, agentStatus: import("herdr").Status | null, isShowingAll?: boolean }} params
+ * @returns {{ prompt: string, steps: Step[], hidden: number }}
+ */
+export function toSteps({ work, agentStatus, isShowingAll = false }) {
+  if (!work.prompt) return { prompt: "", steps: [], hidden: 0 };
   /** @type {StepStatus} */
   const lastStatus = agentStatus === "working" ? "doing" : agentStatus === "blocked" ? "blocked" : "done";
+  const events = work.events.length > 0 || lastStatus === "done" ? work.events : [{ title: THINKING, at: work.promptAt, count: 1 }];
   const steps = events.map((event, index) => {
     const isLast = index === events.length - 1;
     const status = isLast ? lastStatus : "done";
@@ -1064,8 +1069,8 @@ export function toSteps({ work, agentStatus }) {
       startedAt: event.at, endedAt: isLast ? null : events[index + 1]?.at ?? null,
     };
   });
-  const hidden = Math.max(0, steps.length - MAX_STEPS);
-  return { steps: hidden > 0 ? [steps[0], ...steps.slice(hidden + 1)] : steps, hidden };
+  const hidden = isShowingAll ? 0 : Math.max(0, steps.length - MAX_STEPS);
+  return { prompt: work.prompt, steps: steps.slice(hidden), hidden };
 }
 
 // A step's time: seconds under a minute ("12s"), then as the rows show it ("4m", "2h").

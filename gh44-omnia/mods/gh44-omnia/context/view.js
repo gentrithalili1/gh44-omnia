@@ -138,8 +138,10 @@ const state = {
   copiedSummary: null,
   // The Prompts section: folded by default; all prompts or the newest PROMPTS_SHOWN.
   isPromptsOpen: false,
-  // The Steps section: open by default.
+  // The Steps section: open by default; all its steps shown for the prompt at this time ("Show n earlier").
   isStepsFolded: false,
+  /** @type {number | null} */
+  allStepsPromptAt: null,
   isShowingAllPrompts: false,
   // The OS's Reduce Motion: null until read, once. While unknown, nothing moves.
   /** @type {boolean | null} */
@@ -675,32 +677,55 @@ export class ContextView {
     return { head, rows: hidden > 0 ? [...rows, this.showAllPrompts(hidden)] : rows };
   }
 
-  // Steps: what the agent did since your last prompt, in order, on a line, each with its mark and time:
-  // ✓ done, a spinner on the newest while it works, ! while it needs you. The head counts them. Without
-  // a prompt yet, one quiet line. With Reduce Motion on, the spinner and the ! stand still.
+  // Steps: your last prompt, then what the agent did since, in order, on a line, each with its mark and
+  // time: ✓ done, a spinner on the newest while it works, a pulsing alert while it needs you. Older steps
+  // fold behind "Show n earlier", like Prompts. Without a prompt, one quiet line. With Reduce Motion on,
+  // nothing moves.
   /** @param {{ agent: AgentInfo, transcript: AgentTranscript }} params @returns {any[]} */
   stepsSection({ agent, transcript }) {
     const t = themeColors();
-    const { steps, hidden } = toSteps({ work: transcript.work, agentStatus: agent.status });
+    const { work } = transcript;
+    const isShowingAll = state.allStepsPromptAt !== null && state.allStepsPromptAt === work.promptAt;
+    const { prompt, steps, hidden } = toSteps({ work, agentStatus: agent.status, isShowingAll });
     const head = this.sectionHead({
-      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length > 0 ? steps.length + hidden : "",
+      id: "context-steps", iconName: "checkbox-checked", title: STEPS_TITLE, count: steps.length + hidden > 0 ? steps.length + hidden : "",
       isFolded: state.isStepsFolded, onToggle: () => { state.isStepsFolded = !state.isStepsFolded; },
     });
     if (state.isStepsFolded) return [head];
-    if (steps.length === 0) {
+    if (!prompt) {
       return [head, div().id("context-steps-empty").flex_none().px(GUTTER).py(2).text_size(12.5).text_color(t.dim).child("Nothing running")];
     }
     const canMove = state.isReducedMotion === false;
     const now = Date.now();
-    const rows = steps.map((step, index) => this.stepRow({ step, index, now, canMove }));
-    // The steps left out sit between the first one and the newest.
-    if (hidden > 0) {
-      rows.splice(1, 0, div().id("context-steps-hidden").flex_none().py(3).text_size(12).text_color(t.dim).child(`${hidden} more`));
-    }
+    const rows = [
+      this.stepPromptRow(prompt),
+      ...(hidden > 0 ? [this.showEarlierSteps({ hidden, promptAt: work.promptAt })] : []),
+      ...steps.map((step, index) => this.stepRow({ step, index, now, canMove })),
+    ];
     const list = v_flex().id("context-steps-list").relative().flex_none().mx(GUTTER).pl(STEP_INDENT)
-      .child(div().absolute().left(STEP_LINE.left).top(STEP_LINE.inset).bottom(STEP_LINE.inset).w(STEP_LINE.width).bg(t.border))
+      .when(rows.length > 1, (el) => el.child(div().absolute().left(STEP_LINE.left).top(STEP_LINE.inset).bottom(STEP_LINE.inset).w(STEP_LINE.width).bg(t.border)))
       .children(rows);
     return [head, list];
+  }
+
+  // The list's first row: the prompt the steps answer, quiet, with the Prompts section's mark.
+  /** @param {string} prompt */
+  stepPromptRow(prompt) {
+    const t = themeColors();
+    return h_flex().id("context-step-prompt").relative().flex_none().py(3).items_start().tooltip(prompt)
+      .child(div().absolute().left(-STEP_INDENT).top(4).size(STEP_MARK).flex().items_center().justify_center().bg(t.background)
+        .child(svg(icon("prompt")).size(12).text_color(t.dim)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).line_height(1.4).text_color(t.muted).child(prompt));
+  }
+
+  // The older steps, folded: a click shows them all until the next prompt.
+  /** @param {{ hidden: number, promptAt: number | null }} params */
+  showEarlierSteps({ hidden, promptAt }) {
+    const t = themeColors();
+    return div().id("context-steps-earlier").flex_none().py(3).text_size(12).text_color(t.muted).cursor_pointer()
+      .hover((el) => el.text_color(t.foreground))
+      .on_click((_e, cx) => { state.allStepsPromptAt = promptAt; cx.notify(); })
+      .child(`Show ${hidden} earlier`);
   }
 
   /** @param {{ step: import("./state.js").Step, index: number, now: number, canMove: boolean }} params */
@@ -708,7 +733,7 @@ export class ContextView {
     const t = themeColors();
     const elapsed = getStepElapsedMs({ step, now });
     const isCurrent = step.status === "doing" || step.status === "blocked";
-    const titleColor = isCurrent ? t.foreground : step.status === "done" ? t.muted : t.dim;
+    const titleColor = isCurrent ? t.foreground : t.muted;
     return h_flex().id(`context-step-${index}`).relative().flex_none().py(3).gap(8).items_start()
       .child(div().absolute().left(-STEP_INDENT).top(4).child(this.stepMark({ status: step.status, canMove })))
       .child(v_flex().flex_1().min_w(0)
@@ -730,9 +755,9 @@ export class ContextView {
         const spinner = svg(SPINNER_ICON).size(STEP_MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
       }
-      case "done": return box.bg(palette(t).success).tooltip("Done").child(svg(icon("check")).size(10).text_color(t.background));
+      case "done": return box.tooltip("Done").child(svg(icon("check")).size(12).text_color(palette(t).success));
       case "blocked": {
-        const mark = box.bg(palette(t).warning).tooltip("Blocked").child(div().text_size(10).font_bold().text_color(t.background).child("!"));
+        const mark = box.border(1.5).border_color(palette(t).warning).tooltip("Needs you").child(svg(icon("alert")).size(10).text_color(palette(t).warning));
         return canMove ? mark.loop("opacity", BLOCKED_PULSE) : mark;
       }
       default: {

@@ -902,31 +902,40 @@ test("readWork: a note from another agent is a prompt; Claude Code's own notices
   assert.deepEqual(readWork(`${text}\n${fromLead}`).events, []);
 });
 
-test("toSteps: Started first, the newest running while the agent works, blocked while it needs you, done otherwise", () => {
+test("toSteps: the prompt, then the steps; the newest running while the agent works, blocked while it needs you, done otherwise", () => {
   const work = { prompt: "/gh44-clarify THU-5091", promptAt: 1000, events: [{ title: "Read the ticket", at: 2000, count: 1 }, { title: "Ask about the flag", at: 5000, count: 2 }] };
-  const working = toSteps({ work, agentStatus: "working" });
-  assert.equal(working.hidden, 0);
-  assert.deepEqual(working.steps, [
-    { title: "Started: /gh44-clarify THU-5091", status: "done", why: "", count: 1, startedAt: 1000, endedAt: 2000 },
-    { title: "Read the ticket", status: "done", why: "", count: 1, startedAt: 2000, endedAt: 5000 },
-    { title: "Ask about the flag", status: "doing", why: "", count: 2, startedAt: 5000, endedAt: null },
-  ]);
+  assert.deepEqual(toSteps({ work, agentStatus: "working" }), {
+    prompt: "/gh44-clarify THU-5091",
+    hidden: 0,
+    steps: [
+      { title: "Read the ticket", status: "done", why: "", count: 1, startedAt: 2000, endedAt: 5000 },
+      { title: "Ask about the flag", status: "doing", why: "", count: 2, startedAt: 5000, endedAt: null },
+    ],
+  });
   const blocked = toSteps({ work, agentStatus: "blocked" }).steps.at(-1);
   assert.equal(blocked?.status, "blocked");
   assert.equal(blocked?.why, "Needs you");
   assert.equal(toSteps({ work, agentStatus: "idle" }).steps.at(-1)?.status, "done");
-  assert.equal(toSteps({ work: { ...work, events: [] }, agentStatus: "working" }).steps[0]?.status, "doing", "right after the prompt, Started runs");
-  assert.deepEqual(toSteps({ work: NO_WORK, agentStatus: "working" }), { steps: [], hidden: 0 });
+  assert.deepEqual(toSteps({ work: NO_WORK, agentStatus: "working" }), { prompt: "", steps: [], hidden: 0 });
 });
 
-test("toSteps keeps Started and the newest steps, and counts the ones left out between them", () => {
+test("toSteps: right after a prompt, a working agent shows Thinking; an idle one shows no steps", () => {
+  const work = { prompt: "go", promptAt: 1000, events: [] };
+  assert.deepEqual(toSteps({ work, agentStatus: "working" }).steps, [{ title: "Thinking", status: "doing", why: "", count: 1, startedAt: 1000, endedAt: null }]);
+  assert.deepEqual(toSteps({ work, agentStatus: "idle" }).steps, []);
+});
+
+test("toSteps shows the newest steps and counts the older ones, or all of them when asked", () => {
   const events = Array.from({ length: MAX_STEPS + 3 }, (_, i) => ({ title: `Step ${i + 1}`, at: i + 2, count: 1 }));
-  const { steps, hidden } = toSteps({ work: { prompt: "go", promptAt: 1, events }, agentStatus: "working" });
+  const work = { prompt: "go", promptAt: 1, events };
+  const { steps, hidden } = toSteps({ work, agentStatus: "working" });
   assert.equal(steps.length, MAX_STEPS);
-  assert.equal(hidden, 4);
-  assert.equal(steps[0]?.title, "Started: go");
-  assert.equal(steps[1]?.title, "Step 5");
+  assert.equal(hidden, 3);
+  assert.equal(steps[0]?.title, "Step 4");
   assert.equal(steps.at(-1)?.title, `Step ${MAX_STEPS + 3}`);
+  const all = toSteps({ work, agentStatus: "working", isShowingAll: true });
+  assert.equal(all.steps.length, MAX_STEPS + 3);
+  assert.equal(all.hidden, 0);
 });
 
 test("getStepElapsedMs: a done step's duration, a running or blocked one's time so far, none for to do", () => {

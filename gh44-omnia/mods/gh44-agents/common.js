@@ -72,9 +72,7 @@ export const DRAGGED_OPACITY = 0.4;
 // How long a toast with Undo stays (ms).
 export const UNDO_TOAST_MS = 8000;
 // Recently closed (closed.js): the clock in the header swaps the list to the Claude agents closed
-// in the last day, remembered. hc ls has no labels or finish time, so each finished Claude terminal
-// gets one hc get, kept: read this often while the closed list shows, not at all while it is off
-// (ms). Remove from list hides a session here only.
+// in the last day, remembered. Remove from list hides a session here only.
 export const CLOSED_VIEW_KEY = "closedView";
 export const CLOSED_HIDDEN_KEY = "closedHidden";
 // A closed agent's Undo toast command ("undo-close-<id>").

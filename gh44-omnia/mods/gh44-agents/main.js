@@ -106,10 +106,11 @@ const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '
 const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
 const SETTLE_FADE_MS = 700;
-// How often the closed list is read while it shows (ms).
+// How often the closed list is read while it shows, not at all while it is off (ms): hc ls has no
+// labels or finish time, so each finished Claude terminal gets one hc get, kept.
 const CLOSED_POLL_MS = 5_000;
-// A closed agent's Undo toast: how often the list looks for live Claude agents gone (ms), its
-// Undo command ("undo-close-<id>"), how many stay undoable, and ⌘Z's command (gh44-omnia.undo hands it on when no On-call undo shows).
+// A closed agent's Undo toast: how often the list looks for live Claude agents gone (ms), and ⌘Z's
+// command (gh44-omnia.undo hands it on when no On-call undo shows).
 const CLOSE_WATCH_MS = 1_000;
 const UNDO_CLOSE_KEY_COMMAND = "undo-close";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
@@ -1183,5 +1184,7 @@ export default class Agents extends View {
 for (const part of [ClosedListMethods, DragDropMethods, StartsMethods, MenusMethods, NewAgentBoxMethods, ViewSheetMethods]) {
   const methods = Object.getOwnPropertyDescriptors(part.prototype);
   delete methods.constructor;
+  const clash = Object.keys(methods).find((name) => name in Agents.prototype);
+  if (clash) throw new Error(`gh44-agents: ${clash} is defined twice`);
   Object.defineProperties(Agents.prototype, methods);
 }

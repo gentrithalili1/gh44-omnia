@@ -66,9 +66,10 @@ export const getSelectionBar = ({ selected, shownCount, seen }) => {
 };
 
 // The list's selection keys, by their chord (gpui spells the platform key cmd on every OS).
-/** @typedef {"clear" | "selectAll" | "undo"} SelectionKey */
+// cmd+Z is not one: the Omnia layout binds it to gh44-omnia.undo (getUndoTarget).
+/** @typedef {"clear" | "selectAll"} SelectionKey */
 /** @type {Record<string, SelectionKey>} */
-const SELECTION_KEYS = { escape: "clear", "cmd-a": "selectAll", "cmd-z": "undo" };
+const SELECTION_KEYS = { escape: "clear", "cmd-a": "selectAll" };
 
 /** @param {string} keystroke @returns {SelectionKey | null} */
 export const getSelectionKey = (keystroke) => SELECTION_KEYS[keystroke] ?? null;
@@ -81,6 +82,12 @@ export const UNDO_MS = 6_000;
 
 /** @param {{ undo: Undo | null, now: number }} params */
 export const isUndoShown = ({ undo, now }) => undo !== null && now - undo.at < UNDO_MS;
+
+// What ⌘Z (gh44-omnia.undo) undoes: the On-call Mark as seen while its toast shows, else the
+// agents list's last close, as before.
+export const UNDO_CLOSE_COMMAND = "gh44-agents.undo-close";
+/** @param {{ undo: Undo | null, now: number }} params @returns {"oncall" | "close"} */
+export const getUndoTarget = ({ undo, now }) => (isUndoShown({ undo, now }) ? "oncall" : "close");
 
 /** @param {number} count */
 export const getUndoText = (count) => `Marked ${count} issue${count === 1 ? "" : "s"} as seen`;

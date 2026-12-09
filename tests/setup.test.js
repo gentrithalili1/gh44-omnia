@@ -89,6 +89,15 @@ test("a key you bound in the Omnia layout stays yours unless you say so", () => 
   rmSync(home.root, { recursive: true, force: true });
 });
 
+test("a key still on the command Omnia gave it before takes the new one without asking", () => {
+  const home = makeHome({ keys: { "layout:gh44-omnia": { "cmd-z": "gh44-agents.undo-close" } } });
+  const r = runSetup({ home, args: ["--yes"] });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(readJson(join(home.appHome, "keys.json"))["layout:gh44-omnia"]["cmd-z"], "gh44-omnia.undo");
+  assert.doesNotMatch(r.stdout, /kept yours/);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
 test("a remote machine that needs a login is a warning; any other Herdr error stops the setup", () => {
   const home = makeHome();
   const login = "layout coolify: coolify needs login; run hc machine login coolify";

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, UNDO_MS } from "../gh44-omnia/mods/gh44-omnia/oncall/selection.js";
+import { readFileSync } from "node:fs";
+import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, getUndoTarget, UNDO_CLOSE_COMMAND, UNDO_MS } from "../gh44-omnia/mods/gh44-omnia/oncall/selection.js";
 
 const ids = ["a", "b", "c", "d", "e"];
 const none = { shift: false, control: false, alt: false, platform: false };
@@ -75,11 +76,25 @@ test("the bar marks only the picks in Needs you, and says how many when that is 
   assert.deepEqual(nothing, { count: 2, shownCount: 2, isAll: true, toMark: [], markLabel: "Mark as seen", markTip: "Nothing in the selection is in Needs you", isMarkDisabled: true });
 });
 
-test("Esc clears, cmd+A selects all, cmd+Z undoes; other keys are not the selection's", () => {
+test("Esc clears and cmd+A selects all; cmd+Z and other keys are not the selection's", () => {
   assert.equal(getSelectionKey("escape"), "clear");
   assert.equal(getSelectionKey("cmd-a"), "selectAll");
-  assert.equal(getSelectionKey("cmd-z"), "undo");
-  for (const key of ["a", "z", "cmd-shift-z", "j", "space"]) assert.equal(getSelectionKey(key), null);
+  for (const key of ["cmd-z", "a", "z", "cmd-shift-z", "j", "space"]) assert.equal(getSelectionKey(key), null);
+});
+
+test("cmd+Z undoes Mark as seen while its toast shows, else hands on to the agents' undo close", () => {
+  const undo = { decisions: [], at: 1_000 };
+  assert.equal(getUndoTarget({ undo, now: 1_000 + UNDO_MS - 1 }), "oncall");
+  assert.equal(getUndoTarget({ undo, now: 1_000 + UNDO_MS }), "close");
+  assert.equal(getUndoTarget({ undo: null, now: 1_000 }), "close");
+  assert.equal(UNDO_CLOSE_COMMAND, "gh44-agents.undo-close");
+});
+
+test("the Omnia layout binds cmd+Z to gh44-omnia.undo, in its own keys and the full ones", () => {
+  for (const file of ["../gh44-omnia/keys.json", "../keys.json"]) {
+    const keys = JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+    assert.equal(keys["layout:gh44-omnia"]["cmd-z"], "gh44-omnia.undo", file);
+  }
 });
 
 test("the undo toast shows for 6 seconds after Mark as seen", () => {

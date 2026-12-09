@@ -813,6 +813,8 @@ export default class Hub extends View {
           if (command === "oncall-triage") openOncallTriageDialog();
           // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
           if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
+          // ⌘Z in the Omnia layout (keys.json): the On-call Mark as seen undo, else gh44-agents' undo close.
+          if (command === "undo") this.oncallView.handleUndoKey();
           if (command === "cleanup") await this.runCleanup(cx);
           // `herdr-app do gh44-omnia.setup-state` / `gh44-omnia.setup-apply`: setup.sh reads and sets the settings.
           if (command === "setup-state") await runSetupStep("state");
@@ -1144,7 +1146,7 @@ export default class Hub extends View {
       if (e.key === "escape" || e.key === "enter") { this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       return;
     }
-    // The On-call list's selection keys (Esc, cmd+A, cmd+Z) go first: some carry a modifier.
+    // The On-call list's selection keys (Esc, cmd+A) go first: cmd+A carries a modifier.
     if (currentTab() === "oncall" && this.oncallView.handleKey(e)) {
       cx.stop_propagation();
       cx.notify();

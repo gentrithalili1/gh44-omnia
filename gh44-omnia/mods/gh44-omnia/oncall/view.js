@@ -3,7 +3,7 @@
 // heartbeat fresh so alerts show in Herdr while it is open. Rows are the panel's strips.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { theme, shared, setShared, notify } from "herdr";
+import { theme, shared, setShared, notify, run } from "herdr";
 import { icon, palette, stop, splitButtonLook, dockShadow, GUTTER, MONO_FONT, DISABLED_OPACITY } from "../ui.js";
 import { bay, button, statusLine } from "../controls.js";
 import { getMissingSetup } from "./config.js";
@@ -18,7 +18,7 @@ import {
   ONCALL_VIEWS, ONCALL_FILTERS_STORE, ONCALL_DEFAULTS, SEVERITY_OPTIONS, DECIDED_BY_OPTIONS, TIME_OPTIONS, SEEN_OPTIONS, filterDecisions, getTodayStats, getNewNudges, needsAttention, seenKey, formatCost, isRerunPending, getCountdownLeft, ONCALL_SHOW_TODAY_STORE, isTodayShown, isCheckPending,
 } from "./decisions.js";
 import { touchHeartbeat, playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
-import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, UNDO_MS } from "./selection.js";
+import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, getUndoTarget, UNDO_CLOSE_COMMAND, UNDO_MS } from "./selection.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
 
 /** @typedef {import("./decisions.js").Decision} Decision */
@@ -236,7 +236,7 @@ export class OncallView {
     this.selection = selection;
   }
 
-  // Esc, cmd+A and cmd+Z while the list has focus (the panel calls this first on the On-call tab).
+  // Esc and cmd+A while the list has focus (the panel calls this first on the On-call tab).
   // Returns true when the key was the selection's.
   /** @param {import("gpui-kit").KeyEvent} e */
   handleKey(e) {
@@ -250,10 +250,6 @@ export class OncallView {
         return true;
       case "selectAll":
         this.selectAllDrawn();
-        return true;
-      case "undo":
-        if (!isUndoShown({ undo: this.undo, now: Date.now() })) return false;
-        this.handleUndo();
         return true;
       default: {
         /** @type {never} */
@@ -279,6 +275,25 @@ export class OncallView {
     markSeen(toMark);
     this.selection = { ...this.selection, ids: [] };
     this.undo = { decisions: toMark, at: Date.now() };
+  }
+
+  // ⌘Z anywhere in the Omnia layout (gh44-omnia.undo): the On-call undo while its toast shows,
+  // else the agents list's undo close.
+  handleUndoKey() {
+    const target = getUndoTarget({ undo: this.undo, now: Date.now() });
+    switch (target) {
+      case "oncall":
+        this.handleUndo();
+        return;
+      case "close":
+        run(UNDO_CLOSE_COMMAND);
+        return;
+      default: {
+        /** @type {never} */
+        const unknownTarget = target;
+        return unknownTarget;
+      }
+    }
   }
 
   handleUndo() {

@@ -8,6 +8,9 @@ LAYOUT_KEYS="layout:$LAYOUT"
 # Names this setup had before (it was gh44-herdr), and the Omnia panel's former mod: removed.
 FORMER_LAYOUTS="gh44-herdr"
 FORMER_MODS="hub"
+# Layout keys Omnia bound to another command before, as "key=command" lines: a key still on its
+# former command takes the new one without asking.
+FORMER_LAYOUT_KEYS="cmd-z=gh44-agents.undo-close"
 # Other layouts, kept beside the main one; ctrl-shift-l switches to them.
 EXTRA_LAYOUTS=""
 # Every Omnia mod folder holds this empty file; a folder without it is someone else's.
@@ -251,6 +254,15 @@ install_themes() {
   ui_ok themes "from gh44-theme"
 }
 
+# Whether a bound key ($2, as JSON) is the command Omnia gave key $1 before.
+is_former_layout_key() {
+  local key=$1 theirs=$2 line
+  while IFS= read -r line; do
+    [ "$line" = "$key=${theirs//\"/}" ] && return 0
+  done <<< "$FORMER_LAYOUT_KEYS"
+  return 1
+}
+
 # Omnia's layout keys go into your keys.json. A key you bound in this layout already stays yours
 # unless you say otherwise.
 merge_layout_keys() {
@@ -266,7 +278,7 @@ merge_layout_keys() {
   while IFS=$'\t' read -r key command <&3; do
     [ -n "$key" ] || continue
     theirs=$(jq -c --arg section "$LAYOUT_KEYS" --arg key "$key" '.[$section][$key] // empty' "$keys_file")
-    if [ -z "$theirs" ] || [ "$theirs" = "\"$command\"" ]; then
+    if [ -z "$theirs" ] || [ "$theirs" = "\"$command\"" ] || is_former_layout_key "$key" "$theirs"; then
       picked=$(jq -c --arg key "$key" --arg command "$command" '.[$key] = $command' <<< "$picked")
       ui_ok "$key" "$command"
     elif ui_confirm "Your $key in this layout runs $theirs. Use Omnia's $command instead?" n; then

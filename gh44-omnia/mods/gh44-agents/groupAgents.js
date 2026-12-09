@@ -1,5 +1,6 @@
 // The agents list's groups for the picked view (shared("agents.layout")):
-// - status (default): Leads on top, Pinned, then Needs you, Done, Working, Idle; rows name their space.
+// - status (default): Pinned, then Needs you, Done, Working, Idle; rows name their space. A lead
+//   shows flat with its crown in its own status group.
 // - space: a group per space; each lead first with the agents it follows in that space under it,
 //   then the rest. An agent stays in its own space: one whose lead is elsewhere names its lead.
 // - lead: a group per lead (the lead is its header) with the agents it follows, wherever they
@@ -28,7 +29,7 @@ import { getAgentSection, CUSTOM_LAYOUT_PREFIX, UNSORTED_TITLE } from "./views.j
  * @typedef {{ kind: "lead", lead: GroupLead, isCross: boolean, children: AgentRow[], followers: GroupAgent[] }
  *   | { kind: "agent", agent: GroupAgent, isCross: boolean, lead?: GroupLead | null }} AgentRow
  */
-/** @typedef {"leads" | "pinned" | "status" | "space" | "lead" | "noLead" | "machine" | "section" | "unsorted"} GroupKind */
+/** @typedef {"pinned" | "status" | "space" | "lead" | "noLead" | "machine" | "section" | "unsorted"} GroupKind */
 /**
  * @typedef {{ id: string, kind: GroupKind, title: string, status: AgentStatus | null, space: string | null, machine: string | null,
  *   lead: GroupLead | null, count: number, rows: AgentRow[], groups: AgentGroup[], isWorktree?: boolean, color: string | null, sectionId: string | null }} AgentGroup
@@ -112,7 +113,7 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
   const leadOf = (/** @type {GroupAgent} */ a) => leads.find((l) => l.address === ownerOf.get(a.address)) ?? null;
   // Nested under its lead: a follower in the lead's own space.
   const isNested = (/** @type {GroupAgent} */ a) => leadOf(a)?.space === a.space;
-  // Under its lead's row: its followers of that space; none out of its space (Leads in By status).
+  // Under its lead's row: its followers of that space; none out of its space (By status, custom views).
   /** @param {GroupLead} lead @returns {AgentRow} */
   const leadRow = (lead, isCross = false) => ({
     kind: "lead", lead, isCross, followers: followersOf(lead),
@@ -151,11 +152,16 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
   const kind = viewId === null ? /** @type {BuiltInLayout} */ (layout) : "custom";
   switch (kind) {
     case "status": {
-      if (leads.length) groups.push(group({ id: "leads", kind: "leads", title: "Leads", rows: leads.map((l) => leadRow(l, true)) }));
-      const pinned = workers.filter((a) => a.pinned);
-      if (pinned.length) groups.push(group({ id: "pinned", kind: "pinned", title: "Pinned", rows: pinned.map((a) => agentRow(a, true)) }));
+      // A lead sits in its status group like any agent, flat with its crown.
+      /** @param {GroupAgent} a @returns {AgentRow} */
+      const row = (a) => {
+        const l = leads.find((x) => x.address === a.address);
+        return l ? leadRow(l, true) : agentRow(a, true);
+      };
+      const pinned = agents.filter((a) => a.pinned);
+      if (pinned.length) groups.push(group({ id: "pinned", kind: "pinned", title: "Pinned", rows: pinned.map(row) }));
       for (const { status, title } of STATUS_GROUPS) {
-        const rows = workers.filter((a) => !a.pinned && a.status === status).map((a) => agentRow(a, true));
+        const rows = agents.filter((a) => !a.pinned && a.status === status).map(row);
         if (rows.length) groups.push(group({ id: `status:${status}`, kind: "status", title, status, rows }));
       }
       break;

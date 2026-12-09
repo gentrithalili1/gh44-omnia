@@ -38,13 +38,13 @@ test("the view is By status until someone picks another", () => {
   assert.equal(getAgentsLayout({ saved: "priority" }), "status");
 });
 
-test("By status: Leads on top, Pinned, then Needs you, Done, Working, Idle; every row names its space", () => {
+test("By status: Pinned, then Needs you, Done, Working, Idle; a lead sits in its status group; every row names its space", () => {
   assert.deepEqual(shape(group({ layout: "status", leads: [lead("t5", "b", ["t4"])] }).groups), [
-    ["leads", "Leads", 1, ["👑t5+"]],
     ["pinned", "Pinned", 1, ["t2+"]],
     ["status:blocked", "Needs you", 1, ["t3+"]],
     ["status:done", "Done", 1, ["t4+"]],
     ["status:working", "Working", 1, ["t1+"]],
+    ["status:idle", "Idle", 1, ["👑t5+"]],
   ]);
 });
 
@@ -80,7 +80,7 @@ test("By machine: machine, its spaces, their agents with leads first", () => {
 
 test("navigation follows what is shown, top to bottom, leads included where they show", () => {
   const leads = [lead("t3", "a", ["t1"])];
-  assert.deepEqual(group({ layout: "status", leads }).order, ["t3", "t2", "t4", "t1", "t5"]);
+  assert.deepEqual(group({ layout: "status", leads }).order, ["t2", "t3", "t4", "t1", "t5"]);
   assert.deepEqual(group({ layout: "space", leads }).order, ["t3", "t1", "t2", "t4", "t5"]);
   assert.deepEqual(group({ layout: "lead", leads }).order, ["t3", "t1", "t2", "t4", "t5"]);
 });

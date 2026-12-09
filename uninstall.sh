@@ -46,10 +46,18 @@ for command in "$BIN_HOME"/omnia-*; do
 done
 rm -rf "${OMNIA_SHARE_HOME:-$HOME/.local/share/gh44-omnia}"
 echo "commands: removed"
+# Omnia's SessionStart hook in Claude's settings, then the rule earlier versions put in ~/.claude/rules.
+SETTINGS="${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}"
+OURS='(.command // "") | test("(^|/)omnia-rules\"?$")'
+if [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] && jq -e "[.hooks.SessionStart[]?.hooks[]? | select($OURS)] | length > 0" "$SETTINGS" > /dev/null 2>&1; then
+  cp "$SETTINGS" "$SETTINGS.bak-$(date +%Y%m%d-%H%M%S)"
+  tmp=$(mktemp)
+  jq --indent 2 ".hooks.SessionStart |= (map(.hooks |= map(select($OURS | not))) | map(select(.hooks | length > 0)))
+    | if .hooks.SessionStart == [] then del(.hooks.SessionStart) else . end" "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
+fi
 RULES_HOME="${CLAUDE_RULES_HOME:-$HOME/.claude/rules}"
-for rule in "$ENTRY"/rules/*.md; do
-  target="$RULES_HOME/$(basename "$rule")"
-  if [ -L "$target" ]; then [ "$(readlink "$target")" = "$rule" ] && rm "$target"
+for target in "$RULES_HOME"/omnia-*.md; do
+  if [ -L "$target" ]; then case "$(readlink "$target")" in */gh44-omnia/rules/*) rm "$target" ;; esac
   elif grep -qs "^# Omnia" "$target"; then rm "$target"
   fi
 done

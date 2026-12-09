@@ -1,6 +1,6 @@
 # Omnia: agents in Herdr
 
-Only when `HC_TERMINAL_ID` is set and `omnia-child` is on PATH: this session runs in Herdr with Omnia. Otherwise ignore this file.
+This session runs in Herdr with Omnia: Omnia's SessionStart hook adds this rule only when `HC_TERMINAL_ID` is set.
 
 - **Child agent** (the user asks for a child, a helper, a side task, or several PRs from one task): `omnia-child --name <short-name> "<task>"`. It works in this worktree on this branch and opens as a pane in this tab, nested under this session. Give the task when you start it, so it is the first message. One PR is not a reason for a child: do it in this session, unless this session is a lead. A lead's children share its worktree and each commits only its own files; `omnia-child --worktree <repo> <branch> "<task>"` only when parallel children edit the same files, or the user asks for separate PRs up front.
 - **New work in its own space** (the user says "new work", "own space", "top level"): `omnia-work --repo <repo|auto> -- "<task>"`. It makes a worktree and opens a new space with Claude.

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SETUP_FILE = fileURLToPath(new URL("../setup.sh", import.meta.url));
+const UNINSTALL_FILE = fileURLToPath(new URL("../uninstall.sh", import.meta.url));
 const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta.url)));
 
@@ -130,7 +131,8 @@ test("typed answers pick the tabs, the sidebar and the skills the rows offer", (
   assert.deepEqual(readJson(join(home.appHome, "hub", "new-agent.json")), { reposFolder: "~/Code" });
   assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-child")), "omnia-child is linked");
   assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-work")), "omnia-work is linked");
-  assert.ok(existsSync(join(home.root, ".claude", "rules", "omnia-agents.md")), "the agent rule is installed");
+  assert.ok(existsSync(join(home.root, ".local", "share", "gh44-omnia", "rules", "omnia-agents.md")), "the agent rule is copied beside omnia-rules");
+  assert.ok(!existsSync(join(home.root, ".claude", "rules")), "nothing goes in ~/.claude/rules");
   const applied = readJson(join(home.appHome, "hub", "applied.json"));
   assert.deepEqual(applied.tabs, { github: true, linear: false, oncall: false });
   assert.equal(applied.sidebar, false);
@@ -155,5 +157,65 @@ test("links into the old mods/ at the repo's top go, even when they resolve; som
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.throws(() => lstatSync(join(home.appHome, "mods", "auto-title")));
   assert.ok(lstatSync(join(home.appHome, "mods", "their-mod")).isSymbolicLink());
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+// Claude's SessionStart hooks in a settings file: the command of every hook, group by group.
+/** @param {string} file */
+const sessionStartCommands = (file) => (readJson(file).hooks?.SessionStart ?? []).map((group) => group.hooks.map((hook) => hook.command));
+
+const THEIR_HOOK = { hooks: [{ type: "command", command: "their-hook", async: true }] };
+
+test("setup adds the rules hook to Claude's settings once, keeps every other hook and backs the settings up", () => {
+  const home = makeHome();
+  const settings = join(home.root, ".claude", "settings.json");
+  mkdirSync(join(home.root, ".claude"));
+  writeFileSync(settings, JSON.stringify({ model: "opus", hooks: { SessionStart: [THEIR_HOOK], Stop: [THEIR_HOOK] } }));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  const ours = `"${join(home.root, ".local", "share", "gh44-omnia", "bin", "omnia-rules")}"`;
+  assert.deepEqual(sessionStartCommands(settings), [["their-hook"], [ours]]);
+  const after = readJson(settings);
+  assert.equal(after.model, "opus");
+  assert.deepEqual(after.hooks.Stop, [THEIR_HOOK]);
+  const backups = readdirSync(join(home.root, ".claude")).filter((name) => name.startsWith("settings.json.bak-"));
+  assert.equal(backups.length, 1, "only the run that changed the settings backs them up");
+  assert.deepEqual(readJson(join(home.root, ".claude", backups[0])).hooks.SessionStart, [THEIR_HOOK]);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a rules hook from another checkout is pointed at this one, not added again", () => {
+  const home = makeHome();
+  const settings = join(home.root, ".claude", "settings.json");
+  mkdirSync(join(home.root, ".claude"));
+  const old = { hooks: [{ type: "command", command: '"/old/gh44-omnia/bin/omnia-rules"', timeout: 5 }] };
+  writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [THEIR_HOOK, old] } }));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.deepEqual(sessionStartCommands(settings), [["their-hook"], [`"${join(home.root, ".local", "share", "gh44-omnia", "bin", "omnia-rules")}"`]]);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("setup removes the rule link earlier setups made into a gh44-omnia checkout; other rules stay", () => {
+  const home = makeHome();
+  const rules = join(home.root, ".claude", "rules");
+  mkdirSync(rules, { recursive: true });
+  symlinkSync(join(REPO, "gh44-omnia", "rules", "omnia-agents.md"), join(rules, "omnia-agents.md"));
+  writeFileSync(join(rules, "omnia-mine.md"), "# Omnia notes of mine");
+  symlinkSync(join(home.root, "elsewhere.md"), join(rules, "omnia-other.md"));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.deepEqual(readdirSync(rules).sort(), ["omnia-mine.md", "omnia-other.md"]);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("uninstall removes the rules hook and keeps every other hook", () => {
+  const home = makeHome();
+  const settings = join(home.root, ".claude", "settings.json");
+  mkdirSync(join(home.root, ".claude"));
+  writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [THEIR_HOOK] } }));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  const env = { ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), PATH: `${home.bin}:${process.env.PATH}` };
+  const r = spawnSync("bash", [UNINSTALL_FILE], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(sessionStartCommands(settings), [["their-hook"]]);
   rmSync(home.root, { recursive: true, force: true });
 });

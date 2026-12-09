@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# omnia-rules
+#
+# Claude Code's SessionStart hook (setup.sh adds it to ~/.claude/settings.json): in a session that
+# runs in Herdr (HC_TERMINAL_ID is set), prints Omnia's rules (../rules/*.md) as the session's
+# additional context. Anywhere else it prints nothing.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;; esac
+[ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+
+rules_dir="$(dirname "$(readlink -f "$0")")/../rules"
+shopt -s nullglob
+rules=("$rules_dir"/*.md)
+[ ${#rules[@]} -gt 0 ] || exit 0
+cat "${rules[@]}" | jq -Rs '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: .}}'

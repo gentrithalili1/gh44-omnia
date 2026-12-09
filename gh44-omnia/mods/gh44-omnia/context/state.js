@@ -968,8 +968,9 @@ export function readSendFailure(output) {
 // What the agent did since your last prompt, as steps: the prompt, then each short note it wrote and
 // each call it described (a command's description, a skill, a sub-agent), from its transcript.
 /** @typedef {"todo" | "doing" | "done" | "blocked"} StepStatus */
-/** @typedef {{ title: string, status: StepStatus, why: string, startedAt: number | null, endedAt: number | null }} Step */
-/** @typedef {{ title: string, at: number | null }} WorkEvent */
+// count: how many times the agent did it (a step done again moves to its newest place).
+/** @typedef {{ title: string, status: StepStatus, why: string, count: number, startedAt: number | null, endedAt: number | null }} Step */
+/** @typedef {{ title: string, at: number | null, count: number }} WorkEvent */
 /** @typedef {{ prompt: string, promptAt: number | null, events: WorkEvent[] }} Work */
 /** @type {Work} */
 export const NO_WORK = { prompt: "", promptAt: null, events: [] };
@@ -1035,8 +1036,12 @@ export function readWork(text) {
     for (const part of toList(content)) {
       const title = part?.type === "text" ? toStepTitle(toText(part.text))
         : part?.type === "tool_use" ? toToolStep({ name: toText(part.name), input: toRecord(part.input) }) : "";
-      // The same step said twice in a row is one.
-      if (title && work.events.at(-1)?.title !== title) work.events.push({ title, at });
+      // The same step said twice in a row is one; said again later, it moves to the end and counts.
+      if (!title || work.events.at(-1)?.title === title) continue;
+      const earlier = work.events.findIndex((event) => event.title === title);
+      const count = earlier === -1 ? 1 : (work.events[earlier]?.count ?? 0) + 1;
+      if (earlier !== -1) work.events.splice(earlier, 1);
+      work.events.push({ title, at, count });
     }
   }
   return work;
@@ -1048,20 +1053,24 @@ export function readWork(text) {
 /** @param {{ work: Work, agentStatus: import("herdr").Status | null }} params @returns {{ steps: Step[], hidden: number }} */
 export function toSteps({ work, agentStatus }) {
   if (!work.prompt) return { steps: [], hidden: 0 };
-  const events = [{ title: `Started: ${work.prompt}`, at: work.promptAt }, ...work.events];
+  const events = [{ title: `Started: ${work.prompt}`, at: work.promptAt, count: 1 }, ...work.events];
   /** @type {StepStatus} */
   const lastStatus = agentStatus === "working" ? "doing" : agentStatus === "blocked" ? "blocked" : "done";
   const steps = events.map((event, index) => {
     const isLast = index === events.length - 1;
     const status = isLast ? lastStatus : "done";
     return {
-      title: event.title, status, why: status === "blocked" ? "Needs you" : "",
+      title: event.title, status, why: status === "blocked" ? "Needs you" : "", count: event.count,
       startedAt: event.at, endedAt: isLast ? null : events[index + 1]?.at ?? null,
     };
   });
   const hidden = Math.max(0, steps.length - MAX_STEPS);
   return { steps: hidden > 0 ? [steps[0], ...steps.slice(hidden + 1)] : steps, hidden };
 }
+
+// A step's time: seconds under a minute ("12s"), then as the rows show it ("4m", "2h").
+/** @param {number} ms */
+export const formatStepTime = (ms) => (ms < MINUTE_MS ? `${Math.max(1, Math.round(ms / SECOND_MS))}s` : formatElapsed(ms));
 
 // How long a step took (done) or has run so far (doing, blocked); null for a todo or without a start.
 /** @param {{ step: Step, now: number }} params @returns {number | null} */

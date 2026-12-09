@@ -17,7 +17,7 @@ import {
   findLinks, needsQuickCheck, toAgentMarkdown, toGatherInput, getSummaryKey, canStartGather, formatAgo, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, toSummaryText, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
-  toSteps, getStepElapsedMs,
+  toSteps, getStepElapsedMs, formatStepTime,
 } from "./state.js";
 import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, loadGather, runGather, pasteIntoAgent,
@@ -712,10 +712,11 @@ export class ContextView {
     return h_flex().id(`context-step-${index}`).relative().flex_none().py(3).gap(8).items_start()
       .child(div().absolute().left(-STEP_INDENT).top(4).child(this.stepMark({ status: step.status, canMove })))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(12.5).line_height(1.4).text_color(titleColor).when(isCurrent, (el) => el.font_medium()).child(step.title))
+        .child(div().text_size(12.5).line_height(1.4).text_color(titleColor).when(isCurrent, (el) => el.font_medium())
+          .child(step.count > 1 ? `${step.title} ×${step.count}` : step.title))
         .when(Boolean(step.why), (el) => el.child(div().text_size(11.5).line_height(1.4).text_color(palette(t).warning).child(step.why))))
       .when(elapsed !== null, (el) => el.child(div().flex_none().pt(1).font_family(MONO_FONT).text_size(11)
-        .text_color(step.status === "doing" ? t.accent : t.dim).child(formatElapsed(elapsed ?? 0))));
+        .text_color(step.status === "doing" ? t.accent : t.dim).child(formatStepTime(elapsed ?? 0))));
   }
 
   // A step's mark, on the panel's background so it covers the line.

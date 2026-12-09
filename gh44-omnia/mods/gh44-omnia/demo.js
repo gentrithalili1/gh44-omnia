@@ -263,10 +263,10 @@ const DEMO_TRANSCRIPT = {
     prompt: `Pick up ${DEMO_TICKET}: the promo code is lost after a failed 3DS payment`,
     promptAt: Date.now() - 14 * MINUTE_MS,
     events: [
-      { title: "Read the checkout store and the 3DS return path", at: Date.now() - 13 * MINUTE_MS },
-      { title: "The promo code is cleared when the payment fails", at: Date.now() - 9 * MINUTE_MS },
-      { title: "Keep the promo code on retry", at: Date.now() - 6 * MINUTE_MS },
-      { title: "Run the cart tests", at: Date.now() - 2 * MINUTE_MS },
+      { title: "Read the checkout store and the 3DS return path", at: Date.now() - 13 * MINUTE_MS, count: 1 },
+      { title: "The promo code is cleared when the payment fails", at: Date.now() - 9 * MINUTE_MS, count: 1 },
+      { title: "Keep the promo code on retry", at: Date.now() - 6 * MINUTE_MS, count: 1 },
+      { title: "Run the cart tests", at: Date.now() - 2 * MINUTE_MS, count: 1 },
     ],
   },
 };

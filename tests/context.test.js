@@ -12,7 +12,7 @@ import {
   countPullRequestsToFix, toPromptNeedle, findPromptRow, countLaterSamePrompts, toTypedPrompt, getNewRows, countPromptRows, readPromptPage, NO_TRANSCRIPT,
   canStartGather, readGather, toGatherInput, getSummaryKey, isSummaryKey, toAgentMarkdown, formatAgo, toAgentCommand, toCatchUpPrompt, getLinkRowActions, readSendFailure,
 } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
-import { readWork, toSteps, getStepElapsedMs, MAX_STEPS, NO_WORK } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
+import { readWork, toSteps, getStepElapsedMs, formatStepTime, MAX_STEPS, NO_WORK } from "../gh44-omnia/mods/gh44-omnia/context/state.js";
 import {
   buildGatherPrompt, parseGather, toGatherOutcome, GATHER_TIMEOUT_MS, GATHER_MODEL, GATHER_ARGS,
 } from "../gh44-omnia/mods/gh44-omnia/context/service/gather.mjs";
@@ -881,9 +881,9 @@ test("readWork keeps the last prompt and what the agent did after it: its notes'
     prompt: "/gh44-clarify THU-5091",
     promptAt: Date.parse("2026-12-08T11:00:00.000Z"),
     events: [
-      { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z") },
-      { title: "Ticket read; now checking the 4 flag branches", at: Date.parse("2026-12-08T11:00:10.000Z") },
-      { title: "Run /grilling", at: Date.parse("2026-12-08T11:00:20.000Z") },
+      { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z"), count: 1 },
+      { title: "Ticket read; now checking the 4 flag branches", at: Date.parse("2026-12-08T11:00:10.000Z"), count: 1 },
+      { title: "Run /grilling", at: Date.parse("2026-12-08T11:00:20.000Z"), count: 1 },
     ],
   });
 });
@@ -903,13 +903,13 @@ test("readWork: a note from another agent is a prompt; Claude Code's own notices
 });
 
 test("toSteps: Started first, the newest running while the agent works, blocked while it needs you, done otherwise", () => {
-  const work = { prompt: "/gh44-clarify THU-5091", promptAt: 1000, events: [{ title: "Read the ticket", at: 2000 }, { title: "Ask about the flag", at: 5000 }] };
+  const work = { prompt: "/gh44-clarify THU-5091", promptAt: 1000, events: [{ title: "Read the ticket", at: 2000, count: 1 }, { title: "Ask about the flag", at: 5000, count: 2 }] };
   const working = toSteps({ work, agentStatus: "working" });
   assert.equal(working.hidden, 0);
   assert.deepEqual(working.steps, [
-    { title: "Started: /gh44-clarify THU-5091", status: "done", why: "", startedAt: 1000, endedAt: 2000 },
-    { title: "Read the ticket", status: "done", why: "", startedAt: 2000, endedAt: 5000 },
-    { title: "Ask about the flag", status: "doing", why: "", startedAt: 5000, endedAt: null },
+    { title: "Started: /gh44-clarify THU-5091", status: "done", why: "", count: 1, startedAt: 1000, endedAt: 2000 },
+    { title: "Read the ticket", status: "done", why: "", count: 1, startedAt: 2000, endedAt: 5000 },
+    { title: "Ask about the flag", status: "doing", why: "", count: 2, startedAt: 5000, endedAt: null },
   ]);
   const blocked = toSteps({ work, agentStatus: "blocked" }).steps.at(-1);
   assert.equal(blocked?.status, "blocked");
@@ -920,7 +920,7 @@ test("toSteps: Started first, the newest running while the agent works, blocked 
 });
 
 test("toSteps keeps Started and the newest steps, and counts the ones left out between them", () => {
-  const events = Array.from({ length: MAX_STEPS + 3 }, (_, i) => ({ title: `Step ${i + 1}`, at: i + 2 }));
+  const events = Array.from({ length: MAX_STEPS + 3 }, (_, i) => ({ title: `Step ${i + 1}`, at: i + 2, count: 1 }));
   const { steps, hidden } = toSteps({ work: { prompt: "go", promptAt: 1, events }, agentStatus: "working" });
   assert.equal(steps.length, MAX_STEPS);
   assert.equal(hidden, 4);
@@ -932,11 +932,34 @@ test("toSteps keeps Started and the newest steps, and counts the ones left out b
 test("getStepElapsedMs: a done step's duration, a running or blocked one's time so far, none for to do", () => {
   const now = 100_000;
   /** @param {Partial<import("../gh44-omnia/mods/gh44-omnia/context/state.js").Step>} step */
-  const at = (step) => getStepElapsedMs({ step: { title: "x", status: "todo", why: "", startedAt: null, endedAt: null, ...step }, now });
+  const at = (step) => getStepElapsedMs({ step: { title: "x", status: "todo", why: "", count: 1, startedAt: null, endedAt: null, ...step }, now });
   assert.equal(at({ status: "done", startedAt: 10_000, endedAt: 70_000 }), 60_000);
   assert.equal(at({ status: "doing", startedAt: 40_000 }), 60_000);
   assert.equal(at({ status: "blocked", startedAt: 90_000 }), 10_000);
   assert.equal(at({ status: "todo" }), null);
   assert.equal(at({ status: "doing" }), null, "no start, no time");
   assert.equal(at({ status: "done", startedAt: 10_000 }), null, "no end, no time");
+});
+
+test("readWork folds a step done again into its newest place, with a count", () => {
+  const text = [
+    promptLine({ text: "wait for the child", at: "2026-12-08T11:00:00.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:01.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Read the child's result" })], at: "2026-12-08T11:00:02.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:03.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Read the child's result" })], at: "2026-12-08T11:00:04.000Z" }),
+    assistantLine({ parts: [call("Bash", { description: "Wait for the child" })], at: "2026-12-08T11:00:05.000Z" }),
+  ].join("\n");
+  assert.deepEqual(readWork(text).events, [
+    { title: "Read the child's result", at: Date.parse("2026-12-08T11:00:04.000Z"), count: 2 },
+    { title: "Wait for the child", at: Date.parse("2026-12-08T11:00:05.000Z"), count: 3 },
+  ]);
+});
+
+test("formatStepTime shows seconds under a minute, then minutes and hours", () => {
+  assert.equal(formatStepTime(0), "1s");
+  assert.equal(formatStepTime(12_400), "12s");
+  assert.equal(formatStepTime(59_400), "59s");
+  assert.equal(formatStepTime(60_000), "1m");
+  assert.equal(formatStepTime(2 * 60 * 60_000), "2h");
 });

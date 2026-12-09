@@ -170,20 +170,64 @@ install_commands() {
   ui_ok commands "$(cd "$from" && ls omnia-* | grep -v lib | paste -sd ' ' -)"
 }
 
-# Omnia's rule for agents in Herdr (child agents, new work, leads) in ~/.claude/rules.
-install_rules() {
-  local rules_home="${CLAUDE_RULES_HOME:-$HOME/.claude/rules}" rule target
-  mkdir -p "$rules_home"
-  for rule in "$ENTRY"/rules/*.md; do
-    target="$rules_home/$(basename "$rule")"
-    if [ -e "$target" ] && [ ! -L "$target" ] && ! grep -q "^# Omnia" "$target"; then
-      ui_fail "$(basename "$rule")" "$target is not Omnia's"
-      return 1
-    fi
-    rm -f "$target"
-    if [ "$IS_DEV" = 1 ]; then ln -s "$rule" "$target"; else cp "$rule" "$target"; fi
+# Omnia's rules for agents in Herdr (child agents, new work, leads) reach Claude through a
+# SessionStart hook in ~/.claude/settings.json that runs omnia-rules: nothing goes in ~/.claude/rules.
+# The hook is found by its command's name, so a second run, or one from another checkout, updates it.
+OMNIA_RULES_HOOK="omnia-rules"
+OMNIA_RULES_HOOK_TIMEOUT=5
+
+# Adds the SessionStart hook, or points it at $1, keeping every other hook. A copy of the settings
+# as they were is kept beside them when they change.
+add_rules_hook() {
+  local script=$1 settings="${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}" tmp
+  if [ -L "$settings" ]; then
+    ui_warn "rules hook" "skipped: $(short_path "$settings") is a link, add the SessionStart hook by hand"
+    STILL_TO_DO+=("Add a SessionStart hook that runs $script to Claude's settings")
+    return 0
+  fi
+  mkdir -p "$(dirname "$settings")"
+  [ -f "$settings" ] || echo "{}" > "$settings"
+  if ! jq -e 'type == "object"' "$settings" > /dev/null 2>&1; then
+    ui_fail "rules hook" "$settings is not valid JSON"
+    ui_hint "Fix it, then run this again"
+    return 1
+  fi
+  tmp=$(mktemp)
+  jq --indent 2 --arg name "$OMNIA_RULES_HOOK" --arg command "\"$script\"" \
+    --argjson timeout "$OMNIA_RULES_HOOK_TIMEOUT" '
+    def ours: (.command // "") | test("(^|/)" + $name + "\"?$");
+    if [.hooks.SessionStart[]?.hooks[]? | select(ours)] | length > 0
+    then .hooks.SessionStart |= map(.hooks |= map(if ours then .command = $command else . end))
+    else .hooks.SessionStart = ((.hooks.SessionStart // []) + [{hooks: [{type: "command", command: $command, timeout: $timeout}]}])
+    end' "$settings" > "$tmp"
+  if jq -e . "$settings" | cmp -s - <(jq -e . "$tmp"); then
+    rm -f "$tmp"
+  else
+    cp "$settings" "$settings.bak-$STAMP"
+    mv "$tmp" "$settings"
+    ui_ok "kept your settings.json as settings.json.bak-$STAMP"
+  fi
+  ui_ok "rules hook" "SessionStart runs $(short_path "$script")"
+}
+
+# The rule earlier setups linked into ~/.claude/rules: gone, but only a link into a gh44-omnia checkout.
+remove_former_rules() {
+  local rules_home="${CLAUDE_RULES_HOME:-$HOME/.claude/rules}" target
+  for target in "$rules_home"/omnia-*.md; do
+    [ -L "$target" ] || continue
+    case "$(readlink "$target")" in */gh44-omnia/rules/*) rm "$target" ;; esac
   done
-  ui_ok rules "$(cd "$ENTRY/rules" && ls | paste -sd ' ' -)"
+}
+
+install_rules() {
+  local from="$ENTRY"
+  if [ "$IS_DEV" != 1 ]; then
+    from="${OMNIA_SHARE_HOME:-$HOME/.local/share/gh44-omnia}"
+    rm -rf "$from/rules"
+    cp -R "$ENTRY/rules" "$from/rules"
+  fi
+  add_rules_hook "$from/bin/$OMNIA_RULES_HOOK"
+  remove_former_rules
 }
 
 install_themes() {

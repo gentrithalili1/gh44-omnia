@@ -225,7 +225,9 @@ test("the naming call is a bare Haiku call with the task last", () => {
 
 test("why a worktree: a ticket in the task or an attached PR, nothing for plain words", () => {
   assert.equal(getWorkLinkReason("fix THU-5022 now"), "THU-5022 in the task");
-  assert.equal(getWorkLinkReason("https://github.com/acme/web/pull/7"), "PR #7 attached");
+  // A PR alone stays in the main checkout: most reviews run there.
+  assert.equal(getWorkLinkReason("/gh44-code-review https://github.com/acme/web/pull/7"), null);
+  assert.equal(getWorkLinkReason("THU-1 https://github.com/acme/web/pull/7"), "THU-1 in the task");
   assert.equal(getWorkLinkReason("how does caching work?"), null);
 });
 

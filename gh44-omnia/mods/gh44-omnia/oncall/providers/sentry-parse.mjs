@@ -1,5 +1,6 @@
 // Sentry's answers as On-call alerts, orgs and projects, and the query that lists issues.
 // Pure, so tests/ can load it; providers/sentry.mjs makes the calls.
+import { toRecord, toText, toNumber } from "../../guards.js";
 
 // Errors only: Sentry also files metric alerts, performance and uptime issues with level:error.
 const ISSUE_QUERY = "is:unresolved issue.category:error";
@@ -15,15 +16,6 @@ const PROMPT_TAGS = ["url", "transaction", "browser", "os", "release", "environm
 /** @typedef {import("./contract.js").EventContext} EventContext */
 /** @typedef {import("../config.js").Org} Org */
 
-/** @param {unknown} value @returns {Record<string, any>} */
-const toRecord = (value) => (value && typeof value === "object" && !Array.isArray(value) ? /** @type {Record<string, any>} */ (value) : {});
-/** @param {unknown} value */
-const toText = (value) => (typeof value === "string" ? value : "");
-/** @param {unknown} value */
-const toCount = (value) => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
-};
 const KINDS = ["new", "regressed", "escalating", "ongoing"];
 
 /** @param {unknown} substatus @returns {AlertKind} */
@@ -48,8 +40,8 @@ export function toAlert(raw) {
     kind: toKind(issue.substatus),
     firstSeen: toText(issue.firstSeen),
     lastSeen: toText(issue.lastSeen),
-    count: toCount(issue.count),
-    userCount: toCount(issue.userCount),
+    count: toNumber(issue.count),
+    userCount: toNumber(issue.userCount),
     isUnhandled: issue.isUnhandled === true,
   };
 }

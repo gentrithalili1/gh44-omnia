@@ -13,6 +13,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { buildHeadlinePrompt, readHeadlineAnswer, readHeadlineUsage, isAgentKey } from "../state.js";
 import { runClaude, takeInputFile } from "./claude.mjs";
+import { toMessage } from "../../guards.js";
 
 export const HEADLINE_MODEL = "claude-haiku-5-5";
 const HEADLINE_TIMEOUT_MS = 30_000;
@@ -103,7 +104,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   try {
     process.stdout.write(`${JSON.stringify(await main())}\n`);
   } catch (error) {
-    process.stdout.write(`${JSON.stringify({ status: "error", message: error instanceof Error ? error.message : String(error) })}\n`);
+    process.stdout.write(`${JSON.stringify({ status: "error", message: toMessage(error) })}\n`);
     process.exit(1);
   }
 }

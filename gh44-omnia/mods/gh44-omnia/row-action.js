@@ -5,6 +5,8 @@ import {
 } from "./settings.js";
 import { isMyPullRequest, getUnresolvedThreads, getReplies, isRepliedTo, PRIORITY_OPTIONS, UNASSIGNED } from "./filters.js";
 import { getDecidedBy } from "./oncall/decisions.js";
+import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "./time.js";
+import { plural } from "./guards.js";
 
 /** @typedef {import("herdr").Status} AgentStatus */
 /** @typedef {{ status: AgentStatus, tabName: string, since: number | null }} RowAgent */
@@ -24,10 +26,6 @@ import { getDecidedBy } from "./oncall/decisions.js";
  *   status: RowStatus | null, url: string | null }} RowAction
  */
 
-const SECOND_MS = 1_000;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
 // Herdr's typings give no unit for a tab's working_since and changed_at. Below this they can only
@@ -319,9 +317,6 @@ export const formatClock = ({ at, now }) => {
   const time = `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
   return date.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[date.getMonth()]} ${date.getDate()} ${time}`;
 };
-
-/** @param {{ count: number, word: string }} params */
-const plural = ({ count, word }) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // An On-call row's meta facts, only those it has: new (unseen), when it was decided ("14:32 (2h ago)"),
 // its project, a regression, events and users.
@@ -863,6 +858,8 @@ export function getRowDetails({ row, skills, menu, agent, worktree, repoMain, ma
 
 // Where a row's New agent box starts: a new worktree on the row's branch when the case runs there
 // (or asks), or when the repo has no space open; else the repo's own space, then the focused one.
+// A review skill reads the PR with gh and never checks it out: it stays in the main checkout (the
+// repo's space, else none, so it opens in the repo's folder) unless the row already has a worktree.
 // The task is the skill on the row's ref (a review skill gets the PR's).
 /**
  * @param {{ skill: string, role: import("./settings.js").SkillRole, place: string,
@@ -873,9 +870,11 @@ export const getRowBoxStart = ({ skill, role, place, target, repoSpace, focusedS
   const ref = role === "review" && target.prRef ? target.prRef : target.ref;
   const branch = target.branch ?? target.prBranch ?? null;
   const canWorktree = Boolean(target.worktree || (target.branch && target.main));
-  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  const isReview = role === "review";
+  const isWorktree = canWorktree && (place === "worktree" || (!isReview && (place === "ask" || !repoSpace)));
+  const space = isReview ? repoSpace : repoSpace ?? focusedSpace;
   return {
     task: `/${skill} ${ref}`, branch, repo: target.main ?? target.folder ?? null, canWorktree, worktreeName: target.folderName ?? branch,
-    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : repoSpace ?? focusedSpace,
+    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : space,
   };
 };

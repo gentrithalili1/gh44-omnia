@@ -4,6 +4,8 @@
 // Pure, so tests/ can load it without Herdr.
 import { formatElapsed } from "../row-action.js";
 import { ASK_ACTION, getAskPrompt } from "../settings.js";
+import { toRecord, toText, toCount } from "../guards.js";
+import { SECOND_MS, MINUTE_MS, DAY_MS } from "../time.js";
 
 // A Linear key: 2 to 6 letters, a dash, a number ("WEB-412").
 const WHOLE_TICKET_ID = /^[A-Z]{2,6}-\d+$/;
@@ -25,14 +27,9 @@ const SLASH_COMMAND = /^\s*<command-(?:name|message|args)>/;
 const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 // The link.* label value for "not this one".
 const UNLINKED = "none";
-const SECOND_MS = 1000;
 
-/** @param {unknown} value @returns {Record<string, any>} */
-const toRecord = (value) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
 /** @param {unknown} value @returns {any[]} */
 const toList = (value) => (Array.isArray(value) ? value : []);
-/** @param {unknown} value */
-const toText = (value) => (typeof value === "string" ? value : "");
 
 /** @typedef {{ id: string, url: string | null }} TicketRef */
 /** @typedef {{ url: string, repo: string, number: number }} PullRequestLink */
@@ -333,7 +330,6 @@ export function needsQuickCheck({ checks, key, now, loading }) {
 // A saved read, by thread URL: kept for good, or failed (tried again a day later).
 /** @typedef {({ status: "success" } & SlackThreadInfo) | { status: "failed", failedAt: number }} SlackReadEntry */
 
-const DAY_MS = 24 * 60 * 60 * SECOND_MS;
 const SLACK_CHANNEL = /^(#[\w.-]{1,80}|DM with [^"\n]{1,60}|group DM)$/;
 const MAX_SLACK_CHANNEL = 90;
 const MAX_SLACK_ANSWER = 2_000;
@@ -469,8 +465,6 @@ export function toAppUrl({ url, slackTeams }) {
   const team = slack ? slackTeams[slack[1]] : undefined;
   return slack && team ? `slack://channel?team=${team}&id=${slack[2]}&message=${slack[3]}.${slack[4]}` : null;
 }
-
-const MINUTE_MS = 60_000;
 
 // ---------- headline ----------
 
@@ -623,9 +617,6 @@ export function readHeadline(saved) {
  * @typedef {{ inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheWriteTokens: number }} HeadlineUsage
  * @typedef {{ at: string, key: string, status: "success" | "error", costUsd: number | null, usage: HeadlineUsage | null }} HeadlineRun
  */
-
-/** @param {unknown} value */
-const toCount = (value) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
 
 // claude -p's `usage` object as HeadlineUsage; null when there is none.
 /** @param {unknown} usage @returns {HeadlineUsage | null} */

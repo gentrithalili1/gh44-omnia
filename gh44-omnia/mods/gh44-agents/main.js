@@ -3865,7 +3865,7 @@ export default class Agents extends View {
     this.prSwitch = null;
   }
 
-  // The worktree a ticket or PR link turned on: × goes to the main checkout; the hint then turns it back on.
+  // The worktree a ticket turned on: × goes to the main checkout; the hint then turns it back on.
   handleWorktreeOff() {
     this.checkoutPick = MAIN_CHECKOUT;
     this.worktreeOffFor = this.worktreeReason();
@@ -4011,7 +4011,7 @@ export default class Agents extends View {
     return this.repo || AUTO_REPO;
   }
 
-  // Why a new worktree is the default: the row's case, or a ticket or PR link in the task.
+  // Why a new worktree is the default: the row's case, or a ticket in the task.
   worktreeReason() {
     if (this.rowStart) return this.rowWorktree ? `${this.rowStart.target?.label ?? "the row"}` : null;
     return getWorkLinkReason(this.taskInput.value());

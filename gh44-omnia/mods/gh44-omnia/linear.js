@@ -3,6 +3,8 @@
 // shows in the process list.
 import { exec, appHome, readTextFile, writeTextFile } from "herdr";
 import { buildIssueFilter } from "./filters.js";
+import { parseJson } from "./find-program.js";
+import { toMessage } from "./guards.js";
 
 const ISSUE_LIMIT = 100;
 
@@ -76,18 +78,6 @@ const getKeyFile = () => `${getKeyFolder()}/linear-key`;
 const AUTH_ERROR = "AUTHENTICATION_ERROR";
 
 /** @typedef {{ status: "error", reason: "auth" | "failed", message?: string }} LinearError */
-
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
-
-/** @param {string} text */
-const parseJson = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
 
 // reason "auth": no key, or Linear turned it down (its message says why).
 /**

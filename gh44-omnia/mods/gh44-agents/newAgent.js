@@ -124,11 +124,10 @@ export const getPrRepoSwitch = ({ task, repo, dismissed = null }) => {
   return prRepo && repo !== AUTO_REPO && prRepo !== repo && prRepo !== dismissed ? prRepo : null;
 };
 
-// Why a task gets a new worktree: a ticket in it or an attached PR (a token whose text is its link); null for plain words.
+// Why a task gets a new worktree: a ticket in it; null for plain words or a PR alone (reviews run in
+// the main checkout; pick + new worktree to address one on its branch).
 /** @param {string} task @returns {string | null} */
 export const getWorkLinkReason = (task) => {
-  const pr = task.match(PR);
-  if (pr) return `PR #${pr[2]} attached`;
   const ticket = getTicket(task);
   return ticket ? `${ticket} in the task` : null;
 };

@@ -1,5 +1,6 @@
 // The On-call tab's view of the service's decisions: today's numbers, what needs you, search.
 // Pure, so tests/ can load it without Herdr.
+import { HOUR_MS, DAY_MS } from "../time.js";
 
 /** @typedef {import("./service/triage.mjs").Decision} Decision */
 /** @typedef {"attention" | "all" | "filtered"} OncallViewId */
@@ -40,7 +41,7 @@ export const SEEN_OPTIONS = [
   { value: "seen", label: "Seen" },
 ];
 /** @type {Record<OncallTime, number>} */
-const TIME_WINDOW_MS = { any: Number.POSITIVE_INFINITY, "1h": 3_600_000, "24h": 86_400_000, "7d": 7 * 86_400_000 };
+const TIME_WINDOW_MS = { any: Number.POSITIVE_INFINITY, "1h": HOUR_MS, "24h": DAY_MS, "7d": 7 * DAY_MS };
 
 /** @param {unknown} saved @returns {Decision[]} */
 export function readDecisions(saved) {

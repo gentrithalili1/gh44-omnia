@@ -1,7 +1,8 @@
 // Self-update for a gallery install: which release is newest, whether to check or toast, and
 // which mod folders a release replaces. Pure.
+import { DAY_MS } from "./time.js";
 
-export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = DAY_MS;
 
 // "<sha>\trefs/tags/v1.2.3" from git ls-remote --tags.
 const VERSION_TAG = /refs\/tags\/v(\d+\.\d+\.\d+)$/;

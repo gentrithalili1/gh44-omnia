@@ -10,6 +10,7 @@
 #   --name <name>               its name until Claude names the session (default: the branch)
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
 #   --notify-lead               send a new lead its brief with hc send (Omnia started the child, not the lead)
+# The child types a one-line alert into this agent when a turn ends (omnia-alert).
 # Give the task here, so it is the first message. Prints the child's address (t7): follow it with
 # hc read, hc wait and hc send. It keeps running when its parent ends.
 set -euo pipefail
@@ -65,7 +66,12 @@ read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
   'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
 
-cmd=("${OMNIA_CLAUDE[@]}")
+# The child alerts its lead when a turn ends or it waits on a permission (omnia-alert).
+here=$(dirname "$(readlink -f "$0")")
+alert=$(jq -nc --arg c "\"$here/omnia-alert\"" \
+  '{hooks: {Stop: [{hooks: [{type: "command", command: $c, timeout: 10}]}],
+    Notification: [{matcher: "permission_prompt", hooks: [{type: "command", command: $c, timeout: 10}]}]}}')
+cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
 [ -n "$task" ] && cmd+=("$task")
@@ -73,7 +79,6 @@ args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "h
 [ -n "$name" ] && args+=(--name "$name")
 # Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in
 # one row of equal widths below it now, and its watcher again whenever one opens or ends.
-here=$(dirname "$(readlink -f "$0")")
 nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
 "$here/omnia-row" "$parent" "$address" || printf 'Could not lay out the tab of %s\n' "$parent" >&2

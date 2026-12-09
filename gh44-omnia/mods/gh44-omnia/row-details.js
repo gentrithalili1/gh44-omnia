@@ -7,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay } from "herdr";
 import { icon, palette, MONO_FONT } from "./ui.js";
-import { dialogHeader, dialogSection, dialogFooter, toneText } from "./controls.js";
+import { dialogHeader, dialogSection, dialogFooter, toneText, toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT } from "./controls.js";
 import { reportBody } from "./oncall/report-body.js";
 
 export const ROW_DETAILS_DIALOG = "row-details";
@@ -16,11 +16,8 @@ const DIALOG_MAX_HEIGHT = 700;
 // A row with a report opens wide and tall, for the report to read.
 const REPORT_DIALOG_WIDTH = 760;
 const REPORT_DIALOG_HEIGHT = 800;
-const HEADER_HEIGHT = 84;
-const SECTION_CHROME_HEIGHT = 38;
 const ACTION_ROW_HEIGHT = 32;
 const FACT_ROW_HEIGHT = 22;
-const FOOTER_HEIGHT = 44;
 const FACT_LABEL_WIDTH = 96;
 
 // links: pages to open (a link entry, url null, is left out). reportPath: an On-call row's triage
@@ -45,9 +42,9 @@ const getDialogHeight = (details) => {
   if (details.reportPath) return REPORT_DIALOG_HEIGHT;
   const actions = getMorePages(details).length;
   const sections = [details.status.length, ...(details.agent ? [details.agent.length] : [])];
-  const height = HEADER_HEIGHT + (actions > 0 ? SECTION_CHROME_HEIGHT + actions * ACTION_ROW_HEIGHT : 0)
-    + sections.reduce((sum, rows) => sum + SECTION_CHROME_HEIGHT + rows * FACT_ROW_HEIGHT, 0) + FOOTER_HEIGHT;
-  return Math.min(DIALOG_MAX_HEIGHT, height);
+  const bodyHeight = (actions > 0 ? DIALOG_SECTION_CHROME_HEIGHT + actions * ACTION_ROW_HEIGHT : 0)
+    + sections.reduce((sum, rows) => sum + DIALOG_SECTION_CHROME_HEIGHT + rows * FACT_ROW_HEIGHT, 0);
+  return toDialogHeight({ bodyHeight, maxHeight: DIALOG_MAX_HEIGHT });
 };
 
 /** @param {RowDetailsProps} details */

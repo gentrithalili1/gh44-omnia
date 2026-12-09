@@ -37,7 +37,7 @@ const STATES = [
 ];
 /** @type {Record<import("./crew.js").CrewStyle, string>} */
 const SUBTITLES = {
-  minimal: "Every agent is a ring around a small core: the ring shows its state.",
+  minimal: "Every agent is a status disc: its colour and mark show its state.",
   astronaut: "Every agent is the same Pilot: its face and the badge bottom right show its state.",
 };
 // A space's mark by its loudest live agent's status.
@@ -116,7 +116,7 @@ export class OmniaIconsDialog {
           children: [
             toggleRow({ id: "omnia-icons-on", label: "Use Omnia icons", help: "Off: each program's own icon.", isOn, onToggle: () => toggleOmniaIcons() }),
             controlRow({
-              id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.",
+              id: "omnia-icons-style", label: "Style", help: "Minimalist: a status disc. Astronaut: a small Pilot.",
               control: segmented({ id: "crew-style", options: CREW_STYLES, picked: options.style, onPick: (style) => setCrewOptions({ style }) }),
             }),
           ],

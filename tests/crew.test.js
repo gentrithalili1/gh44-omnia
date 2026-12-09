@@ -76,9 +76,9 @@ test("a layer is stroked exactly when its art has strokes, so fill-only art keep
   }
 });
 
-test("Minimalist is the default: a ring around a core; the arc spins working, the ring pulses needs you, a check done, an x error, dashed closed", () => {
+test("Minimalist is the default: a muted ring idle, an arc spinning around a dot working, a solid disc with a white ! (pulsing), check or x, dashed closed", () => {
   assert.deepEqual(getCrewIcon({ state: "working", role: "agent" }), ring({ state: "working", role: "agent" }));
-  const marks = { idle: ["ring-idle", "ring-core"], working: ["ring", "ring-arc", "ring-core"], needs: ["ring-needs", "ring-core"], done: ["ring", "ring-check"], error: ["ring", "ring-x"], closed: ["ring-closed", "ring-core-closed"] };
+  const marks = { idle: ["ring"], working: ["ring", "ring-arc", "ring-dot"], needs: ["ring-disc", "ring-bang"], done: ["ring-disc", "ring-check"], error: ["ring-disc", "ring-x"], closed: ["ring-closed", "ring-core-closed"] };
   for (const state of STATES) for (const role of ROLES) {
     const icon = ring({ state, role });
     assert.deepEqual(names(icon.body), [...marks[state], ...(role === "lead" ? ["ring-crown"] : [])], `${state}/${role}`);
@@ -86,7 +86,8 @@ test("Minimalist is the default: a ring around a core; the arc spins working, th
   }
   assert.deepEqual(names(moving(ring({ state: "working", role: "agent" }))), ["ring-arc"]);
   assert.deepEqual(ring({ state: "working", role: "agent" }).body[1].motions, [{ prop: "spin", period: 1100 }]);
-  assert.equal(moving(ring({ state: "needs", role: "agent" }))[0].motions[0].prop, "opacity");
+  assert.deepEqual(moving(ring({ state: "needs", role: "agent" })).map((l) => l.motions[0].prop), ["opacity", "opacity"]);
+  for (const state of ["needs", "done", "error"]) assert.equal(ring({ state, role: "agent" }).body[1].tone, "ink", state);
   for (const state of ["idle", "done", "error", "closed"]) assert.deepEqual(moving(ring({ state, role: "lead" })), [], state);
   assert.equal(ring({ state: "closed", role: "lead" }).body.find((l) => l.name === "ring-crown").opacity, 0.5);
 });
@@ -301,11 +302,11 @@ test("a lead's crown is gold in both styles, the Astronaut's with a glint that t
   assert.equal(getFamilyColors(light).leads, "#c99a06");
 });
 
-test("Minimalist's colours: the ring in the state's colour; the core muted idle, the foreground working, orange needs you", () => {
-  assert.equal(getCrewColors(dark, { state: "idle", style: "minimal" }).core, dark.muted);
-  assert.equal(getCrewColors(dark, { state: "working", style: "minimal" }).core, dark.foreground);
+test("Minimalist's colours: the disc in the state's colour, its mark white, the idle ring muted", () => {
+  assert.equal(getCrewColors(dark, { state: "idle", style: "minimal" }).rest, dark.muted);
+  assert.equal(getCrewColors(dark, { state: "done", style: "minimal" }).ink, "#ffffff");
   assert.equal(getCrewColors(dark, { state: "working", style: "minimal" }).state, "#5b9cff");
-  assert.equal(getCrewColors(light, { state: "needs", style: "minimal" }).core, "#c85a00");
+  assert.equal(getCrewColors(light, { state: "needs", style: "minimal" }).state, "#c85a00");
   assert.equal(getCrewColors(dark, { state: "closed", style: "minimal" }).state, dark.unknown);
 });
 

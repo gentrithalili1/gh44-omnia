@@ -80,6 +80,7 @@ const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
 // A done step's tint behind its check.
 const DONE_TINT = 0.18;
 const MARK = 14;
+const NOW_DOT = 6;
 
 // Kept at module scope, so a new panel copy shows the last answers at once.
 const state = {
@@ -704,13 +705,13 @@ export class ContextView {
         .child(formatShortElapsed(line.elapsedMs ?? 0))));
   }
 
-  // One task of the agent's work, from the headline: done, the one it is on now, or next. Now spins
-  // only while the agent works, and shows the alert while it needs you.
+  // One task of the agent's work, from the headline: done, the one it is on now, or next. Now is a still
+  // accent ring (the live line above carries the spinner), the alert while the agent needs you.
   /** @param {{ task: import("./state.js").HeadlineTask, index: number, status: import("herdr").Status | null, canMove: boolean }} params */
   taskRow({ task, index, status, canMove }) {
     const t = themeColors();
     const isNow = task.status === "now";
-    const mark = task.status === "done" ? "done" : isNow && status === "working" ? "doing" : isNow && status === "blocked" ? "blocked" : "todo";
+    const mark = task.status === "done" ? "done" : isNow && status === "blocked" ? "blocked" : isNow ? "now" : "todo";
     return h_flex().id(`context-task-${index}`).gap(8).items_start().min_w(0)
       .child(div().flex_none().pt(1).child(this.mark({ status: mark, canMove })))
       .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4)
@@ -718,14 +719,15 @@ export class ContextView {
         .when(isNow, (el) => el.font_medium()).child(task.title));
   }
 
-  // A state's mark: a ring to do, the spinner running, a check on a soft tint done, the alert ring
-  // while it needs you. With Reduce Motion on, nothing moves.
-  /** @param {{ status: "todo" | "doing" | "done" | "blocked", canMove: boolean }} params */
+  // A state's mark: a ring to do, an accent ring with a dot for the task on now, the spinner running, a
+  // check on a soft tint done, the alert ring while it needs you. With Reduce Motion on, nothing moves.
+  /** @param {{ status: "todo" | "now" | "doing" | "done" | "blocked", canMove: boolean }} params */
   mark({ status, canMove }) {
     const t = themeColors();
     const box = div().size(MARK).flex().items_center().justify_center().rounded(MARK).bg(t.background);
     switch (status) {
-      case "todo": return box.border(1.5).border_color(t.dim).tooltip("To do");
+      case "todo": return box.border(1.5).border_color(t.dim).tooltip("Next");
+      case "now": return box.border(1.5).border_color(t.accent).tooltip("Now").child(div().size(NOW_DOT).rounded(NOW_DOT).bg(t.accent));
       case "doing": {
         const spinner = svg(SPINNER_ICON).size(MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);

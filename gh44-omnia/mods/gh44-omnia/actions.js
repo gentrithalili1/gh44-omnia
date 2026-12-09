@@ -227,6 +227,13 @@ export async function startSkill({ skill, target, role = "other", isWorktree = f
   if (isWorktree && (target.worktree || (target.branch && target.main))) {
     return startInWorktree({ target, name, prompt });
   }
+  // A review with no space picked: the repo's main checkout, in its space or a new one there.
+  const reviewFolder = role === "review" && !pickedSpace && !target.folder ? target.main ?? null : null;
+  if (reviewFolder) {
+    openFolderTab({ name, folder: reviewFolder, argv: claude, focus: !isBackground });
+    if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
+    return reviewFolder;
+  }
   run("tab.new", { name, space: space?.id, argv: claude, focus: !isBackground, ...(target.folder && !pickedSpace ? { folder: target.folder } : {}) });
   if (isBackground) notify({ title: `Started ${name}`, body: "Running in the background. Herdr tells you when it needs you or is done.", level: "info" });
   return (target.folder && !pickedSpace ? target.folder : space?.folder) ?? null;

@@ -678,3 +678,14 @@ test("a row's New agent box: a review skill gets the PR, and a PR's branch names
   assert.equal(start.branch, "omnia/context-tab");
   assert.equal(start.canWorktree, false);
 });
+
+test("a row's New agent box: a ticket's review stays in the main checkout, never a new worktree", () => {
+  const ticket = { ref: "THU-5022", prRef: "https://x/pull/41", label: "THU-5022", branch: "thu-5022", folderName: "THU-5022", main: "/repo" };
+  const box = (params) => getRowBoxStart({ skill: "gh44-code-review", role: "review", place: "here", target: ticket, repoSpace: "s-repo", focusedSpace: "s-other", ...params });
+  assert.deepEqual([box({}).where, box({}).space], ["space", "s-repo"]);
+  // No space on the repo: none picked, so it opens in the repo's folder, not another repo's space.
+  assert.deepEqual([box({ repoSpace: null }).where, box({ repoSpace: null }).space], ["space", null]);
+  assert.equal(box({ place: "ask" }).where, "space");
+  // The ticket already has a worktree: the review runs there.
+  assert.equal(box({ place: "worktree" }).where, "worktree");
+});

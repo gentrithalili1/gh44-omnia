@@ -863,6 +863,8 @@ export function getRowDetails({ row, skills, menu, agent, worktree, repoMain, ma
 
 // Where a row's New agent box starts: a new worktree on the row's branch when the case runs there
 // (or asks), or when the repo has no space open; else the repo's own space, then the focused one.
+// A review skill reads the PR with gh and never checks it out: it stays in the main checkout (the
+// repo's space, else none, so it opens in the repo's folder) unless the row already has a worktree.
 // The task is the skill on the row's ref (a review skill gets the PR's).
 /**
  * @param {{ skill: string, role: import("./settings.js").SkillRole, place: string,
@@ -873,9 +875,11 @@ export const getRowBoxStart = ({ skill, role, place, target, repoSpace, focusedS
   const ref = role === "review" && target.prRef ? target.prRef : target.ref;
   const branch = target.branch ?? target.prBranch ?? null;
   const canWorktree = Boolean(target.worktree || (target.branch && target.main));
-  const isWorktree = canWorktree && (place === "worktree" || place === "ask" || !repoSpace);
+  const isReview = role === "review";
+  const isWorktree = canWorktree && (place === "worktree" || (!isReview && (place === "ask" || !repoSpace)));
+  const space = isReview ? repoSpace : repoSpace ?? focusedSpace;
   return {
     task: `/${skill} ${ref}`, branch, repo: target.main ?? target.folder ?? null, canWorktree, worktreeName: target.folderName ?? branch,
-    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : repoSpace ?? focusedSpace,
+    where: isWorktree ? "worktree" : "space", space: isWorktree ? null : space,
   };
 };

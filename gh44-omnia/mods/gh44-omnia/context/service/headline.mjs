@@ -2,7 +2,7 @@
 // Overview's headline: one short headless haiku run over the agent's last prompts, reply, tool calls
 // and PR states (state.js buildHeadlinePrompt), with no tools, MCP, settings or CLAUDE.md, in a fresh
 // empty folder (removed after). The panel runs it only when the Overview opens on an agent whose
-// input's hash changed (view.js); it prints one JSON line, saves the goal and progress lines to
+// input's hash changed (view.js); it prints one JSON line, saves the goal line to
 // <home>/context/<key>.headline.json and logs the run's cost and tokens to headline-runs.jsonl.
 //
 //   headline.mjs --key <key> --hash <input hash> --input-file <home>/context/<name>.input.json --home <dir> [--claude <path>]

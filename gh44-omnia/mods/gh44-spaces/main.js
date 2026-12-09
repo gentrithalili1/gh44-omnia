@@ -7,36 +7,26 @@
 // One mod, six copies: the list, the name and color box (props().edit), the machine name box
 // (props().machineEdit), the space menu (props().spaceMenu), the machine menu (props().machineMenu),
 // the header +'s machine pick (props().newSpaceMenu) and the Open worktree dialog (props().worktreeOpen, worktreeDialog.js).
+// The boxes are in spaceEdit.js, the menus in spaceMenus.js and the machine header in machineHeader.js,
+// each mixed into this view's prototype.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { getCrewState, getSpaceStates } from "./crew.js";
-import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
-import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
-import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
+import { crewIcon, familyIcon } from "./crewIcon.js";
+import { SHARED_KEYS } from "./stores.js";
+import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
-import { getMachineLabel, setMachineName } from "./machineNames.js";
 import { getShortcutLabel } from "./shortcut.js";
-import { WorktreeDialog, openWorktreeDialog } from "./worktreeDialog.js";
+import { WorktreeDialog } from "./worktreeDialog.js";
+import { COLORS_STORE, RECONNECTING_STORE, FOLDED_STORE, MONO_FONT, icon, chromeIcon, stop, RAIL_CELL, spaceAvatar, isCrewOn } from "./spaceParts.js";
+import { where, repoName, both } from "./spaceGit.js";
+import { spaceEdit } from "./spaceEdit.js";
+import { spaceMenus } from "./spaceMenus.js";
+import { machineHeader } from "./machineHeader.js";
 
-const COLORS_STORE = "space.colors";
-const MONO_FONT = "Lilex";
-const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
-const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
-const EDIT_BOX = { width: 272, height: 188 };
-const MACHINE_EDIT_BOX = { width: 272, height: 112 };
-const MENU_WIDTH = 208;
-// A menu's popup fits its items: rows of 30, a line of 9 between groups, 5 of padding each side, and the border.
-const MENU_ROW = 30;
-const MENU_LINE = 9;
-const MENU_FRAME = 12;
-/** @param {{ rows: number, lines: number }} params */
-const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
-// The agents mod's New agent box: it owns the form and starts Claude.
-const NEW_AGENT_BOX = { width: 660 };
-// Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 // a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a.
 const mixHex = (a, b, w) => {
   const hex = /^#([0-9a-f]{6})/i;
@@ -54,8 +44,8 @@ const TREE_RADIUS = 7;
 const TREE_MID = 12;
 const TREE_REACH = 5; // up into the gap under the main space's tile
 const TREE_MIX = 0.55;
+// Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 const fillOf = (w, t) => getHueFill({ color: (shared(COLORS_STORE) ?? {})[w.id] ?? HUES[0].id, t, isDark: settings().dark !== false }) ?? t.dim;
-const stop = (_e, cx) => cx.stop_propagation();
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -131,23 +121,6 @@ function searchField(t) {
     .when(Boolean(hint) && width >= SEARCH_HINT_MIN_WIDTH, (el) => el.child(div().flex_none().text_size(11).child(hint))));
 }
 
-// Where a space is now: its first terminal's live folder, else where it was made.
-// `ps`: panes(), read once by the caller (each read copies every pane).
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
-const RAIL_CELL = 32;
-const railCell = (el) => h_flex().flex_none().justify_center().child(el);
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
-const base = (path) => path.replace(/\/+$/, "").split("/").pop();
-// A repo's name from its git folder: the folder holding .git, a bare repo's own
-// name, or the folder holding a hidden bare repo (<project>/.bare).
-const repoName = (common) => {
-  if (common.endsWith("/.git")) return base(common.slice(0, -5));
-  const own = base(common);
-  return own === ".bare" ? base(common.slice(0, -own.length - 1)) : own.replace(/\.git$/, "");
-};
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -156,35 +129,17 @@ const FALLBACK = 60000;
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
 
-// Both runs, finished: a place isn't done while one of its runs still holds a slot.
-async function both(a, b) {
-  const done = await Promise.allSettled([a, b]);
-  const failed = done.find((d) => d.status === "rejected");
-  if (failed) throw failed.reason;
-  return done.map((d) => d.value);
-}
-
-// Keep the whole leading emoji in the avatar (same rule in spaces and picker).
-// Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
-// selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-function spaceAvatar(name) {
-  return EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
-}
-
 // A space speaks up only when something in it needs you.
 const isLoud = (status) => status === "blocked" || status === "done";
 function glyph(status) {
   return isLoud(status) ? "●" : "·";
 }
 
+const railCell = (el) => h_flex().flex_none().justify_center().child(el);
+
 function tone(t, status) {
   return t[status] ?? t.unknown;
 }
-
-// Settings › General › Icons' "Use Omnia icons": a space that speaks up shows the Crew helmet instead.
-const isCrewOn = () => isOmniaIconsShown();
-// Omnia icons take their tier's size (crew.js CREW_TIERS): rows, the machine header, the rail.
 
 export default class Spaces extends View {
   init(_props, cx) {
@@ -216,11 +171,11 @@ export default class Spaces extends View {
     this.isRefreshingMachines = false; // one hc machine ls at a time
     this.isMachinesStale = false; // asked again while one ran (a reconnect): look once more after it
     try {
-      this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
+      this.reconnecting = JSON.parse(localStorage.getItem(RECONNECTING_STORE) ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
-    try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
+    try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -314,53 +269,6 @@ export default class Spaces extends View {
     });
   }
 
-  rebuilt(machine) {
-    return machine?.state === "unreachable" && /^a different core answers there \("[^"]+"\)$/.test(machine.why ?? "");
-  }
-
-  reconnect(machine, cx) {
-    const name = machine.name;
-    if (this.reconnecting[name]?.busy) return;
-    const state = this.reconnecting[name] ??= { machine, removed: false };
-    state.busy = true;
-    state.error = null;
-    localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
-    cx.notify();
-    cx.spawn(async cx => {
-      try {
-        const ask = async args => {
-          const r = await hc([...args, "--json"]);
-          if (r.code !== 0) {
-            let error;
-            try { error = JSON.parse(r.stdout || r.stderr).error?.message; } catch {}
-            throw new Error(error || r.stderr || r.stdout || "Couldn't connect.");
-          }
-        };
-        if (!state.removed) {
-          await ask(["machine", "rm", name]);
-          state.removed = true;
-          localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
-        }
-        const args = ["machine", "add"];
-        if (machine.via) args.push("--via", machine.target);
-        else args.push(machine.target);
-        args.push("--name", name);
-        if (machine.session) args.push("--session", machine.session);
-        if (machine.temporary) args.push("--temp");
-        await ask(args);
-        this.folded.delete(name);
-        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-        delete this.reconnecting[name];
-      } catch (e) {
-        state.error = String(e.message ?? e);
-        state.busy = false;
-      }
-      localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
-      this.refreshMachines(cx, { isAfterChange: true });
-      cx.notify();
-    });
-  }
-
   // One look at a time, each place once however often it was asked for meanwhile.
   refreshGit(keys, cx) {
     for (const k of keys) this.pending.add(k);
@@ -438,20 +346,6 @@ export default class Spaces extends View {
       } catch {}
       if (this.watching.get(repo) === current) this.watching.delete(repo);
     });
-  }
-
-  // A popup is as tall as its items; height is only the most.
-  menu(w) {
-    const g = this.git[where(w, panes())] ?? null;
-    const isRepo = Boolean(g);
-    const isWorktree = Boolean(g?.linked);
-    // New agent, New tab, (two worktree items), Rename, (Remove worktree), Close; two lines.
-    const box = getMenuBox({ rows: 4 + (isRepo ? 2 : 0) + (isWorktree ? 1 : 0), lines: 2 });
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...box, props: { spaceMenu: { id: w.id, isRepo, isWorktree } } });
-  }
-
-  openEdit(w) {
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...EDIT_BOX, props: { edit: w.id } });
   }
 
   orderingDue(now) {
@@ -553,59 +447,11 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", tier: "header", isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
-      const label = getMachineLabel({ names: shared(SHARED_KEYS.machineNames), machine: m });
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
-      // A machine's header: fold chevron, its icon, its name (the address beside a given name),
-      // connected dot. Click folds; right-click: New space, New agent and Rename machine.
-      const head = h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
-        .text_size(12).text_color(t.muted)
-        .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
-        .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
-        .cursor_pointer()
-        .on_mouse_down("right", () => openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: 3, lines: 1 }), props: { machineMenu: { machine: m } } }))
-        .on_click((_e, cx) => {
-          if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
-          folded ? this.folded.delete(m) : this.folded.add(m);
-          localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-          cx.notify();
-        })
-        .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
-          .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
-          .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
-        .when(collapsed, el => el.child(div().relative().flex_none().child(machineIcon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el
-          .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
-          .child(machineIcon)
-          .child(div().flex_initial().min_w(0).truncate().font_semibold().child(label.name))
-          .when(Boolean(label.host), el => el.child(div().flex_none().max_w(110).truncate().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(label.host ?? "")))
-          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.unknown))
-          .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
-          .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
-            .child(div().max_w(120).truncate().child(repair?.error || "rebuilt ·"))
-            .child(div().id(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
-              .hover(s => s.text_color(t.foreground))
-              .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
-              .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
-              .child(repair?.busy ? "Connecting…" : "Connect"))))
-          .child(div().flex_1()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 28).gap(7).items_center().rounded(6)
-        .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run("space.new", { machine: m ?? "" }))
-        .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
-          .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
-            .child(svg(chromeIcon("plus")).size(10))))
-        .when(!collapsed, el => el.child(svg(chromeIcon("plus")).size(12)).child("New space there"));
+      const head = this.machineHead({ t, m, collapsed, machine, repair, connected, rebuilt, login, folded });
+      const empty = this.machineEmpty({ t, m, collapsed });
       if (!collapsed && rebuilt) { before += 1; return [head]; }
       const cell = collapsed ? railCell : (el) => el;
-      const guidance = !collapsed && login ? [v_flex().px(16).pb(6).gap(3).flex_none()
-        .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
-        .child(h_flex().gap(5).items_center()
-          .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
-          .child(div().id(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(4)
-            .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
-            .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
-            .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
+      const guidance = this.machineLoginGuidance({ t, m, collapsed, login });
       const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(r => r.w.active);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
@@ -748,162 +594,12 @@ export default class Spaces extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
       .on_click((_e, cx) => {
         for (const m of names) isAllFolded ? this.folded.delete(m) : this.folded.add(m);
-        localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+        localStorage.setItem(FOLDED_STORE, JSON.stringify([...this.folded]));
         cx.notify();
       })
       .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
   }
 
-  // The name and color box.
-  initEdit(id) {
-    const w = spaces().find((s) => s.id === id);
-    this.color = (shared(COLORS_STORE) ?? {})[id] ?? HUES[0].id;
-    this.nameInput = InputState.new({ placeholder: w && !w.named ? w.name : "Name" });
-    this.nameInput.set_value(w?.named ? w.name : "");
-    this.nameInput.on("change", (_e, cx) => cx.notify());
-    this.nameInput.on("submit", () => this.handleSave());
-    this.nameInput.focus();
-  }
-
-  openMachineEdit(machine) {
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...MACHINE_EDIT_BOX, props: { machineEdit: { machine } } });
-  }
-
-  // The machine name box: the space box's look with only its name field.
-  initMachineEdit(machine) {
-    const label = getMachineLabel({ names: shared(SHARED_KEYS.machineNames), machine });
-    this.nameInput = InputState.new({ placeholder: machine ?? "This computer" });
-    this.nameInput.set_value(label.host ? label.name : "");
-    this.nameInput.on("change", (_e, cx) => cx.notify());
-    this.nameInput.on("submit", () => this.handleMachineSave());
-    this.nameInput.focus();
-  }
-
-  // Empty name: the machine's own name again.
-  handleMachineSave() {
-    const { machine } = props().machineEdit;
-    setShared(SHARED_KEYS.machineNames, setMachineName({ names: shared(SHARED_KEYS.machineNames), machine, name: this.nameInput.value() }));
-    closeOverlay(props().overlay);
-  }
-
-  renderMachineEdit(t) {
-    const { machine } = props().machineEdit;
-    return v_flex().id("machine-edit").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
-      .child(v_flex().gap(4)
-        .child(h_flex().justify_between().text_size(10.5).text_color(t.dim).child("Machine name").child(machine ?? "this computer"))
-        .child(h_flex().h(26).px(8).items_center().rounded(6).border(1).border_color(t.accent).bg(t.background).on_mouse_down("left", stop)
-          .child(Input.new(this.nameInput).flex_1().text_size(12.5).font_semibold().text_color(t.foreground))))
-      .child(h_flex().mt(2).gap(6).items_center()
-        .child(div().flex_1().text_size(10.5).text_color(t.dim).child("↵ save · empty: its own name"))
-        .child(div().id("machine-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-        .child(div().id("machine-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
-          .on_click(() => this.handleMachineSave()).child("Save")));
-  }
-
-  // Empty name: Herdr's automatic name again.
-  handleSave() {
-    const w = spaces().find((s) => s.id === props().edit);
-    if (w) {
-      const name = this.nameInput.value().trim();
-      if (name !== (w.named ? w.name : "")) run("space.rename", { id: w.id, name });
-      const colors = shared(COLORS_STORE) ?? {};
-      if (colors[w.id] !== this.color) setShared(COLORS_STORE, { ...colors, [w.id]: this.color });
-    }
-    closeOverlay(props().overlay);
-  }
-
-  renderEdit(t) {
-    const w = spaces().find((s) => s.id === props().edit);
-    const typed = this.nameInput.value().trim();
-    const initial = spaceAvatar(typed || w?.name || "?");
-    const label = (text, hint) => h_flex().justify_between().text_size(10.5).text_color(t.dim).child(text).child(hint);
-    return v_flex().id("space-edit").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
-      .child(v_flex().gap(4)
-        .child(label("Name", w?.named ? "empty: auto name" : "auto name now"))
-        .child(h_flex().h(26).px(8).items_center().rounded(6).border(1).border_color(t.ansi5).bg(t.background).on_mouse_down("left", stop)
-          .child(Input.new(this.nameInput).flex_1().text_size(12.5).font_medium().text_color(t.foreground))))
-      .child(v_flex().gap(4)
-        .child(label("Color", HUES.find((h) => h.id === this.color)?.label ?? ""))
-        .child(h_flex().gap(6).children(HUES.map((h) => {
-          const isPicked = h.id === this.color;
-          return div().id(`hue-${h.label}`).size(22).flex_none().rounded(6).p(isPicked ? 2 : 0).border(isPicked ? 1.5 : 0).border_color(t.foreground)
-            .cursor_pointer().tooltip(h.label)
-            .on_click((_e, cx) => { this.color = h.id; cx.notify(); })
-            .child(h_flex().size_full().rounded(4).items_center().justify_center()
-              .bg(getHueFill({ color: h.id, t, isDark: settings().dark !== false }) ?? t.dim)
-              .text_size(10).font_bold().text_color(t.background).child(initial));
-        }))))
-      .child(h_flex().mt(2).gap(6).items_center()
-        .child(div().flex_1().text_size(10.5).text_color(t.dim).child("↵ save · esc cancel"))
-        .child(div().id("space-edit-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
-        .child(div().id("space-edit-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
-          .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
-          .on_click(() => this.handleSave()).child("Save")));
-  }
-
-  // The space's menu: what to start there (an agent, a tab, worktrees), then its name and color, then close.
-  renderMenu(t) {
-    const { id, isRepo, isWorktree } = props().spaceMenu;
-    const w = spaces().find((s) => s.id === id);
-    // New and Remove are Herdr's worktree mod; Open is Omnia's, which can also remove from the list.
-    const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: id, action } });
-    const items = [
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent({ shared, setShared }) || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null, trigger: "spaceMenu" } } }) },
-      { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
-      ...(isRepo ? [
-        { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
-        { id: "worktree-open", label: "Open worktree", iconPath: chromeIcon("git-branch"), onPick: () => openWorktreeDialog(id) },
-      ] : []),
-      { id: "rename", label: "Rename and color", iconPath: icon("pen"), onPick: () => w && this.openEdit(w), isApart: true },
-      ...(isWorktree ? [{ id: "worktree-remove", label: "Remove worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("remove"), isApart: true }] : []),
-      { id: "close", label: "Close", iconPath: chromeIcon("x"), onPick: () => run("space.close", { id }), isApart: !isWorktree },
-    ];
-    return this.menuList(t, "space-menu", items);
-  }
-
-  // A machine's right-click menu: a new space or agent there, and its name.
-  /** @param {any} t */
-  renderMachineMenu(t) {
-    const { machine } = props().machineMenu;
-    return this.menuList(t, "machine-menu", [
-      { id: "space-new", label: "New space", iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent({ shared, setShared }) || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
-      { id: "rename", label: "Rename machine", iconPath: icon("pen"), onPick: () => this.openMachineEdit(machine), isApart: true },
-    ]);
-  }
-
-  // The header's +: a new space on a connected machine, picked from a menu; straight away when
-  // this computer is the only one.
-  openNewSpaceMenu() {
-    const remote = this.machines.filter((k) => k.state === "connected").map((k) => k.name).sort();
-    if (!remote.length) { run("space.new", { machine: "" }); return; }
-    openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: remote.length + 1, lines: 0 }), props: { newSpaceMenu: { machines: [null, ...remote] } } });
-  }
-
-  /** @param {any} t */
-  renderNewSpaceMenu(t) {
-    const { machines: onMachines } = props().newSpaceMenu;
-    const names = shared(SHARED_KEYS.machineNames);
-    return this.menuList(t, "new-space-menu", onMachines.map((/** @type {string | null} */ m) => ({
-      id: `new-space-${m ?? "local"}`, label: getMachineLabel({ names, machine: m }).name, iconPath: icon(m ? "server" : "laptop"),
-      onPick: () => run("space.new", { machine: m ?? "" }),
-    })));
-  }
-
-  /** @param {any} t @param {string} id @param {{ id: string, label: string, iconPath: string, onPick: () => void, isApart?: boolean }[]} items */
-  menuList(t, id, items) {
-    return v_flex().id(id).w_full().p(5).bg(t.popover).text_size(12.8)
-      .children(items.map((it) => v_flex()
-        .when(Boolean(it.isApart), (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(h_flex().id(`space-menu-${it.id}`).h(30).px(8).gap(9).rounded(7).items_center().text_color(t.foreground)
-          .cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click(() => { closeOverlay(props().overlay); it.onPick(); })
-          .child(svg(it.iconPath).size(14).flex_none().text_color(t.muted))
-          .child(div().flex_1().child(it.label)))));
-  }
 
   render() {
     const t = theme();
@@ -964,3 +660,5 @@ export default class Spaces extends View {
         .children(list)));
   }
 }
+
+Object.assign(Spaces.prototype, spaceEdit, spaceMenus, machineHeader);

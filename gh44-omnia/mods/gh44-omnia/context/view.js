@@ -11,7 +11,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, notify } from "herdr";
 import { familyIcon, isOmniaIconsShown } from "../crewIcon.js";
-import { icon, palette, themeColors, MONO_FONT, GUTTER } from "../ui.js";
+import { icon, palette, themeColors, MONO_FONT, GUTTER, SPINNER_ICON, SPINNER_PERIOD_MS } from "../ui.js";
 import { formatClock, formatElapsed } from "../row-action.js";
 import {
   findLinks, needsQuickCheck, toAgentMarkdown, getAgentKey, NO_TRANSCRIPT,
@@ -23,6 +23,7 @@ import {
   readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, pasteIntoAgent,
   loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion,
 } from "../data.js";
+import { toMessage } from "../guards.js";
 
 /** @typedef {import("./state.js").AgentLinks} AgentLinks */
 /** @typedef {import("./state.js").LinkKind} LinkKind */
@@ -62,8 +63,6 @@ const GLINT_WIDTH = 96;
 const GLINT_SWEEP = { from: -GLINT_WIDTH, to: 460 };
 const GLINT_OPACITY = 0.22;
 // The live line's marks: the spinner while the agent works (the panel's own) and the needs-you alert.
-const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
-const SPINNER_PERIOD_MS = 900;
 const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
 const MARK = 14;
 // The live line's height: one row, so the header never jumps.
@@ -400,7 +399,7 @@ export class ContextView {
         state.slackCache = await saveSlackRead({ cache, url, entry });
       } catch (error) {
         // Kept in memory as read; the file is written again with the next read.
-        notify({ title: "Could not save a Slack thread's read", body: error instanceof Error ? error.message : String(error), level: "warning" });
+        notify({ title: "Could not save a Slack thread's read", body: toMessage(error), level: "warning" });
       } finally {
         state.slackReading = null;
         cx.notify();
@@ -417,7 +416,7 @@ export class ContextView {
       try {
         await load();
       } catch (error) {
-        notify({ title: "Overview could not load a link", body: error instanceof Error ? error.message : String(error), level: "warning" });
+        notify({ title: "Overview could not load a link", body: toMessage(error), level: "warning" });
       } finally {
         state.checks[key] = { checkedAt: Date.now() };
         state.loading.delete(key);
@@ -466,7 +465,7 @@ export class ContextView {
       try {
         if (!(await openLink(url))) notify({ title: "Could not open the link", body: url, level: "warning" });
       } catch (error) {
-        notify({ title: "Could not open the link", body: error instanceof Error ? error.message : String(error), level: "warning" });
+        notify({ title: "Could not open the link", body: toMessage(error), level: "warning" });
       }
     });
   }

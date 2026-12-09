@@ -17,6 +17,7 @@
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { readOncallConfig, DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL } from "../config.js";
 import { getProvider } from "../providers/catalog.js";
@@ -27,8 +28,9 @@ import { runClaude as runClaudeProcess, stopRunningClaude } from "../../context/
 import {
   selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
 } from "./triage.mjs";
+import { toMessage } from "../../guards.js";
+import { MINUTE_MS } from "../../time.js";
 
-const MINUTE_MS = 60_000;
 // While waiting for the next check, the requests folder is looked at this often.
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
@@ -72,9 +74,6 @@ function print(value) {
 
 /** @param {string} line */
 const log = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
 
 /** @param {string} path */
 async function readJson(path) {
@@ -396,6 +395,17 @@ async function scanRepo() {
     noiseRules: facts.noiseRules, noiseRulesByFile: facts.noiseRulesByFile, summary: run.text.trim(), costUsd: run.costUsd,
   };
   return { status: "success", profile };
+}
+
+// A one-shot command killed by the panel's exec timeout takes its claude runs with it (run has its own stop).
+if (command !== "run") {
+  for (const signal of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"])) {
+    process.on(signal, () => {
+      stopRunningClaude();
+      // 128 + the signal's number, the shell's code for "killed by it".
+      process.exit(128 + constants.signals[signal]);
+    });
+  }
 }
 
 try {

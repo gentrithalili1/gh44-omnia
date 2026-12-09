@@ -1,5 +1,6 @@
 // Saved filter sets and the inline chips of the filters in use. Pure, so tests/ can load it.
 // A set keeps a tab's scope and filters under a name; the search text is not part of it.
+import { toRecord } from "./guards.js";
 
 /** @typedef {import("./settings.js").Tab} Tab */
 /** @typedef {Record<string, unknown>} Filters */
@@ -12,9 +13,6 @@ export const MAX_SETS_PER_TAB = 20;
 export const MAX_SET_NAME = 40;
 // A chip names this many values; more read as "any of N".
 const CHIP_VALUES_NAMED = 2;
-
-/** @param {unknown} value @returns {Record<string, any>} */
-const toRecord = (value) => (value && typeof value === "object" && !Array.isArray(value) ? /** @type {Record<string, any>} */ (value) : {});
 
 // One tab's sets, read safely from what the store holds.
 /** @param {{ saved: unknown, tab: Tab }} params @returns {FilterSet[]} */

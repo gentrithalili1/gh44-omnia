@@ -19,6 +19,8 @@ import {
 } from "./decisions.js";
 import { touchHeartbeat, playAlertSound, requestCheckNow, requestRerun, openReport, continueInClaude } from "./client.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
+import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
+import { toRecord } from "../guards.js";
 
 /** @typedef {import("./decisions.js").Decision} Decision */
 /** @typedef {import("./decisions.js").OncallViewId} OncallViewId */
@@ -35,10 +37,6 @@ const READ_SHOWN_MS = 3_000;
 const READ_HIDDEN_MS = 15_000;
 const HEARTBEAT_MS = 10_000;
 const KEEP_SEEN = 500;
-const SECOND_MS = 1_000;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 const COUNTDOWN_BAR_HEIGHT = 2;
 // The all-clear badge and its rings.
 const BADGE_SIZE = 64;
@@ -113,7 +111,7 @@ const markRerunning = (decision) => setShared(STORE.rerunning, { ...getRerunning
 /** @returns {import("./decisions.js").OncallFilters} */
 const getOncallFilters = () => {
   const saved = shared(ONCALL_FILTERS_STORE);
-  const s = saved && typeof saved === "object" && !Array.isArray(saved) ? Object.fromEntries(Object.entries(saved)) : {};
+  const s = toRecord(saved);
   /** @param {unknown} value */
   const texts = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
   return {

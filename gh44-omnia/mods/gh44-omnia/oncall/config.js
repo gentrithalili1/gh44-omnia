@@ -2,6 +2,7 @@
 // and projects to watch, which events count, your rules for the AI, and whether you are on call.
 // Pure, so tests/ and the Node service can load it without Herdr.
 import { getProvider, DEFAULT_PROVIDER } from "./providers/catalog.js";
+import { toRecord } from "../guards.js";
 
 // An org in the tracker, with the host its API answers on.
 /** @typedef {{ slug: string, name: string, apiUrl: string }} Org */
@@ -100,8 +101,6 @@ export const NEVER_SUGGESTIONS = [
   "An error only one user has seen",
 ];
 
-/** @param {unknown} value @returns {Record<string, any>} */
-const toRecord = (value) => (value && typeof value === "object" && !Array.isArray(value) ? /** @type {Record<string, any>} */ (value) : {});
 /** @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value.length > 0;
 

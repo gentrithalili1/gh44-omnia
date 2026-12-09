@@ -5,6 +5,8 @@ import {
 } from "./settings.js";
 import { isMyPullRequest, getUnresolvedThreads, getReplies, isRepliedTo, PRIORITY_OPTIONS, UNASSIGNED } from "./filters.js";
 import { getDecidedBy } from "./oncall/decisions.js";
+import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "./time.js";
+import { plural } from "./guards.js";
 
 /** @typedef {import("herdr").Status} AgentStatus */
 /** @typedef {{ status: AgentStatus, tabName: string, since: number | null }} RowAgent */
@@ -24,10 +26,6 @@ import { getDecidedBy } from "./oncall/decisions.js";
  *   status: RowStatus | null, url: string | null }} RowAction
  */
 
-const SECOND_MS = 1_000;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
 // Herdr's typings give no unit for a tab's working_since and changed_at. Below this they can only
@@ -319,9 +317,6 @@ export const formatClock = ({ at, now }) => {
   const time = `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
   return date.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[date.getMonth()]} ${date.getDate()} ${time}`;
 };
-
-/** @param {{ count: number, word: string }} params */
-const plural = ({ count, word }) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // An On-call row's meta facts, only those it has: new (unseen), when it was decided ("14:32 (2h ago)"),
 // its project, a regression, events and users.

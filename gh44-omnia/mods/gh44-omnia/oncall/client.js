@@ -5,7 +5,8 @@
 import { exec, hc, run, appHome, readTextFile, writeTextFile, spaces } from "herdr";
 import { readOncallConfig, SERVICE_NAME } from "./config.js";
 import { readDecisions } from "./decisions.js";
-import { findProgram, getDataFolder, lastLine, parseJson, NODE_PROBE, CLAUDE_PROBE, NODE_FLAGS, NO_NODE } from "../find-program.js";
+import { findProgram, findClaude, getDataFolder, lastLine, parseJson, NODE_PROBE, NODE_FLAGS, NO_NODE, NO_CLAUDE_BASE } from "../find-program.js";
+import { toMessage } from "../guards.js";
 
 const getOncallFolder = () => `${getDataFolder()}/oncall`;
 // One token per tracker: <provider>-token.
@@ -24,7 +25,7 @@ const SCAN_TIMEOUT_MS = 600_000;
 // A one-shot command's claude stops this long before the panel's exec timeout kills node (and would
 // leave claude running in its own process group).
 const CLAUDE_MARGIN_MS = 30_000;
-const NO_CLAUDE = "Claude Code (claude) was not found. Install it to run the AI triage.";
+const NO_CLAUDE = `${NO_CLAUDE_BASE} Install it to run the AI triage.`;
 
 /** @typedef {import("./config.js").OncallConfig} OncallConfig */
 /** @typedef {{ status: "error", reason: "auth" | "failed" | "noNode", message?: string }} OncallError */
@@ -35,9 +36,6 @@ const NO_CLAUDE = "Claude Code (claude) was not found. Install it to run the AI 
  *   current: { shortId: string, title: string } | null,
  * }} ServiceStatus
  */
-
-/** @param {unknown} error */
-const toMessage = (error) => (error instanceof Error ? error.message : String(error));
 
 /** @returns {Promise<OncallConfig>} */
 export async function loadOncallConfig() {
@@ -62,8 +60,6 @@ export const hasTrackerToken = async () => Boolean((await readTextFile(getTokenF
 
 /** @param {OncallConfig} config */
 const findNode = (config) => findProgram({ saved: config.nodePath, probe: NODE_PROBE });
-/** @param {OncallConfig} config */
-const findClaude = (config) => findProgram({ saved: config.claudePath, probe: CLAUDE_PROBE });
 
 // One service command, its JSON answer.
 /** @param {{ args: string[], config: OncallConfig, timeout?: number }} params @returns {Promise<any>} */
@@ -147,7 +143,7 @@ export async function loadServiceStatus() {
 export async function startOncall(config) {
   const node = await findNode(config);
   if (!node) return { status: "error", reason: "noNode", message: NO_NODE };
-  const claude = await findClaude(config);
+  const claude = await findClaude({ saved: config.claudePath });
   if (!claude) return { status: "error", reason: "failed", message: NO_CLAUDE };
   const next = { ...config, isOn: true, nodePath: node, claudePath: claude };
   const saved = await saveOncallConfig(next);
@@ -239,7 +235,7 @@ export async function loadPreview() {
 /** @returns {Promise<OncallError | { status: "success", results: { shortId: string, title: string, mine: string, reason: string, costUsd: number }[], costUsd: number }>} */
 export async function testDomain() {
   const config = await loadOncallConfig();
-  const claude = await findClaude(config);
+  const claude = await findClaude({ saved: config.claudePath });
   if (!claude) return { status: "error", reason: "failed", message: NO_CLAUDE };
   if (claude !== config.claudePath) await saveOncallConfig({ ...config, claudePath: claude });
   return runServiceCommand({ args: ["domain-test"], config });
@@ -249,7 +245,7 @@ export async function testDomain() {
 /** @returns {Promise<OncallError | { status: "success", profile: import("./config.js").RepoProfile }>} */
 export async function scanRepo() {
   const config = await loadOncallConfig();
-  const claude = await findClaude(config);
+  const claude = await findClaude({ saved: config.claudePath });
   if (!claude) return { status: "error", reason: "failed", message: NO_CLAUDE };
   if (claude !== config.claudePath) await saveOncallConfig({ ...config, claudePath: claude });
   return runServiceCommand({ args: ["scan"], config, timeout: SCAN_TIMEOUT_MS });

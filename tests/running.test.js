@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getTerminalRows, filterTerminalRows, getTerminalFilter, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
+import { getTerminalRows, filterTerminalRows, getTerminalFilter, groupTerminalRowsBySpace, isTerminalsBySpace, mixHex, getSpaceFill, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
 
 const SPACES = [
   { id: "a", name: "frontend", machine: null, tabs: [{ id: "ta", name: "1" }, { id: "tb", name: "2" }] },
@@ -75,4 +75,23 @@ test("a title that is only the terminal's id falls back to the tab's name", () =
 test("an idle shell with only a prompt title goes by its folder's name", () => {
   const rows = getTerminalRows({ spaces: SPACES, panes: [pane("idle", "ta", SHELL, { title: "me@my-mac:~", cwd: "/r/frontend/" })] });
   assert.equal(rows[0].title, "frontend");
+});
+
+test("By space: one group per space in the rows' order, each with its rows; off unless saved true", () => {
+  const row = (pane, space) => ({ pane, space, spaceName: `name-${space}` });
+  const groups = groupTerminalRowsBySpace({ rows: [row("p1", "s2"), row("p2", "s2"), row("p3", "s1")] });
+  assert.deepEqual(groups.map((g) => [g.space, g.spaceName, g.rows.map((r) => r.pane)]), [["s2", "name-s2", ["p1", "p2"]], ["s1", "name-s1", ["p3"]]]);
+  assert.deepEqual(groupTerminalRowsBySpace({ rows: [] }), []);
+  assert.equal(isTerminalsBySpace(true), true);
+  for (const saved of [undefined, null, "true", 1]) assert.equal(isTerminalsBySpace(saved), false, String(saved));
+});
+
+test("a guide line's colour: the space's mixed solid into the sidebar; a non-hex colour comes back as is", () => {
+  assert.equal(mixHex("#ffffff", "#000000", 0.5), "#808080");
+  assert.equal(mixHex("var(--x)", "#000000", 0.5), "var(--x)");
+});
+
+test("a space's fill: its saved #rrggbb, else the fallback", () => {
+  assert.equal(getSpaceFill({ saved: { s1: "#7aa2f7" }, space: "s1", fallback: "#000000" }), "#7aa2f7");
+  for (const saved of [undefined, null, {}, { s1: "blue" }]) assert.equal(getSpaceFill({ saved, space: "s1", fallback: "#000000" }), "#000000");
 });

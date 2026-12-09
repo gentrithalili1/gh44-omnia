@@ -23,6 +23,45 @@ export const TERMINAL_FILTERS = [
 /** @param {unknown} saved @returns {TerminalFilter} */
 export const getTerminalFilter = (saved) => TERMINAL_FILTERS.find((f) => f.id === saved)?.id ?? "all";
 
+// a mixed into b by w (0..1), for #rrggbb colours; anything else comes back as a. The agents list's
+// (gh44-agents/rowNames.js): a mod can't import another's.
+/** @param {`#${string}`} a @param {`#${string}`} b @param {number} w @returns {`#${string}`} */
+export const mixHex = (a, b, w) => {
+  const hex = /^#([0-9a-f]{6})/i;
+  const [ma, mb] = [hex.exec(a ?? ""), hex.exec(b ?? "")];
+  if (!ma || !mb) return a;
+  const ch = (/** @type {RegExpExecArray} */ m, /** @type {number} */ i) => parseInt(m[1].slice(i, i + 2), 16);
+  return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
+};
+
+/** @param {unknown} v @returns {v is `#${string}`} */
+const isHex = (v) => typeof v === "string" && /^#[0-9a-f]{6}/i.test(v);
+// A space's colour from the saved space fills (space id -> #rrggbb), else fallback.
+/** @param {{ saved: unknown, space: string, fallback: `#${string}` }} params @returns {`#${string}`} */
+export const getSpaceFill = ({ saved, space, fallback }) => {
+  const fill = saved && typeof saved === "object" ? Reflect.get(saved, space) : null;
+  return isHex(fill) ? fill : fallback;
+};
+
+// The view menu's "By space": the rows under one header per space. Off unless saved on.
+export const TERMINAL_BY_SPACE_STORE = "terminals.bySpace";
+/** @param {unknown} saved */
+export const isTerminalsBySpace = (saved) => saved === true;
+
+/** @typedef {{ space: string, spaceName: string, rows: RunningRow[] }} TerminalSpaceGroup */
+// The rows by space, in the order their spaces first come (getTerminalRows sorts them by space).
+/** @param {{ rows: RunningRow[] }} params @returns {TerminalSpaceGroup[]} */
+export const groupTerminalRowsBySpace = ({ rows }) => {
+  /** @type {Map<string, TerminalSpaceGroup>} */
+  const groups = new Map();
+  for (const r of rows) {
+    const group = groups.get(r.space) ?? { space: r.space, spaceName: r.spaceName, rows: [] };
+    group.rows.push(r);
+    groups.set(r.space, group);
+  }
+  return [...groups.values()];
+};
+
 // Drops a leading status glyph or spinner a program puts before its title ("⠋ pnpm dev").
 const cleanTitle = (/** @type {string} */ s) => (s ?? "").replace(/^[^\p{L}\p{N}~/.[(]+/u, "").trim();
 

@@ -4,7 +4,8 @@
 // tab, a port to open it in the browser; right-click to rename or close it and, while it runs,
 // Stop (ctrl+c, the program ends, its shell stays). No hover buttons, as in Spaces and Agents.
 // Ports come from `ps` and `lsof` on this computer, so rows on another machine show none.
-// The view menu beside "Terminals" picks All, Running, Idle or Scripts (scripts.js): the
+// The view menu beside "Terminals" picks All, Running, Idle or Scripts (scripts.js) and turns on By
+// space (the terminals under one header per space, its Omnia icon and name). Scripts: the
 // package.json scripts of the shown space's project (the focused folder's package and the ones
 // above it); a click on one runs it in a new tab of that space.
 // The header's chevron folds the list down to its header (the block's own size in the layout).
@@ -18,7 +19,7 @@ import {
 } from "herdr";
 import {
   getTerminalRows, filterTerminalRows, getTerminalFilter, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS,
-  TERMINAL_FILTERS, TERMINAL_FILTER_STORE,
+  TERMINAL_FILTERS, TERMINAL_FILTER_STORE, TERMINAL_BY_SPACE_STORE, isTerminalsBySpace, groupTerminalRowsBySpace, mixHex, getSpaceFill,
 } from "./running.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getSpaceStates } from "./crew.js";
@@ -42,8 +43,18 @@ const FALLBACK_SHELL = "/bin/sh";
 // A script's new pane is looked for this often, this many times, to give it the script's name.
 const NEW_PANE_MS = 200;
 const NEW_PANE_TRIES = 25;
-// A title and one 26px item per filter, in 4px padding.
-const VIEW_MENU_BOX = { width: 196, height: 138 };
+// A title and one 26px item per filter, a 9px divider, a 24px "Group" title and By space, in 4px padding.
+const VIEW_MENU_BOX = { width: 196, height: 197 };
+// By space's guide lines, as the agents list draws them: a line down from the space's mark in its colour
+// mixed solid into the sidebar, and a rounded elbow into each terminal's icon, ELBOW_GAP before it.
+const GUIDE_INDENT = 19;
+const GUIDE_X = 2;
+const ROW_PX = 26;
+const ROW_INSET = 14; // a row's icon start: its mx(6) + px(8)
+const ELBOW_GAP = 5;
+const ELBOW_RADIUS = 7;
+const LINE_W = 1.5;
+const LINE_MIX = 0.55;
 const RENAME_BOX = { width: 272, height: 112 };
 // The row menu: 4px padding around 28px items and one 9px divider.
 const MENU_WIDTH = 220;
@@ -368,21 +379,55 @@ export default class Running extends View {
     ];
   }
 
-  row(t, r) {
+  // isGrouped: under its space's header, so without the space's mark and name.
+  row(t, r, { isGrouped = false } = {}) {
     const id = `run-${r.pane}`;
-    const fill = (shared(SHARED_KEYS.spaceFills) ?? {})[r.space] ?? t.dim;
-    return h_flex().id(id).h(26).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
+    return h_flex().id(id).h(ROW_PX).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
-      // With Omnia icons, the space's square in its colour with its status mark.
-      .child(isCrewOn() ? familyIcon(t, { kind: "space", tier: "inline", color: fill, spaceState: this.spaceStates.get(r.space) }) : div().size(8).rounded(2).flex_none().bg(fill))
+      .when(!isGrouped, (el) => el.child(this.spaceMark(t, r.space)))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning))
       .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
-      .child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName))
+      .when(!isGrouped, (el) => el.child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName)))
       .children(this.portChips(t, r));
+  }
+
+  // A space's mark: with Omnia icons its square in its colour with its status mark, at the size the
+  // spaces list draws it; else a small square in its colour.
+  /** @param {any} t @param {string} space */
+  spaceMark(t, space) {
+    const fill = this.spaceFill(t, space);
+    return isCrewOn()
+      ? familyIcon(t, { kind: "space", tier: "row", color: fill, spaceState: this.spaceStates.get(space) })
+      : h_flex().size(16).flex_none().items_center().justify_center().child(div().size(8).rounded(2).bg(fill));
+  }
+
+  // A space's colour, as the spaces list picks it; dim until it has one.
+  /** @param {any} t @param {string} space @returns {`#${string}`} */
+  spaceFill(t, space) {
+    return getSpaceFill({ saved: shared(SHARED_KEYS.spaceFills), space, fallback: t.dim });
+  }
+
+  // By space: a space's header (its mark, name and count; a click selects it), then its terminals on
+  // its guide line; the line ends at the last one.
+  /** @param {any} t @param {import("./running.js").TerminalSpaceGroup} g */
+  spaceGroup(t, g) {
+    const line = mixHex(this.spaceFill(t, g.space), t.chrome, LINE_MIX);
+    const header = h_flex().id(`run-space-${g.space}`).h(26).mt(4).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => run("space.select", { id: g.space }))
+      .child(this.spaceMark(t, g.space))
+      .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).child(g.spaceName))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.rows.length)));
+    const kids = v_flex().ml(GUIDE_INDENT).children(g.rows.map((r, i) => v_flex().relative()
+      .child(this.row(t, r, { isGrouped: true }))
+      .when(i < g.rows.length - 1, (el) => el.child(div().absolute().left(GUIDE_X).top(4).bottom(0).w(LINE_W).bg(line)))
+      .child(div().absolute().left(GUIDE_X).top(0).w(ROW_INSET - ELBOW_GAP - GUIDE_X).h(ROW_PX / 2)
+        .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
+    return [header, kids];
   }
 
   // A script row, the hub menu's look: the play icon first, then its name and command; a click runs
@@ -434,6 +479,7 @@ export default class Running extends View {
   // ⌃1 to ⌃4 pick one while it is open.
   renderViewMenu(t) {
     const current = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
+    const isBySpace = isTerminalsBySpace(shared(TERMINAL_BY_SPACE_STORE));
     const pick = (id) => {
       setShared(TERMINAL_FILTER_STORE, id);
       if (isFolded()) toggleFold();
@@ -452,7 +498,14 @@ export default class Running extends View {
         .on_click(() => pick(f.id))
         .child(h_flex().w(14).flex_none().justify_center().when(f.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
         .child(div().flex_1().child(f.label))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))));
+        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))))
+      .child(div().h(9).flex_none().flex().items_center().child(div().w_full().h(1).bg(t.border)))
+      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group"))
+      .child(h_flex().id("view-by-space").h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+        .cursor_pointer().hover((x) => x.bg(t.hover))
+        .on_click(() => { setShared(TERMINAL_BY_SPACE_STORE, !isBySpace); closeOverlay(props().overlay); })
+        .child(h_flex().w(14).flex_none().justify_center().when(isBySpace, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
+        .child(div().flex_1().child("By space")));
   }
 
   // Opens the view menu under the view button (its box comes from its mouse down).
@@ -488,6 +541,15 @@ export default class Running extends View {
     }
   }
 
+  // The terminals a filter shows: the rail's icons, by space, or flat; what's empty says so.
+  /** @param {any} t @param {{ rows: import("./running.js").RunningRow[], filter: import("./running.js").TerminalFilter, isCollapsed: boolean, isBySpace: boolean }} params */
+  terminalsView(t, { rows, filter, isCollapsed, isBySpace }) {
+    if (isCollapsed) return rows.map((r) => this.compactRow(t, r));
+    if (rows.length === 0) return [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))];
+    if (isBySpace) return groupTerminalRowsBySpace({ rows }).flatMap((g) => this.spaceGroup(t, g));
+    return rows.map((r) => this.row(t, r));
+  }
+
   render() {
     const t = theme();
     if (props()?.renameRunning) return this.renderRename(t);
@@ -503,7 +565,8 @@ export default class Running extends View {
     // The rail has no room for scripts: it shows every terminal then.
     const filter = collapsed && saved === "scripts" ? "all" : saved;
     const rows = filterTerminalRows({ rows: all, filter });
-    const label = TERMINAL_FILTERS.find((f) => f.id === filter)?.label ?? "";
+    const isBySpace = isTerminalsBySpace(shared(TERMINAL_BY_SPACE_STORE));
+    const label = `${TERMINAL_FILTERS.find((f) => f.id === filter)?.label ?? ""}${isBySpace && filter !== "scripts" ? " by space" : ""}`;
     const count = filter === "scripts" ? this.packages?.reduce((n, pkg) => n + pkg.scripts.length, 0) ?? null : rows.length;
     const header = h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center()
       .child(h_flex().id("running-header").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
@@ -522,9 +585,7 @@ export default class Running extends View {
         .child(svg(icon("view")).size(14)));
     const body = filter === "scripts"
       ? this.scriptsView(t, all.filter((r) => r.isRunning))
-      : rows.length === 0 && !collapsed
-        ? [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))]
-        : rows.map((r) => (collapsed ? this.compactRow(t, r) : this.row(t, r)));
+      : this.terminalsView(t, { rows, filter, isCollapsed: collapsed, isBySpace });
     return v_flex().id("running-root").size_full().min_h(0).text_size(13)
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
       .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))

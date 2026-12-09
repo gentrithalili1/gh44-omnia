@@ -7,6 +7,7 @@ import {
   readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
 } from "./state.js";
 import { toMessage } from "../guards.js";
+import { READ_TRANSCRIPT, NO_READ, mergeTranscriptChunk, getTranscriptTexts } from "./transcript-read.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
 // terminal: the agent's address (isAgent), else the tab's terminal. agent: the focused pane's, else the tab's first, whose
@@ -57,39 +58,12 @@ for f in "$dir"/sessions/*.json; do
   [ -n "$sid" ] && ls "$dir"/projects/*/"$sid".jsonl 2>/dev/null | head -1
   exit 0
 done`;
-// Its size, then (when the size changed) only the lines links come from: your prompts, the calls that open a PR, tool results with a PR URL,
-// and the agent's slack_read_thread calls and answers. Then, after TAIL_MARK, the agent's lines among
-// the file's last ones: its last reply and tool calls (readActivity). Then, after WORK_MARK, your last
-// prompt and the agent's lines after it, the newest WORK_LINES (readWork: the Steps).
-const TAIL_MARK = "@@omnia-tail";
-const WORK_MARK = "@@omnia-work";
-const WORK_LINES = 400;
-const READ_TRANSCRIPT = `size=$(wc -c < "$1" | tr -d ' ')
-echo "$size"
-[ "$size" = "$2" ] && exit 0
-awk 'index($0, "\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"") ||
-  ((index($0, "gh pr create") || index($0, "create_pull_request")) && index($0, "\\"tool_use\\"")) ||
-  (index($0, "\\"tool_result\\"") && index($0, "github.com/")) ||
-  (index($0, "slack_read_thread") && index($0, "\\"tool_use\\"")) ||
-  (index($0, "\\"tool_result\\"") && index($0, "THREAD PARENT MESSAGE"))' "$1"
-echo "${TAIL_MARK}"
-tail -n 60 "$1" | grep '"type":"assistant"'
-echo "${WORK_MARK}"
-awk -v max=${WORK_LINES} '
-  index($0, "\\"message\\":{\\"role\\":\\"user\\",\\"content\\":\\"") && !index($0, "\\"isMeta\\":true") { k++; prompt[k] = $0; promptAt[k] = NR; keep = 1 }
-  index($0, "\\"type\\":\\"assistant\\"") { keep = 1 }
-  keep { m++; line[m % max] = $0; lineAt[m % max] = NR; keep = 0 }
-  END {
-    start = m > max ? m - max + 1 : 1; first = m > 0 ? lineAt[start % max] : NR + 1
-    for (i = k; i >= 1 && c < 3; i--) if (promptAt[i] < first) older[++c] = i
-    for (i = c; i >= 1; i--) print prompt[older[i]]
-    for (i = start; i <= m; i++) print line[i % max]
-  }' "$1"`;
 // A session can start in the terminal later (or /clear makes a new one): look again after this.
 const TRANSCRIPT_FIND_MS = 30_000;
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
+/** @typedef {import("./transcript-read.js").TranscriptRead} TranscriptRead */
 
-/** @type {Map<string, { path: string | null, foundAt: number, size: string, transcript: AgentTranscript }>} */
+/** @type {Map<string, { path: string | null, foundAt: number, read: TranscriptRead, transcript: AgentTranscript }>} */
 const transcripts = new Map();
 
 /** @param {{ script: string, args: string[] }} params @returns {Promise<string | null>} */
@@ -108,7 +82,7 @@ export function forgetTranscript(address) {
   transcripts.delete(address);
 }
 
-// What the agent's transcript says about links. Read again only when the file grew; a terminal
+// What the agent's transcript says about links. Only the bytes added since the last read are read; a terminal
 // on another machine (its address has a machine/ prefix) has none here.
 /** @param {string} address @returns {Promise<AgentTranscript>} */
 export async function loadTranscript(address) {
@@ -119,23 +93,21 @@ export async function loadTranscript(address) {
   const path = isFound ? kept?.path ?? null : (await runScript({ script: FIND_TRANSCRIPT, args: [address] }))?.trim() || null;
   const foundAt = isFound ? kept?.foundAt ?? now : now;
   if (!path) {
-    transcripts.set(address, { path: null, foundAt, size: "", transcript: NO_TRANSCRIPT });
+    transcripts.set(address, { path: null, foundAt, read: NO_READ, transcript: NO_TRANSCRIPT });
     return NO_TRANSCRIPT;
   }
   const same = kept?.path === path ? kept : null;
-  const output = await runScript({ script: READ_TRANSCRIPT, args: [path, same?.size ?? ""] });
-  if (output === null) return same?.transcript ?? NO_TRANSCRIPT;
-  const [size = "", ...lines] = output.split("\n");
+  const previous = same?.read ?? NO_READ;
+  const output = await runScript({ script: READ_TRANSCRIPT, args: [path, String(previous.size)] });
+  const read = output === null ? null : mergeTranscriptChunk({ output, previous });
+  if (!read) {
+    if (output !== null) transcripts.set(address, { path, foundAt, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
+    return same?.transcript ?? NO_TRANSCRIPT;
+  }
   const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
-  const tailAt = lines.indexOf(TAIL_MARK);
-  const workAt = lines.indexOf(WORK_MARK);
-  const linkLines = tailAt === -1 ? lines : lines.slice(0, tailAt);
-  const tailLines = tailAt === -1 ? [] : lines.slice(tailAt + 1, workAt === -1 ? undefined : workAt);
-  const workLines = workAt === -1 ? [] : lines.slice(workAt + 1);
-  const transcript = same && size === same.size
-    ? same.transcript
-    : { ...readTranscript(linkLines.join("\n")), activity: readActivity(tailLines.join("\n")), work: readWork(workLines.join("\n")), sessionId };
-  transcripts.set(address, { path, foundAt, size, transcript });
+  const texts = getTranscriptTexts(read);
+  const transcript = { ...readTranscript(texts.links), activity: readActivity(texts.tail), work: readWork(texts.work), sessionId };
+  transcripts.set(address, { path, foundAt, read, transcript });
   return transcript;
 }
 

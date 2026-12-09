@@ -219,7 +219,8 @@ const MOVE_ISSUE_MUTATION = `mutation($id: String!, $stateId: String!) {
 export async function moveIssueToInProgress(issue) {
   const r = await request({ query: STARTED_STATES_QUERY, variables: { id: issue.teamId } });
   if (r.status !== "success") return r;
-  const state = r.data.team.states.nodes
+  // A team the key can no longer see comes back as null.
+  const state = (r.data.team?.states?.nodes ?? [])
     .filter((st) => !/review/i.test(st.name))
     .sort((a, b) => a.position - b.position)[0];
   if (!state) return { status: "error", reason: "failed", message: "No started status in the team" };

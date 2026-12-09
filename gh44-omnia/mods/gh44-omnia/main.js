@@ -5,12 +5,11 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
 import { theme, settings, run, spaces, shared, setShared, props, checking, nextCommand, notify } from "herdr";
 import {
-  LINEAR_DEFAULTS, LINEAR_SCOPES, PRIORITY_OPTIONS, UNASSIGNED,
-  LINEAR_SORT_OPTIONS,
-  filterPullRequests, filterIssues, groupIssuesByState, toOptions, getProjectOptions,
+
+  filterPullRequests, filterIssues,
   getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, toPullRequestUrl } from "./github.js";
+import { PAGE_SIZE } from "./github.js";
 import {
   loadGithubLogin,
   findAgentFor, runInAgent,
@@ -23,11 +22,11 @@ import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
 import { getFittingCount, getChipWidth, doTabsFit } from "./label-fit.js";
 import {
-  getRowAction, getPullRequestFacts, getFactParts, getRowDetails, getPullRequestLinks,
-  getTicketActions,
+  getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks,
+
 } from "./row-action.js";
-import { RowDetailsDialog, ROW_DETAILS_DIALOG, openRowDetails } from "./row-details.js";
-import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } from "./case-editor.js";
+import { RowDetailsDialog, ROW_DETAILS_DIALOG } from "./row-details.js";
+import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor } from "./case-editor.js";
 import { Gh44Dialog, GH44_DIALOG } from "./gh44-dialog.js";
 import { OmniaIconsDialog, OMNIA_ICONS_DIALOG } from "./omnia-icons-dialog.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
@@ -42,17 +41,18 @@ import { findActiveSet, getFilterChips } from "./saved-filters.js";
 import { FilterSavePopup } from "./filter-save-popup.js";
 import {
   getGithubSituation, getLinearSituation,
-  getKeySkills, getTicketPullRequest, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, moveTab,
-  getCaseRun, withStartCollapsed, NUDGE_ENTRY,
+  getKeySkills, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, moveTab,
+  withStartCollapsed, NUDGE_ENTRY,
 } from "./settings.js";
 import {
   PanelDataMethods, STORE, cache, cacheSet, countPicked, currentFolder, currentTab, defaultsFor, getFilters, getPanelSettings, getRole, getRowSkills, getSavedSets, inflight,
   isCollapsed, loadFocusedRepo, patchFilters, patchSettings, readPanelSettings, repoUsers, saveSkills, session, setFrame, tabOfStore, toRowAgent, toggleCollapsed,
 } from "./panel-data.js";
-import { CommandMethods, getRunFor, openRowBox, pending, preparing, runSetupStep, runSkill } from "./commands.js";
+import { CommandMethods, pending, preparing, runSetupStep } from "./commands.js";
 import { MenuViewMethods, PICK_KEYS, SAVED_FIELD, openMenu, openSelect, pressMenuButton } from "./menu-view.js";
 import { CleanupMethods } from "./cleanup.js";
-import { GithubViewMethods, PR_GROUP_GLYPH, toGithubLink } from "./github-view.js";
+import { GithubViewMethods, PR_GROUP_GLYPH } from "./github-view.js";
+import { LinearViewMethods, STAGE_STATUS } from "./linear-view.js";
 
 // A strip button's main part: a row's main action, dimmed and not clickable when isDisabled.
 /** @typedef {ReturnType<Hub["primaryFor"]> & { isDisabled?: boolean }} StripPrimary */
@@ -74,9 +74,6 @@ const IDLE_RING_SIZE = 8;
 const HOLDER_GLYPH_SIZE = 13;
 // The checkbox that takes the holder glyph's slot while rows are picked.
 const HOLDER_BOX_SIZE = 15;
-const STAGE_STATUS = { backlog: "neutral", todo: "quiet", progress: "warning", review: "warning" };
-const URGENT = 1;
-const HIGH = 2;
 const TAB_BAR_HEIGHT = 42;
 // The tab bar's width outside the tab list: side padding, refresh and settings (26 px each) and the gaps.
 // A window-px size in the px a script writes (on_size_change reports window px).
@@ -96,8 +93,6 @@ let hasAppliedStartCollapsed = false;
 
 // On-call was on when Herdr last closed: its service is started again once per app run.
 let hasResumedOncall = false;
-/** @param {string} url */
-const toLinearLink = (url) => ({ id: "linear", label: "Open in Linear", icon: "linear", url });
 
 // Why an Overview row's skill was not sent to its agent, for its toast.
 /** @param {"badSkill" | "badRef"} reason */
@@ -133,16 +128,6 @@ const savedSetGroups = (store) => {
   const sets = getSavedSets(store);
   return sets.length ? [{ title: "Saved", field: SAVED_FIELD, isMulti: false, options: sets.map((set) => ({ value: set.id, label: set.name })) }] : [];
 };
-
-function startTicketSkill({ skill, menu }) {
-  const { place, isBackground } = getRunFor({ tab: "linear", situation: menu.situation, skill, target: menu.target });
-  if (openRowBox({ skill, target: menu.target, place, isBackground })) return;
-  if (place === "ask") {
-    openMenu({ ...menu, askSkill: skill });
-    return;
-  }
-  void runSkill({ skill, target: menu.target, role: getRole(skill), isWorktree: place === "worktree", isBackground });
-}
 
 /** @typedef {import("./panel-data.js").PullRequestItem} PullRequestItem */
 /** @typedef {import("./panel-data.js").IssueItem} IssueItem */
@@ -802,126 +787,6 @@ export default class Hub extends View {
     this.scroll.scroll_to_item(row.index);
   }
 
-  // ---------- Linear ----------
-
-  // isOverview: a row on the Overview tab, which starts nothing in a new tab: its actions go to runIn,
-  // the focused agent. rowId: Overview's own, the same while the ticket loads and once it has.
-  /** @param {{ issue: IssueItem, showAssignee: boolean, isOverview?: boolean, runIn?: import("herdr").AgentInfo | null, rowId?: string }} params */
-  issueEntry({ issue, showAssignee, isOverview = false, runIn = null, rowId = issue.id }) {
-    const situation = getLinearSituation(issue);
-    const rowSkills = getRowSkills();
-    const pullRequest = getTicketPullRequest(issue);
-    // The case's skills the ticket can run, a rule's pick first.
-    const rowActions = getTicketActions({ skills: rowSkills, issue });
-    const skill = rowActions.main;
-    const stage = getIssueStage(issue);
-    const branch = this.ticketBranch(issue);
-    const space = spaces().find((sp) => sp.branch === branch);
-    const worktree = this.worktreeFor(branch);
-    const target = {
-      ref: issue.identifier, prRef: issue.prUrl, label: issue.identifier, branch, folderName: issue.identifier, main: this.repoMain(), issue,
-      ...(worktree ? { worktree } : {}), ...(space ? { space: space.id } : {}),
-    };
-    const agent = runIn ?? findAgentFor({ label: issue.identifier, branch });
-    const skills = rowActions.suggested;
-    const link = toLinearLink(issue.url);
-    const menu = this.rowMenu({
-      tab: "linear", situation, suggested: skills, target, links: [link], reason: rowActions.reason, agent, pullRequest, rowId, isInAgent: isOverview,
-    });
-    const runAt = skill && !isOverview ? getRunFor({ tab: "linear", situation, skill, target }) : { place: /** @type {const} */ ("here"), isBackground: false };
-    // On Overview its agent runs it (a review skill on the ticket's PR, by the PR's own URL), else the case says where.
-    /** @param {{ skill: string, cx: import("gpui-kit").Context }} params */
-    const start = ({ skill: s, cx }) => {
-      if (!isOverview) {
-        startTicketSkill({ skill: s, menu });
-        return;
-      }
-      const prUrl = getRole(s) === "review" && issue.prUrl ? toPullRequestUrl(issue.prUrl) : null;
-      if (runIn) this.sendSkillToAgent({ agent: runIn, skill: s, ref: prUrl ?? issue.identifier, cx });
-    };
-    const primary = this.primaryFor({
-      agent, branch, skill, target, link, ...runAt, afterDone: getCaseRun({ skills: rowSkills, tab: "linear", situation }).afterDone, start, runsInAgent: Boolean(runIn),
-    });
-    const priority = PRIORITY_OPTIONS.find((p) => p.value === issue.priority);
-    const isPressing = issue.priority === URGENT || issue.priority === HIGH;
-    const holder = { tone: STAGE_STATUS[stage], icon: `state-${stage}`, tip: issue.state };
-    const openDetails = () => {
-      const details = getRowDetails({
-        row: { kind: "issue", issue }, skills: rowSkills, menu: menu.sections, agent: toRowAgent(agent), worktree, repoMain: this.repoMain(), main: primary.skill,
-      });
-      openRowDetails({
-        ...details, tab: "linear", listTab: menu.listTab, rowId, situation, holder, title: issue.title,
-        links: [...details.links, ...(issue.prUrl ? [{ ...toGithubLink(issue.prUrl), entry: null }] : [])],
-        refs: [issue.identifier, ...(issue.team ? [issue.team] : []), ...(details.owner ? [details.owner] : [])],
-        caseLabel: getCaseLabel({ tab: "linear", situation }),
-      });
-    };
-    const element = this.strip({
-      id: rowId, title: issue.title, primary, holder, openDetails,
-      meta: this.metaLine({
-        id: isOverview ? `context-${issue.identifier}` : issue.identifier,
-        refs: [
-          { text: issue.identifier, url: issue.url, tip: "Open in Linear" },
-          ...(issue.prUrl ? [{ text: `#${issue.prUrl.split("/").pop()}`, url: issue.prUrl, tip: "Open on GitHub" }] : []),
-        ],
-        facts: [
-          ...(isPressing && priority ? [priority.label.toLowerCase()] : []),
-          ...(issue.project ? [issue.project] : []),
-          ...(showAssignee ? [issue.assignee ?? UNASSIGNED] : []),
-        ],
-        labels: issue.labels, labelColors: issue.labelColors,
-      }),
-      menu,
-    });
-    return { id: rowId, url: issue.url, element, primary: primary.run, actions: skills, openDetails, start, caseTab: /** @type {const} */ ("linear") };
-  }
-
-  linearView() {
-    const t = theme();
-    const store = STORE.linear;
-    const f = getFilters(store);
-    const result = cache.get(this.linearKey)?.result;
-    const items = result?.items ?? [];
-    const search = this.linearSearch.value();
-    const shown = filterIssues({ items, filters: f, search });
-    const defs = [
-      { title: "Team", field: "teams", isMulti: true, options: session.meta.teams },
-      { title: "Project", field: "projects", isMulti: true, options: getProjectOptions({ projects: session.meta.projects, teams: f.teams }) },
-      { title: "Status", field: "statuses", isMulti: true, options: toOptions([...items.map((i) => i.state), ...f.statuses]) },
-      { title: "Priority", field: "priorities", isMulti: true, options: PRIORITY_OPTIONS },
-      { title: "Label", field: "labels", isMulti: true, options: toOptions([...items.flatMap((i) => i.labels), ...f.labels]) },
-      ...(f.mine ? [] : [{ title: "Assignee", field: "assignees", isMulti: true, options: [{ value: UNASSIGNED, label: UNASSIGNED }, ...toOptions(items.map((i) => i.assignee))] }]),
-      { title: "Sort", field: "sort", isMulti: false, options: LINEAR_SORT_OPTIONS },
-    ];
-    const handleClear = () => { this.linearSearch.set_value(""); setShared(store, { ...LINEAR_DEFAULTS, mine: f.mine }); };
-    const state = this.listState({
-      source: cache.get(this.linearKey)?.result, label: "Linear", shownCount: shown.length, onClear: handleClear,
-      hasFilters: defs.some((def) => countPicked({ store, def }) > 0) || search.trim() !== "",
-    });
-    // Notes, headers and rows side by side, so a row's child index is known for scrolling.
-    const notes = this.skillsBanner("linear");
-    const elements = [...notes];
-    const selectable = [];
-    this.followShownTab({ tab: "linear", items: shown, label: (issue) => issue.identifier });
-    for (const group of groupIssuesByState(shown, f.sort)) {
-      const headerId = `ln-${group.state}`;
-      elements.push(this.listHeader({ id: headerId, label: group.state, count: group.items.length }));
-      if (isCollapsed(headerId)) continue;
-      for (const issue of group.items) {
-        const entry = this.issueEntry({ issue, showAssignee: !f.mine });
-        selectable.push({ ...entry, index: elements.length });
-        elements.push(entry.element);
-      }
-    }
-    this.visible.linear = selectable;
-    this.scrollToFollowed({ tab: "linear", rows: selectable });
-    if (result?.isCapped) elements.push(this.note({ id: "ln-cap", text: "Showing the 100 most recently updated. Narrow the filters to see more." }));
-    return v_flex().flex_1().min_h(0)
-      .child(v_flex().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
-        .child(this.searchRow({ store, scopeDef: { title: "Show", field: "mine", isMulti: false, options: LINEAR_SCOPES }, state: this.linearSearch, defs })))
-      .child(this.list({ id: "ln-list", state, notes, entries: elements }));
-  }
-
   // ---------- cases ----------
 
   // The rows the panel's lists show now, of a tab; null while its list is not loaded.
@@ -1276,7 +1141,7 @@ export default class Hub extends View {
 
 // Hub's methods that live in their own files (PanelDataMethods and the like): copied onto its
 // prototype, so they are its own methods as if written in the class.
-for (const part of [PanelDataMethods, CommandMethods, MenuViewMethods, CleanupMethods, GithubViewMethods]) {
+for (const part of [PanelDataMethods, CommandMethods, MenuViewMethods, CleanupMethods, GithubViewMethods, LinearViewMethods]) {
   for (const name of Object.getOwnPropertyNames(part.prototype)) {
     if (name !== "constructor") Object.defineProperty(Hub.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(part.prototype, name)));
   }

@@ -400,7 +400,7 @@ export class MenuViewMethods {
   // isInAgent: an Overview row with an agent: its skills go to that agent, which is shown already.
   /**
    * @param {{ tab: "github" | "linear", situation: import("./settings.js").Situation, suggested: string[], target: Record<string, any>,
-   *   links: ReturnType<typeof toGithubLink>[], agent: ReturnType<typeof findAgentFor>, pullRequest: import("./settings.js").PullRequestOwner,
+   *   links: ReturnType<typeof import("./github-view.js").toGithubLink>[], agent: ReturnType<typeof import("./data.js").findAgentFor>, pullRequest: import("./settings.js").PullRequestOwner,
    *   rowId: string, entryLinks?: import("./row-action.js").RowLinkEntry[], reason?: string | null, isInAgent?: boolean }} params
    */
   rowMenu({ tab, situation, suggested, target, links, agent, pullRequest, rowId, entryLinks = [], reason = null, isInAgent = false }) {

@@ -16,7 +16,7 @@ import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
 import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
-import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
+import { getSpaceMove, getDropEdge, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { getShortcutLabel } from "./shortcut.js";
@@ -44,6 +44,9 @@ const TREE_RADIUS = 7;
 const TREE_MID = 12;
 const TREE_REACH = 5; // up into the gap under the main space's tile
 const TREE_MIX = 0.55;
+// A space whose folder was deleted (a removed worktree) is drawn faded, and says why on hover.
+const GONE_OPACITY = 0.5;
+const GONE_TOOLTIP = "Its folder was removed. Right-click › Close to close the space.";
 // Its tile color, from shared("space.colors"); a space not listed yet gets the first hue.
 const fillOf = (w, t) => getHueFill({ color: (shared(COLORS_STORE) ?? {})[w.id] ?? HUES[0].id, t, isDark: settings().dark !== false }) ?? t.dim;
 
@@ -151,7 +154,7 @@ export default class Spaces extends View {
     if (p.worktreeOpen) { this.worktreeDialog = new WorktreeDialog({ cx }); return; }
     if (p.spaceMenu || p.machineMenu || p.newSpaceMenu) return;
     this.hovered = null;
-    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
+    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked, gone }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
     this.pending = new Set(); // where()s to look at next
@@ -301,6 +304,7 @@ export default class Spaces extends View {
         exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
       );
       if (r.code !== 0 || common.code !== 0) {
+        if (await this.markGone(key, cwd, on)) return;
         // Only git's own "no" is remembered as no repo; anything else is asked again.
         if (!/not a git repository/i.test(r.code !== 0 ? r.stderr : common.stderr)) {
           this.unsure.add(key);
@@ -320,10 +324,32 @@ export default class Spaces extends View {
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
+      try { if (await this.markGone(key, cwd, on)) return; } catch {}
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
       this.unsure.add(key);
     }
+  }
+
+  // A place whose folder was deleted (a removed worktree whose shells are still open) keeps what git
+  // last said about it, marked gone, so it still sits under its checkout. True when it is gone.
+  async markGone(key, cwd, on) {
+    const r = await exec("test", ["-d", cwd], { on });
+    if (r.code !== 1) return false;
+    const prev = this.git[key];
+    this.git[key] = { name: prev?.name ?? null, branch: prev?.branch ?? null, ahead: 0, behind: 0, repo: prev?.repo ?? null, linked: prev?.linked ?? true, gone: true };
+    this.unsure.delete(key);
+    return true;
+  }
+
+  // Each space's git; a gone one git never answered for (Omnia reloaded after its folder went)
+  // takes its repo from its folder's place.
+  gitBySpace(sp, ps) {
+    const at = sp.map((s) => ({ s, key: where(s, ps), g: this.git[where(s, ps)] ?? null }));
+    const mains = at.filter(({ g }) => g?.repo && !g.linked && !g.gone).map(({ s, g }) => ({ machine: s.machine ?? null, name: g.name, repo: g.repo }));
+    return new Map(at.map(({ s, key, g }) => [s.id, g?.gone && !g.repo
+      ? { ...g, repo: getGoneRepo({ path: JSON.parse(key)[1], machine: s.machine ?? null, mains }) }
+      : g]));
   }
 
   watch(repo, cx) {
@@ -368,7 +394,8 @@ export default class Spaces extends View {
 
   // Spaces in order, each worktree space under its main checkout's. Reads only: syncOrder moves them.
   tree(sp, ps) {
-    const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
+    const gits = this.gitBySpace(sp, ps);
+    const list = sp.map((w, i) => ({ w, i, g: gits.get(w.id) ?? null }));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
     const out = [];
@@ -477,6 +504,7 @@ export default class Spaces extends View {
 
   row({ w, g, tree, summary, order }, t) {
     const isOn = w.active;
+    const isGone = Boolean(g?.gone);
     const isDragging = this.pressed !== null;
     const isHovered = this.hovered === w.id && !isDragging;
     const edge = isDragging && this.over === w.id ? getDropEdge({ spaces: order, from: this.pressed, to: w.id }) : null;
@@ -536,7 +564,9 @@ export default class Spaces extends View {
             .border_l(TREE_LINE_W).border_b(TREE_LINE_W).border_color(line).rounded_bl(TREE_RADIUS));
       })
       .child(tree ? branch : tile)
+      .when(isGone && !isOn, (el) => el.opacity(GONE_OPACITY))
       .child(div().id(`space-name-${w.id}`).flex_1().min_w(0).truncate()
+        .when(isGone, (el) => el.tooltip(GONE_TOOLTIP))
         .when(tree, (el) => el.text_size(11.5).text_color(isOn ? t.foreground : t.dim))
         .when(!tree, (el) => el.text_color(t.foreground).font_medium())
         .child(w.name))
@@ -629,9 +659,10 @@ export default class Spaces extends View {
     const fills = Object.fromEntries(sp.map((s) => [s.id, fillOf(s, t)]));
     if (JSON.stringify(fills) !== JSON.stringify(shared(SHARED_KEYS.spaceFills) ?? {})) setShared(SHARED_KEYS.spaceFills, fills);
     const ps = panes();
-    const repos = Object.fromEntries(sp.map((s) => [s.id, this.git[where(s, ps)]?.repo]).filter(([, repo]) => repo));
+    const gits = this.gitBySpace(sp, ps);
+    const repos = Object.fromEntries(sp.map((s) => [s.id, gits.get(s.id)?.repo]).filter(([, repo]) => repo));
     if (JSON.stringify(repos) !== JSON.stringify(shared(SHARED_KEYS.spaceRepos) ?? {})) setShared(SHARED_KEYS.spaceRepos, repos);
-    const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
+    const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = gits.get(s.id); return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(SHARED_KEYS.spaceParents) ?? {})) setShared(SHARED_KEYS.spaceParents, parents);
     const list = this.grouped(t, collapsed);
     fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });

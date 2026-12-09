@@ -37,3 +37,12 @@ export const getWorktreeParents = ({ spaces }) => {
   for (const s of spaces) if (s.repo && !s.linked && !mainOf.has(s.repo)) mainOf.set(s.repo, s.id);
   return Object.fromEntries(spaces.filter((s) => s.repo && s.linked && mainOf.has(s.repo)).map((s) => [s.id, /** @type {string} */ (mainOf.get(s.repo ?? ""))]));
 };
+
+// A gone space's repo when git never answered for it: Herdr puts a worktree at
+// <worktrees folder>/<repo name>/<folder>, so its parent folder names its checkout's repo.
+/** @param {{ path: string, machine: string | null, mains: { machine: string | null, name: string, repo: string }[] }} params @returns {string | null} */
+export const getGoneRepo = ({ path, machine, mains }) => {
+  const parent = path.replace(/\/+$/, "").split("/").slice(-2, -1)[0];
+  if (!parent) return null;
+  return mains.find((m) => m.machine === machine && m.name === parent)?.repo ?? null;
+};

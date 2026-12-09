@@ -30,11 +30,10 @@ const CREW_FOLDER = "mods/gh44-agents/icons/omnia";
 // badge (every state but idle and closed) never moves with the body.
 /** @typedef {{ body: CrewLayer[], front: CrewLayer[], badge: CrewLayer[], bodyMotion: CrewMotion | null }} CrewIcon */
 
-// motion: full, calm (only working moves) or off (every state's still frame, the reduced-motion path).
-/** @typedef {"full" | "calm" | "off"} CrewMotionLevel */
 // style: Minimalist (a status ring around a small core, the default) or Astronaut (the Pilot).
 /** @typedef {"minimal" | "astronaut"} CrewStyle */
-/** @typedef {{ style: CrewStyle, motion: CrewMotionLevel }} CrewOptions */
+// Motion is always on: there is no option for it. A saved "motion" (from before) is ignored.
+/** @typedef {{ style: CrewStyle }} CrewOptions */
 /** @type {{ id: CrewStyle, label: string }[]} */
 export const CREW_STYLES = [{ id: "minimal", label: "Minimalist" }, { id: "astronaut", label: "Astronaut" }];
 // Every Omnia icon's size (px) by place, the same as Omnia's other icons there, each in CREW_PX (one drawn
@@ -45,18 +44,15 @@ export const CREW_STYLES = [{ id: "minimal", label: "Minimalist" }, { id: "astro
 /** @typedef {"row" | "header" | "tab" | "inline" | "rail"} CrewTier */
 /** @type {Record<CrewTier, number>} */
 export const CREW_TIERS = { row: 16, header: 12, tab: 14, inline: 12, rail: 20 };
-/** @type {{ id: CrewMotionLevel, label: string }[]} */
-export const CREW_MOTIONS = [{ id: "full", label: "Full" }, { id: "calm", label: "Calm" }, { id: "off", label: "Off" }];
 /** @type {CrewOptions} */
-const DEFAULT_CREW_OPTIONS = { style: "minimal", motion: "full" };
+const DEFAULT_CREW_OPTIONS = { style: "minimal" };
 
 // The saved options, each one that's missing or unknown at its default.
 /** @param {unknown} saved @returns {CrewOptions} */
 export const getCrewOptions = (saved) => {
   const s = /** @type {Record<string, unknown>} */ (saved && typeof saved === "object" ? saved : {});
   const style = CREW_STYLES.find((o) => o.id === s.style)?.id ?? DEFAULT_CREW_OPTIONS.style;
-  const motion = CREW_MOTIONS.find((o) => o.id === s.motion)?.id ?? DEFAULT_CREW_OPTIONS.motion;
-  return { style, motion };
+  return { style };
 };
 
 // A place's icon size (px).
@@ -251,28 +247,11 @@ const still = (layers) => layers.map((l) => ({ ...l, motions: [] }));
 /** @param {CrewIcon} icon @returns {CrewIcon} */
 const stillIcon = (icon) => ({ ...icon, body: still(icon.body), front: still(icon.front), badge: still(icon.badge), bodyMotion: null });
 
-// The layers of one agent icon in a style, before the motion level. Closed never moves.
-/** @param {{ state: CrewState, role: CrewRole, style: CrewStyle }} params @returns {CrewIcon} */
-const getFullCrewIcon = ({ state, role, style }) => {
+// The layers of one agent icon in a style. Closed never moves.
+/** @param {{ state: CrewState, role: CrewRole, style?: CrewStyle }} params @returns {CrewIcon} */
+export const getCrewIcon = ({ state, role, style = DEFAULT_CREW_OPTIONS.style }) => {
   const icon = style === "astronaut" ? getAstronautIcon({ state, role }) : getMinimalIcon({ state, role });
   return state === "closed" ? stillIcon(icon) : icon;
-};
-
-// The layers of one agent icon at a style and motion level: calm keeps only working's motion, off
-// keeps none.
-/** @param {{ state: CrewState, role: CrewRole, style?: CrewStyle, motion?: CrewMotionLevel }} params @returns {CrewIcon} */
-export const getCrewIcon = ({ state, role, style = DEFAULT_CREW_OPTIONS.style, motion = "full" }) => {
-  const icon = getFullCrewIcon({ state, role, style });
-  switch (motion) {
-    case "full": return icon;
-    case "calm": return state === "working" ? icon : stillIcon(icon);
-    case "off": return stillIcon(icon);
-    default: {
-      /** @type {never} */
-      const unknownMotion = motion;
-      return unknownMotion;
-    }
-  }
 };
 
 // A #rrggbb colour's relative brightness, 0..1; null for anything else.
@@ -436,22 +415,9 @@ const getFamilyLayers = ({ kind, isActive, style, spaceState }) => {
 /** @type {FamilyKind[]} */
 export const FAMILY_KINDS = ["machine", "remote", "space", "worktree", "pr-open", "pr-merged", "pr-closed", "leads", "nolead", "link", "ticket", "thread", "terminal"];
 
-// A family icon's layers at a style and motion level: calm keeps only a working space's motion, off
-// keeps none. spaceState: a space's status (getSpaceStates).
-/** @param {{ kind: FamilyKind, style?: CrewStyle, motion?: CrewMotionLevel, isActive?: boolean, spaceState?: SpaceState }} params @returns {CrewLayer[]} */
-export const getFamilyIcon = ({ kind, style = DEFAULT_CREW_OPTIONS.style, motion = "full", isActive = false, spaceState = "none" }) => {
-  const layers = getFamilyLayers({ kind, isActive, style, spaceState });
-  switch (motion) {
-    case "full": return layers;
-    case "calm": return kind === "space" && spaceState === "working" ? layers : still(layers);
-    case "off": return still(layers);
-    default: {
-      /** @type {never} */
-      const unknownMotion = motion;
-      return unknownMotion;
-    }
-  }
-};
+// A family icon's layers in a style. spaceState: a space's status (getSpaceStates).
+/** @param {{ kind: FamilyKind, style?: CrewStyle, isActive?: boolean, spaceState?: SpaceState }} params @returns {CrewLayer[]} */
+export const getFamilyIcon = ({ kind, style = DEFAULT_CREW_OPTIONS.style, isActive = false, spaceState = "none" }) => getFamilyLayers({ kind, isActive, style, spaceState });
 
 // Each family icon's own colour (a space's and a worktree's come from their place): muted for machines,
 // branches and links, green for open PRs, purple for merged ones, dim for closed and no lead, gold leads.

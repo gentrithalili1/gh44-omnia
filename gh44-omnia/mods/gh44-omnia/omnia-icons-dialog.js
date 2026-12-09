@@ -1,6 +1,6 @@
 // The Omnia icons dialog (the Omnia mod opened as a dialog, props().dialog === OMNIA_ICONS_DIALOG),
 // from Settings › General › Icons' Preview: the whole set (every agent state as an agent, a lead and a
-// sub-agent, moving as in the list, then the other icons), a list sample, and the options: style, size, motion.
+// sub-agent, moving as in the list, then the other icons), a list sample, and the options: style.
 // Options save to shared() as they change, so the open list, tabs and spaces follow at once.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -10,7 +10,7 @@ import { button, dialogHeader, dialogSection, dialogFooter, toggleRow, controlRo
 import { setCrewOptions, toggleOmniaIcons } from "./actions.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import {
-  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, CREW_MOTIONS, FAMILY_KINDS,
+  OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES, FAMILY_KINDS,
 } from "./crew.js";
 
 export const OMNIA_ICONS_DIALOG = "omnia-icons";
@@ -118,10 +118,6 @@ export class OmniaIconsDialog {
             controlRow({
               id: "omnia-icons-style", label: "Style", help: "Minimalist: a status ring. Astronaut: a small Pilot.",
               control: segmented({ id: "crew-style", options: CREW_STYLES, picked: options.style, onPick: (style) => setCrewOptions({ style }) }),
-            }),
-            controlRow({
-              id: "omnia-icons-motion", label: "Motion", help: "Calm: only working moves. Off: still icons.",
-              control: segmented({ id: "crew-motion", options: CREW_MOTIONS, picked: options.motion, onPick: (motion) => setCrewOptions({ motion }) }),
             }),
           ],
         }))

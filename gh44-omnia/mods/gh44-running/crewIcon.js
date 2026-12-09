@@ -1,6 +1,6 @@
 // Draws the Omnia icons (crew.js) for the agents list, the tab bar, the spaces list, the Overview and
 // the Omnia icons dialog: an icon's layers as tinted svgs stacked in one box, with Herdr's native
-// motion (spin, loop), so no timer redraws. It follows the dialog's options (style, size, motion) from shared().
+// motion (spin, loop), so no timer redraws. It follows the dialog's options (style) from shared(); motion is always on.
 // Herdr's motion can't turn a layer by an angle or play once on arrival: error's tilt is its still frame.
 // Copied like crew.js into gh44-omnia, gh44-omnia-tabs, gh44-spaces and gh44-running.
 import { div, svg } from "gpui-kit";
@@ -67,7 +67,7 @@ export function crewIcon(t, { state, role = "agent", tier, size }) {
   const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = toPx({ tier, size });
   const unit = px / UNITS;
-  const icon = getCrewIcon({ state, role, style: options.style, motion: options.motion });
+  const icon = getCrewIcon({ state, role, style: options.style });
   const colors = getCrewColors(t, { state, style: options.style });
   const draw = (/** @type {import("./crew.js").CrewLayer[]} */ layers) => layers
     .filter((l) => colors[l.tone] !== HIDDEN)
@@ -92,6 +92,6 @@ export function familyIcon(t, { kind, tier, size, color, isActive = false, space
   const px = toPx({ tier, size });
   /** @type {Record<string, string>} */
   const colors = { main: color ?? getFamilyColors(t)[kind], ...getFamilyTones(t) };
-  const layers = getFamilyIcon({ kind, style: options.style, motion: options.motion, isActive, spaceState }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
+  const layers = getFamilyIcon({ kind, style: options.style, isActive, spaceState }).map((l) => drawLayer({ layer: l, px, color: colors[l.tone] }));
   return frame({ px, children: layers });
 }

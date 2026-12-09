@@ -9,7 +9,7 @@ import {
 } from "./state.js";
 
 // The focused agent: the shown space's shown tab, its space's branch, and where its terminal runs.
-// terminal: the agent's address (isAgent), else the tab's terminal. agent: the one in the tab, whose
+// terminal: the agent's address (isAgent), else the tab's terminal. agent: the focused pane's, else the tab's first, whose
 // rows run their actions in it.
 /**
  * @typedef {{ spaceId: string, tabId: string, tabName: string, branch: string | null, folder: string | null, terminal: string | null, isAgent: boolean,
@@ -22,10 +22,14 @@ export function readFocusedTab() {
   const tab = space?.tabs.find((tb) => tb.active);
   if (!space || !tab) return null;
   const tabPanes = panes().filter((p) => p.tab === tab.id && p.terminal);
-  const agent = agents().find((a) => a.tab === tab.id);
-  const pane = tabPanes.find((p) => p.pane === agent?.pane) ?? tabPanes.find((p) => p.focused) ?? tabPanes[0];
+  const focusedPane = tabPanes.find((p) => p.focused);
+  const tabAgents = agents().filter((a) => a.tab === tab.id);
+  // The focused pane's agent (a lead's child in the lead's tab, say), else the tab's first one.
+  const agent = tabAgents.find((a) => a.pane === focusedPane?.pane) ?? tabAgents[0];
+  const pane = tabPanes.find((p) => p.pane === agent?.pane) ?? focusedPane ?? tabPanes[0];
   return {
-    spaceId: space.id, tabId: tab.id, tabName: tab.name, branch: space.branch ?? pane?.branch ?? null,
+    // A named pane's agent goes by its pane's name ("plan-panel-ideas"), else the tab's.
+    spaceId: space.id, tabId: tab.id, tabName: agent?.pane_name || tab.name, branch: space.branch ?? pane?.branch ?? null,
     folder: pane?.cwd ?? (space.folder || null), terminal: agent?.address ?? pane?.terminal ?? null, isAgent: Boolean(agent), agent: agent ?? null,
   };
 }

@@ -37,11 +37,13 @@ import { getCrewState, getRawKidStatus, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
 import {
-  REQUEST_STORE, MONO_FONT, LEAD_CROWN, ROW_TEXT, ROW_LABEL_TEXT, MENU_LINE, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX,
-  IMAGE_FOLDER_PREFIX, icon, chromeIcon, stop, toPartBox, zoom, DRAGGED_OPACITY, UNDO_TOAST_MS, CLOSED_VIEW_KEY, CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, isCrewOn, crownColor,
-  isLocal, toLabeledTerminals, machineName, agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable, applyLabels, readModel, groupSpaces, changeNewAgentFile,
-  removeView,
+  REQUEST_STORE, MONO_FONT, LEAD_CROWN, ROW_TEXT, ROW_LABEL_TEXT, icon, chromeIcon, stop, toPartBox, zoom, DRAGGED_OPACITY, UNDO_TOAST_MS, CLOSED_VIEW_KEY,
+  CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, isCrewOn, crownColor, isLocal, toLabeledTerminals, machineName, applyLabels, readModel, groupSpaces,
 } from "./common.js";
+import { MENU_LINE, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX } from "./menuBoxes.js";
+import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable, removeView } from "./viewStore.js";
+import { changeNewAgentFile } from "./newAgentFile.js";
+import { IMAGE_FOLDER_PREFIX } from "./imageFolder.js";
 import { mixHex } from "./rowNames.js";
 import { ClosedListMethods } from "./closedList.js";
 import { DragDropMethods } from "./dragDrop.js";

@@ -1,13 +1,10 @@
 // The agents list's shared parts: the constants, helpers and stores more than one of its files use
 // (main.js and the method files it mixes in).
 
-import { agents, terminals, panes, spaces, hc, notify, shared, setShared, exec, appHome, readTextFile, writeTextFile, settings } from "herdr";
-import { getAgentsLayout, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
+import { agents, terminals, panes, spaces, hc, shared, setShared, settings } from "herdr";
 import { addRequest } from "./requests.js";
-import { readAgentViews, deleteView, AGENT_VIEWS_STORE, CUSTOM_LAYOUT_PREFIX } from "./views.js";
 import { getLeadModel, getParentOf } from "./leads.js";
 import { getDisplayName } from "./names.js";
-import { readNewAgentSettings, changeNewAgentSettings } from "./newAgent.js";
 import { getCrownGold } from "./crew.js";
 import { isOmniaIconsShown } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
@@ -17,7 +14,6 @@ import { leadPanes, title, getRowDetails } from "./rowNames.js";
 /** @typedef {{ viewId: string, sectionId: string | null, name: string, isUnsorted: boolean, rows: { address: string, rank: number | null }[] }} DropSection */
 // Where New agent… from a custom view's menu (sectionId null) or a section's lands.
 /** @typedef {{ viewId: string, sectionId: string | null }} NewAgentPlace */
-/** @typedef {{ dir: string, files: string[], images: import("./handover.js").HandoverImage[], text: string }} ImageDelivery */
 
 export const REQUEST_STORE = "omnia.agents.request";
 export const MONO_FONT = "Lilex";
@@ -27,32 +23,9 @@ export const LEAD_CROWN = 12;
 // branch chips, its lead's name).
 export const ROW_TEXT = 13;
 export const ROW_LABEL_TEXT = 11;
-// A menu popup's width.
-const MENU_WIDTH = 240;
-// A menu's popup fits its items: rows of 28, a line of 9 between groups, 4 of padding each side, and the border.
-export const MENU_ROW = 28;
-export const MENU_LINE = 9;
-const MENU_FRAME = 10;
-/** @param {{ rows: number, lines: number }} params */
-export const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
-// A row of the view menu.
-export const VIEW_MENU_ROW = 26;
-// The Move to section picker: a title, a row per section and Unsorted, a hint line.
-export const SECTION_PICKER_BOX = { width: 240, row: 26, frame: 62 };
-// The Edit view sheet's width: the dialog is as tall as its sections.
-export const VIEW_SHEET_BOX = { width: 420 };
-// Its width only: the dialog's height follows its content (the task's dragged height, Recent or not).
-export const NEW_AGENT_BOX = { width: 660 };
-// hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
-export const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // omnia-work (bin/) picks the repo, makes the worktree and opens Claude there; Haiku names a new tab.
 // It lists the repos folder's repos for the Repo select too.
 export const OPEN_WORK = "omnia-work";
-// Start with pasted images: they go to a temporary folder (mktemp -d, its owner's only), each a
-// PNG decoded from the box's base64 (DECODE_IMAGE: $1 the base64 file, deleted, $2 the PNG). The
-// list copy pastes them into the new agent (deliverImages) and deletes each file once pasted, and
-// the folder at the end or on any failure.
-export const IMAGE_FOLDER_PREFIX = "omnia-images";
 // A see-through border, so a chip's focus ring doesn't move it.
 export const NO_RING = "#00000000";
 
@@ -93,15 +66,6 @@ export const machineName = (machine) => {
   const own = (shared(SHARED_KEYS.machineNames) ?? {})[machine ?? ""];
   return typeof own === "string" && own ? own : machine ?? "This computer";
 };
-// The custom views (views.js) and the picked view; a custom view that's gone is By status.
-export const agentViews = () => readAgentViews(shared(AGENT_VIEWS_STORE));
-/** @param {(views: import("./views.js").AgentView[]) => import("./views.js").AgentView[]} change */
-export const saveAgentViews = (change) => setShared(AGENT_VIEWS_STORE, { views: change(agentViews()) });
-/** @param {string} prefix */
-export const newViewPartId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-export const currentLayout = () => getAgentsLayout({ saved: shared(AGENTS_LAYOUT_STORE), views: agentViews() });
-// Pinning only shows in By status, the one view with a Pinned group.
-export const isPinnable = () => currentLayout() === "status";
 
 // Hands an action to the list copy, which runs it (a popup closes before async work ends). A queue
 // (requests.js): two sent within one poll both run, in order.
@@ -166,45 +130,3 @@ export function readModel({ isCollapsed }) {
 
 // Herdr's spaces as the views group them: a worktree space under its main checkout's.
 export const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
-
-// Deletes a start's image folder: only a folder mktemp made for it.
-/** @param {string} dir */
-export async function removeImageFolder(dir) {
-  if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;
-  await exec("rm", ["-rf", dir]).catch(() => null);
-}
-
-export const getNewAgentFile = () => `${appHome()}/hub/new-agent.json`;
-
-// The last queued write: each change reads the file only after the one before it wrote, so two quick
-// toggles don't race on the same text and fail the second write's check.
-/** @type {Promise<void>} */
-let newAgentFileWrites = Promise.resolve();
-
-// Writes a change to hub/new-agent.json (omnia-work and setup.sh read its repos folder too).
-/** @param {import("./newAgent.js").SettingsChange} change @returns {Promise<void>} */
-export function changeNewAgentFile(change) {
-  newAgentFileWrites = newAgentFileWrites.then(() => writeNewAgentChange(change));
-  return newAgentFileWrites;
-}
-
-/** @param {import("./newAgent.js").SettingsChange} change */
-async function writeNewAgentChange(change) {
-  try {
-    await exec("mkdir", ["-p", `${appHome()}/hub`]);
-    const before = await readTextFile(getNewAgentFile());
-    const next = changeNewAgentSettings({ text: before, change });
-    await writeTextFile(getNewAgentFile(), next, before);
-    setShared(NEW_AGENT_SETTINGS_STORE, readNewAgentSettings(next));
-  } catch (error) {
-    notify({ title: "Could not save the New agent settings", body: String(error), level: "warning" });
-  }
-}
-
-// Deletes a view: the list falls back to By status, and its agents lose their section labels.
-/** @param {string} viewId */
-export const removeView = (viewId) => {
-  saveAgentViews((views) => deleteView({ views, viewId }));
-  if (shared(AGENTS_LAYOUT_STORE) === `${CUSTOM_LAYOUT_PREFIX}${viewId}`) setShared(AGENTS_LAYOUT_STORE, "status");
-  request({ kind: "clearSectionLabels", viewId, sectionIds: null });
-};

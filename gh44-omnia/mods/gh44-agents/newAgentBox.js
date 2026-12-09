@@ -22,13 +22,15 @@ import {
 } from "./triggers.js";
 import { SHARED_KEYS } from "./stores.js";
 import {
-  MONO_FONT, LEAD_CROWN, NEW_AGENT_BOX, NEW_AGENT_SETTINGS_STORE, OPEN_WORK, IMAGE_FOLDER_PREFIX, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, crownColor, isLocal,
-  machineName, request, readModel, removeImageFolder, getNewAgentFile, changeNewAgentFile,
+  MONO_FONT, LEAD_CROWN, OPEN_WORK, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, crownColor, isLocal, machineName, request, readModel,
 } from "./common.js";
+import { NEW_AGENT_BOX } from "./menuBoxes.js";
+import { NEW_AGENT_SETTINGS_STORE, getNewAgentFile, changeNewAgentFile } from "./newAgentFile.js";
+import { IMAGE_FOLDER_PREFIX, removeImageFolder } from "./imageFolder.js";
 import { repoNameOf } from "./rowNames.js";
 
 /** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
-/** @typedef {import("./common.js").ImageDelivery} ImageDelivery */
+/** @typedef {import("./imageFolder.js").ImageDelivery} ImageDelivery */
 
 // The New agent box's agent icons.
 const SUB_AGENT_ICON = 16;

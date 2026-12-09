@@ -10,7 +10,8 @@ import {
 } from "./views.js";
 import { DRAG_THRESHOLD } from "./drag.js";
 import { getTabStep } from "./newAgent.js";
-import { NO_RING, icon, stop, zoom, DRAGGED_OPACITY, toLabeledTerminals, agentViews, saveAgentViews, newViewPartId, request, removeView } from "./common.js";
+import { NO_RING, icon, stop, zoom, DRAGGED_OPACITY, toLabeledTerminals, request } from "./common.js";
+import { agentViews, saveAgentViews, newViewPartId, removeView } from "./viewStore.js";
 
 // The Edit view sheet: Tab and ⇧Tab walk its fields and buttons, ⌥↑ and ⌥↓ move the focused section
 // among its siblings, ⌘] and ⌘[ nest it under the one above or take it out a level; bound in its

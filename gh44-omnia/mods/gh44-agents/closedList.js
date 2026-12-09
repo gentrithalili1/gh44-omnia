@@ -12,9 +12,9 @@ import {
   getTeamSessions, getPendingTeam,
 } from "./closed.js";
 import {
-  MONO_FONT, ROW_TEXT, ROW_LABEL_TEXT, getMenuBox, icon, chromeIcon, UNDO_TOAST_MS, CLOSED_VIEW_KEY, CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, crownColor, readModel,
-  groupSpaces,
+  MONO_FONT, ROW_TEXT, ROW_LABEL_TEXT, icon, chromeIcon, UNDO_TOAST_MS, CLOSED_VIEW_KEY, CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, crownColor, readModel, groupSpaces,
 } from "./common.js";
+import { getMenuBox } from "./menuBoxes.js";
 
 // The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
 const CLOSED_LIT_ALPHA = "38";

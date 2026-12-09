@@ -8,10 +8,9 @@ import { getCustomViewId, getViewChoices, AGENTS_LAYOUT_STORE } from "./groupAge
 import { addSection, getCloseAllPrompt, getPlaceMenuItems, getSectionChoices } from "./views.js";
 import { AGENT_NAME_LABEL } from "./names.js";
 import { getMenuStep } from "./newAgent.js";
-import {
-  MONO_FONT, MENU_ROW, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX, icon, isLocal, agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable,
-  request, readModel,
-} from "./common.js";
+import { MONO_FONT, icon, isLocal, request, readModel } from "./common.js";
+import { MENU_ROW, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX } from "./menuBoxes.js";
+import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable } from "./viewStore.js";
 
 // Close all's question: a line and its buttons.
 const CLOSE_ALL_BOX = getMenuBox({ rows: 2, lines: 0 });

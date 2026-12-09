@@ -8,7 +8,8 @@ import { getNameArgs, readNameReply, getWorkPromptArgs } from "./newAgent.js";
 import { getMissedImages } from "./handover.js";
 import { findStartAgent, readRowMatch, getLeadWaitMs, NEW_AGENT_WAIT_MS } from "./startMatch.js";
 import { SHARED_KEYS } from "./stores.js";
-import { OPEN_WORK, isLocal, toLabeledTerminals, applyLabels, removeImageFolder } from "./common.js";
+import { OPEN_WORK, isLocal, toLabeledTerminals, applyLabels } from "./common.js";
+import { removeImageFolder } from "./imageFolder.js";
 
 // omnia-child (bin/) starts a child of the terminal in HC_TERMINAL_ID: a pane in that lead's tab,
 // working in the lead's folder unless its options (getChildArgs) name another.
@@ -24,7 +25,7 @@ const IMAGE_TO_CLIPBOARD = ["-e", "on run argv", "-e", "set the clipboard to (re
 // and how many ctrl+v presses an image gets.
 const IMAGE_HANDOVER = { agentFor: NEW_AGENT_WAIT_MS.handover, idleSeconds: "120", pasteFor: 10_000, every: 400, pasteAttempts: 2 };
 
-/** @typedef {import("./common.js").ImageDelivery} ImageDelivery */
+/** @typedef {import("./imageFolder.js").ImageDelivery} ImageDelivery */
 /** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
 
 /** @typedef {import("./startMatch.js").StartMatch} StartMatch */

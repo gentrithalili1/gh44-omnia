@@ -51,7 +51,15 @@ update_json() {
 place_with_home() {
   local tmp
   tmp=$(mktemp)
-  sed "s#\$HOME#$HOME#g" "$1" > "$tmp"
+  # Plain text, not sed: a home folder with # & or \ in it stays whole.
+  awk '{
+    home = ENVIRON["HOME"]; line = $0; out = ""
+    while ((i = index(line, "$HOME")) > 0) {
+      out = out substr(line, 1, i - 1) home
+      line = substr(line, i + length("$HOME"))
+    }
+    print out line
+  }' "$1" > "$tmp"
   place "$tmp" "$2"
   rm -f "$tmp"
 }

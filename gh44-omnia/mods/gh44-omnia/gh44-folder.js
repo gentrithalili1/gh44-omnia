@@ -1,7 +1,7 @@
 // Where gh44-omnia lives and where the gh44 repos (gh44-brain, gh44-theme) get cloned. Pure.
 
 // A gallery install copies the mods into Herdr's home, so there is no checkout; the repos go here.
-export const GALLERY_REPOS_FOLDER = ".herdr/gh44";
+const GALLERY_REPOS_FOLDER = ".herdr/gh44";
 
 // The gh44-omnia checkout, from where its install.sh links this mod
 // (<checkout>/gh44-omnia/mods/gh44-omnia). null: not linked from a checkout.

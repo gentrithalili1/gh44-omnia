@@ -1,6 +1,7 @@
 // What the service does with each alert: which ones to look at, the free filters, the prompt
 // for the AI and reading its verdict back. Pure, so tests/ can load it.
 
+import { resolve } from "node:path";
 import { BUILT_IN_TRIAGE_SKILL } from "../config.js";
 import { formatRepoContext } from "./repo-scan.mjs";
 import { getProvider } from "../providers/catalog.js";
@@ -293,4 +294,29 @@ export function pruneDecisions({ decisions, now }) {
     .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt))
     .slice(0, KEEP_DECISIONS);
   return Object.fromEntries(kept.map((d) => [d.issueId, d]));
+}
+
+// Read-only tools for the triage, plus the provider's own (catalog.js); dontAsk denies anything else.
+const BUILT_IN_TOOLS = ["Read", "Grep", "Glob", "Bash", "ToolSearch"];
+const ALLOWED_TOOLS = ["Read", "Grep", "Glob", "ToolSearch", "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)"];
+// git takes a long option's prefix, so "--ou" also stops "--outp=<file>".
+const DISALLOWED_TOOLS = [
+  "Edit", "Write", "NotebookEdit", "WebFetch", "mcp__claude_ai_Slack", "Bash(git log *--ou*)", "Bash(git show *--ou*)", "Read(~/.ssh/**)",
+];
+
+// The flags of a headless claude run. The prompt holds the tracker's text, which anyone can write:
+// no hooks, nothing that prompts, the data folder (home, with the tokens) unreadable. --restricted
+// also drops the user's settings and keeps the file tools in cwd, but hides the user's skills, so a
+// run with a custom skill goes without it. Sessions are kept: "Continue in Claude" resumes them.
+/** @param {{ config: OncallConfig, model: string, isToolless: boolean, hasSkill: boolean, home: string }} params @returns {string[]} */
+export function buildTriageArgs({ config, model, isToolless, hasSkill, home }) {
+  const { aiTools } = getProvider(config.provider);
+  const builtIn = [...BUILT_IN_TOOLS, ...(hasSkill ? ["Skill"] : [])];
+  const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(hasSkill ? ["Skill"] : [])];
+  const disallowed = [...DISALLOWED_TOOLS, `Read(/${resolve(home)}/**)`, ...aiTools.disallowed];
+  const tools = isToolless ? ["--tools", ""] : ["--tools", builtIn.join(","), "--allowedTools", allowed.join(","), "--disallowedTools", disallowed.join(",")];
+  return [
+    "-p", "--output-format", "json", "--model", model, ...(hasSkill ? [] : ["--restricted", "--disable-slash-commands"]),
+    "--settings", JSON.stringify({ disableAllHooks: true }), "--permission-mode", "dontAsk", "--permission-prompts", "none", ...tools,
+  ];
 }

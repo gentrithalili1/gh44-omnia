@@ -17,6 +17,7 @@
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { readOncallConfig, DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL } from "../config.js";
@@ -26,7 +27,7 @@ import { ProviderError, UNAUTHORIZED } from "../providers/contract.js";
 import { CODEOWNERS_PATHS, MAX_SETUP_FILES, cleanCodeowners, collectNoiseRules, buildScanPrompt } from "./repo-scan.mjs";
 import { runClaude as runClaudeProcess, stopRunningClaude } from "../../context/service/claude.mjs";
 import {
-  selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
+  selectWork, runFreeFilters, planCheck, buildTriageArgs, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions,
 } from "./triage.mjs";
 import { toMessage } from "../../guards.js";
 import { MINUTE_MS } from "../../time.js";
@@ -39,10 +40,6 @@ const MAX_AI_RUNS_PER_CHECK = 3;
 const HEARTBEAT_STALE_MS = 45_000;
 const CHECK_NOW = "check-now";
 const RERUN_PREFIX = "rerun-";
-
-// Read-only tools for the triage, plus the provider's own (catalog.js); anything else is denied in print mode.
-const ALLOWED_TOOLS = ["Read", "Grep", "Glob", "ToolSearch", "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)"];
-const DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "mcp__claude_ai_Slack"];
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -84,13 +81,19 @@ async function readJson(path) {
   }
 }
 
-// Written to a temp file first, so the panel never reads half a file.
+// Written to a temp file first, so the panel never reads half a file. The temp name is new each
+// time: stop() may write status.json while a check is writing it.
+/** @param {string} path @param {string} text */
+async function writeFileWhole(path, text) {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temp, text, { mode: 0o600 });
+  await rename(temp, path);
+}
+
 /** @param {string} path @param {unknown} value */
 async function writeJson(path, value) {
   await mkdir(ONCALL, { recursive: true });
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(temp, path);
+  await writeFileWhole(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 // The provider's token: a new one being checked (--token-file), else the saved <provider>-token.
@@ -153,13 +156,9 @@ const loadEventContext = ({ config, token, issueId }) => (config.org
 
 // Headless `claude -p` with read-only tools, in the code folder when one is set.
 // The domain check runs with no tools at all: it answers from the prompt.
-/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
-async function runClaude({ config, prompt, cwd, model = config.model, isToolless = false }) {
-  // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
-  const { aiTools } = getProvider(config.provider);
-  const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(config.triageSkill === BUILT_IN_TRIAGE_SKILL ? [] : ["Skill"])];
-  const tools = isToolless ? ["--tools", ""] : ["--allowedTools", ...allowed, "--disallowedTools", ...DISALLOWED_TOOLS, ...aiTools.disallowed];
-  const args = ["-p", "--output-format", "json", "--model", model, ...tools];
+/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean, hasSkill?: boolean }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
+async function runClaude({ config, prompt, cwd, model = config.model, isToolless = false, hasSkill = false }) {
+  const args = buildTriageArgs({ config, model, isToolless, hasSkill, home: HOME });
   // Its own process group, stopped as a whole on timeout (SIGTERM, then SIGKILL) and on stop().
   const run = await runClaudeProcess({ claude: config.claudePath ?? "claude", prompt, cwd, args, timeoutMs: CLAUDE_TIMEOUT_MS });
   if (run.isTimedOut) throw new Error(`claude stopped after ${CLAUDE_TIMEOUT_MS / MINUTE_MS} minutes`);
@@ -215,13 +214,14 @@ async function triageWithAi({ config, alert, trigger, token }) {
   }
   const builtInGuide = config.triageSkill === BUILT_IN_TRIAGE_SKILL ? await readBuiltInGuide() : "";
   const prompt = buildPrompt({ config, alert, context, trigger, domainVerdict, builtInGuide });
+  const reportPath = join(paths.reports, `${alert.shortId}.md`);
   try {
-    const run = await runClaude({ config, prompt, cwd });
+    // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
+    const run = await runClaude({ config, prompt, cwd, hasSkill: config.triageSkill !== BUILT_IN_TRIAGE_SKILL });
     run.costUsd = (run.costUsd ?? 0) + domainCost;
     const verdict = parseVerdict(run.text);
     await mkdir(paths.reports, { recursive: true });
-    const reportPath = join(paths.reports, `${alert.shortId}.md`);
-    await writeFile(reportPath, `${stripVerdict(run.text)}\n\n[Open in ${getProvider(config.provider).name}](${alert.url})\n`, { mode: 0o600 });
+    await writeFileWhole(reportPath, `${stripVerdict(run.text)}\n\n[Open in ${getProvider(config.provider).name}](${alert.url})\n`);
     if (run.isError || !verdict) {
       return toDecision({ alert, trigger, at, details: { stage: "failed", outcome: "failed", summary: run.isError ? "Claude returned an error" : "Claude gave no verdict", sessionId: run.sessionId || null, reportPath, cwd, costUsd: run.costUsd } });
     }
@@ -234,7 +234,11 @@ async function triageWithAi({ config, alert, trigger, token }) {
       },
     });
   } catch (error) {
-    return toDecision({ alert, trigger, at, details: { stage: "failed", outcome: "failed", summary: toMessage(error), cwd } });
+    // The domain check was paid for, and a report from an earlier run still opens.
+    const isReportKept = Boolean(await stat(reportPath).catch(() => null));
+    return toDecision({
+      alert, trigger, at, details: { stage: "failed", outcome: "failed", summary: toMessage(error), cwd, costUsd: domainCost || null, reportPath: isReportKept ? reportPath : null },
+    });
   }
 }
 

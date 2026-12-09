@@ -16,7 +16,8 @@
 // <dir>/oncall/requests. Every command but run prints one JSON line.
 import { readFile, writeFile, rename, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:os";
 import { parseArgs } from "node:util";
@@ -156,9 +157,9 @@ const loadEventContext = ({ config, token, issueId }) => (config.org
 
 // Headless `claude -p` with read-only tools, in the code folder when one is set.
 // The domain check runs with no tools at all: it answers from the prompt.
-/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean, hasSkill?: boolean }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
-async function runClaude({ config, prompt, cwd, model = config.model, isToolless = false, hasSkill = false }) {
-  const args = buildTriageArgs({ config, model, isToolless, hasSkill, home: HOME });
+/** @param {{ config: OncallConfig, prompt: string, cwd: string, model?: string, isToolless?: boolean, hasSkill?: boolean, addDirs?: string[] }} params @returns {Promise<{ sessionId: string, text: string, isError: boolean, costUsd: number | null }>} */
+async function runClaude({ config, prompt, cwd, model = config.model, isToolless = false, hasSkill = false, addDirs = [] }) {
+  const args = buildTriageArgs({ config, model, isToolless, hasSkill, home: HOME, addDirs });
   // Its own process group, stopped as a whole on timeout (SIGTERM, then SIGKILL) and on stop().
   const run = await runClaudeProcess({ claude: config.claudePath ?? "claude", prompt, cwd, args, timeoutMs: CLAUDE_TIMEOUT_MS });
   if (run.isTimedOut) throw new Error(`claude stopped after ${CLAUDE_TIMEOUT_MS / MINUTE_MS} minutes`);
@@ -175,6 +176,24 @@ async function readBuiltInGuide() {
     log(`built-in triage skill not read: ${toMessage(error)}`);
     return "";
   }
+}
+
+// The picked skill's file, as the panel lists them (actions.js): the repo's .claude/skills/<name>/SKILL.md
+// or .claude/commands/<name>.md, else ~/.claude/skills/<name>/SKILL.md. null: not found there (a
+// plugin's skill, say), so it runs through the Skill tool.
+/** @param {{ name: string, cwd: string }} params @returns {Promise<{ text: string, folder: string } | null>} */
+async function readSkillGuide({ name, cwd }) {
+  if (!/^[\w-]+$/.test(name)) return null;
+  const top = (await runGit({ args: ["rev-parse", "--show-toplevel"], cwd })).trim();
+  const files = [
+    ...(top ? [join(top, ".claude", "skills", name, "SKILL.md"), join(top, ".claude", "commands", `${name}.md`)] : []),
+    join(homedir(), ".claude", "skills", name, "SKILL.md"),
+  ];
+  for (const file of files) {
+    const text = await readFile(file, "utf8").catch(() => null);
+    if (text !== null) return { text: stripFrontmatter(text), folder: dirname(file) };
+  }
+  return null;
 }
 
 /** @param {string} path */
@@ -212,13 +231,17 @@ async function triageWithAi({ config, alert, trigger, token }) {
       return toDecision({ alert, trigger, at, details: { stage: "domain", outcome: "ignored", summary: `Not your domain: ${domainVerdict.reason}`, costUsd: domainCost } });
     }
   }
-  const builtInGuide = config.triageSkill === BUILT_IN_TRIAGE_SKILL ? await readBuiltInGuide() : "";
-  const prompt = buildPrompt({ config, alert, context, trigger, domainVerdict, builtInGuide });
+  const isBuiltIn = config.triageSkill === BUILT_IN_TRIAGE_SKILL;
+  const builtInGuide = isBuiltIn ? await readBuiltInGuide() : "";
+  // A skill is in the prompt itself when its file is found; else it runs through the Skill tool.
+  const skill = isBuiltIn ? null : await readSkillGuide({ name: config.triageSkill, cwd });
+  const prompt = buildPrompt({ config, alert, context, trigger, domainVerdict, builtInGuide, skillGuide: skill?.text ?? "" });
   const reportPath = join(paths.reports, `${alert.shortId}.md`);
+  let costUsd = domainCost;
   try {
-    // The built-in skill is in the prompt itself; any other one runs through the Skill tool.
-    const run = await runClaude({ config, prompt, cwd, hasSkill: config.triageSkill !== BUILT_IN_TRIAGE_SKILL });
+    const run = await runClaude({ config, prompt, cwd, hasSkill: !isBuiltIn && !skill, addDirs: skill ? [skill.folder] : [] });
     run.costUsd = (run.costUsd ?? 0) + domainCost;
+    costUsd = run.costUsd;
     const verdict = parseVerdict(run.text);
     await mkdir(paths.reports, { recursive: true });
     await writeFileWhole(reportPath, `${stripVerdict(run.text)}\n\n[Open in ${getProvider(config.provider).name}](${alert.url})\n`);
@@ -234,10 +257,10 @@ async function triageWithAi({ config, alert, trigger, token }) {
       },
     });
   } catch (error) {
-    // The domain check was paid for, and a report from an earlier run still opens.
+    // What was paid for so far is kept, and a report from an earlier run still opens.
     const isReportKept = Boolean(await stat(reportPath).catch(() => null));
     return toDecision({
-      alert, trigger, at, details: { stage: "failed", outcome: "failed", summary: toMessage(error), cwd, costUsd: domainCost || null, reportPath: isReportKept ? reportPath : null },
+      alert, trigger, at, details: { stage: "failed", outcome: "failed", summary: toMessage(error), cwd, costUsd: costUsd || null, reportPath: isReportKept ? reportPath : null },
     });
   }
 }

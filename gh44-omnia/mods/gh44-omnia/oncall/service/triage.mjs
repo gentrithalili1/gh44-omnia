@@ -198,16 +198,20 @@ export function parseDomainVerdict(text) {
   }
 }
 
-// The investigation guide at the top: the built-in skill's text (builtInGuide), or the picked
-// skill run as /name.
-/** @param {{ config: OncallConfig, builtInGuide: string }} params */
-const getGuide = ({ config, builtInGuide }) => {
-  if (config.triageSkill !== BUILT_IN_TRIAGE_SKILL) return `/${config.triageSkill}\n\nUse the skill above for the investigation, then answer in the format below.\n\n`;
+// The investigation guide at the top: the built-in skill's text (builtInGuide), the picked skill's
+// text (skillGuide) when its file was found, else the picked skill run as /name.
+/** @param {{ config: OncallConfig, builtInGuide: string, skillGuide: string }} params */
+const getGuide = ({ config, builtInGuide, skillGuide }) => {
+  if (config.triageSkill !== BUILT_IN_TRIAGE_SKILL) {
+    return skillGuide
+      ? `${skillGuide}\n\n---\n\nUse the guide above for the investigation, then answer in the format below.\n\n`
+      : `/${config.triageSkill}\n\nUse the skill above for the investigation, then answer in the format below.\n\n`;
+  }
   return builtInGuide ? `${builtInGuide}\n\n---\n\n` : "";
 };
 
-/** @param {{ config: OncallConfig, alert: Alert, context: EventContext | null, trigger: Trigger, domainVerdict?: DomainVerdict | null, builtInGuide?: string }} params */
-export function buildPrompt({ config, alert, context, trigger, domainVerdict = null, builtInGuide = "" }) {
+/** @param {{ config: OncallConfig, alert: Alert, context: EventContext | null, trigger: Trigger, domainVerdict?: DomainVerdict | null, builtInGuide?: string, skillGuide?: string }} params */
+export function buildPrompt({ config, alert, context, trigger, domainVerdict = null, builtInGuide = "", skillGuide = "" }) {
   const provider = getProvider(config.provider);
   const frames = formatFrames(context);
   const tags = formatTags(context);
@@ -220,7 +224,7 @@ export function buildPrompt({ config, alert, context, trigger, domainVerdict = n
     `Why now: ${trigger}`, `Events: ${alert.count}`, `Users: ${alert.userCount}`, `First seen: ${alert.firstSeen}`, `Last seen: ${alert.lastSeen}`,
     `Unhandled: ${alert.isUnhandled ? "yes" : "no"}`, `Link: ${alert.url}`,
   ].join("\n");
-  return `${getGuide({ config, builtInGuide })}${getInstructions({ tracker: provider.name, hasNudgeRules: config.nudgeRules.some((r) => r.isOn) })}
+  return `${getGuide({ config, builtInGuide, skillGuide })}${getInstructions({ tracker: provider.name, hasNudgeRules: config.nudgeRules.some((r) => r.isOn) })}
 
 ## Nudge me when
 ${formatRules(config.nudgeRules)}
@@ -299,17 +303,21 @@ export function pruneDecisions({ decisions, now }) {
 // Read-only tools for the triage, plus the provider's own (catalog.js); dontAsk denies anything else.
 const BUILT_IN_TOOLS = ["Read", "Grep", "Glob", "Bash", "ToolSearch"];
 const ALLOWED_TOOLS = ["Read", "Grep", "Glob", "ToolSearch", "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)"];
-// git takes a long option's prefix, so "--ou" also stops "--outp=<file>".
+// git takes a long option's prefix, so "--ou" also stops "--outp=<file>". Each option here writes or
+// reads a file of the caller's choice (blame --contents prints any file).
 const DISALLOWED_TOOLS = [
-  "Edit", "Write", "NotebookEdit", "WebFetch", "mcp__claude_ai_Slack", "Bash(git log *--ou*)", "Bash(git show *--ou*)", "Read(~/.ssh/**)",
+  "Edit", "Write", "NotebookEdit", "WebFetch", "mcp__claude_ai_Slack", "Bash(git log *--ou*)", "Bash(git show *--ou*)",
+  "Bash(git blame *--con*)", "Bash(git blame *--ignore-revs*)", "Bash(git blame *-S*)", "Read(~/.ssh/**)",
 ];
 
 // The flags of a headless claude run. The prompt holds the tracker's text, which anyone can write:
 // no hooks, nothing that prompts, the data folder (home, with the tokens) unreadable. --restricted
-// also drops the user's settings and keeps the file tools in cwd, but hides the user's skills, so a
-// run with a custom skill goes without it. Sessions are kept: "Continue in Claude" resumes them.
-/** @param {{ config: OncallConfig, model: string, isToolless: boolean, hasSkill: boolean, home: string }} params @returns {string[]} */
-export function buildTriageArgs({ config, model, isToolless, hasSkill, home }) {
+// also drops the user's settings (their allow rules too) and keeps the file tools in cwd and
+// addDirs, but hides the user's skills. So a picked skill goes into the prompt as text (its folder
+// in addDirs); only one whose file isn't found runs through the Skill tool (hasSkill), without
+// --restricted. Sessions are kept: "Continue in Claude" resumes them.
+/** @param {{ config: OncallConfig, model: string, isToolless: boolean, hasSkill: boolean, home: string, addDirs?: string[] }} params @returns {string[]} */
+export function buildTriageArgs({ config, model, isToolless, hasSkill, home, addDirs = [] }) {
   const { aiTools } = getProvider(config.provider);
   const builtIn = [...BUILT_IN_TOOLS, ...(hasSkill ? ["Skill"] : [])];
   const allowed = [...ALLOWED_TOOLS, ...aiTools.allowed, ...(hasSkill ? ["Skill"] : [])];
@@ -317,6 +325,7 @@ export function buildTriageArgs({ config, model, isToolless, hasSkill, home }) {
   const tools = isToolless ? ["--tools", ""] : ["--tools", builtIn.join(","), "--allowedTools", allowed.join(","), "--disallowedTools", disallowed.join(",")];
   return [
     "-p", "--output-format", "json", "--model", model, ...(hasSkill ? [] : ["--restricted", "--disable-slash-commands"]),
+    ...addDirs.flatMap((dir) => ["--add-dir", dir]),
     "--settings", JSON.stringify({ disableAllHooks: true }), "--permission-mode", "dontAsk", "--permission-prompts", "none", ...tools,
   ];
 }

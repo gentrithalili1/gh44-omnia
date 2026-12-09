@@ -11,7 +11,7 @@ import {
   getRemoveStep, getRemoveCommands, getRiskText, getChosenAfterRemove,
 } from "./worktreeList.js";
 
-export const WORKTREE_DIALOG_SIZE = { width: 560, height: 480 };
+const WORKTREE_DIALOG_SIZE = { width: 560, height: 480 };
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 const REMOVE_TIMEOUT_MS = 600_000;

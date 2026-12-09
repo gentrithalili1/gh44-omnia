@@ -8,7 +8,7 @@ import { getPullRequestFacts, getFactParts, getRowDetails, getPullRequestLinks }
 // github.js runs gh through Herdr's exec; toPullRequest never calls it, so a stub stands in.
 const HERDR_STUB = "data:text/javascript,export const exec = async () => ({ code: 1, stdout: '', stderr: '' }); export const appHome = () => '';";
 registerHooks({ resolve: (specifier, context, next) => (specifier === "herdr" ? { url: HERDR_STUB, shortCircuit: true } : next(specifier, context)) });
-const { toPullRequest } = await import("../gh44-omnia/mods/gh44-omnia/github.js");
+const { toPullRequest, loadRepoUsers, loadMergedWorktrees } = await import("../gh44-omnia/mods/gh44-omnia/github.js");
 
 const PR_URL = "https://github.com/o/r/pull/7";
 const comment = ({ login, typename = "User", at = "2026-11-01T10:00:00Z", id = 1 }) => ({
@@ -248,4 +248,9 @@ test("team options: mine first and marked, then the org's others, a lost pick ke
     { value: "org/gone", label: "gone" },
     { value: "org/platform", label: "platform" },
   ]);
+});
+
+test("repo loaders outside a repo (repo null) give an empty list, not a TypeError", async () => {
+  assert.deepEqual(await loadRepoUsers({ repo: null, machine: undefined }), []);
+  assert.deepEqual(await loadMergedWorktrees({ repo: null, main: "/x", worktrees: [{ path: "/x/w", branch: "b", head: "h" }], machine: undefined }), []);
 });

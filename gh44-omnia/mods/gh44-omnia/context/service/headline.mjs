@@ -20,7 +20,7 @@ export const HEADLINE_ARGS = [
   "-p", "--output-format", "json", "--model", HEADLINE_MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
 ];
 const HASH = /^[0-9a-f]{8}$/;
-export const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
+const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
 // The run log keeps this many runs: weeks of headlines, a few hundred KB at most.
 const MAX_LOGGED_RUNS = 2000;
 

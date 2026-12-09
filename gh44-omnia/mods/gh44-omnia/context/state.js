@@ -606,7 +606,7 @@ export function readHeadlineAnswer(answer) {
   return goal ? { goal } : null;
 }
 
-// A saved headline, or null when the file is missing, broken or from before the two-line headline.
+// A saved headline, or null when the file is missing, broken or from before the goal-only headline.
 /** @param {unknown} saved @returns {Headline | null} */
 export function readHeadline(saved) {
   const s = toRecord(saved);

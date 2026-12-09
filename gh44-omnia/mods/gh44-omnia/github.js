@@ -168,8 +168,9 @@ export async function loadRepoLabels({ folder, machine }) {
 const REPO_USERS_QUERY = "query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) { assignableUsers(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { login name avatarUrl(size: 40) } } } }";
 
 export async function loadRepoUsers({ repo, machine }) {
-  const [owner, name] = repo.split("/");
+  if (!repo) return [];
   try {
+    const [owner, name] = repo.split("/");
     const r = await exec("gh", ["api", "graphql", "--paginate", "-f", `query=${REPO_USERS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`,
       "--jq", ".data.repository.assignableUsers.nodes[] | [.login, .name // \"\", .avatarUrl // \"\"] | @tsv"], { on: machine, timeout: GH_TIMEOUT_MS });
     if (r.code !== 0) return [];
@@ -234,9 +235,9 @@ export async function loadWorktrees({ main, machine }) {
 // Worktrees whose work is merged: the branch's latest merged PR contains the worktree's
 // commit (the same commit, or an older one). A reused branch name alone is not enough.
 export async function loadMergedWorktrees({ repo, main, worktrees, machine }) {
-  if (worktrees.length === 0) return [];
-  const [owner, name] = repo.split("/");
+  if (worktrees.length === 0 || !repo) return [];
   try {
+    const [owner, name] = repo.split("/");
     const fields = worktrees.map((w, i) => `b${i}: pullRequests(headRefName: ${JSON.stringify(w.branch)}, states: MERGED, first: 1, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number url headRefOid } }`).join(" ");
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`;
     const r = await exec("gh", ["api", "graphql", "-f", `query=${query}`, "-f", `owner=${owner}`, "-f", `name=${name}`]);
@@ -258,6 +259,17 @@ export async function loadMergedWorktrees({ repo, main, worktrees, machine }) {
     return merged;
   } catch {
     return [];
+  }
+}
+
+// Whether a worktree has uncommitted changes; an unreadable one counts as dirty.
+/** @param {{ path: string, machine?: string }} params */
+export async function isWorktreeDirty({ path, machine }) {
+  try {
+    const r = await exec("git", ["status", "--porcelain"], { cwd: path, on: machine });
+    return r.code !== 0 || r.stdout.trim() !== "";
+  } catch {
+    return true;
   }
 }
 
@@ -344,8 +356,12 @@ export async function loadAvatar({ login, url }) {
 }
 
 export async function loadGithubLogin() {
-  const r = await exec("gh", ["api", "user", "--jq", ".login"]);
-  return r.code === 0 ? r.stdout.trim() : null;
+  try {
+    const r = await exec("gh", ["api", "user", "--jq", ".login"]);
+    return r.code === 0 ? r.stdout.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 // A page of the search's answer (its data) as the list's items.

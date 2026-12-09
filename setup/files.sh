@@ -155,7 +155,7 @@ remove_former_skills() {
   done
 }
 
-# Omnia's agent commands (omnia-child, omnia-work, omnia-team) in ~/.local/bin, linked to this checkout with
+# Every `omnia-*` command in ~/.local/bin, linked to this checkout with
 # --dev, else to a copy in ~/.local/share/gh44-omnia/bin. They find omnia-lib.sh beside them.
 install_commands() {
   local bin_home="${OMNIA_BIN_HOME:-$HOME/.local/bin}" from="$ENTRY/bin" command target

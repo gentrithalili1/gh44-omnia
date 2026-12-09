@@ -2,9 +2,9 @@
 // folder shown beside the name. Pure, so tests/ can load it without Herdr.
 
 // Copied from gh44-agents (names.js, leads.js): a mod can't import another mod's files.
-export const AGENT_NAME_LABEL = "omnia.name";
-export const ROLE_LABEL = "omnia.role";
-export const LEAD_ROLE = "lead";
+const AGENT_NAME_LABEL = "omnia.name";
+const ROLE_LABEL = "omnia.role";
+const LEAD_ROLE = "lead";
 
 // A program that sets no title leaves the terminal's address ("t16"), which isn't a name.
 const ADDRESS_TITLE = /^(?:[\w.-]+\/)?t\d+(?:r[0-9a-z]+)?$/;

@@ -35,7 +35,7 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 A lead wears a gold crown in both styles. A space's mark is a rounded square in its color with a white mark for its loudest live agent (needs you, error, working, done, idle, or none without agents): a ring in Minimalist, a console readout in Astronaut. The other marks become a plain set: laptop and server for machines, a git branch for worktrees, git-style PR icons, a terminal for shells, a crown for Leads, a crossed-out crown for No lead, and link, ticket and thread icons. Off, every icon is as before. `herdr-app do gh44-omnia.omnia-icons` flips it.
 
-The same section sets the style (Minimalist or Astronaut); it applies at once. Icons always move: there is no motion setting. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
+The same section sets the style (Minimalist or Astronaut); it applies at once. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
 
 The art is in `gh44-omnia/mods/gh44-agents/icons/omnia/`: after editing a master `.svg`, `node tools/size-omnia-icons.mjs` redraws its per-size copies (stroke widths kept constant across sizes).
 
@@ -104,8 +104,8 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | --- | --- |
 | `gh44-omnia/` | The gallery entry, laid out like `~/.config/herdr-app` |
 | `gh44-omnia/layouts/gh44-omnia.json` | The layout |
-| `gh44-omnia/mods/` | `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the sidebar: spaces, agents and leads, running dev servers), `gh44-omnia-tabs` (tab bar), `gh44-toasts` (notifications) |
-| `gh44-omnia/bin/` | Agent commands linked into `~/.local/bin`: `omnia-child` (a lead's child agent, a pane in its tab), `omnia-row` (gives a lead's child panes equal widths; `omnia-child` runs it), `omnia-work` (New agent's Auto: a worktree space in a repo from your repos folder) and `omnia-rules` (the rules hook) |
+| `gh44-omnia/mods/` | `gh44-omnia` (Omnia panel), `gh44-spaces`, `gh44-agents` and `gh44-running` (the sidebar: spaces, agents and leads, running dev servers), `gh44-omnia-tabs` (tab bar), `gh44-pane` (pane headers), `gh44-toasts` (notifications) |
+| `gh44-omnia/bin/` | Agent commands linked into `~/.local/bin`: `omnia-child` (a lead's child agent, a pane in its tab), `omnia-row` (gives a lead's child panes equal widths; `omnia-child` runs it), `omnia-work` (New agent's Auto: a worktree space in a repo from your repos folder), `omnia-team` (prints the live agents a lead leads) and `omnia-rules` (the rules hook) |
 | `gh44-omnia/rules/` | The `omnia-agents.md` rule for agents in Herdr. `omnia-rules` prints it as a SessionStart hook that setup adds to `~/.claude/settings.json`; it runs only in Herdr (`HC_TERMINAL_ID` set) |
 | `gh44-omnia/mods/gh44-agents/lead-brief.md` | What a lead is told the moment it becomes one: delegate every piece to a child, report as a table |
 | `gh44-omnia/keys.json` | The Omnia keys: cmd-1/2/3/4, cmd-w |
@@ -116,7 +116,7 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 | `sync.sh` | Copies the live layout, keys and settings back here |
 | `reload.sh` | Reloads the linked mods |
 | `docs/` | Banner, screenshots and the gallery card's source |
-| `tests/` | `node --test tests/` |
+| `tests/` | `node --test tests/*.test.js` |
 
 ## Screenshots
 

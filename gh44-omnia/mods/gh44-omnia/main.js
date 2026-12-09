@@ -10,7 +10,7 @@ import {
   filterPullRequests, filterIssues, groupIssuesByState, toOptions, getUserOptions, getTeamOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
   isAlreadyReviewed, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, removeWorktree, nudgeReviewers, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
+import { PAGE_SIZE, removeWorktree, isWorktreeDirty, nudgeReviewers, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
 import {
   loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
@@ -796,106 +796,111 @@ export default class Hub extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "focus") this.handle.focus();
-        // `herdr-app do gh44-omnia.github` / `.linear` / `.context` (the Overview tab): show that tab (bindable in keys.json).
-        if (command === "github" || command === "linear" || command === "context") setShared(STORE.tab, command);
-        // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
-        if (command === "oncall") {
-          setShared(STORE.tab, "oncall");
-          this.settingsView.close();
-          run("layout.select", { stack: "panel-body", child: "omnia" });
-          run("layout.show", { id: "panel" });
-        }
-        // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
-        // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
-        if (command === "settings") this.settingsView.open({ cx });
-        const section = SETTINGS_COMMANDS[command];
-        if (section) this.settingsView.open({ cx, section });
-        if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
-        // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Icons' "Use Omnia icons" (bindable in keys.json).
-        if (command === "omnia-icons") toggleOmniaIcons();
-        // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
-        if (command === "omnia-icons-preview") openOmniaIconsDialog();
-        // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
-        if (command === "gh44-skills") openGh44Dialog();
-        // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
-        if (command === "oncall-triage") openOncallTriageDialog();
-        // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
-        if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
-        if (command === "cleanup") await this.runCleanup(cx);
-        // `herdr-app do gh44-omnia.setup-state` / `gh44-omnia.setup-apply`: setup.sh reads and sets the settings.
-        if (command === "setup-state") await runSetupStep("state");
-        if (command === "setup-apply") { await runSetupStep("apply"); cx.notify(); }
-        // `herdr-app do gh44-omnia.demo-on` / `gh44-omnia.demo-off`, then ./reload.sh: made-up data for screenshots (data.js).
-        if (command === "demo-on" || command === "demo-off") {
-          setShared(DEMO_STORE, command === "demo-on");
-          this.resetLoadedData();
-          session.login = await loadGithubLogin();
-        }
-        if (command === "row-start" && pendingRowStart) {
-          const { tab, rowId, skill } = pendingRowStart;
-          pendingRowStart = null;
-          this.visible[tab].find((r) => r.id === rowId)?.start({ skill, cx });
-        }
-        if (command === "row-action" && pendingRowAction) {
-          const { tab, rowId, action } = pendingRowAction;
-          pendingRowAction = null;
-          const row = this.visible[tab].find((r) => r.id === rowId);
-          if (row?.runAction) cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await row.runAction({ action, cx }); cx.notify(); });
-        }
-        if (command === "edit-case" && pendingCaseEdit) {
-          const edit = pendingCaseEdit;
-          pendingCaseEdit = null;
-          this.openCaseEditorFor(edit);
-        }
-        // A "needs you" notification clicked: its agent's tab.
-        if (command === "agent-needs-you" && blockedAgent) focusAgent(blockedAgent);
-        if (command === "row-run" && pendingRowRun) {
-          const { tab, rowId } = pendingRowRun;
-          pendingRowRun = null;
-          this.visible[tab].find((r) => r.id === rowId)?.primary(cx);
-        }
-        if (command === "details" && pendingDetails) {
-          const { tab, rowId } = pendingDetails;
-          pendingDetails = null;
-          this.visible[tab].find((r) => r.id === rowId)?.openDetails();
-        }
-        // The New agent box's Start for a row, without a lead: its pick, run as the row's own start.
-        if (command === "start-row" && shared(ROW_START_STORE)) {
-          const { rowId = null, ...start } = /** @type {Parameters<typeof runSkill>[0] & { rowId?: string | null }} */ (shared(ROW_START_STORE));
-          setShared(ROW_START_STORE, null);
-          cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-            preparing.add(start.target.label);
-            cx.notify();
-            /** @type {string | null} */
-            let folder = null;
-            try {
-              folder = await runSkill(start);
-            } finally {
-              // A start with pasted images: the agents mod finds its agent by this folder.
-              if (rowId) setShared(ROW_STARTED_STORE, { id: rowId, folder });
-              preparing.delete(start.target.label);
+        // One failed command must not end the loop: later commands still run.
+        try {
+          if (command === "focus") this.handle.focus();
+          // `herdr-app do gh44-omnia.github` / `.linear` / `.context` (the Overview tab): show that tab (bindable in keys.json).
+          if (command === "github" || command === "linear" || command === "context") setShared(STORE.tab, command);
+          // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
+          if (command === "oncall") {
+            setShared(STORE.tab, "oncall");
+            this.settingsView.close();
+            run("layout.select", { stack: "panel-body", child: "omnia" });
+            run("layout.show", { id: "panel" });
+          }
+          // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
+          // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
+          if (command === "settings") this.settingsView.open({ cx });
+          const section = SETTINGS_COMMANDS[command];
+          if (section) this.settingsView.open({ cx, section });
+          if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
+          // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Icons' "Use Omnia icons" (bindable in keys.json).
+          if (command === "omnia-icons") toggleOmniaIcons();
+          // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
+          if (command === "omnia-icons-preview") openOmniaIconsDialog();
+          // `herdr-app do gh44-omnia.gh44-skills`: the gh44 skills dialog.
+          if (command === "gh44-skills") openGh44Dialog();
+          // `herdr-app do gh44-omnia.oncall-triage`: triage an issue by its link (bindable in keys.json).
+          if (command === "oncall-triage") openOncallTriageDialog();
+          // `herdr-app do gh44-omnia.oncall-start` / `gh44-omnia.oncall-stop`: go on or off call (bindable in keys.json).
+          if (command === "oncall-start" || command === "oncall-stop") await this.switchOncall({ isOn: command === "oncall-start" });
+          if (command === "cleanup") await this.runCleanup(cx);
+          // `herdr-app do gh44-omnia.setup-state` / `gh44-omnia.setup-apply`: setup.sh reads and sets the settings.
+          if (command === "setup-state") await runSetupStep("state");
+          if (command === "setup-apply") { await runSetupStep("apply"); cx.notify(); }
+          // `herdr-app do gh44-omnia.demo-on` / `gh44-omnia.demo-off`, then ./reload.sh: made-up data for screenshots (data.js).
+          if (command === "demo-on" || command === "demo-off") {
+            setShared(DEMO_STORE, command === "demo-on");
+            this.resetLoadedData();
+            session.login = await loadGithubLogin();
+          }
+          if (command === "row-start" && pendingRowStart) {
+            const { tab, rowId, skill } = pendingRowStart;
+            pendingRowStart = null;
+            this.visible[tab].find((r) => r.id === rowId)?.start({ skill, cx });
+          }
+          if (command === "row-action" && pendingRowAction) {
+            const { tab, rowId, action } = pendingRowAction;
+            pendingRowAction = null;
+            const row = this.visible[tab].find((r) => r.id === rowId);
+            if (row?.runAction) cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => { await row.runAction({ action, cx }); cx.notify(); });
+          }
+          if (command === "edit-case" && pendingCaseEdit) {
+            const edit = pendingCaseEdit;
+            pendingCaseEdit = null;
+            this.openCaseEditorFor(edit);
+          }
+          // A "needs you" notification clicked: its agent's tab.
+          if (command === "agent-needs-you" && blockedAgent) focusAgent(blockedAgent);
+          if (command === "row-run" && pendingRowRun) {
+            const { tab, rowId } = pendingRowRun;
+            pendingRowRun = null;
+            this.visible[tab].find((r) => r.id === rowId)?.primary(cx);
+          }
+          if (command === "details" && pendingDetails) {
+            const { tab, rowId } = pendingDetails;
+            pendingDetails = null;
+            this.visible[tab].find((r) => r.id === rowId)?.openDetails();
+          }
+          // The New agent box's Start for a row, without a lead: its pick, run as the row's own start.
+          if (command === "start-row" && shared(ROW_START_STORE)) {
+            const { rowId = null, ...start } = /** @type {Parameters<typeof runSkill>[0] & { rowId?: string | null }} */ (shared(ROW_START_STORE));
+            setShared(ROW_START_STORE, null);
+            cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
+              preparing.add(start.target.label);
               cx.notify();
-            }
-          });
-        }
-        if (command === "start" && pendingStart) {
-          const start = pendingStart;
-          pendingStart = null;
-          // Its own task, so the command loop keeps going while the branch is prepared.
-          cx.spawn(async (cx) => {
-            preparing.add(start.target.label);
-            cx.notify();
-            try {
-              await runSkill(start);
-              if (start.skill === ASK_ACTION) cx.timer.after(REFOCUS_AFTER_MENU_MS, () => selectTabNamed(getAskTabName(start.target)));
-            } finally {
-              preparing.delete(start.target.label);
+              /** @type {string | null} */
+              let folder = null;
+              try {
+                folder = await runSkill(start);
+              } finally {
+                // A start with pasted images: the agents mod finds its agent by this folder.
+                if (rowId) setShared(ROW_STARTED_STORE, { id: rowId, folder });
+                preparing.delete(start.target.label);
+                cx.notify();
+              }
+            });
+          }
+          if (command === "start" && pendingStart) {
+            const start = pendingStart;
+            pendingStart = null;
+            // Its own task, so the command loop keeps going while the branch is prepared.
+            cx.spawn(async (cx) => {
+              preparing.add(start.target.label);
               cx.notify();
-            }
-          });
+              try {
+                await runSkill(start);
+                if (start.skill === ASK_ACTION) cx.timer.after(REFOCUS_AFTER_MENU_MS, () => selectTabNamed(getAskTabName(start.target)));
+              } finally {
+                preparing.delete(start.target.label);
+                cx.notify();
+              }
+            });
+          }
+          cx.notify();
+        } catch (error) {
+          notify({ title: `Omnia command "${command}" failed`, body: String(error), level: "error" });
         }
-        cx.notify();
       }
     });
     if (!hasResumedOncall) {
@@ -1713,6 +1718,11 @@ export default class Hub extends View {
     cx.notify();
     for (const w of job.items) {
       try {
+        // A dirty worktree is skipped before its spaces close, so its agents keep running.
+        if (await isWorktreeDirty({ path: w.path, machine: job.machine })) {
+          skipped.push(worktreeName(w).key);
+          continue;
+        }
         const tabsInside = new Set(panes().filter((p) => inside(p.cwd, w.path)).map((p) => p.tab));
         for (const space of spaces().filter((sp) => inside(sp.folder, w.path) || (sp.tabs ?? []).some((tab) => tabsInside.has(tab.id)))) {
           run("space.close", { id: space.id, confirmed: true });

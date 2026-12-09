@@ -24,8 +24,9 @@ export const spaceMenus = {
   // A popup is as tall as its items; height is only the most.
   menu(w) {
     const g = this.git[where(w, panes())] ?? null;
-    const isRepo = Boolean(g);
-    const isWorktree = Boolean(g?.linked);
+    // A gone folder (a removed worktree) has nothing left to branch from or remove: only Close.
+    const isRepo = Boolean(g) && !g.gone;
+    const isWorktree = isRepo && Boolean(g.linked);
     // New agent, New tab, (two worktree items), Rename, (Remove worktree), Close; two lines.
     const box = getMenuBox({ rows: 4 + (isRepo ? 2 : 0) + (isWorktree ? 1 : 0), lines: 2 });
     openOverlay({ mod: "gh44-spaces", kind: "popup", ...box, props: { spaceMenu: { id: w.id, isRepo, isWorktree } } });

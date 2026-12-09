@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSpaceMove, getDropEdge, getWorktreeParents } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
+import { getSpaceMove, getDropEdge, getWorktreeParents, getGoneRepo } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
 import { getSpaceSummaries } from "../gh44-omnia/mods/gh44-spaces/spaceSummary.js";
 import { getMachineLabel, setMachineName } from "../gh44-omnia/mods/gh44-spaces/machineNames.js";
 import { HUES, getNewSpaceColor, getHueFill } from "../gh44-omnia/mods/gh44-spaces/spaceColors.js";
@@ -91,4 +91,16 @@ test("the search field's key reads as the menus show it", async () => {
   assert.equal(getShortcutLabel({ keys: "shift-cmd-p", isMac: true }), "⇧⌘P");
   assert.equal(getShortcutLabel({ keys: "secondary-k", isMac: false }), "Ctrl K");
   assert.equal(getShortcutLabel({ keys: undefined, isMac: true }), "");
+});
+
+test("a removed worktree's space finds its checkout's repo from its folder's parent", () => {
+  const mains = [
+    { machine: null, name: "gh44-omnia", repo: '[null,"/code/gh44-omnia/.git"]' },
+    { machine: "box", name: "frontend", repo: '["box","/srv/frontend/.git"]' },
+  ];
+  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/gh44-omnia/icon-remove", machine: null, mains }), '[null,"/code/gh44-omnia/.git"]');
+  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/gh44-omnia/icon-remove/", machine: null, mains }), '[null,"/code/gh44-omnia/.git"]');
+  // Another machine's checkout of that name, or no checkout open: it stays a space of its own.
+  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/frontend/fix", machine: null, mains }), null);
+  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/operating-model/x", machine: null, mains }), null);
 });

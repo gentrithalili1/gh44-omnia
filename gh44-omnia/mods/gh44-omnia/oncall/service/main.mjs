@@ -10,6 +10,7 @@
 //   main.mjs preview --home <dir>                    what the next check would do, without the AI
 //   main.mjs domain-test --home <dir>                the domain check on the latest issues (cheap model)
 //   main.mjs scan --home <dir>                       the setup scan of the picked repo (cheap model)
+//   --claude-timeout-ms <ms>                         each claude run's limit (default 15 minutes)
 //
 // <dir> is the Omnia mod's data folder. The panel asks for a check or a re-run by dropping a file in
 // <dir>/oncall/requests. Every command but run prints one JSON line.
@@ -31,7 +32,6 @@ const MINUTE_MS = 60_000;
 const REQUEST_POLL_MS = 2_000;
 // AI runs per check; the rest wait for the next check, so one burst can't run up a bill.
 const MAX_AI_RUNS_PER_CHECK = 3;
-const CLAUDE_TIMEOUT_MS = 15 * MINUTE_MS;
 // The panel touches the heartbeat while Herdr runs; older than this, alerts go to macOS instead.
 const HEARTBEAT_STALE_MS = 45_000;
 const CHECK_NOW = "check-now";
@@ -43,8 +43,10 @@ const DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "mcp__claude_ai_Slack
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { home: { type: "string" }, "token-file": { type: "string" }, provider: { type: "string" } },
+  options: { home: { type: "string" }, "token-file": { type: "string" }, provider: { type: "string" }, "claude-timeout-ms": { type: "string" } },
 });
+// The panel's one-shot commands pass a limit below their own exec timeout, so claude stops before node is killed.
+const CLAUDE_TIMEOUT_MS = Number(values["claude-timeout-ms"]) || 15 * MINUTE_MS;
 const [command] = positionals;
 if (!values.home) {
   print({ status: "error", reason: "failed", message: "--home is required" });

@@ -203,7 +203,7 @@ export class WorktreeDialog {
       await cx.sleep(STOP_POLL_MS);
     }
     const main = this.repo?.main ?? c.path;
-    const commands = getRemoveCommands({ path: c.path, branch: c.branch, isForced, shouldDeleteBranch: this.shouldDeleteBranch });
+    const commands = getRemoveCommands({ path: c.path, branch: c.branch, isForced, isLocked: c.isLocked, shouldDeleteBranch: this.shouldDeleteBranch });
     const removed = await git({ cwd: main, args: commands.worktree, on: this.on, timeout: REMOVE_TIMEOUT_MS });
     if (!removed.isOk) return removed.err || "git worktree remove failed.";
     if (!commands.branch) return "";

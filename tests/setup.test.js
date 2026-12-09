@@ -219,3 +219,40 @@ test("uninstall removes the rules hook and keeps every other hook", () => {
   assert.deepEqual(sessionStartCommands(settings), [["their-hook"]]);
   rmSync(home.root, { recursive: true, force: true });
 });
+
+/** @param {ReturnType<typeof makeHome>} home */
+const runUninstall = (home) => spawnSync("bash", [UNINSTALL_FILE], {
+  encoding: "utf8", env: { ...process.env, HOME: home.root, HERDR_APP_HOME: home.appHome, STUB_STATE: join(home.root, "state.json"), PATH: `${home.bin}:${process.env.PATH}` },
+});
+
+test("uninstall restores the keys from before Omnia, not a later run's backup", () => {
+  const original = { global: { "cmd-t": "my.tab" } };
+  const home = makeHome({ keys: original });
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.deepEqual(readJson(join(home.appHome, "keys.json.bak-pre-omnia")), original);
+  // A later setup run kept an Omnia-era copy: newer, but not the original.
+  writeFileSync(join(home.appHome, "keys.json.bak-29991231-000000"), JSON.stringify({ global: { "cmd-t": "omnia.era" } }));
+  const r = runUninstall(home);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(readJson(join(home.appHome, "keys.json")), original);
+  assert.match(r.stdout, /keys.json: restored keys.json.bak-pre-omnia/);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("uninstall after an older setup restores the oldest keys backup", () => {
+  const home = makeHome({ keys: { global: { "cmd-t": "omnia.now" } } });
+  writeFileSync(join(home.appHome, "keys.json.bak-20250101-000000"), JSON.stringify({ global: { "cmd-t": "my.tab" } }));
+  writeFileSync(join(home.appHome, "keys.json.bak-20260101-000000"), JSON.stringify({ global: { "cmd-t": "omnia.era" } }));
+  const r = runUninstall(home);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(readJson(join(home.appHome, "keys.json")), { global: { "cmd-t": "my.tab" } });
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a setup over an older one keeps its oldest keys backup as the original", () => {
+  const home = makeHome({ keys: { global: { "cmd-t": "omnia.now" } } });
+  writeFileSync(join(home.appHome, "keys.json.bak-20250101-000000"), JSON.stringify({ global: { "cmd-t": "my.tab" } }));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.deepEqual(readJson(join(home.appHome, "keys.json.bak-pre-omnia")), { global: { "cmd-t": "my.tab" } });
+  rmSync(home.root, { recursive: true, force: true });
+});

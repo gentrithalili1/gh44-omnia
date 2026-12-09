@@ -1,7 +1,7 @@
 // Omnia panel: GitHub PRs of the current repo and Linear issues, with filters
 // and a split button that starts a gh44 skill in a new Claude tab.
 // The same mod opened as a popup (props().menu) draws the dropdown menus.
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, HoverCard } from "gpui-base";
 import { theme, settings, run, focused, layout, spaces, panes, shared, setShared, openOverlay, closeOverlay, props, checking, nextCommand, home, notify } from "herdr";
 import {
@@ -10,7 +10,7 @@ import {
   filterPullRequests, filterIssues, groupIssuesByState, toOptions, getUserOptions, getTeamOptions, buildIssueFilter, getProjectOptions, buildPullRequestQuery,
   isAlreadyReviewed, isReviewScope, groupPullRequests, isGithubQuery, isMyPullRequest, getPullRequestGroup, PULL_REQUEST_GROUPS,
 } from "./filters.js";
-import { PAGE_SIZE, loadAvatar, getPullRequestRepo, toPullRequestUrl } from "./github.js";
+import { PAGE_SIZE, getPullRequestRepo, toPullRequestUrl } from "./github.js";
 import {
   removeWorktree, isWorktreeDirty, nudgeReviewers, loadPullRequests, loadRepoName, loadRepoId, loadRepoLabels, loadRepoUsers, loadOrgTeams, loadGithubLogin,
   loadWorktrees, loadMergedWorktrees, loadIssues, loadLinearMeta, findAgentFor, runInAgent, DEMO_STORE, isDemo,
@@ -35,6 +35,7 @@ import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } fr
 import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
 import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { GITHUB_URL, AVATAR_SIZE, requestAvatars, avatarChip, personChip } from "./avatars.js";
 import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
@@ -60,7 +61,6 @@ const PICK_KEYS = [
   { keystroke: "enter", action: "pick-enter" },
   { keystroke: "escape", action: "pick-close" },
 ].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
-const GITHUB_URL = "https://github.com";
 
 // A PR and a ticket from the lists, as the case editor and the agent watch read them.
 /**
@@ -183,63 +183,9 @@ const repoNameCheckedAt = new Map();
 // org -> its teams, mine marked, for the Team filter.
 /** @type {Map<string, { value: string, label: string, isMine: boolean }[]>} */
 const orgTeams = new Map();
-// login -> its avatar's image() path; null while loading or when it failed.
-/** @type {Map<string, string | null>} */
-const avatars = new Map();
-const AVATAR_SIZE = 16;
 // Filters whose options are people, shown with their avatars.
 const PEOPLE_FIELDS = ["authors", "assignees"];
-// Avatar downloads at a time: a repo's people can be hundreds on the first load.
-const AVATAR_CONCURRENCY = 4;
-/** @type {{ login: string, url: string }[]} */
-const avatarQueue = [];
-let avatarsLoading = 0;
 
-// Queues each person's avatar once; downloads a few at a time and redraws as each lands.
-/** @param {{ people: { login: string, avatarUrl: string | null | undefined }[], cx: import("gpui-kit").Context }} params */
-function requestAvatars({ people, cx }) {
-  for (const { login, avatarUrl } of people) {
-    if (!login || !avatarUrl || avatars.has(login)) continue;
-    avatars.set(login, null);
-    avatarQueue.push({ login, url: avatarUrl });
-  }
-  while (avatarsLoading < AVATAR_CONCURRENCY && avatarQueue.length > 0) {
-    const next = avatarQueue.shift();
-    if (!next) break;
-    avatarsLoading += 1;
-    cx.spawn(async (/** @type {import("gpui-kit").Context} */ cx) => {
-      avatars.set(next.login, await loadAvatar(next));
-      avatarsLoading -= 1;
-      requestAvatars({ people: [], cx });
-      cx.notify();
-    });
-  }
-}
-
-// A person's round avatar, their name on hover; their initial until the picture lands.
-/** @param {{ id: string, login: string, tip: string }} params */
-function avatarChip({ id, login, tip }) {
-  const t = theme();
-  const path = avatars.get(login) ?? null;
-  return div().id(id).flex_none().size(AVATAR_SIZE).rounded_full().border_1().border_color(t.border).bg(t.hover).tooltip(tip)
-    .flex().items_center().justify_center().text_size(9).font_bold().text_color(t.muted)
-    .when(path !== null, (el) => el.child(image(path ?? "").size_full().rounded_full()))
-    .when(path === null, (el) => el.child(login.slice(0, 1).toUpperCase()));
-}
-
-// A person as a pill, the way GitHub shows an author: avatar and login, their full name on hover.
-// A click opens their GitHub profile; hover fills it like a ref chip.
-/** @param {{ id: string, login: string, tip: string }} params */
-function personChip({ id, login, tip }) {
-  const t = theme();
-  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(7).gap(5).items_center().rounded_full()
-    .border_1().border_color(t.border).bg(t.raised).text_size(11.5).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
-    .cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
-    .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(`${GITHUB_URL}/${login}`); })
-    .child(avatarChip({ id: `${id}-avatar`, login, tip }))
-    // The login takes the pill's color, so hover lights it like a ref chip's text.
-    .child(div().child(login));
-}
 // The merged worktrees the open Clean up dialog is about; its confirm runs `gh44-omnia.cleanup`.
 let pendingCleanup = null;
 // Merged worktree paths being removed right now: their rows show a spinner.
@@ -515,7 +461,6 @@ const isPanelShown = () => {
   const panel = findNode(root, "panel");
   return Boolean(panel) && !panel.hidden && findNode(root, "panel-body")?.active === "omnia";
 };
-
 
 // How many of a filter's values are picked; a single choice counts when it differs from the default.
 const countPicked = ({ store, def }) => {
@@ -1788,7 +1733,6 @@ export default class Hub extends View {
     if (entry) cacheSet(key, { ...entry, at: 0 });
     cx.notify();
   }
-
 
   // A newly shown tab selects its row: a hub tab is named "<label> <skill>", else the
   // space's branch matches the row's. Only on a change, so j/k keep their pick meanwhile.

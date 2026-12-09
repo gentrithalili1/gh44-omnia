@@ -319,7 +319,7 @@ export const demoContext = {
   /** @param {{ key: string, inputHash: string }} params */
   headline: ({ key, inputHash }) => {
     demoContext.savedHeadline = {
-      key, inputHash, goal: "Keep the promo code through 3DS retries", progress: "Retry test passes, fixing CI on #1284 next", madeAt: new Date().toISOString(),
+      key, inputHash, goal: "Keep the promo code through 3DS retries", madeAt: new Date().toISOString(),
     };
     return { status: /** @type {const} */ ("success"), headline: demoContext.savedHeadline };
   },

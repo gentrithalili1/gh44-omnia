@@ -75,6 +75,8 @@ const STEPS_TITLE = "Steps";
 const SPINNER_ICON = "mods/workspace-chrome/spinner.svg";
 const SPINNER_PERIOD_MS = 900;
 const BLOCKED_PULSE = { from: 0.45, to: 1, period: 1600 };
+// A done step's tint behind its check.
+const DONE_TINT = 0.18;
 const STEP_MARK = 14;
 // The line through the marks: the list's left padding, and the line's offset and width in it.
 const STEP_INDENT = 22;
@@ -713,8 +715,9 @@ export class ContextView {
   stepPromptRow(prompt) {
     const t = themeColors();
     return h_flex().id("context-step-prompt").relative().flex_none().py(3).items_start().tooltip(prompt)
-      .child(div().absolute().left(-STEP_INDENT).top(4).size(STEP_MARK).flex().items_center().justify_center().bg(t.background)
-        .child(svg(icon("prompt")).size(12).text_color(t.dim)))
+      .child(div().absolute().left(-STEP_INDENT).top(4).size(STEP_MARK).flex().items_center().justify_center().rounded(STEP_MARK)
+        .bg(t.background).border(1.5).border_color(t.border)
+        .child(svg(icon("prompt")).size(8).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).line_height(1.4).text_color(t.muted).child(prompt));
   }
 
@@ -755,7 +758,10 @@ export class ContextView {
         const spinner = svg(SPINNER_ICON).size(STEP_MARK).text_color(t.accent);
         return box.tooltip("Running").child(canMove ? spinner.spin(SPINNER_PERIOD_MS) : spinner);
       }
-      case "done": return box.tooltip("Done").child(svg(icon("check")).size(12).text_color(palette(t).success));
+      // A soft tint of the success color behind the check: a node on the line, quieter than a solid disc.
+      case "done": return box.relative().tooltip("Done")
+        .child(div().absolute().top(0).left(0).size(STEP_MARK).rounded(STEP_MARK).bg(palette(t).success).opacity(DONE_TINT))
+        .child(svg(icon("check")).size(9).text_color(palette(t).success));
       case "blocked": {
         const mark = box.border(1.5).border_color(palette(t).warning).tooltip("Needs you").child(svg(icon("alert")).size(10).text_color(palette(t).warning));
         return canMove ? mark.loop("opacity", BLOCKED_PULSE) : mark;

@@ -1,8 +1,48 @@
-// Slack threads: a thread's first message as its row shows it, the saved reads, and the claude run
-// that reads one. Pure.
+// Slack threads: a thread's key, the parent message an agent's own read returned, a thread's first
+// message as its row shows it, the saved reads, and the claude run that reads one. Pure.
 import { toRecord, toText } from "../guards.js";
 import { DAY_MS } from "../time.js";
-import { toShortLine, getSlackThreadKey, MAX_SLACK_NAME, MAX_SLACK_TEXT } from "./transcript.js";
+import { toShortLine } from "./short-line.js";
+
+// What an agent read of a Slack thread's first message: who wrote it and its text, one short line.
+/** @typedef {{ author: string, text: string }} SlackThreadRead */
+
+export const SLACK_READ_THREAD_TOOL = /slack_read_thread$/;
+const THREAD_PARENT = "=== THREAD PARENT MESSAGE ===";
+// Slack text is someone else's: kept as one short line, shown and quoted, never followed.
+const MAX_SLACK_TEXT = 120;
+const MAX_SLACK_NAME = 60;
+
+// "C0FAKE123:1700000000.123456": a thread by its channel and ts, or null when either is not one.
+/** @param {{ channel: string, ts: string }} params */
+export const getSlackThreadKey = ({ channel, ts }) => (/^[A-Z0-9]+$/.test(channel) && /^\d{10}\.\d{6}$/.test(ts) ? `${channel}:${ts}` : null);
+
+// The key of a thread link, as getSlackThreadKey makes it.
+/** @param {string} url */
+export const getSlackThreadKeyOfUrl = (url) => {
+  const match = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/.exec(url);
+  return match ? getSlackThreadKey({ channel: match[1], ts: `${match[2]}.${match[3]}` }) : null;
+};
+
+// The parent message of the Slack connector's slack_read_thread answer: its author and text.
+/** @param {string} result @returns {SlackThreadRead | null} */
+export function readThreadParent(result) {
+  let messages = result;
+  try {
+    const value = JSON.parse(result);
+    if (typeof value?.messages === "string") messages = value.messages;
+  } catch {
+    // Not JSON: the answer is the text itself.
+  }
+  const start = messages.indexOf(THREAD_PARENT);
+  if (start === -1) return null;
+  const [parent = ""] = messages.slice(start + THREAD_PARENT.length).split(/\n===/);
+  const lines = parent.split("\n");
+  const from = lines.find((line) => line.startsWith("From:"))?.slice("From:".length) ?? "";
+  const author = toShortLine({ text: from.replace(/<[^>]*>|\([^)]*\)/g, ""), max: MAX_SLACK_NAME });
+  const text = toShortLine({ text: lines.filter((line) => line.startsWith(">")).map((line) => line.replace(/^>\s?/, "")).join(" "), max: MAX_SLACK_TEXT });
+  return author && text ? { author, text } : null;
+}
 
 // A thread's first message, as the row shows it. channel: "#name", "DM with Ana", "group DM", or
 // null when unknown (the agent's own read does not name it).

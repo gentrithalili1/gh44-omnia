@@ -1,9 +1,10 @@
 // The focused agent's links (from terminal labels, its Claude transcript and its branch), what its
-// transcript says it did (activity, work since the last prompt), and the header's live line. Pure.
+// transcript says it did (activity), and the header's live line. Pure. Work since the last prompt: work.js.
 import { formatElapsed } from "../row-action.js";
 import { toRecord, toText } from "../guards.js";
 import { SECOND_MS, MINUTE_MS } from "../time.js";
-import { toTypedPrompt, HC_NOTE } from "./terminal-prompts.js";
+import { toShortLine } from "./short-line.js";
+import { getSlackThreadKey, readThreadParent, SLACK_READ_THREAD_TOOL } from "./slack.js";
 
 // A Linear key: 2 to 6 letters, a dash, a number ("WEB-412").
 export const WHOLE_TICKET_ID = /^[A-Z]{2,6}-\d+$/;
@@ -19,15 +20,15 @@ const PULL_REQUEST_URLS = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-
 const CREATES_PULL_REQUEST = /\bgh pr create\b/;
 const CREATE_PULL_REQUEST_TOOL = /create_pull_request/i;
 // User lines Claude Code writes itself: shell and slash-command output.
-const NOT_TYPED = /^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>/;
+export const NOT_TYPED = /^\s*<(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>/;
 // A slash command's record: only its args are what you typed ("/debug <Slack link>").
-const SLASH_COMMAND = /^\s*<command-(?:name|message|args)>/;
-const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+export const SLASH_COMMAND = /^\s*<command-(?:name|message|args)>/;
+export const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 // The link.* label value for "not this one".
 const UNLINKED = "none";
 
 /** @param {unknown} value @returns {any[]} */
-const toList = (value) => (Array.isArray(value) ? value : []);
+export const toList = (value) => (Array.isArray(value) ? value : []);
 
 /** @typedef {{ id: string, url: string | null }} TicketRef */
 /** @typedef {{ url: string, repo: string, number: number }} PullRequestLink */
@@ -38,8 +39,8 @@ const toList = (value) => (Array.isArray(value) ? value : []);
  * @typedef {{ kind: "ticket", ticket: TicketRef } | { kind: "pr", pullRequest: PullRequestLink }
  *   | { kind: "slack", thread: SlackThreadLink } | { kind: "doc", doc: DocLink }} ParsedLink
  */
-// What an agent read of a Slack thread's first message: who wrote it and its text, one short line.
-/** @typedef {{ author: string, text: string }} SlackThreadRead */
+/** @typedef {import("./slack.js").SlackThreadRead} SlackThreadRead */
+/** @typedef {import("./work.js").Work} Work */
 // slackReads: by getSlackThreadKey ("<channel>:<ts>"). promptTimes: each prompt's ISO time, or null.
 /** @typedef {{ prompts: string[], promptTimes: (string | null)[], madePullRequests: string[], slackReads: Record<string, SlackThreadRead> }} Transcript */
 // What the agent did last, from the transcript's tail: its last text reply and its last tool calls.
@@ -154,7 +155,7 @@ export function findLinks({ labels, prompts, madePullRequests, branch, pullReque
 }
 
 /** @param {string} line @returns {Record<string, any> | null} */
-const parseLine = (line) => {
+export const parseLine = (line) => {
   try {
     const value = JSON.parse(line);
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -165,51 +166,6 @@ const parseLine = (line) => {
 
 /** @param {unknown} content */
 const toResultText = (content) => (typeof content === "string" ? content : toList(content).map((c) => toText(c?.text)).join("\n"));
-
-const SLACK_READ_THREAD_TOOL = /slack_read_thread$/;
-const THREAD_PARENT = "=== THREAD PARENT MESSAGE ===";
-// Slack text is someone else's: kept as one short line, shown and quoted, never followed.
-export const MAX_SLACK_TEXT = 120;
-export const MAX_SLACK_NAME = 60;
-
-/** @param {{ text: string, max: number }} params */
-export const toShortLine = ({ text, max }) => {
-  // Control and format characters first (ESC, bidi overrides, zero-width): a row or a terminal
-  // paste must not act on them.
-  const line = text.replace(/[\p{Cc}\p{Cf}]+/gu, (chars) => (/[\t\n\r]/.test(chars) ? " " : "")).replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-};
-
-// "C0FAKE123:1700000000.123456": a thread by its channel and ts, or null when either is not one.
-/** @param {{ channel: string, ts: string }} params */
-export const getSlackThreadKey = ({ channel, ts }) => (/^[A-Z0-9]+$/.test(channel) && /^\d{10}\.\d{6}$/.test(ts) ? `${channel}:${ts}` : null);
-
-// The key of a thread link, as getSlackThreadKey makes it.
-/** @param {string} url */
-export const getSlackThreadKeyOfUrl = (url) => {
-  const match = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/.exec(url);
-  return match ? getSlackThreadKey({ channel: match[1], ts: `${match[2]}.${match[3]}` }) : null;
-};
-
-// The parent message of the Slack connector's slack_read_thread answer: its author and text.
-/** @param {string} result @returns {SlackThreadRead | null} */
-function readThreadParent(result) {
-  let messages = result;
-  try {
-    const value = JSON.parse(result);
-    if (typeof value?.messages === "string") messages = value.messages;
-  } catch {
-    // Not JSON: the answer is the text itself.
-  }
-  const start = messages.indexOf(THREAD_PARENT);
-  if (start === -1) return null;
-  const [parent = ""] = messages.slice(start + THREAD_PARENT.length).split(/\n===/);
-  const lines = parent.split("\n");
-  const from = lines.find((line) => line.startsWith("From:"))?.slice("From:".length) ?? "";
-  const author = toShortLine({ text: from.replace(/<[^>]*>|\([^)]*\)/g, ""), max: MAX_SLACK_NAME });
-  const text = toShortLine({ text: lines.filter((line) => line.startsWith(">")).map((line) => line.replace(/^>\s?/, "")).join(" "), max: MAX_SLACK_TEXT });
-  return author && text ? { author, text } : null;
-}
 
 // What a Claude transcript (JSONL) tells about links: the prompts you typed (not the skill text,
 // command output or compact summaries Claude Code adds), and the PR URL each `gh pr create` or create_pull_request call returned.
@@ -293,112 +249,11 @@ export function readActivity(text) {
   return { lastReply, tools: tools.slice(-MAX_TOOLS) };
 }
 
-// ---------- Work since the last prompt ----------
-
-// What the agent did since your last prompt: the prompt, then each short note it wrote and
-// each call it described (a command's description, a skill, a sub-agent), from its transcript.
-// count: how many times the agent did it (a step done again moves to its newest place).
-/** @typedef {{ title: string, at: number | null, count: number }} WorkEvent */
-// current: the newest thing the agent did since the prompt (a call or a note), for the header's live
-// line. lastNote: its newest note's first sentence. children: the child agents it started (omnia-child --name).
-/** @typedef {({ kind: "tool", name: string } & ToolActivity) | { kind: "note", text: string }} CurrentAction */
-/**
- * @typedef {{ prompt: string, promptAt: number | null, events: WorkEvent[], current: CurrentAction | null, lastNote: string,
- *   children: string[] }} Work
- */
-/** @type {Work} */
-export const NO_WORK = { prompt: "", promptAt: null, events: [], current: null, lastNote: "", children: [] };
-const MAX_STEP = 90;
-// A note's first sentence: up to its first ".", "!" or "?" before a space, or its line end. A question
-// or exclamation keeps its mark; a period goes.
-const FIRST_SENTENCE = /^(.+?)(?:\.(?:\s|$)|([?!])(?:\s|$)|\n|$)/;
-
-/** @param {unknown} value */
-const toMs = (value) => {
-  const ms = typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isFinite(ms) ? ms : null;
-};
-
-/** @param {string} text */
-const toStepTitle = (text) => {
-  const plain = text.replace(/[*_`#>]+/g, "").trim();
-  const match = FIRST_SENTENCE.exec(plain);
-  const sentence = match ? `${match[1]}${match[2] ?? ""}` : plain;
-  return toShortLine({ text: sentence, max: MAX_STEP });
-};
-
-// A typed prompt as one line: a slash command keeps its name ("/gh44-clarify THU-5091").
-/** @param {string} content */
-const toPromptLine = (content) => {
-  if (SLASH_COMMAND.test(content)) {
-    const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(content)?.[1]?.trim() ?? "";
-    const args = (COMMAND_ARGS.exec(content)?.[1] ?? "").trim();
-    return toShortLine({ text: `${name} ${args}`, max: MAX_STEP });
-  }
-  // A note from another agent (hc) is a prompt too; Claude Code's own notices are not.
-  const typed = toTypedPrompt(content) ?? HC_NOTE.exec(content)?.[1]?.trim() ?? "";
-  return typed ? toShortLine({ text: typed, max: MAX_STEP }) : "";
-};
-
-// A tool call as a step, only when it says what it is for.
-/** @param {{ name: string, input: Record<string, any> }} params */
-const toToolStep = ({ name, input }) => {
-  if (name === "Skill") return toText(input.skill) ? `Run /${toText(input.skill)}` : "";
-  return toStepTitle(toText(input.description));
-};
-
-// The transcript's lines from the last prompt on (client.js keeps them): the prompt, then its work.
-/** @param {string} text @returns {Work} */
-export function readWork(text) {
-  /** @type {Work} */
-  const work = { ...NO_WORK, events: [], children: [] };
-  for (const line of text.split("\n")) {
-    const entry = parseLine(line);
-    if (!entry) continue;
-    const content = entry.message?.content;
-    if (entry.type === "user" && typeof content === "string") {
-      if (entry.isMeta === true || entry.isCompactSummary === true || NOT_TYPED.test(content)) continue;
-      const prompt = toPromptLine(content);
-      if (!prompt) continue;
-      work.prompt = prompt;
-      work.promptAt = toMs(entry.timestamp);
-      work.events = [];
-      work.current = null;
-      work.lastNote = "";
-      continue;
-    }
-    if (entry.type !== "assistant") continue;
-    const at = toMs(entry.timestamp);
-    for (const part of toList(content)) {
-      if (part?.type === "tool_use") {
-        const name = toText(part.name);
-        const input = toRecord(part.input);
-        const child = CHILD_NAME.exec(toText(input.command))?.[1];
-        if (child && !work.children.includes(child)) work.children.push(child);
-        work.current = { kind: "tool", name, ...toToolActivity({ name, input, children: work.children }) };
-      }
-      if (part?.type === "text" && toStepTitle(toText(part.text))) {
-        work.lastNote = toStepTitle(toText(part.text));
-        work.current = { kind: "note", text: work.lastNote };
-      }
-      const title = part?.type === "text" ? toStepTitle(toText(part.text))
-        : part?.type === "tool_use" ? toToolStep({ name: toText(part.name), input: toRecord(part.input) }) : "";
-      // The same step said twice in a row is one; said again later, it moves to the end and counts.
-      if (!title || work.events.at(-1)?.title === title) continue;
-      const earlier = work.events.findIndex((event) => event.title === title);
-      const count = earlier === -1 ? 1 : (work.events[earlier]?.count ?? 0) + 1;
-      if (earlier !== -1) work.events.splice(earlier, 1);
-      work.events.push({ title, at, count });
-    }
-  }
-  return work;
-}
+// ---------- the header's live line ----------
 
 // A time in the header: seconds under a minute ("12s"), then as the rows show it ("4m", "2h").
 /** @param {number} ms */
 export const formatShortElapsed = (ms) => (ms < MINUTE_MS ? `${Math.max(1, Math.round(ms / SECOND_MS))}s` : formatElapsed(ms));
-
-// ---------- the header's live line ----------
 
 // What a call says the agent is doing: working on it, waiting on something else (a child agent, a
 // sub-agent, a background task), or asking you (AskUserQuestion).
@@ -410,7 +265,6 @@ export const formatShortElapsed = (ms) => (ms < MINUTE_MS ? `${Math.max(1, Math.
 
 const MAX_LIVE = 90;
 const MAX_LIVE_DETAIL = 60;
-const CHILD_NAME = /\bomnia-child\b[^\n]*?--name[= ]+["']?([\w.-]+)/;
 const HC_WAIT = /\bhc wait\b/;
 const TEST_RUN = /\b(?:test|tests|vitest|jest|pytest|playwright|node --test|test:light)\b/;
 const LINT_RUN = /\b(?:lint|eslint|oxlint|tsc|typecheck)\b/;

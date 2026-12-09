@@ -488,6 +488,16 @@ export const getChildArgs = ({ checkout, repo, mainFolder = null, branch = null 
   return folder ? ["--folder", folder] : null;
 };
 
+// omnia-work's message options and words: your own words go after "--" (its repo pick and branch
+// name), Claude's first message, when it differs (a lead's brief and topic), in --prompt. With
+// images Claude opens without one (--prompt-later) and gets the words after them.
+/** @param {{ first: string, task: string, images?: string | null }} params @returns {string[]} */
+export const getWorkPromptArgs = ({ first, task, images = null }) => {
+  if (images !== null) return ["--prompt-later", "--", images];
+  const words = task ? ["--", task] : ["--"];
+  return first && first !== task ? ["--prompt", first, ...words] : words;
+};
+
 // The agent type a New agent box starts: on its own, as a lead, or a lead's address (under that
 // lead). Not addresses, and not leads.js's "none" label value.
 export const AGENT_TYPE = /** @type {const} */ ({ agent: "type:agent", lead: "type:lead" });

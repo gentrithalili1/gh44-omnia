@@ -1,10 +1,10 @@
 // The header's headline (the goal, by haiku or without AI), its run log, and the agent key it is
 // saved under. Pure.
 import { toRecord, toText, toCount } from "../guards.js";
-import { toShortLine } from "./transcript.js";
+import { toShortLine } from "./short-line.js";
 import { toTypedPrompt, HC_NOTE } from "./terminal-prompts.js";
 
-/** @typedef {import("./state.js").PullRequestState} PullRequestState */
+/** @typedef {import("./link-details.js").PullRequestState} PullRequestState */
 /** @typedef {import("./transcript.js").AgentTranscript} AgentTranscript */
 
 // A linked PR as the headline reads it. review: GitHub's decision, else null.

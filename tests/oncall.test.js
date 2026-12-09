@@ -7,7 +7,7 @@ import {
 import { readFileSync } from "node:fs";
 import { PROVIDERS, getProvider, DEFAULT_PROVIDER } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/catalog.js";
 import { toAlert, toAlerts, toOrgs, toProjects, buildIssuesPath, toEventContext } from "../gh44-omnia/mods/gh44-omnia/oncall/providers/sentry-parse.mjs";
-import { selectWork, runFreeFilters, planCheck, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions } from "../gh44-omnia/mods/gh44-omnia/oncall/service/triage.mjs";
+import { selectWork, runFreeFilters, planCheck, buildTriageArgs, buildPrompt, buildDomainPrompt, parseVerdict, parseDomainVerdict, stripVerdict, stripFrontmatter, shouldNotify, toDecision, pruneDecisions } from "../gh44-omnia/mods/gh44-omnia/oncall/service/triage.mjs";
 import { extractArrayPatterns, collectNoiseRules, cleanCodeowners, buildScanPrompt, formatRepoContext, getSetupApp, pickNoiseRules } from "../gh44-omnia/mods/gh44-omnia/oncall/service/repo-scan.mjs";
 import { buildTriagePrompt, getTriageTabName, readDecisions, filterDecisions, getTodayStats, getNewNudges, seenKey, countUnseen, getDecidedBy, isRerunPending, getCountdownLeft, isCheckPending, splitReport } from "../gh44-omnia/mods/gh44-omnia/oncall/decisions.js";
 
@@ -479,4 +479,69 @@ test("a triage by hand: the skill on the link, then the note; the built-in skill
 test("a triage tab is named after the link's host", () => {
   assert.equal(getTriageTabName("https://team.slack.com/archives/C1/p2"), "triage team.slack.com");
   assert.equal(getTriageTabName("no link"), "triage");
+});
+
+/** @param {string[]} args @param {string} flag */
+const flagValue = (args, flag) => {
+  const at = args.indexOf(flag);
+  return at === -1 ? null : args[at + 1];
+};
+
+test("a triage run is restricted: no hooks, no prompts, read-only tools and the data folder unreadable", () => {
+  const args = buildTriageArgs({ config, model: "opus", isToolless: false, hasSkill: false, home: "/data/omnia" });
+  assert.deepEqual(args.slice(0, 5), ["-p", "--output-format", "json", "--model", "opus"]);
+  assert.ok(args.includes("--restricted"));
+  assert.ok(args.includes("--disable-slash-commands"));
+  assert.deepEqual(JSON.parse(/** @type {string} */ (flagValue(args, "--settings"))), { disableAllHooks: true });
+  assert.equal(flagValue(args, "--permission-mode"), "dontAsk");
+  assert.equal(flagValue(args, "--permission-prompts"), "none");
+  assert.deepEqual(flagValue(args, "--tools")?.split(","), ["Read", "Grep", "Glob", "Bash", "ToolSearch"]);
+  const allowed = /** @type {string} */ (flagValue(args, "--allowedTools")).split(",");
+  assert.ok(allowed.includes("Bash(git log:*)"));
+  assert.ok(allowed.includes("mcp__claude_ai_Sentry__search_issues"));
+  assert.ok(!allowed.includes("Skill"));
+  assert.ok(!allowed.includes("Bash"), "only git's read commands, not any shell command");
+  const denied = /** @type {string} */ (flagValue(args, "--disallowedTools")).split(",");
+  for (const rule of ["Edit", "Write", "NotebookEdit", "WebFetch", "mcp__claude_ai_Slack", "Read(~/.ssh/**)", "Read(//data/omnia/**)", "mcp__claude_ai_Sentry__update_issue"]) {
+    assert.ok(denied.includes(rule), `denies ${rule}`);
+  }
+  // git options that write or read a file of the caller's choice, by their shortest prefix.
+  for (const rule of ["Bash(git log *--ou*)", "Bash(git show *--ou*)", "Bash(git blame *--con*)", "Bash(git blame *--ignore-revs*)", "Bash(git blame *-S*)"]) {
+    assert.ok(denied.includes(rule), `denies ${rule}`);
+  }
+  assert.ok(!args.includes("--add-dir"));
+});
+
+test("the data folder deny rule takes the home folder resolved", () => {
+  const args = buildTriageArgs({ config, model: "opus", isToolless: false, hasSkill: false, home: "/data/omnia/../omnia/" });
+  assert.ok(/** @type {string} */ (flagValue(args, "--disallowedTools")).split(",").includes("Read(//data/omnia/**)"));
+});
+
+test("a skill found on disk is inlined: its folder is an extra dir and the run stays restricted, with no Skill tool", () => {
+  const args = buildTriageArgs({ config, model: "opus", isToolless: false, hasSkill: false, home: "/data/omnia", addDirs: ["/repo/.claude/skills/triage", "/other"] });
+  assert.deepEqual(args.flatMap((a, i) => (a === "--add-dir" ? [args[i + 1]] : [])), ["/repo/.claude/skills/triage", "/other"]);
+  assert.ok(args.includes("--restricted"));
+  assert.ok(!(/** @type {string} */ (flagValue(args, "--tools"))).split(",").includes("Skill"));
+});
+
+test("a skill not on disk runs through the Skill tool, so only that run drops --restricted; hooks stay off and the deny rules stay", () => {
+  const args = buildTriageArgs({ config, model: "opus", isToolless: false, hasSkill: true, home: "/data/omnia" });
+  assert.ok(!args.includes("--restricted"));
+  assert.ok(!args.includes("--disable-slash-commands"));
+  assert.ok(/** @type {string} */ (flagValue(args, "--tools")).split(",").includes("Skill"));
+  assert.ok(/** @type {string} */ (flagValue(args, "--allowedTools")).split(",").includes("Skill"));
+  assert.deepEqual(JSON.parse(/** @type {string} */ (flagValue(args, "--settings"))), { disableAllHooks: true });
+  assert.equal(flagValue(args, "--permission-mode"), "dontAsk");
+  const denied = /** @type {string} */ (flagValue(args, "--disallowedTools")).split(",");
+  assert.ok(denied.includes("Edit") && denied.includes("Read(//data/omnia/**)"));
+});
+
+test("a toolless run (the domain check) gets no tools and no allow or deny lists, still restricted with hooks off", () => {
+  const args = buildTriageArgs({ config, model: "haiku", isToolless: true, hasSkill: false, home: "/data/omnia" });
+  assert.equal(flagValue(args, "--tools"), "");
+  assert.ok(!args.includes("--allowedTools"));
+  assert.ok(!args.includes("--disallowedTools"));
+  assert.ok(args.includes("--restricted"));
+  assert.deepEqual(JSON.parse(/** @type {string} */ (flagValue(args, "--settings"))), { disableAllHooks: true });
+  assert.equal(flagValue(args, "--model"), "haiku");
 });

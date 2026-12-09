@@ -1,6 +1,6 @@
 // The Overview tab (id: context): what the focused agent is doing and every link it works with.
 // On top, the header gives the agent's whole state in two lines under its tab and branch. The goal: one
-// haiku run over the last prompts (state.js buildHeadlinePrompt), made when the tab opens on the agent
+// haiku run over the last prompts (headline.js buildHeadlinePrompt), made when the tab opens on the agent
 // and its task changed; without AI, the last prompt. The live line, made without AI: what the agent does
 // this moment (its running call, a wait, the question it needs you for, or what it finished last).
 // Then its links, found from its own data (its link.* labels, its Claude transcript, its branch): its

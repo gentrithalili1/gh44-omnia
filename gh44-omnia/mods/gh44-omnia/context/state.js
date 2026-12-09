@@ -1,14 +1,15 @@
-// The Overview tab's pure part. This file: what Linear and gh say about the links, the app link each
+// The Overview tab's pure part. This file: when to check Linear and gh again, the app link each link
 // opens with, the link rows' actions and hc send's errors. The rest lives beside it and is re-exported
-// here: transcript.js (links, transcript, work, live line), slack.js, headline.js, terminal-prompts.js
-// and agent-command.js. Pure, so tests/ can load it without Herdr.
+// here: transcript.js (links, transcript, live line), work.js, slack.js, headline.js,
+// terminal-prompts.js, agent-command.js and link-details.js (what Linear and gh say, as types).
+// Pure, so tests/ can load it without Herdr.
 import { toRecord, toText } from "../guards.js";
 
+export { NO_ACTIVITY, NO_TRANSCRIPT, findLinks, readTranscript, readActivity, formatShortElapsed, toToolActivity, getLiveLine } from "./transcript.js";
+export { NO_WORK, readWork } from "./work.js";
 export {
-  NO_ACTIVITY, NO_TRANSCRIPT, NO_WORK, findLinks, getSlackThreadKeyOfUrl, readTranscript, readActivity, readWork, formatShortElapsed,
-  toToolActivity, getLiveLine,
-} from "./transcript.js";
-export { getSlackThreadTitle, readSlackAnswer, needsSlackRead, readSlackCache, mergeSlackRead, buildSlackReadArgs } from "./slack.js";
+  getSlackThreadKeyOfUrl, getSlackThreadTitle, readSlackAnswer, needsSlackRead, readSlackCache, mergeSlackRead, buildSlackReadArgs,
+} from "./slack.js";
 export {
   toHeadlineInput, getHeadlineHash, getPullRequestNote, getHeadlineFallback, buildHeadlinePrompt, readHeadlineAnswer, readHeadline,
   readHeadlineUsage, readHeadlineRuns, getHeadlineUsageToday, countPullRequestsToFix, getAgentKey, isAgentKey,
@@ -25,14 +26,22 @@ export { toAgentMarkdown, toAgentCommand, toCatchUpPrompt } from "./agent-comman
 /** @typedef {import("./transcript.js").Transcript} Transcript */
 /** @typedef {import("./transcript.js").AgentActivity} AgentActivity */
 /** @typedef {import("./transcript.js").AgentTranscript} AgentTranscript */
-/** @typedef {import("./transcript.js").Work} Work */
-/** @typedef {import("./transcript.js").WorkEvent} WorkEvent */
+/** @typedef {import("./work.js").Work} Work */
+/** @typedef {import("./work.js").WorkEvent} WorkEvent */
 /** @typedef {import("./transcript.js").ToolActivity} ToolActivity */
 /** @typedef {import("./transcript.js").LiveKind} LiveKind */
 /** @typedef {import("./transcript.js").LiveLine} LiveLine */
 /** @typedef {import("./slack.js").SlackThreadInfo} SlackThreadInfo */
 /** @typedef {import("./slack.js").SlackThreadsByUrl} SlackThreadsByUrl */
 /** @typedef {import("./slack.js").SlackReadEntry} SlackReadEntry */
+/** @typedef {import("./link-details.js").SourceError} SourceError */
+/** @typedef {import("./link-details.js").PullRequestState} PullRequestState */
+/** @typedef {import("./link-details.js").LinkedTicket} LinkedTicket */
+/** @typedef {import("./link-details.js").LinkedPullRequest} LinkedPullRequest */
+/** @typedef {import("./link-details.js").LinkedTicketResult} LinkedTicketResult */
+/** @typedef {import("./link-details.js").LinkedPullRequestResult} LinkedPullRequestResult */
+/** @typedef {import("./link-details.js").TicketDetails} TicketDetails */
+/** @typedef {import("./link-details.js").PullRequestDetailsByUrl} PullRequestDetailsByUrl */
 /** @typedef {import("./headline.js").HeadlinePullRequest} HeadlinePullRequest */
 /** @typedef {import("./headline.js").HeadlineInput} HeadlineInput */
 /** @typedef {import("./headline.js").HeadlineLines} HeadlineLines */
@@ -40,22 +49,12 @@ export { toAgentMarkdown, toAgentCommand, toCatchUpPrompt } from "./agent-comman
 /** @typedef {import("./headline.js").HeadlineUsage} HeadlineUsage */
 /** @typedef {import("./headline.js").HeadlineRun} HeadlineRun */
 
-// ---------- what Linear and gh say ----------
+// ---------- checking Linear and gh ----------
 
 // A ticket's or a PR's details are fetched again once older than this; switching agents shows the cache.
 export const QUICK_CHECK_MS = 5 * 60_000;
 
-/** @typedef {{ status: "error", reason: "auth" | "notFound" | "failed", message?: string }} SourceError */
-/** @typedef {"open" | "draft" | "merged" | "closed"} PullRequestState */
-// A linked ticket (linear.js loadIssue): the Linear list's issue.
-/** @typedef {{ status: "success", issue: import("../linear.js").Issue }} LinkedTicket */
-// A linked PR (github.js loadPullRequest): the GitHub list's item and its own state.
-/** @typedef {{ status: "success", pr: import("../github.js").PullRequest, state: PullRequestState }} LinkedPullRequest */
-/** @typedef {LinkedTicket | SourceError} LinkedTicketResult */
-/** @typedef {LinkedPullRequest | SourceError} LinkedPullRequestResult */
 /** @typedef {"ticket" | "pr" | "slack" | "doc"} LinkKind */
-/** @typedef {Record<string, LinkedTicketResult>} TicketDetails */
-/** @typedef {Record<string, LinkedPullRequestResult>} PullRequestDetailsByUrl */
 
 // A fetch runs when its key (a ticket ID or a PR URL) has none yet, or its answer is older than
 // QUICK_CHECK_MS, and none is on its way.

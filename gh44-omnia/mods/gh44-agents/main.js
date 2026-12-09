@@ -29,7 +29,7 @@ import {
   addView, isEmptyView, getClearSectionLabels, getGroupAgentAddresses, getNewSectionParent, getPlaceMenuItems, getAgentSection, getSectionLabels, getAgentDrop,
   getSectionMoveToast, getSectionName, getNudgeRank, withPendingRanks, UNSORTED_TITLE, CUSTOM_LAYOUT_PREFIX,
 } from "./views.js";
-import { getLeadMove, getMoveNotes } from "./leads.js";
+import { getLeadMove, getMoveNotes, getOwnStatus } from "./leads.js";
 import { getMoveToast } from "./drag.js";
 import { getDisplayName, getRenameLabels } from "./names.js";
 import { isNewAgentOpen } from "./newAgent.js";
@@ -187,7 +187,7 @@ function toggleSectionFold() {
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
 const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
-  return getRawKidStatus({ status: k.status, hasErrorState: isCrewOn() });
+  return getRawKidStatus({ status: getOwnStatus({ status: k.status, report: k.report }), hasErrorState: isCrewOn() });
 };
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
 const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];

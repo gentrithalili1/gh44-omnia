@@ -1,0 +1,602 @@
+// The On-call settings' rows (SettingsRowsMethods, taken as OncallSettings's own in settings.js).
+// While setting up: a step bar, each finished step folded to a strip, the current one open and the
+// later ones locked. Set up: the on-call switch, then what it knows (tracker, repo, profile,
+// domain), how it decides (rules, checks, triage, cases) and how it tells you (notify, sound,
+// today's numbers).
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex, Input } from "gpui-base";
+import { theme, shared, setShared } from "herdr";
+import { ONCALL_SHOW_TODAY_STORE, isTodayShown } from "./decisions.js";
+import { openOncallTextDialog } from "./text-dialog.js";
+import { icon, palette, stop, MONO_FONT, ACCENT_TONE, SPINNER_ICON, SPINNER_PERIOD_MS } from "../ui.js";
+import {
+  bay, controlRow, toggleRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
+} from "../controls.js";
+import {
+  POLL_MINUTES, CATCH_UP_HOURS, NOTIFY_SEVERITY_OPTIONS, PRIORITIES, MODELS, NUDGE_SUGGESTIONS, NEVER_SUGGESTIONS,
+  DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL, getMissingSetup, toggleRule, removeRule,
+} from "./config.js";
+import { playAlertSound } from "./client.js";
+import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
+import { plural } from "../guards.js";
+import { TRIAGE_SKILL_SELECT, ORG_SELECT, PROJECTS_SELECT, SETTING_SELECTS } from "./selects.js";
+
+/** @typedef {import("./config.js").SetupStep} SetupStep */
+/** @typedef {ReturnType<typeof div>} Element */
+/** @typedef {import("./selects.js").SettingSelect} SettingSelect */
+// Long texts show this many lines in settings; the rest opens in a dialog.
+const PREVIEW_LINES = 3;
+// A domain's lines that say something: not blank, not a # comment.
+/** @param {string} domain */
+const countDomainLines = (domain) => domain.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#")).length;
+/** @param {string} text */
+const capitalize = (text) => `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
+
+/** @typedef {import("./config.js").OncallConfig} OncallConfig */
+
+const LOCKED_OPACITY = 0.5;
+const ENVIRONMENTS_FIELD_WIDTH = 170;
+const DOMAIN_TEST_LABEL_WIDTH = 52;
+/** @type {SetupStep[]} */
+const SETUP_STEPS = ["token", "org", "projects", "repo", "domain"];
+/** @type {Record<import("./config.js").SetupStep, string>} */
+const MISSING_SETUP = {
+  token: "Save a token for your issue tracker first.",
+  org: "Pick an organization.",
+  projects: "Pick at least one project.",
+  repo: "Pick the repo you are on call for.",
+  domain: "Describe your domain: what is yours.",
+};
+
+// "40s ago", "3m ago", "2d ago"; "in 1m" for a time ahead.
+/** @param {string | null} iso */
+const formatRelative = (iso) => {
+  const ms = Date.parse(iso ?? "") - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  const abs = Math.abs(ms);
+  /** @returns {string} */
+  const getText = () => {
+    if (abs < MINUTE_MS) return `${Math.max(1, Math.round(abs / SECOND_MS))}s`;
+    if (abs < HOUR_MS) return `${Math.round(abs / MINUTE_MS)}m`;
+    return abs < DAY_MS ? `${Math.round(abs / HOUR_MS)}h` : `${Math.round(abs / DAY_MS)}d`;
+  };
+  return ms < 0 ? `${getText()} ago` : `in ${getText()}`;
+};
+
+// A strip's body: its title over one dim line.
+/** @param {{ title: string, meta?: string | null, isMono?: boolean }} params */
+const stripBody = ({ title, meta = null, isMono = false }) => {
+  const t = theme();
+  return v_flex().min_w(0).gap(1)
+    .child(div().truncate().text_size(12.5).text_color(t.foreground).child(title))
+    .when(Boolean(meta), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).when(isMono, (line) => line.font_family(MONO_FONT)).child(meta ?? "")));
+};
+
+// The rows' methods: `this` is the OncallSettings they render.
+export class SettingsRowsMethods {
+  // ---------- view ----------
+
+  /** @returns {Element[]} */
+  groups() {
+    const config = this.config;
+    if (!config) return [div().text_size(12).text_color(theme().dim).child("Loading…")];
+    const missing = getMissingSetup({ config, hasToken: this.account.status === "connected" });
+    return missing === null ? this.setUpGroups(config) : this.setupGroups({ config, missing });
+  }
+
+  // ---------- setting up ----------
+
+  // The step bar, each finished step folded to a strip (Change or Edit opens it again), the current
+  // step open and the later ones locked.
+  /** @param {{ config: OncallConfig, missing: SetupStep }} params @returns {Element[]} */
+  setupGroups({ config, missing }) {
+    const current = SETUP_STEPS.indexOf(missing);
+    const steps = SETUP_STEPS.flatMap((step, index) => {
+      if (index > current) return [this.lockedStep(step)];
+      if (index === current || this.openStep === step) return this.openStepRows({ config, step, isCurrent: index === current });
+      return [this.doneStep({ config, step })];
+    });
+    return [bay({
+      title: "Set up On-call", description: `Step ${current + 1} of ${SETUP_STEPS.length}: ${MISSING_SETUP[missing]}`,
+      children: [this.stepBar(current), ...steps],
+    })];
+  }
+
+  // One segment per step: done green, the current one in the accent, the rest empty.
+  /** @param {number} current */
+  stepBar(current) {
+    const t = theme();
+    return h_flex().id("oncall-steps").flex_none().py(2).gap(4).children(SETUP_STEPS.map((step, index) => {
+      const color = index < current ? palette(t).success : index === current ? t.accent : t.border;
+      return div().id(`oncall-step-bar-${step}`).flex_1().h(4).rounded(2).bg(color);
+    }));
+  }
+
+  /** @param {SetupStep} step @returns {{ title: string, help: string }} */
+  stepText(step) {
+    const tracker = this.tracker;
+    switch (step) {
+      case "token": return { title: `${tracker.name} token`, help: `${tracker.token.help} It stays on this machine, readable only by you.` };
+      case "org": return { title: tracker.orgLabel, help: `The ${tracker.name} ${tracker.orgLabel.toLowerCase()} to watch.` };
+      case "projects": return { title: tracker.projectsLabel, help: `Only these ${tracker.projectsLabel.toLowerCase()}' issues reach you.` };
+      case "repo": return { title: "Repo", help: "The checkout you are on call for: the AI reads it to find the cause and owner, and Continue in Claude opens there." };
+      case "domain": return {
+        title: "My domain",
+        help: `What you are on call for. Before the full triage, a quick ${capitalize(DOMAIN_MODEL)} check (about a cent) drops issues outside it, so other teams' errors never nudge you.`,
+      };
+      default: {
+        /** @type {never} */
+        const unknownStep = step;
+        return unknownStep;
+      }
+    }
+  }
+
+  // A finished step's one line and its action: Change or Edit opens the step again; the repo and the
+  // domain open their picker and dialog at once.
+  /** @param {{ config: OncallConfig, step: SetupStep }} params @returns {{ meta: string, isMono: boolean, action: Element }} */
+  stepSummary({ config, step }) {
+    /** @param {string} label */
+    const reopen = (label) => button({ id: `oncall-step-${step}-open`, label, onClick: () => { this.openStep = step; } });
+    switch (step) {
+      case "token": return { meta: this.account.user ? `Connected as ${this.account.user}` : "Saved on this machine", isMono: false, action: reopen("Change") };
+      case "org": return { meta: config.org?.name ?? "", isMono: false, action: reopen("Change") };
+      case "projects": {
+        const picked = getPickedText(config.projects.map((p) => p.slug));
+        return { meta: picked.more > 0 ? `${picked.text} +${picked.more}` : picked.text, isMono: false, action: reopen("Edit") };
+      }
+      case "repo": return {
+        meta: config.codeFolder ?? "", isMono: true,
+        action: button({ id: "oncall-step-repo-open", label: "Change…", onClick: (cx) => this.handlePickRepo(cx) }),
+      };
+      case "domain": return {
+        meta: plural({ count: countDomainLines(config.domain), word: "line" }), isMono: false,
+        action: button({ id: "oncall-step-domain-open", label: "Edit…", onClick: () => openOncallTextDialog("domain") }),
+      };
+      default: {
+        /** @type {never} */
+        const unknownStep = step;
+        return unknownStep;
+      }
+    }
+  }
+
+  /** @param {{ config: OncallConfig, step: SetupStep }} params */
+  doneStep({ config, step }) {
+    const { meta, isMono, action } = this.stepSummary({ config, step });
+    return holderStrip({ id: `oncall-step-${step}`, tone: "success", iconName: "check", body: stripBody({ title: this.stepText(step).title, meta, isMono }), trailing: action });
+  }
+
+  /** @param {SetupStep} step */
+  lockedStep(step) {
+    const t = theme();
+    const { title, help } = this.stepText(step);
+    return holderStrip({
+      id: `oncall-step-${step}`, tone: "neutral", iconName: "lock", body: stripBody({ title, meta: help }),
+      trailing: div().text_size(11.5).text_color(t.dim).child("Locked"),
+    }).opacity(LOCKED_OPACITY);
+  }
+
+  // The open step: its strip with what to do, then its controls. A finished step opened again has Done.
+  /** @param {{ config: OncallConfig, step: SetupStep, isCurrent: boolean }} params @returns {Element[]} */
+  openStepRows({ config, step, isCurrent }) {
+    const { title, help } = this.stepText(step);
+    const done = button({ id: `oncall-step-${step}-done`, label: "Done", onClick: () => { this.openStep = null; } });
+    const repoAction = button({ id: "oncall-repo-pick", label: config.codeFolder ? "Change…" : "Pick folder…", variant: "primary", onClick: (cx) => this.handlePickRepo(cx) });
+    const head = holderStrip({
+      id: `oncall-step-${step}`, tone: isCurrent ? ACCENT_TONE : "success", iconName: isCurrent ? "chevron-right" : "check",
+      body: stripBody({ title, meta: help }), trailing: step === "repo" ? repoAction : isCurrent ? null : done,
+    });
+    return [head, ...this.stepControls({ config, step })];
+  }
+
+  /** @param {{ config: OncallConfig, step: SetupStep }} params @returns {Element[]} */
+  stepControls({ config, step }) {
+    switch (step) {
+      case "token": return this.tokenRows();
+      case "org": return [this.orgRow(config)];
+      case "projects": return [this.projectsRow(config)];
+      case "repo": return [];
+      case "domain": return [...(config.codeFolder ? this.profileRows(config) : []), ...this.domainRows(config)];
+      default: {
+        /** @type {never} */
+        const unknownStep = step;
+        return unknownStep;
+      }
+    }
+  }
+
+  // ---------- set up ----------
+
+  // Every setting: the switch, then what it knows, how it decides and how it tells you.
+  /** @param {OncallConfig} config @returns {Element[]} */
+  setUpGroups(config) {
+    const tracker = this.tracker;
+    return [
+      this.onCallStrip(config),
+      bay({ title: tracker.name, children: [...this.tokenStrip(), this.orgRow(config), this.projectsRow(config)] }),
+      bay({ title: "Repo", description: this.stepText("repo").help, children: this.repoRows(config) }),
+      ...(config.codeFolder ? [bay({
+        title: "Repo profile",
+        description: `What the scan learned: CODEOWNERS and the noise rules of your ${tracker.setupScan.sdkName} setup read exactly, and a short AI summary. Every triage reads it.`,
+        children: this.profileRows(config),
+      })] : []),
+      bay({ title: "My domain", description: this.stepText("domain").help, children: this.domainRows(config) }),
+      bay({ title: "Notify me when…", description: "Plain language. The AI checks every issue against these. With none on, every issue in your domain that passes the never rules notifies you, filtered by the severities you pick.", children: this.ruleRows({ config, list: "nudgeRules" }) }),
+      bay({ title: "Never notify me for…", description: "Checked before the rules above. A match never notifies you.", children: this.ruleRows({ config, list: "neverRules" }) }),
+      bay({ title: "Before the AI", children: this.checkRows(config) }),
+      bay({ title: "Triage", children: this.triageRows(config) }),
+      ...this.host.skillGroups(),
+      bay({ title: "Notify", children: this.notifyRows(config) }),
+    ];
+  }
+
+  // [● On call · next check in 21s ⏻]: the strip switches the background service on or off.
+  /** @param {OncallConfig} config */
+  onCallStrip(config) {
+    const service = this.service;
+    const isRunning = Boolean(service?.isRunning);
+    const isBusy = this.switching !== "idle";
+    const nextCheck = formatRelative(service?.nextPollAt ?? null);
+    const lastCheck = formatRelative(service?.lastPollAt ?? null);
+    /** @returns {string} */
+    const getMeta = () => {
+      if (!isRunning) return config.isOn ? "On, but the service is not running" : `Off. While on, ${this.tracker.name} is checked in the background, even with Herdr closed.`;
+      const check = nextCheck ? `next check ${nextCheck}` : lastCheck ? `last check ${lastCheck}` : "first check running";
+      return ["Checked in the background, even with Herdr closed", check, service?.lastError ? null : plural({ count: service?.alertCount ?? 0, word: "issue" })]
+        .filter(Boolean).join(" · ");
+    };
+    const tone = isRunning ? (service?.lastError ? "warning" : "success") : config.isOn ? "danger" : "neutral";
+    const control = isBusy
+      ? button({ id: "oncall-switch-busy", label: this.switching === "starting" ? "Starting…" : "Stopping…", variant: "busy" })
+      : switchMark({ isOn: isRunning });
+    const strip = holderStrip({
+      id: "oncall-switch", tone, iconName: "oncall", body: stripBody({ title: "On call", meta: getMeta() }), trailing: control,
+      onClick: isBusy ? null : (cx) => { cx.spawn(async (cx) => this.switchOncall({ cx, isOn: !isRunning })); },
+    });
+    const lastError = service?.lastError && isRunning ? service.lastError : null;
+    const hint = lastError?.reason === "auth" ? `${this.tracker.name} turned the token down. Change it below.` : lastError?.message ?? "";
+    return v_flex().flex_none().gap(4).child(strip)
+      .when(lastError !== null, (el) => el.child(statusLine({ id: "oncall-last-error", tone: "warning", text: `Last check failed: ${hint}` })));
+  }
+
+  // The token as one strip, Change opening its field and Remove under it.
+  tokenStrip() {
+    if (this.openStep === "token") {
+      return [
+        holderStrip({
+          id: "oncall-token", tone: "success", iconName: "check", body: stripBody({ title: "Token", meta: "Paste a new token to replace this one." }),
+          trailing: button({ id: "oncall-token-done", label: "Done", onClick: () => { this.openStep = null; } }),
+        }),
+        ...this.tokenRows(),
+      ];
+    }
+    return [holderStrip({
+      id: "oncall-token", tone: "success", iconName: "check",
+      body: stripBody({ title: "Token", meta: this.account.user ? `Connected as ${this.account.user}` : "Saved on this machine" }),
+      trailing: button({ id: "oncall-token-change", label: "Change", onClick: () => { this.openStep = "token"; } }),
+    })];
+  }
+
+  // The token's states: checking, connected with Remove, could not check; then its field.
+  /** @returns {Element[]} */
+  tokenRows() {
+    const account = this.account;
+    const name = this.tracker.name;
+    if (account.status === "checking" || account.status === "idle") return [statusLine({ id: "tracker-token-checking", tone: "checking", text: `Checking the ${name} token…` })];
+    const connected = account.status === "connected" ? [statusLine({
+      id: "tracker-token-connected", tone: "connected", text: account.user ? `Connected as ${account.user}` : "Connected",
+      action: button({ id: "tracker-token-remove", label: "Remove", onClick: (cx) => this.handleRemoveToken(cx) }),
+    })] : [];
+    const failed = account.status === "failed" ? [statusLine({ id: "tracker-token-failed", tone: "warning", text: `Could not check the token: ${account.message ?? "unknown error"}` })] : [];
+    return [...connected, ...failed, ...this.tokenField()];
+  }
+
+  // [token ••••• ] [Save], the tracker's answer when it turns a token down, and where to make one.
+  tokenField() {
+    const t = theme();
+    const isSaving = this.tokenSave.status === "saving";
+    return [
+      h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
+        .child(div().flex_1().min_w(0).child(fieldBox({
+          id: "tracker-token", isFocused: this.host.isFocused("trackerToken"), input: Input.new(this.tokenInput).flex_1().text_size(12).text_color(t.foreground),
+        })))
+        .child(button({ id: "tracker-token-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary", onClick: (cx) => this.handleSaveToken(cx) })),
+      ...(this.tokenSave.status === "failed" ? [div().text_size(11.5).text_color(palette(t).danger).child(this.tokenSave.message ?? "")] : []),
+      linkLine({ id: "tracker-token-link", label: this.tracker.token.createLabel, url: this.tracker.token.createUrl }),
+    ];
+  }
+
+  /** @param {OncallConfig} config */
+  orgRow(config) {
+    const label = this.tracker.orgLabel;
+    const orgs = this.account.orgs ?? [];
+    if (orgs.length === 0) return controlRow({ id: "oncall-org", label, help: "This token sees no organizations." });
+    return controlRow({
+      id: "oncall-org", label,
+      control: selectButton({
+        id: "oncall-org", text: config.org?.name ?? "Pick one", isEmpty: !config.org,
+        onOpen: ({ anchor }) => {
+          this.isOrgSelectOpen = true;
+          this.host.openSelect({ store: ORG_SELECT, title: label, value: config.org?.slug ?? "", options: orgs.map((o) => ({ value: o.slug, label: o.name })), anchor });
+        },
+      }),
+    });
+  }
+
+  // [web +6 ▾]: the panel's multiselect with search; picked ones list first.
+  /** @param {OncallConfig} config */
+  projectsRow(config) {
+    const label = this.tracker.projectsLabel;
+    const projects = this.projects;
+    if (projects.items.length === 0 && (projects.status === "loading" || projects.status === "idle")) return statusLine({ id: "oncall-projects", tone: "checking", text: "Loading projects…" });
+    if (projects.status === "failed" && projects.items.length === 0) return statusLine({ id: "oncall-projects", tone: "warning", text: `Could not load projects: ${projects.message ?? "unknown error"}` });
+    return controlRow({
+      id: "oncall-projects", label,
+      help: `Only these ${label.toLowerCase()}' issues reach you. ${config.projects.length} of ${projects.items.length} picked.`,
+      control: selectButton({
+        id: "oncall-projects", ...getPickedText(config.projects.map((p) => p.slug)),
+        onOpen: ({ anchor }) => {
+          this.isProjectSelectOpen = true;
+          this.host.openSelect({
+            store: PROJECTS_SELECT, title: label, value: config.projects.map((p) => p.id), isMulti: true, anchor,
+            options: projects.items.map((p) => ({ value: p.id, label: p.slug })),
+          });
+        },
+      }),
+    });
+  }
+
+  // The picked repo's path with Change…, or Pick folder….
+  /** @param {OncallConfig} config */
+  repoRows(config) {
+    const t = theme();
+    return [holderStrip({
+      id: "oncall-repo", tone: config.codeFolder ? "success" : "neutral", iconName: config.codeFolder ? "check" : "branch",
+      body: div().truncate().font_family(MONO_FONT).text_size(12).text_color(config.codeFolder ? t.foreground : t.dim).child(config.codeFolder ?? "No repo picked"),
+      trailing: button({
+        id: "oncall-repo-pick", label: config.codeFolder ? "Change…" : "Pick folder…", variant: config.codeFolder ? "normal" : "primary",
+        onClick: (cx) => this.handlePickRepo(cx),
+      }),
+    })];
+  }
+
+  // The summary to read, then Edit… and Rescan beside what the scan found and when.
+  /** @param {OncallConfig} config @returns {Element[]} */
+  profileRows(config) {
+    const t = theme();
+    const profile = config.repoProfile;
+    const isScanning = this.scan.status === "scanning";
+    /** @returns {string} */
+    const getStatus = () => {
+      if (isScanning) return `Scanning: reading CODEOWNERS and the ${this.tracker.setupScan.sdkName} setup, then a short Haiku read of the repo. About a minute.`;
+      if (this.scan.status === "failed") return `Scan failed: ${this.scan.message ?? "unknown error"}`;
+      if (!profile) return "Not scanned yet.";
+      const owners = profile.codeowners ? plural({ count: profile.codeowners.split("\n").length, word: "CODEOWNERS line" }) : "no CODEOWNERS";
+      const cost = profile.costUsd === null ? "" : ` · $${profile.costUsd.toFixed(3)}`;
+      const noise = plural({ count: Object.values(profile.noiseRules).flat().length, word: "noise rule" });
+      return `scanned ${formatRelative(profile.scannedAt) ?? profile.scannedAt.slice(0, 10)} · ${owners} · ${noise}${cost}`;
+    };
+    const actions = h_flex().flex_none().gap(6).items_center()
+      .when(Boolean(profile), (el) => el.child(button({ id: "oncall-profile-edit", label: "Edit…", onClick: () => openOncallTextDialog("summary") })))
+      .when(isScanning, (el) => el.child(svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)))
+      .when(!isScanning, (el) => el.child(button({ id: "oncall-repo-scan", label: profile ? "Rescan" : "Scan", onClick: (cx) => { void this.runScan(cx); } })))
+      .child(div().flex_1().min_w(0).text_size(11.5).text_color(this.scan.status === "failed" ? palette(t).warning : t.dim).child(getStatus()));
+    return [...(profile ? [this.textPreview({ id: "oncall-profile", text: profile.summary, isMono: false })] : []), actions];
+  }
+
+  // The domain to read, then Edit… (Write domain… while empty) and Test on recent issues with its answer.
+  /** @param {OncallConfig} config @returns {Element[]} */
+  domainRows(config) {
+    const t = theme();
+    const colors = palette(t);
+    const test = this.domainTest;
+    /** @returns {{ text: string, color: string }} */
+    const getResult = () => {
+      switch (test.status) {
+        case "idle": return { text: config.domain ? `${plural({ count: countDomainLines(config.domain), word: "line" })} · the check runs on every new issue` : "Not set yet: On-call starts once it is", color: t.dim };
+        case "loading": return { text: "Asking the cheap model about the latest issues…", color: t.dim };
+        case "success": return { text: test.text ?? "", color: colors.success };
+        case "failed": return { text: test.text ?? "", color: colors.warning };
+        default: {
+          /** @type {never} */
+          const unknownStatus = test.status;
+          return unknownStatus;
+        }
+      }
+    };
+    const result = getResult();
+    const actions = h_flex().flex_none().gap(6).items_center()
+      .child(config.domain
+        ? button({ id: "oncall-domain-edit", label: "Edit…", onClick: () => openOncallTextDialog("domain") })
+        : button({ id: "oncall-domain-write", label: "Write domain…", variant: "primary", onClick: () => openOncallTextDialog("domain") }))
+      .when(Boolean(config.domain), (el) => el.child(button({
+        id: "oncall-domain-test", label: test.status === "loading" ? "Testing…" : "Test on recent issues", variant: test.status === "loading" ? "busy" : "normal",
+        onClick: (cx) => this.handleTestDomain(cx),
+      })))
+      .child(div().flex_1().min_w(0).text_size(11.5).text_color(result.color).child(result.text));
+    return [...(config.domain ? [this.textPreview({ id: "oncall-domain", text: config.domain, isMono: true })] : []), actions, ...this.domainTestLines()];
+  }
+
+  // Each recent issue the test asked about: yes, no or unclear, and why.
+  domainTestLines() {
+    const t = theme();
+    const colors = palette(t);
+    /** @type {Record<string, string>} */
+    const tone = { yes: colors.success, no: colors.danger, unclear: colors.warning };
+    return (this.domainTest.lines ?? []).map((line, i) => h_flex().id(`oncall-domain-line-${i}`).px(2).gap(6).items_start()
+      .child(div().flex_none().w(DOMAIN_TEST_LABEL_WIDTH).text_size(11.5).font_semibold().text_color(tone[line.mine] ?? t.dim).child(line.mine))
+      .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.muted).child(line.text)));
+  }
+
+  // The first lines of a long text and "+N more lines"; the whole text opens in its dialog.
+  /** @param {{ id: string, text: string, isMono: boolean }} params */
+  textPreview({ id, text, isMono }) {
+    const t = theme();
+    const lines = text.split("\n").filter((l) => l.trim());
+    const hidden = lines.length - PREVIEW_LINES;
+    return v_flex().id(id).flex_none().px(10).py(6).gap(1).rounded(4).border(1).border_color(t.border).bg(t.background)
+      .text_size(12).text_color(t.muted).when(isMono, (el) => el.font_family(MONO_FONT))
+      .children(lines.slice(0, PREVIEW_LINES).map((line) => div().truncate().child(line)))
+      .when(hidden > 0, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`+${plural({ count: hidden, word: "more line" })}`)));
+  }
+
+  // A rules list: on/off, the rule and ✕; then the field to add one, and suggestions not added yet.
+  /** @param {{ config: OncallConfig, list: import("./config.js").RuleList }} params @returns {Element[]} */
+  ruleRows({ config, list }) {
+    const t = theme();
+    const input = list === "nudgeRules" ? this.nudgeInput : this.neverInput;
+    const suggestions = (list === "nudgeRules" ? NUDGE_SUGGESTIONS : NEVER_SUGGESTIONS)
+      .filter((text) => !config[list].some((r) => r.text.toLowerCase() === text.toLowerCase()));
+    const rows = config[list].map((rule) => controlRow({
+      id: `rule-${rule.id}`,
+      label: h_flex().min_w(0).gap(8).items_center()
+        .child(div().id(`rule-switch-${rule.id}`).flex_none().cursor_pointer().tooltip(rule.isOn ? "On: click to turn it off" : "Off: click to turn it on")
+          .on_click((_e, cx) => this.saveConfig({ cx, next: toggleRule({ config, list, id: rule.id }) }))
+          .child(switchMark({ isOn: rule.isOn })))
+        .child(div().min_w(0).text_size(12.5).text_color(rule.isOn ? t.foreground : t.dim).child(rule.text)),
+      control: div().id(`rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove this rule")
+        .on_click((_e, cx) => this.saveConfig({ cx, next: removeRule({ config, list, id: rule.id }) }))
+        .child(svg(icon("x")).size(12)),
+    }));
+    const field = h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
+      .child(div().flex_1().min_w(0).child(fieldBox({ id: `rule-${list}`, isFocused: this.host.isFocused(list), input: Input.new(input).flex_1().text_size(12).text_color(t.foreground) })))
+      .child(button({ id: `rule-add-${list}`, label: "Add", onClick: (cx) => this.handleAddRule({ cx, list, text: input.value() }) }));
+    const chips = h_flex().gap(6).flex_wrap().children(suggestions.map((text) => div().id(`rule-suggest-${list}-${text}`).h(24).px(9).flex().items_center().rounded(12)
+      .border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => this.handleAddRule({ cx, list, text }))
+      .child(`+ ${text}`)));
+    return [...rows, field, ...(suggestions.length ? [chips] : [])];
+  }
+
+  // What goes to the AI: the tracker priorities, environments, how often and how far back, and a dry run.
+  /** @param {OncallConfig} config @returns {Element[]} */
+  checkRows(config) {
+    const tracker = this.tracker;
+    return [
+      controlRow({
+        id: "oncall-priorities", label: `${tracker.priorityLabel} for AI`, help: `Issues with another ${tracker.priorityLabel} skip the AI and never notify you.`,
+        control: this.settingSelect({ select: "priorities", title: `${tracker.priorityLabel} for AI`, isMulti: true, value: config.aiPriorities, options: PRIORITIES.map((p) => ({ value: p, label: capitalize(p) })) }),
+      }),
+      controlRow({ id: "oncall-environments", label: "Environments", help: "Only events from these environments, comma separated. Empty: all of them.", control: this.textField({ id: "environments", input: this.envInput }) }),
+      controlRow({
+        id: "oncall-poll", label: "Check every", help: `How often the service asks ${tracker.name}. A change applies after the next check.`,
+        control: this.settingSelect({
+          select: "poll", title: "Check every", isMulti: false, value: [String(config.pollMinutes)],
+          options: POLL_MINUTES.map((m) => ({ value: String(m), label: m === 1 ? "1 minute" : `${m} minutes` })),
+        }),
+      }),
+      controlRow({
+        id: "oncall-catch-up", label: "Look back", help: "Issues seen in this window are checked, also what changed while you were off call.",
+        control: this.settingSelect({
+          select: "catchUp", title: "Look back", isMulti: false, value: [String(config.catchUpHours)],
+          options: CATCH_UP_HOURS.map((h) => ({ value: String(h), label: h === 1 ? "Last hour" : `Last ${h} hours` })),
+        }),
+      }),
+      ...this.previewRows(),
+    ];
+  }
+
+  // [Preview next check] and its answer: how many issues, what the AI would look at, what is filtered.
+  /** @returns {Element[]} */
+  previewRows() {
+    const t = theme();
+    const preview = this.preview;
+    const isLoading = preview.status === "loading";
+    const row = controlRow({
+      id: "oncall-preview", label: "Next check", help: preview.text ?? "See what a check would do, without running the AI.",
+      control: button({
+        id: "oncall-preview", label: isLoading ? `Checking ${this.tracker.name}…` : "Preview next check", variant: isLoading ? "busy" : "normal",
+        onClick: (cx) => this.handlePreview(cx),
+      }),
+    });
+    const lines = (preview.lines ?? []).map((line, i) => div().id(`oncall-preview-${i}`).px(2).text_size(11.5).text_color(t.muted).truncate().child(line));
+    return [row, ...lines];
+  }
+
+  /** @param {OncallConfig} config @returns {Element[]} */
+  triageRows(config) {
+    return [
+      controlRow({
+        id: "oncall-triage-skill", label: "Triage skill",
+        help: "The skill that guides the AI's investigation. The default, oncall-triage, ships with gh44-omnia; pick any of your own instead.",
+        control: this.triageSkillSelect(config),
+      }),
+      controlRow({
+        id: "oncall-model", label: "AI model", help: "The Claude model that triages. Bigger looks deeper and costs more.",
+        control: this.settingSelect({ select: "model", title: "AI model", isMulti: false, value: [config.model], options: MODELS.map((m) => ({ value: m.id, label: `${m.label} · ${m.description}` })) }),
+      }),
+    ];
+  }
+
+  /** @param {OncallConfig} config @returns {Element[]} */
+  notifyRows(config) {
+    const isTodayOn = isTodayShown(shared(ONCALL_SHOW_TODAY_STORE));
+    return [
+      controlRow({
+        id: "oncall-notify", label: "Notify me for", help: "The severities the AI gives that notify you.",
+        control: this.settingSelect({
+          select: "notify", title: "Notify me for", isMulti: true, value: config.notifySeverities,
+          options: NOTIFY_SEVERITY_OPTIONS.map((v) => ({ value: v, label: capitalize(v) })),
+        }),
+      }),
+      toggleRow({
+        id: "oncall-sound", label: "Play a sound", help: "A soft chime with each notification.", isOn: config.isSoundOn,
+        onToggle: (cx) => this.saveConfig({ cx, next: { ...config, isSoundOn: !config.isSoundOn } }),
+      }),
+      h_flex().flex_none().gap(6).items_center()
+        .child(button({ id: "oncall-sound-test", label: "Test sound", onClick: () => { void playAlertSound(); } }))
+        .child(button({ id: "oncall-toast-test", label: "Send a test notification", onClick: () => this.handleTestNudge(config) })),
+      toggleRow({
+        id: "oncall-show-today", label: "Show today's numbers", help: "What the On-call tab shows above the list.", isOn: isTodayOn,
+        onToggle: () => setShared(ONCALL_SHOW_TODAY_STORE, !isTodayOn),
+      }),
+    ];
+  }
+
+  // [oncall-triage · default ▾]: the panel's select with search over every skill a triage can run:
+  // the default (built in) first, then the repo's own skills, then ~/.claude/skills.
+  /** @param {OncallConfig} config */
+  triageSkillSelect(config) {
+    const { installed, repo } = this.skillChoices;
+    const options = [...new Set([BUILT_IN_TRIAGE_SKILL, config.triageSkill, ...repo, ...installed])].map((skill) => {
+      const source = this.skillSource(skill);
+      return { value: skill, label: source ? `${skill} · ${source}` : skill };
+    });
+    const source = this.skillSource(config.triageSkill);
+    const isMissing = source === "not installed";
+    return h_flex().gap(6).items_center()
+      .when(isMissing, (el) => el.child(listTag({ kind: "notInstalled" })))
+      .child(selectButton({
+        id: "oncall-triage-skill", text: source && !isMissing ? `${config.triageSkill} · ${source}` : config.triageSkill,
+        onOpen: ({ anchor }) => {
+          this.isSkillSelectOpen = true;
+          this.host.openSelect({ store: TRIAGE_SKILL_SELECT, title: "Triage skill", value: config.triageSkill, options, anchor });
+        },
+      }));
+  }
+
+  // A select: its picks (a multiselect: the first and "+N") and a chevron. The menu opens under it.
+  /** @param {{ select: SettingSelect, title: string, isMulti: boolean, value: string[], options: { value: string, label: string }[] }} params */
+  settingSelect({ select, title, isMulti, value, options }) {
+    const labels = options.filter((o) => value.includes(o.value)).map((o) => o.label);
+    return selectButton({
+      id: `oncall-${select}`, ...getPickedText(labels),
+      onOpen: ({ anchor }) => {
+        this.openSettingSelects.add(select);
+        this.host.openSelect({ store: SETTING_SELECTS[select], title, value: isMulti ? value : value[0] ?? "", options, isMulti, anchor });
+      },
+    });
+  }
+
+  // A text setting, saved on Enter; "↵ to save" shows while it differs from the saved value.
+  /** @param {{ id: "environments", input: import("gpui-base").InputState }} params */
+  textField({ id, input }) {
+    const t = theme();
+    return div().w(ENVIRONMENTS_FIELD_WIDTH).flex_none().on_mouse_down("left", stop).child(fieldBox({
+      id, isFocused: this.host.isFocused(id), input: Input.new(input).flex_1().text_size(12).text_color(t.foreground),
+      trailing: this.isUnsaved(id) ? div().flex_none().px(6).text_size(11).text_color(palette(t).warning).child("↵ to save") : null,
+    }));
+  }
+}

@@ -45,7 +45,9 @@ On-call works with Sentry. It needs a personal token with `org:read`, `project:r
 | `view.js`     | The tab: list, filters, status line and row actions           |
 | `selection.js` | The list's bulk selection, its bar and the undo of Mark as seen |
 | `triage-dialog.js` | The Triage dialog: one issue by its link, with a skill   |
-| `settings.js` | The settings section and its setup steps                      |
+| `settings.js` | The settings section: its state, loading and handlers        |
+| `settings-rows.js` | The settings section's rows: setup steps and every group |
+| `selects.js`  | The settings selects' shared stores                           |
 | `config.js`   | The saved setup, read safely by the panel and the service     |
 | `client.js`   | The panel's I/O: token, service start and stop, its files     |
 | `service/`    | The background service: checks, filters, AI triage, repo scan |

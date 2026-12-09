@@ -6,7 +6,8 @@
 // <home>/context/<key>.headline.json and logs the run's cost and tokens to headline-runs.jsonl.
 //
 //   headline.mjs --key <key> --hash <input hash> --input-file <home>/context/<name>.input.json --home <dir> [--claude <path>]
-import { writeFile, readFile, rename, mkdir, chmod, rm, mkdtemp } from "node:fs/promises";
+import { writeFile, readFile, appendFile, rename, mkdir, chmod, rm, mkdtemp } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,8 +23,10 @@ export const HEADLINE_ARGS = [
 ];
 const HASH = /^[0-9a-f]{8}$/;
 const HEADLINE_RUNS_FILE = "headline-runs.jsonl";
-// The run log keeps this many runs: weeks of headlines, a few hundred KB at most.
+// The run log keeps this many runs: weeks of headlines, a few hundred KB at most. It is cut back
+// only once it is this many runs over, so most runs just append.
 const MAX_LOGGED_RUNS = 2000;
+const TRIM_AFTER_RUNS = 200;
 
 /** @param {unknown} list */
 const toStrings = (list) => (Array.isArray(list) ? list.filter((item) => typeof item === "string") : []);
@@ -53,25 +56,25 @@ async function saveHeadline({ home, headline }) {
   await mkdir(folder, { recursive: true });
   await chmod(folder, 0o700);
   const path = join(folder, `${headline.key}.headline.json`);
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(headline, null, 2)}\n`, { mode: 0o600 });
+  await writeFileWhole(path, `${JSON.stringify(headline, null, 2)}\n`);
+}
+
+// To a temp file with a name of its own, then renamed: a reader never sees half a file.
+/** @param {string} path @param {string} text */
+async function writeFileWhole(path, text) {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temp, text, { mode: 0o600 });
   await rename(temp, path);
 }
 
-// Appends one run to the log (written whole to a temp file, then renamed), keeping the newest runs.
+// Appends one run to the log, so panels running at once each keep theirs; cut back to the newest
+// runs once it grows TRIM_AFTER_RUNS over (a run appended during the cut can be lost).
 /** @param {{ home: string, run: import("../state.js").HeadlineRun }} params */
 async function logRun({ home, run }) {
   const path = join(home, "context", HEADLINE_RUNS_FILE);
-  let before = "";
-  try {
-    before = await readFile(path, "utf8");
-  } catch {
-    // No log yet.
-  }
-  const lines = [...before.split("\n").filter(Boolean), JSON.stringify(run)].slice(-MAX_LOGGED_RUNS);
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, `${lines.join("\n")}\n`, { mode: 0o600 });
-  await rename(temp, path);
+  await appendFile(path, `${JSON.stringify(run)}\n`, { mode: 0o600 });
+  const lines = (await readFile(path, "utf8")).split("\n").filter(Boolean);
+  if (lines.length > MAX_LOGGED_RUNS + TRIM_AFTER_RUNS) await writeFileWhole(path, `${lines.slice(-MAX_LOGGED_RUNS).join("\n")}\n`);
 }
 
 async function main() {

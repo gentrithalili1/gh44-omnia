@@ -37,23 +37,49 @@ const NO_CLAUDE = `${NO_CLAUDE_BASE} Install it to run the AI triage.`;
  * }} ServiceStatus
  */
 
+// The config file's text as last read or written: writeTextFile replaces it only if unchanged.
+/** @type {string | null} */
+let configText = null;
+// The save running now; the next one waits for it, so saves land in the order they were made.
+/** @type {Promise<unknown>} */
+let lastSave = Promise.resolve();
+
 /** @returns {Promise<OncallConfig>} */
 export async function loadOncallConfig() {
-  return readOncallConfig(parseJson(await readTextFile(getConfigFile())));
+  configText = await readTextFile(getConfigFile());
+  return readOncallConfig(parseJson(configText));
 }
 
-// Written whole each time; the folder is the user's alone.
+/** @param {{ text: string, expected: string | null }} params */
+async function writeConfigText({ text, expected }) {
+  await writeTextFile(getConfigFile(), text, expected);
+  configText = text;
+}
+
+// Written whole each time; the folder is the user's alone. When the file changed since it was last
+// read here (the service, or another panel copy), it is read again and this save tried once more.
 /** @param {OncallConfig} config @returns {Promise<OncallError | { status: "success" }>} */
-export async function saveOncallConfig(config) {
+async function writeConfig(config) {
   try {
     const made = await exec("sh", ["-c", 'mkdir -p "$0" && chmod 700 "$1" "$0"', getOncallFolder(), getDataFolder()]);
     if (made.code !== 0) return { status: "error", reason: "failed", message: made.stderr.trim() };
-    const file = getConfigFile();
-    await writeTextFile(file, `${JSON.stringify(config, null, 2)}\n`, await readTextFile(file));
+    const text = `${JSON.stringify(config, null, 2)}\n`;
+    try {
+      await writeConfigText({ text, expected: configText });
+    } catch {
+      await writeConfigText({ text, expected: await readTextFile(getConfigFile()) });
+    }
     return { status: "success" };
   } catch (error) {
     return { status: "error", reason: "failed", message: toMessage(error) };
   }
+}
+
+/** @param {OncallConfig} config @returns {Promise<OncallError | { status: "success" }>} */
+export function saveOncallConfig(config) {
+  const saved = lastSave.then(() => writeConfig(config));
+  lastSave = saved;
+  return saved;
 }
 
 export const hasTrackerToken = async () => Boolean((await readTextFile(getTokenFile((await loadOncallConfig()).provider)))?.trim());

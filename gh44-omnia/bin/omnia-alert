@@ -14,7 +14,7 @@ case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exi
 self=${HC_TERMINAL_ID:-}
 [ -n "$self" ] || exit 0
 input=$(cat)
-MAX_RESULT=160
+MAX_RESULT=300
 
 event=$(jq -r '.hook_event_name // ""' <<< "$input" 2> /dev/null)
 case $event in

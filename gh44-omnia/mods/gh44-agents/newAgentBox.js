@@ -10,8 +10,8 @@ import {
 import { getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import {
   getStartPlan, getQuickName, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs,
-  getLeadMenu, readWorktreeList, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent,
-  getRecentStartKey, shortenHome, readNewAgentSettings, AUTO_REPO, DEFAULT_NAME, AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
+  getLeadMenu, readWorktreeList, readWorktreeValue, LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, getOpensLabel, getRepoMenu, getRepoFolder,
+  getRecentStartKey, shortenHome, AUTO_REPO, DEFAULT_NAME, AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight,
   isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
@@ -25,7 +25,7 @@ import {
   MONO_FONT, LEAD_CROWN, OPEN_WORK, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, crownColor, isLocal, machineName, request, readModel,
 } from "./common.js";
 import { NEW_AGENT_BOX } from "./menuBoxes.js";
-import { NEW_AGENT_SETTINGS_STORE, getNewAgentFile, changeNewAgentFile } from "./newAgentFile.js";
+import { changeNewAgentFile, getNewAgentSettings, loadNewAgentSettings } from "./newAgentFile.js";
 import { IMAGE_FOLDER_PREFIX, removeImageFolder } from "./imageFolder.js";
 import { repoNameOf } from "./rowNames.js";
 
@@ -258,22 +258,6 @@ async function loadRepoLinks(root) {
   const [prs, issues] = await Promise.all([list("pr"), list("issue")]);
   if (prs?.code !== 0 && issues?.code !== 0) return { status: "error" };
   return { status: "success", items: readLinkList({ prs: prs?.code === 0 ? prs.stdout : "", issues: issues?.code === 0 ? issues.stdout : "" }) };
-}
-
-// The New agent settings as last read or written; empty until the file is read.
-/** @returns {import("./newAgent.js").NewAgentSettings} */
-const getNewAgentSettings = () => /** @type {any} */ (shared(NEW_AGENT_SETTINGS_STORE)) ?? readNewAgentSettings(null);
-
-// Reads hub/new-agent.json; with no recent list yet, seeds one from the open spaces' repos.
-/** @returns {Promise<import("./newAgent.js").NewAgentSettings>} */
-async function loadNewAgentSettings() {
-  const settings = readNewAgentSettings(await readTextFile(getNewAgentFile()).catch(() => null));
-  setShared(NEW_AGENT_SETTINGS_STORE, settings);
-  if (settings.hasRecent) return settings;
-  const repos = getSeedRecent({ spaceRepos: readSpaceRepos(), agents: agents() });
-  if (repos.length === 0) return settings;
-  await changeNewAgentFile({ kind: "seedRecent", repos });
-  return getNewAgentSettings();
 }
 
 export class NewAgentBoxMethods {
@@ -905,7 +889,7 @@ export class NewAgentBoxMethods {
       cx.notify();
     });
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      const settings = await loadNewAgentSettings();
+      const settings = await loadNewAgentSettings({ readSpaceRepos });
       // Nothing to go on but the last used repo, read only now: it fills in, unless you picked one.
       if (!this.isRepoPicked && this.repo === AUTO_REPO && settings.recent[0]) this.setRepo({ repo: settings.recent[0], why: "last used" });
       cx.notify();
@@ -1947,7 +1931,7 @@ export class NewAgentBoxMethods {
     this.repoSearch.focus();
     this.repoMenuScroll = ScrollHandle.new();
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      await loadNewAgentSettings();
+      await loadNewAgentSettings({ readSpaceRepos });
       cx.notify();
     });
   }

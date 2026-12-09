@@ -1,8 +1,9 @@
-// Names people give machines in the Spaces list (shared("omnia.machine.names"), keyed by the
+// Names people give machines in the Spaces list (shared(SHARED_KEYS.machineNames), keyed by the
 // machine's name in Herdr, "" for this computer). A named machine keeps its address beside the name.
 // Pure, so tests/ can load it without Herdr.
 
-export const MACHINE_NAMES_STORE = "omnia.machine.names";
+import { SHARED_KEYS } from "./stores.js";
+
 const LOCAL_KEY = "";
 const LOCAL_NAME = "This computer";
 const LOCAL_HOST = "this computer";

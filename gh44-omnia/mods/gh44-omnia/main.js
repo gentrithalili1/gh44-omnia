@@ -33,6 +33,7 @@ import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor, getCaseLabel } fr
 import { Gh44Dialog, GH44_DIALOG, openGh44Dialog } from "./gh44-dialog.js";
 import { OmniaIconsDialog, OMNIA_ICONS_DIALOG, openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
 import { OncallTextDialog, ONCALL_TEXT_DIALOG } from "./oncall/text-dialog.js";
 import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG, openOncallTriageDialog } from "./oncall/triage-dialog.js";
 import { resumeOncall, loadReport } from "./oncall/client.js";
@@ -49,31 +50,14 @@ import {
   getCaseRun, withStartCollapsed, isLinkEntry, ASK_ACTION, NUDGE_ENTRY, OPEN_ENTRY,
 } from "./settings.js";
 
-// One New agent box at a time: a copy of gh44-agents/newAgent.js isNewAgentOpen (mods don't import
-// each other). The open box beats in this store; an opener that finds it alive asks it to focus.
-const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
-const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
-const NEW_AGENT_STALE_MS = 3000;
-/** @returns {boolean} true: a box was open and now has the keyboard */
-const focusOpenNewAgent = () => {
-  const alive = /** @type {any} */ (shared(NEW_AGENT_OPEN_STORE))?.alive;
-  if (typeof alive !== "number" || Date.now() - alive >= NEW_AGENT_STALE_MS) return false;
-  setShared(NEW_AGENT_FOCUS_STORE, Date.now());
-  return true;
-};
-
 const NO_MENU_ROW = -1;
 // The menu's search field: ↑↓ move the highlight (wrapping), ↵ picks, Esc closes; typing still searches.
-const PICK_CONTEXT = "PickMenu";
 const PICK_KEYS = [
   { keystroke: "up", action: "pick-prev" },
   { keystroke: "down", action: "pick-next" },
   { keystroke: "enter", action: "pick-enter" },
   { keystroke: "escape", action: "pick-close" },
-].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` }));
-// A menu closed from the keyboard (a pick or Esc): { store, at }. The New agent box (gh44-agents)
-// puts the keyboard back on the chip that opened it.
-const PICK_CLOSED_STORE = "omnia.pick.closed";
+].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
 const GITHUB_URL = "https://github.com";
 // A strip button that waits (an Overview ticket still loading, or one that did not load).
 const DISABLED_OPACITY = 0.5;
@@ -635,9 +619,6 @@ const NEW_AGENT_BOX = { width: 660 };
 // The box hands a start without a lead back here (gh44-omnia.start-row): startSkill makes the
 // worktree and moves the ticket, as a row's own start does.
 const ROW_START_STORE = "omnia.agents.rowStart";
-// Where a row the box started with pasted images opened ({ id: its rowId, folder }), for the agents
-// mod (gh44-agents ROW_STARTED_STORE: mods don't import each other).
-const ROW_STARTED_STORE = "omnia.agents.rowStarted";
 
 // A row's skill opens the New agent box, filled in, so nothing starts in the wrong repo unasked:
 // the skill on the row's PR or ticket, where the case runs it (a new worktree on its branch, or the
@@ -648,7 +629,7 @@ const openRowBox = ({ skill, target, place, isBackground = false }) => {
   const role = getRole(skill);
   const repoSpace = target.space ?? findRepoSpace(target.main ?? target.folder ?? null);
   const start = getRowBoxStart({ skill, role, place, target, repoSpace, focusedSpace: focused()?.space ?? null });
-  if (focusOpenNewAgent()) return true;
+  if (focusOpenNewAgent({ shared, setShared })) return true;
   openOverlay({
     mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX,
     props: { newAgent: {
@@ -873,7 +854,7 @@ export default class Hub extends View {
               folder = await runSkill(start);
             } finally {
               // A start with pasted images: the agents mod finds its agent by this folder.
-              if (rowId) setShared(ROW_STARTED_STORE, { id: rowId, folder });
+              if (rowId) setShared(SHARED_KEYS.rowStarted, { id: rowId, folder });
               preparing.delete(start.target.label);
               cx.notify();
             }
@@ -2250,7 +2231,7 @@ export default class Hub extends View {
 
   // Closes the menu after a pick or Esc and says so: a box that opened it from the keyboard takes it back.
   closeMenu() {
-    setShared(PICK_CLOSED_STORE, { store: props().menu?.store ?? null, at: Date.now() });
+    setShared(SHARED_KEYS.pickClosed, { store: props().menu?.store ?? null, at: Date.now() });
     closeOverlay(props().overlay);
   }
 
@@ -2586,7 +2567,7 @@ export default class Hub extends View {
     const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MENU_FOOTER_HEIGHT : 0);
     return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8)
       .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
-      .key_context(PICK_CONTEXT)
+      .key_context(SHARED_KEYS.pickContext)
       .on_action("pick-prev", (_e, cx) => this.handleMenuStep("up", cx))
       .on_action("pick-next", (_e, cx) => this.handleMenuStep("down", cx))
       .on_action("pick-enter", (_e, cx) => this.handleMenuStep("enter", cx))

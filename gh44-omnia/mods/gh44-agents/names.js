@@ -2,7 +2,9 @@
 // survives restarts, works on other machines and other mods can read it. It wins over the
 // agent's own title everywhere. Pure, so tests/ can load it without Herdr.
 
-export const AGENT_NAME_LABEL = "omnia.name";
+import { SHARED_KEYS } from "./stores.js";
+
+export const AGENT_NAME_LABEL = SHARED_KEYS.nameLabel;
 
 /** @param {{ labels: Record<string, string> | undefined, fallback: string }} params */
 export const getDisplayName = ({ labels, fallback }) => labels?.[AGENT_NAME_LABEL]?.trim() || fallback;

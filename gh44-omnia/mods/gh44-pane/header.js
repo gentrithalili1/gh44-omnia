@@ -1,10 +1,11 @@
 // The pane header's facts: what a pane is called, whether it runs an agent or a lead, and the
 // folder shown beside the name. Pure, so tests/ can load it without Herdr.
 
-// Copied from gh44-agents (names.js, leads.js): a mod can't import another mod's files.
-export const AGENT_NAME_LABEL = "omnia.name";
-export const ROLE_LABEL = "omnia.role";
-export const LEAD_ROLE = "lead";
+import { SHARED_KEYS } from "./stores.js";
+
+export const AGENT_NAME_LABEL = SHARED_KEYS.nameLabel;
+export const ROLE_LABEL = SHARED_KEYS.roleLabel;
+export const LEAD_ROLE = SHARED_KEYS.leadRole;
 
 // A program that sets no title leaves the terminal's address ("t16"), which isn't a name.
 const ADDRESS_TITLE = /^(?:[\w.-]+\/)?t\d+(?:r[0-9a-z]+)?$/;

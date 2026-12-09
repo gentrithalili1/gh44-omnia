@@ -12,35 +12,16 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
 import { spaces, machines, panes, agents, run, openOverlay, closeOverlay, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
-import { MACHINE_NAMES_STORE, getMachineLabel, setMachineName } from "./machineNames.js";
+import { getMachineLabel, setMachineName } from "./machineNames.js";
 import { getShortcutLabel } from "./shortcut.js";
 import { WorktreeDialog, openWorktreeDialog } from "./worktreeDialog.js";
 
-// One New agent box at a time: a copy of gh44-agents/newAgent.js isNewAgentOpen (mods don't import
-// each other). The open box beats in this store; an opener that finds it alive asks it to focus.
-const NEW_AGENT_OPEN_STORE = "omnia.newAgent.open";
-const NEW_AGENT_FOCUS_STORE = "omnia.newAgent.focus";
-const NEW_AGENT_STALE_MS = 3000;
-/** @returns {boolean} true: a box was open and now has the keyboard */
-const focusOpenNewAgent = () => {
-  const alive = /** @type {any} */ (shared(NEW_AGENT_OPEN_STORE))?.alive;
-  if (typeof alive !== "number" || Date.now() - alive >= NEW_AGENT_STALE_MS) return false;
-  setShared(NEW_AGENT_FOCUS_STORE, Date.now());
-  return true;
-};
-
 const COLORS_STORE = "space.colors";
-// Each space's tile color as drawn here, for the gh44-agents mod.
-const FILLS_STORE = "omnia.space.fills";
-// Each space's repo (its git folder) once git answered, for the gh44-agents mod's Move to: a
-// checkout and its worktrees share one.
-const REPOS_STORE = "omnia.space.repos";
-// Each worktree space's main checkout space, for the gh44-agents mod to nest it under (spaceOrder.js getWorktreeParents).
-const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -528,7 +509,7 @@ export default class Spaces extends View {
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
       const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", tier: "header", isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
-      const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine: m });
+      const label = getMachineLabel({ names: shared(SHARED_KEYS.machineNames), machine: m });
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
       // A machine's header: fold chevron, its icon, its name (the address beside a given name),
       // connected dot. Click folds; right-click: New space, New agent and Rename machine.
@@ -656,7 +637,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", () => this.menu(w))
       .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).child(svg(icon("grip")).size(12))))
       .when(Boolean(tree), (el) => {
-        const main = spaces().find((s) => s.id === (shared(PARENTS_STORE) ?? {})[w.id]);
+        const main = spaces().find((s) => s.id === (shared(SHARED_KEYS.spaceParents) ?? {})[w.id]);
         const line = mixHex(main ? fillOf(main, t) : t.unknown, t.chrome, TREE_MIX);
         return el
           .when(tree === "├─", (e) => e.child(div().absolute().left(TREE_LINE_X).top(-TREE_REACH).bottom(0).w(TREE_LINE_W).bg(line)))
@@ -745,7 +726,7 @@ export default class Spaces extends View {
 
   // The machine name box: the space box's look with only its name field.
   initMachineEdit(machine) {
-    const label = getMachineLabel({ names: shared(MACHINE_NAMES_STORE), machine });
+    const label = getMachineLabel({ names: shared(SHARED_KEYS.machineNames), machine });
     this.nameInput = InputState.new({ placeholder: machine ?? "This computer" });
     this.nameInput.set_value(label.host ? label.name : "");
     this.nameInput.on("change", (_e, cx) => cx.notify());
@@ -756,7 +737,7 @@ export default class Spaces extends View {
   // Empty name: the machine's own name again.
   handleMachineSave() {
     const { machine } = props().machineEdit;
-    setShared(MACHINE_NAMES_STORE, setMachineName({ names: shared(MACHINE_NAMES_STORE), machine, name: this.nameInput.value() }));
+    setShared(SHARED_KEYS.machineNames, setMachineName({ names: shared(SHARED_KEYS.machineNames), machine, name: this.nameInput.value() }));
     closeOverlay(props().overlay);
   }
 
@@ -825,7 +806,7 @@ export default class Spaces extends View {
     // New and Remove are Herdr's worktree mod; Open is Omnia's, which can also remove from the list.
     const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: id, action } });
     const items = [
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent() || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null, trigger: "spaceMenu" } } }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent({ shared, setShared }) || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: id, machine: null, trigger: "spaceMenu" } } }) },
       { id: "tab", label: "New tab", iconPath: chromeIcon("plus"), onPick: () => run("tab.new", { space: id }) },
       ...(isRepo ? [
         { id: "worktree-new", label: "New worktree", iconPath: chromeIcon("git-branch"), onPick: () => worktree("new") },
@@ -844,7 +825,7 @@ export default class Spaces extends View {
     const { machine } = props().machineMenu;
     return this.menuList(t, "machine-menu", [
       { id: "space-new", label: "New space", iconPath: chromeIcon("plus"), onPick: () => run("space.new", { machine: machine ?? "" }) },
-      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent() || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
+      { id: "agent-new", label: "New agent", iconPath: chromeIcon("plus"), onPick: () => focusOpenNewAgent({ shared, setShared }) || openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space: null, machine: machine ?? "" } } }) },
       { id: "rename", label: "Rename machine", iconPath: icon("pen"), onPick: () => this.openMachineEdit(machine), isApart: true },
     ]);
   }
@@ -860,7 +841,7 @@ export default class Spaces extends View {
   /** @param {any} t */
   renderNewSpaceMenu(t) {
     const { machines: onMachines } = props().newSpaceMenu;
-    const names = shared(MACHINE_NAMES_STORE);
+    const names = shared(SHARED_KEYS.machineNames);
     return this.menuList(t, "new-space-menu", onMachines.map((/** @type {string | null} */ m) => ({
       id: `new-space-${m ?? "local"}`, label: getMachineLabel({ names, machine: m }).name, iconPath: icon(m ? "server" : "laptop"),
       onPick: () => run("space.new", { machine: m ?? "" }),
@@ -905,12 +886,12 @@ export default class Spaces extends View {
     if (changed) setShared(COLORS_STORE, kept);
     // The agents list tints its icons in these: mods can't import each other's files.
     const fills = Object.fromEntries(sp.map((s) => [s.id, fillOf(s, t)]));
-    if (JSON.stringify(fills) !== JSON.stringify(shared(FILLS_STORE) ?? {})) setShared(FILLS_STORE, fills);
+    if (JSON.stringify(fills) !== JSON.stringify(shared(SHARED_KEYS.spaceFills) ?? {})) setShared(SHARED_KEYS.spaceFills, fills);
     const ps = panes();
     const repos = Object.fromEntries(sp.map((s) => [s.id, this.git[where(s, ps)]?.repo]).filter(([, repo]) => repo));
-    if (JSON.stringify(repos) !== JSON.stringify(shared(REPOS_STORE) ?? {})) setShared(REPOS_STORE, repos);
+    if (JSON.stringify(repos) !== JSON.stringify(shared(SHARED_KEYS.spaceRepos) ?? {})) setShared(SHARED_KEYS.spaceRepos, repos);
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = this.git[where(s, ps)]; return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
-    if (JSON.stringify(parents) !== JSON.stringify(shared(PARENTS_STORE) ?? {})) setShared(PARENTS_STORE, parents);
+    if (JSON.stringify(parents) !== JSON.stringify(shared(SHARED_KEYS.spaceParents) ?? {})) setShared(SHARED_KEYS.spaceParents, parents);
     const list = this.grouped(t, collapsed);
     fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.

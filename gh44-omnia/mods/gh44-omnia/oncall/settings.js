@@ -17,6 +17,7 @@ import { isValidSkillName } from "../settings.js";
 import { getProvider } from "./providers/catalog.js";
 import { MINUTE_MS } from "../time.js";
 import { SettingsRowsMethods } from "./settings-rows.js";
+import { mixMethods } from "../mixins.js";
 import { TRIAGE_SKILL_SELECT, ORG_SELECT, PROJECTS_SELECT, SETTING_SELECTS } from "./selects.js";
 
 /** @typedef {"trackerToken" | "nudgeRules" | "neverRules" | "environments"} OncallInputId */
@@ -508,10 +509,5 @@ export class OncallSettings {
   }
 }
 
-// The rows' methods (settings-rows.js): copied onto the prototype, so they are its own methods as
-// if written in the class.
-for (const name of Object.getOwnPropertyNames(SettingsRowsMethods.prototype)) {
-  if (name === "constructor") continue;
-  if (Object.hasOwn(OncallSettings.prototype, name)) throw new Error(`OncallSettings.${name} is defined twice`);
-  Object.defineProperty(OncallSettings.prototype, name, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(SettingsRowsMethods.prototype, name)));
-}
+// The rows' methods from settings-rows.js.
+mixMethods({ target: OncallSettings, parts: [SettingsRowsMethods] });

@@ -594,7 +594,7 @@ export default class Agents extends View {
 
   // ── Pieces ──
 
-  // The status mark on an agent's icon (and a status group's header): a ring (idle), a dot (done),
+  // The status mark on an agent's icon: a ring (idle), a dot (done),
   // a spinner (working), a ! (needs you). With Omnia icons, the Crew helmet in that state.
   status(t, a) {
     if (isCrewOn()) return crewIcon(t, { state: getCrewState(a.status), tier: "row" });
@@ -735,6 +735,14 @@ export default class Agents extends View {
       return familyIcon(t, { kind: "space", tier: "row", color: spaceFill(space, t), spaceState });
     }
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
+  }
+
+  // A status group's mark: with Omnia icons, a space's square with that status's mark; without
+  // them, the status mark an agent's icon wears.
+  /** @param {any} t @param {import("./groupAgents.js").AgentStatus} status */
+  statusMark(t, status) {
+    if (isCrewOn()) return familyIcon(t, { kind: "space", tier: "row", color: t.unknown, spaceState: getCrewState(status) });
+    return this.status(t, { status });
   }
 
   // A worktree's mark in its branch colour: ⑂, or with Omnia icons a pod docked off the branch.
@@ -970,10 +978,9 @@ export default class Agents extends View {
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID, ROW_INSET))];
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
-      case "leads":
-        return [this.header(t, g, { mark: isCrewOn() ? familyIcon(t, { kind: "leads", tier: "row" }) : svg(icon("crown")).size(12).flex_none().text_color(crownColor(t)) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       case "status": {
-        const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.status(t, { status: g.status });
+        // A status is a group, not an agent: a space's square with that status's mark, as a space's header.
+        const mark = ctx.closed ? svg(icon("clock")).size(12).flex_none().text_color(t.unknown) : this.statusMark(t, g.status);
         return [this.header(t, g, { mark }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
       }
       case "noLead":

@@ -1,7 +1,7 @@
 // Leads: an agent that started sub-agents (omnia-child: Herdr records it as their parent) leads
 // them. hc sets a parent once, at start, so a drag in the sidebar moves an agent with a label:
 // omnia.lead=<lead> puts it under that lead, omnia.lead=none takes it from its hc parent. The crown,
-// the Leads group and the By lead view come from that lead. An agent started as a lead (the New
+// its row in By status and the By lead view come from that lead. An agent started as a lead (the New
 // agent box, omnia-work --lead) or that started its first child (omnia-child) carries
 // omnia.role=lead: it is a lead from the start, with no agents yet. One without that label whose
 // children are gone is a plain agent again. Pure, so tests/ can load it without Herdr.

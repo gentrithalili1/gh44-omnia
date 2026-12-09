@@ -59,7 +59,7 @@ Colors come from the active Herdr theme (`theme()` tokens), so it fits any theme
 - **Platform**: built and used on macOS. It needs a POSIX shell with `sh`, `find`, `lsof` and `ps` on the PATH; on Windows, `find` must be the Unix one (Git Bash), not `find.exe`.
 - **Ports** are read with `ps` and `lsof` on this computer, so rows on another machine show none. The On-call alert sound uses `afplay` (macOS).
 - **Names are fixed**: the layout and the update expect the mod folders under these names. If one clashed and was renamed on install, rename the `mod` in the layout too; updates only replace folders with the release's names that carry the `.gh44-omnia` marker.
-- State is kept in `shared()` keys that start with `hub.` (the panel's earlier name); keep them when rebuilding so saved filters and settings carry over.
+- State is kept in `shared()` keys that start with `omnia.`; keep them when rebuilding so saved filters and settings carry over. Older versions saved them as `hub.*` (and `gh44-omnia.update`), which the panel moves once on start.
 - Optional look: the [gh44-theme](https://github.com/gentrithalili1/gh44-theme) themes `gh44-dark` and `gh44-light`, installable from ⚙ › General › gh44 setup.
 
 ## Done when

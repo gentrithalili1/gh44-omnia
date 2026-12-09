@@ -63,11 +63,11 @@ const ROW_CLICK_OPTIONS = [
   { value: "select", label: "Select" },
 ];
 // Where a settings select leaves its pick; the view reads it back each tick.
-const ROW_CLICK_SELECT = "hub.rowClickSelect";
-const START_COLLAPSED_SELECT = "hub.startCollapsedSelect";
+const ROW_CLICK_SELECT = "omnia.rowClickSelect";
+const START_COLLAPSED_SELECT = "omnia.startCollapsedSelect";
 // The Icons section's selects: one per Omnia icons option, each a store and its options.
 const OMNIA_ICON_SELECTS = {
-  style: { store: "hub.omniaIconStyleSelect", title: "Style", options: CREW_STYLES.map((o) => ({ value: o.id, label: o.label })) },
+  style: { store: "omnia.omniaIconStyleSelect", title: "Style", options: CREW_STYLES.map((o) => ({ value: o.id, label: o.label })) },
 };
 // Installed skills offered under the Add skill field.
 const SKILL_SUGGESTIONS = 6;

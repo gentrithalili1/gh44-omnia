@@ -50,13 +50,13 @@ const HIDDEN_OPACITY = 0.5;
 const MATCH_REFS_SHOWN = 3;
 const SKILL_SUGGESTIONS = 6;
 const TICK_MS = 300;
-const WHERE_SELECT = "hub.caseWhereSelect";
-const AFTER_DONE_SELECT = "hub.caseAfterDoneSelect";
+const WHERE_SELECT = "omnia.caseWhereSelect";
+const AFTER_DONE_SELECT = "omnia.caseAfterDoneSelect";
 // A rule's action select is this plus "|<rule id>"; the new rule's kind, priority and action have their own.
-const RULE_THEN_SELECT = "hub.caseRuleThenSelect";
-const RULE_DRAFT_KIND_SELECT = "hub.caseRuleKindSelect";
-const RULE_DRAFT_PRIORITY_SELECT = "hub.caseRulePrioritySelect";
-const RULE_DRAFT_THEN_SELECT = "hub.caseRuleDraftThenSelect";
+const RULE_THEN_SELECT = "omnia.caseRuleThenSelect";
+const RULE_DRAFT_KIND_SELECT = "omnia.caseRuleKindSelect";
+const RULE_DRAFT_PRIORITY_SELECT = "omnia.caseRulePrioritySelect";
+const RULE_DRAFT_THEN_SELECT = "omnia.caseRuleDraftThenSelect";
 // The after done select's value for "its main action" (null in the settings).
 const AFTER_DONE_MAIN = "(main)";
 

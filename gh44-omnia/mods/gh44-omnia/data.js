@@ -8,7 +8,7 @@ import * as actions from "./actions.js";
 import * as context from "./context/client.js";
 import { demo, demoSettings, demoContext, findDemoAgent, toDemoOncallConfig } from "./demo.js";
 
-export const DEMO_STORE = "hub.demo";
+export const DEMO_STORE = "omnia.demo";
 export const isDemo = () => shared(DEMO_STORE) === true;
 
 // The demo stand-in takes the same arguments; its result is made up, so it is not held to the real type.

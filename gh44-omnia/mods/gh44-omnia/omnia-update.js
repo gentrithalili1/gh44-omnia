@@ -11,7 +11,7 @@ import { toMessage } from "./guards.js";
 // A started swap that never reloads this mod frees the button after this.
 const SWAP_SETTLE_MS = 60_000;
 // { checkedAt, latest, toastedVersion, lastRunVersion }, kept across restarts.
-const UPDATE_STORE = "gh44-omnia.update";
+const UPDATE_STORE = "omnia.update";
 const UPDATE_ERRORS = {
   download: "Could not download the release. Check your network and GitHub access.",
   mismatch: "The release's version does not match its tag. Try again after the next release.",

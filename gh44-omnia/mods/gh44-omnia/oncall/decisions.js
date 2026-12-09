@@ -18,9 +18,9 @@ const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, ignore: 4 };
 /** @typedef {"any" | "1h" | "24h" | "7d"} OncallTime */
 /** @typedef {"any" | "unseen" | "seen"} OncallSeen */
 /** @typedef {{ view: OncallViewId, severities: string[], projects: string[], decidedBy: string[], time: OncallTime, seen: OncallSeen }} OncallFilters */
-export const ONCALL_FILTERS_STORE = "hub.oncall.filters";
+export const ONCALL_FILTERS_STORE = "omnia.oncall.filters";
 // Whether the tab shows today's numbers (false hides them; unset shows them).
-export const ONCALL_SHOW_TODAY_STORE = "hub.oncall.showToday";
+export const ONCALL_SHOW_TODAY_STORE = "omnia.oncall.showToday";
 /** @param {unknown} saved */
 export const isTodayShown = (saved) => saved !== false;
 /** @type {OncallFilters} */

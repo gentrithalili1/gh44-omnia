@@ -8,7 +8,7 @@ import { toRecord } from "./guards.js";
 /** @typedef {{ title: string, field: string, isMulti: boolean, options: { value: unknown, label: string }[] }} FilterDef */
 /** @typedef {{ field: string, title: string, text: string }} FilterChip */
 
-export const SAVED_FILTERS_STORE = "hub.savedFilters";
+export const SAVED_FILTERS_STORE = "omnia.savedFilters";
 export const MAX_SETS_PER_TAB = 20;
 export const MAX_SET_NAME = 40;
 // A chip names this many values; more read as "any of N".

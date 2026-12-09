@@ -36,7 +36,7 @@ import { getDisplayName, getRenameLabels, AGENT_NAME_LABEL } from "./names.js";
 import {
   getStartPlan, getQuickName, getNameArgs, readNameReply, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch,
   getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs, getLeadMenu, readWorktreeList, readWorktreeValue,
-  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_OPEN_STORE, NEW_AGENT_FOCUS_STORE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
+  LEAD_CHECKOUT, MAIN_CHECKOUT, NEW_WORKTREE, NEW_AGENT_BEAT_MS, isNewAgentOpen, getOpensLabel, getRepoMenu, getRepoFolder, getSeedRecent, getRecentStartKey, shortenHome, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO, DEFAULT_NAME,
   AGENT_TYPE, getPrRepo, getPrRepoSwitch, getPopupAt, getMenuStep, getTabStep, getMenuHeight, isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
@@ -46,18 +46,10 @@ import {
 } from "./triggers.js";
 import { getCrewState, getRawKidStatus, getCrownGold, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { SHARED_KEYS } from "./stores.js";
 import { getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "./closed.js";
 
 const REQUEST_STORE = "omnia.agents.request";
-// Each space's tile color, as the omnia spaces list draws it (it writes them).
-const FILLS_STORE = "omnia.space.fills";
-// Names given to machines in the omnia spaces list, keyed by Herdr's name ("" for this computer).
-const MACHINE_NAMES_STORE = "omnia.machine.names";
-// Each space's repo ([machine, git common dir]), as the omnia spaces list knows it (it writes them):
-// the New agent box's Repo select defaults to the focused space's and starts in an open space of it.
-const REPOS_STORE = "omnia.space.repos";
-// Each worktree space's main checkout space, as the omnia spaces list knows it (it writes them).
-const PARENTS_STORE = "omnia.space.parents";
 const MONO_FONT = "Lilex";
 // The agent icon in a row, and the crown a lead wears on it.
 // A row's agent icon (a lead's and a sub-agent's too), as big as a Spaces row's tile. With Omnia icons
@@ -174,12 +166,6 @@ const MACHINE_PICK_STORE = "omnia.agents.new.machine";
 const MACHINE_SPACE_PICK_STORE = "omnia.agents.new.machineSpace";
 const MACHINE_HERE = "machine:here";
 const MACHINE_NEW_SPACE = "space:new";
-// A row started with pasted images: gh44-omnia writes { id, folder } here once it started it (folder
-// null: it did not), so deliverImages finds that agent. gh44-omnia keeps a copy of the name.
-const ROW_STARTED_STORE = "omnia.agents.rowStarted";
-// A picker closed from the keyboard (a pick or Esc): { store, at }. The box puts the keyboard back
-// on the chip that opened it. gh44-omnia's select menu writes it too.
-const PICK_CLOSED_STORE = "omnia.pick.closed";
 // hub/new-agent.json's recent and pinned repos and folded folders, shared by the box and its menu.
 const NEW_AGENT_SETTINGS_STORE = "omnia.agents.new.settings";
 // An Omnia row's box opens with where "worktree" when its ticket gets a new worktree.
@@ -318,13 +304,12 @@ const ATTACH_KEYS = [
   { keystroke: "cmd-i", action: "attach-link" },
 ].flatMap((k) => [BOX_CONTEXT, `${TASK_CONTEXT} > Input`, `${TRIGGER_PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
 // A picker's search field: ↑↓ move the highlight, ↵ picks, Esc closes; typing still searches.
-const PICK_CONTEXT = "PickMenu";
 const PICK_KEYS = [
   { keystroke: "up", action: "pick-prev" },
   { keystroke: "down", action: "pick-next" },
   { keystroke: "enter", action: "pick-enter" },
   { keystroke: "escape", action: "pick-close" },
-].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` }));
+].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
 // Keys on a focused chip that open its picker.
 const CHIP_OPEN_KEYS = ["enter", "space", "down"];
 // A see-through border, so a chip's focus ring doesn't move it.
@@ -385,8 +370,6 @@ const TEAM_WAIT = { every: 500, for: 7_000 };
 const UNDO_CLOSE_KEY_COMMAND = "undo-close";
 const UNDO_CLOSES_KEPT = 20;
 const UNDO_CLOSE_SHORTCUT = "⌘Z";
-// gh44-toasts' store (mods can't import each other): ⌘Z's Undo takes its toast away too.
-const TOASTS_STORE = "gh44.toasts";
 const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on its own; reopen the lead to keep the tree.";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
@@ -508,11 +491,11 @@ const isLocal = (address) => !address.includes("/");
 const toLabeledTerminals = (list) => list.map((x) => ({ address: String(x.address), labels: x.labels }));
 // The worktree chips' colours under one lead, in order. Gold and red stay for the crown and "needs you".
 const BRANCH_TONES = ["ansi4", "ansi2", "ansi5", "ansi6"];
-const spaceFill = (space, t) => (shared(FILLS_STORE) ?? {})[space] ?? t.dim;
+const spaceFill = (space, t) => (shared(SHARED_KEYS.spaceFills) ?? {})[space] ?? t.dim;
 // A machine's name as the omnia spaces list shows it (its machineNames.js getMachineLabel; mods
 // can't import each other's files).
 const machineName = (machine) => {
-  const own = (shared(MACHINE_NAMES_STORE) ?? {})[machine ?? ""];
+  const own = (shared(SHARED_KEYS.machineNames) ?? {})[machine ?? ""];
   return typeof own === "string" && own ? own : machine ?? "This computer";
 };
 // The custom views (views.js) and the picked view; a custom view that's gone is By status.
@@ -593,7 +576,7 @@ function readModel({ isCollapsed }) {
 }
 
 // Herdr's spaces as the views group them: a worktree space under its main checkout's.
-const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(PARENTS_STORE) ?? {})[s.id] ?? null }));
+const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
 
 // A space's folder: a pane's cwd in it, else the folder it was opened on; "" when it has neither.
 /** @param {string | null} space @returns {string} */
@@ -606,8 +589,8 @@ function spaceFolder(space) {
 // This computer's spaces' repos (the omnia spaces list's store); a worktree space has a parent.
 /** @returns {import("./newAgent.js").SpaceRepo[]} */
 function readSpaceRepos() {
-  const repos = /** @type {Record<string, unknown>} */ (shared(REPOS_STORE) ?? {});
-  const parents = /** @type {Record<string, string>} */ (shared(PARENTS_STORE) ?? {});
+  const repos = /** @type {Record<string, unknown>} */ (shared(SHARED_KEYS.spaceRepos) ?? {});
+  const parents = /** @type {Record<string, string>} */ (shared(SHARED_KEYS.spaceParents) ?? {});
   return spaces().filter((s) => !s.machine).flatMap((s) => {
     const known = readSpaceRepo(repos[s.id]);
     return known ? [{ space: s.id, ...known, isWorktree: s.id in parents }] : [];
@@ -752,8 +735,8 @@ export default class Agents extends View {
     }
     if (!props()?.newAgent) return;
     this.isClosed = true;
-    const open = shared(NEW_AGENT_OPEN_STORE);
-    if (!open || open.overlay === (props().overlay ?? null)) setShared(NEW_AGENT_OPEN_STORE, null);
+    const open = shared(SHARED_KEYS.newAgentOpen);
+    if (!open || open.overlay === (props().overlay ?? null)) setShared(SHARED_KEYS.newAgentOpen, null);
   }
 
   init(_props, cx) {
@@ -1137,8 +1120,8 @@ export default class Agents extends View {
       return;
     }
     const action = `gh44-agents.${UNDO_CLOSE_COMMAND}${id}`;
-    const toasts = shared(TOASTS_STORE);
-    if (Array.isArray(toasts)) setShared(TOASTS_STORE, toasts.filter((n) => n?.action?.name !== action));
+    const toasts = shared(SHARED_KEYS.toasts);
+    if (Array.isArray(toasts)) setShared(SHARED_KEYS.toasts, toasts.filter((n) => n?.action?.name !== action));
     this.undoClose({ id, cx });
   }
 
@@ -1753,7 +1736,7 @@ export default class Agents extends View {
   }
 
   // A start's pasted images reach its new agent, matched exactly (match; a row's from the folder
-  // gh44-omnia reports in ROW_STARTED_STORE under rowId): once it is idle at its prompt, each image
+  // gh44-omnia reports in SHARED_KEYS.rowStarted under rowId): once it is idle at its prompt, each image
   // goes on the clipboard and is pasted (ctrl+v) until Claude shows it as [Image #n]; each file is
   // deleted once pasted, and the clipboard's text comes back. One delivery at a time holds the
   // clipboard (pasteQueue). Then the task is sent. Whatever happens, the folder goes, the task is
@@ -1827,7 +1810,7 @@ export default class Agents extends View {
     let target = match;
     while (Date.now() < until) {
       if (!target && rowId) {
-        const started = /** @type {{ id?: unknown, folder?: unknown } | undefined} */ (shared(ROW_STARTED_STORE));
+        const started = /** @type {{ id?: unknown, folder?: unknown } | undefined} */ (shared(SHARED_KEYS.rowStarted));
         if (started?.id === rowId) {
           if (typeof started.folder !== "string" || !started.folder) return null;
           target = { kind: "folder", folder: started.folder };
@@ -2114,8 +2097,8 @@ export default class Agents extends View {
   // place: a custom view's section it lands in (a view's or section's menu).
   /** @param {{ space?: string | null, machine?: string | null, where?: string, lead?: string | null, trigger?: "focused" | "spaceMenu", place?: NewAgentPlace | null }} params */
   openNewAgent({ space = null, machine = null, where = "space", lead = null, trigger = "focused", place = null }) {
-    if (isNewAgentOpen({ state: shared(NEW_AGENT_OPEN_STORE), now: Date.now() })) {
-      setShared(NEW_AGENT_FOCUS_STORE, Date.now());
+    if (isNewAgentOpen({ state: shared(SHARED_KEYS.newAgentOpen), now: Date.now() })) {
+      setShared(SHARED_KEYS.newAgentFocus, Date.now());
       return;
     }
     openOverlay({ mod: "gh44-agents", kind: "dialog", ...NEW_AGENT_BOX, props: { newAgent: { space, machine, where, lead, trigger, place } } });
@@ -3477,12 +3460,12 @@ export default class Agents extends View {
     // stores, tagged with this box's id, so an older box's menu never changes this one (syncPicks).
     this.boxId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     // The one open box: its beat keeps other openers from opening a second; their bump focuses it.
-    const beat = () => setShared(NEW_AGENT_OPEN_STORE, { overlay: props().overlay ?? null, alive: Date.now() });
+    const beat = () => setShared(SHARED_KEYS.newAgentOpen, { overlay: props().overlay ?? null, alive: Date.now() });
     beat();
     cx.timer.every(NEW_AGENT_BEAT_MS, () => beat());
-    this.focusAsked = shared(NEW_AGENT_FOCUS_STORE) ?? null;
+    this.focusAsked = shared(SHARED_KEYS.newAgentFocus) ?? null;
     cx.timer.every(FOCUS_POLL_MS, (cx) => {
-      const asked = shared(NEW_AGENT_FOCUS_STORE) ?? null;
+      const asked = shared(SHARED_KEYS.newAgentFocus) ?? null;
       if (asked === this.focusAsked) return;
       this.focusAsked = asked;
       this.taskInput.focus();
@@ -3596,7 +3579,7 @@ export default class Agents extends View {
     // The chip a picker opened from by keyboard, and its store: the keyboard goes back to it on close.
     /** @type {{ stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string } | null} */
     this.openedFrom = null;
-    this.closedAt = /** @type {{ at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE))?.at ?? null;
+    this.closedAt = /** @type {{ at?: unknown } | undefined} */ (shared(SHARED_KEYS.pickClosed))?.at ?? null;
     cx.timer.every(FOCUS_POLL_MS, (cx) => {
       // Another machine or space picked: its skills for /.
       const key = this.skillsKey();
@@ -3609,7 +3592,7 @@ export default class Agents extends View {
           if (this.skillsOn === key) { this.skills = skills; cx.notify(); }
         });
       }
-      const closed = /** @type {{ store?: unknown, at?: unknown } | undefined} */ (shared(PICK_CLOSED_STORE));
+      const closed = /** @type {{ store?: unknown, at?: unknown } | undefined} */ (shared(SHARED_KEYS.pickClosed));
       if (!closed || closed.at === this.closedAt) return;
       this.closedAt = closed.at;
       if (!this.openedFrom || closed.store !== this.openedFrom.store) return;
@@ -4252,7 +4235,7 @@ export default class Agents extends View {
       /** @param {string} words */
       const promptOf = (words) => (asLead ? getLeadPrompt({ task: words, brief: this.leadBrief }) : words);
       // With images, Claude starts with no prompt (isPromptLater) and gets it after them: gh44-omnia
-      // reports the folder it started in under rowId (ROW_STARTED_STORE), which finds the agent.
+      // reports the folder it started in under rowId (SHARED_KEYS.rowStarted), which finds the agent.
       const rowId = images ? this.boxId : null;
       if (images) request({ kind: "deliverImages", known, rowId, images: { ...images, text: promptOf(images.text) } });
       setShared(store, { skill, target, role, isBackground, isWorktree, prompt: images ? "" : promptOf(task), isPromptLater: Boolean(images), rowId, space: pickedSpace });
@@ -4695,7 +4678,7 @@ export default class Agents extends View {
   // Closes this picker and tells the box, which puts the keyboard back on the chip it opened from.
   /** @param {string} store */
   closePicker(store) {
-    setShared(PICK_CLOSED_STORE, { store, at: Date.now() });
+    setShared(SHARED_KEYS.pickClosed, { store, at: Date.now() });
     closeOverlay(props().overlay);
   }
 
@@ -4763,7 +4746,7 @@ export default class Agents extends View {
       cx.notify();
     };
     return v_flex().id("repo-menu").size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
-      .key_context(PICK_CONTEXT)
+      .key_context(SHARED_KEYS.pickContext)
       .on_action("pick-prev", (_e, cx) => move(-1, cx))
       .on_action("pick-next", (_e, cx) => move(1, cx))
       .on_action("pick-enter", () => { if (active) this.handlePickRepo(active); })
@@ -4917,7 +4900,7 @@ export default class Agents extends View {
     /** @param {"up" | "down" | "enter" | "escape"} key @param {import("gpui-kit").Context} cx */
     const handleKey = (key, cx) => this.handleTypeMenuKey({ key, items, children, cx });
     return v_flex().id("type-menu").track_focus(this.typeHandle).size_full().p(6).gap(6).bg(t.popover).text_size(12.5)
-      .key_context(PICK_CONTEXT)
+      .key_context(SHARED_KEYS.pickContext)
       .on_action("pick-prev", (_e, cx) => handleKey("up", cx))
       .on_action("pick-next", (_e, cx) => handleKey("down", cx))
       .on_action("pick-enter", (_e, cx) => handleKey("enter", cx))

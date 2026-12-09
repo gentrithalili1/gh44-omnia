@@ -23,12 +23,11 @@ import {
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getSpaceStates } from "./crew.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptShellCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
+import { SHARED_KEYS } from "./stores.js";
 
 // A rail cell's width, the same in every sidebar list.
 const RAIL_CELL = 32;
 const BLOCK_ID = "running";
-// Each space's tile color, as the omnia spaces list draws it (it writes them).
-const FILLS_STORE = "omnia.space.fills";
 // The weight a section had before it folded, so unfolding gives it back.
 const WEIGHT_STORE = "omnia.section.weights";
 // The header's height plus the top border: a folded section is exactly this tall.
@@ -363,7 +362,7 @@ export default class Running extends View {
 
   row(t, r) {
     const id = `run-${r.pane}`;
-    const fill = (shared(FILLS_STORE) ?? {})[r.space] ?? t.dim;
+    const fill = (shared(SHARED_KEYS.spaceFills) ?? {})[r.space] ?? t.dim;
     return h_flex().id(id).h(26).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))

@@ -23,6 +23,9 @@ copy_without_home "$APP_HOME/keys.json" "$HERE/keys.json"
 copy_without_home "$APP_HOME/settings.json" "$HERE/settings.json"
 echo "synced: layouts/$LAYOUT.json $EXTRA_LAYOUTS keys.json settings.json"
 
+# The cross-mod files (crew.js, crewIcon.js, stores.js): gh44-agents holds the master, the other mods a copy.
+node "$HERE/tools/sync-shared.mjs"
+
 # The gallery layout opens with the side panel shown on Omnia, whatever the live window had.
 L="$ENTRY/layouts/$LAYOUT.json"
 # Your tabbed-changes (install.sh puts it in the Changes slot) stays out of it: Herdr's changes panel goes back.

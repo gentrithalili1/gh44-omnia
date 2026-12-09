@@ -1,6 +1,6 @@
 // Notifications in the window's top-right corner. One mod, two copies:
 // - the layout's `"toast"` mod: Herdr opens it per notify(); it files the notification in
-//   shared(STORE) and closes itself at once.
+//   shared(SHARED_KEYS.toasts) and closes itself at once.
 // - a floating block on the layout's root (edge top, align end): it draws the filed ones as a
 //   stack, newest on top, each gone after its timeout, on a click (which runs its action) or ×.
 //   An action with args.label (Undo) is a button instead: a click elsewhere only dismisses. Its
@@ -8,8 +8,8 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
+import { SHARED_KEYS } from "./stores.js";
 
-const STORE = "gh44.toasts";
 const DEFAULT_TIMEOUT_MS = 6_000;
 // Warnings and errors stay a while longer: they usually ask for something.
 const LONG_TIMEOUT_MS = 10_000;
@@ -29,12 +29,12 @@ const LOGIN = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1
 
 /** @returns {Toast[]} */
 const readToasts = () => {
-  const saved = shared(STORE);
+  const saved = shared(SHARED_KEYS.toasts);
   return Array.isArray(saved) ? saved.filter((n) => n && typeof n.id === "string" && typeof n.until === "number") : [];
 };
 
 /** @param {Toast[]} toasts */
-const writeToasts = (toasts) => setShared(STORE, toasts.slice(0, MAX_KEPT));
+const writeToasts = (toasts) => setShared(SHARED_KEYS.toasts, toasts.slice(0, MAX_KEPT));
 
 /** @param {string} id */
 const dismiss = (id) => writeToasts(readToasts().filter((n) => n.id !== id));

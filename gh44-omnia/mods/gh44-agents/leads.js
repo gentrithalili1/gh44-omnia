@@ -6,6 +6,8 @@
 // omnia.role=lead: it is a lead from the start, with no agents yet. One without that label whose
 // children are gone is a plain agent again. Pure, so tests/ can load it without Herdr.
 
+import { SHARED_KEYS } from "./stores.js";
+
 // Where the lead brief lives, beside this file: what a lead does and how it reports. omnia-child
 // (bin/) reads it too, when an agent becomes a lead by starting its first child.
 export const LEAD_BRIEF_FILE = "mods/gh44-agents/lead-brief.md";
@@ -17,11 +19,11 @@ const FALLBACK_BRIEF = "You are a lead now. Never do the work yourself: every pi
 /** @typedef {{ address: string, parent?: string | null, state?: string, labels?: Record<string, string> }} ParentedTerminal */
 
 // The label a drag sets on an agent: its lead's address, or NO_LEAD to leave its hc parent.
-export const LEAD_LABEL = "omnia.lead";
+export const LEAD_LABEL = SHARED_KEYS.leadLabel;
 export const NO_LEAD = "none";
 // The label that makes an agent a lead, with or without agents under it.
-export const ROLE_LABEL = "omnia.role";
-export const LEAD_ROLE = "lead";
+export const ROLE_LABEL = SHARED_KEYS.roleLabel;
+export const LEAD_ROLE = SHARED_KEYS.leadRole;
 export const LEAD_ROLE_LABEL = `${ROLE_LABEL}=${LEAD_ROLE}`;
 
 // Its lead: the label when set, else the terminal that started it.

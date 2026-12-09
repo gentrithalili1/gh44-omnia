@@ -3,6 +3,7 @@ import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, agents, terminals, focused, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, exec, nextCommand } from "herdr";
 import { getCrewState } from "./crew.js";
 import { crewIcon, isOmniaIconsShown } from "./crewIcon.js";
+import { SHARED_KEYS } from "./stores.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 // How often spaces without a known repo are looked up; idle once all are known.
@@ -48,8 +49,8 @@ function closeFocused() {
 
 // A lead's agents go with it (hc parent or the gh44-agents omnia.lead label; "none" leaves it).
 function getTeamNote(lead) {
-  const count = terminals().filter((k) => (k.state ?? "live") === "live" && k.labels?.["omnia.lead"] !== "none"
-    && (k.labels?.["omnia.lead"] || k.parent) === lead).length;
+  const count = terminals().filter((k) => (k.state ?? "live") === "live" && k.labels?.[SHARED_KEYS.leadLabel] !== "none"
+    && (k.labels?.[SHARED_KEYS.leadLabel] || k.parent) === lead).length;
   if (count === 0) return "The other panes in this tab stay open.";
   return count === 1 ? "Its agent stops too." : `Its ${count} agents stop too.`;
 }

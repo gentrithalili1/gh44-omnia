@@ -1,26 +1,29 @@
-// Omnia terminals: the sidebar's third list, under Agents. Every terminal that is not an agent, in
-// any space or machine: running a program in front of its shell (a dev server, docker, a watcher),
-// with the TCP ports it listens on, or idle at its prompt (running.js). Click a row to go to its
-// tab, a port to open it in the browser; right-click to rename or close it and, while it runs,
-// Stop (ctrl+c, the program ends, its shell stays). No hover buttons, as in Spaces and Agents.
+// Omnia terminals: the sidebar's third list, under Agents. Every open terminal that is not an agent,
+// in any space or machine: running a program in front of its shell (a dev server, docker, a
+// watcher), with the TCP ports it listens on, or idle at its prompt (running.js). Click a row to go
+// to its tab, a port to open it in the browser; right-click to rename or close it and, while it
+// runs, Stop (ctrl+c, the program ends, its shell stays). No hover buttons, as in Spaces and Agents.
 // Ports come from `ps` and `lsof` on this computer, so rows on another machine show none.
-// The view menu beside "Terminals" picks All, Running, Idle or Scripts (scripts.js) and turns on By
-// space (the terminals under one header per space, its Omnia icon and name). Scripts: the
-// package.json scripts of the shown space's project (the focused folder's package and the ones
-// above it); a click on one runs it in a new tab of that space.
+// The view menu beside "Terminals" groups them By space (a worktree space under its main
+// checkout's), By status (Running, Idle; rows name their space) or By machine (groupTerminals.js),
+// with the agents list's headers and guide lines. A header's click folds its group, and the fold
+// button beside the view button folds them all (Collapse all) or opens them (Expand all); folds stay.
+// The + beside them opens Run script: the package.json scripts of the shown space's project (the
+// focused folder's package and the ones above it, scripts.js), recent first; a click runs one in a
+// new tab of that space named after it, or goes to its terminal while it runs.
 // The header's chevron folds the list down to its header (the block's own size in the layout).
-// One mod, four copies: the list, the view menu (props().viewMenu), the rename box
-// (props().renameRunning) and the row menu (props().runningMenu).
+// One mod, five copies: the list, the view menu (props().viewMenu), the Run script picker
+// (props().scriptPicker), the rename box (props().renameRunning) and the row menu
+// (props().runningMenu). The picker hands a run to the list through shared(RUN_REQUEST_STORE), so
+// the work outlives it.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
   panes, spaces, agents, focused, run, hc, exec, readTextFile, theme, shared, setShared, window, layout, openOverlay, closeOverlay, props, notify,
 } from "herdr";
-import {
-  getTerminalRows, filterTerminalRows, getTerminalFilter, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS,
-  TERMINAL_FILTERS, TERMINAL_FILTER_STORE, TERMINAL_BY_SPACE_STORE, isTerminalsBySpace, groupTerminalRowsBySpace, mixHex, getSpaceFill,
-} from "./running.js";
+import { getTerminalRows, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS, mixHex, getSpaceFill } from "./running.js";
+import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, TERMINALS_LAYOUT_STORE } from "./groupTerminals.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getSpaceStates } from "./crew.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptShellCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
@@ -37,31 +40,58 @@ const FOLDED_PX = HEADER_PX + 1;
 const MONO_FONT = "Lilex";
 const PORTS_MS = 5_000;
 const STOP_KEY = "ctrl+c";
-// How often the shown project is looked at (its package.json is read again only when it changes).
-const PROJECT_MS = 1_000;
 const FALLBACK_SHELL = "/bin/sh";
 // A script's new pane is looked for this often, this many times, to give it the script's name.
 const NEW_PANE_MS = 200;
 const NEW_PANE_TRIES = 25;
-// A title and one 26px item per filter, a 9px divider, a 24px "Group" title and By space, in 4px padding.
-const VIEW_MENU_BOX = { width: 196, height: 197 };
-// By space's guide lines, as the agents list draws them: a line down from the space's mark in its colour
-// mixed solid into the sidebar, and a rounded elbow into each terminal's icon, ELBOW_GAP before it.
-const GUIDE_INDENT = 19;
-const GUIDE_X = 2;
-const ROW_PX = 26;
-const ROW_INSET = 14; // a row's icon start: its mx(6) + px(8)
-const ELBOW_GAP = 5;
+// A 24px "Group" title and one 26px item per view, in 4px padding, and the border.
+const VIEW_MENU_BOX = { width: 196, height: 112 };
+// The agents list's tree (gh44-agents/main.js), so the two lists read the same side by side.
+// Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
+// or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
+// ROW_GAP: the space between rows, half above and half below each, so hover and selected fills never touch.
+const ROW_GAP = 2;
+const ROW_MID = 13 + ROW_GAP / 2;
+const HEADER_MID = 18;
 const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
+// The line's colour: the parent's, mixed into the sidebar's (a solid colour, not opacity).
 const LINE_MIX = 0.55;
+// The tree grid, the same at every level: a header's chevron or a row's icon starts ROW_INSET into
+// its column; its children's column starts TREE_STEP further, so a child's icon or chevron sits
+// right under its header's mark, and their line runs TREE_GUIDE into that column, with an elbow
+// that ends ELBOW_GAP before the child.
+const TREE_STEP = 19;
+const TREE_GUIDE = 2;
+const ROW_INSET = 16;
+const ELBOW_GAP = 5;
+// A row's icon box and its title, a space tag's text.
+const ROW_ICON = 16;
+const ROW_TEXT = 13;
+const ROW_LABEL_TEXT = 11;
 const RENAME_BOX = { width: 272, height: 112 };
+// The Run script picker: a filter field over a scrolling list of the project's scripts.
+const SCRIPT_PICKER_BOX = { width: 300, height: 380 };
+// The picker hands a script's run to the list copy, which runs it (a popup closes before async work
+// ends): { id, at, space, machine, dir, name, command }. The list looks for one this often and drops
+// one older than RUN_REQUEST_KEEP_MS (sent before it started).
+const RUN_REQUEST_STORE = "terminals.runScript";
+const RUN_REQUEST_MS = 250;
+const RUN_REQUEST_KEEP_MS = 10_000;
+// localStorage: the folded groups' ids.
+const FOLDED_STORE = "terminals.folded";
 // The row menu: 4px padding around 28px items and one 9px divider.
 const MENU_WIDTH = 220;
 const MENU_ITEM_PX = 28;
 const MENU_CHROME_PX = 8 + 9;
 const icon = (name) => `mods/gh44-running/icons/${name}.svg`;
+const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e, cx) => cx.stop_propagation();
+// An element's box (window px) from a pointer event on it; null before it is painted.
+/** @param {{ position: { x: number, y: number }, local_position?: { x: number, y: number }, bounds?: { width: number, height: number } }} e @returns {{ left: number, top: number, width: number, height: number } | null} */
+const toPartBox = (e) => (e.local_position && e.bounds
+  ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height }
+  : null);
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -99,7 +129,7 @@ function readWeights() {
   return saved && typeof saved === "object" && !Array.isArray(saved) ? /** @type {Record<string, number>} */ (saved) : {};
 }
 
-function toggleFold() {
+function toggleSectionFold() {
   const weights = readWeights();
   if (isFolded()) {
     run("layout.resize", { id: BLOCK_ID, weight: weights[BLOCK_ID] ?? 1 });
@@ -165,6 +195,17 @@ function readRecent(dir) {
   }
 }
 
+// A machine's name as the omnia spaces list shows it (gh44-agents/common.js machineName; mods
+// can't import each other's files).
+/** @param {string | null} machine */
+const machineName = (machine) => {
+  const own = (shared(SHARED_KEYS.machineNames) ?? {})[machine ?? ""];
+  return typeof own === "string" && own ? own : machine ?? "This computer";
+};
+
+// Herdr's spaces as the views group them: a worktree space under its main checkout's (gh44-agents/common.js groupSpaces).
+const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
+
 export default class Running extends View {
   init(_props, cx) {
     /** @type {Map<string, import("./crew.js").SpaceState>} */
@@ -172,22 +213,18 @@ export default class Running extends View {
     const p = props() ?? {};
     if (p.renameRunning) return this.initRename(p.renameRunning);
     if (p.runningMenu) return;
+    if (p.scriptPicker) return this.initScriptPicker(cx);
     if (p.viewMenu) {
       this.handle = cx.focus_handle();
       this.handle.focus();
       return;
     }
-    this.hovered = null;
-    this.projectKey = null;
-    // The shown project's packages, nearest first: { dir, label, scripts }; null while reading.
-    this.packages = null;
-    /** @type {import("./scripts.js").PackageManager} */
-    this.manager = "npm";
     this.shells = {}; // machine ("" here) -> its login shell
-    this.filterInput = InputState.new({ placeholder: "Filter scripts" });
-    this.filterInput.on("change", (_e, cx) => cx.notify());
-    this.checkProject(cx);
-    cx.timer.every(PROJECT_MS, (cx) => this.checkProject(cx));
+    // The folded groups' ids (groupTerminals.js), kept across restarts.
+    try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
+    // The run requests already there were for an earlier list.
+    this.handledRun = shared(RUN_REQUEST_STORE)?.id ?? null;
+    cx.timer.every(RUN_REQUEST_MS, (cx) => this.handleRunRequest(cx));
     this.ports = {}; // terminal -> listening ports
     this.roots = {}; // terminal -> its own process id (its shell), from hc get
     this.isRefreshingPorts = false; // a slow look is not stacked on by the next tick
@@ -235,6 +272,8 @@ export default class Running extends View {
     const key = JSON.stringify(project);
     if (key === this.projectKey) return;
     this.projectKey = key;
+    // The project the packages belong to: a pick runs there, even if the shown space changed since.
+    this.project = project;
     this.packages = null;
     cx.notify();
     void this.loadProject(project, key, cx);
@@ -280,23 +319,55 @@ export default class Running extends View {
     return this.shells[id];
   }
 
+  // The picker's copy: the shown space's scripts, the filter field focused.
+  initScriptPicker(cx) {
+    this.hovered = null;
+    this.projectKey = null;
+    // The shown project's packages, nearest first: { dir, label, scripts }; null while reading.
+    this.packages = null;
+    /** @type {import("./scripts.js").PackageManager} */
+    this.manager = "npm";
+    this.filterInput = InputState.new({ placeholder: "Filter scripts" });
+    this.filterInput.on("change", (_e, cx) => cx.notify());
+    this.filterInput.focus();
+    this.checkProject(cx);
+  }
+
+  // A run the picker handed over: the list runs it once, if it is fresh.
+  handleRunRequest(cx) {
+    const request = shared(RUN_REQUEST_STORE);
+    if (!request?.id || request.id === this.handledRun) return;
+    this.handledRun = request.id;
+    if (Date.now() - request.at > RUN_REQUEST_KEEP_MS) return;
+    cx.spawn(async (cx) => { await this.runScript({ request, cx }); });
+  }
+
+  // A click on a script: it joins the package's recent ones and the list copy runs it; the picker closes.
+  handlePickScript({ pkg, script }) {
+    const project = this.project;
+    if (!project) return;
+    const command = getScriptCommand({ manager: this.manager, name: script.name });
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setShared(RUN_REQUEST_STORE, { id, at: Date.now(), space: project.space, machine: project.machine, dir: pkg.dir, name: script.name, command });
+    try { localStorage.setItem(recentKey(pkg.dir), JSON.stringify(addRecent({ recent: readRecent(pkg.dir), name: script.name }))); } catch { /* recent is a convenience */ }
+    closeOverlay(props().overlay);
+  }
+
   // A new tab named after the script, in the package's folder: the script runs in a login shell
   // that stays once it ends, so its output can still be read. Its pane takes the script's name
   // too: a shell running a command sets no title, so Herdr would show the terminal's id.
-  async runScript({ pkg, script, cx }) {
-    const project = readProject();
-    if (!project) return;
-    const shell = await this.shellOn(project.machine);
-    const command = getScriptCommand({ manager: this.manager, name: script.name });
+  /** @param {{ request: { space: string, machine: string | null, dir: string, name: string, command: string }, cx: any }} params */
+  async runScript({ request, cx }) {
+    const { space, machine, dir, name, command } = request;
+    const shell = await this.shellOn(machine);
     const known = new Set(panes().map((p) => p.pane));
-    run("tab.new", { space: project.space, name: script.name, folder: pkg.dir, argv: [shell, "-lic", getScriptShellCommand({ command, shell })], focus: false });
-    try { localStorage.setItem(recentKey(pkg.dir), JSON.stringify(addRecent({ recent: readRecent(pkg.dir), name: script.name }))); } catch { /* recent is a convenience */ }
+    run("tab.new", { space, name, folder: dir, argv: [shell, "-lic", getScriptShellCommand({ command, shell })], focus: false });
     cx.notify();
-    const tabIds = () => new Set(spaces().find((s) => s.id === project.space)?.tabs.filter((tab) => tab.name === script.name).map((tab) => tab.id) ?? []);
+    const tabIds = () => new Set(spaces().find((s) => s.id === space)?.tabs.filter((tab) => tab.name === name).map((tab) => tab.id) ?? []);
     for (let i = 0; i < NEW_PANE_TRIES; i++) {
       const tabs = tabIds();
       const pane = panes().find((p) => p.terminal && !known.has(p.pane) && tabs.has(p.tab));
-      if (pane) { run("pane.rename", { pane: pane.pane, name: script.name }); return; }
+      if (pane) { run("pane.rename", { pane: pane.pane, name }); return; }
       await cx.sleep(NEW_PANE_MS);
     }
   }
@@ -379,30 +450,41 @@ export default class Running extends View {
     ];
   }
 
-  // isGrouped: under its space's header, so without the space's mark and name.
-  row(t, r, { isGrouped = false } = {}) {
-    const id = `run-${r.pane}`;
-    return h_flex().id(id).h(ROW_PX).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
+  // A row, the agents list's (its rowBox): the program's icon, its title, its ports, and its space's
+  // tag when it is out of its space's group (isCross: By status). Grey = the focused terminal.
+  /** @param {any} t @param {import("./running.js").RunningRow} r @param {{ isCross: boolean }} params */
+  row(t, r, { isCross }) {
+    return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4).pr(10).mr(6).gap(9).items_center().rounded(6).cursor_pointer()
       .when(r.isFocused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
-      .when(!isGrouped, (el) => el.child(this.spaceMark(t, r.space)))
-      .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning))
-      .child(div().flex_1().min_w(0).truncate().text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
-      .when(!isGrouped, (el) => el.child(div().flex_none().max_w(90).truncate().text_size(11.5).text_color(t.unknown).child(r.spaceName)))
-      .children(this.portChips(t, r));
+      .child(h_flex().w(ROW_ICON).flex_none().items_center().justify_center().child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning)))
+      .child(div().flex_1().min_w(0).truncate().text_size(ROW_TEXT).text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
+      .children(this.portChips(t, r))
+      .when(isCross, (el) => el.child(this.spaceTag(t, { space: r.space, name: r.spaceName, isCalm: !r.isFocused })));
   }
 
-  // A space's mark: with Omnia icons its square in its colour with its status mark, at the size the
-  // spaces list draws it; else a small square in its colour.
+  // A space's tag: its name in a faint chip of its colour (the agents list's). Calm (not the focused
+  // terminal): fainter, its colour mixed toward the muted text.
+  /** @param {any} t @param {{ space: string, name: string, isCalm: boolean }} params */
+  spaceTag(t, { space, name, isCalm }) {
+    const fill = this.spaceFill(t, space);
+    const tint = /^#[0-9a-f]{6}$/i.test(fill) ? `${fill}${isCalm ? "14" : "24"}` : t.hover;
+    return h_flex().flex_none().max_w(120).ml(8).h(16).px(6).items_center().rounded(4).bg(tint)
+      .text_size(ROW_LABEL_TEXT).text_color(isCalm ? mixHex(fill, t.muted, 0.45) : fill)
+      .child(div().min_w(0).truncate().child(name));
+  }
+
+  // A space's mark: with Omnia icons its square in its colour with its loudest live agent's mark;
+  // else a small square in its colour.
   /** @param {any} t @param {string} space */
   spaceMark(t, space) {
     const fill = this.spaceFill(t, space);
     return isCrewOn()
       ? familyIcon(t, { kind: "space", tier: "row", color: fill, spaceState: this.spaceStates.get(space) })
-      : h_flex().size(16).flex_none().items_center().justify_center().child(div().size(8).rounded(2).bg(fill));
+      : div().size(8).rounded(2).flex_none().bg(fill);
   }
 
   // A space's colour, as the spaces list picks it; dim until it has one.
@@ -411,27 +493,119 @@ export default class Running extends View {
     return getSpaceFill({ saved: shared(SHARED_KEYS.spaceFills), space, fallback: t.dim });
   }
 
-  // By space: a space's header (its mark, name and count; a click selects it), then its terminals on
-  // its guide line; the line ends at the last one.
-  /** @param {any} t @param {import("./running.js").TerminalSpaceGroup} g */
-  spaceGroup(t, g) {
-    const line = mixHex(this.spaceFill(t, g.space), t.chrome, LINE_MIX);
-    const header = h_flex().id(`run-space-${g.space}`).h(26).mt(4).mx(6).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click(() => run("space.select", { id: g.space }))
-      .child(this.spaceMark(t, g.space))
-      .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).child(g.spaceName))
-      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.rows.length)));
-    const kids = v_flex().ml(GUIDE_INDENT).children(g.rows.map((r, i) => v_flex().relative()
-      .child(this.row(t, r, { isGrouped: true }))
-      .when(i < g.rows.length - 1, (el) => el.child(div().absolute().left(GUIDE_X).top(4).bottom(0).w(LINE_W).bg(line)))
-      .child(div().absolute().left(GUIDE_X).top(0).w(ROW_INSET - ELBOW_GAP - GUIDE_X).h(ROW_PX / 2)
+  // A worktree's mark in its space's colour: ⑂, or with Omnia icons a pod docked off the branch.
+  /** @param {any} t @param {string} color */
+  worktreeMark(t, color) {
+    if (isCrewOn()) return familyIcon(t, { kind: "worktree", tier: "row", color });
+    return svg(chromeIcon("branch")).size(12).flex_none().text_color(color);
+  }
+
+  // A status group's mark: a terminal, bright with its cursor moving while running, dim when idle;
+  // without Omnia icons, the terminal icon, bright or dim.
+  /** @param {any} t @param {import("./groupTerminals.js").TerminalStatus | null} status */
+  statusMark(t, status) {
+    const isRunning = status === "running";
+    if (isCrewOn()) return familyIcon(t, { kind: "terminal", tier: "row", color: isRunning ? t.foreground : t.dim, isActive: isRunning });
+    return svg(icon("terminal")).size(12).flex_none().text_color(isRunning ? t.foreground : t.dim);
+  }
+
+  // A machine's mark: this computer's laptop or a remote's server; with Omnia icons, a remote's link
+  // light pulses (it lists terminals only while it answers).
+  /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup} g */
+  machineMark(t, g) {
+    if (isCrewOn()) return familyIcon(t, { kind: g.machine ? "remote" : "machine", tier: "row", isActive: g.groups.length > 0 });
+    return svg(icon(g.machine ? "server" : "laptop")).size(12).flex_none();
+  }
+
+  // One child of a tree: its elements, and where its elbow meets it: a row's middle or a header's.
+  /** @param {any[]} els @param {number} mid */
+  node(els, mid) {
+    return { els, mid };
+  }
+
+  // Indented under a header: a line in its colour runs down; each child branches off it with a
+  // rounded elbow that ends ELBOW_GAP before the child's icon or chevron, and the line ends at the last child.
+  /** @param {{ els: any[], mid: number }[]} nodes @param {{ color: string }} params */
+  kids(nodes, { color }) {
+    const line = mixHex(color, theme().chrome, LINE_MIX);
+    return v_flex().ml(TREE_STEP).children(nodes.map((n, i) => v_flex().relative().children(n.els)
+      .when(i < nodes.length - 1, (e) => e.child(div().absolute().left(TREE_GUIDE).top(4).bottom(0).w(LINE_W).bg(line)))
+      .child(div().absolute().left(TREE_GUIDE).top(0).w(ROW_INSET - ELBOW_GAP - TREE_GUIDE).h(n.mid)
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
-    return [header, kids];
+  }
+
+  // A group header, the agents list's: chevron, a mark (space square, worktree, status, machine),
+  // name, count; a click folds its group. Quiet: terminals carry the weight.
+  /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup} g @param {{ mark: any, isMachine?: boolean }} params */
+  header(t, g, { mark, isMachine = false }) {
+    return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+      .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
+      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => this.toggleFold({ id: g.id, cx }))
+      .child(svg(icon(this.folded.has(g.id) ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
+      .child(mark)
+      .child(div().min_w(0).truncate().child(g.title))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)));
+  }
+
+  /** @param {{ id: string, cx: any }} params */
+  toggleFold({ id, cx }) {
+    if (this.folded.has(id)) this.folded.delete(id);
+    else this.folded.add(id);
+    this.saveFolded();
+    cx.notify();
+  }
+
+  saveFolded() {
+    try { localStorage.setItem(FOLDED_STORE, JSON.stringify([...this.folded])); } catch { /* folds are a convenience */ }
+  }
+
+  // Next to the view button: folds every group the view shows, or opens them all when all are
+  // folded already.
+  /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup[]} groups */
+  foldAllButton(t, groups) {
+    // The state reads only what shows (not what sits in a folded group); the click acts on everything.
+    const ids = getTerminalFoldIds({ groups });
+    const shownIds = getTerminalFoldIds({ groups, folded: this.folded });
+    const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
+    return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
+      .on_click((_e, cx) => {
+        for (const id of ids) {
+          if (isAllFolded) this.folded.delete(id);
+          else this.folded.add(id);
+        }
+        this.saveFolded();
+        cx.notify();
+      })
+      .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
+  }
+
+  // A group and what is under it, as the view draws it; folded, its header only.
+  /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup} g @returns {any[]} */
+  groupTree(t, g) {
+    const isOpen = !this.folded.has(g.id);
+    const color = g.space ? this.spaceFill(t, g.space) : t.unknown;
+    const rows = () => g.rows.map((r) => this.node([this.row(t, r, { isCross: g.kind === "status" })], ROW_MID));
+    const inner = () => g.groups.map((sub) => this.node(this.groupTree(t, sub), HEADER_MID));
+    switch (g.kind) {
+      case "machine": return [this.header(t, g, { mark: this.machineMark(t, g), isMachine: true }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
+      // A worktree nests under its main space, on that space's guide, with its own mark.
+      case "space": {
+        const mark = g.isWorktree ? this.worktreeMark(t, color) : this.spaceMark(t, /** @type {string} */ (g.space));
+        return [this.header(t, g, { mark }), ...(isOpen ? [this.kids([...rows(), ...inner()], { color })] : [])];
+      }
+      case "status": return [this.header(t, g, { mark: this.statusMark(t, g.status) }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
+      default: {
+        /** @type {never} */
+        const unknownKind = g.kind;
+        throw new Error(`Unknown terminal group: ${unknownKind}`);
+      }
+    }
   }
 
   // A script row, the hub menu's look: the play icon first, then its name and command; a click runs
-  // it. A running one shows its dot there instead, goes to its tab on click and right-clicks to its terminal's menu.
+  // it. A running one shows its dot there instead and goes to its terminal on click.
   scriptRow(t, { pkg, script, rows, space }) {
     const id = `script-${pkg.dir}-${script.name}`;
     const isHovered = this.hovered === id;
@@ -440,8 +614,14 @@ export default class Running extends View {
     return h_flex().id(id).h(26).mx(6).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).tooltip(tip)
       .on_hover((isOn, cx) => this.handleHover({ id, isOn, cx }))
-      .on_click((_e, cx) => { if (running) run("pane.focus", { pane: running.pane }); else cx.spawn(async (cx) => { await this.runScript({ pkg, script, cx }); }); })
-      .when(Boolean(running), (el) => el.on_mouse_down("right", () => running && this.openMenu(running)))
+      .on_click(() => {
+        if (!running) {
+          this.handlePickScript({ pkg, script });
+          return;
+        }
+        run("pane.focus", { pane: running.pane });
+        closeOverlay(props().overlay);
+      })
       .child(h_flex().w(11).flex_none().justify_center().child(running
         ? div().size(6).rounded_full().bg(t.ansi2)
         : svg(icon("play")).size(11).text_color(t.accent)))
@@ -449,8 +629,8 @@ export default class Running extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(running && !isHovered ? "running" : script.command));
   }
 
-  scriptsView(t, rows) {
-    const project = readProject();
+  scriptList(t, rows) {
+    const project = this.project;
     if (this.packages === null) return [div().px(16).pt(2).text_size(12).text_color(t.dim).child("Reading package.json…")];
     if (!this.packages.length) {
       const where = project?.cwd || project?.root || "this space";
@@ -460,8 +640,6 @@ export default class Running extends View {
     const isGrouped = this.packages.length > 1;
     const sectionTitle = (text) => div().px(14).pt(6).pb(2).text_size(10.5).text_color(t.unknown).truncate().child(text);
     return [
-      h_flex().h(26).mx(6).mb(4).px(8).flex_none().items_center().rounded(6).border(1).border_color(t.border).bg(t.background)
-        .child(Input.new(this.filterInput).flex_1().text_size(12).text_color(t.foreground)),
       ...this.packages.flatMap((pkg) => {
         const { recent, rest } = getScriptList({ scripts: pkg.scripts, recent: readRecent(pkg.dir), filter });
         if (!recent.length && !rest.length) return [];
@@ -475,37 +653,57 @@ export default class Running extends View {
     ];
   }
 
-  // The view menu, as the agents list's: a titled list, a check on the current filter.
-  // ⌃1 to ⌃4 pick one while it is open.
+  filterField(t) {
+    return h_flex().h(26).mx(6).mb(4).px(8).flex_none().items_center().rounded(6).border(1).border_color(t.border).bg(t.background)
+      .child(Input.new(this.filterInput).flex_1().text_size(12).text_color(t.foreground));
+  }
+
+  // The Run script picker: its title, the filter field, then the scripts (scriptList), recent first.
+  renderScriptPicker(t) {
+    const rows = getTerminalRows({ panes: panes(), spaces: spaces() }).filter((r) => r.isRunning);
+    return v_flex().id("script-picker").size_full().pt(4).bg(t.popover).text_size(12.5)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        closeOverlay(props().overlay);
+        cx.stop_propagation();
+      })
+      .child(div().px(14).pt(5).pb(5).text_size(11).font_medium().text_color(t.unknown).child("Run script"))
+      .child(this.filterField(t))
+      .child(v_flex().id("script-list").flex_1().min_h(0).pb(6).overflow_y_scrollbar().children(this.scriptList(t, rows)));
+  }
+
+  // Opens the Run script picker under its button (its box comes from its mouse down).
+  openScriptPicker() {
+    const box = this.scriptAnchor;
+    const at = box ? { x: Math.max(0, box.left + box.width - SCRIPT_PICKER_BOX.width), y: box.top + box.height + 4 } : "pointer";
+    openOverlay({ mod: "gh44-running", kind: "popup", ...SCRIPT_PICKER_BOX, at, props: { scriptPicker: true } });
+  }
+
+  // The view menu, as the agents list's: a titled list, a check on the current view. ⌃1 to ⌃3 pick
+  // one while it is open.
   renderViewMenu(t) {
-    const current = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
-    const isBySpace = isTerminalsBySpace(shared(TERMINAL_BY_SPACE_STORE));
+    const current = getTerminalsLayout(shared(TERMINALS_LAYOUT_STORE));
+    const choices = getLayoutChoices();
+    /** @param {import("./groupTerminals.js").TerminalsLayout} id */
     const pick = (id) => {
-      setShared(TERMINAL_FILTER_STORE, id);
-      if (isFolded()) toggleFold();
+      setShared(TERMINALS_LAYOUT_STORE, id);
+      if (isFolded()) toggleSectionFold();
       closeOverlay(props().overlay);
     };
     return v_flex().id("view-menu").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
       .on_key_down((e, cx) => {
-        const n = Number(e.key);
+        const choice = choices.find((c) => c.shortcut === Number(e.key));
         if (e.key === "escape") closeOverlay(props().overlay);
-        else if (n >= 1 && n <= TERMINAL_FILTERS.length) pick(TERMINAL_FILTERS[n - 1].id);
+        else if (choice) pick(choice.id);
         cx.stop_propagation();
       })
-      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Show"))
-      .children(TERMINAL_FILTERS.map((f, i) => h_flex().id(`view-${f.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
-        .cursor_pointer().hover((x) => x.bg(t.hover))
-        .on_click(() => pick(f.id))
-        .child(h_flex().w(14).flex_none().justify_center().when(f.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
-        .child(div().flex_1().child(f.label))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${i + 1}`))))
-      .child(div().h(9).flex_none().flex().items_center().child(div().w_full().h(1).bg(t.border)))
       .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group"))
-      .child(h_flex().id("view-by-space").h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+      .children(choices.map((c) => h_flex().id(`view-${c.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
         .cursor_pointer().hover((x) => x.bg(t.hover))
-        .on_click(() => { setShared(TERMINAL_BY_SPACE_STORE, !isBySpace); closeOverlay(props().overlay); })
-        .child(h_flex().w(14).flex_none().justify_center().when(isBySpace, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
-        .child(div().flex_1().child("By space")));
+        .on_click(() => pick(c.id))
+        .child(h_flex().w(14).flex_none().justify_center().when(c.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
+        .child(div().flex_1().child(c.label))
+        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${c.shortcut}`))));
   }
 
   // Opens the view menu under the view button (its box comes from its mouse down).
@@ -525,29 +723,12 @@ export default class Running extends View {
       .when(r.isRunning, (el) => el.child(div().absolute().right(4).bottom(5).size(6).rounded(3).bg(t.ansi2))));
   }
 
-  // What an empty list says, per filter.
-  /** @param {import("./running.js").TerminalFilter} filter */
-  emptyText(filter) {
-    switch (filter) {
-      case "all": return "No terminals open. Shells and the programs you start in them show up here.";
-      case "running": return "Nothing running. Dev servers and other programs you start in a terminal show up here.";
-      case "idle": return "No idle terminals.";
-      case "scripts": return "";
-      default: {
-        /** @type {never} */
-        const unknown = filter;
-        return String(unknown);
-      }
-    }
-  }
-
-  // The terminals a filter shows: the rail's icons, by space, or flat; what's empty says so.
-  /** @param {any} t @param {{ rows: import("./running.js").RunningRow[], filter: import("./running.js").TerminalFilter, isCollapsed: boolean, isBySpace: boolean }} params */
-  terminalsView(t, { rows, filter, isCollapsed, isBySpace }) {
+  // The rail: one icon per terminal. The list: its groups; empty, it says so.
+  /** @param {any} t @param {{ rows: import("./running.js").RunningRow[], groups: import("./groupTerminals.js").TerminalGroup[], isCollapsed: boolean }} params */
+  listBody(t, { rows, groups, isCollapsed }) {
     if (isCollapsed) return rows.map((r) => this.compactRow(t, r));
-    if (rows.length === 0) return [div().px(16).pt(2).text_size(12).text_color(t.dim).child(this.emptyText(filter))];
-    if (isBySpace) return groupTerminalRowsBySpace({ rows }).flatMap((g) => this.spaceGroup(t, g));
-    return rows.map((r) => this.row(t, r));
+    if (!rows.length) return [div().px(16).pt(6).text_size(12).text_color(t.dim).child("No terminals open. Shells and the programs you start in them show up here.")];
+    return groups.flatMap((g) => this.groupTree(t, g));
   }
 
   render() {
@@ -555,42 +736,47 @@ export default class Running extends View {
     if (props()?.renameRunning) return this.renderRename(t);
     if (props()?.runningMenu) return this.renderMenu(t);
     if (props()?.viewMenu) return this.renderViewMenu(t);
+    if (props()?.scriptPicker) return this.renderScriptPicker(t);
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
     // Each space's loudest live agent, for its Omnia icon's mark.
     this.spaceStates = getSpaceStates({ agents: agents() });
     fitRail("running", { weight: 1 });
-    const all = getTerminalRows({ panes: panes(), spaces: spaces() });
-    const saved = getTerminalFilter(shared(TERMINAL_FILTER_STORE));
-    // The rail has no room for scripts: it shows every terminal then.
-    const filter = collapsed && saved === "scripts" ? "all" : saved;
-    const rows = filterTerminalRows({ rows: all, filter });
-    const isBySpace = isTerminalsBySpace(shared(TERMINAL_BY_SPACE_STORE));
-    const label = `${TERMINAL_FILTERS.find((f) => f.id === filter)?.label ?? ""}${isBySpace && filter !== "scripts" ? " by space" : ""}`;
-    const count = filter === "scripts" ? this.packages?.reduce((n, pkg) => n + pkg.scripts.length, 0) ?? null : rows.length;
+    const rows = getTerminalRows({ panes: panes(), spaces: spaces() });
+    const layoutId = getTerminalsLayout(shared(TERMINALS_LAYOUT_STORE));
+    const label = getLayoutChoices().find((c) => c.id === layoutId)?.label ?? "";
+    const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
+    const groups = groupTerminals({ rows, layout: layoutId, spaces: groupSpaces(), machines });
     const header = h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center()
       .child(h_flex().id("running-header").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
-        .on_click(() => toggleFold())
+        .on_click(() => toggleSectionFold())
         .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
         .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Terminals"))
         .child(div().flex_none().text_size(11.5).text_color(t.unknown).child(`· ${label}`))
-        .when(count !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(count)))))
-      .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Show terminals")
+        .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(rows.length))))
+      .child(div().id("run-script-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Run script…")
         .on_mouse_down("left", (e, cx) => {
-          this.viewAnchor = e.local_position && e.bounds ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height } : null;
+          this.scriptAnchor = toPartBox(e);
+          cx.stop_propagation();
+        })
+        .on_click(() => this.openScriptPicker())
+        .child(svg(icon("plus")).size(14)))
+      .child(this.foldAllButton(t, groups))
+      .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Group terminals")
+        .on_mouse_down("left", (e, cx) => {
+          this.viewAnchor = toPartBox(e);
           cx.stop_propagation();
         })
         .on_click(() => this.openViewMenu())
         .child(svg(icon("view")).size(14)));
-    const body = filter === "scripts"
-      ? this.scriptsView(t, all.filter((r) => r.isRunning))
-      : this.terminalsView(t, { rows, filter, isCollapsed: collapsed, isBySpace });
+    const body = this.listBody(t, { rows, groups, isCollapsed: collapsed });
     return v_flex().id("running-root").size_full().min_h(0).text_size(13)
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
       .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
       .when(!collapsed, (el) => el.child(header))
-      .when(!folded && !collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pb(10).overflow_y_scrollbar().mode("always").children(body)))
+      .when(!folded && !collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pt(2).pb(10).overflow_y_scrollbar().mode("always").children(body)))
       .when(collapsed, (el) => el.child(v_flex().id("running-list").flex_1().min_h(0).pt(8).pb(10).gap(2).overflow_y_scroll().children(body)));
   }
 }

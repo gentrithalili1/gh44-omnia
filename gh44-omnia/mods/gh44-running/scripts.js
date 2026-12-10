@@ -1,4 +1,4 @@
-// The Scripts view: package.json scripts of the shown space's project, how to run them, and which
+// The Run script picker: package.json scripts of the shown space's project, how to run them, and which
 // of them already run. Pure, so tests/ can load it without Herdr.
 
 /** @typedef {"pnpm" | "yarn" | "bun" | "npm"} PackageManager */

@@ -54,6 +54,13 @@ import { ViewSheetMethods } from "./viewSheet.js";
 // A row's agent icon (a lead's and a sub-agent's too), as big as a Spaces row's tile. With Omnia icons
 // every mark takes its tier's size instead (crew.js CREW_TIERS). A lead's crown sits on top of it.
 const AGENT_ICON = 16;
+// The status mark's sizes (px): a group header's (as before) and the bigger one an agent's icon wears
+// as its badge, so working's spinner is easy to spot. box: the mark's slot, its centre the badge's.
+const STATUS_MARK = { box: 16, spinner: 12, dot: 9, bang: 16, bangText: 12 };
+const BADGE_MARK = { box: 16, spinner: 15, dot: 11, bang: 17, bangText: 13 };
+// The badge's slot off the icon's bottom right: its centre 2px right of the icon's edge, on its bottom.
+const BADGE_RIGHT = -10;
+const BADGE_BOTTOM = -8;
 // How often the list looks for an action a popup handed it.
 const REQUEST_MS = 250;
 // How often the list sends on what its last render drew (syncList), ms.
@@ -593,17 +600,19 @@ export default class Agents extends View {
 
   // The status mark on an agent's icon: a ring (idle), a dot (done),
   // a spinner (working), a ! (needs you). With Omnia icons, the Crew helmet in that state.
-  status(t, a) {
+  // isBadge: the bigger mark an agent's icon wears, in a square slot so every state shares its centre.
+  status(t, a, { isBadge = false } = {}) {
     if (isCrewOn()) return crewIcon(t, { state: getCrewState(a.status), tier: "row" });
+    const m = isBadge ? BADGE_MARK : STATUS_MARK;
     const mark = (() => {
       switch (a.status) {
-        case "working": return svg(chromeIcon("spinner")).size(12).text_color(t.working).spin(900);
-        case "blocked": return div().size(16).rounded(5).bg(`${t.blocked}40`).text_size(12).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-        case "done": return div().size(9).rounded(5).bg(t.done);
-        default: return div().size(9).rounded(5).border(1).border_color(t.muted);
+        case "working": return svg(chromeIcon("spinner")).size(m.spinner).text_color(t.working).spin(900);
+        case "blocked": return div().size(m.bang).rounded(5).bg(`${t.blocked}40`).text_size(m.bangText).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+        case "done": return div().size(m.dot).rounded(m.dot).bg(t.done);
+        default: return div().size(m.dot).rounded(m.dot).border(1).border_color(t.muted);
       }
     })();
-    return h_flex().w(16).flex_none().items_center().justify_center().child(mark);
+    return h_flex().w(m.box).flex_none().items_center().justify_center().when(isBadge, (e) => e.h(m.box)).child(mark);
   }
 
   // The agent's own program icon (the Claude glyph), as Herdr's program table draws it; a lead's
@@ -627,7 +636,7 @@ export default class Agents extends View {
     if (isCrewOn()) return this.agentIcon(t, { program: a?.program, isLead, isChild, state: getCrewState(a?.status), size });
     return h_flex().relative().flex_none()
       .child(this.agentIcon(t, { program: a?.program, isLead, size }))
-      .when(Boolean(a), (el) => el.child(div().absolute().right(-9).bottom(-5).child(this.status(t, a))));
+      .when(Boolean(a), (el) => el.child(div().absolute().right(BADGE_RIGHT).bottom(BADGE_BOTTOM).child(this.status(t, a, { isBadge: true }))));
   }
 
   // A space's tag: its name in a faint chip of its colour, so it reads as a label, never a status dot.

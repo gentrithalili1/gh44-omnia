@@ -725,10 +725,13 @@ export default class Agents extends View {
     return familyIcon(t, { kind: "space", tier: "row", color, spaceState });
   }
 
-  spaceMark(t, space) {
-    // With Omnia icons, the space's square in its colour with its loudest live agent's mark (crew.js).
+  // With Omnia icons, the space's square in its colour with its loudest live agent's mark (crew.js), by
+  // each agent's own status (model.listed), as its row shows it.
+  /** @param {any} t @param {{ space: string, model: any }} params */
+  spaceMark(t, { space, model }) {
     if (isCrewOn()) {
-      const spaceState = getSpaceStates({ agents: agents() }).get(space);
+      const ownStatuses = agents().map((a) => ({ space: a.space, status: model.listed.get(a.address) ?? a.status }));
+      const spaceState = getSpaceStates({ agents: ownStatuses }).get(space);
       return familyIcon(t, { kind: "space", tier: "row", color: spaceFill(space, t), spaceState });
     }
     return div().size(8).rounded(2).flex_none().bg(spaceFill(space, t));
@@ -976,7 +979,7 @@ export default class Agents extends View {
       }
       case "space": {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
-        const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12, tier: "row" }) : this.spaceMark(t, g.space);
+        const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12, tier: "row" }) : this.spaceMark(t, { space: g.space, model: ctx.model });
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID, ROW_INSET))];
         return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }

@@ -302,6 +302,16 @@ test("a lead's crown is gold in both styles, the Astronaut's with a glint that t
   assert.equal(getFamilyColors(light).leads, "#c99a06");
 });
 
+test("an Astronaut lead wears gold: its suit and helmet rim take the crown's tone; an agent's keep their own", () => {
+  for (const state of STATES) {
+    const lead = astro({ state, role: "lead" }).body;
+    const agent = astro({ state, role: "agent" }).body;
+    const tone = (/** @type {any[]} */ body, /** @type {string} */ part) => body.find((l) => l.name.startsWith(part))?.tone;
+    assert.deepEqual([tone(lead, "pilot-suit"), tone(lead, "pilot-line")], ["crown", "crown"], state);
+    assert.deepEqual([tone(agent, "pilot-suit"), tone(agent, "pilot-line")], ["suit", "line"], state);
+  }
+});
+
 test("Minimalist's colours: the disc in the state's colour, its mark white, the idle ring muted", () => {
   assert.equal(getCrewColors(dark, { state: "idle", style: "minimal" }).rest, dark.muted);
   assert.equal(getCrewColors(dark, { state: "done", style: "minimal" }).ink, "#ffffff");
@@ -310,14 +320,16 @@ test("Minimalist's colours: the disc in the state's colour, its mark white, the 
   assert.equal(getCrewColors(dark, { state: "closed", style: "minimal" }).state, dark.unknown);
 });
 
-test("the Astronaut's palette: fixed, dark or light; a navy visor with pale eyes in every state, only the badge in the state's colour; closed in greys", () => {
+test("the Astronaut's palette: fixed, dark or light; a navy visor with pale eyes idle, the visor and badge in the state's colour otherwise; closed in greys", () => {
   const idle = getCrewColors(dark, { state: "idle", style: "astronaut" });
   assert.deepEqual([idle.shell, idle.line, idle.visor, idle.eye], ["#ffffff", "transparent", PILOT_PALETTE.navy, PILOT_PALETTE.eye]);
   assert.equal(getCrewColors(light, { state: "idle", style: "astronaut" }).shell, "#ffffff");
   for (const t of [dark, light]) for (const state of ["working", "needs", "done", "error"]) {
     const colors = getCrewColors(t, { state, style: "astronaut" });
-    assert.deepEqual([colors.visor, colors.eye], [PILOT_PALETTE.navy, PILOT_PALETTE.eye], state);
+    assert.equal(colors.visor, colors.state, state);
+    assert.ok(contrast(colors.eye, colors.visor) >= 4, `eyes on ${state}'s ${colors.visor}`);
   }
+  assert.deepEqual([getCrewColors(light, { state: "idle", style: "astronaut" }).visor, getCrewColors(light, { state: "idle", style: "astronaut" }).eye], [PILOT_PALETTE.navy, PILOT_PALETTE.eye]);
   const error = getCrewColors(light, { state: "error", style: "astronaut" });
   assert.deepEqual([error.shell, error.line, error.state, error.ink], ["#ffffff", "#b9c0cf", "#cf3535", "#ffffff"]);
   assert.equal(getCrewColors(dark, { state: "done", style: "astronaut" }).ink, "#ffffff");

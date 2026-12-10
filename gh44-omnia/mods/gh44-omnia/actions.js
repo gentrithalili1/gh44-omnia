@@ -202,20 +202,19 @@ export function focusAgent(agent) {
 // shouldMoveToInProgress: the Linear setting that lets a work skill move the ticket.
 // Ask runs as startAsk. Resolves once a new worktree's branch is ready and its dialog is open.
 // From the New agent box: prompt is the task as edited there, space the space picked for a new tab.
-// isPromptLater: Claude starts with no prompt (the box pastes images first, then sends the task).
 // Resolves with the folder Claude opened in (the box finds that agent by it), null when none started.
 /**
  * @param {{ skill: string, target: { ref: string, label: string } & Record<string, any>, role?: import("./settings.js").SkillRole, isWorktree?: boolean, isBackground?: boolean,
- *   shouldMoveToInProgress?: boolean, prompt?: string | null, isPromptLater?: boolean, space?: string | null }} params
+ *   shouldMoveToInProgress?: boolean, prompt?: string | null, space?: string | null }} params
  */
-export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true, prompt: edited = null, isPromptLater = false, space: pickedSpace = null }) {
+export async function startSkill({ skill, target, role = "other", isWorktree = false, isBackground = false, shouldMoveToInProgress = true, prompt: edited = null, space: pickedSpace = null }) {
   if (skill === ASK_ACTION) {
     startAsk(target);
     return null;
   }
   const ref = role === "review" && target.prRef ? target.prRef : target.ref;
-  const prompt = isPromptLater ? "" : edited || `/${skill} ${ref}`;
-  const claude = prompt ? ["claude", prompt] : ["claude"];
+  const prompt = edited || `/${skill} ${ref}`;
+  const claude = ["claude", prompt];
   const name = `${target.label} ${shortSkill(skill)}`;
   const space = spaces().find((s) => (pickedSpace ? s.id === pickedSpace : s.active));
   if (shouldMoveIssue({ isOn: shouldMoveToInProgress, role, issue: target.issue })) void startIssue(target.issue);

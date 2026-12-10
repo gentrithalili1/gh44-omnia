@@ -102,8 +102,10 @@ const VIEW_MENU_TITLE = 24;
 /** @param {{ customViews: number }} params */
 const getViewMenuBox = ({ customViews }) => ({ ...VIEW_MENU_BOX, height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1) * VIEW_MENU_ROW });
 const RENAME_BOX = { width: 360, height: 150 };
-// Image folders older than an hour in $TMPDIR, only mktemp's omnia-images.* ones: deleted when the list starts.
-const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +60 -exec rm -rf {} + 2>/dev/null; exit 0`;
+// Pasted image folders older than a day in $TMPDIR, only mktemp's omnia-images.* ones: deleted when
+// the list starts and every SWEEP_IMAGES_MS. A day leaves a lead time to pass them to its children.
+const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null; exit 0`;
+const SWEEP_IMAGES_MS = 60 * 60 * 1000;
 // How often the drag's edge scroll steps, and how long a moved row stays lit and fades (ms).
 const SCROLL_STEP_MS = 220;
 const SETTLE_LIT_MS = 500;
@@ -261,8 +263,14 @@ export default class Agents extends View {
     /** @type {Map<string, number>} */
     this.closedAt = new Map();
     cx.timer.every(CLOSE_WATCH_MS, (cx) => this.watchCloses(cx));
-    // Image folders a delivery left behind (Herdr quit mid-way): gone after an hour.
-    if (!checking()) void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS]).catch(() => null);
+    // Pasted image folders: gone a day after the start that wrote them.
+    if (!checking()) {
+      const sweepImages = () => {
+        void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS]).catch(() => null);
+      };
+      sweepImages();
+      cx.timer.every(SWEEP_IMAGES_MS, () => sweepImages());
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         if (this.isClosedView) {
@@ -557,7 +565,6 @@ export default class Agents extends View {
       case "newAgent": this.startNewAgent(req, cx); break;
       case "useStart": void changeNewAgentFile({ kind: "useStart", start: req.start, tokens: req.tokens ?? [] }); break;
       case "watchLead": this.labelNewLead({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, cx }); break;
-      case "deliverImages": this.deliverImages({ known: req.known ?? [], match: null, rowId: req.rowId ?? null, images: req.images, cx }); break;
       case "rename": cx.spawn(async (cx) => { await this.renameAgent(req); cx.notify(); }); break;
       case "editView": this.openViewSheet({ viewId: req.viewId ?? null }); break;
       case "moveToSection": this.moveToPickedSection({ agent: req.agent, sectionId: req.sectionId ?? null, cx }); break;

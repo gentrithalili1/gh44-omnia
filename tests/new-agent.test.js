@@ -407,8 +407,9 @@ test("omnia-work names a lead's branch from its topic: the brief goes in --promp
   assert.deepEqual(getWorkPromptArgs({ first, task: "fix the login redirect" }), ["--prompt", first, "--", "fix the login redirect"]);
 });
 
-test("omnia-work gets an agent's task once, images with --prompt-later, no task bare", () => {
+test("omnia-work gets an agent's task once, pasted images' paths in --prompt, no task bare", () => {
   assert.deepEqual(getWorkPromptArgs({ first: "fix it", task: "fix it" }), ["--", "fix it"]);
-  assert.deepEqual(getWorkPromptArgs({ first: "", task: "fix it", images: "fix it" }), ["--prompt-later", "--", "fix it"]);
+  const first = "fix [Image #1: /tmp/omnia-images.x/image-1.png]";
+  assert.deepEqual(getWorkPromptArgs({ first, task: "fix [Image #1]" }), ["--prompt", first, "--", "fix [Image #1]"]);
   assert.deepEqual(getWorkPromptArgs({ first: "", task: "" }), ["--"]);
 });

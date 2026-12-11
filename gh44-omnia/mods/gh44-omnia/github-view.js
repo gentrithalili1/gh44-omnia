@@ -26,11 +26,16 @@ import { iconButton } from "./controls.js";
 // A PR strip's holder glyph, per group (filters.js PULL_REQUEST_GROUPS).
 /** @type {Record<string, string>} */
 export const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
+const PULL_NUMBER = /\/pull\/(\d+)/;
 // A repo's own name, without its owner: "frontend" for join-com/frontend.
 /** @param {string} repo */
 const toRepoName = (repo) => repo.split("/").pop() ?? repo;
+// copyId: a PR's "#123", for the menu's Copy ID; null for any other page.
 /** @param {string} url */
-export const toGithubLink = (url) => ({ id: "github", label: "Open on GitHub", icon: "github", url });
+export const toGithubLink = (url) => {
+  const number = url.match(PULL_NUMBER)?.[1];
+  return { id: "github", label: "Open on GitHub", icon: "github", url, copyId: number ? `#${number}` : null };
+};
 
 // Why a nudge failed, for its toast.
 /** @param {{ reason: import("./github.js").NudgeFailure, detail: string }} params */

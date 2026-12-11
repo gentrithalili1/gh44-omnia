@@ -6,6 +6,8 @@
 // - lead: a group per lead (the lead is its header) with the agents it follows, wherever they
 //   are; then No lead.
 // - machine: a group per machine holding its spaces as in By space.
+// In these three a drag orders a group's rows (a lead's agents too): by the omnia.rank label
+// (ranks.js), unranked rows after in the order above.
 // - custom:<viewId>: a view someone made (views.js): its sections in order (subsections nested,
 //   after a section's own agents), each agent in the section its labels name, by rank; then
 //   Unsorted with the rest. Leads show flat with the crown.
@@ -13,6 +15,7 @@
 // agent.prev walk: the shown agents and leads, top to bottom.
 // Pure, so tests/ can load it without Herdr.
 import { getAgentSection, CUSTOM_LAYOUT_PREFIX, UNSORTED_TITLE } from "./views.js";
+import { getLabelRank, sortByRank } from "./ranks.js";
 
 /** @typedef {"status" | "space" | "lead" | "machine"} BuiltInLayout */
 /** @typedef {BuiltInLayout | `custom:${string}`} AgentsLayout */
@@ -103,6 +106,10 @@ const agentRow = (agent, isCross = false, lead = null) => ({ kind: "agent", agen
  */
 export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines, views = [] }) => {
   const leadAddresses = new Set(leads.map((l) => l.address));
+  const labelsOf = new Map(agents.map((a) => [a.address, a.labels]));
+  // A group's rows in their manual order (By space, By lead, By machine).
+  /** @param {AgentRow[]} rows */
+  const byRank = (rows) => sortByRank({ items: rows, rankOf: (r) => getLabelRank(labelsOf.get(r.kind === "lead" ? r.lead.address : r.agent.address)) });
   const workers = agents.filter((a) => !leadAddresses.has(a.address));
   // Each agent follows one lead.
   /** @type {Map<string, string>} */
@@ -117,7 +124,7 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
   /** @param {GroupLead} lead @returns {AgentRow} */
   const leadRow = (lead, isCross = false) => ({
     kind: "lead", lead, isCross, followers: followersOf(lead),
-    children: isCross ? [] : followersOf(lead).filter((a) => a.space === lead.space).map((a) => agentRow(a)),
+    children: isCross ? [] : byRank(followersOf(lead).filter((a) => a.space === lead.space).map((a) => agentRow(a))),
   });
 
   // The spaces with an agent or a lead in them, in Herdr's order.
@@ -136,10 +143,10 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
   /** @param {string} id @returns {AgentGroup} */
   const spaceGroup = (id) => {
     const worktrees = [...spaces].filter(([, s]) => s.parent === id).map(([wid]) => spaceGroup(wid));
-    const rows = [
+    const rows = byRank([
       ...leads.filter((l) => l.space === id).map((l) => leadRow(l)),
       ...workers.filter((a) => a.space === id && !isNested(a)).map((a) => agentRow(a, false, leadOf(a))),
-    ];
+    ]);
     const count = rows.reduce((n, r) => n + 1 + (r.kind === "lead" ? r.children.length : 0), 0) + worktrees.reduce((n, g) => n + g.count, 0);
     const s = spaces.get(id);
     return group({ id: `space:${id}`, kind: "space", title: s?.name ?? "", space: id, machine: s?.machine ?? null, rows, count, groups: worktrees, isWorktree: Boolean(s?.parent) });
@@ -171,9 +178,9 @@ export const groupAgents = ({ agents, layout, leads, spaces: allSpaces, machines
       break;
     case "lead":
       for (const l of leads) {
-        groups.push(group({ id: `lead:${l.address}`, kind: "lead", title: l.name, space: l.space, lead: l, rows: followersOf(l).map((a) => agentRow(a, true)) }));
+        groups.push(group({ id: `lead:${l.address}`, kind: "lead", title: l.name, space: l.space, lead: l, rows: byRank(followersOf(l).map((a) => agentRow(a, true))) }));
       }
-      groups.push(group({ id: "noLead", kind: "noLead", title: "No lead", rows: workers.filter((a) => !followed.has(a.address)).map((a) => agentRow(a, true)) }));
+      groups.push(group({ id: "noLead", kind: "noLead", title: "No lead", rows: byRank(workers.filter((a) => !followed.has(a.address)).map((a) => agentRow(a, true))) }));
       break;
     case "machine":
       for (const m of machines) {

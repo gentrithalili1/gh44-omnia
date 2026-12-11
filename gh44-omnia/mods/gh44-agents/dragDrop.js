@@ -1,10 +1,12 @@
-// Dragging an agent onto a lead, a group header or a custom view's section: the drop targets, the
-// ghost and the edge scroll (drag.js). Mixed into the Agents view (main.js).
+// Dragging an agent onto a lead, a group header or a custom view's section, or between two rows of
+// its group in By space / By lead / By machine: the drop targets, the ghost and the edge scroll
+// (drag.js). Mixed into the Agents view (main.js).
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces } from "herdr";
 import { getAgentDrop } from "./views.js";
+import { getRankDrop } from "./ranks.js";
 import { getParentOf, getLeadMove } from "./leads.js";
 import { getDropHint, getEdgeDirection, getScrollStep, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
 import { getCrewState } from "./crew.js";
@@ -15,13 +17,29 @@ import { icon, zoom, readModel } from "./common.js";
 // The drag's ghost width.
 const GHOST_WIDTH = 230;
 
+// The accent line on a slot row's top or bottom edge: where the drop lands.
+/** @param {any} t @param {"top" | "bottom"} edge */
+const slotLine = (t, edge) => div().absolute().left(8).right(8).h(2).rounded(1).bg(t.accent)
+  .when(edge === "top", (x) => x.top(-1))
+  .when(edge === "bottom", (x) => x.bottom(-1));
+
 export class DragDropMethods {
   // ── Drag an agent onto a lead (under it) or a group header (out of its lead) ──
 
   // A row's press: it becomes a drag once the pointer moves past DRAG_THRESHOLD; less stays a click.
   /** @param {string} address */
   dragSource(address) {
-    return (/** @type {any} */ e) => { this.press = { address, x: e.position.x, y: e.position.y }; };
+    return (/** @type {any} */ e) => {
+      this.press = { address, x: e.position.x, y: e.position.y };
+      this.isJustDragged = false;
+    };
+  }
+
+  // A row's click that ends a drag (released on the row it started on) is no click: true then, once.
+  isDragClick() {
+    const isDrag = Boolean(this.drag) || Boolean(this.isJustDragged);
+    this.isJustDragged = false;
+    return isDrag;
   }
 
   // Every pointer move in the window: starts the drag past the threshold, then moves its ghost.
@@ -102,9 +120,7 @@ export class DragDropMethods {
     const line = this.drag && this.dropAt?.hint.isAllowed && this.dropAt.line?.address === address ? this.dropAt.line.edge : null;
     return el
       .when(Boolean(this.drag), (/** @type {any} */ e) => (this.dropAt?.line?.address === address && !this.dropAt.hint.isAllowed ? e.cursor_not_allowed() : e.cursor_grabbing()))
-      .when(Boolean(line), (/** @type {any} */ e) => e.child(div().absolute().left(8).right(8).h(2).rounded(1).bg(t.accent)
-        .when(line === "top", (x) => x.top(-1))
-        .when(line === "bottom", (x) => x.bottom(-1))))
+      .when(Boolean(line), (/** @type {any} */ e) => e.child(slotLine(t, line)))
       .on_mouse_move((/** @type {import("gpui-kit").MouseMoveEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
         if (!this.drag || !e.local_position || !e.bounds) return;
         cx.stop_propagation();
@@ -117,9 +133,37 @@ export class DragDropMethods {
       });
   }
 
+  // An agent's row in a group of By space / By lead / By machine (rows: the group's, with their
+  // ranks): one of those rows dragged over its top half drops before it, over its bottom half after
+  // it. A row from elsewhere passes the pointer on, so a lead's group still takes it under the lead.
+  /** @param {any} el @param {any} t @param {{ rows: import("./ranks.js").RankedRow[], address: string }} target */
+  rankSlotTarget(el, t, { rows, address }) {
+    const isSibling = Boolean(this.drag) && rows.some((r) => r.id === this.drag?.address);
+    // Lit by this list's own slots only: their drops carry ranks (null when not allowed).
+    const isHere = isSibling && this.dropAt?.ranks !== undefined && this.dropAt?.line?.address === address;
+    const line = isHere && this.dropAt?.hint.isAllowed ? this.dropAt.line.edge : null;
+    return el
+      .when(isSibling, (/** @type {any} */ e) => (isHere && !this.dropAt?.hint.isAllowed ? e.cursor_not_allowed() : e.cursor_grabbing()))
+      .when(Boolean(line), (/** @type {any} */ e) => e.child(slotLine(t, line)))
+      .on_mouse_move((/** @type {import("gpui-kit").MouseMoveEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        const drag = this.drag;
+        if (!drag || !rows.some((r) => r.id === drag.address) || !e.local_position || !e.bounds) return;
+        cx.stop_propagation();
+        const edge = e.local_position.y < e.bounds.height / 2 ? "top" : "bottom";
+        const index = rows.findIndex((r) => r.id === address);
+        const slot = edge === "top" ? index : index + 1;
+        const key = `rank-${slot}-${address}-${edge}`;
+        if (this.dropAt?.key === key) return;
+        const drop = getRankDrop({ rows, id: drag.address, slot });
+        const isAllowed = drop.status === "move";
+        this.dropAt = { key, to: null, hint: { isAllowed, text: isAllowed ? "Move here" : "Already here" }, ranks: isAllowed ? drop.ranks : null, line: { address, edge } };
+        cx.notify();
+      });
+  }
+
   // The dragged agent under the pointer: its icon, name and space, and what a drop here does.
-  /** @param {any} t @param {{ isCustom: boolean }} params */
-  dragGhost(t, { isCustom }) {
+  /** @param {any} t @param {{ isCustom: boolean, isRanked: boolean }} params */
+  dragGhost(t, { isCustom, isRanked }) {
     const drag = this.drag;
     if (!drag) return null;
     const model = this.model ?? readModel({ isCollapsed: false });
@@ -138,7 +182,7 @@ export class DragDropMethods {
       .child(h_flex().gap(5).items_center().text_size(11.5)
         .text_color(!hint ? t.unknown : hint.isAllowed ? t.accent : t.dim)
         .when(Boolean(hint && !hint.isAllowed), (e) => e.child(svg(icon("x")).size(11).flex_none()))
-        .child(div().min_w(0).truncate().child(hint?.text ?? (isCustom ? "Drop on a section, or between its agents" : "Drop on a lead, or on a group to take it out"))));
+        .child(div().min_w(0).truncate().child(hint?.text ?? (isCustom ? "Drop on a section, or between its agents" : isRanked ? "Drop between agents to reorder, on a lead to move under it" : "Drop on a lead, or on a group to take it out"))));
   }
 
   // The left button's release anywhere: over an allowed target, the dragged agent moves there.
@@ -150,10 +194,13 @@ export class DragDropMethods {
     this.dropAt = null;
     this.scrollDir = 0;
     if (!drag) return;
+    this.isJustDragged = true;
     cx.notify();
     if (!at?.hint.isAllowed) return;
     const section = at.section;
+    const ranks = at.ranks;
     if (section) cx.spawn(async (cx) => this.moveToSection({ agent: drag.address, ...section, cx }));
+    else if (ranks) cx.spawn(async (cx) => this.moveToRank({ agent: drag.address, ranks, cx }));
     else cx.spawn(async (cx) => this.moveAgent({ agent: drag.address, to: at.to, cx }));
   }
 

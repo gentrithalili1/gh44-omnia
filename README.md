@@ -20,9 +20,11 @@ The **Overview** tab follows the focused agent. Its header shows two lines under
 
 ## Terminals
 
-The sidebar's **Terminals** list, under Agents, shows every terminal that is not an agent, in any space: the ones running a program in front of their shell (a dev server, docker, a watcher) and the idle ones at their prompt. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or right-click › Stop to press ctrl+c. Ports are read on this computer only. The menu beside the title groups them by space, status or machine, with folding groups and Collapse all; the + beside it opens **Run script**: the `package.json` scripts of the shown space's project (the focused folder's package and the ones above it), recently run first, with a filter. A click runs one with the project's package manager in a new tab named after it.
+The sidebar's **Terminals** list, under Agents, shows every terminal that is not an agent, in any space: the ones running a program in front of their shell (a dev server, docker, a watcher) and the idle ones at their prompt. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or right-click › Stop to press ctrl+c. Ports are read on this computer only. The menu beside the title groups them by space, status or machine, with folding groups and Collapse all; the + beside it opens **Run script**: the `package.json` scripts of the shown space's project (the focused folder's package and the ones above it), recently run first, with a filter. A click runs one with the project's package manager in a new tab named after it. In By space and By machine, drag a terminal between two terminals of its space to put it there; it can't leave its space, and By status keeps its own order.
 
 Spaces, Agents and Terminals fold to their header with the chevron beside their name.
+
+Drag a row to reorder it, in each list. **Spaces**: a checkout moves among the checkouts of its machine and takes its worktrees along; a worktree moves only among its checkout's worktrees. **Agents**: in By space, By lead and By machine, drop an agent between two agents of its own group to put it there; drop it on a lead to move it under that lead, or on a group header to take it out. By status keeps its recency order, and a custom view keeps its sections' own order. The agents and terminals order is an `omnia.rank` label on each terminal, so it stays as long as the terminal does.
 
 ### Omnia icons
 

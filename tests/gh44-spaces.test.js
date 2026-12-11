@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSpaceMove, getDropEdge, getWorktreeParents, getGoneRepo } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
+import { getSpaceMove, getDropLine, getSpaceRelease, isPastDragThreshold, DRAG_THRESHOLD, getWorktreeParents, getGoneRepo } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
 import { getSpaceSummaries } from "../gh44-omnia/mods/gh44-spaces/spaceSummary.js";
 import { getMachineLabel, setMachineName } from "../gh44-omnia/mods/gh44-spaces/machineNames.js";
 import { HUES, getNewSpaceColor, getHueFill } from "../gh44-omnia/mods/gh44-spaces/spaceColors.js";
@@ -12,9 +12,19 @@ const spaces = [
   { id: "vps/d", machine: "vps" },
 ];
 
+// Herdr's space.move: the space goes to a place (from 1) in the list.
+const applyMoves = (list, moves) => moves.reduce((ids, { id, index }) => {
+  const rest = ids.filter((x) => x !== id);
+  return [...rest.slice(0, index - 1), id, ...rest.slice(index - 1)];
+}, list.map((s) => s.id));
+const moved = (list, from, to) => {
+  const move = getSpaceMove({ spaces: list, from, to });
+  return move.status === "move" ? applyMoves(list, move.moves) : null;
+};
+
 test("dropping a space on another of its machine moves it to that place", () => {
-  assert.deepEqual(getSpaceMove({ spaces, from: "a", to: "c" }), { status: "move", id: "a", index: 3 });
-  assert.deepEqual(getSpaceMove({ spaces, from: "c", to: "a" }), { status: "move", id: "c", index: 1 });
+  assert.deepEqual(moved(spaces, "a", "c"), ["b", "c", "a", "vps/d"]);
+  assert.deepEqual(moved(spaces, "c", "a"), ["c", "a", "b", "vps/d"]);
 });
 
 test("a space never moves onto itself or into another machine's block", () => {
@@ -24,10 +34,63 @@ test("a space never moves onto itself or into another machine's block", () => {
 });
 
 test("the drop line sits below the target when moving down and above it when moving up", () => {
-  assert.equal(getDropEdge({ spaces, from: "a", to: "c" }), "bottom");
-  assert.equal(getDropEdge({ spaces, from: "c", to: "a" }), "top");
-  assert.equal(getDropEdge({ spaces, from: "a", to: "a" }), null);
-  assert.equal(getDropEdge({ spaces, from: "a", to: "vps/d" }), null);
+  assert.deepEqual(getDropLine({ spaces, from: "a", to: "c" }), { id: "c", edge: "bottom" });
+  assert.deepEqual(getDropLine({ spaces, from: "c", to: "a" }), { id: "a", edge: "top" });
+  assert.equal(getDropLine({ spaces, from: "a", to: "a" }), null);
+  assert.equal(getDropLine({ spaces, from: "a", to: "vps/d" }), null);
+});
+
+// Two checkouts with worktrees under them, then a checkout without.
+const tree = [
+  { id: "a", machine: null, parent: null },
+  { id: "a1", machine: null, parent: "a" },
+  { id: "a2", machine: null, parent: "a" },
+  { id: "b", machine: null, parent: null },
+  { id: "b1", machine: null, parent: "b" },
+  { id: "c", machine: null, parent: null },
+];
+
+test("a worktree moves only among its checkout's worktrees: elsewhere no drop line and no move", () => {
+  for (const to of ["a", "b", "b1", "c"]) {
+    assert.equal(getDropLine({ spaces: tree, from: "a1", to }), null, to);
+    assert.deepEqual(getSpaceMove({ spaces: tree, from: "a1", to }), { status: "none" }, to);
+  }
+  assert.deepEqual(getDropLine({ spaces: tree, from: "a1", to: "a2" }), { id: "a2", edge: "bottom" });
+  assert.deepEqual(moved(tree, "a1", "a2"), ["a", "a2", "a1", "b", "b1", "c"]);
+  assert.deepEqual(moved(tree, "a2", "a1"), ["a", "a2", "a1", "b", "b1", "c"]);
+});
+
+test("a checkout drops only on another checkout, never on a worktree row", () => {
+  for (const to of ["a1", "b1"]) {
+    assert.equal(getDropLine({ spaces: tree, from: "c", to }), null, to);
+    assert.deepEqual(getSpaceMove({ spaces: tree, from: "c", to }), { status: "none" }, to);
+  }
+});
+
+test("a checkout moves with its worktrees, landing after the target's worktrees when moving down", () => {
+  assert.deepEqual(moved(tree, "a", "b"), ["b", "b1", "a", "a1", "a2", "c"]);
+  assert.deepEqual(getDropLine({ spaces: tree, from: "a", to: "b" }), { id: "b1", edge: "bottom" });
+  assert.deepEqual(moved(tree, "c", "a"), ["c", "a", "a1", "a2", "b", "b1"]);
+  assert.deepEqual(getDropLine({ spaces: tree, from: "c", to: "a" }), { id: "a", edge: "top" });
+  assert.deepEqual(moved(tree, "b", "a"), ["b", "b1", "a", "a1", "a2", "c"]);
+});
+
+test("a press becomes a drag only once the pointer moves the threshold, in window px", () => {
+  assert.equal(isPastDragThreshold({ from: { x: 10, y: 10 }, to: { x: 12, y: 12 }, zoom: 1 }), false);
+  assert.equal(isPastDragThreshold({ from: { x: 10, y: 10 }, to: { x: 10, y: 10 + DRAG_THRESHOLD }, zoom: 1 }), true);
+  assert.equal(isPastDragThreshold({ from: { x: 10, y: 10 }, to: { x: 10, y: 16 }, zoom: 2 }), false);
+});
+
+test("a release: a press that never became a drag selects its space; a drag over an allowed row moves; anything else does nothing", () => {
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: "a", isDragging: false }), { status: "select", id: "a" });
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: "b", isDragging: false }), { status: "select", id: "a" });
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: null, isDragging: false }), { status: "select", id: "a" });
+  const drop = getSpaceRelease({ spaces: tree, from: "a", over: "b", isDragging: true });
+  assert.equal(drop.status, "move");
+  assert.deepEqual(applyMoves(tree, drop.status === "move" ? drop.moves : []), ["b", "b1", "a", "a1", "a2", "c"]);
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: "a", isDragging: true }), { status: "none" });
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: "b1", isDragging: true }), { status: "none" });
+  assert.deepEqual(getSpaceRelease({ spaces: tree, from: "a", over: null, isDragging: true }), { status: "none" });
 });
 
 const agent = (address, space, status) => ({ address, space, status });

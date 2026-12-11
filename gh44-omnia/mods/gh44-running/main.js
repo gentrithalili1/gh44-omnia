@@ -6,9 +6,9 @@
 // Ports come from `ps` and `lsof` on this computer, so rows on another machine show none.
 // The view menu beside "Terminals" groups them By space (a worktree space under its main
 // checkout's), By status (Running, Idle; rows name their space) or By machine (groupTerminals.js),
-// with the agents list's headers and guide lines. A header's click folds its group, and the fold
-// button beside the view button folds them all (Collapse all) or opens them (Expand all); folds stay.
-// The + beside them opens Run script: the package.json scripts of the shown space's project (the
+// with the agents list's headers and guide lines. A header's click folds its group, and the view
+// menu's Collapse all folds them all (Expand all opens them); folds stay.
+// The + beside the view button opens Run script: the package.json scripts of the shown space's project (the
 // focused folder's package and the ones above it, scripts.js), recent first; a click runs one in a
 // new tab of that space named after it, or goes to its terminal while it runs.
 // The header's chevron folds the list down to its header (the block's own size in the layout).
@@ -44,8 +44,10 @@ const FALLBACK_SHELL = "/bin/sh";
 // A script's new pane is looked for this often, this many times, to give it the script's name.
 const NEW_PANE_MS = 200;
 const NEW_PANE_TRIES = 25;
-// A 24px "Group" title and one 26px item per view, in 4px padding, and the border.
+// A 24px "Group terminals" title and one 26px item per view, in 4px padding, and the border; with
+// something to fold, a line and Collapse all.
 const VIEW_MENU_BOX = { width: 196, height: 112 };
+const VIEW_MENU_FOLD_PX = 9 + 26;
 // The agents list's tree (gh44-agents/main.js), so the two lists read the same side by side.
 // Tree lines: each child branches off its parent's line with a rounded elbow to its middle (a row's,
 // or a group header's under its 6px top margin). Solid colour, so joins never show a seam.
@@ -78,6 +80,8 @@ const SCRIPT_PICKER_BOX = { width: 300, height: 380 };
 const RUN_REQUEST_STORE = "terminals.runScript";
 const RUN_REQUEST_MS = 250;
 const RUN_REQUEST_KEEP_MS = 10_000;
+// The view menu's Collapse all, handed to the list copy (which owns the folds): { id }.
+const FOLD_ALL_REQUEST_STORE = "terminals.foldAll";
 // localStorage: the folded groups' ids.
 const FOLDED_STORE = "terminals.folded";
 // The row menu: 4px padding around 28px items and one 9px divider.
@@ -224,7 +228,11 @@ export default class Running extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
     // The run requests already there were for an earlier list.
     this.handledRun = shared(RUN_REQUEST_STORE)?.id ?? null;
-    cx.timer.every(RUN_REQUEST_MS, (cx) => this.handleRunRequest(cx));
+    this.handledFoldAll = shared(FOLD_ALL_REQUEST_STORE)?.id ?? null;
+    cx.timer.every(RUN_REQUEST_MS, (cx) => {
+      this.handleRunRequest(cx);
+      this.handleFoldAllRequest(cx);
+    });
     this.ports = {}; // terminal -> listening ports
     this.roots = {}; // terminal -> its own process id (its shell), from hc get
     this.isRefreshingPorts = false; // a slow look is not stacked on by the next tick
@@ -560,25 +568,27 @@ export default class Running extends View {
     try { localStorage.setItem(FOLDED_STORE, JSON.stringify([...this.folded])); } catch { /* folds are a convenience */ }
   }
 
-  // Next to the view button: folds every group the view shows, or opens them all when all are
-  // folded already.
-  /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup[]} groups */
-  foldAllButton(t, groups) {
-    // The state reads only what shows (not what sits in a folded group); the click acts on everything.
+  // The view menu's Collapse all: every group the view shows, or Expand all when all are folded
+  // already. The state reads only what shows (not what sits in a folded group); the fold acts on everything.
+  /** @param {import("./groupTerminals.js").TerminalGroup[]} groups */
+  getFoldAll(groups) {
     const ids = getTerminalFoldIds({ groups });
     const shownIds = getTerminalFoldIds({ groups, folded: this.folded });
-    const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
-    return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
-      .on_click((_e, cx) => {
-        for (const id of ids) {
-          if (isAllFolded) this.folded.delete(id);
-          else this.folded.add(id);
-        }
-        this.saveFolded();
-        cx.notify();
-      })
-      .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
+    return { ids, isAllFolded: shownIds.length > 0 && shownIds.every((id) => this.folded.has(id)) };
+  }
+
+  // A Collapse all the view menu handed over: on what the last render drew.
+  handleFoldAllRequest(cx) {
+    const request = shared(FOLD_ALL_REQUEST_STORE);
+    if (!request?.id || request.id === this.handledFoldAll) return;
+    this.handledFoldAll = request.id;
+    const { ids, isAllFolded } = this.foldAll ?? { ids: [], isAllFolded: false };
+    for (const id of ids) {
+      if (isAllFolded) this.folded.delete(id);
+      else this.folded.add(id);
+    }
+    this.saveFolded();
+    cx.notify();
   }
 
   // A group and what is under it, as the view draws it; folded, its header only.
@@ -679,11 +689,16 @@ export default class Running extends View {
     openOverlay({ mod: "gh44-running", kind: "popup", ...SCRIPT_PICKER_BOX, at, props: { scriptPicker: true } });
   }
 
-  // The view menu, as the agents list's: a titled list, a check on the current view. ⌃1 to ⌃3 pick
-  // one while it is open.
+  // The view menu, as the agents list's: a titled list, a check on the current view, then Collapse
+  // all when something folds (the list runs it). ⌃1 to ⌃3 pick one while it is open.
   renderViewMenu(t) {
     const current = getTerminalsLayout(shared(TERMINALS_LAYOUT_STORE));
     const choices = getLayoutChoices();
+    const { canFold = false, isAllFolded = false } = typeof props().viewMenu === "object" ? props().viewMenu : {};
+    const handleFoldAll = () => {
+      setShared(FOLD_ALL_REQUEST_STORE, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+      closeOverlay(props().overlay);
+    };
     /** @param {import("./groupTerminals.js").TerminalsLayout} id */
     const pick = (id) => {
       setShared(TERMINALS_LAYOUT_STORE, id);
@@ -697,20 +712,29 @@ export default class Running extends View {
         else if (choice) pick(choice.id);
         cx.stop_propagation();
       })
-      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group"))
+      .child(div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child("Group terminals"))
       .children(choices.map((c) => h_flex().id(`view-${c.id}`).h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
         .cursor_pointer().hover((x) => x.bg(t.hover))
         .on_click(() => pick(c.id))
         .child(h_flex().w(14).flex_none().justify_center().when(c.id === current, (el) => el.child(svg(icon("tick")).size(13).text_color(t.accent))))
         .child(div().flex_1().child(c.label))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${c.shortcut}`))));
+        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${c.shortcut}`))))
+      .when(canFold, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border))
+        .child(h_flex().id("view-fold-all").h(26).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+          .cursor_pointer().hover((x) => x.bg(t.hover))
+          .on_click(handleFoldAll)
+          .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(13).text_color(t.dim)))
+          .child(div().flex_1().child(isAllFolded ? "Expand all" : "Collapse all"))));
   }
 
-  // Opens the view menu under the view button (its box comes from its mouse down).
+  // Opens the view menu under the view button (its box comes from its mouse down), with Collapse
+  // all's state from the last render.
   openViewMenu() {
     const box = this.viewAnchor;
     const at = box ? { x: Math.max(0, box.left + box.width - VIEW_MENU_BOX.width), y: box.top + box.height + 4 } : "pointer";
-    openOverlay({ mod: "gh44-running", kind: "popup", ...VIEW_MENU_BOX, at, props: { viewMenu: true } });
+    const canFold = (this.foldAll?.ids.length ?? 0) > 0;
+    const height = VIEW_MENU_BOX.height + (canFold ? VIEW_MENU_FOLD_PX : 0);
+    openOverlay({ mod: "gh44-running", kind: "popup", ...VIEW_MENU_BOX, height, at, props: { viewMenu: { canFold, isAllFolded: Boolean(this.foldAll?.isAllFolded) } } });
   }
 
   // The sidebar's rail: one icon per terminal, its tab on click.
@@ -747,22 +771,21 @@ export default class Running extends View {
     const label = getLayoutChoices().find((c) => c.id === layoutId)?.label ?? "";
     const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
     const groups = groupTerminals({ rows, layout: layoutId, spaces: groupSpaces(), machines });
+    this.foldAll = this.getFoldAll(groups);
     const header = h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center()
       .child(h_flex().id("running-header").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
         .on_click(() => toggleSectionFold())
         .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
         .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Terminals"))
-        .child(div().flex_none().text_size(11.5).text_color(t.unknown).child(`· ${label}`))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(rows.length))))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${label}`)))
       .child(div().id("run-script-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Run script…")
+        .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Run script")
         .on_mouse_down("left", (e, cx) => {
           this.scriptAnchor = toPartBox(e);
           cx.stop_propagation();
         })
         .on_click(() => this.openScriptPicker())
         .child(svg(icon("plus")).size(14)))
-      .child(this.foldAllButton(t, groups))
       .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
         .cursor_pointer().hover((x) => x.bg(t.hover).text_color(t.foreground)).tooltip("Group terminals")
         .on_mouse_down("left", (e, cx) => {

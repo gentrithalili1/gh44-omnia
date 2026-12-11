@@ -1,4 +1,4 @@
-// Recently closed (closed.js): the clock's list of closed Claude agents, Reopen, Remove from list and
+// Recently closed (closed.js): the view menu's list of closed Claude agents, Reopen, Remove from list and
 // the close toast's Undo. Mixed into the Agents view (main.js).
 
 import { div, svg } from "gpui-kit";
@@ -16,8 +16,7 @@ import {
 } from "./common.js";
 import { getMenuBox } from "./menuBoxes.js";
 
-// The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
-const CLOSED_LIT_ALPHA = "38";
+// The band's background, as hex alpha on the accent: 7%.
 const CLOSED_BAND_ALPHA = "12";
 // Reopen: how long a reopened lead's pane gets to show (its tab is where its agents open), how
 // often it is looked for, and how long a row says Resuming before it gives up waiting (ms).
@@ -40,7 +39,7 @@ const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on it
 export class ClosedListMethods {
   // ── Recently closed ──
 
-  // One read at a time: the poll, a close, an Undo and the clock share the one in flight.
+  // One read at a time: the poll, a close, an Undo and the view menu share the one in flight.
   // isFresh: a read that starts after this call, chained after the one in flight (a close needs one
   // that sees the session finished).
   /** @param {{ isFresh?: boolean }} [params] @returns {Promise<void>} */
@@ -89,19 +88,6 @@ export class ClosedListMethods {
     localStorage.setItem(CLOSED_VIEW_KEY, isOn ? "1" : "0");
     if (isOn) cx.spawn(async (cx) => { await this.loadClosed(); cx.notify(); });
     cx.notify();
-  }
-
-  // First in the header: the clock; lit while the closed list shows.
-  /** @param {any} t */
-  closedButton(t) {
-    const isOn = this.isClosedView;
-    const lit = `${t.accent}${CLOSED_LIT_ALPHA}`;
-    return div().id("closed-button").size(22).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(isOn ? t.accent : t.dim).when(isOn, (e) => e.bg(lit))
-      .cursor_pointer().hover((s) => (isOn ? s.bg(lit) : s.bg(t.hover).text_color(t.foreground)))
-      .tooltip(isOn ? "Back to the agents" : "Recently closed")
-      .on_click((_e, cx) => this.setClosedView({ isOn: !isOn, cx }))
-      .child(svg(icon("clock")).size(14));
   }
 
   // Under the header while the closed list shows: what it is, in which view, and × back.

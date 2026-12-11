@@ -6,6 +6,8 @@ export const COLORS_STORE = "space.colors";
 // localStorage keys: machines being reconnected, and the folded machine groups.
 export const RECONNECTING_STORE = "machines.reconnecting";
 export const FOLDED_STORE = "machines.folded";
+// shared(): the machine menu's Collapse all, handed to the list copy ({ id }), which owns the folds.
+export const FOLD_ALL_REQUEST = "spaces.foldAll";
 export const MONO_FONT = "Lilex";
 export const icon = (name) => `mods/gh44-spaces/icons/${name}.svg`;
 export const chromeIcon = (name) => `mods/workspace-chrome/${name}.svg`;

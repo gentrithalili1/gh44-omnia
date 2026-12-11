@@ -8,8 +8,8 @@ import { getCustomViewId, getViewChoices, AGENTS_LAYOUT_STORE } from "./groupAge
 import { addSection, getCloseAllPrompt, getPlaceMenuItems, getSectionChoices } from "./views.js";
 import { AGENT_NAME_LABEL } from "./names.js";
 import { getMenuStep } from "./newAgent.js";
-import { MONO_FONT, icon, isLocal, request, readModel } from "./common.js";
-import { MENU_ROW, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX } from "./menuBoxes.js";
+import { MONO_FONT, icon, isLocal, request, readModel, stop } from "./common.js";
+import { MENU_ROW, getMenuBox, VIEW_MENU_ROW, VIEW_MENU_PAD, VIEW_MENU_INSET, SECTION_PICKER_BOX, VIEW_SHEET_BOX } from "./menuBoxes.js";
 import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable } from "./viewStore.js";
 
 // Close all's question: a line and its buttons.
@@ -26,30 +26,41 @@ export class MenusMethods {
   // ── Popups ──
 
   // The view menu, as the Omnia panel's menus: a titled list, a check on the current view; the
-  // built-in views, then a Custom group with the custom views, Edit view… and "+ New view…"; then
-  // Recently closed and Collapse all, which the list runs (request). ⌃1 to ⌃9 pick a view while it is open.
+  // built-in views, then a line, the custom views (each with a pen that opens its Edit view sheet)
+  // and "+ New view…"; then Recently closed and Collapse all, which the list runs (request).
+  // ⌃1 to ⌃9 pick a view while it is open.
   renderViewMenu(t) {
     const current = currentLayout();
     const choices = getViewChoices(agentViews());
-    const { editViewId = null, isClosed = false, canFold = false, isAllFolded = false } = typeof props().viewMenu === "object" ? props().viewMenu : {};
+    const { isClosed = false, canFold = false, isAllFolded = false } = typeof props().viewMenu === "object" ? props().viewMenu : {};
     const pick = (id) => { setShared(AGENTS_LAYOUT_STORE, id); closeOverlay(props().overlay); };
     /** @param {Record<string, unknown>} action */
     const send = (action) => { closeOverlay(props().overlay); request(action); };
     const handleNewView = () => send({ kind: "editView", viewId: null });
-    const title = (/** @type {string} */ text) => div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child(text);
-    /** @param {{ id: string, label: string, mark: any, shortcut: number | null, onPick: () => void }} params */
-    const item = ({ id, label, mark, shortcut, onPick }) => h_flex().id(id).h(VIEW_MENU_ROW).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
+    const title = (/** @type {string} */ text) => div().px(VIEW_MENU_INSET).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child(text);
+    const shortcutEl = (/** @type {number} */ n) => div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${n}`);
+    /** @param {{ id: string, label: string, mark: any, shortcut: number | null, onPick: () => void, trail?: any }} params */
+    const item = ({ id, label, mark, shortcut, onPick, trail = null }) => h_flex().id(id).h(VIEW_MENU_ROW).px(VIEW_MENU_INSET).gap(8).items_center().rounded(5).text_color(t.foreground)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(onPick)
       .child(h_flex().w(14).flex_none().justify_center().when(Boolean(mark), (el) => el.child(mark)))
       .child(div().flex_1().truncate().child(label))
-      .when(shortcut !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(`⌃${shortcut}`)));
+      .when(Boolean(trail), (el) => el.child(trail))
+      .when(shortcut !== null, (el) => el.child(shortcutEl(/** @type {number} */ (shortcut))));
     /** @param {ReturnType<typeof getViewChoices>[number]} c */
     const choiceItem = (c) => item({
       id: `view-${c.id}`, label: c.label, shortcut: c.shortcut, onPick: () => pick(c.id),
       mark: c.id === current ? svg(icon("tick")).size(13).text_color(t.accent) : null,
+      trail: c.isCustom ? editButton(c.id) : null,
     });
-    return v_flex().id("view-menu").track_focus(this.handle).w_full().p(4).bg(t.popover).text_size(12.5)
+    // A custom view's pen: its Edit view sheet, without picking the view.
+    const editButton = (/** @type {string} */ layoutId) => div().id(`view-edit-${layoutId}`).size(20).flex_none().flex().items_center().justify_center()
+      .rounded(4).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground)).tooltip("Edit view")
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); send({ kind: "editView", viewId: getCustomViewId(/** @type {any} */ (layoutId)) }); })
+      .child(svg(icon("pen")).size(12));
+    const line = () => div().mx(VIEW_MENU_INSET - 1).my(4).h(1).bg(t.border);
+    return v_flex().id("view-menu").track_focus(this.handle).w_full().p(VIEW_MENU_PAD).bg(t.popover).text_size(12.5)
       .on_key_down((e, cx) => {
         const n = Number(e.key);
         const choice = choices.find((c) => c.shortcut === n);
@@ -59,13 +70,10 @@ export class MenusMethods {
       })
       .child(title("Group agents"))
       .children(choices.filter((c) => !c.isCustom).map(choiceItem))
-      .child(div().mx(7).my(4).h(1).bg(t.border))
-      .child(title("Custom"))
+      .child(line())
       .children(choices.filter((c) => c.isCustom).map(choiceItem))
-      .when(editViewId !== null, (el) => el.child(item({ id: "view-edit", label: "Edit view…", shortcut: null, mark: svg(icon("pen")).size(13).text_color(t.dim),
-        onPick: () => send({ kind: "editView", viewId: editViewId }) })))
       .child(item({ id: "view-new", label: "New view…", shortcut: null, onPick: handleNewView, mark: svg(icon("plus")).size(13).text_color(t.dim) }))
-      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(line())
       .child(item({ id: "view-closed", label: isClosed ? "Back to the agents" : "Recently closed", shortcut: null, mark: svg(icon("clock")).size(13).text_color(isClosed ? t.accent : t.dim),
         onPick: () => send({ kind: "closedView", isOn: !isClosed }) }))
       .when(canFold, (el) => el.child(item({ id: "view-fold-all", label: isAllFolded ? "Expand all" : "Collapse all", shortcut: null,

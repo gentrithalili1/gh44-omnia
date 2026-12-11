@@ -40,7 +40,7 @@ import {
   REQUEST_STORE, MONO_FONT, LEAD_CROWN, ROW_TEXT, ROW_LABEL_TEXT, icon, chromeIcon, stop, toPartBox, zoom, DRAGGED_OPACITY, UNDO_TOAST_MS, CLOSED_VIEW_KEY,
   CLOSED_HIDDEN_KEY, UNDO_CLOSE_COMMAND, isCrewOn, crownColor, isLocal, toLabeledTerminals, machineName, applyLabels, readModel, groupSpaces,
 } from "./common.js";
-import { MENU_LINE, getMenuBox, VIEW_MENU_ROW, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX } from "./menuBoxes.js";
+import { MENU_LINE, getMenuBox, VIEW_MENU_ROW, VIEW_MENU_PAD, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX } from "./menuBoxes.js";
 import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable, removeView } from "./viewStore.js";
 import { changeNewAgentFile } from "./newAgentFile.js";
 import { IMAGE_FOLDER_PREFIX } from "./imageFolder.js";
@@ -104,16 +104,13 @@ const openPlaceMenu = ({ place, agents, newSection }) => {
     props: { groupMenu: { space: null, machine: null, place, agents, newSection } },
   });
 };
-// The view menu's box with the four built-in views; the Custom group adds a line, its title, a
-// row per custom view, Edit view… (while a custom view shows) and "+ New view…"; then a line,
-// Recently closed and Collapse all (when something folds).
-const VIEW_MENU_BOX = { width: 196, height: 138 };
-const VIEW_MENU_TITLE = 24;
-/** @param {{ customViews: number, isCustom: boolean, canFold: boolean }} params */
-const getViewMenuBox = ({ customViews, isCustom, canFold }) => ({
+// The view menu's box: a title and the four built-in views, a line, a row per custom view and
+// "+ New view…", a line, Recently closed and Collapse all (when something folds), its padding and border.
+const VIEW_MENU_BOX = { width: 196, height: 24 + 4 * VIEW_MENU_ROW + 2 * VIEW_MENU_PAD + 2 };
+/** @param {{ customViews: number, canFold: boolean }} params */
+const getViewMenuBox = ({ customViews, canFold }) => ({
   ...VIEW_MENU_BOX,
-  height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1 + (isCustom ? 1 : 0)) * VIEW_MENU_ROW
-    + MENU_LINE + (1 + (canFold ? 1 : 0)) * VIEW_MENU_ROW,
+  height: VIEW_MENU_BOX.height + MENU_LINE + (customViews + 1) * VIEW_MENU_ROW + MENU_LINE + (1 + (canFold ? 1 : 0)) * VIEW_MENU_ROW,
 });
 const RENAME_BOX = { width: 360, height: 150 };
 // Pasted image folders older than a day in $TMPDIR, only mktemp's omnia-images.* ones: deleted when
@@ -1075,10 +1072,9 @@ export default class Agents extends View {
   openViewMenu() {
     const box = this.viewAnchor;
     const at = box ? { x: Math.max(0, box.left + box.width - VIEW_MENU_BOX.width), y: box.top + box.height + 4 } : "pointer";
-    const editViewId = this.isClosedView ? null : getCustomViewId(currentLayout());
     const canFold = (this.foldAll?.ids.length ?? 0) > 0;
-    const menu = { editViewId, isClosed: Boolean(this.isClosedView), canFold, isAllFolded: Boolean(this.foldAll?.isAllFolded) };
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...getViewMenuBox({ customViews: agentViews().length, isCustom: editViewId !== null, canFold }), at, props: { viewMenu: menu } });
+    const menu = { isClosed: Boolean(this.isClosedView), canFold, isAllFolded: Boolean(this.foldAll?.isAllFolded) };
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...getViewMenuBox({ customViews: agentViews().length, canFold }), at, props: { viewMenu: menu } });
   }
 
   // The Edit view sheet for a custom view. viewId null starts a new view with one empty section,

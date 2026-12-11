@@ -11,6 +11,10 @@ const MENU_FRAME = 10;
 export const getMenuBox = ({ rows, lines }) => ({ width: MENU_WIDTH, height: rows * MENU_ROW + lines * MENU_LINE + MENU_FRAME });
 // A row of the view menu.
 export const VIEW_MENU_ROW = 26;
+// The view menu's padding, and its rows' inset inside it: icons sit as far from the left edge
+// (pad + inset) as the last row's text from the bottom edge (pad + the row's own space).
+export const VIEW_MENU_PAD = 6;
+export const VIEW_MENU_INSET = 6;
 // The Move to section picker: a title, a row per section and Unsorted, a hint line.
 export const SECTION_PICKER_BOX = { width: 240, row: 26, frame: 62 };
 // The Edit view sheet's width: the dialog is as tall as its sections.

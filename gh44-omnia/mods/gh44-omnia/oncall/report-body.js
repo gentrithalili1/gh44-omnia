@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, TextView } from "gpui-base";
 import { theme } from "herdr";
-import { palette, MONO_FONT } from "../ui.js";
+import { palette, MONO_FONT, STRONG_TINT } from "../ui.js";
 import { splitReport } from "./decisions.js";
 
 // Removed lines on red, added on green, file and hunk lines dimmed; one line per row, scrolling sideways.
@@ -14,8 +14,8 @@ const diffBlock = ({ id, lines }) => {
   /** @param {import("./decisions.js").DiffLineKind} kind */
   const look = (kind) => {
     switch (kind) {
-      case "add": return { bg: `${colors.success}26`, color: colors.success };
-      case "remove": return { bg: `${colors.danger}26`, color: colors.danger };
+      case "add": return { bg: `${colors.success}${STRONG_TINT}`, color: colors.success };
+      case "remove": return { bg: `${colors.danger}${STRONG_TINT}`, color: colors.danger };
       case "file": return { bg: null, color: t.dim };
       case "hunk": return { bg: null, color: t.muted };
       case "context": return { bg: null, color: t.foreground };

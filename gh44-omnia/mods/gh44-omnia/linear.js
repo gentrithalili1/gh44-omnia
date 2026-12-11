@@ -6,7 +6,7 @@ import { buildIssueFilter } from "./filters.js";
 import { parseJson } from "./find-program.js";
 import { toMessage } from "./guards.js";
 
-const ISSUE_LIMIT = 100;
+export const ISSUE_LIMIT = 100;
 
 // What a row reads of an issue.
 const ISSUE_FIELDS = `id identifier title url branchName priority createdAt updatedAt

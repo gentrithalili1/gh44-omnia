@@ -14,6 +14,7 @@ import { openMenu } from "./menu-view.js";
 import { openRowDetails } from "./row-details.js";
 import { toGithubLink } from "./github-view.js";
 import { toPullRequestUrl } from "./github.js";
+import { ISSUE_LIMIT } from "./linear.js";
 
 /** @typedef {import("./panel-data.js").IssueItem} IssueItem */
 
@@ -95,7 +96,8 @@ export class LinearViewMethods {
           ...(issue.prUrl ? [{ text: `#${issue.prUrl.split("/").pop()}`, url: issue.prUrl, tip: "Open on GitHub" }] : []),
         ],
         facts: [
-          ...(isPressing && priority ? [priority.label.toLowerCase()] : []),
+          // In its tone, as the details' Priority row names it.
+          ...(isPressing && priority ? [priority.label] : []),
           ...(issue.project ? [issue.project] : []),
           ...(showAssignee ? [issue.assignee ?? UNASSIGNED] : []),
         ],
@@ -110,7 +112,10 @@ export class LinearViewMethods {
     const t = theme();
     const store = STORE.linear;
     const f = getFilters(store);
-    const result = cache.get(this.linearKey)?.result;
+    // While a new filter loads, keep showing the last list.
+    const fresh = cache.get(this.linearKey)?.result;
+    if (fresh) this.lastLinear = fresh;
+    const result = fresh ?? this.lastLinear ?? undefined;
     const items = result?.items ?? [];
     const search = this.linearSearch.value();
     const shown = filterIssues({ items, filters: f, search });
@@ -125,7 +130,7 @@ export class LinearViewMethods {
     ];
     const handleClear = () => { this.linearSearch.set_value(""); setShared(store, { ...LINEAR_DEFAULTS, mine: f.mine }); };
     const state = this.listState({
-      source: cache.get(this.linearKey)?.result, label: "Linear", shownCount: shown.length, onClear: handleClear,
+      source: result, label: "Linear", shownCount: shown.length, onClear: handleClear,
       hasFilters: defs.some((def) => countPicked({ store, def }) > 0) || search.trim() !== "",
     });
     // Notes, headers and rows side by side, so a row's child index is known for scrolling.
@@ -145,9 +150,9 @@ export class LinearViewMethods {
     }
     this.visible.linear = selectable;
     this.scrollToFollowed({ tab: "linear", rows: selectable });
-    if (result?.isCapped) elements.push(this.note({ id: "ln-cap", text: "Showing the 100 most recently updated. Narrow the filters to see more." }));
+    if (result?.isCapped) elements.push(this.note({ id: "ln-cap", text: `Showing the ${ISSUE_LIMIT} most recently updated. Narrow the filters to see more.` }));
     return v_flex().flex_1().min_h(0)
-      .child(v_flex().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
+      .child(v_flex().px(GUTTER - 4).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
         .child(this.searchRow({ store, scopeDef: { title: "Show", field: "mine", isMulti: false, options: LINEAR_SCOPES }, state: this.linearSearch, defs })))
       .child(this.list({ id: "ln-list", state, notes, entries: elements }));
   }

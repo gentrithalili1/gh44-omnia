@@ -14,6 +14,8 @@ The layout's **Omnia panel** (the `gh44-omnia` mod) lists your tickets and PRs. 
 
 Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh44-brain](https://github.com/gentrithalili1/gh44-brain). A row without an installed skill shows `open`, which opens the PR or ticket.
 
+The **GitHub** tab shows the PRs of the active space's repo. Click the repo name above the list, or run **Switch GitHub repo** from the command palette, to pick any repo your open spaces work in. **Back to** returns to the active space's repo. Turn off **Follow the active space** in ⚙ settings › GitHub to keep the picked repo when you switch spaces.
+
 A repo can bring its own skills. With a terminal in the repo focused, **+ Add action** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
 The **Overview** tab follows the focused agent. Its header shows two lines under the tab and branch. The goal comes from one haiku run over your last prompts, made again only when the task changes. The live line, made without AI, says what the agent does this moment ("Editing context/view.js", "Running tests", "Waiting on omnia-rule-hook"), the question it needs you for, or "Idle · last: ..." with what it finished. A spinner shows only while it works. Below it are your prompts and the agent's links.

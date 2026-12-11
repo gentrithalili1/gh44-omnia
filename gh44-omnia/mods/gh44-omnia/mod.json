@@ -1,1 +1,1 @@
-{ "place": "none", "focusable": true, "title": "Omnia" }
+{ "place": "none", "focusable": true, "title": "Omnia", "palette": [{ "title": "Switch GitHub repo", "command": "gh44-omnia.github-repo", "words": "github repo repository pull requests prs switch pick space" }] }

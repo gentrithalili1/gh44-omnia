@@ -132,6 +132,14 @@ export class CommandMethods {
       run("layout.select", { stack: "panel-body", child: "omnia" });
       run("layout.show", { id: "panel" });
     }
+    // `herdr-app do gh44-omnia.github-repo` (command palette): the GitHub tab, with its repo picker open.
+    if (command === "github-repo" && getPanelSettings().shouldShowGithub) {
+      setShared(STORE.tab, "github");
+      this.settingsView.close();
+      run("layout.select", { stack: "panel-body", child: "omnia" });
+      run("layout.show", { id: "panel" });
+      this.openRepoPicker({ isCentered: true });
+    }
     // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
     // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
     if (command === "settings") this.settingsView.open({ cx });

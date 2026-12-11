@@ -2147,7 +2147,7 @@ export class NewAgentBoxMethods {
         .child(this.agentIcon(t, { program, isChild: true, size: SUB_AGENT_ICON }))
         .child(div().flex_none().text_color(t.foreground).child("New agent"))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child("· this one"));
-      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
+      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14, guide: 2, reachUp: 0 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
     });
     const hasLeads = leadNodes.length > 0;
     const isEmpty = leadCount === 0 && !this.typeSearch.value().trim();
@@ -2159,7 +2159,7 @@ export class NewAgentBoxMethods {
         .child(div().flex_none().text_size(11).text_color(t.unknown).child("reports to it, opens beside it")));
     // Each lead is a child of the list on its own (the tree line runs on through the next), so ↑↓
     // can scroll it into view.
-    const leadRows = leadNodes.map((n, i) => this.kids([n], { color: t.dim, indent: 14, isContinued: i < leadNodes.length - 1 }));
+    const leadRows = leadNodes.map((n, i) => this.kids([n], { color: t.dim, indent: 14, guide: 2, reachUp: 0, isContinued: i < leadNodes.length - 1 }));
     const before = [
       ...types,
       ...(types.length && (hasLeads || isEmpty) ? [div().h(1).flex_none().my(4).mx(2).bg(t.border)] : []),

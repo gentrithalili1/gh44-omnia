@@ -7,7 +7,7 @@ import { run, openOverlay, hc, shared } from "herdr";
 import { familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
 import { getMachineLabel } from "./machineNames.js";
-import { RECONNECTING_STORE, FOLDED_STORE, icon, chromeIcon, MONO_FONT, RAIL_CELL, isCrewOn } from "./spaceParts.js";
+import { RECONNECTING_STORE, FOLDED_STORE, icon, MONO_FONT, RAIL_CELL, isCrewOn } from "./spaceParts.js";
 
 export const machineHeader = {
   rebuilt(machine) {
@@ -59,13 +59,14 @@ export const machineHeader = {
 
   /** @param {{ t: any, m: string | null, collapsed: boolean, machine: any, repair: any, connected: boolean, rebuilt: boolean, login: string | null, folded: boolean }} params */
   machineHead({ t, m, collapsed, machine, repair, connected, rebuilt, login, folded }) {
-    const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", tier: "header", isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(13).flex_none().text_color(t.dim);
+    // The agents and terminals lists' machine header: its icon at the row tier, the name 13 semibold.
+    const machineIcon = isCrewOn() ? familyIcon(t, { kind: m ? "remote" : "machine", tier: "row", isActive: connected }) : svg(icon(m ? "server" : "laptop")).size(12).flex_none();
     const label = getMachineLabel({ names: shared(SHARED_KEYS.machineNames), machine: m });
     const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.background).bg(connected ? t.ansi2 : t.dim);
     // A machine's header: fold chevron, its icon, its name (the address beside a given name),
     // connected dot. Click folds; right-click: New space, New agent and Rename machine.
-    return h_flex().id(`machine-${m ?? "local"}`).h(26).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
-      .text_size(12).text_color(t.muted)
+    return h_flex().id(`machine-${m ?? "local"}`).h(24).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
+      .text_size(13).text_color(t.muted)
       .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
       .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
       .cursor_pointer()
@@ -95,18 +96,6 @@ export const machineHeader = {
             .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
             .child(repair?.busy ? "Connecting…" : "Connect"))))
         .child(div().flex_1()));
-  },
-
-  // The row under an empty machine: New space there.
-  /** @param {{ t: any, m: string | null, collapsed: boolean }} params */
-  machineEmpty({ t, m, collapsed }) {
-    return h_flex().id(`machine-new-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 28).gap(7).items_center().rounded(6)
-      .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_click(() => run("space.new", { machine: m ?? "" }))
-      .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
-        .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
-          .child(svg(chromeIcon("plus")).size(10))))
-      .when(!collapsed, el => el.child(svg(chromeIcon("plus")).size(12)).child("New space there"));
   },
 
   // Under a machine that needs a login: the command to run, with Copy.

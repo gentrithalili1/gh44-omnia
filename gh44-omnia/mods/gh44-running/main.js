@@ -148,15 +148,16 @@ function toggleSectionFold() {
 const isCrewOn = () => isOmniaIconsShown();
 // With Omnia icons a row's terminal takes the row tier and its space the inline tier (crew.js CREW_TIERS).
 
-// The program's icon from the app's program table, else a small server (an idle shell: a terminal).
+// The program's icon from the app's program table, else a server (an idle shell: a terminal), as big
+// as an agent's icon.
 // With Omnia icons a shell is a terminal: bright with a blinking cursor while it runs, dim at its prompt.
 function programIcon(program, color, isRunning = false) {
   if (isCrewOn() && program?.shell) {
     const t = theme();
     return familyIcon(t, { kind: "terminal", tier: "row", color: isRunning ? t.foreground : t.dim, isActive: isRunning });
   }
-  if (!program?.icon) return svg(icon(program?.shell ? "terminal" : "server")).size(12).flex_none().text_color(color);
-  return program.tint ? svg(program.icon).size(12).flex_none().text_color(color) : image(program.icon).w(12).h(12).flex_none();
+  if (!program?.icon) return svg(icon(program?.shell ? "terminal" : "server")).size(ROW_ICON).flex_none().text_color(color);
+  return program.tint ? svg(program.icon).size(ROW_ICON).flex_none().text_color(color) : image(program.icon).w(ROW_ICON).h(ROW_ICON).flex_none();
 }
 
 // A name on the pane, which the row shows first; empty: the program's own title again. The tab
@@ -463,8 +464,9 @@ export default class Running extends View {
   /** @param {any} t @param {import("./running.js").RunningRow} r @param {{ isCross: boolean }} params */
   row(t, r, { isCross }) {
     return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4).pr(10).mr(6).gap(9).items_center().rounded(6).cursor_pointer()
+      // The selected row keeps its fill on hover, as in Spaces.
       .when(r.isFocused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .when(!r.isFocused, (el) => el.hover((s) => s.bg(t.hover)))
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .on_mouse_down("right", () => this.openMenu(r))
@@ -546,7 +548,7 @@ export default class Running extends View {
   // name, count; a click folds its group. Quiet: terminals carry the weight.
   /** @param {any} t @param {import("./groupTerminals.js").TerminalGroup} g @param {{ mark: any, isMachine?: boolean }} params */
   header(t, g, { mark, isMachine = false }) {
-    return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.toggleFold({ id: g.id, cx }))
@@ -741,7 +743,7 @@ export default class Running extends View {
   compactRow(t, r) {
     return h_flex().flex_none().justify_center().child(h_flex().id(`run-${r.pane}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(r.isFocused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover)).tooltip(r.title)
+      .when(!r.isFocused, (el) => el.hover((s) => s.bg(t.hover))).tooltip(r.title)
       .on_click(() => run("pane.focus", { pane: r.pane }))
       .child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning))
       .when(r.isRunning, (el) => el.child(div().absolute().right(4).bottom(5).size(6).rounded(3).bg(t.ansi2))));

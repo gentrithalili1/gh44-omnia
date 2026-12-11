@@ -56,8 +56,10 @@ import { ViewSheetMethods } from "./viewSheet.js";
 const AGENT_ICON = 16;
 // The status mark's sizes (px): a group header's (as before) and the bigger one an agent's icon wears
 // as its badge, so working's spinner is easy to spot. box: the mark's slot, its centre the badge's.
+// The ! is one size everywhere (the Spaces row's too), on NEEDS_ALPHA of the blocked colour.
 const STATUS_MARK = { box: 16, spinner: 12, dot: 9, bang: 16, bangText: 12 };
-const BADGE_MARK = { box: 16, spinner: 15, dot: 11, bang: 17, bangText: 13 };
+const BADGE_MARK = { box: 16, spinner: 15, dot: 11, bang: 16, bangText: 12 };
+const NEEDS_ALPHA = "40";
 // The badge's slot off the icon's bottom right: its centre 2px right of the icon's edge, on its bottom.
 const BADGE_RIGHT = -10;
 const BADGE_BOTTOM = -8;
@@ -612,7 +614,7 @@ export default class Agents extends View {
     const mark = (() => {
       switch (a.status) {
         case "working": return svg(chromeIcon("spinner")).size(m.spinner).text_color(t.working).spin(900);
-        case "blocked": return div().size(m.bang).rounded(5).bg(`${t.blocked}40`).text_size(m.bangText).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+        case "blocked": return div().size(m.bang).rounded(5).bg(`${t.blocked}${NEEDS_ALPHA}`).text_size(m.bangText).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
         case "done": return div().size(m.dot).rounded(m.dot).bg(t.done);
         default: return div().size(m.dot).rounded(m.dot).border(1).border_color(t.muted);
       }
@@ -691,7 +693,7 @@ export default class Agents extends View {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const place = section ? { viewId: section.viewId, sectionId: section.sectionId } : null;
     const isOpen = !this.folded.has(g.id);
-    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t,
+    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6), t,
       { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -841,8 +843,10 @@ export default class Agents extends View {
     const hidden = isLeadRow ? r.children : [];
     const hiddenCount = hidden.length + subs.length;
     const box = this.rowBox(`row-${address}`, isFoldable)
+      // The selected row keeps its fill on hover, as in Spaces.
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(!this.drag, (e) => e.cursor_pointer())
+      .when(!this.drag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(this.drag?.address === address, (e) => e.opacity(DRAGGED_OPACITY))
       .on_mouse_down("left", this.dragSource(address));
     const el = box
@@ -939,11 +943,12 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
       .text_size(ROW_TEXT).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(!this.drag, (e) => e.cursor_pointer())
+      .when(!this.drag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.openAgentMenu(lead.address)))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
@@ -1046,7 +1051,7 @@ export default class Agents extends View {
       .text_size(ROW_TEXT)
       .relative()
       .when(on, (el) => el.bg(t.selected))
-      .when(!this.drag, (e) => e.hover((x) => x.bg(t.hover)))
+      .when(!this.drag && !on, (e) => e.hover((x) => x.bg(t.hover)))
       .when(this.drag?.address === k.address, (e) => e.opacity(DRAGGED_OPACITY))
       .when(this.settle?.address === k.address, (e) => e.child(this.settleMark(t, k.address)))
       .on_mouse_down("left", this.dragSource(k.address));
@@ -1155,7 +1160,7 @@ export default class Agents extends View {
     const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
       .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .when(!a.focused, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
     const rows = collapsed

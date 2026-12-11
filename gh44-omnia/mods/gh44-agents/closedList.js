@@ -406,7 +406,7 @@ export class ClosedListMethods {
     const lead = g.lead;
     const a = closed.byAddress.get(lead.address);
     const isOpen = !this.folded.has(g.id);
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .text_size(ROW_TEXT).text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(lead.address))
       .when(Boolean(a), (e) => e.on_mouse_down("right", () => a && this.openClosedMenu({ a, count: this.reopenCount({ closed, address: lead.address, isLead: true }) })))

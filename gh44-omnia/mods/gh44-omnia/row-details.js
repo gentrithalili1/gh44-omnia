@@ -7,18 +7,16 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay } from "herdr";
 import { icon, palette, MONO_FONT } from "./ui.js";
-import { dialogHeader, dialogSection, dialogFooter, toneText, toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT } from "./controls.js";
+import {
+  button, dialogHeader, dialogSection, dialogFooter, factRow, toneText, toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT, DIALOG_WIDTH, DIALOG_WIDE_WIDTH, FACT_ROW_HEIGHT, HOVER_OPACITY,
+} from "./controls.js";
 import { reportBody } from "./oncall/report-body.js";
 
 export const ROW_DETAILS_DIALOG = "row-details";
-const DIALOG_WIDTH = 540;
 const DIALOG_MAX_HEIGHT = 700;
 // A row with a report opens wide and tall, for the report to read.
-const REPORT_DIALOG_WIDTH = 760;
 const REPORT_DIALOG_HEIGHT = 800;
 const ACTION_ROW_HEIGHT = 32;
-const FACT_ROW_HEIGHT = 22;
-const FACT_LABEL_WIDTH = 96;
 
 // links: pages to open (a link entry, url null, is left out). reportPath: an On-call row's triage
 // report. listTab: the panel tab the row is on when not its case's tab (an Overview row).
@@ -49,7 +47,7 @@ const getDialogHeight = (details) => {
 
 /** @param {RowDetailsProps} details */
 export const openRowDetails = (details) => openOverlay({
-  mod: "gh44-omnia", kind: "dialog", width: details.reportPath ? REPORT_DIALOG_WIDTH : DIALOG_WIDTH, height: getDialogHeight(details), props: { dialog: ROW_DETAILS_DIALOG, details },
+  mod: "gh44-omnia", kind: "dialog", width: details.reportPath ? DIALOG_WIDE_WIDTH : DIALOG_WIDTH, height: getDialogHeight(details), props: { dialog: ROW_DETAILS_DIALOG, details },
 });
 
 export class RowDetailsDialog {
@@ -107,13 +105,13 @@ export class RowDetailsDialog {
       tone: holder.tone, iconName: holder.icon, tip: holder.tip, title,
       kicker: h_flex().min_w(0).gap(5).items_center().text_size(12).text_color(t.dim)
         .child(div().id("details-ref").flex_none().font_family(MONO_FONT).text_color(page ? t.accent : t.muted)
-          .when(Boolean(page), (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).tooltip(page?.label ?? "")
+          .when(Boolean(page), (el) => el.cursor_pointer().hover((s) => s.opacity(HOVER_OPACITY)).tooltip(page?.label ?? "")
             .on_click((_e, cx) => cx.open_url(page?.url ?? "")))
           .child(ref))
         .children(rest.map((part) => div().min_w(0).truncate().child(`· ${part}`))),
       subtitle: h_flex().gap(4).text_size(12).text_color(t.dim)
-        .child("Case:")
-        .child(div().font_semibold().text_color(toneText({ tone: holder.tone })).child(caseLabel)),
+        .child("Case ·")
+        .child(div().text_color(toneText({ tone: holder.tone })).child(caseLabel)),
     });
   }
 
@@ -121,7 +119,7 @@ export class RowDetailsDialog {
   actionRow({ id, iconName, iconColor, onClick }) {
     const t = theme();
     return h_flex().id(`details-action-${id}`).h(ACTION_ROW_HEIGHT).flex_none().px(8).gap(8)
-      .items_center().rounded(5).cursor_pointer().text_size(12.5).text_color(t.foreground)
+      .items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.foreground)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.handleAction(() => onClick(cx)))
       .child(svg(icon(iconName)).size(11).flex_none().text_color(iconColor));
@@ -146,30 +144,24 @@ export class RowDetailsDialog {
     const parts = fact.parts ?? [];
     const value = h_flex().id(`details-fact-${fact.label}`).flex_1().min_w(0).gap(4).items_center().text_color(color)
       .when(fact.isMono, (el) => el.font_family(MONO_FONT))
-      .when(fact.url !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(0.8)).tooltip("Open")
+      .when(fact.url !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(HOVER_OPACITY)).tooltip("Open")
         .on_click((_e, cx) => cx.open_url(fact.url ?? "")))
       .when(parts.length === 0, (el) => el.child(div().min_w(0).truncate().child(fact.value)))
       .children(parts.map((part, i) => div().id(`details-fact-${fact.label}-${i}`).flex_none().font_family(MONO_FONT).text_color(toColor(part.tone)).child(part.text)))
       .when(fact.url !== null, (el) => el.child(svg(icon("link")).size(11).flex_none().text_color(t.accent)));
-    return h_flex().h(FACT_ROW_HEIGHT).flex_none().items_center().text_size(12.5)
-      .child(div().w(FACT_LABEL_WIDTH).flex_none().text_color(t.dim).child(fact.label))
-      .child(value);
+    return factRow({ id: `details-fact-row-${fact.label}`, label: fact.label, value });
   }
 
   reportRow() {
     const t = theme();
-    if (this.report === null) return div().text_size(12.5).text_color(t.dim).child("Loading the report…");
+    if (this.report === null) return div().text_size(12).text_color(t.dim).child("Loading the report…");
     return div().text_size(13).child(reportBody({ id: "details-report", text: this.report }));
   }
 
   footer() {
-    const t = theme();
     return dialogFooter({
-      left: h_flex().id("details-edit-case").gap(5).items_center().text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
-        .on_click(() => this.handleAction(() => this.onEditCase()))
-        .child(svg(icon("settings")).size(12))
-        .child("Edit this case"),
-      buttons: [div().text_size(12).text_color(t.dim).child("↵ runs the row's button · Esc to close")],
+      hint: "↵ runs the row's button",
+      buttons: [button({ id: "details-edit-case", label: "Edit this case…", onClick: () => this.handleAction(() => this.onEditCase()) })],
     });
   }
 

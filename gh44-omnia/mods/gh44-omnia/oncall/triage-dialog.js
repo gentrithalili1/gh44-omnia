@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { theme, props, openOverlay, closeOverlay, shared, setShared, run, spaces, appHome } from "herdr";
 import { stop } from "../ui.js";
-import { button, dialogHeader, dialogSection, dialogFooter, fieldBox, selectButton } from "../controls.js";
+import { button, dialogHeader, dialogSection, dialogFooter, fieldBox, selectButton, DIALOG_WIDTH, FACT_LABEL_WIDTH } from "../controls.js";
 import { loadInstalledSkills, loadRepoSkills } from "../actions.js";
 import { BUILT_IN_TRIAGE_SKILL } from "./config.js";
 import { buildTriagePrompt, getTriageTabName } from "./decisions.js";
@@ -14,8 +14,7 @@ import { loadOncallConfig } from "../data.js";
 export const ONCALL_TRIAGE_DIALOG = "oncall-triage";
 // The skill select's pick, read back on every render.
 const SKILL_SELECT = "omnia.oncall.manualTriageSkill";
-const DIALOG_SIZE = { width: 600, height: 380 };
-const FIELD_LABEL_WIDTH = 64;
+const DIALOG_SIZE = { width: DIALOG_WIDTH, height: 380 };
 const NOTE_HEIGHT = 96;
 
 export const openOncallTriageDialog = () => openOverlay({ mod: "gh44-omnia", kind: "dialog", ...DIALOG_SIZE, props: { dialog: ONCALL_TRIAGE_DIALOG } });
@@ -96,7 +95,7 @@ export class OncallTriageDialog {
     const t = theme();
     /** @param {{ label: string, control: import("gpui-kit").Element, isTop?: boolean }} params */
     const field = ({ label, control, isTop = false }) => h_flex().gap(8).when(isTop, (el) => el.items_start()).when(!isTop, (el) => el.items_center())
-      .child(div().w(FIELD_LABEL_WIDTH).flex_none().when(isTop, (el) => el.pt(7)).text_size(12).text_color(t.dim).child(label))
+      .child(div().w(FACT_LABEL_WIDTH).flex_none().when(isTop, (el) => el.pt(7)).text_size(12).text_color(t.dim).child(label))
       .child(div().flex_1().min_w(0).child(control));
     const note = div().id("oncall-triage-note").h(NOTE_HEIGHT).rounded(6).border(1).border_color(this.isNoteFocused ? t.accent : t.input).px(8).py(6).bg(t.background)
       .overflow_y_scrollbar().on_mouse_down("left", stop)
@@ -114,9 +113,9 @@ export class OncallTriageDialog {
           ],
         })))
       .child(dialogFooter({
-        left: div().truncate().text_size(11.5).text_color(t.dim).child(this.status === "loading" ? "Loading skills…" : "↵ in the link starts it · Esc to close"),
+        hint: this.status === "loading" ? "Loading skills…" : "↵ in the link starts it",
         buttons: [
-          button({ id: "oncall-triage-cancel", label: "Cancel", onClick: () => closeOverlay(props().overlay) }),
+          button({ id: "oncall-triage-cancel", label: "Cancel", variant: "ghost", onClick: () => closeOverlay(props().overlay) }),
           button({ id: "oncall-triage-submit", label: "Start", variant: this.canSubmit ? "primary" : "normal", onClick: this.canSubmit ? (cx) => this.handleSubmit(cx) : null }),
         ],
       }));

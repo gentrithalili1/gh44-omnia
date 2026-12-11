@@ -3,15 +3,15 @@
 import { div } from "gpui-kit";
 import { v_flex, TextareaState, Textarea } from "gpui-base";
 import { theme, notify, props, openOverlay, closeOverlay, setShared } from "herdr";
-import { palette, stop, MONO_FONT } from "../ui.js";
-import { button, dialogHeader, dialogFooter } from "../controls.js";
+import { stop, MONO_FONT } from "../ui.js";
+import { button, dialogHeader, dialogFooter, DIALOG_WIDE_WIDTH } from "../controls.js";
 import { MAX_DOMAIN_LENGTH } from "./config.js";
 import { loadOncallConfig, saveOncallConfig } from "../data.js";
 
 export const ONCALL_TEXT_DIALOG = "oncall-text";
 // Set to the save time after a save, so the open settings read the config again.
 export const ONCALL_TEXT_SAVED_STORE = "omnia.oncall.textSavedAt";
-const DIALOG_SIZE = { width: 720, height: 600 };
+const DIALOG_SIZE = { width: DIALOG_WIDE_WIDTH, height: 600 };
 
 /** @typedef {"domain" | "summary"} OncallTextField */
 /** @typedef {import("./config.js").OncallConfig} OncallConfig */
@@ -117,9 +117,9 @@ export class OncallTextDialog {
           .overflow_y_scrollbar().on_mouse_down("left", stop)
           .child(Textarea.new(this.input).w_full().h_full().text_size(12).text_color(t.foreground).when(def.isMono, (el) => el.font_family(MONO_FONT)))))
       .child(dialogFooter({
-        left: div().text_size(11.5).text_color(palette(t).warning).child(footerText),
+        hint: footerText || null, hintTone: this.isChanged && this.status !== "saving" ? "warning" : "dim",
         buttons: [
-          button({ id: "oncall-text-cancel", label: "Cancel", onClick: () => closeOverlay(props().overlay) }),
+          button({ id: "oncall-text-cancel", label: "Cancel", variant: "ghost", onClick: () => closeOverlay(props().overlay) }),
           button({ id: "oncall-text-save", label: "Save", variant: canSave ? "primary" : "normal", onClick: canSave ? (cx) => this.handleSave(cx) : null }),
         ],
       }));

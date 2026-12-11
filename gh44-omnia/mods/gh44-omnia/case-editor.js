@@ -8,13 +8,14 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, shared, openOverlay, closeOverlay, run } from "herdr";
 import { icon, palette, splitButtonLook, MONO_FONT, SPLIT_BUTTON_HEIGHT } from "./ui.js";
 import {
-  controlRow, switchMark, actionChip, selectButton, button, listTag, fieldBox, holderStrip, dialogHeader, dialogSection, dialogFooter, toneText,
-  toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT,
+  controlRow, switchMark, actionChip, selectButton, button, iconButton, listTag, fieldBox, holderStrip, dialogHeader, dialogSection, dialogFooter, toneText,
+  toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT, DIALOG_WIDTH,
 } from "./controls.js";
 import {
   setCaseHidden, moveCaseEntry, setCaseRun, getCaseRun, resetCase, addCaseSkill, getDefaultSkill, getCaseActions, getSkillCandidates,
   isValidSkillName, shortSkill, shortRepo, getLinkEntry, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
   OPEN_ENTRY, AFTER_DONE_NOTHING, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, LINK_ENTRIES, RULE_KINDS,
+  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS,
 } from "./settings.js";
 import { getRowAction, getOncallRowAction, getCaseRunPlace, getPullRequestActions, getTicketActions } from "./row-action.js";
 import { PRIORITY_OPTIONS } from "./filters.js";
@@ -39,7 +40,6 @@ import { plural } from "./guards.js";
 /** @typedef {{ tab: Tab, situation: Situation, matches: { count: number, refs: string[] } | null, preview: CasePreview | null }} CaseEditorProps */
 
 export const CASE_EDITOR_DIALOG = "case-editor";
-const DIALOG_WIDTH = 560;
 const DIALOG_MAX_HEIGHT = 720;
 const ENTRY_ROW_HEIGHT = 30;
 const CONTROL_ROW_HEIGHT = 38;
@@ -69,20 +69,21 @@ const OPENS = { github: "opens the PR", linear: "opens the ticket", oncall: "ope
 const OPEN_LINK = { github: { label: "Open in GitHub", icon: "github" }, linear: { label: "Open in Linear", icon: "linear" }, oncall: { label: "Open the report", icon: "oncall" } };
 /** @type {Record<Tab, { id: Situation, label: string }[]>} */
 const SITUATIONS = { github: GITHUB_SITUATIONS, linear: LINEAR_SITUATIONS, oncall: ONCALL_SITUATIONS };
-// Where a case can run, per tab: a PR has no branch to make a worktree from; an issue runs in a
-// tab of this space, in front or in the background.
+// Where a case can run, per tab: a PR has no branch to make a worktree from and runs in a
+// background tab by default (a case saved with "background" reads as that default); an issue runs
+// in a tab of this space, in front or in the background.
 /** @type {Record<Tab, { value: CaseWhere, label: string }[]>} */
 const WHERE_OPTIONS = {
-  github: [{ value: "default", label: "Default: a background tab" }, { value: "here", label: "This space" }, { value: "background", label: "Background tab" }],
+  github: [{ value: "default", label: "Default: Background tab" }, { value: "here", label: "This space" }],
   linear: [
     { value: "default", label: "Default: Where runs go" }, { value: "worktree", label: "New worktree" },
     { value: "here", label: "This space" }, { value: "background", label: "Background tab" },
   ],
-  oncall: [{ value: "default", label: "Default: this space" }, { value: "background", label: "Background tab" }],
+  oncall: [{ value: "default", label: "Default: This space" }, { value: "background", label: "Background tab" }],
 };
 /** @type {Record<Tab, string>} */
 const WHERE_HELP = {
-  github: "Overrides Where runs go for this case.",
+  github: "Where this case's skills run.",
   linear: "Overrides Where runs go for this case.",
   oncall: "Ask and Continue always open in front.",
 };
@@ -229,7 +230,7 @@ export class CaseEditorDialog {
     this.drag = null;
     this.isAdding = false;
     this.isAddRefused = false;
-    this.addInput = InputState.new({ placeholder: "Skill name, as in /name" });
+    this.addInput = InputState.new({ placeholder: SKILL_NAME_PLACEHOLDER });
     this.addInput.on("change", (_e, cx) => { this.isAddRefused = false; cx.notify(); });
     this.addInput.on("submit", (_e, cx) => this.handleAdd({ skill: this.addInput.value(), repo: null, cx }));
     // A new rule being written: its kind, a priority's pick, its action; the value is typed.
@@ -419,7 +420,7 @@ export class CaseEditorDialog {
     const isLineAbove = drag?.to === index;
     const isLineBelow = drag?.to === count && index === count - 1;
     const label = isOpenEntry ? OPEN_LINK[tab].label : entryLabel(entry);
-    return h_flex().id(`case-entry-${entry}`).relative().h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).gap(8).items_center().rounded(5)
+    return h_flex().id(`case-entry-${entry}`).relative().h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).gap(8).items_center().rounded(6)
       .when(isMain, (el) => el.bg(t.raised))
       .when(!drag, (el) => el.hover((s) => s.bg(t.hover)))
       .when(drag?.entry === entry, (el) => el.bg(t.hover))
@@ -437,8 +438,8 @@ export class CaseEditorDialog {
           cx.notify();
         })
         .child(svg(icon("grip")).size(12)))
-      .child(svg(icon(isOpenEntry ? OPEN_LINK[tab].icon : getLinkEntry(entry)?.icon ?? "play")).size(11).flex_none().text_color(isLink ? t.muted : t.accent))
-      .child(h_flex().flex_1().min_w(0).gap(5).items_center().text_size(12.5).when(!isShown, (el) => el.opacity(HIDDEN_OPACITY))
+      .child(svg(icon(isOpenEntry ? OPEN_LINK[tab].icon : getLinkEntry(entry)?.icon ?? "play")).size(11).flex_none().text_color(isLink ? t.muted : t.foreground))
+      .child(h_flex().flex_1().min_w(0).gap(5).items_center().text_size(12).when(!isShown, (el) => el.opacity(HIDDEN_OPACITY))
         .child(div().min_w(0).truncate().text_color(isOpenEntry ? t.muted : t.foreground).child(label))
         .when(Boolean(skill?.repo), (el) => el.child(listTag({ kind: "repo", text: shortRepo(skill?.repo ?? "") })))
         .when(isMain, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child("· main action")))
@@ -454,16 +455,16 @@ export class CaseEditorDialog {
           .child(switchMark({ isOn: isShown })));
   }
 
-  // "+ Add an action to this case", or the field with the skills it can add: the tab's hidden ones,
+  // "+ Add action", or the field with the skills it can add: the tab's hidden ones,
   // the focused repo's and the installed ones.
   addRows() {
     const t = theme();
     const { tab, situation } = this.editor;
     if (!this.isAdding) {
-      return [h_flex().id("case-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
+      return [h_flex().id("case-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(6).cursor_pointer().text_size(12)
         .text_color(t.accent).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { this.isAdding = true; this.addInput.set_value(""); this.addInput.focus(); cx.notify(); })
-        .child("+ Add an action to this case")];
+        .child("+ Add action")];
     }
     const typed = this.addInput.value().trim();
     const hidden = getCaseActions({ skills: this.skills, tab, situation });
@@ -480,18 +481,16 @@ export class CaseEditorDialog {
     return [
       fieldBox({
         id: "case-add", isFocused: true, iconName: "search", input: Input.new(this.addInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: div().id("case-add-cancel").px(8).text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => { this.isAdding = false; cx.notify(); })
-          .child("Cancel"),
+        trailing: button({ id: "case-add-cancel", label: "Cancel", variant: "ghost", onClick: () => { this.isAdding = false; } }),
       }),
-      ...suggestions.map((c) => h_flex().id(`case-add-${c.name}`).h(26).flex_none().px(8).gap(6).items_center().rounded(5).cursor_pointer()
+      ...suggestions.map((c) => h_flex().id(`case-add-${c.name}`).h(26).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer()
         .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.handleAdd({ skill: c.name, repo: c.repo, cx }))
-        .child(svg(icon(getLinkEntry(c.name)?.icon ?? "play")).size(10).flex_none().text_color(isLinkEntry(c.name) ? t.muted : t.accent))
+        .child(svg(icon(getLinkEntry(c.name)?.icon ?? "play")).size(10).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entryLabel(c.name)))
         .child(this.candidateTag(c))),
-      ...(suggestions.length === 0 ? [div().px(8).text_size(11.5).text_color(t.dim).child(typed ? "↵ adds it by this name" : "No more skills to add. Type a name.")] : []),
-      ...(this.isAddRefused ? [div().px(8).text_size(11.5).text_color(palette(t).danger).child("A skill name is one word: letters, digits, _ : . or -")] : []),
+      ...(suggestions.length === 0 ? [div().px(8).text_size(11.5).text_color(t.dim).child(typed ? "↵ adds it by this name" : NO_MORE_SKILLS)] : []),
+      ...(this.isAddRefused ? [div().px(8).text_size(11.5).text_color(palette(t).danger).child(SKILL_NAME_RULE)] : []),
     ];
   }
 
@@ -531,7 +530,7 @@ export class CaseEditorDialog {
         controlRow({
           id: "case-where", label: "Where", help: WHERE_HELP[tab],
           control: selectButton({
-            id: "case-where", text: options.find((o) => o.value === current.where)?.label ?? "",
+            id: "case-where", text: (options.find((o) => o.value === current.where) ?? options[0]).label,
             onOpen: ({ anchor }) => handleOpen({ store: WHERE_SELECT, title: "Where", value: current.where, options, anchor }),
           }),
         }),
@@ -554,21 +553,20 @@ export class CaseEditorDialog {
     const store = `${RULE_THEN_SELECT}|${rule.id}`;
     return holderStrip({
       id: `case-rule-${rule.id}`, tone: "neutral", iconName: "filter",
-      body: div().truncate().text_size(12.5).text_color(t.foreground).child(formatRule(rule.when)),
+      body: div().truncate().text_size(12).text_color(t.foreground).child(formatRule(rule.when)),
       trailing: h_flex().gap(4).items_center()
         .child(div().text_size(11.5).text_color(t.dim).child("then"))
         .child(selectButton({
           id: `case-rule-then-${rule.id}`, text: entryShort(rule.then),
           onOpen: ({ anchor }) => this.handleOpenSelect({ store, title: "Then", value: rule.then, options: this.getRuleActions(), anchor }),
         }))
-        .child(div().id(`case-rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-          .text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip("Remove this rule")
-          .on_click((_e, cx) => {
+        .child(iconButton({
+          id: `case-rule-remove-${rule.id}`, tip: "Remove this rule",
+          onClick: () => {
             this.openSelects.delete(store);
             this.save(removeCaseRule({ skills: this.skills, tab, situation, id: rule.id }));
-            cx.notify();
-          })
-          .child(svg(icon("x")).size(12))),
+          },
+        })),
     });
   }
 
@@ -577,7 +575,7 @@ export class CaseEditorDialog {
     const t = theme();
     const { tab } = this.editor;
     if (!this.isAddingRule) {
-      return [h_flex().id("case-rule-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(5).cursor_pointer().text_size(12.5)
+      return [h_flex().id("case-rule-add").h(ENTRY_ROW_HEIGHT - 2).flex_none().px(6).items_center().rounded(6).cursor_pointer().text_size(12)
         .text_color(t.accent).hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => { this.isAddingRule = true; this.ruleInput.focus(); cx.notify(); })
         .child(tab === "github" ? "+ Add a rule (failing check name, label, author, size)" : "+ Add a rule (label, priority)")];
@@ -660,7 +658,7 @@ export class CaseEditorDialog {
       children: [holderStrip({
         id: "case-preview", tone: preview.holder.tone, iconName: preview.holder.icon,
         body: v_flex().gap(2)
-          .child(div().truncate().text_size(13).font_medium().text_color(t.foreground).child(preview.title))
+          .child(div().truncate().text_size(13.5).font_medium().text_color(t.foreground).child(preview.title))
           .child(div().truncate().text_size(11.5).text_color(t.dim).child(preview.meta)),
         trailing: resultButton,
       })],
@@ -668,10 +666,11 @@ export class CaseEditorDialog {
   }
 
   footer() {
-    const { tab, situation } = this.editor;
     return dialogFooter({
-      left: button({ id: "case-reset", label: "Reset to default", variant: "ghost", onClick: () => this.handleReset() }),
-      buttons: [button({ id: "case-done", label: "Done", variant: "primary", onClick: () => closeOverlay(props().overlay) })],
+      buttons: [
+        button({ id: "case-reset", label: "Reset to default", variant: "ghost", onClick: () => this.handleReset() }),
+        button({ id: "case-done", label: "Done", variant: "primary", onClick: () => closeOverlay(props().overlay) }),
+      ],
     });
   }
 
@@ -706,7 +705,7 @@ export const caseStrips = ({ tab, skills, getMatches, onOpen }) => SITUATIONS[ta
   return holderStrip({
     id: `case-${tab}-${sit.id}`, tone: look.tone, iconName: look.icon, onClick: () => onOpen({ tab, situation: sit.id }),
     body: v_flex().gap(4)
-      .child(div().truncate().text_size(12.5).text_color(t.foreground).child(sit.label))
+      .child(div().truncate().text_size(12).text_color(t.foreground).child(sit.label))
       .child(h_flex().flex_wrap().gap(4).items_center()
         .children(chips.map((name) => actionChip({ id: `case-chip-${tab}-${sit.id}-${name}`, label: entryShort(name), isMain: name === main })))
         .when(!main, (el) => el.child(actionChip({ id: `case-chip-${tab}-${sit.id}-open`, label: OPENS[tab], isMain: false })))),

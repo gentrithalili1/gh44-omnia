@@ -164,10 +164,10 @@ export const LINEAR_SITUATIONS = [
 ];
 /** @type {{ id: OncallSituation, label: string }[]} */
 export const ONCALL_SITUATIONS = [
-  { id: "critical", label: "Critical, needs you" },
-  { id: "high", label: "High, needs you" },
-  { id: "needsYou", label: "Needs you, medium or low" },
-  { id: "notForYou", label: "AI: not for you" },
+  { id: "critical", label: "Needs you: critical" },
+  { id: "high", label: "Needs you: high" },
+  { id: "needsYou", label: "Needs you: medium or low" },
+  { id: "notForYou", label: "Not for you (AI)" },
   { id: "filtered", label: "Filtered without the AI" },
   { id: "failed", label: "Triage failed" },
 ];
@@ -260,6 +260,11 @@ const SKILL_NAME = /^[\w:.-]+$/;
 
 /** @param {string} name */
 export const isValidSkillName = (name) => SKILL_NAME.test(name);
+// The add-a-skill field's copy, in the settings and the case editor: its placeholder, the rule a
+// typed name breaks, and the line when nothing is left to suggest.
+export const SKILL_NAME_PLACEHOLDER = "Search skills, or type a name";
+export const SKILL_NAME_RULE = "A skill name is one word: letters, digits, _ : . or -";
+export const NO_MORE_SKILLS = "No more skills to add. Type a name.";
 // A name a tab's list can hold: a skill, or on GitHub a link entry.
 /** @param {{ name: string, tab: Tab }} params */
 const isListName = ({ name, tab }) => isValidSkillName(name) || (tab === "github" && isLinkEntry(name));

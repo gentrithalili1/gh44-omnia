@@ -75,7 +75,7 @@ export class OncallSettings {
     // A finished setup step opened again with Change or Edit (set up: the token being changed).
     /** @type {SetupStep | null} */
     this.openStep = null;
-    this.tokenInput = InputState.new({ placeholder: "Paste the token…" });
+    this.tokenInput = InputState.new({ placeholder: this.tracker.token.placeholder });
     this.tokenInput.set_masked(true);
     this.tokenInput.on("submit", (_e, cx) => this.handleSaveToken(cx));
     host.trackFocus({ input: this.tokenInput, id: "trackerToken" });
@@ -460,7 +460,7 @@ export class OncallSettings {
   }
   /** @param {OncallConfig} config */
   handleTestNudge(config) {
-    notify({ title: "HIGH · TEST-1", body: "This is how a nudge looks. Click it to open the On-call tab.", level: "warning", action: { name: "gh44-omnia.oncall" } });
+    notify({ title: "High · TEST-1", body: "This is how a nudge looks. Click it to open the On-call tab.", level: "warning", action: { name: "gh44-omnia.oncall" } });
     if (config.isSoundOn) void playAlertSound();
   }
   // Where a skill comes from, beside its name.

@@ -27,7 +27,7 @@ export const PROVIDERS = {
       placeholder: "sntryu_…",
       help: "A personal token with org:read, project:read and event:read.",
       createUrl: "https://sentry.io/settings/account/api/auth-tokens/",
-      createLabel: "Create a token in Sentry: Settings › Personal Tokens",
+      createLabel: "Create a token in Sentry: Settings › Personal Tokens ↗",
     },
     orgLabel: "Organization",
     projectsLabel: "Projects",

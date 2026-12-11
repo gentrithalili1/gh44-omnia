@@ -225,22 +225,36 @@ test("a space's status is its loudest live agent's: needs you > error > working 
   assert.equal(getSpaceStates({ agents: [] }).get("a"), undefined);
 });
 
-test("a space's square keeps its colour; a white mark shows its status in the picked style; only working and needs you move", () => {
-  const marks = {
-    minimal: { idle: [], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-needs"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] },
-    astronaut: { idle: ["space-screen", "space-line"], working: ["space-screen", "space-line", "space-blip"], needs: ["space-screen", "space-line-needs"], done: ["space-screen", "space-console-tick"], error: ["space-screen", "space-zigzag"], none: ["space-screen", "space-line"] },
-  };
+test("a space's square keeps its colour; both styles draw one white ring for its status, Astronaut on a navy screen; only working and needs you move", () => {
+  const rings = { idle: ["space-ring-idle"], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-needs"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] };
+  const screens = { minimal: [], astronaut: ["space-screen"] };
   for (const style of STYLES) for (const spaceState of SPACE_STATES) {
     const layers = getFamilyIcon({ kind: "space", style, spaceState });
-    assert.deepEqual(names(layers), ["space", ...marks[style][spaceState]], `${style} ${spaceState}`);
+    assert.deepEqual(names(layers), ["space", ...screens[style], ...rings[spaceState]], `${style} ${spaceState}`);
     assert.equal(layers[0].tone, "main");
     assert.ok(layers.slice(1).every((l) => l.tone === (l.name === "space-screen" ? "navy" : "white")), `${style} ${spaceState}`);
-    assert.deepEqual(names(layers.filter((l) => l.motions.length)), { working: [style === "minimal" ? "space-ring-arc" : "space-blip"], needs: [marks[style].needs.at(-1)] }[spaceState] ?? [], `${style} ${spaceState}`);
+    assert.deepEqual(names(layers.filter((l) => l.motions.length)), { working: ["space-ring-arc"], needs: ["space-ring-needs"] }[spaceState] ?? [], `${style} ${spaceState}`);
     for (const px of CREW_PX) for (const l of layers) assert.ok(exists(getLayerFile({ layer: l, px })), `${l.name}@${px}`);
   }
-  assert.deepEqual(getFamilyIcon({ kind: "space", style: "minimal", spaceState: "working" })[2].motions, [{ prop: "spin", period: 1100 }]);
-  assert.deepEqual(getFamilyIcon({ kind: "space", style: "astronaut", spaceState: "working" })[3].motions, [{ prop: "left", from: 0, to: 2.4 * (14 / 10.5), period: 1400 }]);
+  const opacity = (spaceState) => getFamilyIcon({ kind: "space", style: "minimal", spaceState }).at(-1).opacity;
+  assert.equal(opacity("idle"), 0.7);
+  assert.equal(opacity("none"), 0.35);
+  assert.deepEqual(getFamilyIcon({ kind: "space", style: "astronaut", spaceState: "working" })[3].motions, [{ prop: "spin", period: 1100 }]);
   assert.deepEqual(getFamilyIcon({ kind: "space" }), getFamilyIcon({ kind: "space", style: "minimal", spaceState: "none" }));
+});
+
+test("Astronaut's screen holds the whole ring, strokes included, at every list size", () => {
+  const read = (file) => readFileSync(new URL(file, APP_ROOT), "utf8");
+  const [x, y, w, h] = ["x", "y", "width", "height"].map((a) => +new RegExp(` ${a}="([\\d.]+)"`).exec(read(getLayerFile({ layer: getFamilyIcon({ kind: "space", style: "astronaut", spaceState: "idle" })[1], px: 16 })))[1]);
+  for (const px of [12, 14, 16, 18, 20]) for (const spaceState of SPACE_STATES) {
+    for (const l of getFamilyIcon({ kind: "space", style: "astronaut", spaceState }).slice(2)) {
+      const svg = read(getLayerFile({ layer: l, px })).replace(/^<svg[^>]*>/, "");
+      const stroke = Math.max(...[...svg.matchAll(/stroke-width="([\d.]+)"/g)].map((m) => +m[1]));
+      // The ring is a circle of r 2.9 at (8, 8); the tick and x sit inside it.
+      const reach = 2.9 + stroke / 2;
+      assert.ok(8 - reach >= x && 8 + reach <= x + w && 8 - reach >= y && 8 + reach <= y + h, `${l.name}@${px}`);
+    }
+  }
 });
 
 test("options default to Minimalist; unknown values fall back", () => {

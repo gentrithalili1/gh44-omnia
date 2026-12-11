@@ -8,7 +8,7 @@ import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
 import { SHARED_KEYS } from "./stores.js";
 import {
-  getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy,
+  getClosedModel, getClosedSpaces, nestClosedGroups, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy,
   getTeamSessions, getPendingTeam,
 } from "./closed.js";
 import {
@@ -118,7 +118,7 @@ export class ClosedListMethods {
       layout: getCustomViewId(layoutId) === null ? layoutId : "status", leads: closed.leads, machines,
       spaces: getClosedSpaces({ agents: closed.agents, spaces: groupSpaces() }),
     });
-    return groups.map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
+    return nestClosedGroups({ groups, model: closed }).map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
   }
 
   // A closed row's right end: its space (when out of its group) and when it closed; on hover,

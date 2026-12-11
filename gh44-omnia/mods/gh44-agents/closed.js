@@ -18,9 +18,9 @@ const CLAUDE_NAME = "Claude";
 // A space's name when where doesn't say, and the id of a space an agent had no label for.
 const UNKNOWN_SPACE = "Unknown space";
 const UNLABELED_SPACE_PREFIX = "unlabeled:";
-// Kept: the last day's closes, at most this many.
+// Kept: the last day's closes, the newest this many; a closed lead counts once and keeps its team.
 const CLOSED_KEPT_MS = 24 * 60 * 60 * 1000;
-const CLOSED_KEPT_MAX = 20;
+const CLOSED_KEPT_MAX = 5;
 
 /** @typedef {{ address: string, state?: string, parent?: string | null, name?: string | null, cwd?: string, where?: string, finished_ms?: number, labels?: Record<string, string> }} ClosedTerminal */
 // lead: its closed lead, the row it sits under. liveLead: its lead still runs, so it sits under No
@@ -31,6 +31,8 @@ const CLOSED_KEPT_MAX = 20;
  */
 /** @typedef {import("./leads.js").Lead} ClosedLead */
 
+/** @param {ClosedTerminal} t */
+const whereOf = (t) => t.where ?? t.labels?.where ?? "";
 /** @param {ClosedTerminal} t */
 const sessionOf = (t) => t.labels?.[SESSION_LABEL] ?? "";
 // A machine's terminal has the address machine/t7: Reopen runs here, so only this computer's.
@@ -53,14 +55,14 @@ export const getClosedModel = ({ terminals, now, hidden }) => {
   /** @type {Map<string, ClosedTerminal>} */
   const bySession = new Map();
   for (const t of recent) if (!bySession.has(sessionOf(t))) bySession.set(sessionOf(t), t);
-  const kept = [...bySession.values()].slice(0, CLOSED_KEPT_MAX);
+  const kept = keepNewestCloses([...bySession.values()]);
   const closedAt = new Set(kept.map((t) => t.address));
   const liveAt = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map((t) => t.address));
   /** @type {ClosedAgent[]} */
   const agents = kept.map((t) => {
     const parent = getParentOf(t);
     const labels = t.labels ?? {};
-    const [whereSpace = "", detail = ""] = (t.where ?? "").split(/ \/ \d+ · | \/ /);
+    const [whereSpace = "", detail = ""] = whereOf(t).split(/ \/ \d+ · | \/ /);
     const spaceName = whereSpace.trim() || UNKNOWN_SPACE;
     return {
       address: t.address, session: sessionOf(t), labels, hcName: t.name ?? null,
@@ -75,6 +77,26 @@ export const getClosedModel = ({ terminals, now, hidden }) => {
   const leads = agents.filter((a) => a.labels[ROLE_LABEL] === LEAD_ROLE || agents.some((c) => c.lead === a.address))
     .map((a) => ({ address: a.address, space: a.space, name: a.name, followers: agents.filter((c) => c.lead === a.address).map((c) => c.address) }));
   return { agents, leads };
+};
+
+// The newest CLOSED_KEPT_MAX closes: a close is an agent whose lead isn't closed too, with every
+// closed agent under it. recent: newest first, one per session.
+/** @param {ClosedTerminal[]} recent @returns {ClosedTerminal[]} */
+const keepNewestCloses = (recent) => {
+  const byAddress = new Map(recent.map((t) => [t.address, t]));
+  // Its close: the top closed agent up its lead chain; in a lead label loop, the loop's first address.
+  /** @param {ClosedTerminal} t */
+  const rootOf = (t) => {
+    const path = [t.address];
+    for (let up = byAddress.get(getParentOf(t) ?? ""); up; up = byAddress.get(getParentOf(up) ?? "")) {
+      const loopAt = path.indexOf(up.address);
+      if (loopAt >= 0) return path.slice(loopAt).sort()[0];
+      path.push(up.address);
+    }
+    return path[path.length - 1];
+  };
+  const roots = new Set(recent.filter((t) => rootOf(t) === t.address).slice(0, CLOSED_KEPT_MAX).map((t) => t.address));
+  return recent.filter((t) => roots.has(rootOf(t)));
 };
 
 const MINUTE_MS = 60_000;
@@ -185,6 +207,56 @@ export const readClosedCandidates = (text) => {
 };
 
 /** @typedef {{ id: string, name: string, machine: string | null, parent?: string | null }} ClosedSpace */
+
+/** @typedef {import("./groupAgents.js").AgentRow} ClosedRow */
+/** @typedef {import("./groupAgents.js").AgentGroup} ClosedGroup */
+
+// The closed list's groups with each closed lead's agents under it, as a live lead's sub-agents
+// are, in every view: a row whose closed lead is in the same group moves under it, nested as deep
+// as the team goes. A child names neither its lead (it sits under it) nor its space, unless that
+// differs from its lead's.
+/** @param {{ groups: ClosedGroup[], model: { agents: ClosedAgent[], leads: ClosedLead[] } }} params @returns {ClosedGroup[]} */
+export const nestClosedGroups = ({ groups, model }) => {
+  const leadOf = new Map(model.agents.map((a) => [a.address, a.lead]));
+  /** @param {ClosedRow} r */
+  const addressOf = (r) => (r.kind === "lead" ? r.lead.address : r.agent.address);
+  /** @param {ClosedRow} r */
+  const spaceOf = (r) => (r.kind === "lead" ? r.lead.space : r.agent.space);
+  /** @param {ClosedRow[]} rows @returns {ClosedRow[]} */
+  const flatten = (rows) => rows.flatMap((r) => [r, ...(r.kind === "lead" ? flatten(r.children) : [])]);
+  /** @param {ClosedGroup} g @returns {ClosedGroup} */
+  const nest = (g) => {
+    const flat = flatten(g.rows);
+    const here = new Set(flat.map(addressOf));
+    // Its parent here: its closed lead when that row is in this group too.
+    /** @param {ClosedRow} r */
+    const parentHere = (r) => {
+      const lead = leadOf.get(addressOf(r)) ?? null;
+      return lead && here.has(lead) && lead !== addressOf(r) ? lead : null;
+    };
+    /** @type {Set<string>} */
+    const seen = new Set();
+    // parentSpace: its parent row's space, null at the top.
+    /** @param {ClosedRow} r @param {string | null} parentSpace @returns {ClosedRow} */
+    const build = (r, parentSpace) => {
+      const address = addressOf(r);
+      seen.add(address);
+      const isCross = parentSpace === null ? r.isCross : spaceOf(r) !== parentSpace;
+      const children = flat.filter((c) => parentHere(c) === address && !seen.has(addressOf(c))).map((c) => build(c, spaceOf(r)));
+      if (r.kind === "lead") return { ...r, isCross, children };
+      if (children.length === 0) return { ...r, isCross, lead: parentSpace === null ? r.lead : null };
+      const lead = model.leads.find((l) => l.address === address) ?? { address, space: r.agent.space, name: address, followers: [] };
+      return { kind: "lead", lead, isCross, children, followers: [] };
+    };
+    const rows = flat.filter((r) => !parentHere(r)).map((r) => build(r, null));
+    // A lead label loop has no top: its rows show flat.
+    for (const r of flat) if (!seen.has(addressOf(r))) rows.push(build(r, null));
+    const groups = g.groups.map(nest);
+    const count = flatten(rows).length + groups.reduce((n, x) => n + x.count, 0);
+    return { ...g, rows, groups, count };
+  };
+  return groups.map(nest);
+};
 
 // Herdr's spaces, then the gone ones its closed agents were in, named as they were (where).
 /** @param {{ agents: ClosedAgent[], spaces: ClosedSpace[] }} params @returns {ClosedSpace[]} */

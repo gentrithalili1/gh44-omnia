@@ -10,7 +10,8 @@ import { plural } from "./guards.js";
 
 /** @typedef {import("herdr").Status} AgentStatus */
 /** @typedef {{ status: AgentStatus, tabName: string, since: number | null }} RowAgent */
-/** @typedef {{ label: string, icon: string }} RowLink */
+// copyId: text the menu's Copy ID puts on the clipboard (a PR's "#123"), right after the link.
+/** @typedef {{ label: string, icon: string, copyId?: string | null }} RowLink */
 /** @typedef {import("./settings.js").WhereToRun} RunPlace */
 /** @typedef {"preparing" | "agent" | "merge" | "resume" | "link" | "nudge" | "skill"} RowActionKind */
 // An On-call row's: a re-run triaging, an agent, the case's skill, the AI's report, the issue in its tracker.
@@ -230,6 +231,7 @@ export function getNewlyBlocked({ previous, rows }) {
 /**
  * @typedef {{ kind: "skill", skill: string, key: string | null, reason?: string | null }
  *   | ({ kind: "link" } & RowLink & { url: string })
+ *   | { kind: "copy", label: string, icon: string, text: string }
  *   | ({ kind: "linkEntry", key: string | null, reason: string | null } & RowLinkEntry)
  *   | { kind: "oncall", id: OncallMenuId, key: string | null }
  *   | { kind: "agent" }
@@ -238,6 +240,7 @@ export function getNewlyBlocked({ previous, rows }) {
  *   | { kind: "command", id: string, label: string, icon: string, command: string }
  *   | { kind: "rowAction", id: import("./context/state.js").LinkRowAction, label: string, icon: string }} RowMenuItem
  */
+const COPY_ID_LABEL = "Copy ID";
 /** @typedef {{ id: "suggested" | "other" | "links" | "more", title: string | null, items: RowMenuItem[] }} RowMenuSection */
 
 // A row's ▾ menu, in sections: the case's actions (with the keys that start them on this row, the
@@ -258,6 +261,8 @@ export function getRowMenu({ suggested, list, links, hasAgent, reviewSkills, pul
   };
   /** @param {RowLink & { url: string }} link @returns {RowMenuItem} */
   const linkItem = (link) => ({ kind: "link", ...link });
+  /** @param {RowLink & { url: string }} link @returns {RowMenuItem[]} */
+  const linkItems = (link) => [linkItem(link), ...(link.copyId ? [/** @type {RowMenuItem} */ ({ kind: "copy", label: COPY_ID_LABEL, icon: "copy", text: link.copyId })] : [])];
   /** @type {RowMenuItem[]} */
   const agentItems = hasAgent ? [{ kind: "agent" }] : [];
   /** @param {string} skill */
@@ -272,7 +277,7 @@ export function getRowMenu({ suggested, list, links, hasAgent, reviewSkills, pul
     },
     {
       id: "links", title: null,
-      items: [...links.map(linkItem), ...entryLinks.filter((l) => !suggested.includes(l.entry)).map((l) => skillItem({ skill: l.entry, key: null })), ...extras, ...agentItems],
+      items: [...links.flatMap(linkItems), ...entryLinks.filter((l) => !suggested.includes(l.entry)).map((l) => skillItem({ skill: l.entry, key: null })), ...extras, ...agentItems],
     },
     { id: "more", title: null, items: [{ kind: "details" }, { kind: "editCase" }] },
   ];

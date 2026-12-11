@@ -68,7 +68,7 @@ export const NUDGE_ENTRY = "(nudge)";
 /** @typedef {"open" | "checks" | "conflicts" | "nudge"} LinkEntryId */
 /** @type {{ id: LinkEntryId, name: string, label: string, short: string, icon: string }[]} */
 export const LINK_ENTRIES = [
-  { id: "open", name: OPEN_ENTRY, label: "Open in GitHub", short: "GitHub", icon: "github" },
+  { id: "open", name: OPEN_ENTRY, label: "Open on GitHub", short: "GitHub", icon: "github" },
   { id: "checks", name: CHECKS_ENTRY, label: "Open checks", short: "checks", icon: "link" },
   { id: "conflicts", name: CONFLICTS_ENTRY, label: "Open conflicting files", short: "conflicts", icon: "link" },
   { id: "nudge", name: NUDGE_ENTRY, label: "Nudge reviewers", short: "nudge", icon: "link" },
@@ -164,10 +164,10 @@ export const LINEAR_SITUATIONS = [
 ];
 /** @type {{ id: OncallSituation, label: string }[]} */
 export const ONCALL_SITUATIONS = [
-  { id: "critical", label: "Critical, needs you" },
-  { id: "high", label: "High, needs you" },
-  { id: "needsYou", label: "Needs you, medium or low" },
-  { id: "notForYou", label: "AI: not for you" },
+  { id: "critical", label: "Needs you: critical" },
+  { id: "high", label: "Needs you: high" },
+  { id: "needsYou", label: "Needs you: medium or low" },
+  { id: "notForYou", label: "Not for you (AI)" },
   { id: "filtered", label: "Filtered without the AI" },
   { id: "failed", label: "Triage failed" },
 ];
@@ -260,6 +260,11 @@ const SKILL_NAME = /^[\w:.-]+$/;
 
 /** @param {string} name */
 export const isValidSkillName = (name) => SKILL_NAME.test(name);
+// The add-a-skill field's copy, in the settings and the case editor: its placeholder, the rule a
+// typed name breaks, and the line when nothing is left to suggest.
+export const SKILL_NAME_PLACEHOLDER = "Search skills, or type a name";
+export const SKILL_NAME_RULE = "A skill name is one word: letters, digits, _ : . or -";
+export const NO_MORE_SKILLS = "No more skills to add. Type a name.";
 // A name a tab's list can hold: a skill, or on GitHub a link entry.
 /** @param {{ name: string, tab: Tab }} params */
 const isListName = ({ name, tab }) => isValidSkillName(name) || (tab === "github" && isLinkEntry(name));
@@ -528,7 +533,10 @@ export function setCaseHidden({ skills, tab, situation, skill, isHidden }) {
 /** @param {{ skills: Skills, tab: Tab, situation: Situation }} params @returns {CaseRun} */
 export function getCaseRun({ skills, tab, situation }) {
   const c = skills[tab].cases[situation];
-  return c ? { where: c.where, afterDone: c.afterDone } : DEFAULT_CASE_RUN;
+  if (!c) return DEFAULT_CASE_RUN;
+  // GitHub dropped its "Background tab" option: a case saved with it runs as the default.
+  const where = tab === "github" && c.where === "background" ? "default" : c.where;
+  return { where, afterDone: c.afterDone };
 }
 
 /** @param {{ skills: Skills, tab: Tab, situation: Situation, run: CaseRun }} params @returns {Skills} */

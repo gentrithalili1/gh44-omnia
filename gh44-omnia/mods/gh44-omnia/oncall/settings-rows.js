@@ -1,23 +1,22 @@
 // The On-call settings' rows (SettingsRowsMethods, taken as OncallSettings's own in settings.js).
 // While setting up: a step bar, each finished step folded to a strip, the current one open and the
-// later ones locked. Set up: the on-call switch, then what it knows (tracker, repo, profile,
-// domain), how it decides (rules, checks, triage, cases) and how it tells you (notify, sound,
-// today's numbers).
-import { div, svg } from "gpui-kit";
+// later ones locked. Set up: the on-call switch and today's numbers, then what it knows (tracker,
+// repo, profile, domain), how it tells you (notifications: severities, rules, sound) and how it
+// decides (checks, triage, cases).
+import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { theme, shared, setShared } from "herdr";
 import { ONCALL_SHOW_TODAY_STORE, isTodayShown } from "./decisions.js";
 import { openOncallTextDialog } from "./text-dialog.js";
-import { icon, palette, stop, MONO_FONT, ACCENT_TONE, SPINNER_ICON, SPINNER_PERIOD_MS } from "../ui.js";
+import { palette, stop, MONO_FONT, ACCENT_TONE } from "../ui.js";
 import {
-  bay, controlRow, toggleRow, selectButton, getPickedText, button, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
+  bay, controlRow, toggleRow, selectButton, getPickedText, button, iconButton, statusLine, fieldBox, linkLine, holderStrip, switchMark, listTag,
 } from "../controls.js";
 import {
   POLL_MINUTES, CATCH_UP_HOURS, NOTIFY_SEVERITY_OPTIONS, PRIORITIES, MODELS, NUDGE_SUGGESTIONS, NEVER_SUGGESTIONS,
   DOMAIN_MODEL, BUILT_IN_TRIAGE_SKILL, getMissingSetup, toggleRule, removeRule,
 } from "./config.js";
-import { playAlertSound } from "./client.js";
-import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
+import { formatShortElapsed } from "../context/transcript.js";
 import { plural } from "../guards.js";
 import { TRIAGE_SKILL_SELECT, ORG_SELECT, PROJECTS_SELECT, SETTING_SELECTS } from "./selects.js";
 
@@ -53,14 +52,8 @@ const MISSING_SETUP = {
 const formatRelative = (iso) => {
   const ms = Date.parse(iso ?? "") - Date.now();
   if (!Number.isFinite(ms)) return null;
-  const abs = Math.abs(ms);
-  /** @returns {string} */
-  const getText = () => {
-    if (abs < MINUTE_MS) return `${Math.max(1, Math.round(abs / SECOND_MS))}s`;
-    if (abs < HOUR_MS) return `${Math.round(abs / MINUTE_MS)}m`;
-    return abs < DAY_MS ? `${Math.round(abs / HOUR_MS)}h` : `${Math.round(abs / DAY_MS)}d`;
-  };
-  return ms < 0 ? `${getText()} ago` : `in ${getText()}`;
+  const text = formatShortElapsed(Math.abs(ms));
+  return ms < 0 ? `${text} ago` : `in ${text}`;
 };
 
 // A strip's body: its title over one dim line.
@@ -68,7 +61,7 @@ const formatRelative = (iso) => {
 const stripBody = ({ title, meta = null, isMono = false }) => {
   const t = theme();
   return v_flex().min_w(0).gap(1)
-    .child(div().truncate().text_size(12.5).text_color(t.foreground).child(title))
+    .child(div().truncate().text_size(12).text_color(t.foreground).child(title))
     .when(Boolean(meta), (el) => el.child(div().truncate().text_size(11.5).text_color(t.dim).when(isMono, (line) => line.font_family(MONO_FONT)).child(meta ?? "")));
 };
 
@@ -122,7 +115,7 @@ export class SettingsRowsMethods {
       case "repo": return { title: "Repo", help: "The checkout you are on call for: the AI reads it to find the cause and owner, and Continue in Claude opens there." };
       case "domain": return {
         title: "My domain",
-        help: `What you are on call for. Before the full triage, a quick ${capitalize(DOMAIN_MODEL)} check (about a cent) drops issues outside it, so other teams' errors never nudge you.`,
+        help: `What you are on call for. A quick ${capitalize(DOMAIN_MODEL)} check drops issues outside it.`,
       };
       default: {
         /** @type {never} */
@@ -208,26 +201,23 @@ export class SettingsRowsMethods {
 
   // ---------- set up ----------
 
-  // Every setting: the switch, then what it knows, how it decides and how it tells you.
+  // Every setting: the switch, then what it knows, how it tells you and how it decides.
   /** @param {OncallConfig} config @returns {Element[]} */
   setUpGroups(config) {
     const tracker = this.tracker;
     return [
       this.onCallStrip(config),
       bay({ title: tracker.name, children: [...this.tokenStrip(), this.orgRow(config), this.projectsRow(config)] }),
-      bay({ title: "Repo", description: this.stepText("repo").help, children: this.repoRows(config) }),
-      ...(config.codeFolder ? [bay({
-        title: "Repo profile",
-        description: `What the scan learned: CODEOWNERS and the noise rules of your ${tracker.setupScan.sdkName} setup read exactly, and a short AI summary. Every triage reads it.`,
-        children: this.profileRows(config),
-      })] : []),
-      bay({ title: "My domain", description: this.stepText("domain").help, children: this.domainRows(config) }),
-      bay({ title: "Notify me when…", description: "Plain language. The AI checks every issue against these. With none on, every issue in your domain that passes the never rules notifies you, filtered by the severities you pick.", children: this.ruleRows({ config, list: "nudgeRules" }) }),
-      bay({ title: "Never notify me for…", description: "Checked before the rules above. A match never notifies you.", children: this.ruleRows({ config, list: "neverRules" }) }),
+      bay({ title: "Repo", children: this.repoRows(config) }),
+      ...(config.codeFolder ? [bay({ title: "Repo profile", children: this.profileRows(config) })] : []),
+      bay({ title: "My domain", children: this.domainRows(config) }),
+      bay({
+        title: "Notifications", description: "Plain-language rules the AI checks each issue against; a never rule wins.",
+        children: this.notifyRows(config),
+      }),
       bay({ title: "Before the AI", children: this.checkRows(config) }),
       bay({ title: "Triage", children: this.triageRows(config) }),
       ...this.host.skillGroups(),
-      bay({ title: "Notify", children: this.notifyRows(config) }),
     ];
   }
 
@@ -256,25 +246,37 @@ export class SettingsRowsMethods {
     });
     const lastError = service?.lastError && isRunning ? service.lastError : null;
     const hint = lastError?.reason === "auth" ? `${this.tracker.name} turned the token down. Change it below.` : lastError?.message ?? "";
+    const isTodayOn = isTodayShown(shared(ONCALL_SHOW_TODAY_STORE));
     return v_flex().flex_none().gap(4).child(strip)
-      .when(lastError !== null, (el) => el.child(statusLine({ id: "oncall-last-error", tone: "warning", text: `Last check failed: ${hint}` })));
+      .when(lastError !== null, (el) => el.child(statusLine({ id: "oncall-last-error", tone: "warning", text: `Last check failed: ${hint}` })))
+      .child(toggleRow({
+        id: "oncall-show-today", label: "Show today's numbers", help: "Above the On-call tab's list.", isOn: isTodayOn,
+        onToggle: () => setShared(ONCALL_SHOW_TODAY_STORE, !isTodayOn),
+      }));
   }
 
-  // The token as one strip, Change opening its field and Remove under it.
+  // The token as one status line with Change; Change opens its field, with Remove and Done. The
+  // same look as the Linear key.
   tokenStrip() {
+    const status = this.account.status;
+    const tone = status === "connected" ? "connected" : status === "failed" ? "warning" : "checking";
+    const text = status === "failed"
+      ? `Could not check the token: ${this.account.message ?? "unknown error"}`
+      : this.account.user ? `Connected as ${this.account.user}` : "Token saved on this machine";
     if (this.openStep === "token") {
       return [
-        holderStrip({
-          id: "oncall-token", tone: "success", iconName: "check", body: stripBody({ title: "Token", meta: "Paste a new token to replace this one." }),
-          trailing: button({ id: "oncall-token-done", label: "Done", onClick: () => { this.openStep = null; } }),
+        statusLine({
+          id: "oncall-token", tone, text, help: "Paste a new token to replace it.",
+          action: h_flex().gap(6).items_center()
+            .child(button({ id: "tracker-token-remove", label: "Remove", onClick: (cx) => this.handleRemoveToken(cx) }))
+            .child(button({ id: "oncall-token-done", label: "Done", onClick: () => { this.openStep = null; } })),
         }),
-        ...this.tokenRows(),
+        ...this.tokenField(),
       ];
     }
-    return [holderStrip({
-      id: "oncall-token", tone: "success", iconName: "check",
-      body: stripBody({ title: "Token", meta: this.account.user ? `Connected as ${this.account.user}` : "Saved on this machine" }),
-      trailing: button({ id: "oncall-token-change", label: "Change", onClick: () => { this.openStep = "token"; } }),
+    return [statusLine({
+      id: "oncall-token", tone, text,
+      action: button({ id: "oncall-token-change", label: "Change", onClick: () => { this.openStep = "token"; } }),
     })];
   }
 
@@ -302,7 +304,7 @@ export class SettingsRowsMethods {
           id: "tracker-token", isFocused: this.host.isFocused("trackerToken"), input: Input.new(this.tokenInput).flex_1().text_size(12).text_color(t.foreground),
         })))
         .child(button({ id: "tracker-token-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary", onClick: (cx) => this.handleSaveToken(cx) })),
-      ...(this.tokenSave.status === "failed" ? [div().text_size(11.5).text_color(palette(t).danger).child(this.tokenSave.message ?? "")] : []),
+      ...(this.tokenSave.status === "failed" ? [statusLine({ id: "tracker-token-save-failed", tone: "rejected", text: this.tokenSave.message ?? "" })] : []),
       linkLine({ id: "tracker-token-link", label: this.tracker.token.createLabel, url: this.tracker.token.createUrl }),
     ];
   }
@@ -347,42 +349,44 @@ export class SettingsRowsMethods {
     });
   }
 
-  // The picked repo's path with Change…, or Pick folder….
+  // The picked repo's path with Change…, or Pick folder…: the same look as New agent's repos folder.
   /** @param {OncallConfig} config */
   repoRows(config) {
-    const t = theme();
-    return [holderStrip({
-      id: "oncall-repo", tone: config.codeFolder ? "success" : "neutral", iconName: config.codeFolder ? "check" : "branch",
-      body: div().truncate().font_family(MONO_FONT).text_size(12).text_color(config.codeFolder ? t.foreground : t.dim).child(config.codeFolder ?? "No repo picked"),
-      trailing: button({
+    return [controlRow({
+      id: "oncall-repo", label: "Checkout", help: config.codeFolder ?? "No repo picked", isHelpMono: Boolean(config.codeFolder),
+      control: button({
         id: "oncall-repo-pick", label: config.codeFolder ? "Change…" : "Pick folder…", variant: config.codeFolder ? "normal" : "primary",
         onClick: (cx) => this.handlePickRepo(cx),
       }),
     })];
   }
 
-  // The summary to read, then Edit… and Rescan beside what the scan found and when.
+  // The summary to read, then a row with what the scan found and when, Edit… and Rescan.
   /** @param {OncallConfig} config @returns {Element[]} */
   profileRows(config) {
-    const t = theme();
     const profile = config.repoProfile;
     const isScanning = this.scan.status === "scanning";
-    /** @returns {string} */
-    const getStatus = () => {
-      if (isScanning) return `Scanning: reading CODEOWNERS and the ${this.tracker.setupScan.sdkName} setup, then a short Haiku read of the repo. About a minute.`;
-      if (this.scan.status === "failed") return `Scan failed: ${this.scan.message ?? "unknown error"}`;
-      if (!profile) return "Not scanned yet.";
+    const actions = h_flex().gap(6).items_center()
+      .when(Boolean(profile), (el) => el.child(button({ id: "oncall-profile-edit", label: "Edit…", onClick: () => openOncallTextDialog("summary") })))
+      .when(!isScanning, (el) => el.child(button({ id: "oncall-repo-scan", label: profile ? "Rescan" : "Scan", onClick: (cx) => { void this.runScan(cx); } })));
+    /** @returns {Element} */
+    const getRow = () => {
+      if (isScanning) {
+        return statusLine({
+          id: "oncall-profile-scan", tone: "checking", text: "Scanning…", action: actions,
+          help: `Reading CODEOWNERS and the ${this.tracker.setupScan.sdkName} setup, then a short Haiku read of the repo. About a minute.`,
+        });
+      }
+      if (this.scan.status === "failed") return statusLine({ id: "oncall-profile-scan", tone: "warning", text: "Scan failed", help: this.scan.message ?? "unknown error", action: actions });
+      if (!profile) return controlRow({ id: "oncall-profile-scan", label: "Not scanned yet", control: actions });
       const owners = profile.codeowners ? plural({ count: profile.codeowners.split("\n").length, word: "CODEOWNERS line" }) : "no CODEOWNERS";
       const cost = profile.costUsd === null ? "" : ` · $${profile.costUsd.toFixed(3)}`;
       const noise = plural({ count: Object.values(profile.noiseRules).flat().length, word: "noise rule" });
-      return `scanned ${formatRelative(profile.scannedAt) ?? profile.scannedAt.slice(0, 10)} · ${owners} · ${noise}${cost}`;
+      return controlRow({
+        id: "oncall-profile-scan", label: `Scanned ${formatRelative(profile.scannedAt) ?? profile.scannedAt.slice(0, 10)}`, help: `${owners} · ${noise}${cost}`, control: actions,
+      });
     };
-    const actions = h_flex().flex_none().gap(6).items_center()
-      .when(Boolean(profile), (el) => el.child(button({ id: "oncall-profile-edit", label: "Edit…", onClick: () => openOncallTextDialog("summary") })))
-      .when(isScanning, (el) => el.child(svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)))
-      .when(!isScanning, (el) => el.child(button({ id: "oncall-repo-scan", label: profile ? "Rescan" : "Scan", onClick: (cx) => { void this.runScan(cx); } })))
-      .child(div().flex_1().min_w(0).text_size(11.5).text_color(this.scan.status === "failed" ? palette(t).warning : t.dim).child(getStatus()));
-    return [...(profile ? [this.textPreview({ id: "oncall-profile", text: profile.summary, isMono: false })] : []), actions];
+    return [...(profile ? [this.textPreview({ id: "oncall-profile", text: profile.summary, isMono: false })] : []), getRow()];
   }
 
   // The domain to read, then Edit… (Write domain… while empty) and Test on recent issues with its answer.
@@ -394,7 +398,7 @@ export class SettingsRowsMethods {
     /** @returns {{ text: string, color: string }} */
     const getResult = () => {
       switch (test.status) {
-        case "idle": return { text: config.domain ? `${plural({ count: countDomainLines(config.domain), word: "line" })} · the check runs on every new issue` : "Not set yet: On-call starts once it is", color: t.dim };
+        case "idle": return { text: "Ask the cheap model about the latest issues.", color: t.dim };
         case "loading": return { text: "Asking the cheap model about the latest issues…", color: t.dim };
         case "success": return { text: test.text ?? "", color: colors.success };
         case "failed": return { text: test.text ?? "", color: colors.warning };
@@ -405,17 +409,24 @@ export class SettingsRowsMethods {
         }
       }
     };
+    if (!config.domain) {
+      return [controlRow({
+        id: "oncall-domain", label: "Not set yet", help: "On-call starts once it is.",
+        control: button({ id: "oncall-domain-write", label: "Write domain…", variant: "primary", onClick: () => openOncallTextDialog("domain") }),
+      })];
+    }
     const result = getResult();
-    const actions = h_flex().flex_none().gap(6).items_center()
-      .child(config.domain
-        ? button({ id: "oncall-domain-edit", label: "Edit…", onClick: () => openOncallTextDialog("domain") })
-        : button({ id: "oncall-domain-write", label: "Write domain…", variant: "primary", onClick: () => openOncallTextDialog("domain") }))
-      .when(Boolean(config.domain), (el) => el.child(button({
-        id: "oncall-domain-test", label: test.status === "loading" ? "Testing…" : "Test on recent issues", variant: test.status === "loading" ? "busy" : "normal",
-        onClick: (cx) => this.handleTestDomain(cx),
-      })))
-      .child(div().flex_1().min_w(0).text_size(11.5).text_color(result.color).child(result.text));
-    return [...(config.domain ? [this.textPreview({ id: "oncall-domain", text: config.domain, isMono: true })] : []), actions, ...this.domainTestLines()];
+    const row = controlRow({
+      id: "oncall-domain", label: plural({ count: countDomainLines(config.domain), word: "line" }),
+      help: div().text_size(11.5).text_color(result.color).child(result.text),
+      control: h_flex().gap(6).items_center()
+        .child(button({ id: "oncall-domain-edit", label: "Edit…", onClick: () => openOncallTextDialog("domain") }))
+        .child(button({
+          id: "oncall-domain-test", label: test.status === "loading" ? "Testing…" : "Test on recent issues", variant: test.status === "loading" ? "busy" : "normal",
+          onClick: (cx) => this.handleTestDomain(cx),
+        })),
+    });
+    return [this.textPreview({ id: "oncall-domain", text: config.domain, isMono: true }), row, ...this.domainTestLines()];
   }
 
   // Each recent issue the test asked about: yes, no or unclear, and why.
@@ -435,13 +446,14 @@ export class SettingsRowsMethods {
     const t = theme();
     const lines = text.split("\n").filter((l) => l.trim());
     const hidden = lines.length - PREVIEW_LINES;
-    return v_flex().id(id).flex_none().px(10).py(6).gap(1).rounded(4).border(1).border_color(t.border).bg(t.background)
+    return v_flex().id(id).flex_none().px(10).py(6).gap(1).rounded(4).border(1).border_color(t.border).bg(t.popover)
       .text_size(12).text_color(t.muted).when(isMono, (el) => el.font_family(MONO_FONT))
       .children(lines.slice(0, PREVIEW_LINES).map((line) => div().truncate().child(line)))
       .when(hidden > 0, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`+${plural({ count: hidden, word: "more line" })}`)));
   }
 
-  // A rules list: on/off, the rule and ✕; then the field to add one, and suggestions not added yet.
+  // A rules list: the rule, × and its switch (the whole row turns it on or off); then the field to
+  // add one, and suggestions not added yet. A never rule says so under it.
   /** @param {{ config: OncallConfig, list: import("./config.js").RuleList }} params @returns {Element[]} */
   ruleRows({ config, list }) {
     const t = theme();
@@ -449,16 +461,12 @@ export class SettingsRowsMethods {
     const suggestions = (list === "nudgeRules" ? NUDGE_SUGGESTIONS : NEVER_SUGGESTIONS)
       .filter((text) => !config[list].some((r) => r.text.toLowerCase() === text.toLowerCase()));
     const rows = config[list].map((rule) => controlRow({
-      id: `rule-${rule.id}`,
-      label: h_flex().min_w(0).gap(8).items_center()
-        .child(div().id(`rule-switch-${rule.id}`).flex_none().cursor_pointer().tooltip(rule.isOn ? "On: click to turn it off" : "Off: click to turn it on")
-          .on_click((_e, cx) => this.saveConfig({ cx, next: toggleRule({ config, list, id: rule.id }) }))
-          .child(switchMark({ isOn: rule.isOn })))
-        .child(div().min_w(0).text_size(12.5).text_color(rule.isOn ? t.foreground : t.dim).child(rule.text)),
-      control: div().id(`rule-remove-${rule.id}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove this rule")
-        .on_click((_e, cx) => this.saveConfig({ cx, next: removeRule({ config, list, id: rule.id }) }))
-        .child(svg(icon("x")).size(12)),
+      id: `rule-${rule.id}`, help: list === "neverRules" ? "Never notify" : null,
+      label: div().min_w(0).text_size(12).text_color(rule.isOn ? t.foreground : t.dim).child(rule.text),
+      onClick: (cx) => this.saveConfig({ cx, next: toggleRule({ config, list, id: rule.id }) }),
+      control: h_flex().gap(6).items_center()
+        .child(iconButton({ id: `rule-remove-${rule.id}`, tip: "Remove this rule", onClick: (cx) => this.saveConfig({ cx, next: removeRule({ config, list, id: rule.id }) }) }))
+        .child(switchMark({ isOn: rule.isOn })),
     }));
     const field = h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
       .child(div().flex_1().min_w(0).child(fieldBox({ id: `rule-${list}`, isFocused: this.host.isFocused(list), input: Input.new(input).flex_1().text_size(12).text_color(t.foreground) })))
@@ -530,9 +538,10 @@ export class SettingsRowsMethods {
     ];
   }
 
+  // The severities that notify you, when (the rules) and never (the never rules), and the sound
+  // with a test notification.
   /** @param {OncallConfig} config @returns {Element[]} */
   notifyRows(config) {
-    const isTodayOn = isTodayShown(shared(ONCALL_SHOW_TODAY_STORE));
     return [
       controlRow({
         id: "oncall-notify", label: "Notify me for", help: "The severities the AI gives that notify you.",
@@ -541,16 +550,14 @@ export class SettingsRowsMethods {
           options: NOTIFY_SEVERITY_OPTIONS.map((v) => ({ value: v, label: capitalize(v) })),
         }),
       }),
-      toggleRow({
-        id: "oncall-sound", label: "Play a sound", help: "A soft chime with each notification.", isOn: config.isSoundOn,
-        onToggle: (cx) => this.saveConfig({ cx, next: { ...config, isSoundOn: !config.isSoundOn } }),
-      }),
-      h_flex().flex_none().gap(6).items_center()
-        .child(button({ id: "oncall-sound-test", label: "Test sound", onClick: () => { void playAlertSound(); } }))
-        .child(button({ id: "oncall-toast-test", label: "Send a test notification", onClick: () => this.handleTestNudge(config) })),
-      toggleRow({
-        id: "oncall-show-today", label: "Show today's numbers", help: "What the On-call tab shows above the list.", isOn: isTodayOn,
-        onToggle: () => setShared(ONCALL_SHOW_TODAY_STORE, !isTodayOn),
+      ...this.ruleRows({ config, list: "nudgeRules" }),
+      ...this.ruleRows({ config, list: "neverRules" }),
+      controlRow({
+        id: "oncall-sound", label: "Play a sound", help: "A soft chime with each notification.",
+        onClick: (cx) => this.saveConfig({ cx, next: { ...config, isSoundOn: !config.isSoundOn } }),
+        control: h_flex().gap(8).items_center()
+          .child(button({ id: "oncall-toast-test", label: "Send a test", onClick: () => this.handleTestNudge(config) }))
+          .child(switchMark({ isOn: config.isSoundOn })),
       }),
     ];
   }

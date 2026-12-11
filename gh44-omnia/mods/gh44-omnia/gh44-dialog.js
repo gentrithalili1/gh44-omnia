@@ -3,15 +3,15 @@
 // the gh44 dialog (the Omnia mod opened as a dialog, props().dialog === GH44_DIALOG).
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, notify, props, openOverlay, closeOverlay } from "herdr";
+import { theme, notify, openOverlay } from "herdr";
 import { palette } from "./ui.js";
-import { button, dialogHeader, dialogSection, dialogFooter } from "./controls.js";
+import { button, controlRow, statusLine, statusMark, factRow, dialogHeader, dialogSection, DIALOG_WIDTH, DIALOG_FOOTER_HEIGHT } from "./controls.js";
 import { loadInstalledSkills, loadHasGh44Theme, installGh44Brain, installGh44Theme, INSTALL_ERRORS } from "./actions.js";
 import { getGh44Setup, isUsingGh44Setup, countInstalledSkills, shortSkill, isLinkEntry, ASK_ACTION, CONTINUE_ACTION } from "./settings.js";
 
 export const GH44_DIALOG = "gh44";
-const DIALOG_SIZE = { width: 560, height: 380 };
-const FACT_LABEL_WIDTH = 110;
+// No footer: the header's × closes it.
+const DIALOG_SIZE = { width: DIALOG_WIDTH, height: 380 - DIALOG_FOOTER_HEIGHT };
 /** @typedef {"brain" | "theme"} Gh44Repo */
 /** @type {Record<Gh44Repo, { name: string, install: () => Promise<import("./actions.js").InstallOutcome> }>} */
 const REPOS = {
@@ -106,7 +106,7 @@ export class Gh44Setup {
     return countInstalledSkills({ skills: getGh44Setup(), installedSkills: this.installedSkills });
   }
 
-  // gh44-brain's button: Install, Use on both tabs, or a quiet In use.
+  // gh44-brain's button: Install, Use on both tabs, or a quiet In use (a green dot).
   /** @param {string} id */
   brainButton(id) {
     const state = this.getBrainState();
@@ -115,7 +115,7 @@ export class Gh44Setup {
       case "installing": return button({ id, label: "Installing…", variant: "busy" });
       case "install": return button({ id, label: "Install", variant: "primary", onClick: (cx) => this.handleInstall({ cx, repo: "brain" }) });
       case "use": return button({ id, label: "Use on both tabs", variant: "primary", onClick: () => this.handleUseSkills() });
-      case "inUse": return statusText({ text: "✓ In use", isDone: true });
+      case "inUse": return doneText("In use");
       default: {
         /** @type {never} */
         const unknownState = state;
@@ -131,7 +131,7 @@ export class Gh44Setup {
       case "loading": return button({ id, label: "Checking…", variant: "busy" });
       case "installing": return button({ id, label: "Installing…", variant: "busy" });
       case "install": return button({ id, label: "Install", variant: "primary", onClick: (cx) => this.handleInstall({ cx, repo: "theme" }) });
-      case "installed": return statusText({ text: "✓ Installed", isDone: true });
+      case "installed": return doneText("Installed");
       default: {
         /** @type {never} */
         const unknownState = state;
@@ -140,42 +140,33 @@ export class Gh44Setup {
     }
   }
 
-  // The General settings' cards: name and button, what it sets up, and how much of it is installed.
+  // The General settings' rows: name, what it sets up and how much of it is installed, and its
+  // button; once done, a status line in the connected tone.
   cards() {
     const t = theme();
     const count = this.getBrainCount();
     const isMissing = count !== null && count.installed < count.total;
+    const brainHelp = v_flex().gap(1).text_size(11.5).text_color(t.dim)
+      .children(BRAIN_TABS.map(({ tab, label }) => div().child(`${label}: ${getBrainLine(tab)}`)))
+      .when(count !== null, (el) => el.child(div().when(isMissing, (line) => line.text_color(palette(t).warning))
+        .child(`${count?.installed} of ${count?.total} installed${isMissing ? " · rows skip missing skills and show \"open\"" : ""}`)));
+    const themeHelp = "gh44-dark and gh44-light. Pick one in Herdr's settings.";
     return [
-      card({
-        id: "brain", name: REPOS.brain.name, action: this.brainButton("gh44-brain-button"),
-        lines: [
-          ...BRAIN_TABS.map(({ tab, label }) => div().text_size(11.5).text_color(t.muted).child(`${label}: ${getBrainLine(tab)}`)),
-          ...(count ? [div().text_size(11.5).text_color(isMissing ? palette(t).warning : t.dim)
-            .child(`${count.installed} of ${count.total} installed${isMissing ? " · rows skip missing skills and show \"open\"" : ""}`)] : []),
-        ],
-      }),
-      card({
-        id: "theme", name: REPOS.theme.name, action: this.themeButton("gh44-theme-button"),
-        lines: [div().text_size(11.5).text_color(t.muted).child("gh44-dark and gh44-light. Pick one in Herdr's settings.")],
-      }),
+      this.getBrainState().status === "inUse"
+        ? statusLine({ id: "gh44-card-brain", tone: "connected", text: `${REPOS.brain.name} · In use`, help: brainHelp })
+        : controlRow({ id: "gh44-card-brain", label: REPOS.brain.name, help: brainHelp, control: this.brainButton("gh44-brain-button") }),
+      this.getThemeState() === "installed"
+        ? statusLine({ id: "gh44-card-theme", tone: "connected", text: `${REPOS.theme.name} · Installed`, help: themeHelp })
+        : controlRow({ id: "gh44-card-theme", label: REPOS.theme.name, help: themeHelp, control: this.themeButton("gh44-theme-button") }),
     ];
   }
 }
 
-/** @param {{ text: string, isDone: boolean }} params */
-const statusText = ({ text, isDone }) => {
+// A step that is done: a green dot and what it is.
+/** @param {string} text */
+const doneText = (text) => {
   const t = theme();
-  return div().flex_none().text_size(12).text_color(isDone ? palette(t).success : t.dim).child(text);
-};
-
-/** @param {{ id: string, name: string, action: ReturnType<typeof div>, lines: ReturnType<typeof div>[] }} params */
-const card = ({ id, name, action, lines }) => {
-  const t = theme();
-  return v_flex().id(`gh44-card-${id}`).flex_none().px(10).py(8).gap(4).rounded(4).bg(t.popover).border(1).border_color(t.border)
-    .child(h_flex().gap(8).items_center()
-      .child(div().flex_1().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
-      .child(action))
-    .children(lines);
+  return h_flex().flex_none().gap(6).items_center().text_size(12).text_color(t.muted).child(statusMark({ tone: "connected" })).child(text);
 };
 
 export class Gh44Dialog {
@@ -189,14 +180,6 @@ export class Gh44Dialog {
   constructor({ cx, getSettings, patchSettings }) {
     this.setup = new Gh44Setup({ getSettings, patchSettings });
     this.setup.load(cx);
-  }
-
-  /** @param {{ label: string, value: ReturnType<typeof div> }} params */
-  factRow({ label, value }) {
-    const t = theme();
-    return h_flex().min_h(30).flex_none().gap(8).items_center().text_size(12.5)
-      .child(div().w(FACT_LABEL_WIDTH).flex_none().text_color(t.dim).child(label))
-      .child(h_flex().flex_1().min_w(0).gap(8).items_center().child(value));
   }
 
   render() {
@@ -213,15 +196,14 @@ export class Gh44Dialog {
         .child(dialogSection({
           id: "gh44",
           children: [
-            this.factRow({ label: REPOS.brain.name, value: h_flex().flex_1().gap(8).items_center()
+            factRow({ id: "gh44-fact-brain", label: REPOS.brain.name, value: h_flex().flex_1().gap(8).items_center()
               .child(div().flex_1().text_color(count && count.installed < count.total ? palette(t).warning : t.foreground).child(brainText))
               .child(this.setup.brainButton("gh44-dialog-brain")) }),
-            this.factRow({ label: "Use on tabs", value: div().text_color(t.muted).child(BRAIN_TABS.map((b) => b.label).join(" and ")) }),
-            this.factRow({ label: REPOS.theme.name, value: h_flex().flex_1().gap(8).items_center()
+            factRow({ id: "gh44-fact-tabs", label: "Use on tabs", value: div().text_color(t.muted).child(BRAIN_TABS.map((b) => b.label).join(" and ")) }),
+            factRow({ id: "gh44-fact-theme", label: REPOS.theme.name, value: h_flex().flex_1().gap(8).items_center()
               .child(div().flex_1().text_color(t.muted).child("gh44-dark and gh44-light"))
               .child(this.setup.themeButton("gh44-dialog-theme")) }),
           ],
-        })))
-      .child(dialogFooter({ buttons: [button({ id: "gh44-close", label: "Close", onClick: () => closeOverlay(props().overlay) })] }));
+        })));
   }
 }

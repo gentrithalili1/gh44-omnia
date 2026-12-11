@@ -12,10 +12,23 @@ const ROW_MIN_HEIGHT = 34;
 const SWITCH_WIDTH = 28;
 const SWITCH_HEIGHT = 16;
 const SWITCH_KNOB = 12;
-const BUTTON_HEIGHT = 26;
+// One height for a button, a select and a text field, so a field's Save lines up with it.
+const CONTROL_HEIGHT = 28;
 const KEY_CELL_SIZE = 22;
 const HOLDER_GLYPH_SIZE = 12;
-const CLOSE_SIZE = 26;
+const ICON_BUTTON_SIZE = 22;
+const ICON_BUTTON_GLYPH = 14;
+const SEGMENT_HEIGHT = 28;
+// A clickable text or button's hover: a touch lighter.
+export const HOVER_OPACITY = 0.85;
+// A dialog's width: a form, or a long text to read.
+export const DIALOG_WIDTH = 560;
+export const DIALOG_WIDE_WIDTH = 720;
+// A dialog's fact rows (label: value): one label column and one row height.
+export const FACT_LABEL_WIDTH = 96;
+export const FACT_ROW_HEIGHT = 28;
+// What every dialog footer with buttons says on its left.
+const ESC_HINT = "Esc to close";
 
 // A dialog's fixed parts, for sizing it to its rows: dialogHeader, each dialogSection's title and padding, dialogFooter.
 export const DIALOG_HEADER_HEIGHT = 84;
@@ -40,19 +53,22 @@ export const bay = ({ title, count = null, description = null, children }) => {
 };
 
 // A strip without a holder: label (and help) left, control right. onClick makes the whole row the target.
+// help: a line (mono for a path), or lines of its own.
 /**
- * @param {{ id: string, label: string | Element, help?: string | null, control?: Element | null, isDisabled?: boolean,
+ * @param {{ id: string, label: string | Element, help?: string | Element | null, isHelpMono?: boolean, control?: Element | null, isDisabled?: boolean,
  *   tip?: string | null, onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params
  */
-export const controlRow = ({ id, label, help = null, control = null, isDisabled = false, tip = null, onClick = null }) => {
+export const controlRow = ({ id, label, help = null, isHelpMono = false, control = null, isDisabled = false, tip = null, onClick = null }) => {
   const t = theme();
   return h_flex().id(`control-${id}`).min_h(ROW_MIN_HEIGHT).flex_none().px(10).py(5).gap(10).items_center().rounded(4)
     .bg(t.popover).border(1).border_color(t.border)
     .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
     .when(Boolean(onClick) && !isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { onClick?.(cx); cx.notify(); }))
     .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(typeof label === "string" ? div().truncate().text_size(12.5).text_color(isDisabled ? t.muted : t.foreground).child(label) : label)
-      .when(Boolean(help), (el) => el.child(div().text_size(11).text_color(t.dim).child(help ?? ""))))
+      .child(typeof label === "string" ? div().truncate().text_size(12).text_color(isDisabled ? t.muted : t.foreground).child(label) : label)
+      .when(help !== null && help !== "", (el) => el.child(typeof help === "string" || help === null
+        ? div().text_size(11.5).text_color(t.dim).when(isHelpMono, (line) => line.truncate().font_family(MONO_FONT)).child(help ?? "")
+        : help)))
     .when(control !== null, (el) => el.child(h_flex().flex_none().gap(6).items_center().child(control)));
 };
 
@@ -81,7 +97,7 @@ export const radioRow = ({ id, label, help = null, isOn, onPick }) => {
   const t = theme();
   return controlRow({
     id, help, onClick: onPick,
-    label: h_flex().gap(8).items_center().text_size(12.5).text_color(t.foreground).child(radioMark({ t, isOn })).child(label),
+    label: h_flex().gap(8).items_center().text_size(12).text_color(t.foreground).child(radioMark({ t, isOn })).child(label),
   });
 };
 
@@ -101,12 +117,12 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
   const t = theme();
   /** @type {import("./ui.js").Anchor | null} */
   let anchor = null;
-  return h_flex().id(`select-${id}`).h(BUTTON_HEIGHT).max_w(200).px(8).gap(6).flex_none().items_center().rounded(6).border(1).border_color(t.input)
+  return h_flex().id(`select-${id}`).h(CONTROL_HEIGHT).max_w(200).px(8).gap(6).flex_none().items_center().rounded(6).border(1).border_color(t.input)
     .bg(t.background).cursor_pointer().hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (e) => { anchor = toAnchor(e); })
     .on_click((_e, cx) => { cx.stop_propagation(); onOpen({ anchor }); })
     .child(div().min_w(0).truncate().text_size(12).text_color(isEmpty ? t.dim : t.foreground).child(text))
-    .when(more > 0, (el) => el.child(div().flex_none().px(5).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(10.5).text_color(t.muted).child(`+${more}`)))
+    .when(more > 0, (el) => el.child(div().flex_none().px(5).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(11).text_color(t.muted).child(`+${more}`)))
     .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted));
 };
 
@@ -117,7 +133,7 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
 export const button = ({ id, label, variant = "normal", onClick = null }) => {
   const t = theme();
   const danger = palette(t).danger;
-  const base = h_flex().id(id).h(BUTTON_HEIGHT).px(10).gap(6).flex_none().items_center().justify_center().rounded(6).border(1).text_size(12).font_medium();
+  const base = h_flex().id(id).h(CONTROL_HEIGHT).px(10).gap(6).flex_none().items_center().justify_center().rounded(6).border(1).text_size(12).font_medium();
   /** @returns {Element} */
   const styled = () => {
     switch (variant) {
@@ -138,40 +154,80 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
   };
   const isClickable = variant !== "busy" && onClick !== null;
   return styled()
-    .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); onClick?.(cx); cx.notify(); }))
+    .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.opacity(HOVER_OPACITY)).on_click((_e, cx) => { cx.stop_propagation(); onClick?.(cx); cx.notify(); }))
     .child(label);
+};
+
+// A small icon-only button (× to close or remove): dim, lit on hover.
+/** @param {{ id: string, tip: string, iconName?: string, onClick: (cx: import("gpui-kit").Context) => void }} params */
+export const iconButton = ({ id, tip, iconName = "x", onClick }) => {
+  const t = theme();
+  return div().id(id).role("button").accessibility_label(tip).tooltip(tip).size(ICON_BUTTON_SIZE).flex_none().flex().items_center().justify_center()
+    .rounded(6).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); })
+    .child(svg(icon(iconName)).size(ICON_BUTTON_GLYPH));
+};
+
+/** @typedef {"fill" | "hug"} SegmentedLayout */
+
+// A segmented choice: one segment per option, the picked one raised. fill: the segments share the
+// width; hug: each as wide as its label. Every segment keeps a 1px border (transparent when not
+// picked), so picking one moves nothing.
+/**
+ * @template {string} Id
+ * @param {{ id: string, options: { id: Id, label: string, iconName?: string }[], picked: Id, layout?: SegmentedLayout, onPick: (id: Id, cx: import("gpui-kit").Context) => void }} params
+ */
+export const segmented = ({ id, options, picked, layout = "hug", onPick }) => {
+  const t = theme();
+  return h_flex().id(id).flex_none().p(2).rounded(8).border(1).border_color(t.border).bg(t.background)
+    .when(layout === "fill", (el) => el.w_full())
+    .children(options.map((o) => {
+      const isOn = o.id === picked;
+      return h_flex().id(`${id}-${o.id}`).h(SEGMENT_HEIGHT).px(10).gap(6).items_center().justify_center().rounded(6).border(1).text_size(12)
+        .when(layout === "fill", (el) => el.flex_1())
+        .when(isOn, (el) => el.bg(t.raised).border_color(t.border).text_color(t.foreground).font_medium())
+        .when(!isOn, (el) => el.text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { onPick(o.id, cx); cx.notify(); }))
+        .when(Boolean(o.iconName), (el) => el.child(svg(icon(o.iconName ?? "")).size(13).flex_none().text_color(isOn ? t.foreground : t.muted)))
+        .child(o.label);
+    }));
 };
 
 // warning: works, but something failed (a check). off: not running.
 /** @typedef {"connected" | "checking" | "rejected" | "warning" | "off"} StatusTone */
 
-// A status line: a dot (a spinner while checking), the text and an optional help line.
-/** @param {{ id: string, tone: StatusTone, text: string, help?: string | null, action?: Element | null, tip?: string | null }} params */
-export const statusLine = ({ id, tone, text, help = null, action = null, tip = null }) => {
+// A status's mark: a dot in its tone, a spinner while checking.
+/** @param {{ tone: StatusTone }} params @returns {Element} */
+export const statusMark = ({ tone }) => {
   const t = theme();
   const colors = palette(t);
   /** @param {string} color */
   const dot = (color) => div().size(7).flex_none().rounded(4).bg(color);
-  /** @returns {Element} */
-  const mark = () => {
-    switch (tone) {
-      case "connected": return dot(colors.success);
-      case "checking": return svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS);
-      case "rejected": return dot(colors.danger);
-      case "warning": return dot(colors.warning);
-      case "off": return dot(t.dim);
-      default: {
-        /** @type {never} */
-        const unknownTone = tone;
-        return unknownTone;
-      }
+  switch (tone) {
+    case "connected": return dot(colors.success);
+    case "checking": return svg(SPINNER_ICON).size(12).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS);
+    case "rejected": return dot(colors.danger);
+    case "warning": return dot(colors.warning);
+    case "off": return dot(t.dim);
+    default: {
+      /** @type {never} */
+      const unknownTone = tone;
+      return unknownTone;
     }
-  };
+  }
+};
+
+// A status line: its mark, the text and an optional help line. Also the one look for an error
+// (rejected) or a check that failed (warning).
+/** @param {{ id: string, tone: StatusTone, text: string, help?: string | Element | null, action?: Element | null, tip?: string | null }} params */
+export const statusLine = ({ id, tone, text, help = null, action = null, tip = null }) => {
+  const t = theme();
+  const colors = palette(t);
   /** @type {Record<StatusTone, string>} */
   const textColor = { connected: t.foreground, checking: t.foreground, rejected: colors.danger, warning: colors.warning, off: t.muted };
   return controlRow({
     id, help, control: action, tip,
-    label: h_flex().min_w(0).gap(8).items_center().text_size(12.5).text_color(textColor[tone]).child(mark()).child(div().min_w(0).truncate().child(text)),
+    label: h_flex().min_w(0).gap(8).items_center().text_size(12).text_color(textColor[tone]).child(statusMark({ tone })).child(div().min_w(0).truncate().child(text)),
   });
 };
 
@@ -204,7 +260,7 @@ export const listTag = ({ kind, text = "", tip = null, isDim = false }) => {
 /** @param {{ id: string, letter: string | null, tip: string, onClick: (cx: import("gpui-kit").Context) => void }} params */
 export const keyCell = ({ id, letter, tip, onClick }) => {
   const t = theme();
-  return div().id(id).size(KEY_CELL_SIZE).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
+  return div().id(id).size(KEY_CELL_SIZE).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
     .border(1).border_color(t.border).bg(t.background).font_family(MONO_FONT).text_size(12).text_color(letter ? t.foreground : t.dim)
     .hover((s) => s.bg(t.hover)).tooltip(tip)
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); })
@@ -215,7 +271,7 @@ export const keyCell = ({ id, letter, tip, onClick }) => {
 /** @param {{ input: Element }} params */
 export const keyCellEditing = ({ input }) => {
   const t = theme();
-  return div().w(KEY_CELL_SIZE + 4).h(KEY_CELL_SIZE).flex_none().px(4).flex().items_center().rounded(5).border(1).border_color(t.accent).bg(t.background)
+  return div().w(KEY_CELL_SIZE + 4).h(KEY_CELL_SIZE).flex_none().px(4).flex().items_center().rounded(6).border(1).border_color(t.accent).bg(t.background)
     .child(input);
 };
 
@@ -223,18 +279,28 @@ export const keyCellEditing = ({ input }) => {
 /** @param {{ id: string, input: Element, isFocused: boolean, iconName?: string | null, trailing?: Element | null }} params */
 export const fieldBox = ({ id, input, isFocused, iconName = null, trailing = null }) => {
   const t = theme();
-  return h_flex().id(`field-${id}`).h(30).flex_none().items_center().rounded(6).border(1).border_color(isFocused ? t.accent : t.input).bg(t.background).overflow_hidden()
+  return h_flex().id(`field-${id}`).h(CONTROL_HEIGHT).flex_none().items_center().rounded(6).border(1).border_color(isFocused ? t.accent : t.input).bg(t.background).overflow_hidden()
     .child(h_flex().flex_1().min_w(0).px(8).gap(6).items_center()
       .when(Boolean(iconName), (el) => el.child(svg(icon(iconName ?? "")).size(13).flex_none().text_color(t.dim)))
       .child(input))
     .when(trailing !== null, (el) => el.child(div().w(1).h_full().bg(t.border)).child(trailing));
 };
 
+// A flat action at a field's trailing end, such as Cancel: the field's full height, no border of its own.
+/** @param {{ id: string, label: string, onClick: () => void }} params */
+export const fieldAction = ({ id, label, onClick }) => {
+  const t = theme();
+  return h_flex().id(id).h_full().px(10).flex_none().items_center().text_size(12).text_color(t.muted).cursor_pointer()
+    .hover((s) => s.text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
+    .child(label);
+};
+
 // A link line, accent, opening a URL.
 /** @param {{ id: string, label: string, url: string }} params */
 export const linkLine = ({ id, label, url }) => {
   const t = theme();
-  return h_flex().id(id).flex_none().px(2).gap(4).items_center().text_size(11.5).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(0.85))
+  return h_flex().id(id).flex_none().px(2).gap(4).items_center().text_size(11.5).text_color(t.accent).cursor_pointer().hover((s) => s.opacity(HOVER_OPACITY))
     .on_click((_e, cx) => cx.open_url(url))
     .child(label);
 };
@@ -270,7 +336,7 @@ export const actionChip = ({ id, label, isMain }) => {
 // ---------- dialog shell ----------
 
 // A dialog's header: a holder end in a tone, a small kicker line, the title and a line under it,
-// and a close button on the right (Esc closes the dialog too).
+// and × on the right, the dialog's only close button (Esc closes it too).
 /**
  * @param {{ tone: string, iconName: string, tip?: string | null, kicker?: string | Element | null, title: string, subtitle?: string | Element | null }} params
  */
@@ -284,14 +350,10 @@ export const dialogHeader = ({ tone, iconName, tip = null, kicker = null, title,
       .child(svg(icon(iconName)).size(14).text_color(look.glyph)))
     .child(v_flex().flex_1().min_w(0).px(12).py(10).gap(3)
       .when(kicker !== null, (el) => el.child(line(kicker ?? "")))
-      .child(div().truncate().text_size(15).font_semibold().text_color(t.foreground).child(title))
+      .child(div().truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(title))
       .when(subtitle !== null, (el) => el.child(line(subtitle ?? ""))))
     .child(h_flex().flex_none().pt(8).pr(8).items_start()
-      .child(div().id("dialog-close").role("button").accessibility_label("Close").tooltip("Close").size(CLOSE_SIZE).flex()
-        .items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => closeOverlay(props().overlay))
-        .child(svg(icon("x")).size(14))));
+      .child(iconButton({ id: "dialog-close", tip: "Close", onClick: () => closeOverlay(props().overlay) })));
 };
 
 // A dialog section: an uppercase title and its rows.
@@ -299,15 +361,32 @@ export const dialogHeader = ({ tone, iconName, tip = null, kicker = null, title,
 export const dialogSection = ({ id, title = null, children }) => {
   const t = theme();
   return v_flex().id(`section-${id}`).flex_none().px(12).py(10).gap(4).border_b(1).border_color(t.border)
-    .when(Boolean(title), (el) => el.child(div().pb(2).text_size(11).font_semibold().text_color(t.dim).child((title ?? "").toUpperCase())))
+    .when(Boolean(title), (el) => el.child(div().pb(2).text_size(11).font_semibold().text_color(t.muted).child((title ?? "").toUpperCase())))
     .children(children);
 };
 
-// A dialog footer: something on the left, the buttons on the right (the primary one last).
-/** @param {{ left?: Element | null, buttons: Element[] }} params */
-export const dialogFooter = ({ left = null, buttons }) => h_flex().flex_none().h(DIALOG_FOOTER_HEIGHT).px(12).gap(8).items_center()
-  .child(div().flex_1().min_w(0).when(left !== null, (el) => el.child(left)))
-  .children(buttons);
+/** @typedef {"dim" | "warning"} HintTone */
+
+// A dialog footer: [hint · Esc to close] [Cancel or another ghost] [primary]. hint: what the keys
+// do or the dialog's state, in its tone; "Esc to close" follows it.
+/** @param {{ hint?: string | null, hintTone?: HintTone, buttons: Element[] }} params */
+export const dialogFooter = ({ hint = null, hintTone = "dim", buttons }) => {
+  const t = theme();
+  return h_flex().flex_none().h(DIALOG_FOOTER_HEIGHT).px(12).gap(8).items_center()
+    .child(h_flex().flex_1().min_w(0).gap(4).items_center().text_size(11.5).text_color(t.dim)
+      .when(Boolean(hint), (el) => el.child(div().min_w(0).truncate().text_color(hintTone === "warning" ? palette(t).warning : t.dim).child(hint ?? "")).child("·"))
+      .child(div().flex_none().child(ESC_HINT)))
+    .children(buttons);
+};
+
+// A dialog's fact row: its label in the label column, then its value.
+/** @param {{ id: string, label: string, value: Element }} params */
+export const factRow = ({ id, label, value }) => {
+  const t = theme();
+  return h_flex().id(id).h(FACT_ROW_HEIGHT).flex_none().gap(8).items_center().text_size(12)
+    .child(div().w(FACT_LABEL_WIDTH).flex_none().truncate().text_color(t.dim).child(label))
+    .child(h_flex().flex_1().min_w(0).gap(8).items_center().child(value));
+};
 
 // The tone a case's name takes in text: its tone, or the foreground for a neutral one.
 /** @param {{ tone: string }} params */

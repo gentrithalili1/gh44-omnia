@@ -138,7 +138,7 @@ export class CommandMethods {
     const section = SETTINGS_COMMANDS[command];
     if (section) this.settingsView.open({ cx, section });
     if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
-    // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Icons' "Use Omnia icons" (bindable in keys.json).
+    // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Sidebar's "Omnia icons" (bindable in keys.json).
     if (command === "omnia-icons") toggleOmniaIcons();
     // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.
     if (command === "omnia-icons-preview") openOmniaIconsDialog();

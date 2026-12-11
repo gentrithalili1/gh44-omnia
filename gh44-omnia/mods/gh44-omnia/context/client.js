@@ -364,18 +364,6 @@ export async function runHeadline({ key, inputHash, input }) {
   }
 }
 
-// ---------- send to agent ----------
-
-// Focuses the agent's terminal and pastes the clipboard there, without Enter: the person sends it.
-// The caller has put the text on the clipboard.
-/** @param {FocusedTab} focusedTab @returns {boolean} */
-export function pasteIntoAgent(focusedTab) {
-  if (!focusedTab.terminal) return false;
-  run(focusedTab.isAgent ? "agent.focus" : "pane.focus", { terminal: focusedTab.terminal });
-  run("terminal.paste");
-  return true;
-}
-
 // ---------- run in the agent ----------
 
 // An Overview row's action: the agent's terminal takes the focus, then hc types the text and presses

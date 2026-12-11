@@ -62,8 +62,6 @@ export const loadHeadlineUsageToday = pick(context.loadHeadlineUsageToday, async
 export const scrollToPrompt = pick(context.scrollToPrompt, () => ({ status: /** @type {const} */ ("error"), reason: /** @type {const} */ ("notFound") }));
 // Demo links are made up: nothing opens.
 export const openLink = pick(context.openLink, async () => true);
-// Demo mode copies only: nothing is pasted into a real terminal.
-export const pasteIntoAgent = pick(context.pasteIntoAgent, () => false);
 // Demo mode types nothing into a real agent.
 export const runInAgent = pick(context.runInAgent, async () => ({ status: /** @type {const} */ ("success") }));
 

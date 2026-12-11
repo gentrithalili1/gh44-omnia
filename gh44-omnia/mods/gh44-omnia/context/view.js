@@ -14,13 +14,13 @@ import { familyIcon, isOmniaIconsShown } from "../crewIcon.js";
 import { icon, palette, themeColors, MONO_FONT, GUTTER, SPINNER_ICON, SPINNER_PERIOD_MS } from "../ui.js";
 import { formatClock, formatElapsed } from "../row-action.js";
 import {
-  findLinks, needsQuickCheck, toAgentMarkdown, getAgentKey, NO_TRANSCRIPT,
+  findLinks, needsQuickCheck, getAgentKey, NO_TRANSCRIPT,
   needsSlackRead, getSlackThreadKeyOfUrl, getSlackThreadTitle, getLinkRowActions, toCatchUpPrompt,
   toHeadlineInput, getHeadlineHash, getHeadlineFallback, countPullRequestsToFix, toPromptNeedle, countLaterSamePrompts, toTypedPrompt,
   getLiveLine, formatShortElapsed,
 } from "./state.js";
 import {
-  readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink, pasteIntoAgent,
+  readFocusedTab, readLinkLabels, loadTranscript, forgetTranscript, loadLinkedTicket, loadLinkedPullRequest, openLink,
   loadSlackCache, saveSlackRead, readSlackThread, loadHeadline, runHeadline, scrollToPrompt, readReducedMotion,
 } from "../data.js";
 import { toMessage } from "../guards.js";
@@ -45,8 +45,6 @@ import { toMessage } from "../guards.js";
 // family: its Omnia icon (crew.js), shown in its place with Omnia icons on.
 /** @typedef {{ tone: string, icon: string, tip: string, family?: import("../crew.js").FamilyKind }} Holder */
 
-// The Send to agent footer is off for now; true brings it back.
-const IS_SEND_SHOWN = false;
 // The transcript is looked at again after this; it is read only when it grew.
 // Often, so a new prompt and each step show soon; it is read only when it grew.
 const TRANSCRIPT_CHECK_MS = 3000;
@@ -483,11 +481,11 @@ export class ContextView {
   render() {
     const { focusedTab, address, links, transcript, agentKey } = this.focusedLinks();
     this.hub.visible.context = [];
-    if (!focusedTab || !address || !links || !agentKey) return this.empty("No tab to follow");
+    if (!focusedTab || !address || !links || !agentKey) return this.empty({ title: "No tab to follow", body: "Focus a tab and the Overview follows its agent." });
     const runIn = focusedTab.agent;
     const hasLinks = hasAnyLink(links);
     if (!runIn && !hasLinks) {
-      return this.empty(`No agent in ${focusedTab.tabName}`);
+      return this.empty({ title: `No agent in ${focusedTab.tabName}`, body: "Start one there, or focus an agent's tab." });
     }
     const isRemote = address.includes("/");
     const slackThreads = getSlackThreads({ links, transcript });
@@ -532,8 +530,7 @@ export class ContextView {
       .child(this.header({ focusedTab, address, links, transcript, agentKey, isRemote }))
       .child(v_flex().id("context-body").flex_1().min_h(0).pt(4).pb(16).overflow_y_scrollbar().track_scroll(this.hub.scroll)
         .on_mouse_down("left", () => this.hub.handle.focus())
-        .children(children))
-      .when(IS_SEND_SHOWN && hasLinks, (el) => el.child(this.sendFooter({ focusedTab, links })));
+        .children(children));
   }
 
   // The header: the tab and branch on one line, then the goal (it changes only when the task does),
@@ -792,30 +789,6 @@ export class ContextView {
     return { id: rowId, url: url ?? "", element, primary: run, actions: [], openDetails: () => {}, start: () => {}, runAction };
   }
 
-  // Send to agent: the links, pasted into the agent.
-  /** @param {{ focusedTab: FocusedTab, links: AgentLinks }} params */
-  sendFooter({ focusedTab, links }) {
-    const t = theme();
-    return h_flex().id("context-footer").flex_none().px(GUTTER).py(10).gap(10).items_center().border_t(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().id("context-send").flex_1().h(30).gap(8).items_center().justify_center().rounded(6).text_size(12.5).font_medium()
-        .bg(t.accent).text_color(t.accent_foreground).cursor_pointer().hover((s) => s.opacity(0.85))
-        .on_click((_e, cx) => this.handleSend({ cx, focusedTab, links }))
-        .child(svg(icon("send")).size(13))
-        .child("Send links to agent"));
-  }
-
-  // Copies the markdown, focuses the agent's terminal and pastes it there. Enter stays with the person.
-  /** @param {{ cx: import("gpui-kit").Context, focusedTab: FocusedTab, links: AgentLinks }} params */
-  handleSend({ cx, focusedTab, links }) {
-    const { transcript } = this.focusedLinks();
-    cx.write_to_clipboard(toAgentMarkdown({ links, tickets: state.tickets, slackThreads: getSlackThreads({ links, transcript }) }));
-    if (!pasteIntoAgent(focusedTab)) {
-      notify({ title: "Copied the links", body: "Paste them where you need them.", level: "info" });
-      return;
-    }
-    notify({ title: `Pasted into ${focusedTab.tabName}`, body: "Press Enter there to send.", level: "success" });
-  }
-
   // A section's head: its icon, name and count over its rows; a click folds them.
   /** @param {{ id: string, iconName: string, family?: import("../crew.js").FamilyKind, title: string, count: number | string, isFolded: boolean, onToggle: () => void }} params */
   sectionHead({ id, iconName, family, title, count, isFolded, onToggle }) {
@@ -829,11 +802,12 @@ export class ContextView {
       .child(div().font_family(MONO_FONT).font_normal().text_color(t.dim).child(String(count)));
   }
 
-  // The whole tab when there is nothing to follow: one quiet line.
-  /** @param {string} text */
-  empty(text) {
+  // The whole tab when there is nothing to follow: what is missing, and what brings it.
+  /** @param {{ title: string, body: string }} params */
+  empty({ title, body }) {
     const t = theme();
-    return v_flex().id("context-empty").flex_1().min_h(0).px(GUTTER).items_center().justify_center()
-      .child(div().text_size(12.5).text_color(t.dim).text_center().child(text));
+    return v_flex().id("context-empty").flex_1().min_h(0).px(GUTTER).gap(4).items_center().justify_center()
+      .child(div().text_size(13.5).font_medium().text_color(t.foreground).text_center().child(title))
+      .child(div().text_size(12).text_color(t.dim).text_center().child(body));
   }
 }

@@ -12,6 +12,13 @@ export const CHIP_MAX_WIDTH = 220;
 /** @param {{ text: string, extra?: number }} params */
 export const getChipWidth = ({ text, extra = 0 }) => Math.min(CHIP_MAX_WIDTH, CHIP_CHROME + extra + text.length * CHAR_WIDTH);
 
+// A plain meta item's width (the author, a ref, a fact): its text, what sits beside it, and the
+// "·" before it with its gap when it is not the first.
+const SEPARATOR_WIDTH = 4 + CHIP_GAP;
+/** @param {{ text: string, extra?: number, hasSeparator?: boolean }} params */
+export const getMetaTextWidth = ({ text, extra = 0, hasSeparator = false }) =>
+  Math.min(CHIP_MAX_WIDTH, extra + text.length * CHAR_WIDTH) + (hasSeparator ? SEPARATOR_WIDTH : 0);
+
 /**
  * The count of chips, in order, that fit in `width` px; room for "+N" is kept when some don't fit.
  * @param {{ widths: number[], width: number }} params

@@ -53,11 +53,10 @@ export function avatarChip({ id, login, tip }) {
 /** @param {{ id: string, login: string, tip: string }} params */
 export function personChip({ id, login, tip }) {
   const t = theme();
-  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(6).gap(4).items_center().rounded(4)
-    .bg(t.raised).text_size(11).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
-    .cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
+  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).gap(4).items_center()
+    .text_size(11).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
+    .cursor_pointer().hover((s) => s.text_color(t.foreground))
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(`${GITHUB_URL}/${login}`); })
     .child(avatarChip({ id: `${id}-avatar`, login, tip }))
-    // The login takes the pill's color, so hover lights it like a ref chip's text.
     .child(div().child(login));
 }

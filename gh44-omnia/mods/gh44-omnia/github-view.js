@@ -116,7 +116,8 @@ export class GithubViewMethods {
       });
     };
     const element = this.strip({
-      id: rowId, title: pr.title, primary, holder: stripHolder, menu, openDetails,
+      // Overview has no Drafts group header, so its draft rows keep the dimmed title.
+      id: rowId, title: pr.title, isTitleDim: isOverview && pr.isDraft, primary, holder: stripHolder, menu, openDetails,
       meta: this.metaLine({
         // Overview's rows measure their own width, and its PRs may come from several repos.
         id: isOverview ? `context-${pr.url}` : `pr-${pr.number}`,

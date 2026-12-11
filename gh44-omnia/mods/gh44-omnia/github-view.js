@@ -9,19 +9,26 @@ import {
 } from "./filters.js";
 import { GUTTER, icon } from "./ui.js";
 import { OPEN_ENTRY, getCaseRun, getGithubSituation, isLinkEntry } from "./settings.js";
-import { cache, countPicked, getFilters, getRole, getRowSkills, isCollapsed, orgTeams, repoLabels, repoNames, repoUsers, session, toRowAgent } from "./panel-data.js";
+import {
+  STORE, cache, countPicked, getFilters, getActiveRepo, getPanelSettings, getRole, getRowSkills, getSpaceRepos, isCollapsed, orgTeams, repoLabels, repoNames, repoUsers, session, setRepoPick, toRowAgent,
+} from "./panel-data.js";
 import { findAgentFor, nudgeReviewers } from "./data.js";
 import { formatNames, getPullRequestActions, getPullRequestFacts, getPullRequestLinks, getRowDetails } from "./row-action.js";
 import { getCaseLabel } from "./case-editor.js";
 import { GITHUB_URL, getPullRequestRepo } from "./github.js";
 import { getRunFor, openRowBox, runSkill } from "./commands.js";
 import { openRowDetails } from "./row-details.js";
+import { openMenu, pressMenuButton } from "./menu-view.js";
+import { iconButton } from "./controls.js";
 
 /** @typedef {import("./panel-data.js").PullRequestItem} PullRequestItem */
 
 // A PR strip's holder glyph, per group (filters.js PULL_REQUEST_GROUPS).
 /** @type {Record<string, string>} */
 export const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
+// A repo's own name, without its owner: "frontend" for join-com/frontend.
+/** @param {string} repo */
+const toRepoName = (repo) => repo.split("/").pop() ?? repo;
 /** @param {string} url */
 export const toGithubLink = (url) => ({ id: "github", label: "Open on GitHub", icon: "github", url });
 
@@ -132,14 +139,52 @@ export class GithubViewMethods {
     };
   }
 
-  // The shown repo above the list; opens it on GitHub.
-  repoLink(repo) {
+  // The open spaces' repos, by name, for the repo picker. Following the active space, its repo is ""
+  // (no pick), so picking it goes back to following.
+  repoOptions() {
+    const isFollowing = getPanelSettings().shouldFollowSpace;
+    const activeId = getActiveRepo()?.repoId ?? null;
+    const options = getSpaceRepos().map((r) => ({ value: r.repoId === activeId && isFollowing ? "" : r.folder, label: toRepoName(r.name), repoId: r.repoId }));
+    // A picked repo whose spaces are all closed stays listed while it shows.
+    const shown = repoNames.get(this.repoId);
+    if (shown && this.folder && !options.some((o) => o.repoId === this.repoId)) options.unshift({ value: this.folder, label: toRepoName(shown), repoId: this.repoId });
+    return options;
+  }
+
+  // The repo picker: under the repo bar, or centered when opened from the command palette.
+  /** @param {{ isCentered?: boolean }} [params] */
+  openRepoPicker({ isCentered = false } = {}) {
+    const options = this.repoOptions();
+    const value = options.find((o) => o.repoId === this.repoId)?.value ?? "";
+    setShared(STORE.repoPick, { value });
+    openMenu({ store: STORE.repoPick, groups: [{ title: "Repo", field: "value", isMulti: false, isPlain: true, options }], align: "left", isCentered });
+  }
+
+  // The shown repo above the list: its picker, a way back to the active space's repo, and GitHub links.
+  /** @param {string} repo */
+  repoBar(repo) {
     const t = theme();
-    return h_flex().px(GUTTER - 4).pt(10).pb(2).child(h_flex().id("repo-link").min_w(0).px(6).py(2).gap(6).items_center().rounded(6).cursor_pointer()
-      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open on GitHub")
-      .on_click((_e, cx) => cx.open_url(`${GITHUB_URL}/${repo}`))
-      .child(svg(icon("github")).size(13).flex_none())
-      .child(div().truncate().child(repo)));
+    const active = getActiveRepo();
+    const isOnActive = !active || active.repoId === this.repoId;
+    const handleBack = () => setRepoPick(getPanelSettings().shouldFollowSpace || !active ? null : active.folder);
+    const picker = h_flex().id("repo-pick").min_w(0).h(26).pl(6).pr(4).gap(6).items_center().rounded(6).cursor_pointer()
+      .role("button").accessibility_label(`Repo: ${repo}. Switch repo`).tooltip("Switch repo")
+      .text_size(13).font_medium().text_color(t.foreground).hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); this.openRepoPicker(); })
+      .child(svg(icon("github")).size(14).flex_none().text_color(t.muted))
+      .child(div().min_w(0).truncate().child(repo))
+      .child(svg(icon("chevron")).size(11).flex_none().text_color(t.dim));
+    return h_flex().px(GUTTER - 8).pt(8).pb(2).gap(4).items_center()
+      .child(picker)
+      .child(div().flex_1())
+      .when(!isOnActive, (el) => el.child(h_flex().id("repo-back").flex_none().h(22).px(6).gap(4).items_center().rounded(6).cursor_pointer()
+        .text_size(11).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip("Show the PRs of the active space's repo")
+        .on_click((_e, cx) => { cx.stop_propagation(); handleBack(); cx.notify(); })
+        .child(svg(icon("chevron-left")).size(11).flex_none())
+        .child(div().truncate().child(`Back to ${toRepoName(active?.name ?? "")}`))))
+      .child(iconButton({ id: "repo-open", tip: "Open on GitHub", iconName: "link", onClick: (cx) => cx.open_url(`${GITHUB_URL}/${repo}`) }))
+      .child(iconButton({ id: "repo-pulls", tip: "Pull requests on GitHub", iconName: "state-review", onClick: (cx) => cx.open_url(`${GITHUB_URL}/${repo}/pulls`) }));
   }
 
   githubView() {
@@ -210,7 +255,7 @@ export class GithubViewMethods {
     return v_flex().flex_1().min_h(0)
       .child(v_flex().px(GUTTER - 4).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
         .child(this.searchRow({ store, scopeDef: { title: "Show", field: "scope", isMulti: false, options: GITHUB_SCOPES }, state: this.githubSearch, defs })))
-      .when(Boolean(repo), (el) => el.child(this.repoLink(repo)))
+      .when(Boolean(repo), (el) => el.child(this.repoBar(repo)))
       .child(this.list({ id: "gh-list", state, notes, entries: [...elements, ...footer] }));
   }
 }

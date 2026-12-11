@@ -37,6 +37,8 @@ export const STORE = {
   // Merged worktree paths whose notice was closed with ✕.
   dismissedMerged: "omnia.dismissedMerged",
   settings: "omnia.settings",
+  // The repo picked for the GitHub tab: { value: its folder }, null to show the active space's.
+  repoPick: "omnia.repoPick",
 };
 // GitHub filters are kept per repo ("omnia.github.filters|<repo id>"); Linear's are shared.
 const isGithubStore = (store) => store.startsWith(STORE.github);
@@ -106,7 +108,7 @@ export function loadFocusedRepo({ cx, repoId, folder }) {
   const isOtherFolder = session.repo.folder !== folder;
   session.repo = session.repo.id === repoId ? { ...session.repo, folder } : { id: repoId, folder, name: null, skills: null };
   if (!repoId) return;
-  const machine = activeMachine();
+  const machine = machineFor(folder);
   cx.spawn(async (cx) => {
     const [name, skills] = await Promise.all([loadRepoName({ folder, machine }), loadRepoSkills({ folder, machine })]);
     // A newer focus (another repo or worktree) loads its own.
@@ -196,6 +198,58 @@ export function currentFolder() {
     ?? null;
 }
 export const activeMachine = () => spaces().find((s) => s.active)?.machine ?? undefined;
+// The machine of a space working in a folder; the active space's when none is.
+/** @param {string | null} folder */
+const machineFor = (folder) => getSpaceFolders().find((f) => f.folder === folder)?.machine ?? activeMachine();
+
+/** @returns {string | null} */
+export const getRepoPick = () => {
+  const pick = shared(STORE.repoPick);
+  const value = pick && typeof pick === "object" && "value" in pick ? pick.value : null;
+  return typeof value === "string" && value ? value : null;
+};
+/** @param {string | null} folder */
+export const setRepoPick = (folder) => setShared(STORE.repoPick, { value: folder });
+
+// Every folder an open space works in: where it starts and where its terminals are now.
+/** @returns {{ folder: string, machine: string | null }[]} */
+export function getSpaceFolders() {
+  const paneList = panes();
+  /** @type {Map<string, { folder: string, machine: string | null }>} */
+  const folders = new Map();
+  for (const sp of spaces()) {
+    const tabIds = new Set((sp.tabs ?? []).map((tb) => tb.id));
+    const cwds = paneList.filter((p) => tabIds.has(p.tab) && p.cwd).map((p) => p.cwd);
+    for (const folder of [sp.folder, ...cwds]) if (folder && !folders.has(folder)) folders.set(folder, { folder, machine: sp.machine });
+  }
+  return [...folders.values()];
+}
+
+/** @param {string} repoId */
+const getRepoLabel = (repoId) => repoNames.get(repoId) || repoId.replace(/\/\.git\/?$/, "").split("/").pop() || repoId;
+
+// The active space's repo: the one its focused terminal is in. null: not a repo, or not checked yet.
+/** @returns {{ folder: string, repoId: string, name: string } | null} */
+export function getActiveRepo() {
+  const folder = currentFolder();
+  const repoId = folder ? repoIds.get(folder) : null;
+  return folder && repoId ? { folder, repoId, name: getRepoLabel(repoId) } : null;
+}
+
+// The repos the open spaces work in, one entry each, in space order. Folders not checked yet are left out.
+/** @returns {{ folder: string, repoId: string, name: string }[]} */
+export function getSpaceRepos() {
+  /** @type {Map<string, { folder: string, repoId: string, name: string }>} */
+  const repos = new Map();
+  for (const { folder } of getSpaceFolders()) {
+    const repoId = repoIds.get(folder);
+    if (repoId && !repos.has(repoId)) repos.set(repoId, { folder, repoId, name: getRepoLabel(repoId) });
+  }
+  return [...repos.values()];
+}
+
+// Folders whose repo is being looked up, so each is checked once.
+const checkingFolders = new Set();
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -234,19 +288,57 @@ const agentSince = (agent) => {
 export const toRowAgent = (agent) => (agent ? { status: agent.status, tabName: agent.tab_name, since: "since" in agent && typeof agent.since === "number" ? agent.since : agentSince(agent) } : null);
 
 export class PanelDataMethods {
+  // The folder whose repo the GitHub tab shows: the picked one, else the active space's.
+  // Following the active space, a switch to another space drops the pick; not following,
+  // the first repo shown stays picked.
+  shownFolder() {
+    const active = currentFolder();
+    const spaceId = spaces().find((sp) => sp.active)?.id ?? null;
+    const isFollowing = getPanelSettings().shouldFollowSpace;
+    const isSpaceSwitch = this.activeSpaceId !== undefined && spaceId !== this.activeSpaceId;
+    this.activeSpaceId = spaceId;
+    const pick = getRepoPick();
+    if (isFollowing && isSpaceSwitch && pick) {
+      setRepoPick(null);
+      return active;
+    }
+    if (!isFollowing && !pick && active) setRepoPick(active);
+    return pick ?? active;
+  }
+
   // Every second, no I/O unless needed: pick the cache keys for what is shown,
   // and fetch only what is missing or older than REFRESH_MS.
+  // The repo (and its name) of every folder the open spaces work in, for the repo picker.
+  /** @param {import("gpui-kit").Context} cx */
+  checkSpaceRepos(cx) {
+    for (const { folder, machine } of getSpaceFolders()) {
+      if (repoIds.has(folder) || checkingFolders.has(folder)) continue;
+      checkingFolders.add(folder);
+      cx.spawn(async (cx) => {
+        try {
+          const repoId = await loadRepoId({ folder, machine: machine ?? undefined });
+          repoIds.set(folder, repoId);
+          if (repoId && !repoNames.get(repoId)) repoNames.set(repoId, await loadRepoName({ folder, machine: machine ?? undefined }));
+          cx.notify();
+        } finally {
+          checkingFolders.delete(folder);
+        }
+      });
+    }
+  }
+
   tick(cx) {
     this.settingsView.tick(cx);
+    if (isPanelShown() && getPanelSettings().shouldShowGithub) this.checkSpaceRepos(cx);
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
     this.contextView.tick({ cx, isShown: isPanelShown() && currentTab() === "context" && !this.settingsView.isOpen, isHeadlineOn: getPanelSettings().shouldAutoHeadline });
-    const folder = currentFolder();
+    const folder = this.shownFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {
       this.folder = folder;
       if (!repoIds.has(folder) || isIdStale) {
-        const machine = activeMachine();
+        const machine = machineFor(folder);
         repoCheckedAt.set(folder, Date.now());
         cx.spawn(async (cx) => { repoIds.set(folder, await loadRepoId({ folder, machine })); this.tick(cx); });
         if (!repoIds.has(folder)) return;
@@ -280,7 +372,7 @@ export class PanelDataMethods {
     // A failed name lookup is retried after ERROR_RETRY_MS instead of blocking the repo for good.
     const isNameStale = repoId && repoNames.get(repoId) === null && Date.now() - (repoNameCheckedAt.get(repoId) ?? 0) > ERROR_RETRY_MS;
     if (repoId && (!repoNames.has(repoId) || isNameStale)) {
-      const machine = activeMachine();
+      const machine = machineFor(folder);
       repoNames.set(repoId, null);
       repoNameCheckedAt.set(repoId, Date.now());
       cx.spawn(async (cx) => {
@@ -293,7 +385,7 @@ export class PanelDataMethods {
     if (repoId && !repo) return;
     // Labels and people only feed the filters, so they load after the PR list has started.
     if (!repoLabels.has(repoId)) {
-      const machine = activeMachine();
+      const machine = machineFor(folder);
       repoLabels.set(repoId, []);
       cx.spawn(async (cx) => {
         const [labels, users] = await Promise.all([loadRepoLabels({ folder, machine }), loadRepoUsers({ repo, machine })]);
@@ -318,7 +410,7 @@ export class PanelDataMethods {
     // The repo's worktrees (to reuse a ticket's checkout) and which are merged (to clean up).
     const main = this.repoMain();
     if (isShown && repo && main) {
-      const machine = activeMachine();
+      const machine = machineFor(folder);
       this.ensure({
         cx, key: `wt|${repoId}`,
         load: async () => {
@@ -341,7 +433,7 @@ export class PanelDataMethods {
   prefetchOtherRepos(cx) {
     session.prefetchedAt = Date.now();
     const shownRepoId = this.repoId;
-    const targets = spaces().filter((sp) => sp.folder).map((sp) => ({ folder: sp.folder, machine: sp.machine }));
+    const targets = getSpaceFolders();
     cx.spawn(async () => {
       for (const { folder, machine } of targets) {
         if (!repoIds.has(folder)) repoIds.set(folder, await loadRepoId({ folder, machine }));

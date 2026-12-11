@@ -166,8 +166,8 @@ const GLINT_MOTION = loop("opacity", 0.35, 1, 2400);
 /** @param {CrewState} state */
 const getPose = (state) => (state === "error" ? "-error" : state === "idle" ? "" : "-notch");
 
-// The Pilot's head: helmet, dark visor, the state's face, a lead's crown.
-// Error tilts it (its twins in -error); closed is idle's face in greys.
+// The Pilot's head: helmet, visor (navy idle, else the state's colour), the state's face, a lead's crown.
+// A lead's helmet rim is gold. Error tilts it (its twins in -error); closed is idle's face in greys.
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewLayer[]} */
 const getPilotHead = ({ state, role }) => {
   const pose = getPose(state);
@@ -186,7 +186,7 @@ const getPilotHead = ({ state, role }) => {
   };
   return [
     layer(`pilot-shell${pose}`, { tone: "shell" }),
-    layer(`pilot-line${pose}`, { tone: "line" }),
+    layer(`pilot-line${pose}`, { tone: role === "lead" ? "crown" : "line" }),
     layer(`pilot-visor${pose}`, { tone: "visor" }),
     getFace(),
     ...(role === "lead"
@@ -231,9 +231,11 @@ const getBodyMotion = (state) => {
 };
 
 // The layers of one Pilot: its body (suit, head) with the state's loop, the badge over all.
+// Colour rule: gold marks the role and only the frame (a lead's suit, helmet rim and crown); the state's
+// colour fills the visor and the badge. So a gold lead and an orange "needs you" never share a part.
 /** @param {{ state: CrewState, role: CrewRole }} params @returns {CrewIcon} */
 const getAstronautIcon = ({ state, role }) => ({
-  body: [...(role === "child" ? [] : [layer(`pilot-suit${state === "idle" ? "" : "-notch"}`, { tone: "suit" })]), ...getPilotHead({ state, role })],
+  body: [...(role === "child" ? [] : [layer(`pilot-suit${state === "idle" ? "" : "-notch"}`, { tone: role === "lead" ? "crown" : "suit" })]), ...getPilotHead({ state, role })],
   front: [],
   badge: getBadge({ state }),
   bodyMotion: getBodyMotion(state),
@@ -289,8 +291,8 @@ export const getStateColors = (t) => ({
 });
 
 // The Pilot's own palette, fixed, dark or light by the background: a white helmet in both, outlined on
-// light so it keeps its edge ("transparent" hides the outline on dark), a navy visor with pale eyes in
-// every state. Closed is drawn in its greys only, its badge too.
+// light so it keeps its edge ("transparent" hides the outline on dark), a navy visor with pale eyes when
+// idle. Closed is drawn in its greys only, its badge too.
 export const PILOT_PALETTE = {
   dark: { shell: "#ffffff", line: "transparent", suit: "#8a96b8" },
   light: { shell: "#ffffff", line: "#b9c0cf", suit: "#6f7fa6" },
@@ -301,17 +303,25 @@ export const PILOT_PALETTE = {
   },
 };
 
+// A tinted visor's eyes: navy on dark themes' bright state colours, white on light themes' deep ones
+// (at least 4:1 on every state's visor).
+const TINTED_EYE = { dark: PILOT_PALETTE.navy, light: PILOT_PALETTE.white };
+
 // Every tone of an agent icon in a state. Minimalist: the disc or arc in the state's colour, its mark
-// white (ink), the idle ring muted (rest); the crown gold. Astronaut: its palette, the eyes pale
-// on the navy visor, the crown gold with a glint, the badge in the state's colour with a white mark;
-// closed in greys.
+// white (ink), the idle ring muted (rest); the crown gold. Astronaut: its palette, the visor navy with
+// pale eyes when idle and in the state's colour otherwise (eyes TINTED_EYE), the crown gold with a glint,
+// the badge in the state's colour with a white mark; closed in greys.
 /** @param {Record<string, string>} t @param {{ state: CrewState, style?: CrewStyle }} params @returns {Record<CrewTone, string>} */
 export const getCrewColors = (t, { state, style = DEFAULT_CREW_OPTIONS.style }) => {
   const states = getStateColors(t);
   const common = { state: states[state], crown: getCrownGold(t), background: t.background, ink: BADGE_INK };
   if (style === "minimal") return { ...common, rest: t.muted };
   const palette = isLightTheme(t) ? PILOT_PALETTE.light : PILOT_PALETTE.dark;
-  const base = { ...common, ...palette, navy: PILOT_PALETTE.navy, glint: GLINT, visor: PILOT_PALETTE.navy, eye: PILOT_PALETTE.eye };
+  const isTinted = state !== "idle" && state !== "closed";
+  const base = {
+    ...common, ...palette, navy: PILOT_PALETTE.navy, glint: GLINT,
+    visor: isTinted ? states[state] : PILOT_PALETTE.navy, eye: isTinted ? pick(t, TINTED_EYE) : PILOT_PALETTE.eye,
+  };
   if (state !== "closed") return base;
   const grey = isLightTheme(t) ? PILOT_PALETTE.closed.light : PILOT_PALETTE.closed.dark;
   return { ...base, shell: grey.shell, suit: grey.suit, visor: grey.visor, eye: grey.ink, crown: grey.suit, line: "transparent", state: grey.badge };

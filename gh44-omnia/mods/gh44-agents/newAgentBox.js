@@ -15,7 +15,7 @@ import {
   isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
-import { getImageHandover } from "./handover.js";
+import { getImageRefs, getImageTask } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber,
   getShownText, shouldLoadList,
@@ -30,7 +30,7 @@ import { IMAGE_FOLDER_PREFIX, removeImageFolder } from "./imageFolder.js";
 import { repoNameOf } from "./rowNames.js";
 
 /** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
-/** @typedef {import("./imageFolder.js").ImageDelivery} ImageDelivery */
+/** @typedef {import("./imageFolder.js").ImageFiles} ImageFiles */
 
 // The New agent box's agent icons.
 const SUB_AGENT_ICON = 16;
@@ -661,7 +661,8 @@ export class NewAgentBoxMethods {
       }
       const png = r?.code === 0 ? r.stdout.replace(/\s+/g, "") : "";
       if (!png) return;
-      const number = getNextImageNumber(this.taskInput.tokens());
+      // Past every picture the box holds too: a token that turned back into text keeps its number.
+      const number = Math.max(getNextImageNumber(this.taskInput.tokens()), ...[...this.images.keys()].map((n) => n + 1));
       this.images.set(number, png);
       this.insertToken({ token: toToken({ kind: "image", value: "", number }) });
       cx.notify();
@@ -1383,33 +1384,34 @@ export class NewAgentBoxMethods {
     this.worktreeCache.set(mainFolder, r?.code === 0 ? readWorktreeList(r.stdout) : []);
   }
 
-  // Start. With pasted images, they are written to temporary files first (the box closes on
-  // Start and the list copy pastes them into the new agent: deliverImages); without, it starts now.
-  // The plan, the task, its tokens and the picks are taken before the wait, so the start matches
-  // what was there at Start.
+  // Start. With pasted images, they are written to temporary files first and the task names each
+  // by path (getImageTask); without, it starts now. The plan, the task, its tokens and the picks
+  // are taken before the wait, so the start matches what was there at Start.
   handleNewAgent() {
     const plan = this.newAgentPlan();
     if (!plan || this.isStarting) return;
-    const task = this.taskInput.value().trim();
+    const value = this.taskInput.value();
+    const task = value.trim();
     const tokens = this.taskInput.tokens().map((x) => x.token);
     const picks = this.startPicks();
     // The token ranges are offsets in the untrimmed value.
-    const handover = getImageHandover({ task: this.taskInput.value(), spans: this.taskInput.tokens() });
-    if (handover.images.length === 0) {
-      this.startFromBox({ plan, task, tokens, picks, images: null });
+    // A machine's agent gets no images (newAgentBlock): their paths are this computer's.
+    const refs = this.machine ? [] : getImageRefs({ task: value, spans: this.taskInput.tokens(), numbers: [...this.images.keys()] });
+    if (refs.length === 0) {
+      this.startFromBox({ plan, task, prompt: task, tokens, picks });
       return;
     }
     this.isStarting = true;
-    void this.writeImageFiles({ images: handover.images, text: handover.text.trim() }).then(async (images) => {
+    void this.writeImageFiles(refs).then(async (images) => {
       // Closed while the files were written: nothing starts, and the files go.
       if (this.isClosed) {
         if (images) await removeImageFolder(images.dir);
         return;
       }
-      this.startFromBox({ plan, task, tokens, picks, images });
+      const prompt = images ? getImageTask({ task: value, refs, files: images.files }) : task;
+      this.startFromBox({ plan, task, prompt, tokens, picks });
     }).catch((error) => {
-      // The folder may be the list's by now (deliverImages): it stays for the hourly sweep.
-      this.abortStart(null);
+      this.abortStart();
       notify({ title: "Could not start the agent", body: error instanceof Error ? error.message : String(error), level: "error" });
     });
   }
@@ -1425,33 +1427,32 @@ export class NewAgentBoxMethods {
     };
   }
 
-  // A start that can't go ahead after all: Start works again, and its image files go.
-  /** @param {ImageDelivery | null} images */
-  abortStart(images) {
+  // A start that can't go ahead after all: Start works again. Its image files, if any, wait for
+  // the daily sweep (main.js SWEEP_IMAGE_FOLDERS).
+  abortStart() {
     this.isStarting = false;
-    if (images) void removeImageFolder(images.dir);
   }
 
   // The task's images as PNG files in a new temporary folder (only its owner can read it), named
-  // by Claude's number; null (and a warning) when they could not be written: the task starts as is.
-  /** @param {{ images: import("./handover.js").HandoverImage[], text: string }} handover @returns {Promise<ImageDelivery | null>} */
-  async writeImageFiles({ images, text }) {
+  // by their order in the task; null (and a warning) when they could not be written: the task starts as is.
+  /** @param {import("./handover.js").ImageRef[]} refs @returns {Promise<ImageFiles | null>} */
+  async writeImageFiles(refs) {
     let dir = "";
     try {
       const made = await exec("mktemp", ["-d", "-t", IMAGE_FOLDER_PREFIX]);
       dir = made.code === 0 ? made.stdout.trim() : "";
       if (!dir) throw new Error(made.stderr.trim() || "mktemp failed");
       const files = [];
-      for (const image of images) {
-        const png = this.images.get(image.number);
-        if (!png) throw new Error(`[Image #${image.number}] is no longer in the box`);
-        const path = `${dir}/image-${image.as}.png`;
+      for (const ref of refs) {
+        const png = this.images.get(ref.number);
+        if (!png) throw new Error(`[Image #${ref.number}] is no longer in the box`);
+        const path = `${dir}/image-${ref.as}.png`;
         await writeTextFile(`${path}.b64`, png, null);
         const r = await exec("sh", ["-c", DECODE_IMAGE, "sh", `${path}.b64`, path]);
         if (r.code !== 0) throw new Error(r.stderr.trim() || "base64 failed");
         files.push(path);
       }
-      return { dir, files, images, text };
+      return { dir, files };
     } catch (error) {
       if (dir) await removeImageFolder(dir);
       notify({ title: "Pasted images did not reach Claude", body: `Starting with the task only. ${error instanceof Error ? error.message : String(error)}`, level: "warning" });
@@ -1459,10 +1460,10 @@ export class NewAgentBoxMethods {
     }
   }
 
-  // Starts what the box shows. images: the task's pasted images, written out: the agent then starts
-  // with no first message and the list copy hands it the images, then the task (deliverImages).
-  /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, tokens: import("gpui-base").InlineToken[], picks: ReturnType<Agents["startPicks"]>, images: ImageDelivery | null }} params */
-  startFromBox({ plan, task, tokens, picks, images }) {
+  // Starts what the box shows. task: your words (they name the agent and its branch); prompt: what
+  // Claude gets, the task with its pasted images named by path.
+  /** @param {{ plan: NonNullable<ReturnType<Agents["newAgentPlan"]>>, task: string, prompt: string, tokens: import("gpui-base").InlineToken[], picks: ReturnType<Agents["startPicks"]> }} params */
+  startFromBox({ plan, task, prompt, tokens, picks }) {
     const { space, machine, machineSpace, asLead, lead, repo, checkout, branch, isSuggestedBranch, isRowRepoChanged, place } = picks;
     const name = task ? getQuickName(task) : DEFAULT_NAME;
     // Recent records where it started (and the task's tokens, the + menu's Recent) only once a start
@@ -1481,11 +1482,11 @@ export class NewAgentBoxMethods {
       const childArgs = getChildArgs({ checkout: checkout.value, repo: repo === AUTO_REPO ? leadCwd ?? "" : repo, mainFolder: checkout.mainFolder, branch });
       if (!childArgs) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
-        this.abortStart(images);
+        this.abortStart();
         return;
       }
       rememberRepo();
-      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, images, place });
+      request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, prompt, place });
       closeOverlay(props().overlay);
       return;
     }
@@ -1495,7 +1496,7 @@ export class NewAgentBoxMethods {
       const main = isRowRepo ? this.rowRepo ?? base.main ?? checkout.mainFolder : checkout.mainFolder;
       if (!main) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
-        this.abortStart(images);
+        this.abortStart();
         return;
       }
       const isWorktree = checkout.value !== MAIN_CHECKOUT;
@@ -1509,19 +1510,17 @@ export class NewAgentBoxMethods {
       const known = agents().map((a) => a.address);
       /** @param {string} words */
       const promptOf = (words) => (asLead ? getLeadPrompt({ task: words, brief: this.leadBrief }) : words);
-      // With images, Claude starts with no prompt (isPromptLater) and gets it after them. With images
-      // or as a lead, gh44-omnia reports the folder it started in under rowId (SHARED_KEYS.rowStarted),
+      // As a lead, gh44-omnia reports the folder it started in under rowId (SHARED_KEYS.rowStarted),
       // which finds the agent.
-      const rowId = images || asLead ? this.boxId : null;
+      const rowId = asLead ? this.boxId : null;
       if (asLead) request({ kind: "watchLead", known, rowId });
-      if (images) request({ kind: "deliverImages", known, rowId, images: { ...images, text: promptOf(images.text) } });
-      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: images ? "" : promptOf(task), isPromptLater: Boolean(images), rowId, space: pickedSpace });
+      setShared(store, { skill, target, role, isBackground, isWorktree, prompt: promptOf(prompt), rowId, space: pickedSpace });
       run("gh44-omnia.start-row");
       closeOverlay(props().overlay);
       return;
     }
     rememberRepo();
-    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, images, place });
+    request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, prompt, place });
     closeOverlay(props().overlay);
   }
 

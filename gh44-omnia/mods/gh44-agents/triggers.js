@@ -328,7 +328,7 @@ export const getNextImageNumber = (spans) => spans.reduce((max, s) => {
 const GITHUB_RUN = /https:\/\/github\.com\/\S+/g;
 
 /** @param {{ a: InputRange, b: InputRange }} params */
-const overlaps = ({ a, b }) => a.start < b.end && b.start < a.end;
+export const overlaps = ({ a, b }) => a.start < b.end && b.start < a.end;
 
 // A GitHub PR or issue link that was just put in whole (all of it is in what changed from before to after)
 // and touches the cursor: the whole link (a PR tab like /files with it), its kind and repo. null

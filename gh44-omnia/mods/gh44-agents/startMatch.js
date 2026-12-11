@@ -11,7 +11,7 @@ import { getNewAgent } from "./handover.js";
 
 // How long a start's new agent is looked for (ms). A lead's crown or a section's place waits for
 // its new tab or space only a while (watch): a tab opened by hand much later in that space is not
-// it. Images, and a row's folder, wait up to handover: a new worktree may install first.
+// it. A lead row's folder waits up to handover: a new worktree may install first.
 export const NEW_AGENT_WAIT_MS = { watch: 60_000, handover: 600_000 };
 
 // labelNewLead's window: a row's folder names it exactly, however long it takes; a tab or space only for a while.

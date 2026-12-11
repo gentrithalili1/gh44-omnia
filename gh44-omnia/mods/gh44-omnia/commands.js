@@ -202,7 +202,7 @@ export class CommandMethods {
         } catch (error) {
           notify({ title: `Could not start ${start.target.label}`, body: toMessage(error), level: "error" });
         } finally {
-          // A start with pasted images: the agents mod finds its agent by this folder.
+          // A lead started from the box: the agents mod finds its agent by this folder.
           if (rowId) setShared(SHARED_KEYS.rowStarted, { id: rowId, folder });
           preparing.delete(start.target.label);
           cx.notify();

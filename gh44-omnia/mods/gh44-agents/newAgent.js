@@ -489,11 +489,9 @@ export const getChildArgs = ({ checkout, repo, mainFolder = null, branch = null 
 };
 
 // omnia-work's message options and words: your own words go after "--" (its repo pick and branch
-// name), Claude's first message, when it differs (a lead's brief and topic), in --prompt. With
-// images Claude opens without one (--prompt-later) and gets the words after them.
-/** @param {{ first: string, task: string, images?: string | null }} params @returns {string[]} */
-export const getWorkPromptArgs = ({ first, task, images = null }) => {
-  if (images !== null) return ["--prompt-later", "--", images];
+// name), Claude's first message, when it differs (a lead's brief and topic, pasted images' paths), in --prompt.
+/** @param {{ first: string, task: string }} params @returns {string[]} */
+export const getWorkPromptArgs = ({ first, task }) => {
   const words = task ? ["--", task] : ["--"];
   return first && first !== task ? ["--prompt", first, ...words] : words;
 };

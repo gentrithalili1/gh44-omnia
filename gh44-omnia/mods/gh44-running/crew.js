@@ -339,50 +339,31 @@ export const getSpaceStates = ({ agents }) => {
   return states;
 };
 
-// The white mark on a space's square, by style. Minimalist: nothing idle, else a ring (an arc spinning working,
-// pulsing needs you, a tick done, an x error, dashed none). Astronaut: a navy console screen with a
-// readout (a flat line idle, a blip running across working, blinking needs you, a tick done, a zigzag
-// error, a faint line none).
+// The white mark on a space's square: a ring in both styles (faint idle, an arc spinning working, pulsing
+// needs you, a tick done, an x error, dashed none). Astronaut draws it on a navy console screen.
 /** @param {{ state: SpaceState, style: CrewStyle }} params @returns {CrewLayer[]} */
 const getSpaceMark = ({ state, style }) => {
   const white = (/** @type {string} */ name, /** @type {Partial<CrewLayer>} */ rest = {}) => layer(name, { tone: "white", ...rest });
-  const blink = loop("opacity", 0.2, 1, 700);
-  if (style === "minimal") {
+  /** @returns {CrewLayer[]} */
+  const getRing = () => {
     switch (state) {
-      // Idle: the plain square, no mark.
-      case "idle": return [];
+      case "idle": return [white("space-ring-idle", { opacity: 0.7 })];
       case "working": return [white("space-ring-idle", { opacity: 0.3 }), white("space-ring-arc", { motions: [spin(1100)] })];
-      case "needs": return [white("space-ring-needs", { motions: [blink] })];
+      case "needs": return [white("space-ring-needs", { motions: [loop("opacity", 0.2, 1, 700)] })];
       case "done": return [white("space-ring-tick")];
       case "error": return [white("space-ring-x")];
       case "none": return [white("space-ring-none", { opacity: 0.35 })];
       default: return unknownState(state);
     }
-  }
-  /** @returns {CrewLayer[]} */
-  const getReadout = () => {
-    switch (state) {
-      case "idle": return [white("space-line", { opacity: 0.7 })];
-      case "working": return [white("space-line", { opacity: 0.3 }), white("space-blip", { motions: [loop("left", 0, 2.4, 1400)] })];
-      case "needs": return [white("space-line-needs", { motions: [blink] })];
-      case "done": return [white("space-console-tick")];
-      case "error": return [white("space-zigzag")];
-      case "none": return [white("space-line", { opacity: 0.25 })];
-      default: return unknownState(state);
-    }
   };
-  return [layer("space-screen", { tone: "navy" }), ...getReadout()];
+  return style === "astronaut" ? [layer("space-screen", { tone: "navy" }), ...getRing()] : getRing();
 };
 
 // A space's square is 10.5 of 16 units; an agent's ring and Pilot are 14 across. Every space layer is
-// drawn 4/3 as big around the centre (its moves too), so a space and an agent at one size look one size.
+// drawn 4/3 as big around the centre, so a space and an agent at one size look one size.
 const SPACE_SCALE = 14 / 10.5;
 /** @param {CrewLayer} l @returns {CrewLayer} */
-const toSpaceScale = (l) => ({
-  ...l,
-  box: { size: 16 * SPACE_SCALE, left: 8 - 8 * SPACE_SCALE, top: 8 - 8 * SPACE_SCALE },
-  motions: l.motions.map((m) => (m.prop === "left" || m.prop === "top" ? { ...m, from: m.from * SPACE_SCALE, to: m.to * SPACE_SCALE } : m)),
-});
+const toSpaceScale = (l) => ({ ...l, box: { size: 16 * SPACE_SCALE, left: 8 - 8 * SPACE_SCALE, top: 8 - 8 * SPACE_SCALE } });
 
 // "main" is the icon's colour (its place's, or getFamilyColors's). Only the remote's link light (while
 // reachable), a running terminal's cursor and a space's status mark move: isActive, spaceState.

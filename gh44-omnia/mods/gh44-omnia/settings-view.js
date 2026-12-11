@@ -786,7 +786,7 @@ export class SettingsView {
       fieldBox({
         id: `skill-add-${tab}`, isFocused: this.focusedInput === "addSkill", iconName: "search",
         input: Input.new(this.addSkillInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: div().on_mouse_down("left", stop)
+        trailing: div().h_full().on_mouse_down("left", stop)
           .child(fieldAction({ id: `skill-add-cancel-${tab}`, label: "Cancel", onClick: () => { this.addingTab = null; this.focusPanel(); } })),
       }),
       v_flex().flex_none().p(3).gap(1).rounded(6).border(1).border_color(t.border).bg(t.popover)

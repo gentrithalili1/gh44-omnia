@@ -258,11 +258,15 @@ export class SettingsRowsMethods {
   // The token as one status line with Change; Change opens its field, with Remove and Done. The
   // same look as the Linear key.
   tokenStrip() {
-    const text = this.account.user ? `Connected as ${this.account.user}` : "Token saved on this machine";
+    const status = this.account.status;
+    const tone = status === "connected" ? "connected" : status === "failed" ? "warning" : "checking";
+    const text = status === "failed"
+      ? `Could not check the token: ${this.account.message ?? "unknown error"}`
+      : this.account.user ? `Connected as ${this.account.user}` : "Token saved on this machine";
     if (this.openStep === "token") {
       return [
         statusLine({
-          id: "oncall-token", tone: "connected", text, help: "Paste a new token to replace it.",
+          id: "oncall-token", tone, text, help: "Paste a new token to replace it.",
           action: h_flex().gap(6).items_center()
             .child(button({ id: "tracker-token-remove", label: "Remove", onClick: (cx) => this.handleRemoveToken(cx) }))
             .child(button({ id: "oncall-token-done", label: "Done", onClick: () => { this.openStep = null; } })),
@@ -271,7 +275,7 @@ export class SettingsRowsMethods {
       ];
     }
     return [statusLine({
-      id: "oncall-token", tone: "connected", text,
+      id: "oncall-token", tone, text,
       action: button({ id: "oncall-token-change", label: "Change", onClick: () => { this.openStep = "token"; } }),
     })];
   }

@@ -533,7 +533,10 @@ export function setCaseHidden({ skills, tab, situation, skill, isHidden }) {
 /** @param {{ skills: Skills, tab: Tab, situation: Situation }} params @returns {CaseRun} */
 export function getCaseRun({ skills, tab, situation }) {
   const c = skills[tab].cases[situation];
-  return c ? { where: c.where, afterDone: c.afterDone } : DEFAULT_CASE_RUN;
+  if (!c) return DEFAULT_CASE_RUN;
+  // GitHub dropped its "Background tab" option: a case saved with it runs as the default.
+  const where = tab === "github" && c.where === "background" ? "default" : c.where;
+  return { where, afterDone: c.afterDone };
 }
 
 /** @param {{ skills: Skills, tab: Tab, situation: Situation, run: CaseRun }} params @returns {Skills} */

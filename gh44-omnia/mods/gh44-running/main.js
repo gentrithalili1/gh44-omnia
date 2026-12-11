@@ -254,7 +254,8 @@ export default class Running extends View {
     this.shells = {}; // machine ("" here) -> its login shell
     this.press = null; // a left press on a row: { terminal, name, x, y } (window px), until its release
     this.drag = null; // that press once it moved past DRAG_THRESHOLD: { terminal, name }
-    this.dropAt = null; // the slot under a drag: { key, line: { pane, edge } | null, isAllowed, ranks }
+    this.dropAt = null; // the slot under a drag: { key, space, line: { pane, edge }, isAllowed }
+    this.slotRows = new Map(); // each space group's rows as the list last drew them, by space: a drop reads them again
     this.isJustDragged = false; // a drag just ended: the click its release makes on its row is no click
     // The folded groups' ids (groupTerminals.js), kept across restarts.
     try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
@@ -533,14 +534,14 @@ export default class Running extends View {
 
   // A row in a space's group (rows: the group's own, as shown) as a drag's slot: over its top half
   // the dragged terminal drops before it, over its bottom half after it; an accent line on that
-  // edge shows where. Over another space's rows the drop is refused: no line, a not-allowed pointer.
-  /** @param {any} el @param {any} t @param {{ rows: import("./groupTerminals.js").LabeledRow[], index: number, pane: string }} target */
-  slotTarget(el, t, { rows, index, pane }) {
+  // edge shows where. Where getTerminalDrop moves nothing (its own place, another space's rows): no
+  // line, a not-allowed pointer.
+  /** @param {any} el @param {any} t @param {{ rows: import("./groupTerminals.js").LabeledRow[], index: number, pane: string, space: string }} target */
+  slotTarget(el, t, { rows, index, pane, space }) {
     const at = this.drag && this.dropAt?.line?.pane === pane ? this.dropAt : null;
-    const isRefused = Boolean(this.drag) && !rows.some((r) => r.terminal === this.drag?.terminal);
-    const edge = at?.isAllowed ? at.line?.edge ?? null : null;
+    const edge = at?.isAllowed ? at.line.edge : null;
     return el
-      .when(Boolean(this.drag), (e) => (isRefused || (at && !at.isAllowed) ? e.cursor_not_allowed() : e.cursor_grabbing()))
+      .when(Boolean(this.drag), (e) => (this.dropAt?.isAllowed ? e.cursor_grabbing() : e.cursor_not_allowed()))
       .when(edge !== null, (e) => e.child(div().absolute().left(12).right(6).h(2).rounded(1).bg(t.accent)
         .when(edge === "top", (x) => x.top(-1))
         .when(edge === "bottom", (x) => x.bottom(-1))))
@@ -553,7 +554,7 @@ export default class Running extends View {
         const key = `slot-${pane}-${half}`;
         if (this.dropAt?.key === key) return;
         const drop = getTerminalDrop({ rows, terminal: drag.terminal, slot });
-        this.dropAt = { key, line: { pane, edge: half }, isAllowed: drop.status === "move", ranks: drop.status === "move" ? drop.ranks : null };
+        this.dropAt = { key, space, line: { pane, edge: half }, isAllowed: drop.status === "move" };
         cx.notify();
       });
   }
@@ -573,7 +574,8 @@ export default class Running extends View {
     cx.notify();
   }
 
-  // The left button's release anywhere: over an allowed slot, the dragged terminal moves there.
+  // The left button's release anywhere: over a slot, the drop is worked out again from its space's
+  // rows as the list shows them now (labels can change during the drag); a move moves it there.
   handleDrop(cx) {
     const drag = this.drag;
     const at = this.dropAt;
@@ -583,8 +585,12 @@ export default class Running extends View {
     if (!drag) return;
     this.isJustDragged = true;
     cx.notify();
-    const ranks = at?.isAllowed ? at.ranks : null;
-    if (ranks) cx.spawn(async () => moveRunning({ ranks, name: drag.name }));
+    if (!at) return;
+    const rows = this.slotRows.get(at.space) ?? [];
+    const index = rows.findIndex((r) => r.pane === at.line.pane);
+    if (index < 0) return;
+    const drop = getTerminalDrop({ rows, terminal: drag.terminal, slot: at.line.edge === "top" ? index : index + 1 });
+    if (drop.status === "move") cx.spawn(async () => moveRunning({ ranks: drop.ranks, name: drag.name }));
   }
 
   // A space's tag: its name in a faint chip of its colour (the agents list's). Calm (not the focused
@@ -661,7 +667,8 @@ export default class Running extends View {
   header(t, g, { mark, isMachine = false }) {
     return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      // A drag shows nothing on a header: no drop lands there.
+      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold({ id: g.id, cx }))
       .child(svg(icon(this.folded.has(g.id) ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
       .child(mark)
@@ -712,8 +719,9 @@ export default class Running extends View {
     // A space's rows are slots for a drag (By space, By machine); By status has none.
     const rows = () => g.rows.map((r, index) => {
       const el = this.row(t, r, { isCross: g.kind === "status" });
-      return this.node([g.kind === "space" ? this.slotTarget(el, t, { rows: g.rows, index, pane: r.pane }) : el], ROW_MID);
+      return this.node([g.kind === "space" && g.space ? this.slotTarget(el, t, { rows: g.rows, index, pane: r.pane, space: g.space }) : el], ROW_MID);
     });
+    if (g.kind === "space" && g.space) this.slotRows.set(g.space, g.rows);
     const inner = () => g.groups.map((sub) => this.node(this.groupTree(t, sub), HEADER_MID));
     switch (g.kind) {
       case "machine": return [this.header(t, g, { mark: this.machineMark(t, g), isMachine: true }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
@@ -869,6 +877,7 @@ export default class Running extends View {
   listBody(t, { rows, groups, isCollapsed }) {
     if (isCollapsed) return rows.map((r) => this.compactRow(t, r));
     if (!rows.length) return [div().px(16).pt(6).text_size(12).text_color(t.dim).child("No terminals open. Shells and the programs you start in them show up here.")];
+    this.slotRows = new Map();
     return groups.flatMap((g) => this.groupTree(t, g));
   }
 
@@ -918,6 +927,8 @@ export default class Running extends View {
       .on_window_mouse_move((e, cx) => this.handleDragMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.handleDrop(cx))
       .on_mouse_move((_e, cx) => this.handleDragAway(cx))
+      // Anywhere a release does nothing: a not-allowed pointer.
+      .when(Boolean(this.drag), (el) => (this.dropAt?.isAllowed ? el.cursor_grabbing() : el.cursor_not_allowed()))
       // Off the list: a release out there drops nowhere.
       .on_hover((hovered, cx) => { if (!hovered) this.handleDragAway(cx); })
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))

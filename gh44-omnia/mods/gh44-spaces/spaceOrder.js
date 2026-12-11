@@ -6,9 +6,14 @@
 
 // parent: the checkout a worktree space sits under in the list; null or missing: a top-level row.
 /** @typedef {{ id: string, machine: string | null, parent?: string | null }} OrderedSpace */
-// index: space.move's, from 1.
-/** @typedef {{ status: "move", id: string, index: number } | { status: "none" }} SpaceMove */
 /** @typedef {{ id: string, edge: "top" | "bottom" }} SpaceDropLine */
+// What a drag of one space over another's row does: its one space.move (index: from 1) and the row
+// edge its drop line shows on, or why it can't go there. The row's line, the pointer and the
+// release all go by this.
+/**
+ * @typedef {{ status: "move", id: string, index: number, line: SpaceDropLine }
+ *   | { status: "refused", reason: "same" | "unknown" | "otherMachine" | "otherLevel" }} SpaceDrop
+ */
 
 // How far the pointer moves (px) before a press becomes a drag: a smaller move stays a click.
 export const DRAG_THRESHOLD = 4;
@@ -20,46 +25,39 @@ const parentOf = (s) => s.parent ?? null;
 /** @param {{ spaces: OrderedSpace[], id: string }} params */
 const getBlock = ({ spaces, id }) => spaces.filter((s) => s.id === id || parentOf(s) === id).map((s) => s.id);
 
-// The dragged space's place (space.move's index) and the row whose edge shows it; null where it
-// can't go: itself, another machine, or another level of the tree (a checkout onto a worktree, a
-// worktree out of its siblings). Moving down, it lands after the target's worktrees.
-/** @param {{ spaces: OrderedSpace[], from: string, to: string }} params */
-const getDrop = ({ spaces, from, to }) => {
+// It can't go onto itself, into another machine's block, or to another level of the tree (a
+// checkout onto a worktree, a worktree out of its siblings). Moving down, it lands after the
+// target's worktrees and the line shows below them; moving up, above the target.
+/** @param {{ spaces: OrderedSpace[], from: string, to: string }} params @returns {SpaceDrop} */
+export const getSpaceDrop = ({ spaces, from, to }) => {
   const fromIndex = spaces.findIndex((s) => s.id === from);
   const toIndex = spaces.findIndex((s) => s.id === to);
-  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return null;
+  if (fromIndex === -1 || toIndex === -1) return { status: "refused", reason: "unknown" };
+  if (fromIndex === toIndex) return { status: "refused", reason: "same" };
   const [source, target] = [spaces[fromIndex], spaces[toIndex]];
-  if ((source.machine ?? null) !== (target.machine ?? null) || parentOf(source) !== parentOf(target)) return null;
+  if ((source.machine ?? null) !== (target.machine ?? null)) return { status: "refused", reason: "otherMachine" };
+  if (parentOf(source) !== parentOf(target)) return { status: "refused", reason: "otherLevel" };
   const rest = spaces.map((s) => s.id).filter((id) => id !== from);
   const isDown = fromIndex < toIndex;
   const lineId = isDown ? getBlock({ spaces, id: to }).at(-1) ?? to : to;
-  /** @type {SpaceDropLine} */
-  const line = { id: lineId, edge: isDown ? "bottom" : "top" };
-  return { index: isDown ? rest.indexOf(lineId) + 2 : rest.indexOf(to) + 1, line };
+  const index = isDown ? rest.indexOf(lineId) + 2 : rest.indexOf(to) + 1;
+  return { status: "move", id: from, index, line: { id: lineId, edge: isDown ? "bottom" : "top" } };
 };
-
-/** @param {{ spaces: OrderedSpace[], from: string, to: string }} params @returns {SpaceMove} */
-export const getSpaceMove = ({ spaces, from, to }) => {
-  const drop = getDrop({ spaces, from, to });
-  return drop ? { status: "move", id: from, index: drop.index } : { status: "none" };
-};
-
-// Where the drop line goes: below the target (after its worktrees) moving down, above it moving up.
-/** @param {{ spaces: OrderedSpace[], from: string, to: string }} params @returns {SpaceDropLine | null} */
-export const getDropLine = ({ spaces, from, to }) => getDrop({ spaces, from, to })?.line ?? null;
 
 /** @param {{ from: { x: number, y: number }, to: { x: number, y: number }, zoom: number }} params */
 export const isPastDragThreshold = ({ from, to, zoom }) => Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_THRESHOLD * zoom;
 
 // The left button's release: a press that never became a drag is a click, which selects its space;
-// a drag over a row it can go to moves there; anything else does nothing.
+// a drag over a row it can go to (getSpaceDrop, on the spaces as they are now) moves there;
+// anything else does nothing.
 /**
  * @param {{ spaces: OrderedSpace[], from: string, over: string | null, isDragging: boolean }} params
- * @returns {{ status: "select", id: string } | SpaceMove}
+ * @returns {{ status: "select", id: string } | { status: "move", id: string, index: number } | { status: "none" }}
  */
 export const getSpaceRelease = ({ spaces, from, over, isDragging }) => {
   if (!isDragging) return { status: "select", id: from };
-  return over === null ? { status: "none" } : getSpaceMove({ spaces, from, to: over });
+  const drop = over === null ? null : getSpaceDrop({ spaces, from, to: over });
+  return drop?.status === "move" ? { status: "move", id: drop.id, index: drop.index } : { status: "none" };
 };
 
 // Each worktree space's main checkout space, for the agents list to nest it under: a linked

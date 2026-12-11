@@ -7,6 +7,7 @@
 // children are gone is a plain agent again. Pure, so tests/ can load it without Herdr.
 
 import { SHARED_KEYS } from "./stores.js";
+import { getLabelRank } from "./ranks.js";
 
 // Where the lead brief lives, beside this file: what a lead does and how it reports. omnia-child
 // (bin/) reads it too, when an agent becomes a lead by starting its first child.
@@ -32,6 +33,19 @@ export const getParentOf = (terminal) => {
   const label = terminal.labels?.[LEAD_LABEL];
   if (label === NO_LEAD) return null;
   return label || terminal.parent || null;
+};
+
+// The sub-agents under a row as its tree shows them (in order, each with its parent): each one's
+// siblings, its parent's sub-agents with their ranks. A drag of one orders it among them.
+/**
+ * @param {{ tree: { address: string, parent: string | null, labels?: Record<string, string> }[] }} params
+ * @returns {Map<string, import("./ranks.js").RankedRow[]>}
+ */
+export const getSubRowSiblings = ({ tree }) => {
+  /** @type {Map<string | null, import("./ranks.js").RankedRow[]>} */
+  const byParent = new Map();
+  for (const s of tree) byParent.set(s.parent, [...(byParent.get(s.parent) ?? []), { id: s.address, rank: getLabelRank(s.labels) }]);
+  return new Map(tree.map((s) => [s.address, byParent.get(s.parent) ?? []]));
 };
 
 // Claude Code keeps reporting working after its turn ends while a background shell runs, e.g. a

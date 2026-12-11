@@ -17,7 +17,7 @@ import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
 import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
-import { getDropLine, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
+import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { getShortcutLabel } from "./shortcut.js";
@@ -535,8 +535,10 @@ export default class Spaces extends View {
     const isGone = Boolean(g?.gone);
     const isDragging = this.isDragging;
     const isHovered = this.hovered === w.id && !isDragging;
-    // The line shows on the row it lands next to: past a checkout's worktrees when moving down.
-    const line = isDragging && this.over ? getDropLine({ spaces: order, from: this.pressed, to: this.over }) : null;
+    // What a drop on the row under the pointer does: only a move shows its line, on the row it
+    // lands next to (past a checkout's worktrees when moving down), and lets the pointer grab.
+    const drop = isDragging && this.over ? getSpaceDrop({ spaces: order, from: this.pressed, to: this.over }) : null;
+    const line = drop?.status === "move" ? drop.line : null;
     const edge = line?.id === w.id ? line.edge : null;
     const dropLine = div().absolute().left(tree ? WORKTREE_LEFT - 4 : TILE_LEFT - 2).right(8).h(2).rounded(1).bg(t.accent)
       .when(edge === "top", (line) => line.top(-1))
@@ -562,7 +564,8 @@ export default class Spaces extends View {
       .items_center()
       .rounded(6)
       .when(isOn, (el) => el.bg(t.selected))
-      .when(!isOn, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!isOn && !isDragging, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(isDragging, (el) => (drop?.status === "move" ? el.cursor_grabbing() : el.cursor_not_allowed()))
       .when(isDragging && this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(edge !== null, (el) => el.child(dropLine))
       .on_hover((hovered, cx) => {
@@ -579,12 +582,9 @@ export default class Spaces extends View {
         this.over = w.id;
       })
       .on_mouse_move((_e, cx) => {
-        if (!this.isDragging) return;
-        const over = this.pressed === w.id || getDropLine({ spaces: order, from: this.pressed, to: w.id }) ? w.id : null;
-        if (this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
+        if (!this.isDragging || this.over === w.id) return;
+        this.over = w.id;
+        cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
       .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).child(svg(icon("grip")).size(12))))
@@ -728,6 +728,8 @@ export default class Spaces extends View {
     }
     return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
+      // Off a row a release does nothing: a not-allowed pointer.
+      .when(this.isDragging, (el) => el.cursor_not_allowed())
       .on_window_mouse_move((e, cx) => this.handleDragMove(e, cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
       .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)

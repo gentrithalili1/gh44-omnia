@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getDrop, getAgentSpace } from "../gh44-omnia/mods/gh44-agents/drop.js";
+import { getSubRowSiblings } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 // Leads L, M (space s1) and N (s2) on this computer; L has a, b, c under it (hc parent); x (s1) and
 // y (s2) have no lead.
@@ -141,4 +142,37 @@ test("in every view a lead's agent stays under its lead: a section's header or s
   const stays = { status: "refused", reason: "staysUnder", text: "Stays under Lead L" };
   assert.deepEqual(getDrop({ ...ctx, source, target: { kind: "header", section: REVIEW, group: sectionGroup("r") } }), stays);
   assert.deepEqual(getDrop({ ...ctx, source, target: { kind: "sectionSlot", section: REVIEW, slot: 0 } }), stays);
+});
+
+// Regression (lead t25c, children t25d/t25t/t26k by hc parent, none ranked yet): the siblings a
+// sub-row's slot reads come from getSubRowSiblings, and the last one dragged above the first ranks.
+test("By lead: unranked hc-parent children of a lead reorder among themselves", () => {
+  const rows = getSubRowSiblings({ tree: ["a", "b", "c"].map((address) => ({ address, parent: "L", labels: {} })) }).get("c");
+  assert.deepEqual(getDrop({ ...ctx, source: agent("c", LEAD_L), target: { kind: "rankSlot", rows, slot: 0, to: null, space: "s1" } }),
+    { status: "move", move: { kind: "rank", agent: "c", ranks: [{ id: "c", rank: 1 }] }, text: "Move here" });
+});
+
+// Two levels under a lead: a1 and a2 under a (under L) reorder among themselves; a1 can't go up to
+// a's level or out to another lead.
+test("a lead's grandchild reorders only among its own parent's children", () => {
+  const tree = [
+    { address: "a", parent: "L", labels: { "omnia.rank": "1" } },
+    { address: "a1", parent: "a", labels: {} },
+    { address: "a2", parent: "a", labels: {} },
+    { address: "b", parent: "L", labels: { "omnia.rank": "2" } },
+  ];
+  const siblings = getSubRowSiblings({ tree });
+  const source = agent("a1", { address: "a", name: "a" });
+  assert.deepEqual(getDrop({ ...ctx, source, target: { kind: "rankSlot", rows: siblings.get("a2"), slot: 2, to: null, space: "s1" } }).move,
+    { kind: "rank", agent: "a1", ranks: [{ id: "a2", rank: 1 }, { id: "a1", rank: 2 }] });
+  assert.equal(getDrop({ ...ctx, source, target: { kind: "rankSlot", rows: siblings.get("b"), slot: 0, to: null, space: "s1" } }).reason, "staysUnder");
+  assert.equal(getDrop({ ...ctx, source, target: { kind: "lead", to: "M" } }).reason, "staysUnder");
+});
+
+test("a lead's child never goes to another space: a lead, a row or a header there is refused", () => {
+  for (const target of [
+    { kind: "lead", to: "N" },
+    { kind: "rankSlot", rows: [{ id: "y", rank: null }], slot: 0, to: null, space: "s2" },
+    { kind: "header", section: null, group: spaceGroup("s2") },
+  ]) assert.equal(getDrop({ ...ctx, source: agent("a", LEAD_L), target }).status, "refused", JSON.stringify(target));
 });

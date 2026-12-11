@@ -7,6 +7,10 @@
 // Sections nest: parentId names the section a section sits in (null: the top level), up to
 // MAX_SECTION_DEPTH levels. The array stays flat; siblings show in array order.
 
+import { getDropRank } from "./ranks.js";
+
+export { getDropRank };
+
 /** @typedef {{ id: string, name: string, color: string, parentId: string | null }} AgentSection */
 // color: a theme token name, like "ansi4".
 /** @typedef {{ section: AgentSection, depth: number }} SectionLine */
@@ -287,17 +291,6 @@ export const getSectionDrop = ({ heights, gap, from, dy }) => {
 };
 
 // ── Dragging an agent into a section (the list) ──
-
-// The rank for a slot among a section's rows (their ranks top to bottom, without the dragged
-// agent): halfway between the neighbours, one past an end, 1 in an empty section. Unranked rows
-// don't count. Neighbours of equal rank have nothing between them: it lands after their run.
-/** @param {{ ranks: (number | null)[], slot: number }} params */
-export const getDropRank = ({ ranks, slot }) => {
-  const before = ranks.slice(0, slot).filter((r) => r !== null).at(-1) ?? null;
-  const after = ranks.slice(slot).find((r) => r !== null && (before === null || r > before)) ?? null;
-  if (before === null) return after === null ? 1 : after - 1;
-  return after === null ? before + 1 : (before + after) / 2;
-};
 
 /** @typedef {import("./drag.js").DropHint} DropHint */
 

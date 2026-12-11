@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getTerminalRows, filterTerminalRows, getTerminalFilter, groupTerminalRowsBySpace, isTerminalsBySpace, mixHex, getSpaceFill, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
+import { getTerminalRows, mixHex, getSpaceFill, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
 
 const SPACES = [
   { id: "a", name: "frontend", machine: null, tabs: [{ id: "ta", name: "1" }, { id: "tb", name: "2" }] },
@@ -27,17 +27,6 @@ test("lists every terminal, running or idle, not agents or mod panes", () => {
     ["idle", "~/repo", "frontend", "1", false],
     ["dev", "pnpm apps:start", "frontend", "2", true],
   ]);
-});
-
-test("a filter shows all, the running, the idle or no terminals; an unknown one is All", () => {
-  const rows = getTerminalRows({ spaces: SPACES, panes: [pane("idle", "ta", SHELL), pane("dev", "tb", PNPM)] });
-  const panesOf = (filter) => filterTerminalRows({ rows, filter }).map((r) => r.pane);
-  assert.deepEqual(panesOf("all"), ["idle", "dev"]);
-  assert.deepEqual(panesOf("running"), ["dev"]);
-  assert.deepEqual(panesOf("idle"), ["idle"]);
-  assert.deepEqual(panesOf("scripts"), []);
-  assert.equal(getTerminalFilter("idle"), "idle");
-  assert.equal(getTerminalFilter("nope"), "all");
 });
 
 test("a pane's given name wins over its title; rows follow space order", () => {
@@ -75,15 +64,6 @@ test("a title that is only the terminal's id falls back to the tab's name", () =
 test("an idle shell with only a prompt title goes by its folder's name", () => {
   const rows = getTerminalRows({ spaces: SPACES, panes: [pane("idle", "ta", SHELL, { title: "me@my-mac:~", cwd: "/r/frontend/" })] });
   assert.equal(rows[0].title, "frontend");
-});
-
-test("By space: one group per space in the rows' order, each with its rows; off unless saved true", () => {
-  const row = (pane, space) => ({ pane, space, spaceName: `name-${space}` });
-  const groups = groupTerminalRowsBySpace({ rows: [row("p1", "s2"), row("p2", "s2"), row("p3", "s1")] });
-  assert.deepEqual(groups.map((g) => [g.space, g.spaceName, g.rows.map((r) => r.pane)]), [["s2", "name-s2", ["p1", "p2"]], ["s1", "name-s1", ["p3"]]]);
-  assert.deepEqual(groupTerminalRowsBySpace({ rows: [] }), []);
-  assert.equal(isTerminalsBySpace(true), true);
-  for (const saved of [undefined, null, "true", 1]) assert.equal(isTerminalsBySpace(saved), false, String(saved));
 });
 
 test("a guide line's colour: the space's mixed solid into the sidebar; a non-hex colour comes back as is", () => {

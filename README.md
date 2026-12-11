@@ -20,9 +20,7 @@ The **Overview** tab follows the focused agent. Its header shows two lines under
 
 ## Terminals
 
-The sidebar's **Terminals** list, under Agents, shows every terminal that is not an agent, in any space: the ones running a program in front of their shell (a dev server, docker, a watcher) and the idle ones at their prompt. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or right-click › Stop to press ctrl+c. Ports are read on this computer only. The menu beside the title shows All, Running, Idle or Scripts.
-
-**Scripts** lists the `package.json` scripts of the shown space's project: the focused folder's package and the ones above it, recently run first, with a filter. The play button runs a script with the project's package manager in a new tab named after it.
+The sidebar's **Terminals** list, under Agents, shows every terminal that is not an agent, in any space: the ones running a program in front of their shell (a dev server, docker, a watcher) and the idle ones at their prompt. Each row shows the space and the ports the program listens on: click a port to open `localhost` in the browser, the row to jump to its tab, or right-click › Stop to press ctrl+c. Ports are read on this computer only. The menu beside the title groups them by space, status or machine, with folding groups and Collapse all; the + beside it opens **Run script**: the `package.json` scripts of the shown space's project (the focused folder's package and the ones above it), recently run first, with a filter. A click runs one with the project's package manager in a new tab named after it.
 
 Spaces, Agents and Terminals fold to their header with the chevron beside their name.
 

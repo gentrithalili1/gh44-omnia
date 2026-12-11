@@ -12,7 +12,7 @@ Left to right:
   - Herdr's sheet top row (`sheet-side`, part `top`), 46px: the sidebar button, and a **Search or run** field that opens the command palette. On macOS the window buttons take that row, so the field sits at the top of Spaces instead.
   - **Spaces** (`gh44-spaces`): a header per machine, then one row per space: a color tile, the name, how far its branch is behind, a `!` when an agent there needs you, and its agent count. Worktrees sit under their checkout.
   - **Agents** (`gh44-agents`): every agent, grouped By status, By space, By lead or By machine (menu beside the title). Rows sit on a guide line in their space's color. A lead's icon has a gold crown.
-  - **Terminals** (`gh44-running`), half the height of the others: every terminal that is not an agent, running a program (with its space and the TCP ports it listens on) or idle at its prompt. The menu beside the title shows All, Running, Idle or **Scripts**: the `package.json` scripts of the shown space's project, recently run first.
+  - **Terminals** (`gh44-running`), half the height of the others: every terminal that is not an agent, running a program (with its space and the TCP ports it listens on) or idle at its prompt. The menu beside the title groups them by space, status or machine; **+ Run script** lists the `package.json` scripts of the shown space's project, recently run first, and runs one in a new tab.
   - Herdr's sheet footer (`sheet-side`, part `foot`), 32px: the machine picker and settings.
 - **Work column**:
   - **Tab bar** (`gh44-omnia-tabs`), 46px, in Herdr's sheet look: the active tab is part of the sheet under it, with a curved foot on each side. Then a `+` and three panel buttons: Files, Changes and Omnia (planet icon), icons only when the row is narrow.

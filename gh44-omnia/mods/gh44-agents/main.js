@@ -85,19 +85,34 @@ const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
 // The line's colour: the parent's, mixed into the sidebar's (a solid colour, not opacity).
 const LINE_MIX = 0.55;
-// The tree grid, the same at every level: a parent's chevron (a header's) or icon (a row's) starts ROW_INSET
-// into its column; its children's column starts TREE_STEP further, so a child's icon or chevron sits right
-// under its header's mark, and their line runs TREE_GUIDE into that column (ELBOW_GAP right of the parent's
-// start), with an elbow that ends ELBOW_GAP before the child.
-const TREE_STEP = 19;
-const TREE_GUIDE = 2;
-// Where a row's icon starts in its tree column (rowBox's ml + pl), and the gap between a tree line's
-// end and the icon (or a lead's chevron), the same on every row.
+// The tree grid, the same at every level: a chevron (a header's, or a lead's) starts ROW_INSET into its
+// column and its icon CHEVRON_SLOT further, at ICON_LEFT. A row with no chevron starts its icon at
+// ROW_INSET, where a sibling's chevron sits, so every elbow ends the same distance from its line.
+// A parent's children hang off a line from the middle of its icon (GUIDE_LEFT into its column); their
+// column starts TREE_STEP further, so the line runs TREE_GUIDE into it, with an elbow that ends
+// ELBOW_GAP before the child's chevron or icon.
 const ROW_INSET = 16;
+const CHEVRON_SLOT = 12;
+const ICON_LEFT = ROW_INSET + CHEVRON_SLOT;
+const GUIDE_LEFT = ICON_LEFT + AGENT_ICON / 2 - LINE_W / 2;
 const ELBOW_GAP = 5;
-// A lead with something under it reads as a nested header: its chevron where a header's sits (ROW_INSET
-// into its column; the 16px box is 2px wider each side than the 12px glyph), its icon TREE_STEP further,
-// where a header's mark sits.
+const TREE_STEP = 32;
+const TREE_GUIDE = GUIDE_LEFT - TREE_STEP;
+// The gap from an icon to its title, on rows, sub-agents and headers alike.
+const ICON_TEXT_GAP = 7;
+// A header's chevron sits this much closer to its mark than the header's 7px gap, so the mark lands on
+// ICON_LEFT (closedList's closed lead header pulls the same).
+const HEADER_CHEVRON_PULL = 7 + 12 - CHEVRON_SLOT;
+// The first child's elbow reaches up toward its parent's icon, stopping 2px under it: a header's mark
+// ends 4px above its bottom, a row's icon 6px (5px in its box, then half of ROW_GAP).
+const HEADER_REACH_UP = 2;
+const ROW_REACH_UP = 4;
+// A sub-agent's step, icon to icon: its line drops from its parent's icon middle and its own column
+// (the last) holds the elbow and ELBOW_GAP.
+const SUB_STEP = 20;
+const SUB_GUIDE = AGENT_ICON / 2 - LINE_W / 2;
+// A lead's fold chevron, in its slot: ROW_INSET into its column (rowBox's ml 12, and the 16px box is
+// 2px wider each side than the 12px glyph).
 const FOLD_CHEVRON_LEFT = ROW_INSET - 12 - 2;
 // A custom view's or section's right-click (getPlaceMenuItems): New agent… there, New section
 // (newSection: where it goes, null: none), Delete section… (a section) and Close all… (agents: the
@@ -714,11 +729,12 @@ export default class Agents extends View {
   // Indented under a parent: a line in the parent's colour runs down; each child branches off it
   // with a rounded elbow, and the line ends at the last child. Rows start right of the elbow.
   // isContinued: more children follow in another call, so the line runs past the last one.
-  kids(nodes, { color, indent = TREE_STEP, guide = TREE_GUIDE, isContinued = false }) {
+  // reachUp: how far the first elbow reaches up, toward the parent's icon.
+  kids(nodes, { color, indent = TREE_STEP, guide = TREE_GUIDE, isContinued = false, reachUp = HEADER_REACH_UP }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     return v_flex().ml(indent).children(nodes.map((n, i) => v_flex().relative().children(n.els)
       .when(isContinued || i < nodes.length - 1, (e) => e.child(div().absolute().left(guide).top(4).bottom(0).w(LINE_W).bg(line)))
-      .child(div().absolute().left(guide).top(0).w(n.reach === null ? ELBOW_W + LINE_W : n.reach - ELBOW_GAP - guide).h(n.mid)
+      .child(div().absolute().left(guide).top(i === 0 ? -reachUp : 0).w(n.reach === null ? ELBOW_W + LINE_W : n.reach - ELBOW_GAP - guide).h(n.mid + (i === 0 ? reachUp : 0))
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
 
@@ -743,8 +759,9 @@ export default class Agents extends View {
       .on_click((_e, cx) => { if (!this.isDragClick()) this.toggleFold(g.id, cx); })
       .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .when(place !== null, (e) => e.on_mouse_down("right", () => this.openSectionMenu({ g, section: /** @type {DropSection} */ (section) })))
-      .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
-      .when(Boolean(mark), (e) => e.child(mark))
+      .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().mr(-HEADER_CHEVRON_PULL).text_color(t.unknown))
+      // Its mark in an icon-wide box, so the line to its children drops from the mark's middle.
+      .when(Boolean(mark), (e) => e.child(h_flex().w(AGENT_ICON).flex_none().justify_center().child(mark)))
       .child(div().min_w(0).truncate().child(g.title))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)));
   }
@@ -822,10 +839,10 @@ export default class Agents extends View {
     openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { agentMenu: { address } } });
   }
 
-  // A row's box, in its group right of the guide line, sized like a Spaces row. hasChevron: a lead with
-  // something under it, its icon one TREE_STEP in, after its chevron (a nested header's layout).
-  rowBox(id, hasChevron = false) {
-    return h_flex().id(id).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasChevron ? TREE_STEP : 0)).pr(10).mr(6).gap(9).items_center().rounded(6);
+  // A row's box, in its group right of the guide line, sized like a Spaces row. hasSlot: a lead with a
+  // fold chevron, its icon a CHEVRON_SLOT in, after the chevron.
+  rowBox(id, hasSlot = false) {
+    return h_flex().id(id).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasSlot ? CHEVRON_SLOT : 0)).pr(10).mr(6).gap(ICON_TEXT_GAP).items_center().rounded(6);
   }
 
   // The Move to section picker for an agent, in a custom view: from the palette (centered, for the
@@ -899,7 +916,7 @@ export default class Agents extends View {
         .on_click(() => { if (!this.isDragClick()) run("pane.focus", { pane: a.pane }); })
         .on_mouse_down("right", () => this.openAgentMenu(address)))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
-      .child(this.agentBadge(t, a, { isLead: isLeadRow }))
+      .child(isFoldable ? this.foldIcon({ id: `fold-icon-${address}`, foldKey, el: this.agentBadge(t, a, { isLead: true }) }) : this.agentBadge(t, a, { isLead: isLeadRow }))
       .child(h_flex().flex_1().min_w(0).items_center()
         // Loud only when it waits on me (needs you, done): bright and bold. Working and idle stay calm.
         .child(div().id(`title-${address}`).flex_initial().min_w(0).truncate().text_size(ROW_TEXT)
@@ -913,6 +930,14 @@ export default class Agents extends View {
       .when(r.isCross, (e) => e.child(this.spaceTag(t, space, spaceName, !isLoud && !a?.focused)))
       .when(this.settle?.address === address, (e) => e.child(this.settleMark(t, address)));
     return el;
+  }
+
+  // A lead's icon folds what is under it, as its chevron does; the rest of its row opens its terminal.
+  /** @param {{ id: string, foldKey: string, el: any }} params */
+  foldIcon({ id, foldKey, el }) {
+    return div().id(id).flex_none().on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(foldKey, cx); })
+      .child(el);
   }
 
   // A lead row's chevron, where a nested header's sits, left of its icon: folds what is under it.
@@ -951,19 +976,15 @@ export default class Agents extends View {
   rowTreeEls(t, r, ctx) {
     const isFolded = r.kind === "lead" && this.folded.has(`fold:${r.lead.address}`);
     const color = spaceFill(r.kind === "lead" ? r.lead.space : r.agent.space, t);
-    // Where the row's icon starts: a lead with a chevron has it one step in, so what is under it goes one more.
-    const hasChevron = this.hasFoldChevron(r, ctx);
-    const inset = ROW_INSET + (hasChevron ? TREE_STEP : 0);
+    // Where the row's icon starts: after its chevron (a lead with agents under it), else at ROW_INSET.
+    const inset = this.hasFoldChevron(r, ctx) ? ICON_LEFT : ROW_INSET;
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx, { color, inset }))];
-    if (r.kind === "lead" && r.children.length && !isFolded) {
-      const kidsCtx = this.withSiblings(r.children, ctx, r.lead);
-      built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, kidsCtx), ROW_MID, ROW_INSET)), { color, indent: TREE_STEP + (hasChevron ? TREE_STEP : 0) }));
-    }
+    if (r.kind === "lead" && r.children.length && !isFolded) built.push(this.kids(this.groupRows(t, r.children, ctx, r.lead), { color, reachUp: ROW_REACH_UP }));
     return built;
   }
 
-  // A group's rows: plain rows' icons in one column, a lead with a chevron laid out as a nested header.
-  // lead: the lead they're under (By lead's group), or null.
+  // A list of sibling rows: each one's chevron (a lead's) or icon starts at ROW_INSET, so its elbow
+  // ends ELBOW_GAP before it. lead: the lead they're under (a lead's children, By lead's group), or null.
   groupRows(t, rows, ctx, lead = null) {
     const rowsCtx = this.withSiblings(rows, ctx, lead);
     return rows.map((r) => this.node(this.rowTree(t, r, rowsCtx), ROW_MID, ROW_INSET));
@@ -1000,7 +1021,7 @@ export default class Agents extends View {
   // other branches under one lead take colours in order, so siblings never share one.
   // color: its parent's, for the tree lines; inset: where its parent's icon (or a header's chevron) starts.
   /** @param {any} t @param {string} address @param {any} ctx @param {{ color: string, inset?: number }} lines */
-  subRows(t, address, ctx, { color, inset = ROW_INSET }) {
+  subRows(t, address, ctx, { color, inset = ICON_LEFT }) {
     const branchOf = (/** @type {string} */ terminal) => panes().find((p) => p.terminal === terminal)?.branch ?? null;
     const own = branchOf(address);
     const tree = ctx.model.tree(address).map((s) => ({ s, branch: branchOf(s.t.address) }));
@@ -1009,8 +1030,10 @@ export default class Agents extends View {
     // it stays among.
     const rankedOf = ctx.isRanked ? getSubRowSiblings({ tree: tree.map(({ s }) => ({ address: s.t.address, parent: getParentOf(s.t), labels: s.t.labels })) }) : null;
     for (const rows of new Set(rankedOf?.values() ?? [])) this.rankGroups.push(rows);
-    return tree.map(({ s, branch }) => this.subRow(t, {
-      s, shown: ctx.shown, model: ctx.model, isCustom: Boolean(ctx.isCustom), color, inset, lockLead: ctx.lockLead ?? null,
+    // The first child right under its parent: its elbow reaches up toward the parent's icon.
+    return tree.map(({ s, branch }, i) => this.subRow(t, {
+      s, shown: ctx.shown, model: ctx.model, isCustom: Boolean(ctx.isCustom), color, inset,
+      isFirst: i === 0 || tree[i - 1].s.lines.length < s.lines.length, lockLead: ctx.lockLead ?? null,
       siblings: rankedOf?.get(s.t.address) ?? null, space: getAgentSpace({ address: s.t.address, terminals: ctx.model.all, spaceOf: (a) => this.agentSpaces.get(a) ?? null }),
       worktree: branch && branch !== own ? { branch, tone: t[BRANCH_TONES[others.indexOf(branch) % BRANCH_TONES.length]] ?? t.dim } : null,
     }));
@@ -1032,11 +1055,11 @@ export default class Agents extends View {
       .when(!this.drag && !this.groupDrag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(Boolean(a), (e) => e.on_click(() => { if (!this.isDragClick()) run("pane.focus", { pane: a.pane }); })
         .on_mouse_down("right", () => this.openAgentMenu(lead.address)))
-      .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
+      .child(div().id(`lh-fold-${lead.address}`).flex_none().mr(-HEADER_CHEVRON_PULL).rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFold(g.id, cx); })
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentBadge(t, a, { isLead: true }))
+      .child(this.foldIcon({ id: `lh-icon-${lead.address}`, foldKey: g.id, el: this.agentBadge(t, a, { isLead: true }) }))
       // With Omnia icons the name shrinks first, so the space tag stays whole in a narrow sidebar.
       .child(div().id(`lh-name-${lead.address}`).when(isCrewOn(), (e) => e.flex_initial().min_w(0)).when(!isCrewOn(), (e) => e.flex_none()).max_w(140).truncate()
         .child(lead.name))
@@ -1069,7 +1092,7 @@ export default class Agents extends View {
         // A lead started as one, with nobody under it yet: say so, and that a drag adds one.
         const empty = g.rows.length || sub.length || ctx.closed ? [] : [div().pl(TREE_STEP + ROW_INSET + 2).pt(2).pb(4).text_size(11).text_color(t.unknown).child("No agents yet · drag one here")];
         return [head, ...sub, ...empty,
-          ...(g.rows.length ? [this.kids(rows(), { color })] : [])];
+          ...(g.rows.length ? [this.kids(rows(), { color, reachUp: ROW_REACH_UP })] : [])];
       }
       case "machine": {
         const kind = g.machine ? "remote" : "machine";
@@ -1112,13 +1135,14 @@ export default class Agents extends View {
   }
 
   // isCustom: in a custom view a lead takes no drops; its section slot (around it) does.
-  // Its tree lines on the tree grid: one TREE_STEP per level, a rounded elbow in its parent's colour.
+  // Its tree lines: from its parent's icon middle, one SUB_STEP per level, a rounded elbow in its parent's colour.
   // A drag of it stays under its parent (any view: a lead's child moves only within its lead);
   // lockLead: its parent row's lead, for a row with no parent.
   // siblings: in a view a drag orders, its parent's sub-agents with their ranks: it is a slot for
   // them. space: its own (or its nearest ancestor's).
-  /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean, color: string, inset: number, lockLead?: import("./dragDrop.js").LockLead | null, siblings?: RankedRow[] | null, space?: string | null }} params */
-  subRow(t, { s, shown, model, worktree = null, isCustom = false, color, inset, lockLead = null, siblings = null, space = null }) {
+  /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean, isFirst?: boolean, color: string, inset: number, lockLead?: import("./dragDrop.js").LockLead | null, siblings?: RankedRow[] | null, space?: string | null }} params */
+  subRow(t, { s, shown, model, worktree = null, isCustom = false, isFirst = false, color, inset, lockLead = null, siblings = null, space = null }) {
+    const reachUp = isFirst ? ROW_REACH_UP : 0;
     const line = mixHex(color, theme().chrome, LINE_MIX);
     const k = s.t;
     const st = kidStatus(k, model.listed);
@@ -1127,7 +1151,7 @@ export default class Agents extends View {
     const el = h_flex()
       .id(`sub-${k.address}`)
       .ml(12)
-      .pl(inset + ELBOW_GAP - 12)
+      .pl(inset + SUB_GUIDE - 12)
       .pr(10)
       .mr(6)
       .rounded(6)
@@ -1154,12 +1178,13 @@ export default class Agents extends View {
         else run("terminal.peek", { terminal: k.address });
       })
       // A column per level: an ancestor's a full step (its line runs on, or nothing); the last one's holds
-      // the elbow, then ELBOW_GAP to the icon.
-      .children(s.lines.map((l, i) => div().relative().self_stretch().flex_none().w(i === s.lines.length - 1 ? TREE_STEP - ELBOW_GAP : TREE_STEP)
+      // the elbow, then ELBOW_GAP to the icon. The first column starts at the parent icon's middle.
+      .children(s.lines.map((l, i) => div().relative().self_stretch().flex_none().w(i === s.lines.length - 1 ? SUB_STEP - SUB_GUIDE : SUB_STEP)
         .when(l === "│" || l === "├", (el) => el.child(div().absolute().left(0).top(-ROW_GAP / 2).bottom(-ROW_GAP / 2).w(LINE_W).bg(line)))
-        .when(l === "└" || l === "├", (el) => el.child(div().absolute().left(0).top(-ROW_GAP / 2).w(TREE_STEP - 2 * ELBOW_GAP).h(ROW_MID - ROW_GAP / 2)
+        .when(l === "└" || l === "├", (el) => el.child(div().absolute().left(0).top(-ROW_GAP / 2 - (i === s.lines.length - 1 ? reachUp : 0))
+          .w(SUB_STEP - SUB_GUIDE - ELBOW_GAP).h(ROW_MID - ROW_GAP / 2 + (i === s.lines.length - 1 ? reachUp : 0))
           .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS)))))
-      .child(h_flex().mr(9).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { isChild: true })))
+      .child(h_flex().mr(ICON_TEXT_GAP).flex_none().justify_center().child(this.agentBadge(t, { program: k.program, status: st }, { isChild: true })))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(getDisplayName({ labels: k.labels, fallback: k.name || k.template || k.program?.name || k.address })))
       .when(Boolean(worktree), (el) => el.child(this.branchTag(t, worktree?.branch ?? "", worktree?.tone ?? t.dim)));
   }

@@ -1,17 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getClosedModel, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "../gh44-omnia/mods/gh44-agents/closed.js";
+import { groupAgents } from "../gh44-omnia/mods/gh44-agents/groupAgents.js";
+import { getClosedModel, nestClosedGroups, formatClosedAgo, getReopenPlan, getReopenArgs, readClosedCandidates, getClosedSpaces, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy, getTeamSessions, getPendingTeam } from "../gh44-omnia/mods/gh44-agents/closed.js";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-// A finished Claude terminal as hc get --json describes it, closed `ago` ms before NOW.
+// A finished Claude terminal as hc get --json describes it, closed `ago` ms before NOW: where is a label there.
 const closed = (address, { ago = MINUTE, session = `s-${address}`, parent = null, labels = {}, name = null, where = "web / 1 · Fix login" } = {}) => ({
-  address, state: "finished", parent, name, where, cwd: `/c/${address}`, finished_ms: NOW - ago,
+  address, state: "finished", parent, name, cwd: `/c/${address}`, finished_ms: NOW - ago,
   labels: {
     "revive.agent": "claude", "revive.session": session, "revive.cwd": `/c/${address}`, "revive.flags": '["--permission-mode","auto"]',
-    "herdr.space": "sp1", "herdr.tab": "tb1", ...labels,
+    "herdr.space": "sp1", "herdr.tab": "tb1", where, ...labels,
   },
 });
 const live = (address, { session = `s-${address}`, labels = {} } = {}) => ({
@@ -26,13 +27,21 @@ test("only finished Claude terminals with a session to resume are closed agents"
   assert.deepEqual(addresses(model([closed("t1"), shell, codex, live("t4")])), ["t1"]);
 });
 
-test("newest first, only the last 24 hours, at most 20", () => {
+test("newest first, only the last 24 hours, the last 5 closes", () => {
   assert.deepEqual(addresses(model([closed("t1", { ago: 5 * MINUTE }), closed("t2", { ago: 25 * HOUR }), closed("t3", { ago: MINUTE })])), ["t3", "t1"]);
-  const many = Array.from({ length: 25 }, (_, i) => closed(`t${i}`, { ago: (i + 1) * MINUTE }));
-  const kept = addresses(model(many));
-  assert.equal(kept.length, 20);
-  assert.equal(kept[0], "t0");
-  assert.equal(kept[19], "t19");
+  const many = Array.from({ length: 8 }, (_, i) => closed(`t${i}`, { ago: (i + 1) * MINUTE }));
+  assert.deepEqual(addresses(model(many)), ["t0", "t1", "t2", "t3", "t4"]);
+});
+
+test("a closed lead is one close: its whole team stays with it", () => {
+  const terminals = [
+    closed("t1", { ago: 10 * MINUTE, labels: { "omnia.role": "lead" } }),
+    closed("t2", { ago: 9 * MINUTE, parent: "t1" }),
+    closed("t3", { ago: 9 * MINUTE, parent: "t2" }),
+    ...Array.from({ length: 4 }, (_, i) => closed(`t${10 + i}`, { ago: (i + 1) * MINUTE })),
+    closed("t20", { ago: 20 * MINUTE }),
+  ];
+  assert.deepEqual(addresses(model(terminals)), ["t10", "t11", "t12", "t13", "t2", "t3", "t1"]);
 });
 
 test("one row per session: the newest close wins, a session live again drops out", () => {
@@ -162,6 +171,36 @@ test("a space now gone still groups its closed agents, named from where", () => 
   ]);
   const spaces = [{ id: "sp1", name: "web", machine: null }];
   assert.deepEqual(getClosedSpaces({ agents: m.agents, spaces }), [...spaces, { id: "sp-gone", name: "api", machine: null }]);
+});
+
+test("where read from the top level too, as hc ls --json gives it", () => {
+  const t = closed("t1");
+  delete t.labels.where;
+  assert.equal(model([{ ...t, where: "api / 2 · Deploy" }]).agents[0].spaceName, "api");
+});
+
+test("a closed lead's agents nest under it, as deep as the team goes, in every view", () => {
+  const m = model([
+    closed("t1", { ago: 3 * MINUTE, labels: { "omnia.role": "lead", "omnia.name": "Checkout" } }),
+    closed("t2", { ago: 2 * MINUTE, parent: "t1" }),
+    closed("t3", { ago: 2 * MINUTE, parent: "t2" }),
+    closed("t4", { ago: 2 * MINUTE, parent: "t1", labels: { "herdr.space": "sp2" } }),
+    closed("t8"),
+  ]);
+  const spaces = [{ id: "sp1", name: "web", machine: null }, { id: "sp2", name: "api", machine: null }];
+  /** @param {any[]} rows @returns {any[]} */
+  const shape = (rows) => rows.map((r) => (r.kind === "lead" ? [r.lead.address, r.isCross, shape(r.children)] : [r.agent.address, r.isCross]));
+  const grouped = (layout) => nestClosedGroups({
+    groups: groupAgents({ agents: m.agents.map((a) => ({ address: a.address, space: a.space, status: "idle", pinned: false, tab: a.tab, tab_name: "" })), layout, leads: m.leads, spaces, machines: [] }).groups,
+    model: m,
+  });
+  const [status] = grouped("status");
+  assert.deepEqual(shape(status.rows), [["t8", true], ["t1", true, [["t2", false, [["t3", false]]], ["t4", true]]]]);
+  assert.equal(status.count, 5);
+  const [web, api] = grouped("space");
+  assert.deepEqual(shape(web.rows), [["t1", false, [["t2", false, [["t3", false]]]]], ["t8", false]]);
+  // Out of its lead's space it stays in its own, naming its lead.
+  assert.deepEqual(api.rows.map((r) => [r.agent.address, r.lead?.address]), [["t4", "t1"]]);
 });
 
 test("the reopened terminal's address from hc run --json; null when hc answered something else", () => {

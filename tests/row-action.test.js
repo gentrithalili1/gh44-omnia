@@ -689,3 +689,10 @@ test("a row's New agent box: a ticket's review stays in the main checkout, never
   // The ticket already has a worktree: the review runs there.
   assert.equal(box({ place: "worktree" }).where, "worktree");
 });
+
+test("a PR's GitHub link is followed by Copy ID, which copies its #number", () => {
+  const items = menu({ links: [{ label: "Open on GitHub", icon: "github", url: "https://github.com/o/r/pull/42", copyId: "#42" }] })[2].items;
+  assert.deepEqual(items.map((i) => i.kind), ["link", "copy"]);
+  assert.equal(items[1].text, "#42");
+  assert.equal(items[1].label, "Copy ID");
+});

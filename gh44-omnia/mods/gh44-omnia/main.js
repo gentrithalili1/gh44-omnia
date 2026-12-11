@@ -979,14 +979,14 @@ export default class Hub extends View {
         }
         cx.notify();
       })
-      .when(isCompact && !isOn, (el) => el.tooltip(label))
+      .when(isCompact, (el) => el.tooltip(label))
       .child(h_flex().flex_1().px(isCompact ? 6 : 8).gap(isCompact ? 4 : 6).items_center().text_size(13.5).font_medium()
         .text_color(isOn ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
         .child(svg(icon(iconName)).size(15))
         // The label and the count, on one baseline. A plain count; an alert count (On-call's unseen)
         // stays red: it is a severity.
         .child(h_flex().gap(isCompact ? 4 : 6).items_baseline()
-          .when(!isCompact || isOn, (el) => el.child(label))
+          .when(!isCompact, (el) => el.child(label))
           .when(count !== null, (el) => el.child(div().font_family(MONO_FONT).text_size(11).font_normal()
             .text_color(isAlert ? palette(t).danger : t.dim).child(String(count))))))
       .child(div().h(2).w_full().rounded(1).when(isOn, (el) => el.bg(t.accent)));
@@ -1024,7 +1024,7 @@ export default class Hub extends View {
       }
     };
     const tabs = shown.map((id) => ({ id, ...details(id) }));
-    // Too narrow for every label: the tabs not shown keep their icon and count; the label is their tooltip.
+    // Too narrow for every label: every tab shows only its icon and count; the label is its tooltip.
     const isCompact = this.tabListWidth !== null && !doTabsFit({ tabs, width: this.tabListWidth });
     return tabs.map((t, index) => this.tabButton({ ...t, isOn: tab === t.id, isCompact, index, order: shown }));
   }

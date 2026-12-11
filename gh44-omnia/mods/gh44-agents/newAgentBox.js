@@ -74,6 +74,8 @@ const REPO_MENU = { row: 28, header: 28 };
 const TYPE_CHIP_ICON = 13;
 // The widest a lead's name gets in the type chip, so the destination stays on one line; its tip has it whole.
 const LEAD_NAME_MAX = 170;
+// The new worktree's branch input: fits "branch (auto)" at the picks' font, so its box stays their size.
+const WORKTREE_BRANCH_WIDTH = 96;
 // How long omnia-work --list-repos gets (ms).
 const LIST_REPOS_MS = 10_000;
 // The / @ # picker: matches listed at most (the list scrolls), and the rows it shows at once.
@@ -1590,8 +1592,8 @@ export class NewAgentBoxMethods {
   // is boxed. onOpen gets the part's box from its mouse down.
   // mark: an element in place of the icon (the agent's own program icon). trail: an element after the text.
   // focus: the chip's place in the Tab order (focusChip).
-  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, isMono?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null, focus?: { stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string } | null }} params */
-  destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, isMono = false, onOpen = null, tip = null, focus = null }) {
+  /** @param {any} t @param {{ id: string, iconPath: string, mark?: any, text: string, trail?: any, color?: string | null, iconColor?: string | null, isBoxed?: boolean, isShrinking?: boolean, onOpen?: ((anchor: any, cx: import("gpui-kit").Context) => void) | null, tip?: string | null, focus?: { stop: "machine" | "machineSpace" | "repo" | "checkout" | "type", store: string } | null }} params */
+  destPart(t, { id, iconPath, mark = null, text, trail = null, color = null, iconColor = null, isBoxed = false, isShrinking = false, onOpen = null, tip = null, focus = null }) {
     const partId = `dest-${id}`;
     const isFocused = Boolean(focus) && this.stops[focus?.stop ?? "repo"].is_focused();
     return h_flex().id(partId).h(26).px(8).gap(6).items_center().rounded(6)
@@ -1608,7 +1610,7 @@ export class NewAgentBoxMethods {
         .on_click((_e, cx) => { cx.stop_propagation(); this.openedFrom = null; onOpen?.(this.partBoxes[partId] ?? null, cx); }))
       .when(Boolean(tip), (el) => el.tooltip(tip ?? ""))
       .child(mark ?? svg(iconPath).size(13).flex_none().text_color(iconColor ?? color ?? t.dim))
-      .child((trail ? div().flex_none() : div().min_w(0).truncate()).text_size(isMono ? 11.5 : 12.5).when(isMono, (el) => el.font_family(MONO_FONT)).text_color(color ?? t.foreground).child(text))
+      .child((trail ? div().flex_none() : div().min_w(0).truncate()).text_size(12.5).text_color(color ?? t.foreground).child(text))
       .when(Boolean(trail), (el) => el.child(trail))
       .when(Boolean(onOpen), (el) => el.child(svg(icon("chevron")).size(10).flex_none().text_color(t.unknown)));
   }
@@ -1651,16 +1653,18 @@ export class NewAgentBoxMethods {
         })
         .on_click((_e, cx) => { cx.stop_propagation(); onOpen(this.partBoxes[partId] ?? null, cx); })
         .child(svg(icon("chevron")).size(10));
-      return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6).bg(`${t.accent}1F`)
+      // Boxed like the other picks (destPart's isBoxed): same height, font and a width that fits "branch (auto)".
+      return h_flex().id("dest-worktree").h(26).pl(8).pr(3).gap(6).flex_shrink(1).min_w(0).items_center().rounded(6)
+        .border(1).border_color(t.input).bg(t.background).font_medium()
         .child(svg(icon("worktree-new")).size(13).flex_none().text_color(t.accent))
-        .child(div().id("worktree-branch").w(150).flex_shrink(1).min_w(60).tooltip("Branch name; empty: named for you").on_mouse_down("left", stop)
-          .child(Input.new(this.branchInput).w_full().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground)))
+        .child(div().id("worktree-branch").w(WORKTREE_BRANCH_WIDTH).flex_shrink(1).min_w(60).tooltip("Branch name; empty: named for you").on_mouse_down("left", stop)
+          .child(Input.new(this.branchInput).w_full().text_size(12.5).text_color(t.foreground)))
         .child(this.rememberPart(this.focusChip(pick, t, { ...focus, onOpen, partId }), partId));
     }
-    if (worktree) return this.destPart(t, { id: "checkout", iconPath: checkoutIcon(value), text: worktree.branch, isMono: true, isShrinking: true, onOpen, focus });
+    if (worktree) return this.destPart(t, { id: "checkout", iconPath: checkoutIcon(value), text: worktree.branch, isBoxed: true, isShrinking: true, onOpen, focus });
     return this.destPart(t, {
       id: "checkout", iconPath: checkoutIcon(value), iconColor: value === LEAD_CHECKOUT ? t.ansi3 : null,
-      text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", onOpen, focus,
+      text: value === LEAD_CHECKOUT ? "lead's checkout" : "main checkout", isBoxed: true, onOpen, focus,
     });
   }
 
@@ -1752,14 +1756,14 @@ export class NewAgentBoxMethods {
     const focus = { stop: /** @type {const} */ ("type"), store: LEAD_PICK_STORE };
     if (!lead) {
       const mark = div().flex_none().pt(asLead ? 4 : 0).child(this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON, tier: "inline" }));
-      return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark, text: asLead ? "Lead" : "Agent", onOpen, focus });
+      return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark, text: asLead ? "Lead" : "Agent", isBoxed: true, onOpen, focus });
     }
     const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center()
       .child(svg(icon("crown")).size(LEAD_CROWN).flex_none().text_color(crownColor(t)))
       .child(div().min_w(0).max_w(LEAD_NAME_MAX).truncate().text_size(12.5).text_color(t.foreground).child(lead.name));
     return this.destPart(t, {
       id: "opens", iconPath: icon("agent"), mark: this.agentIcon(t, { program, size: SUB_AGENT_ICON - 1, tier: "inline" }), text: "Under",
-      color: t.muted, trail, isShrinking: true, onOpen, focus, tip: `Under ${lead.name}`,
+      color: t.muted, trail, isBoxed: true, isShrinking: true, onOpen, focus, tip: `Under ${lead.name}`,
     });
   }
 
@@ -2147,7 +2151,7 @@ export class NewAgentBoxMethods {
         .child(this.agentIcon(t, { program, isChild: true, size: SUB_AGENT_ICON }))
         .child(div().flex_none().text_color(t.foreground).child("New agent"))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child("· this one"));
-      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
+      return [this.node([el, ...(isPicked ? [this.kids([this.node([preview], 13)], { color: t.accent, indent: 14, guide: 2, reachUp: 0 })] : [])], (TYPE_MENU.crownRow + TYPE_MENU.crownPad) / 2)];
     });
     const hasLeads = leadNodes.length > 0;
     const isEmpty = leadCount === 0 && !this.typeSearch.value().trim();
@@ -2159,7 +2163,7 @@ export class NewAgentBoxMethods {
         .child(div().flex_none().text_size(11).text_color(t.unknown).child("reports to it, opens beside it")));
     // Each lead is a child of the list on its own (the tree line runs on through the next), so ↑↓
     // can scroll it into view.
-    const leadRows = leadNodes.map((n, i) => this.kids([n], { color: t.dim, indent: 14, isContinued: i < leadNodes.length - 1 }));
+    const leadRows = leadNodes.map((n, i) => this.kids([n], { color: t.dim, indent: 14, guide: 2, reachUp: 0, isContinued: i < leadNodes.length - 1 }));
     const before = [
       ...types,
       ...(types.length && (hasLeads || isEmpty) ? [div().h(1).flex_none().my(4).mx(2).bg(t.border)] : []),

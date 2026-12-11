@@ -8,7 +8,7 @@ import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
 import { SHARED_KEYS } from "./stores.js";
 import {
-  getClosedModel, getClosedSpaces, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy,
+  getClosedModel, getClosedSpaces, nestClosedGroups, formatClosedAgo, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, getJustClosed, getLiveSession, isReopenBusy,
   getTeamSessions, getPendingTeam,
 } from "./closed.js";
 import {
@@ -118,7 +118,7 @@ export class ClosedListMethods {
       layout: getCustomViewId(layoutId) === null ? layoutId : "status", leads: closed.leads, machines,
       spaces: getClosedSpaces({ agents: closed.agents, spaces: groupSpaces() }),
     });
-    return groups.map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
+    return nestClosedGroups({ groups, model: closed }).map((g) => (g.kind === "status" ? { ...g, title: "Closed" } : g));
   }
 
   // A closed row's right end: its space (when out of its group) and when it closed; on hover,
@@ -388,7 +388,7 @@ export class ClosedListMethods {
       .on_hover(this.closedHoverHandler(address))
       .on_mouse_down("right", () => this.openClosedMenu({ a, count: this.reopenCount({ closed, address, isLead: isLeadRow }) }))
       .when(isFoldable, (e) => e.child(this.foldChevron(t, { address, foldKey, isFolded })))
-      .child(this.agentIcon(t, { program: closed.program, isLead: isLeadRow, state: "closed" }))
+      .child(isFoldable ? this.foldIcon({ id: `fold-icon-${address}`, foldKey, el: this.agentIcon(t, { program: closed.program, isLead: true, state: "closed" }) }) : this.agentIcon(t, { program: closed.program, isLead: isLeadRow, state: "closed" }))
       .child(h_flex().flex_1().min_w(0).items_center()
         .child(div().flex_initial().min_w(0).truncate().text_size(ROW_TEXT).text_color(t.muted).child(a.name))
         .when(isFolded, (e) => e.child(div().flex_none().ml(6).font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(r.children.length))))
@@ -408,10 +408,10 @@ export class ClosedListMethods {
       .text_size(ROW_TEXT).text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(lead.address))
       .when(Boolean(a), (e) => e.on_mouse_down("right", () => a && this.openClosedMenu({ a, count: this.reopenCount({ closed, address: lead.address, isLead: true }) })))
-      .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .child(div().id(`lh-fold-${lead.address}`).flex_none().mr(-7).rounded(4).text_color(t.unknown).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => this.toggleFold(g.id, cx))
         .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12)))
-      .child(this.agentIcon(t, { program: closed.program, isLead: true, state: "closed" }))
+      .child(this.foldIcon({ id: `lh-icon-${lead.address}`, foldKey: g.id, el: this.agentIcon(t, { program: closed.program, isLead: true, state: "closed" }) }))
       .child(div().flex_none().max_w(140).truncate().child(lead.name))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
       .child(div().flex_1())

@@ -349,6 +349,10 @@ export class MenuViewMethods {
           id: `link-${item.label}`, label: item.label, actionIcon: item.icon, iconColor: t.muted,
           onClick: (cx) => { cx.open_url(item.url); close(); },
         });
+        case "copy": return this.menuRow({
+          id: `copy-${item.text}`, label: item.label, actionIcon: item.icon, iconColor: t.muted, hint: item.text,
+          onClick: (cx) => { cx.write_to_clipboard(item.text); close(); },
+        });
         // A page opens from here; the nudge runs gh, so the panel runs it on the row (`gh44-omnia.row-start`).
         case "linkEntry": return this.menuRow({
           id: `entry-${item.entry}`, label: withReason({ label: item.label, reason: item.reason }), actionIcon: item.icon, iconColor: t.muted, hint: item.key,

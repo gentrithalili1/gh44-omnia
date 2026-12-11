@@ -226,14 +226,14 @@ test("a space's status is its loudest live agent's: needs you > error > working 
 });
 
 test("a space's square keeps its colour; both styles draw one white ring for its status, Astronaut on a navy screen; only working and needs you move", () => {
-  const rings = { idle: ["space-ring-idle"], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-needs"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] };
+  const rings = { idle: ["space-ring-idle"], working: ["space-ring-idle", "space-ring-arc"], needs: ["space-ring-bang"], done: ["space-ring-tick"], error: ["space-ring-x"], none: ["space-ring-none"] };
   const screens = { minimal: [], astronaut: ["space-screen"] };
   for (const style of STYLES) for (const spaceState of SPACE_STATES) {
     const layers = getFamilyIcon({ kind: "space", style, spaceState });
     assert.deepEqual(names(layers), ["space", ...screens[style], ...rings[spaceState]], `${style} ${spaceState}`);
     assert.equal(layers[0].tone, "main");
     assert.ok(layers.slice(1).every((l) => l.tone === (l.name === "space-screen" ? "navy" : "white")), `${style} ${spaceState}`);
-    assert.deepEqual(names(layers.filter((l) => l.motions.length)), { working: ["space-ring-arc"], needs: ["space-ring-needs"] }[spaceState] ?? [], `${style} ${spaceState}`);
+    assert.deepEqual(names(layers.filter((l) => l.motions.length)), { working: ["space-ring-arc"], needs: ["space-ring-bang"] }[spaceState] ?? [], `${style} ${spaceState}`);
     for (const px of CREW_PX) for (const l of layers) assert.ok(exists(getLayerFile({ layer: l, px })), `${l.name}@${px}`);
   }
   const opacity = (spaceState) => getFamilyIcon({ kind: "space", style: "minimal", spaceState }).at(-1).opacity;

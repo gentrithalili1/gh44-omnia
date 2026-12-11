@@ -2,7 +2,7 @@
 // the Omnia icons dialog: an icon's layers as tinted svgs stacked in one box, with Herdr's native
 // motion (spin, loop), so no timer redraws. It follows the dialog's options (style) from shared(); motion is always on.
 // Herdr's motion can't turn a layer by an angle or play once on arrival: error's tilt is its still frame.
-// Copied like crew.js into gh44-omnia, gh44-omnia-tabs, gh44-spaces and gh44-running.
+// Copied like crew.js into gh44-omnia, gh44-omnia-tabs, gh44-spaces, gh44-running and gh44-pane.
 import { div, svg } from "gpui-kit";
 import { shared, readTextFile, appHome } from "herdr";
 import {

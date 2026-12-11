@@ -5,8 +5,8 @@
 // agents list, the tab bar, the spaces and terminals lists and the Overview draw them (crewIcon.js).
 // Art: gh44-agents/icons/omnia/*.svg (masters; tools/size-omnia-icons.mjs makes the per-size copies),
 // from the round 11 design.
-// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs, gh44-spaces
-// and gh44-running: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
+// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs, gh44-spaces,
+// gh44-running and gh44-pane: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
 // Pure, so tests/ can load it without Herdr.
 
 export const OMNIA_ICONS_STORE = "omnia.icons";

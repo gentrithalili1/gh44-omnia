@@ -747,10 +747,10 @@ const getDecisionCaseFacts = (d) => {
   /** @returns {string} */
   const getText = () => {
     switch (situation) {
-      case "critical": return "critical, needs you";
-      case "high": return "high, needs you";
+      case "critical": return "needs you: critical";
+      case "high": return "needs you: high";
       case "needsYou": return "needs you";
-      case "notForYou": return "AI: not for you";
+      case "notForYou": return "not for you (AI)";
       case "filtered": return "filtered without the AI";
       case "failed": return "triage failed";
       default: {

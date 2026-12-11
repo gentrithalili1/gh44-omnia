@@ -532,7 +532,7 @@ test("details of an On-call row: severity, owner, cause, project, counts, when, 
 test("details of an On-call row: a skill of its case gives the case as its reason", () => {
   const { skills } = getSettings({ saved: { skills: { oncall: { list: [{ name: "gh44-debug", key: "d" }], cases: { high: { order: ["gh44-debug"], hidden: [] } } } } } });
   const d = details({ skills, row: { kind: "decision", decision: decision({}) }, menu: suggestedMenu([["gh44-debug", "d"], ["ask", "q"]]) });
-  assert.deepEqual(d.suggested.map((s) => s.reason), ["high, needs you", "reads it, changes no code"]);
+  assert.deepEqual(d.suggested.map((s) => s.reason), ["needs you: high", "reads it, changes no code"]);
 });
 
 // ---------- link entries ----------

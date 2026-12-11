@@ -11,7 +11,9 @@
 // drag.js: the ghost's hint, the edge scroll), with a toast that undoes it. In a custom view the
 // same drag puts an agent in a section: onto its header (last) or between its rows (views.js ranks).
 // In By space, By lead and By machine, the same drag between two rows of its own group puts it
-// there (ranks.js: an omnia.rank label), with a toast that undoes it.
+// there (ranks.js: an omnia.rank label), with a toast that undoes it; a lead's agent moves only
+// among its lead's agents. A space group's header drags to move its space in Herdr's order, a
+// section's header to move it among its siblings (groupDrag.js).
 // The view menu's Recently closed shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
 // One mod, several copies: the list, the view menu (props().viewMenu), the agent menu
 // (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), Close all's question (props().closeAll), the rename box (props().renameAgent), the new agent box (props().newAgent),
@@ -719,16 +721,20 @@ export default class Agents extends View {
   // machine's: New agent there.
   // In a custom view, a section's header (section) takes a dragged agent into that section, and its
   // right-click has New agent… there.
-  /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null }} options */
-  header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined, section = null }) {
+  // group: a header that drags to reorder (a space group, a section); null for the rest.
+  /** @param {any} t @param {any} g @param {{ mark: any, isMachine?: boolean, menuSpace?: string | null, menuMachine?: string, section?: DropSection | null, group?: import("./dragDrop.js").DragGroup | null }} options */
+  header(t, g, { mark, isMachine = false, menuSpace = null, menuMachine = undefined, section = null, group = null }) {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const place = section ? { viewId: section.viewId, sectionId: section.sectionId } : null;
     const isOpen = !this.folded.has(g.id);
+    const isDragging = Boolean(this.drag) || Boolean(this.groupDrag);
     return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6), t,
-      { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
+      { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null, group })
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
-      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .on_click((_e, cx) => this.toggleFold(g.id, cx))
+      .when(!isDragging, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(Boolean(group) && this.groupDrag?.item.groupId === g.id, (e) => e.opacity(DRAGGED_OPACITY))
+      .on_mouse_down("left", this.groupDragSource(group))
+      .on_click((_e, cx) => { if (!this.isDragClick()) this.toggleFold(g.id, cx); })
       .when(hasMenu, (e) => e.on_mouse_down("right", () => openOverlay({ mod: "gh44-agents", kind: "popup", ...getMenuBox({ rows: menuSpace ? 3 : 1, lines: menuSpace ? 1 : 0 }), props: { groupMenu: { space: menuSpace, machine: menuMachine ?? null } } })))
       .when(place !== null, (e) => e.on_mouse_down("right", () => this.openSectionMenu({ g, section: /** @type {DropSection} */ (section) })))
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(t.unknown))
@@ -879,7 +885,7 @@ export default class Agents extends View {
       .when(!this.drag, (e) => e.cursor_pointer())
       .when(!this.drag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(this.drag?.address === address, (e) => e.opacity(DRAGGED_OPACITY))
-      .on_mouse_down("left", this.dragSource(address));
+      .on_mouse_down("left", this.dragSource(address, ctx.lockLead ?? null));
     const el = box
       .when(Boolean(a), (e) => e
         .on_click(() => { if (!this.isDragClick()) run("pane.focus", { pane: a.pane }); })
@@ -941,27 +947,29 @@ export default class Agents extends View {
     const inset = ROW_INSET + (hasChevron ? TREE_STEP : 0);
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx, { color, inset }))];
     if (r.kind === "lead" && r.children.length && !isFolded) {
-      const kidsCtx = this.withSiblings(r.children, ctx);
+      const kidsCtx = this.withSiblings(r.children, ctx, r.lead);
       built.push(this.kids(r.children.map((c) => this.node(this.rowTree(t, c, kidsCtx), ROW_MID, ROW_INSET)), { color, indent: TREE_STEP + (hasChevron ? TREE_STEP : 0) }));
     }
     return built;
   }
 
   // A group's rows: plain rows' icons in one column, a lead with a chevron laid out as a nested header.
-  groupRows(t, rows, ctx) {
-    const rowsCtx = this.withSiblings(rows, ctx);
+  // lead: the lead they're under (By lead's group), or null.
+  groupRows(t, rows, ctx, lead = null) {
+    const rowsCtx = this.withSiblings(rows, ctx, lead);
     return rows.map((r) => this.node(this.rowTree(t, r, rowsCtx), ROW_MID, ROW_INSET));
   }
 
   // In a view a drag orders (ctx.isRanked), the rows as their slots read them: each with its rank.
-  /** @param {any[]} rows @param {any} ctx */
-  withSiblings(rows, ctx) {
+  // lead: the lead they're under; a drag of one of them stays among them (lockLead).
+  /** @param {any[]} rows @param {any} ctx @param {{ address: string, name: string } | null} lead */
+  withSiblings(rows, ctx, lead = null) {
     if (!ctx.isRanked) return ctx;
     const siblings = rows.map((r) => {
       const id = r.kind === "lead" ? r.lead.address : r.agent.address;
       return { id, rank: getLabelRank(ctx.model.labelsOf.get(id)) };
     });
-    return { ...ctx, siblings };
+    return { ...ctx, siblings, lockLead: lead ? { address: lead.address, name: lead.name } : null };
   }
 
   // A lead row shows its fold chevron when something is under it (row and closedRow's isFoldable).
@@ -981,7 +989,7 @@ export default class Agents extends View {
     const tree = ctx.model.tree(address).map((s) => ({ s, branch: branchOf(s.t.address) }));
     const others = [...new Set(tree.map((x) => x.branch).filter((b) => b && b !== own))];
     return tree.map(({ s, branch }) => this.subRow(t, {
-      s, shown: ctx.shown, model: ctx.model, isCustom: Boolean(ctx.isCustom), color, inset,
+      s, shown: ctx.shown, model: ctx.model, isCustom: Boolean(ctx.isCustom), color, inset, lockLead: ctx.lockLead ?? null,
       worktree: branch && branch !== own ? { branch, tone: t[BRANCH_TONES[others.indexOf(branch) % BRANCH_TONES.length]] ?? t.dim } : null,
     }));
   }
@@ -1029,7 +1037,7 @@ export default class Agents extends View {
   groupTree(t, g, ctx) {
     const isOpen = !this.folded.has(g.id);
     const color = g.space ? spaceFill(g.space, t) : t.unknown;
-    const rows = () => this.groupRows(t, g.rows, ctx);
+    const rows = () => this.groupRows(t, g.rows, ctx, g.kind === "lead" ? g.lead : null);
     switch (g.kind) {
       case "lead": {
         const head = this.leadHeader(t, g, ctx);
@@ -1050,7 +1058,8 @@ export default class Agents extends View {
         // A worktree nests under its main space, on that space's guide, with a branch in its own colour.
         const mark = g.isWorktree ? this.worktreeMark(t, { color, size: 12, tier: "row" }) : this.spaceMark(t, { space: g.space, model: ctx.model });
         const inner = () => [...rows(), ...g.groups.map((w) => this.node(this.groupTree(t, w, ctx), HEADER_MID, ROW_INSET))];
-        return [this.header(t, g, { mark, menuSpace: g.space }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
+        const group = ctx.closed ? null : { kind: /** @type {const} */ ("space"), id: g.space, groupId: g.id, title: g.title };
+        return [this.header(t, g, { mark, menuSpace: g.space, group }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
       }
       case "status": {
         // A status is a group, not an agent: a space's square with that status's mark, as a space's header.
@@ -1066,7 +1075,8 @@ export default class Agents extends View {
         const section = this.dropSections.get(g.id) ?? null;
         // Its own agents, then its subsections.
         const inner = () => [...this.groupRows(t, g.rows, { ...ctx, section }), ...g.groups.map((/** @type {any} */ sub) => this.node(this.groupTree(t, sub, ctx), HEADER_MID, ROW_INSET))];
-        return [this.header(t, g, { mark: this.sectionMark(t, { g, model: ctx.model, color: fill }), section }), ...(isOpen ? [this.kids(inner(), { color: fill })] : [])];
+        const group = ctx.closed || !section ? null : { kind: /** @type {const} */ ("section"), viewId: section.viewId, id: g.sectionId, groupId: g.id, title: section.name };
+        return [this.header(t, g, { mark: this.sectionMark(t, { g, model: ctx.model, color: fill }), section, group }), ...(isOpen ? [this.kids(inner(), { color: fill })] : [])];
       }
       case "unsorted":
         return [this.header(t, g, { mark: isCrewOn() ? this.sectionMark(t, { g, model: ctx.model, color: t.unknown }) : null, section: this.dropSections.get(g.id) ?? null }), ...(isOpen ? [this.kids(rows(), { color })] : [])];
@@ -1080,8 +1090,9 @@ export default class Agents extends View {
 
   // isCustom: in a custom view a lead takes no drops; its section slot (around it) does.
   // Its tree lines on the tree grid: one TREE_STEP per level, a rounded elbow in its parent's colour.
-  /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean, color: string, inset: number }} params */
-  subRow(t, { s, shown, model, worktree = null, isCustom = false, color, inset }) {
+  // lockLead: the lead its parent row stays under; a drag of it stays there too.
+  /** @param {any} t @param {{ s: any, shown: string | undefined, model: any, worktree?: { branch: string, tone: string } | null, isCustom?: boolean, color: string, inset: number, lockLead?: import("./dragDrop.js").LockLead | null }} params */
+  subRow(t, { s, shown, model, worktree = null, isCustom = false, color, inset, lockLead = null }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     const k = s.t;
     const st = kidStatus(k, model.listed);
@@ -1104,7 +1115,7 @@ export default class Agents extends View {
       .when(!this.drag && !on, (e) => e.hover((x) => x.bg(t.hover)))
       .when(this.drag?.address === k.address, (e) => e.opacity(DRAGGED_OPACITY))
       .when(this.settle?.address === k.address, (e) => e.child(this.settleMark(t, k.address)))
-      .on_mouse_down("left", this.dragSource(k.address));
+      .on_mouse_down("left", this.dragSource(k.address, lockLead));
     return (isLead && !isCustom ? this.dropTarget(el, t, { key: `sub-${k.address}`, to: k.address, inset: { top: -1, bottom: -1, x: -2 } }) : el)
       .on_click(() => {
         if (this.isDragClick()) return;
@@ -1234,7 +1245,8 @@ export default class Agents extends View {
       .on_window_mouse_move((e, cx) => this.handleDragMove(e, cx))
       .on_mouse_move((_e, cx) => this.handleDragAway(cx))
       .on_hover((hovered, cx) => { if (!hovered) this.handleDragAway(cx); })
-      .when(Boolean(this.drag), (e) => e.cursor_grabbing())
+      // A lead's agent is refused anywhere but among its lead's agents.
+      .when(Boolean(this.drag) || Boolean(this.groupDrag), (e) => (this.drag?.lead && !this.dropAt?.hint.isAllowed ? e.cursor_not_allowed() : e.cursor_grabbing()))
       .min_h(0)
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
       .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
@@ -1270,7 +1282,8 @@ export default class Agents extends View {
       // The rail has no room for a scrollbar: it would push its cells off center.
       .when(collapsed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).pt(8).gap(2).overflow_y_scroll().children(rows)))
       // Last, so it draws over the list.
-      .when(Boolean(this.drag) && !collapsed, (el) => el.child(this.dragGhost(t, { isCustom: ctx.isCustom, isRanked: Boolean(ctx.isRanked) })));
+      .when(Boolean(this.drag) && !collapsed, (el) => el.child(this.dragGhost(t, { isCustom: ctx.isCustom, isRanked: Boolean(ctx.isRanked) })))
+      .when(Boolean(this.groupDrag) && !collapsed, (el) => el.child(this.groupGhost(t)));
   }
 }
 

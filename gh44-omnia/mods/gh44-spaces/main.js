@@ -616,7 +616,7 @@ export default class Spaces extends View {
 
   // The left button's release anywhere in the window (so a drag let go outside the list ends too).
   // A press that never became a drag is a click, which selects its space; a drag over a row it can
-  // go to moves the pressed space (with its worktrees) there.
+  // go to moves the pressed space there with one space.move; syncOrder brings its worktrees after it.
   handleRelease(cx) {
     const from = this.pressed;
     const over = this.over;
@@ -632,7 +632,7 @@ export default class Spaces extends View {
         run("space.select", { id: release.id });
         break;
       case "move":
-        for (const m of release.moves) run("space.move", { id: m.id, index: m.index });
+        run("space.move", { id: release.id, index: release.index });
         break;
       case "none":
         break;

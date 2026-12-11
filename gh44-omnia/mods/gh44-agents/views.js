@@ -19,7 +19,7 @@ const SECTION_LABEL_PREFIX = "omnia.section.";
 const RANK_LABEL_PREFIX = "omnia.rank.";
 const DEFAULT_SECTION_COLOR = "ansi4";
 // Levels of sections: a section, its subsection, and theirs.
-export const MAX_SECTION_DEPTH = 3;
+const MAX_SECTION_DEPTH = 3;
 
 /** @param {unknown} x @returns {x is Record<string, unknown>} */
 const isRecord = (x) => typeof x === "object" && x !== null;

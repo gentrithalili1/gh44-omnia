@@ -102,7 +102,7 @@ const spin = (period) => ({ prop: "spin", period });
 const loop = (prop, from, to, period) => ({ prop, from, to, period });
 
 // The pixel sizes a stroked layer is drawn for. Other sizes take the nearest.
-export const CREW_PX = [12, 14, 16, 18, 20, 22, 24, 26, 28];
+export const CREW_PX = [12, 14, 16, 20, 24, 28];
 // A layer's file at a pixel size.
 /** @param {{ layer: CrewLayer, px: number }} params */
 export const getLayerFile = ({ layer: l, px }) => {

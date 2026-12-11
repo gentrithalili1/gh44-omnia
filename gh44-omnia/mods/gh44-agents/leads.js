@@ -20,7 +20,7 @@ const FALLBACK_BRIEF = "You are a lead now. Never do the work yourself: every pi
 
 // The label a drag sets on an agent: its lead's address, or NO_LEAD to leave its hc parent.
 export const LEAD_LABEL = SHARED_KEYS.leadLabel;
-export const NO_LEAD = "none";
+const NO_LEAD = "none";
 // The label that makes an agent a lead, with or without agents under it.
 export const ROLE_LABEL = SHARED_KEYS.roleLabel;
 export const LEAD_ROLE = SHARED_KEYS.leadRole;

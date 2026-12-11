@@ -275,7 +275,7 @@ test("every place has one fixed size, as Omnia's other icons there, each with it
 
 test("a stroked layer takes the file drawn for the nearest pixel size, so its strokes keep their width; a fill-only one has one file", () => {
   const line = astro({ state: "idle", role: "agent" }).body.find((l) => l.name === "pilot-line");
-  assert.equal(getLayerFile({ layer: line, px: 22 }), "mods/gh44-agents/icons/omnia/22/pilot-line.svg");
+  assert.equal(getLayerFile({ layer: line, px: 24 }), "mods/gh44-agents/icons/omnia/24/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 21 }), "mods/gh44-agents/icons/omnia/20/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 40 }), "mods/gh44-agents/icons/omnia/28/pilot-line.svg");
   const shell = astro({ state: "error", role: "agent" }).body.find((l) => l.name === "pilot-shell-error");

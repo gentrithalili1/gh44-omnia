@@ -92,9 +92,9 @@ export class MenusMethods {
     if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
     const isLead = model.leads.some((l) => l.address === a.address) && isLocal(a.address);
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent", iconName: "plus",
+      .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent…", iconName: "plus",
         onPick: () => this.openNewAgent({ space: a.space, lead: a.address }) })))
-      .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
+      .child(this.menuItem(t, { id: "rename", label: "Rename…", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
       .when(getCustomViewId(currentLayout()) !== null, (el) => el.child(this.menuItem(t, { id: "move-to-section", label: "Move to section", iconName: "view",
         onPick: () => this.openSectionPicker({ address: a.address, isCentered: false }) })))
       .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
@@ -119,7 +119,8 @@ export class MenusMethods {
         onPick: () => request({ kind: "hideClosed", session }) }));
   }
 
-  // Right-click on a space's or machine's header: New agent there; a space also Close space. On a
+  // Right-click on a space's or machine's header: New agent there; a space also New tab and Close
+  // space (the Spaces list's space menu's order). On a
   // custom view's header or a section's (place): New agent… that lands there, New section and
   // Close all… (asks first, closeAll).
   /** @param {any} t */
@@ -149,10 +150,10 @@ export class MenusMethods {
       return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5).children(items.map(itemOf));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus",
+        onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "new-tab", label: "New tab", iconName: "plus",
         onPick: () => run("tab.new", { space }) })))
-      .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
-        onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));
   }
@@ -259,6 +260,6 @@ export class MenusMethods {
       .child(this.boxHeader(t, { title: "Rename agent" }))
       .child(this.field(t, { label: "Agent name", hint: address, input: this.nameInput }))
       .child(div().flex_1())
-      .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
+      .child(this.boxFooter(t, { hint: "↵ save · esc cancel", label: "Save", onSave: () => this.handleRename() }));
   }
 }

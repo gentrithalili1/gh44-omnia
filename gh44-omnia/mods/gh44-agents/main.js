@@ -421,7 +421,7 @@ export default class Agents extends View {
     const agentName = this.nameOf(model, agent);
     const failed = await applyLabels([{ terminal: agent, labels: [move.label] }]);
     if (failed.status === "failed") {
-      notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
+      notify({ title: `Could not move ${agentName}`, body: "hc refused its label.", level: "error" });
       return;
     }
     // Each move's toast undoes that move: its id is in the command (a command carries no args to
@@ -462,7 +462,7 @@ export default class Agents extends View {
     const r = await applyLabels(getSectionLabels({ terminal: agent, viewId, sectionId: section ? sectionId : null, rank }));
     if (r.status === "failed") {
       this.pendingRanks.delete(agent);
-      notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
+      notify({ title: `Could not move ${agentName}`, body: "hc refused its label.", level: "error" });
       return;
     }
     if (isQuiet) {

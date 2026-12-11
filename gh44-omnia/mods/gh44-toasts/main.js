@@ -5,7 +5,7 @@
 //   stack, newest on top, each gone after its timeout, on a click (which runs its action) or ×.
 //   An action with args.label (Undo) is a button instead: a click elsewhere only dismisses. Its
 //   key (args.shortcut, ⌘Z) shows in the button, and a bar along the bottom counts its time down.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
 import { SHARED_KEYS } from "./stores.js";
@@ -21,7 +21,9 @@ const PRUNE_MS = 500;
 // How often the countdown bar moves while a toast with a button shows.
 const COUNTDOWN_MS = 100;
 const COUNTDOWN_PX = 2;
-const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+// The level's dot: warning takes the warning colour the Omnia panel uses (ui.js palette: ansi3).
+const DOT = { error: "blocked", warning: "ansi3", success: "done", info: "accent" };
+const CLOSE_ICON = "mods/gh44-toasts/icons/x.svg";
 const LOGIN = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/;
 
 // from: when it showed, for the countdown.
@@ -113,10 +115,10 @@ export default class Toasts extends View {
           .child(actionLabel ?? "")
           .when(Boolean(shortcut), (b) => b.child(div().font_normal().text_color(t.dim).child(shortcut ?? ""))))))
       .when(Boolean(actionLabel), (el) => el.child(div().absolute().left(0).bottom(0).h(COUNTDOWN_PX).w(WIDTH * left).rounded(1).bg(t.accent)))
-      .child(div().id(`toast-close-${n.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
-        .text_size(13).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
+      .child(div().id(`toast-close-${n.id}`).role("button").accessibility_label("Close").size(22).flex_none().flex().items_center().justify_center().rounded(5)
+        .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); dismiss(n.id); })
-        .child("×"));
+        .child(svg(CLOSE_ICON).size(14)));
   }
 
   render() {

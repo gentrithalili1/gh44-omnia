@@ -71,7 +71,8 @@ const ELBOW_GAP = 5;
 const ROW_ICON = 16;
 const ROW_TEXT = 13;
 const ROW_LABEL_TEXT = 11;
-const RENAME_BOX = { width: 272, height: 112 };
+// The rename box: the agents list's (gh44-agents menus.js renderRename), title, name field, footer.
+const RENAME_BOX = { width: 360, height: 150 };
 // The Run script picker: a filter field over a scrolling list of the project's scripts.
 const SCRIPT_PICKER_BOX = { width: 300, height: 380 };
 // The picker hands a script's run to the list copy, which runs it (a popup closes before async work
@@ -169,13 +170,14 @@ function renameRunning({ pane, name }) {
   if (tab && panes().filter((p) => p.tab === tab && p.terminal).length === 1) run("tab.rename", { id: tab, name: trimmed });
 }
 
-// ctrl+c in the terminal; says so when hc refuses.
-async function stopRunning(terminal) {
+// ctrl+c in the terminal; says so, by its row's name, when hc refuses.
+/** @param {{ terminal: string, name: string }} params */
+async function stopRunning({ terminal, name }) {
   try {
     const r = await hc(["keys", terminal, STOP_KEY]);
-    if (r.code !== 0) notify({ title: "Could not stop it", body: `hc keys ${terminal}: ${r.stderr || r.stdout}`.trim(), level: "error" });
+    if (r.code !== 0) notify({ title: `Could not stop ${name}`, body: `hc keys ${terminal}: ${r.stderr || r.stdout}`.trim(), level: "error" });
   } catch (error) {
-    notify({ title: "Could not stop it", body: `hc keys ${terminal}: ${error}`, level: "error" });
+    notify({ title: `Could not stop ${name}`, body: `hc keys ${terminal}: ${error}`, level: "error" });
   }
 }
 
@@ -398,12 +400,12 @@ export default class Running extends View {
   openMenu(r) {
     const ports = this.ports[r.terminal] ?? [];
     const height = MENU_CHROME_PX + MENU_ITEM_PX * ((r.isRunning ? 3 : 2) + ports.length);
-    openOverlay({ mod: "gh44-running", kind: "popup", width: MENU_WIDTH, height, props: { runningMenu: { pane: r.pane, terminal: r.terminal, ports, isRunning: r.isRunning } } });
+    openOverlay({ mod: "gh44-running", kind: "popup", width: MENU_WIDTH, height, props: { runningMenu: { pane: r.pane, terminal: r.terminal, title: r.title, ports, isRunning: r.isRunning } } });
   }
 
   renderMenu(t) {
     const p = props();
-    const { pane, terminal, ports, isRunning } = p.runningMenu;
+    const { pane, terminal, title = terminal, ports, isRunning } = p.runningMenu;
     const close = () => closeOverlay(p.overlay);
     if (!panes().some((x) => x.pane === pane)) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That terminal is gone.");
     const item = ({ id, label, name, onPick }) => h_flex().id(`menu-${id}`).h(MENU_ITEM_PX).px(8).gap(8).rounded(5).items_center()
@@ -412,10 +414,10 @@ export default class Running extends View {
       .child(h_flex().w(14).flex_none().justify_center().child(svg(icon(name)).size(13).text_color(t.dim)))
       .child(div().flex_1().truncate().child(label));
     return v_flex().id("running-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .child(item({ id: "rename", label: "Rename", name: "pen", onPick: () => this.openRename(pane) }))
+      .child(item({ id: "rename", label: "Rename…", name: "pen", onPick: () => this.openRename(pane) }))
       .children(ports.map((port) => item({ id: `open-${port}`, label: `Open localhost:${port}`, name: "server", onPick: () => { void exec("open", [`http://localhost:${port}`]); } })))
       .child(div().my(4).h(1).bg(t.border))
-      .when(isRunning, (el) => el.child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", onPick: () => { void stopRunning(terminal); } })))
+      .when(isRunning, (el) => el.child(item({ id: "stop", label: "Stop (ctrl+c)", name: "stop", onPick: () => { void stopRunning({ terminal, name: title }); } })))
       .child(item({ id: "close", label: "Close", name: "x", onPick: () => closeRunning(pane) }));
   }
 
@@ -423,16 +425,28 @@ export default class Running extends View {
     openOverlay({ mod: "gh44-running", kind: "popup", ...RENAME_BOX, props: { renameRunning: { pane } } });
   }
 
+  // The agents list's rename box: its title and close button, the name field (empty: the program's own
+  // title again), then the hint, Cancel and Save.
   renderRename(t) {
-    return v_flex().id("rename-running").size_full().p(10).gap(9).bg(t.popover).text_size(12.5)
+    const handleCancel = () => closeOverlay(props().overlay);
+    return v_flex().id("rename-running").size_full().p(14).gap(12).bg(t.popover).text_size(12.5)
+      .child(h_flex().flex_none().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child("Rename terminal"))
+        .child(div().id("box-close").role("button").accessibility_label("Close").tooltip("Close").size(22).flex_none().flex()
+          .items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", stop)
+          .on_click(handleCancel)
+          .child(svg(icon("x")).size(14))))
       .child(v_flex().gap(4)
-        .child(div().text_size(10.5).text_color(t.dim).child("Name"))
+        .child(div().text_size(10.5).text_color(t.dim).child("Terminal name"))
         .child(h_flex().h(26).px(8).items_center().rounded(6).border(1).border_color(t.accent).bg(t.background).on_mouse_down("left", stop)
           .child(Input.new(this.nameInput).flex_1().text_size(12.5).text_color(t.foreground))))
+      .child(div().flex_1())
       .child(h_flex().mt(2).gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child("↵ save · empty: its own title"))
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child("↵ save · esc cancel"))
         .child(div().id("rename-cancel").h(24).px(9).flex().items_center().rounded(6).text_size(12).text_color(t.dim)
-          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay)).child("Cancel"))
+          .cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(handleCancel).child("Cancel"))
         .child(div().id("rename-save").h(24).px(10).flex().items_center().rounded(6).text_size(12).font_medium()
           .bg(t.solid).text_color(t.solid_foreground).cursor_pointer().hover((s) => s.opacity(0.88))
           .on_click(() => this.handleRename()).child("Save")));

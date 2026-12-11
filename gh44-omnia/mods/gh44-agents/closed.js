@@ -79,13 +79,13 @@ export const getClosedModel = ({ terminals, now, hidden }) => {
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
-// A row's time: "closed 4m ago", in its largest unit.
+// A row's time: "4m ago", in its largest unit (the list already says these are closed).
 /** @param {{ finishedAt: number, now: number }} params */
 export const formatClosedAgo = ({ finishedAt, now }) => {
   const ms = Math.max(0, now - finishedAt);
-  if (ms < MINUTE_MS) return "closed just now";
-  if (ms < HOUR_MS) return `closed ${Math.floor(ms / MINUTE_MS)}m ago`;
-  return `closed ${Math.floor(ms / HOUR_MS)}h ago`;
+  if (ms < MINUTE_MS) return "just now";
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)}m ago`;
+  return `${Math.floor(ms / HOUR_MS)}h ago`;
 };
 
 // The labels a reopened agent gets back: its name, its role and its links. Herdr's and revive's

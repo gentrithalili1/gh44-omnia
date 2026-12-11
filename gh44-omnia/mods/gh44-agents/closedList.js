@@ -2,7 +2,7 @@
 // the close toast's Undo. Mixed into the Agents view (main.js).
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { terminals, panes, spaces, run, hc, notify, shared, setShared, openOverlay } from "herdr";
 import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
@@ -103,13 +103,11 @@ export class ClosedListMethods {
         .child(svg(icon("x")).size(10)));
   }
 
+  // The sidebar's empty state: a short dim paragraph, as the live list's and Terminals'.
   /** @param {any} t */
   closedEmpty(t) {
-    return v_flex().px(20).pt(24).gap(6).items_center()
-      .child(svg(icon("clock")).size(18).text_color(t.unknown))
-      .child(div().text_size(12).text_color(t.dim).child("No recently closed agents"))
-      .child(div().text_size(11).text_color(t.unknown).text_center()
-        .child("Closed Claude agents stay here for 24 hours, so a mistaken close is one click away."));
+    return div().px(16).pt(6).text_size(12).text_color(t.dim)
+      .child("No recently closed agents. Closed Claude agents stay here for 24 hours, so a mistaken close is one click away.");
   }
 
   // The closed list's groups in the picked view; By status has Leads, then the rest as one group.
@@ -219,7 +217,7 @@ export class ClosedListMethods {
     notify({
       title: `Closed ${a.name}`,
       body: a.leadName ? `Under ${a.leadName} · now in Recently closed` : "Now in Recently closed",
-      level: "info",
+      level: "success",
       timeout: UNDO_TOAST_MS,
       action: { name: `gh44-agents.${UNDO_CLOSE_COMMAND}${id}`, args: { label: "Undo", shortcut: UNDO_CLOSE_SHORTCUT, session: a.session } },
     });

@@ -27,6 +27,9 @@ function togglePanel(id) {
   else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
 }
 
+// An agent's state in a close confirm, as the pane header says it: "Needs you", not "blocked".
+const statusWord = (status) => (status === "blocked" ? "Needs you" : status);
+
 // cmd-w: in a tab of several panes (a lead and its agents), only the focused pane closes: closing
 // a lead's agent never closes the lead, closing a lead stops its agents (gh44-agents). Asks first
 // when an agent runs there: cmd-w is easy to hit.
@@ -41,7 +44,7 @@ function closeFocused() {
     mod: "confirm", kind: "dialog", width: 420, height: 180,
     props: {
       title: "Close this agent's pane?",
-      detail: `${agent.title || agent.program.name} (${agent.status}) will stop. ${getTeamNote(agent.address)}`,
+      detail: `${agent.title || agent.program.name} (${statusWord(agent.status)}) will stop. ${getTeamNote(agent.address)}`,
       command: { name: "pane.close", args: { pane: at.pane } },
     },
   });
@@ -62,7 +65,7 @@ function closeTab(id = focused()?.tab) {
   if (inTab.length === 0) { run("tab.close", { id }); return; }
   const space = spaces().find((s) => s.tabs.some((x) => x.id === id));
   const isLast = (space?.tabs.length ?? 0) <= 1;
-  const names = inTab.map((a) => `${a.title || a.program.name} (${a.status})`).join(", ");
+  const names = inTab.map((a) => `${a.title || a.program.name} (${statusWord(a.status)})`).join(", ");
   openOverlay({
     mod: "confirm", kind: "dialog", width: 420, height: 180,
     props: {
@@ -315,7 +318,7 @@ export default class Tabs extends View {
         .when(!isCrewTab && !squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
-          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/pane/close.svg").size(12))));
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id); }).child(svg("mods/gh44-omnia-tabs/x.svg").size(12))));
       return h_flex().id(`tab-slot-${c.id}`).relative().h_full().items_center().flex_none()
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))

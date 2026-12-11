@@ -85,10 +85,10 @@ test("a row's name: its given name, else its hc name, else its tab's words; its 
 
 test("how long ago it closed, in its largest unit", () => {
   const ago = (ms) => formatClosedAgo({ finishedAt: NOW - ms, now: NOW });
-  assert.equal(ago(20_000), "closed just now");
-  assert.equal(ago(4 * MINUTE), "closed 4m ago");
-  assert.equal(ago(59 * MINUTE + 59_000), "closed 59m ago");
-  assert.equal(ago(2 * HOUR + 5 * MINUTE), "closed 2h ago");
+  assert.equal(ago(20_000), "just now");
+  assert.equal(ago(4 * MINUTE), "4m ago");
+  assert.equal(ago(59 * MINUTE + 59_000), "59m ago");
+  assert.equal(ago(2 * HOUR + 5 * MINUTE), "2h ago");
 });
 
 const team = () => model([

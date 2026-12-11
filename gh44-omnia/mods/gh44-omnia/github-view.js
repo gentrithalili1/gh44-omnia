@@ -23,7 +23,7 @@ import { openRowDetails } from "./row-details.js";
 /** @type {Record<string, string>} */
 export const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
 /** @param {string} url */
-export const toGithubLink = (url) => ({ id: "github", label: "Open in GitHub", icon: "github", url });
+export const toGithubLink = (url) => ({ id: "github", label: "Open on GitHub", icon: "github", url });
 
 // Why a nudge failed, for its toast.
 /** @param {{ reason: import("./github.js").NudgeFailure, detail: string }} params */
@@ -96,6 +96,8 @@ export class GithubViewMethods {
       afterDone: getCaseRun({ skills, tab: "github", situation }).afterDone, links: entryLinks, start, runsInAgent: Boolean(runIn),
     });
     const holder = { tone: group.tone, icon: PR_GROUP_GLYPH[group.id] ?? "github", tip: group.label };
+    // Under its group's header the tip would only repeat it; Overview has no headers.
+    const stripHolder = isOverview ? holder : { ...holder, tip: null };
     const menu = this.rowMenu({
       tab: "github", situation, suggested: actions, target, links: [toGithubLink(pr.url)], entryLinks, reason: rowActions.reason, agent, rowId,
       pullRequest: isMyPullRequest({ pr, login: session.login }) ? "mine" : "others", isInAgent: isOverview,
@@ -114,7 +116,8 @@ export class GithubViewMethods {
       });
     };
     const element = this.strip({
-      id: rowId, title: pr.title, isTitleDim: pr.isDraft, primary, holder, menu, openDetails,
+      // Overview has no Drafts group header, so its draft rows keep the dimmed title.
+      id: rowId, title: pr.title, isTitleDim: isOverview && pr.isDraft, primary, holder: stripHolder, menu, openDetails,
       meta: this.metaLine({
         // Overview's rows measure their own width, and its PRs may come from several repos.
         id: isOverview ? `context-${pr.url}` : `pr-${pr.number}`,
@@ -132,8 +135,8 @@ export class GithubViewMethods {
   // The shown repo above the list; opens it on GitHub.
   repoLink(repo) {
     const t = theme();
-    return h_flex().px(GUTTER - 6).pt(10).pb(2).child(h_flex().id("repo-link").min_w(0).px(6).py(3).gap(6).items_center().rounded(5).cursor_pointer()
-      .text_size(12.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open on GitHub")
+    return h_flex().px(GUTTER - 4).pt(10).pb(2).child(h_flex().id("repo-link").min_w(0).px(6).py(2).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open on GitHub")
       .on_click((_e, cx) => cx.open_url(`${GITHUB_URL}/${repo}`))
       .child(svg(icon("github")).size(13).flex_none())
       .child(div().truncate().child(repo)));
@@ -202,10 +205,10 @@ export class GithubViewMethods {
         text: this.isShowingReviewed ? `Showing ${reviewedCount} you already reviewed.` : `${reviewedCount} you already reviewed hidden.`,
         action: { label: this.isShowingReviewed ? "Hide" : "Show", onClick: (cx) => { this.isShowingReviewed = !this.isShowingReviewed; cx.notify(); } },
       })] : []),
-      ...(result?.status === "success" && result.total > items.length ? [this.loadMoreFooter({ shown: items.length, total: result.total, hasMore: result.hasMore })] : []),
+      ...(result?.status === "success" && result.hasMore ? [this.loadMoreFooter({ shown: items.length, total: result.total })] : []),
     ];
     return v_flex().flex_1().min_h(0)
-      .child(v_flex().px(GUTTER).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
+      .child(v_flex().px(GUTTER - 4).pt(12).pb(12).gap(6).border_b(1).border_color(t.border)
         .child(this.searchRow({ store, scopeDef: { title: "Show", field: "scope", isMulti: false, options: GITHUB_SCOPES }, state: this.githubSearch, defs })))
       .when(Boolean(repo), (el) => el.child(this.repoLink(repo)))
       .child(this.list({ id: "gh-list", state, notes, entries: [...elements, ...footer] }));

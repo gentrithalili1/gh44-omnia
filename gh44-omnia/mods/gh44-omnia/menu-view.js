@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, notify, openOverlay, props, run, setShared, shared, spaces, theme } from "herdr";
-import { MONO_FONT, SPINNER_ICON, SPINNER_PERIOD_MS, icon, toAnchor } from "./ui.js";
+import { CLEAR_FILTERS, MONO_FONT, SPINNER_ICON, SPINNER_PERIOD_MS, icon, toAnchor } from "./ui.js";
 import { NO_ASSIGNEE } from "./filters.js";
 import { ONCALL_MENU_ITEMS, runOncallAction, runSkillOnIssue } from "./oncall/view.js";
 import { SAVED_FILTERS_STORE, findActiveSet, getFilterChips, removeFilterSet, suggestSetName } from "./saved-filters.js";
@@ -29,14 +29,23 @@ export const PICK_KEYS = [
 ].map((k) => ({ ...k, context: `${SHARED_KEYS.pickContext} > Input` }));
 const MENU_ROW_HEIGHT = 30;
 const MENU_PADDING = 12;
-const MENU_SEARCH_HEIGHT = 38;
+// The search field, and its space with the gap under it.
+const MENU_SEARCH_FIELD_HEIGHT = 28;
+const MENU_SEARCH_HEIGHT = MENU_SEARCH_FIELD_HEIGHT + 8;
 const MENU_MAX_HEIGHT = 420;
 // A menu separator line: 1px plus 3px above and below.
 const MENU_SEPARATOR_HEIGHT = 7;
 const MENU_TITLE_HEIGHT = 26;
 const MENU_SECTION_TITLE_HEIGHT = 22;
-// A multiselect's "3 picked · Clear" line under its options.
+// A multiselect's "3 picked · Clear" line under its options, and with the separator above it.
 const MENU_FOOTER_HEIGHT = 30;
+const MULTI_FOOTER_HEIGHT = MENU_FOOTER_HEIGHT + MENU_SEPARATOR_HEIGHT;
+// A menu row's side padding, and its icons.
+const MENU_ROW_PADDING = 8;
+const MENU_ICON_SIZE = 13;
+// The ✎ and ✕ on a row: a small icon button.
+const ROW_BUTTON_SIZE = 18;
+const ROW_BUTTON_ICON_SIZE = 11;
 // Where a ticket's first run goes, asked until the ticket has a worktree.
 const WHERE_OPTIONS = [
   { id: "worktree", label: "New worktree", icon: "branch", isWorktree: true },
@@ -117,7 +126,7 @@ export function openMenu(menu) {
   const listHeight = Math.max(1, rows) * MENU_ROW_HEIGHT + sectionHeight;
   // A ticket's "where" step (title, the options, Back) opens as its own popup, sized to it.
   const askHeight = MENU_TITLE_HEIGHT + (WHERE_OPTIONS.length + 1) * MENU_ROW_HEIGHT + MENU_SEPARATOR_HEIGHT;
-  const footerHeight = isMultiSelect(menu) ? MENU_FOOTER_HEIGHT : 0;
+  const footerHeight = isMultiSelect(menu) ? MULTI_FOOTER_HEIGHT : 0;
   const height = menu.askSkill ? askHeight + MENU_PADDING
     : Math.min(MENU_MAX_HEIGHT, listHeight + MENU_PADDING + (hasSearch ? MENU_SEARCH_HEIGHT : 0) + footerHeight);
   if (menu.isFilterList) {
@@ -149,31 +158,31 @@ export class MenuViewMethods {
   menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
     const t = theme();
     if (isDisabled) {
-      return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
+      return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(MENU_ROW_PADDING).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
         .child(isLoading
-          ? svg(SPINNER_ICON).size(11).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)
-          : svg(icon(actionIcon ?? "x")).size(11).flex_none().text_color(t.dim))
+          ? svg(SPINNER_ICON).size(MENU_ICON_SIZE).flex_none().text_color(t.working).spin(SPINNER_PERIOD_MS)
+          : svg(icon(actionIcon ?? "x")).size(MENU_ICON_SIZE).flex_none().text_color(t.dim))
         .child(div().flex_1().truncate().child(label));
     }
     const isActive = this.registerMenuItem({ onClick, scroll });
-    return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(8).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(MENU_ROW_PADDING).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(isActive ? t.selected : t.popover).text_color(t.foreground).hover((s) => s.bg(t.selected)).on_click((_e, cx) => onClick(cx))
-      .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(14).flex_none().text_color(isChecked ? t.accent : t.dim)))
-      .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(11).flex_none().text_color(iconColor ?? t.accent)))
+      .when(isChecked !== null, (el) => el.child(svg(icon(isChecked ? "checkbox-checked" : "checkbox")).size(MENU_ICON_SIZE).flex_none().text_color(isChecked ? t.accent : t.dim)))
+      .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(MENU_ICON_SIZE).flex_none().text_color(iconColor ?? t.accent)))
       // An option's own icon (a path from the mod that opened the menu), as its picker part shows it.
-      .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(13).flex_none().text_color(iconColor ?? t.dim)))
+      .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(MENU_ICON_SIZE).flex_none().text_color(iconColor ?? t.dim)))
       .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
       // The key that starts it on the selected row.
       .when(Boolean(hint), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(hint)))
-      .when(Boolean(onEdit), (el) => el.child(div().id(`${id}-edit`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
+      .when(Boolean(onEdit), (el) => el.child(div().id(`${id}-edit`).size(ROW_BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(4)
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Rename")
         .on_click((_e, cx) => { cx.stop_propagation(); onEdit?.(); })
-        .child(svg(icon("pencil")).size(11))))
-      .when(Boolean(onRemove), (el) => el.child(div().id(`${id}-remove`).size(18).flex_none().flex().items_center().justify_center().rounded(4)
+        .child(svg(icon("pencil")).size(ROW_BUTTON_ICON_SIZE))))
+      .when(Boolean(onRemove), (el) => el.child(div().id(`${id}-remove`).size(ROW_BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(4)
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Delete")
         .on_click((_e, cx) => { cx.stop_propagation(); onRemove?.(); cx.notify(); })
-        .child(svg(icon("x")).size(10))));
+        .child(svg(icon("x")).size(ROW_BUTTON_ICON_SIZE))));
   }
 
   handleMenuKey(e, cx) {
@@ -221,7 +230,7 @@ export class MenuViewMethods {
     const isPinned = (o) => def.isMulti && this.pinned.has(`${def.field}:${o.value}`);
     const options = def.options.filter((o) => this.matchesMenuSearch(o.label))
       .sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)));
-    if (options.length === 0) return [div().flex_none().px(9).py(6).text_color(theme().dim).child(def.options.length ? "No matches" : "No options yet")];
+    if (options.length === 0) return [div().flex_none().px(MENU_ROW_PADDING).py(6).text_color(theme().dim).child(def.options.length ? "No matches" : "No options yet")];
     const firstIndex = this.menuItems.length;
     return options.map((o, i) => {
       const isChecked = def.isMulti ? value.includes(o.value) : value === o.value;
@@ -244,9 +253,9 @@ export class MenuViewMethods {
   multiFooter({ store, def }) {
     const t = theme();
     const count = getFilters(store)[def.field].length;
-    return h_flex().id(`multi-footer-${def.field}`).h(MENU_FOOTER_HEIGHT - 4).flex_none().px(9).gap(6).items_center().text_size(12)
+    return h_flex().id(`multi-footer-${def.field}`).h(MENU_FOOTER_HEIGHT - 4).flex_none().px(MENU_ROW_PADDING).gap(6).items_center().text_size(12)
       .child(div().flex_1().text_color(t.dim).child(count > 0 ? `${count} picked` : "None picked"))
-      .when(count > 0, (el) => el.child(div().id(`multi-clear-${def.field}`).px(6).py(2).rounded(5).text_color(t.accent).cursor_pointer().hover((s) => s.bg(t.selected))
+      .when(count > 0, (el) => el.child(div().id(`multi-clear-${def.field}`).px(6).py(2).text_color(t.foreground).cursor_pointer().hover((s) => s.underline())
         .on_click((_e, cx) => { patchFilters({ store, patch: { [def.field]: [] } }); cx.notify(); })
         .child("Clear")));
   }
@@ -256,7 +265,7 @@ export class MenuViewMethods {
     // Read fresh, not from the menu's props: a set deleted here leaves the list at once.
     const sets = getSavedSets(store);
     const active = findActiveSet({ sets, filters: getFilters(store), defaults: defaultsFor(store) });
-    if (sets.length === 0) return [div().flex_none().px(9).py(6).text_color(theme().dim).child("No saved filters")];
+    if (sets.length === 0) return [div().flex_none().px(MENU_ROW_PADDING).py(6).text_color(theme().dim).child("No saved filters")];
     return sets.filter((set) => this.matchesMenuSearch(set.name)).map((set) => this.menuRow({
       id: `saved-${set.id}`, label: `★ ${set.name}`, isChecked: active?.id === set.id,
       onClick: () => { applySavedSet({ store, id: set.id }); closeOverlay(props().overlay); },
@@ -303,20 +312,20 @@ export class MenuViewMethods {
           // An On-call row's skill runs on its issue, from here.
           if (menu.tab === "oncall") {
             return this.menuRow({
-              id: `skill-${item.skill}`, label: item.skill, actionIcon: "play", hint: item.key,
+              id: `skill-${item.skill}`, label: shortSkill(item.skill), actionIcon: "play", hint: item.key,
               onClick: () => { runSkillOnIssue({ skill: item.skill, ...menu.oncall }); close(); },
             });
           }
           // An Overview row's skill goes to its agent: no worktree, tab or where to ask about.
           if (menu.isInAgent) {
             return this.menuRow({
-              id: `skill-${item.skill}`, label: withReason({ label: item.skill, reason: item.reason }), actionIcon: "play", hint: item.key,
+              id: `skill-${item.skill}`, label: withReason({ label: shortSkill(item.skill), reason: item.reason }), actionIcon: "play", hint: item.key,
               onClick: () => startOnRow(item.skill),
             });
           }
           const { place, isBackground } = getRunFor({ tab: menu.tab, situation: menu.situation, skill: item.skill, target: menu.target });
           return this.menuRow({
-            id: `skill-${item.skill}`, label: withReason({ label: item.skill, reason: item.reason }), actionIcon: place === "worktree" ? "branch" : "play", hint: item.key,
+            id: `skill-${item.skill}`, label: withReason({ label: shortSkill(item.skill), reason: item.reason }), actionIcon: place === "worktree" ? "branch" : "play", hint: item.key,
             onClick: () => handleSkill({ skill: item.skill, place, isBackground }),
           });
         }
@@ -357,7 +366,7 @@ export class MenuViewMethods {
           });
         }
         case "agent": return this.menuRow({
-          id: "agent", label: "Go to agent tab", actionIcon: "resume", iconColor: t.muted,
+          id: "agent", label: "Go to agent", actionIcon: "resume", iconColor: t.muted,
           onClick: () => { focusAgent(menu.agent); close(); },
         });
         case "details": return this.menuRow({
@@ -389,8 +398,8 @@ export class MenuViewMethods {
     const sections = menu.sections ?? [];
     return sections.flatMap((section, index) => [
       ...(index > 0 ? [this.menuSeparator(section.id)] : []),
-      ...(section.title ? [div().h(MENU_SECTION_TITLE_HEIGHT).flex_none().px(9).pt(4).flex().items_center().text_size(10.5).font_semibold().text_color(t.dim)
-        .child(section.title.toUpperCase())] : []),
+      ...(section.title ? [div().h(MENU_SECTION_TITLE_HEIGHT).flex_none().px(MENU_ROW_PADDING).pt(4).flex().items_center().text_size(11).font_semibold().text_color(t.dim)
+        .child(section.title)] : []),
       ...section.items.map(itemRow),
     ]);
   }
@@ -416,7 +425,7 @@ export class MenuViewMethods {
   // (the shown space), then Back.
   askRows({ skill, target }) {
     const t = theme();
-    const title = div().h(MENU_TITLE_HEIGHT).flex_none().px(9).flex().items_center().text_size(11.5).text_color(t.muted).truncate()
+    const title = div().h(MENU_TITLE_HEIGHT).flex_none().px(MENU_ROW_PADDING).flex().items_center().text_size(11).text_color(t.muted).truncate()
       .child(`${target.label} · where should ${shortSkill(skill)} run?`);
     const back = this.menuRow({
       id: "where-back", label: "Back", actionIcon: "chevron-left", iconColor: t.muted,
@@ -458,7 +467,7 @@ export class MenuViewMethods {
 
   menuSearchBox() {
     const t = theme();
-    return h_flex().h(30).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
+    return h_flex().h(MENU_SEARCH_FIELD_HEIGHT).flex_none().px(8).gap(6).items_center().rounded(6).border(1).border_color(t.input).bg(t.background)
       .child(svg(icon("search")).size(13).text_color(t.dim))
       .child(Input.new(this.menuSearch).flex_1().text_size(12).text_color(t.foreground))
       .child(this.clearButton({ id: "clear-menu", state: this.menuSearch, onClear: () => this.handleMenuSearchChange() }));
@@ -480,12 +489,13 @@ export class MenuViewMethods {
         cx.notify();
       };
       const isActive = this.registerMenuItem({ onClick: handleToggle });
-      const header = h_flex().id(`fl-${def.field}`).h(MENU_ROW_HEIGHT).flex_none().px(9).gap(6).items_center().rounded(6).cursor_pointer()
+      const header = h_flex().id(`fl-${def.field}`).h(MENU_ROW_HEIGHT).flex_none().px(MENU_ROW_PADDING).gap(6).items_center().rounded(6).cursor_pointer()
         .bg(isOpen || isActive ? t.selected : t.popover).text_color(count > 0 || isOpen ? t.foreground : t.muted)
         .hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click((_e, cx) => handleToggle(cx))
-        .child(div().flex_1().child(def.title))
-        .when(count > 0, (el) => el.child(div().px(5).rounded(8).bg(t.accent).text_color(t.accent_foreground).text_size(10.5).child(String(count))))
+        .child(h_flex().flex_1().gap(6).items_baseline()
+          .child(div().child(def.title))
+          .when(count > 0, (el) => el.child(div().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(String(count)))))
         .child(svg(icon(isOpen ? "chevron-up" : "chevron")).size(12));
       if (!isOpen) return [header];
       this.firstOptionIndex = this.menuItems.length;
@@ -501,13 +511,13 @@ export class MenuViewMethods {
       closeOverlay(props().overlay);
       openSaveFilters({ store, scopeLabel: menu.saveContext?.scopeLabel ?? "", defs: menu.saveContext?.defs ?? groups });
     };
-    // [Clear all        Save as set…]: Save keeps the filters as a set in the scope picker.
-    return [...rows, div().h(1).flex_none().my(3).bg(t.border),
+    // [Clear filters        Save as set…]: Save keeps the filters as a set in the scope picker.
+    return [...rows, this.menuSeparator("fl-footer"),
       h_flex().flex_none().h(MENU_FOOTER_HEIGHT).px(4).gap(4).items_center().text_size(12)
         .child(h_flex().id("fl-clear").h(MENU_ROW_HEIGHT - 6).px(6).items_center().rounded(6).text_color(total > 0 ? t.foreground : t.dim)
           .when(total > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected))
             .on_click(() => patchFilters({ store, patch: Object.fromEntries(groups.map((def) => [def.field, defaultsFor(store)[def.field]])) })))
-          .child(total > 0 ? "Clear all" : "No filters on"))
+          .child(total > 0 ? CLEAR_FILTERS : "No filters on"))
         .child(div().flex_1())
         .when(total > 0, (el) => el.child(button({ id: "fl-save", label: "Save as set…", onClick: handleSave })))];
   }
@@ -530,23 +540,23 @@ export class MenuViewMethods {
     this.menuListOffset = 0;
     if (menu.isFilterList) {
       // Frameless popup: draw the box ourselves, sized to its content.
-      return v_flex().id("hub-filters").size_full().text_size(12.8)
+      return v_flex().id("hub-filters").size_full().text_size(12)
         .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
-        .child(v_flex().w_full().flex_none().p(5).gap(1).rounded(8).border(1).border_color(t.border).bg(t.popover).shadow_lg()
+        .child(v_flex().w_full().flex_none().p(6).gap(1).rounded(8).border(1).border_color(t.border).bg(t.popover).shadow_lg()
           .children(this.filterListRows(menu)));
     }
     const hasSearch = !menu.skills;
     const rows = this.askSkill ? this.askRows({ skill: this.askSkill, target: menu.target })
       : menu.skills ? this.skillRows(menu)
       : groups.filter((def) => groups.length === 1 || def.options.some((o) => this.matchesMenuSearch(o.label))).flatMap((def) => [
-        ...(groups.length > 1 && def.title ? [div().flex_none().px(9).pt(8).pb(2).text_size(11).font_semibold().text_color(t.muted).child(def.title)] : []),
-        ...(groups.length > 1 && !def.title ? [div().h(1).flex_none().my(3).bg(t.border)] : []),
+        ...(groups.length > 1 && def.title ? [div().flex_none().px(MENU_ROW_PADDING).pt(8).pb(2).text_size(11).font_semibold().text_color(t.dim).child(def.title)] : []),
+        ...(groups.length > 1 && !def.title ? [this.menuSeparator(`group-${def.field}`)] : []),
         ...this.optionRows({ store: menu.store, def, scrollHandle: groups.length === 1 ? this.menuScroll : null }),
       ]);
     this.menuIndex = Math.min(this.menuIndex, Math.max(0, this.menuItems.length - 1));
     const isMulti = !this.askSkill && isMultiSelect(menu);
-    const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MENU_FOOTER_HEIGHT : 0);
-    return v_flex().id("hub-menu").w_full().bg(t.popover).p(5).gap(4).text_size(12.8)
+    const listHeight = menu.height - MENU_PADDING - (hasSearch ? MENU_SEARCH_HEIGHT : 0) - (isMulti ? MULTI_FOOTER_HEIGHT : 0);
+    return v_flex().id("hub-menu").w_full().bg(t.popover).p(6).gap(4).text_size(12)
       .track_focus(this.menuHandle).on_key_down((e, cx) => this.handleMenuKey(e, cx))
       .key_context(SHARED_KEYS.pickContext)
       .on_action("pick-prev", (_e, cx) => this.handleMenuStep("up", cx))
@@ -555,6 +565,6 @@ export class MenuViewMethods {
       .on_action("pick-close", (_e, cx) => this.handleMenuStep("escape", cx))
       .when(hasSearch, (el) => el.child(this.menuSearchBox()))
       .child(v_flex().id("hub-menu-list").h(listHeight).overflow_y_scrollbar().track_scroll(this.menuScroll).children(rows))
-      .when(isMulti, (el) => el.child(div().h(1).flex_none().bg(t.border)).child(this.multiFooter({ store: menu.store, def: groups[0] })));
+      .when(isMulti, (el) => el.child(this.menuSeparator("multi-footer")).child(this.multiFooter({ store: menu.store, def: groups[0] })));
   }
 }

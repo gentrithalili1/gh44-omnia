@@ -487,6 +487,8 @@ export class PanelDataMethods {
   /** @param {import("gpui-kit").Context} cx */
   reloadLinear(cx) {
     for (const key of [...cache.keys()]) if (key.startsWith("ln|")) cache.delete(key);
+    // Another key may be another account: drop the list kept for filter changes.
+    this.lastLinear = null;
     metaLoad++;
     session.meta = { status: "idle", teams: [], projects: [] };
     if (getPanelSettings().shouldShowLinear) this.loadMeta(cx);

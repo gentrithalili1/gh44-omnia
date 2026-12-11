@@ -1,5 +1,5 @@
 // People's avatars for the Omnia panel: downloaded a few at a time, drawn as a round chip or as a
-// GitHub-style pill with the login.
+// chip with the login, shaped like a label chip.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
@@ -43,18 +43,18 @@ export function avatarChip({ id, login, tip }) {
   const t = theme();
   const path = avatars.get(login) ?? null;
   return div().id(id).flex_none().size(AVATAR_SIZE).rounded_full().border_1().border_color(t.border).bg(t.hover).tooltip(tip)
-    .flex().items_center().justify_center().text_size(9).font_bold().text_color(t.muted)
+    .flex().items_center().justify_center().text_size(11).font_medium().text_color(t.muted)
     .when(path !== null, (el) => el.child(image(path ?? "").size_full().rounded_full()))
     .when(path === null, (el) => el.child(login.slice(0, 1).toUpperCase()));
 }
 
-// A person as a pill, the way GitHub shows an author: avatar and login, their full name on hover.
+// A person as a chip shaped like a label's: avatar and login, their full name on hover.
 // A click opens their GitHub profile; hover fills it like a ref chip.
 /** @param {{ id: string, login: string, tip: string }} params */
 export function personChip({ id, login, tip }) {
   const t = theme();
-  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(7).gap(5).items_center().rounded_full()
-    .border_1().border_color(t.border).bg(t.raised).text_size(11.5).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
+  return h_flex().id(id).flex_none().h(AVATAR_SIZE + 4).pl(2).pr(6).gap(4).items_center().rounded(4)
+    .bg(t.raised).text_size(11).text_color(t.muted).tooltip(`${tip} · Open profile on GitHub`)
     .cursor_pointer().hover((s) => s.bg(t.border).text_color(t.foreground))
     .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(`${GITHUB_URL}/${login}`); })
     .child(avatarChip({ id: `${id}-avatar`, login, tip }))

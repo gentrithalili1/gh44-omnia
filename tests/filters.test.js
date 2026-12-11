@@ -170,10 +170,9 @@ test("ready to approve opens the PR by default, also on settings saved before th
   assert.equal(getDefaultSkill({ skills: old, tab: "github", situation: "othersReadyToApprove" }), null);
 });
 
-test("the ready to approve chip, in green", () => {
+test("a ready to approve row does not repeat its group as a fact", () => {
   const facts = getPullRequestFacts({ pr: reviewedPr({}), groupId: "approve", login: LOGIN });
-  assert.equal(facts[0], "ready to approve");
-  assert.deepEqual(getFactParts("ready to approve"), [{ text: "ready to approve", tone: "success" }]);
+  assert.ok(!facts.includes("ready to approve"));
 });
 
 // GitHub settings where only the given case runs code-review.

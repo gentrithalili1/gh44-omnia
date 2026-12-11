@@ -16,6 +16,10 @@ export const palette = (t) => ({ success: t.ansi2, danger: t.ansi1, warning: t.a
 const isHexEntry = (entry) => entry[1].startsWith("#");
 export const themeColors = () => Object.fromEntries(Object.entries(theme()).filter(isHexEntry));
 
+// The filtered-empty state's title and the button that resets every filter, the same on every tab.
+export const NOTHING_MATCHES = "Nothing matches";
+export const CLEAR_FILTERS = "Clear filters";
+
 // PR numbers in the terminal's font.
 export const MONO_FONT = "Lilex";
 // Side space of the panel's header, search and list.
@@ -65,11 +69,15 @@ export const holderLook = ({ t, tone }) => {
   return isNeutralTone(tone) ? { bg: t.raised, glyph: t.dim } : { bg: palette(t)[tone], glyph: t.background };
 };
 
-// Alpha suffixes for a 6-digit hex token: a faint tint, the split line on a filled button, a hover.
-const TINT = "1f";
-const SPLIT_LINE = "40";
+// Alpha suffixes for a 6-digit hex token (palette(t) colors): a faint tint, a stronger one (a diff
+// line, a badge), the split line on a filled button or a line on a tint, a hover on a tint, the
+// border of a tinted card, and a hover on a filled button.
+export const TINT = "1f";
+export const STRONG_TINT = "26";
+export const SPLIT_LINE = "40";
+export const HOVER_TINT = "33";
+export const TINT_BORDER = "59";
 const HOVER_FILL = "d9";
-const HOVER_TINT = "33";
 
 // Alpha suffixes for a selected row: an accent wash, a stronger one on hover, an accent border.
 const SELECTED_TINT = "17";
@@ -92,7 +100,8 @@ export const dockShadow = (el) => el.shadow_lg();
 export const splitButtonLook = ({ t, style }) => {
   switch (style) {
     case "suggested": return { bg: t.accent, border: t.accent, text: t.accent_foreground, divider: `${t.accent_foreground}${SPLIT_LINE}`, hover: `${t.accent}${HOVER_FILL}` };
-    case "quiet": return { bg: t.raised, border: t.input, text: t.foreground, divider: t.input, hover: t.hover };
+    // On t.raised, hover goes a step stronger: t.hover sits below t.raised.
+    case "quiet": return { bg: t.raised, border: t.input, text: t.foreground, divider: t.input, hover: t.border };
     case "alert": return { bg: `${t.blocked}${TINT}`, border: t.blocked, text: t.blocked, divider: `${t.blocked}${SPLIT_LINE}`, hover: `${t.blocked}${HOVER_TINT}` };
     default: {
       /** @type {never} */

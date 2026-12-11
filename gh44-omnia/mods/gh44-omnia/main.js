@@ -8,12 +8,12 @@ import { filterPullRequests, filterIssues, getPullRequestGroup, PULL_REQUEST_GRO
 import { PAGE_SIZE } from "./github.js";
 import { loadGithubLogin, findAgentFor, runInAgent } from "./data.js";
 import {
-  icon, palette, stop, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
+  NOTHING_MATCHES, CLEAR_FILTERS, icon, palette, stop, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
   DISABLED_OPACITY,
 } from "./ui.js";
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
-import { getFittingCount, getChipWidth, doTabsFit } from "./label-fit.js";
+import { getFittingCount, getChipWidth, doTabsFit, CHIP_MAX_WIDTH } from "./label-fit.js";
 import { getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor } from "./case-editor.js";
@@ -29,6 +29,7 @@ import { ContextView } from "./context/view.js";
 import { toAgentCommand } from "./context/state.js";
 import { findActiveSet, getFilterChips } from "./saved-filters.js";
 import { FilterSavePopup } from "./filter-save-popup.js";
+import { button } from "./controls.js";
 import {
   getGithubSituation, getLinearSituation,
   getKeySkills, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, moveTab,
@@ -60,6 +61,11 @@ const TICK_MS = 1000;
 // The scope picker in the search box: a long saved set name truncates instead of squeezing the search.
 const SCOPE_PICKER_MAX_WIDTH = 150;
 const SKELETON_ROWS = 4;
+const SKELETON_PULSE_MS = 1200;
+// A skeleton strip's title and meta bars, as a share of the strip's text column, and its button's width.
+const SKELETON_TITLE_PERCENT = 70;
+const SKELETON_META_PERCENT = 40;
+const SKELETON_BUTTON_WIDTH = 84;
 
 const STRIP_MIN_HEIGHT = 46;
 const IDLE_RING_SIZE = 8;
@@ -67,17 +73,26 @@ const HOLDER_GLYPH_SIZE = 13;
 // The checkbox that takes the holder glyph's slot while rows are picked.
 const HOLDER_BOX_SIZE = 15;
 const TAB_BAR_HEIGHT = 42;
-// The tab bar's width outside the tab list: side padding, refresh and settings (26 px each) and the gaps.
+// The refresh and settings buttons in the tab bar.
+const BAR_BUTTON_SIZE = 28;
+// The search box: the scope picker, the search and Filters share its height.
+const SEARCH_HEIGHT = 28;
+// A filter chip under the search box, and a meta chip on a strip.
+const CHIP_HEIGHT = 20;
+// Every block's left edge: rows, group headers, notes, the search block, the first tab's underline.
+const EDGE = GUTTER - 4;
+// A tab's own side padding; the tab bar starts that much before EDGE, so the underline lines up.
+const TAB_PADDING = 4;
+// The tab bar's width outside the tab list: side padding, refresh and settings and the gaps.
 // A window-px size in the px a script writes (on_size_change reports window px).
 /** @param {number} px */
 const toLogicalPx = (px) => Math.floor(px / (Number(settings().zoom) || 1));
-const TAB_BAR_CHROME = 2 * (GUTTER - 4) + 2 * 26 + 2 * 2;
+const TAB_BAR_CHROME = (EDGE - TAB_PADDING) + EDGE + 2 * BAR_BUTTON_SIZE + 2 * 2;
 // A strip's labels that don't fit on its meta line show in a card on hover.
 const HOVER_CARD_WIDTH = 300;
-// The gap between a strip's facts and its labels.
 // A label chip's color dot and the gap after it; an avatar chip's gap after the picture.
-const LABEL_DOT_WIDTH = 12;
-const AVATAR_CHIP_GAP = 5;
+const LABEL_DOT_WIDTH = 11;
+const AVATAR_CHIP_GAP = 4;
 const HOVER_CARD_DELAY_MS = 200;
 
 // The groups set to start collapsed are collapsed once per app run.
@@ -233,6 +248,8 @@ export default class Hub extends View {
       onCommit: (cx) => { this.searchChangedAt = 0; this.tick(cx); },
     });
     this.lastGithub = null;
+    // The Linear list shown last, kept while a new filter loads.
+    this.lastLinear = null;
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
     this.contextView = new ContextView({ hub: this });
@@ -304,6 +321,7 @@ export default class Hub extends View {
     }
     if (getPanelSettings().shouldShowLinear) this.loadMeta(cx);
     if (currentTab() === "context") this.contextView.refresh();
+    if (currentTab() === "oncall") this.oncallView.refresh();
     this.tick(cx);
   }
 
@@ -369,9 +387,10 @@ export default class Hub extends View {
     const value = filters[scopeDef.field];
     const scopeLabel = scopeDef.options.find((o) => o.value === value)?.label ?? "";
     const activeSet = findActiveSet({ sets: getSavedSets(store), filters, defaults: defaultsFor(store) });
-    const search = h_flex().h(30).items_center().rounded(6).border(1).border_color(this.isSearchFocused ? t.accent : t.input).bg(t.background).overflow_hidden()
+    const search = h_flex().h(SEARCH_HEIGHT).items_center().rounded(6).border(1).border_color(this.isSearchFocused ? t.accent : t.input).bg(t.background).overflow_hidden()
       .child(h_flex().id(`scope-${scopeDef.field}`).h_full().max_w(SCOPE_PICKER_MAX_WIDTH).px(8).gap(4).items_center().flex_none().cursor_pointer()
-        .text_size(12).text_color(t.foreground).bg(t.raised).hover((s) => s.bg(t.hover))
+        // On t.raised, hover goes a step stronger: t.hover sits below t.raised.
+        .text_size(12).text_color(t.foreground).bg(t.raised).hover((s) => s.bg(t.border))
         .on_mouse_down("left", pressMenuButton)
         .on_click(() => openMenu({ store, groups: [scopeDef, ...savedSetGroups(store)], align: "left" }))
         .tooltip(activeSet ? `★ ${activeSet.name}` : scopeLabel)
@@ -386,36 +405,30 @@ export default class Hub extends View {
       .child(this.filtersButton({ store, defs, scopeLabel }));
     const chips = getFilterChips({ defs, filters, defaults: defaultsFor(store) });
     if (!getPanelSettings().shouldShowFilterChips || chips.length === 0) return search;
-    return v_flex().gap(6).child(search).child(this.filterChipRow({ store, chips, defs, scopeLabel }));
+    return v_flex().gap(6).child(search).child(this.filterChipRow({ store, chips, defs }));
   }
 
-  // [Team is FE ✕][CI is failing ✕] +   Clear: scrolls sideways when it overflows. A chip
-  // opens its filter's options; ✕ resets it; + opens every filter.
-  /** @param {{ store: string, chips: import("./saved-filters.js").FilterChip[], defs: any[], scopeLabel: string }} params */
-  filterChipRow({ store, chips, defs, scopeLabel }) {
+  // [Team: FE ✕][CI: failing ✕]: scrolls sideways when it overflows. A chip opens its filter's
+  // options; ✕ resets it. Filters holds every filter and Clear filters.
+  /** @param {{ store: string, chips: import("./saved-filters.js").FilterChip[], defs: any[] }} params */
+  filterChipRow({ store, chips, defs }) {
     const t = theme();
-    const textButton = (/** @type {string} */ id, /** @type {string} */ label, /** @type {() => void} */ onClick) => div().id(id).h(22).px(6).flex().flex_none().items_center().rounded(5)
-      .text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", pressMenuButton).on_click(onClick).child(label);
     const chip = (/** @type {import("./saved-filters.js").FilterChip} */ c) => {
       const def = defs.find((d) => d.field === c.field);
-      return h_flex().id(`chip-${c.field}`).h(22).flex_none().items_center().rounded(5).border(1).border_color(t.border).bg(t.raised).text_size(11.5).overflow_hidden()
-        .child(h_flex().id(`chip-${c.field}-open`).h_full().pl(7).pr(5).gap(4).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+      // On t.raised, hover goes a step stronger: t.hover sits below t.raised.
+      return h_flex().id(`chip-${c.field}`).h(CHIP_HEIGHT).flex_none().items_center().rounded(4).bg(t.raised).text_size(11).overflow_hidden()
+        .child(h_flex().id(`chip-${c.field}-open`).h_full().pl(6).pr(4).gap(4).items_center().cursor_pointer().hover((s) => s.bg(t.border))
           .on_mouse_down("left", pressMenuButton)
           .on_click(() => { if (def) openMenu({ store, groups: [def], align: "left" }); })
-          .child(div().text_color(t.muted).child(c.title))
-          .child(div().text_color(t.dim).child("is"))
+          .child(div().text_color(t.muted).child(`${c.title}:`))
           .child(div().text_color(t.foreground).child(c.text)))
-        .child(div().id(`chip-${c.field}-remove`).h_full().px(4).flex().items_center().cursor_pointer().border_l(1).border_color(t.border)
-          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Clear ${c.title}`)
+        .child(div().id(`chip-${c.field}-remove`).h_full().px(4).flex().items_center().cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.border).text_color(t.foreground)).tooltip(`Clear ${c.title}`)
           .on_click(() => patchFilters({ store, patch: { [c.field]: defaultsFor(store)[c.field] } }))
-          .child(svg(icon("x")).size(10)));
+          .child(svg(icon("x")).size(11)));
     };
-    return h_flex().gap(6).items_center()
-      .child(h_flex().id(`chips-row-${tabOfStore(store)}`).flex_1().min_w(0).gap(5).items_center().overflow_x_scrollbar()
-        .children(chips.map(chip))
-        .child(textButton(`chips-add-${tabOfStore(store)}`, "+", () => openMenu({ store, groups: defs, isFilterList: true, align: "left", saveContext: { scopeLabel, defs } }))))
-      .child(textButton(`chips-clear-${tabOfStore(store)}`, "Clear", () => patchFilters({ store, patch: Object.fromEntries(defs.map((d) => [d.field, defaultsFor(store)[d.field]])) })));
+    return h_flex().id(`chips-row-${tabOfStore(store)}`).gap(4).items_center().overflow_x_scrollbar()
+      .children(chips.map(chip));
   }
 
   // An X at the end of a search box with text: empties it and keeps the keyboard in it.
@@ -438,13 +451,13 @@ export default class Hub extends View {
     const t = theme();
     const count = defs.reduce((sum, def) => sum + countPicked({ store, def }), 0);
     const isOn = count > 0;
-    return h_flex().id(`filters-${store}`).h_full().px(8).gap(5).items_center().flex_none().cursor_pointer().text_size(12)
+    return h_flex().id(`filters-${store}`).h_full().px(8).gap(4).items_center().flex_none().cursor_pointer().text_size(12)
       .text_color(isOn ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", pressMenuButton)
       .on_click(() => openMenu({ store, groups: defs, isFilterList: true, align: "right", saveContext: { scopeLabel, defs } }))
       .child(svg(icon("filter")).size(13))
       .child("Filters")
-      .when(isOn, (el) => el.child(div().px(5).rounded(8).bg(t.accent).text_color(t.accent_foreground).text_size(10.5).child(String(count))));
+      .when(isOn, (el) => el.child(div().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(String(count))));
   }
 
   // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page
@@ -453,7 +466,7 @@ export default class Hub extends View {
   chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null, onOpen = null }) {
     const t = theme();
     const color = palette(t)[tone];
-    return h_flex().id(`chip-${id}`).flex_none().max_w(220).h(20).px(6).gap(4).items_center().rounded(5).bg(t.raised)
+    return h_flex().id(`chip-${id}`).flex_none().max_w(CHIP_MAX_WIDTH).h(CHIP_HEIGHT).px(6).gap(4).items_center().rounded(4).bg(t.raised)
       .text_size(11).text_color(color)
       .when(Boolean(tip), (el) => el.tooltip(tip))
       // Hover fills it one step stronger: t.hover sits below t.raised and would empty the chip.
@@ -470,7 +483,7 @@ export default class Hub extends View {
   // One label: its chip, with a dot in the repo's or team's color.
   /** @param {{ id: string, name: string, color?: string }} params */
   labelChip({ id, name, color }) {
-    const content = () => h_flex().min_w(0).gap(5).items_center()
+    const content = () => h_flex().min_w(0).gap(4).items_center()
       .child(div().flex_none().size(7).rounded(4).bg(color ?? theme().dim))
       .child(div().truncate().child(name));
     return { id, content, tone: "neutral" };
@@ -521,7 +534,7 @@ export default class Hub extends View {
     const width = this.metaWidths.get(id);
     const count = width === undefined ? chips.length : getFittingCount({ widths: chips.map((c) => c.width), width });
     const hidden = chips.slice(count);
-    const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(6).bg(t.popover).border(1).border_color(t.border)
+    const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(8).bg(t.popover).border(1).border_color(t.border)
       .children(hidden.map((c) => c.render()));
     return h_flex().id(`${id}-meta`).w_full().min_w(0).gap(4).items_center().overflow_hidden()
       .on_size_change((size, cx) => {
@@ -538,7 +551,7 @@ export default class Hub extends View {
   // A strip: the holder end in its group's tone with a state glyph, the title over one meta line,
   // and the action column with the split button.
   /**
-   * @param {{ id: string, holder: { tone: string, icon: string, tip: string, family?: import("./crew.js").FamilyKind }, title: string, isTitleDim?: boolean, meta: any,
+   * @param {{ id: string, holder: { tone: string, icon: string, tip: string | null, family?: import("./crew.js").FamilyKind }, title: string, isTitleDim?: boolean, meta: any,
    *   primary: StripPrimary, menu: Record<string, any> | null, openDetails: () => void, select?: StripSelect | null }} params
    */
   strip({ id, holder, title, isTitleDim = false, meta, primary, menu, openDetails, select = null }) {
@@ -574,14 +587,15 @@ export default class Hub extends View {
         ? familyIcon(t, { kind: holder.family, tier: "row" })
         : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph);
     };
-    return h_flex().id(`row-${id}`).flex_none().mx(GUTTER - 4).mb(3).min_h(STRIP_MIN_HEIGHT).rounded(4).overflow_hidden()
+    const holderTip = select?.isBoxShown ? [isPicked ? "Deselect" : "Select", holder.tip].filter(Boolean).join(" · ") : holder.tip;
+    return h_flex().id(`row-${id}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(6).overflow_hidden()
       .bg(isPicked ? pickedLook.bg : t.popover).border(1).border_color(isPicked ? pickedLook.border : rowBorder)
       // A click opens the row's details, or toggles it while rows are picked: it shows as clickable.
       .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.bg(isPicked ? pickedLook.hoverBg : t.hover)))
       .when(select !== null, (el) => el.on_hover((isHovered, cx) => select?.onHover({ isHovered, cx })))
       .on_click((e, cx) => handleClick({ modifiers: e.modifiers, isOnBox: false, cx }))
       .child(div().id(`holder-${id}`).w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg)
-        .tooltip(select?.isBoxShown ? `${isPicked ? "Deselect" : "Select"} · ${holder.tip}` : holder.tip)
+        .when(Boolean(holderTip), (el) => el.tooltip(holderTip ?? ""))
         .when(select !== null, (el) => el.on_click((e, cx) => { cx.stop_propagation(); handleClick({ modifiers: e.modifiers, isOnBox: true, cx }); }))
         .child(getHolderGlyph()))
       .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(2).justify_center()
@@ -589,7 +603,6 @@ export default class Hub extends View {
         .child(meta))
       // As wide as its button (up to ACTION_COLUMN_WIDTH), so a short one leaves no gap after the title.
       .child(h_flex().max_w(ACTION_COLUMN_WIDTH).flex_none().self_stretch().px(8).items_center().justify_end()
-        .border_l(1).border_color(t.border)
         .child(this.stripButton({ id: `run-${id}`, primary, menu })));
   }
 
@@ -622,12 +635,12 @@ export default class Hub extends View {
     return h_flex().id(id).max_w_full().h(SPLIT_BUTTON_HEIGHT).flex_none().items_center().rounded(6).overflow_hidden()
       .bg(look.bg).border(1).border_color(look.border).text_size(12).font_medium().text_color(look.text)
       .when(Boolean(primary.isDisabled), (el) => el.opacity(DISABLED_OPACITY))
-      .child(h_flex().id(`${id}-run`).min_w(0).h_full().pl(7).pr(6).gap(5).items_center().tooltip(tip)
+      .child(h_flex().id(`${id}-run`).min_w(0).h_full().pl(8).pr(6).gap(4).items_center().tooltip(tip)
         .when(!primary.isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(look.hover))
           .on_mouse_down("left", pressMenuButton).on_click((_e, cx) => { cx.stop_propagation(); primary.run(cx); }))
         .child(getMark())
         .child(div().min_w(0).truncate().child(primary.label))
-        .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().opacity(0.7).child(elapsed ?? ""))))
+        .when(elapsed !== null, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).font_normal().text_color(t.dim).child(elapsed ?? ""))))
       .when(menu !== null, (el) => el
         .child(div().w(1).h_full().flex_none().bg(look.divider))
         .child(div().id(`${id}-more`).h_full().px(4).flex_none().flex().items_center().cursor_pointer()
@@ -642,31 +655,46 @@ export default class Hub extends View {
   listHeader({ id, label, count }) {
     const t = theme();
     const isClosed = isCollapsed(id);
-    return h_flex().id(`grp-${id}`).flex_none().mx(GUTTER - 4).mt(10).mb(5).px(2).h(22).gap(6).items_center().rounded(4).cursor_pointer()
+    return h_flex().id(`grp-${id}`).flex_none().mx(EDGE).mt(10).mb(4).h(22).gap(6).items_center().cursor_pointer()
       .text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .tooltip(isClosed ? "Show this group" : "Hide this group")
       .on_click((_e, cx) => { toggleCollapsed(id); cx.notify(); })
       .child(svg(icon(isClosed ? "chevron-right" : "chevron")).size(11).flex_none().text_color(t.dim))
-      .child(div().text_size(12).font_semibold().child(label))
-      .child(div().text_size(11).font_family(MONO_FONT).text_color(t.dim).child(String(count)));
+      // The count sits on the label's baseline.
+      .child(h_flex().gap(6).items_baseline()
+        .child(div().text_size(12).font_semibold().child(label))
+        .child(div().text_size(11).font_family(MONO_FONT).text_color(t.dim).child(String(count))));
   }
 
-  message({ title, body, action }) {
+  // The panel's one empty, error and setup state: an optional picture, a title, a line and a button.
+  /**
+   * @param {{ id?: string, title: string, body?: string | null, art?: any,
+   *   action?: { label: string, variant?: import("./controls.js").ButtonVariant, onClick: (cx: import("gpui-kit").Context) => void } | null }} params
+   */
+  message({ id = "msg", title, body = null, art = null, action = null }) {
     const t = theme();
-    return v_flex().p(16).gap(8).items_center().text_size(12.5)
-      .child(div().text_color(t.foreground).child(title))
-      .when(Boolean(body), (el) => el.child(div().text_color(t.dim).child(body)))
-      .when(Boolean(action), (el) => el.child(div().id(`msg-${action.label}`).h(26).px(10).flex().items_center().rounded(6)
-        .border(1).border_color(t.accent).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => action.onClick(cx)).child(action.label)));
+    return v_flex().id(id).flex_none().px(14).py(14).gap(8).items_center()
+      .when(art !== null, (el) => el.child(art))
+      .child(div().text_size(13.5).font_medium().text_color(t.foreground).text_center().child(title))
+      .when(Boolean(body), (el) => el.child(div().text_size(12).text_color(t.dim).text_center().child(body ?? "")))
+      .when(action !== null, (el) => el.child(div().pt(4).child(button({
+        id: `${id}-action`, label: action?.label ?? "", variant: action?.variant ?? "normal", onClick: (cx) => action?.onClick(cx),
+      }))));
   }
 
+  // While a list first loads: strips with a holder, a title bar, a meta bar and the button's place.
   skeleton() {
     const t = theme();
-    const bar = (isFull) => div().h(10).when(isFull, (el) => el.w_full()).when(!isFull, (el) => el.w(140)).rounded(4)
-      .bg(t.raised).loop("opacity", { from: 0.4, to: 1, period: 1200 });
-    return v_flex().p(10).gap(14).children(Array.from({ length: SKELETON_ROWS }, (_, i) =>
-      v_flex().id(`sk-${i}`).gap(7).child(bar(true)).child(bar(false))));
+    /** @template {import("gpui-kit").Element} E @param {E} el @returns {E} */
+    const pulse = (el) => el.bg(t.raised).loop("opacity", { from: 0.4, to: 1, period: SKELETON_PULSE_MS });
+    return v_flex().pt(10).children(Array.from({ length: SKELETON_ROWS }, (_, i) =>
+      h_flex().id(`sk-${i}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(6).overflow_hidden().border(1).border_color(t.border).bg(t.popover)
+        .child(pulse(div().w(HOLDER_WIDTH).flex_none().self_stretch()))
+        .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(6).justify_center()
+          .child(pulse(div().h(10).w(`${SKELETON_TITLE_PERCENT}%`).rounded(4)))
+          .child(pulse(div().h(8).w(`${SKELETON_META_PERCENT}%`).rounded(4))))
+        .child(h_flex().flex_none().px(8).items_center()
+          .child(pulse(div().w(SKELETON_BUTTON_WIDTH).h(SPLIT_BUTTON_HEIGHT).rounded(6))))));
   }
 
   // Error, first-load and empty states; null when there are rows to show.
@@ -676,41 +704,34 @@ export default class Hub extends View {
       if (source.reason === "auth" && label === "Linear") return this.settingsView.linearConnect(source.message);
       if (source.reason === "auth") {
         const argv = ["gh", "auth", "login"];
-        return this.message({ title: `${label} CLI is not logged in`, body: `Runs \`${argv.join(" ")}\` in a new tab.`, action: { label: "Log in", onClick: () => run("tab.new", { name: `${label} login`, argv }) } });
+        return this.message({ title: `${label} CLI is not logged in`, body: `Runs \`${argv.join(" ")}\` in a new tab.`, action: { label: "Log in", variant: "primary", onClick: () => run("tab.new", { name: `${label} login`, argv }) } });
       }
       if (source.reason === "notRepo") return this.message({ title: "Not a GitHub repo", body: `${this.folder ?? "No folder"} is not inside a repo. Focus a terminal in one.` });
       return this.message({ title: `${label} failed to load`, body: source.message, action: { label: "Retry", onClick: (cx) => this.handleRefresh(cx) } });
     }
     if (shownCount > 0) return null;
     return hasFilters
-      ? this.message({ title: "Nothing matches these filters", action: { label: "Clear filters", onClick: onClear } })
+      ? this.message({ title: NOTHING_MATCHES, body: "Try fewer filters or another search.", action: { label: CLEAR_FILTERS, onClick: onClear } })
       : this.message({ title: "Nothing here", body: "No open items for this view." });
   }
 
   note({ id, text, action }) {
     const t = theme();
-    return h_flex().id(id).flex_none().px(10).py(8).gap(6).text_size(11.5).text_color(t.dim)
+    return h_flex().id(id).flex_none().px(EDGE).py(8).gap(6).text_size(12).text_color(t.dim)
       .child(text)
-      .when(Boolean(action), (el) => el.child(div().id(`${id}-action`).text_color(t.accent).cursor_pointer()
+      .when(Boolean(action), (el) => el.child(div().id(`${id}-action`).text_color(t.foreground).cursor_pointer().hover((s) => s.underline())
         .on_click((_e, cx) => action.onClick(cx)).child(action.label)));
   }
 
-  // The end of a paged list, centered: a "Load 30 more" button over "30 of 142".
-  // While a page loads, the button shows a spinner and does nothing.
-  loadMoreFooter({ shown, total, hasMore }) {
-    const t = theme();
+  // The end of a paged list, centered: a "Load 30 more" button. While a page loads, it spins and does nothing.
+  /** @param {{ shown: number, total: number }} params */
+  loadMoreFooter({ shown, total }) {
     const isLoading = inflight.has(`${this.githubKey}|more`);
     const next = Math.min(PAGE_SIZE, total - shown);
-    const button = h_flex().id("gh-load-more").h(30).px(14).gap(6).items_center().rounded(6).text_size(12.5)
-      .border(1).border_color(t.border).bg(t.raised).text_color(isLoading ? t.muted : t.foreground)
-      .when(!isLoading, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.loadMore(cx)))
+    return v_flex().id("gh-more").flex_none().py(14).items_center()
       .child(isLoading
-        ? svg(SPINNER_ICON).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS)
-        : svg(icon("chevron")).size(12).text_color(t.muted))
-      .child(isLoading ? "Loading…" : `Load ${next} more`);
-    return v_flex().id("gh-more").flex_none().py(14).gap(6).items_center()
-      .when(hasMore, (el) => el.child(button))
-      .child(div().text_size(11).text_color(t.dim).child(`${shown} of ${total}`));
+        ? button({ id: "gh-load-more", label: "Loading…", variant: "busy" })
+        : button({ id: "gh-load-more", label: `Load ${next} more`, onClick: (cx) => this.loadMore(cx) }));
   }
 
   // A scrolling list whose direct children are the rows, so the keyboard can scroll to one.
@@ -904,8 +925,8 @@ export default class Hub extends View {
     const isDragging = Boolean(drag?.isMoved);
     const isLineBefore = isDragging && drag?.to === index;
     const isLineAfter = isDragging && drag?.to === order.length && index === order.length - 1;
-    return v_flex().id(`tab-${id}`).relative().flex_none().h_full().px(4).cursor_pointer()
-      .when(isDragging && drag?.tab === id, (el) => el.opacity(0.5))
+    return v_flex().id(`tab-${id}`).relative().flex_none().h_full().px(TAB_PADDING).cursor_pointer()
+      .when(isDragging && drag?.tab === id, (el) => el.opacity(DISABLED_OPACITY))
       .when(isLineBefore || isLineAfter, (el) => el.child(div().absolute().top(6).bottom(6).w(2).rounded(1).bg(t.accent)
         .when(isLineBefore, (line) => line.left(-1))
         .when(isLineAfter, (line) => line.right(-1))))
@@ -930,18 +951,21 @@ export default class Hub extends View {
         cx.notify();
       })
       .when(isCompact && !isOn, (el) => el.tooltip(label))
-      .child(h_flex().flex_1().px(isCompact ? 6 : 8).gap(isCompact ? 5 : 7).items_center().text_size(13.5).font_medium()
+      .child(h_flex().flex_1().px(isCompact ? 6 : 8).gap(isCompact ? 4 : 6).items_center().text_size(13.5).font_medium()
         .text_color(isOn ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
         .child(svg(icon(iconName)).size(15))
-        .when(!isCompact || isOn, (el) => el.child(label))
-        .when(count !== null, (el) => el.child(div().px(6).rounded(8).text_size(11)
-          .bg(isAlert ? palette(t).danger : isOn ? t.accent : t.raised).text_color(isAlert ? t.background : isOn ? t.accent_foreground : t.muted).child(String(count)))))
-      .child(div().h(2).w_full().rounded(1).bg(isOn ? t.accent : t.surface));
+        // The label and the count, on one baseline. A plain count; an alert count (On-call's unseen)
+        // stays red: it is a severity.
+        .child(h_flex().gap(isCompact ? 4 : 6).items_baseline()
+          .when(!isCompact || isOn, (el) => el.child(label))
+          .when(count !== null, (el) => el.child(div().font_family(MONO_FONT).text_size(11).font_normal()
+            .text_color(isAlert ? palette(t).danger : t.dim).child(String(count))))))
+      .child(div().h(2).w_full().rounded(1).when(isOn, (el) => el.bg(t.accent)));
   }
 
   // The shown tabs in the saved order.
-  /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings, countOf: (key: string) => number | null }} params */
-  headerTabs({ tab, settings, countOf }) {
+  /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings }} params */
+  headerTabs({ tab, settings }) {
     const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => {
       switch (id) {
         case "github": return settings.shouldShowGithub;
@@ -958,8 +982,9 @@ export default class Hub extends View {
     /** @param {import("./settings.js").PanelTab} id */
     const details = (id) => {
       switch (id) {
-        case "github": return { label: "GitHub", iconName: "github", count: countOf(this.githubKey), isAlert: false };
-        case "linear": return { label: "Linear", iconName: "linear", count: countOf(this.linearKey), isAlert: false };
+        // The rows its list shows: the sum of its groups.
+        case "github": return { label: "GitHub", iconName: "github", count: this.shownItems("github")?.length ?? null, isAlert: false };
+        case "linear": return { label: "Linear", iconName: "linear", count: this.shownItems("linear")?.length ?? null, isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
         case "context": return { label: "Overview", iconName: "context", count: this.contextView.attentionCount() || null, isAlert: true };
         default: {
@@ -1101,14 +1126,10 @@ export default class Hub extends View {
     const t = theme();
     const tab = currentTab();
     const settings = getPanelSettings();
-    const isLoading = inflight.has(this.githubKey) || inflight.has(this.linearKey);
-    const countOf = (key) => {
-      const result = cache.get(key)?.result;
-      return result?.status === "success" ? (result.total ?? result.items.length) : null;
-    };
+    const isLoading = inflight.has(this.githubKey) || inflight.has(this.linearKey) || this.oncallView.isLoading();
     // Flat on the layout's sheet: the sheet draws the rounded edge, its divider the line beside the terminals.
     return v_flex().id("hub").size_full().min_h(0).overflow_hidden().bg(t.background)
-      .text_color(t.foreground).text_size(13)
+      .text_color(t.foreground).text_size(12)
       .track_focus(this.handle).on_key_down((e, cx) => this.handleKey(e, cx))
       // Only the root reports its size: the tab list gets the panel width less the bar's padding and buttons.
       .on_size_change((size, cx) => {
@@ -1117,17 +1138,17 @@ export default class Hub extends View {
         this.tabListWidth = next;
         cx.notify();
       })
-      .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).px(GUTTER - 4).gap(2).items_end().bg(t.background).border_b(1).border_color(t.border)
+      .child(h_flex().id("hub-tabs").flex_none().h(TAB_BAR_HEIGHT).pl(EDGE - TAB_PADDING).pr(EDGE).gap(2).items_end().bg(t.background).border_b(1).border_color(t.border)
         // Let go anywhere else in the bar: the drag ends where it was.
         .on_mouse_up("left", (_e, cx) => { if (this.tabDrag) { this.tabDrag = null; cx.notify(); } })
         // Tabs scroll sideways in a narrow panel; refresh and settings stay pinned on the right.
         .child(h_flex().id("hub-tab-list").flex_1().min_w(0).h_full().gap(2).items_end().overflow_x_scroll()
-          .children(this.headerTabs({ tab, settings, countOf })))
-        .child(div().id("hub-refresh").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+          .children(this.headerTabs({ tab, settings })))
+        .child(div().id("hub-refresh").flex_none().self_center().size(BAR_BUTTON_SIZE).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover)).tooltip("Refresh")
           .on_click((_e, cx) => this.handleRefresh(cx))
-          .child(isLoading ? svg(SPINNER_ICON).size(14).text_color(t.working).spin(SPINNER_PERIOD_MS) : svg(icon("refresh")).size(14)))
-        .child(div().id("hub-settings").flex_none().self_center().size(26).flex().items_center().justify_center().rounded(6).cursor_pointer()
+          .child(isLoading ? svg(SPINNER_ICON).size(15).text_color(t.working).spin(SPINNER_PERIOD_MS) : svg(icon("refresh")).size(15)))
+        .child(div().id("hub-settings").flex_none().self_center().size(BAR_BUTTON_SIZE).flex().items_center().justify_center().rounded(6).cursor_pointer()
           .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
           .tooltip(this.settingsView.isOpen ? "Close settings" : "Settings")
           .on_click((_e, cx) => {
@@ -1136,7 +1157,7 @@ export default class Hub extends View {
             else this.settingsView.open({ cx, section: this.isLinearKeyMissing() ? "linear" : undefined });
             cx.notify();
           })
-          .child(svg(icon("settings")).size(14))))
+          .child(svg(icon("settings")).size(15))))
       .child(this.mainView(tab));
   }
 }

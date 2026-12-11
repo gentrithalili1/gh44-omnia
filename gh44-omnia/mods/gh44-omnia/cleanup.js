@@ -3,7 +3,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, openOverlay, panes, run, setShared, shared, spaces, theme } from "herdr";
-import { GUTTER, SPINNER_ICON, SPINNER_PERIOD_MS, icon, stop } from "./ui.js";
+import { GUTTER, SPINNER_ICON, SPINNER_PERIOD_MS, HOVER_TINT, SPLIT_LINE, TINT, TINT_BORDER, icon, palette, stop } from "./ui.js";
+import { button } from "./controls.js";
 import { STORE, activeMachine, cache, cacheSet } from "./panel-data.js";
 import { isWorktreeDirty, removeWorktree } from "./data.js";
 
@@ -11,6 +12,10 @@ import { isWorktreeDirty, removeWorktree } from "./data.js";
 let pendingCleanup = null;
 // Merged worktree paths being removed right now: their rows show a spinner.
 const removing = new Set();
+// A ✕ button: its box, corner and glyph.
+const CLOSE_SIZE = 22;
+const CLOSE_RADIUS = 5;
+const CLOSE_ICON_SIZE = 14;
 // "thu-4696-fe-2-remove-ff_jobs" -> { key: "THU-4696", title: "fe 2 remove ff_jobs" }; else the folder name.
 const worktreeName = (w) => {
   const folder = w.path.split("/").pop();
@@ -35,8 +40,9 @@ export class CleanupMethods {
   // to one row per worktree with its own Remove. ✕ hides it until another worktree merges.
   cleanupNote() {
     const t = theme();
-    // Alpha suffixes below need a 6-digit hex; every shipped theme has one for done.
-    const done = t.done ?? t.accent;
+    const colors = palette(t);
+    const done = colors.success;
+    const danger = colors.danger;
     const merged = cache.get(`wt|${this.repoId}`)?.result.merged ?? [];
     const saved = shared(STORE.dismissedMerged);
     const dismissed = new Set(Array.isArray(saved) ? saved : []);
@@ -48,55 +54,46 @@ export class CleanupMethods {
       cx.notify();
     };
     const handleToggle = (cx) => { this.isMergedOpen = !this.isMergedOpen; cx.notify(); };
-    const rose = t.blocked ?? t.accent;
-    // Rows use the full width: the icon starts at the left edge, Remove ends at the right edge.
-    const button = ({ id, label, variant, onClick }) => div().id(id).flex_none().w(88).h(24).flex().items_center().justify_center()
-      .rounded(6).text_size(12).font_semibold().cursor_pointer()
-      .when(variant === "primary", (el) => el.bg(done).text_color(t.solid_foreground ?? t.background).hover((s) => s.bg(done + "e6")))
-      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-      .child(label);
     // One 36px line, open or closed, so nothing moves on expand.
     const head = h_flex().id("wt-merged-head").h(36).px(10).gap(8).items_center().cursor_pointer()
       .tooltip(this.isMergedOpen ? "Hide the list" : "Show each worktree")
       .on_click((_e, cx) => handleToggle(cx))
       .child(svg(icon(this.isMergedOpen ? "chevron" : "chevron-right")).size(12).flex_none().text_color(done))
       .child(svg(icon("branch")).size(15).flex_none().text_color(done))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground)
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground)
         .child(`${count} worktree${count === 1 ? " is" : "s are"} merged`))
       .child(merged.some((w) => removing.has(w.path))
-        ? h_flex().id("wt-merged-all").flex_none().w(88).h(24).gap(6).items_center().justify_center().rounded(6)
-          .bg(done + "33").text_size(12).font_semibold().text_color(done)
-          .child(svg(SPINNER_ICON).size(12).spin(SPINNER_PERIOD_MS)).child("Removing")
+        ? button({ id: "wt-merged-all", label: "Removing…", variant: "busy" })
         : button({ id: "wt-merged-all", label: count === 1 ? "Clean up" : "Clean up all", variant: "primary", onClick: () => this.openCleanup(merged) }))
-      .child(div().id("wt-merged-dismiss").flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .child(div().id("wt-merged-dismiss").flex_none().size(CLOSE_SIZE).flex().items_center().justify_center().rounded(CLOSE_RADIUS).cursor_pointer()
         .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Hide until another worktree merges")
         .on_click((_e, cx) => { cx.stop_propagation(); handleDismiss(cx); })
-        .child(svg(icon("x")).size(13)));
+        .child(svg(icon("x")).size(CLOSE_ICON_SIZE)));
     // A ref that opens its page; plain text when its URL isn't known.
     /** @param {{ id: string, text: string, url: string | null, tip: string, base: ReturnType<typeof div> }} params */
     const link = ({ id, text, url, tip, base }) => (url
-      ? base.id(id).flex_none().cursor_pointer().hover((s) => s.text_color(t.accent)).tooltip(tip)
+      ? base.id(id).flex_none().cursor_pointer().hover((s) => s.text_color(t.foreground).underline()).tooltip(tip)
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); }).child(text)
       : base.flex_none().child(text));
     const row = (w) => {
       const { key, title } = worktreeName(w);
-      return h_flex().id(`wt-merged-${w.path}`).h(34).px(10).gap(8).items_center().border_t(1).border_color(done + "40")
+      return h_flex().id(`wt-merged-${w.path}`).h(34).px(10).gap(8).items_center().border_t(1).border_color(`${done}${SPLIT_LINE}`)
         .child(svg(icon("branch")).size(15).flex_none().text_color(t.dim))
-        .child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(12.5)
-          .child(link({ id: `wt-key-${w.path}`, text: key, url: findLinearIssueUrl(key), tip: "Open in Linear", base: div().font_semibold().text_color(t.foreground) }))
+        .child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(12)
+          .child(link({ id: `wt-key-${w.path}`, text: key, url: findLinearIssueUrl(key), tip: "Open in Linear", base: div().font_medium().text_color(t.foreground) }))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(title))
-          .child(link({ id: `wt-pr-${w.path}`, text: `#${w.pr}`, url: w.prUrl ?? null, tip: "Open on GitHub", base: div().text_size(11.5).text_color(t.dim) })))
+          .child(link({ id: `wt-pr-${w.path}`, text: `#${w.pr}`, url: w.prUrl ?? null, tip: "Open on GitHub", base: div().text_size(11).text_color(t.dim) })))
         // A red ✕ in the banner ✕'s column: removes this one worktree.
         .child(removing.has(w.path)
-          ? div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().tooltip(`Removing ${key}…`)
-            .child(svg(SPINNER_ICON).size(14).text_color(rose).spin(SPINNER_PERIOD_MS))
-          : div().id(`wt-remove-${w.path}`).flex_none().size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
-            .bg(rose + "1f").text_color(rose).hover((s) => s.bg(rose + "40")).tooltip(`Remove ${key}`)
+          ? div().id(`wt-remove-${w.path}`).flex_none().size(CLOSE_SIZE).flex().items_center().justify_center().tooltip(`Removing ${key}…`)
+            .child(svg(SPINNER_ICON).size(CLOSE_ICON_SIZE).text_color(danger).spin(SPINNER_PERIOD_MS))
+          : div().id(`wt-remove-${w.path}`).flex_none().size(CLOSE_SIZE).flex().items_center().justify_center().rounded(CLOSE_RADIUS).cursor_pointer()
+            .bg(`${danger}${TINT}`).text_color(danger).hover((s) => s.bg(`${danger}${HOVER_TINT}`)).tooltip(`Remove ${key}`)
             .on_click((_e, cx) => { cx.stop_propagation(); this.openCleanup([w]); })
-            .child(svg(icon("x")).size(13)));
+            .child(svg(icon("x")).size(CLOSE_ICON_SIZE)));
     };
     return [v_flex().id("wt-merged").flex_none().mx(GUTTER - 4).mt(8).rounded(8).overflow_hidden()
-      .bg(done + "1f").border(1).border_color(done + "59")
+      .bg(`${done}${TINT}`).border(1).border_color(`${done}${TINT_BORDER}`)
       .child(head)
       .when(Boolean(this.isMergedOpen), (el) => el.children(merged.map(row)))];
   }

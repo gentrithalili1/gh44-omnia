@@ -16,6 +16,10 @@ export const palette = (t) => ({ success: t.ansi2, danger: t.ansi1, warning: t.a
 const isHexEntry = (entry) => entry[1].startsWith("#");
 export const themeColors = () => Object.fromEntries(Object.entries(theme()).filter(isHexEntry));
 
+// The filtered-empty state's title and the button that resets every filter, the same on every tab.
+export const NOTHING_MATCHES = "Nothing matches";
+export const CLEAR_FILTERS = "Clear filters";
+
 // PR numbers in the terminal's font.
 export const MONO_FONT = "Lilex";
 // Side space of the panel's header, search and list.

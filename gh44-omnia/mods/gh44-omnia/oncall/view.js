@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { theme, shared, setShared, notify, run } from "herdr";
-import { icon, palette, stop, splitButtonLook, dockShadow, GUTTER, MONO_FONT, DISABLED_OPACITY } from "../ui.js";
+import { icon, palette, stop, dockShadow, GUTTER, MONO_FONT, DISABLED_OPACITY, STRONG_TINT, TINT_BORDER, NOTHING_MATCHES, CLEAR_FILTERS } from "../ui.js";
 import { bay, button, statusLine } from "../controls.js";
 import { getMissingSetup } from "./config.js";
 import { getProvider } from "./providers/catalog.js";
@@ -20,7 +20,7 @@ import { playAlertSound, requestCheckNow, requestRerun, openReport, continueInCl
 import { getRowClick, pruneSelection, selectAll, getSelectionBar, getSelectionKey, isUndoShown, getUndoText, getUndoTarget, UNDO_CLOSE_COMMAND, UNDO_MS } from "./selection.js";
 import { loadOncallConfig, loadServiceStatus, loadDecisions, hasTrackerToken, startOncall, isDemo } from "../data.js";
 import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "../time.js";
-import { toRecord } from "../guards.js";
+import { plural, toRecord } from "../guards.js";
 
 /** @typedef {import("./decisions.js").Decision} Decision */
 /** @typedef {import("./decisions.js").OncallViewId} OncallViewId */
@@ -38,8 +38,9 @@ const READ_SHOWN_MS = 3_000;
 const READ_HIDDEN_MS = 15_000;
 const KEEP_SEEN = 500;
 const COUNTDOWN_BAR_HEIGHT = 2;
-// The all-clear badge and its rings.
+// The all-clear badge, its check and its rings.
 const BADGE_SIZE = 64;
+const BADGE_ICON_SIZE = 28;
 const RING_FROM = 64;
 const RING_TO = 150;
 const RING_PERIOD_MS = 2_600;
@@ -50,6 +51,8 @@ const DOCK_BOTTOM = 10;
 // The list's bottom space while the dock shows, so its last row is not under it.
 const DOCK_SPACE = DOCK_HEIGHT + DOCK_BOTTOM + 10;
 const DOCK_BUTTON_SIZE = 28;
+// The undo toast's timer bar.
+const UNDO_TIMER_OPACITY = 0.6;
 const UNDO_TIMER_HEIGHT = 2;
 // A nudge's toast level, by its severity.
 /** @type {Record<string, "error" | "warning" | "info">} */
@@ -59,11 +62,11 @@ const OUTCOME_TIP = { reported: "Needs attention", ignored: "Not for you", held:
 // An On-call row's own actions, as its menu and details show them.
 /** @type {Record<import("../row-action.js").OncallMenuId, { label: string, icon: string }>} */
 export const ONCALL_MENU_ITEMS = {
-  report: { label: "View report", icon: "resume" },
+  report: { label: "View report", icon: "doc" },
   continue: { label: "Continue in Claude", icon: "resume" },
   rerun: { label: "Re-run triage", icon: "refresh" },
   seen: { label: "Mark as seen", icon: "check" },
-  unseen: { label: "Mark as unseen", icon: "check" },
+  unseen: { label: "Mark as unseen", icon: "checkbox" },
 };
 
 // Kept at module scope, so a new panel copy shows the last read at once.
@@ -83,6 +86,9 @@ const state = {
   checkRequest: null,
 };
 const isChecking = () => isCheckPending({ request: state.checkRequest, nextPollAt: state.service?.nextPollAt ?? null, now: Date.now() });
+// A severity as the Severity filter names it: "High".
+/** @param {string} severity */
+const toSeverityLabel = (severity) => SEVERITY_OPTIONS.find((o) => o.value === severity)?.label ?? severity;
 
 /** @param {number} ms */
 const formatSpan = (ms) => {
@@ -338,13 +344,23 @@ export class OncallView {
     setShared(STORE.toastedAt, nudges[0].decidedAt);
     for (const d of nudges.slice().reverse()) {
       notify({
-        title: `${(d.severity ?? "").toUpperCase()} · ${d.shortId}`,
+        title: d.severity ? `${toSeverityLabel(d.severity)} · ${d.shortId}` : d.shortId,
         body: d.summary,
         level: SEVERITY_LEVEL[d.severity ?? ""] ?? "info",
         action: { name: "gh44-omnia.oncall" },
       });
     }
     if (state.config?.isSoundOn) void playAlertSound();
+  }
+
+  // The first read, or a Check now the service has not taken yet: the panel's refresh spins.
+  isLoading() {
+    return (state.isReading && !state.config) || isChecking();
+  }
+
+  // The panel's refresh: read the files again on the next tick.
+  refresh() {
+    state.readAt = 0;
   }
 
   /** @returns {number | null} */
@@ -363,7 +379,7 @@ export class OncallView {
     const missing = getMissingSetup({ config, hasToken: state.hasToken });
     if (missing) {
       return this.hero({
-        tone: "neutral", iconName: "oncall", title: "Set up On-call",
+        id: "oncall-setup", title: "Set up On-call",
         body: `Connect ${getProvider(config.provider).name}, pick your projects and tell the AI what matters to you. It checks in the background and notifies you only for that.`,
         action: { label: "Open settings", onClick: openSettings },
       });
@@ -371,7 +387,7 @@ export class OncallView {
     // Off call: nothing but the way back on.
     if (!config.isOn && !state.service?.isRunning) {
       return this.hero({
-        tone: "neutral", iconName: "oncall", title: "Off call",
+        id: "oncall-off", title: "Off call",
         body: "No checks and no nudges until you go on call.",
         action: { label: state.isStarting ? "Starting…" : "Go on call", onClick: (cx) => this.handleGoOnCall(cx) },
       });
@@ -408,7 +424,7 @@ export class OncallView {
     const dock = this.dock({ drawn, seen, now: context.now });
     const listSpace = dock ? DOCK_SPACE : 4;
     return v_flex().flex_1().min_h(0)
-      .child(v_flex().flex_none().px(GUTTER).pt(12).pb(10).gap(10).border_b(1).border_color(t.border)
+      .child(v_flex().flex_none().px(GUTTER - 4).pt(12).pb(12).gap(10).border_b(1).border_color(t.border)
         .child(this.hub.searchRow({ store: ONCALL_FILTERS_STORE, scopeDef: this.viewDef(seen), state: this.search, defs }))
         .child(this.statusBar({ config }))
         .when(isTodayShown(shared(ONCALL_SHOW_TODAY_STORE)), (el) => el.child(this.statTiles(seen))))
@@ -420,9 +436,23 @@ export class OncallView {
           .child(v_flex().flex_1().min_h(0).justify_center().child(this.allClear()))))
         .when(!isAllClear, (el) => el.child(v_flex().id("oncall-list").flex_1().min_h(0).pt(12).pb(listSpace).overflow_y_scrollbar().track_scroll(this.hub.scroll)
           .on_mouse_down("left", () => this.hub.handle.focus())
-          .children(rows.length ? rows.map((r) => r.element) : [this.hub.message({ title: "Nothing here", body: hasFilters || search.trim() ? "No decisions match these filters." : "No decisions in this view yet." })])
+          .children(rows.length ? rows.map((r) => r.element) : [this.emptyState({ isFiltered: hasFilters || search.trim() !== "", view: filters.view })])
           .when(hiddenCount > 0, (list) => list.child(this.showMoreRow(hiddenCount)))))
         .when(dock !== null, (el) => el.child(dock)));
+  }
+
+  // No rows: with filters or a search, "Nothing matches" and Clear filters (the view stays), as on the
+  // GitHub and Linear tabs; else this view has none yet.
+  /** @param {{ isFiltered: boolean, view: OncallViewId }} params */
+  emptyState({ isFiltered, view }) {
+    if (!isFiltered) return this.hub.message({ title: "Nothing here", body: "No decisions in this view yet." });
+    /** @param {import("gpui-kit").Context} cx */
+    const handleClear = (cx) => {
+      this.search.set_value("");
+      setShared(ONCALL_FILTERS_STORE, { ...ONCALL_DEFAULTS, view });
+      cx.notify();
+    };
+    return this.hub.message({ title: NOTHING_MATCHES, body: "No On-call issues for these filters.", action: { label: CLEAR_FILTERS, onClick: handleClear } });
   }
 
   // The selection bar while rows are picked, else the undo toast while it shows, else nothing.
@@ -461,25 +491,21 @@ export class OncallView {
   /** @param {ReturnType<typeof getSelectionBar>} bar */
   selectionBar(bar) {
     const t = theme();
-    const look = splitButtonLook({ t, style: "suggested" });
     const { shownCount } = bar;
     const clear = () => this.clearSelection();
     const pickAll = () => this.selectAllDrawn();
-    const mark = h_flex().id("oncall-bar-mark").h(DOCK_BUTTON_SIZE).flex_none().px(9).gap(5).items_center().rounded(6).border(1)
-      .text_size(12).font_medium().tooltip(bar.markTip)
-      .when(bar.isMarkDisabled, (el) => el.bg(t.popover).border_color(t.input).text_color(t.muted).opacity(DISABLED_OPACITY))
-      .when(!bar.isMarkDisabled, (el) => el.bg(look.bg).border_color(look.border).text_color(look.text).cursor_pointer()
-        .hover((s) => s.bg(look.hover))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.handleMarkSeen(bar.toMark); cx.notify(); }))
-      .child(svg(icon("check")).size(13))
-      .child(div().child(bar.markLabel));
-    return this.dockBox("oncall-selection-bar").pl(7).pr(6)
+    // Disabled: dimmed, no click; its tooltip says why.
+    const mark = button({
+      id: "oncall-bar-mark", label: bar.markLabel, variant: bar.isMarkDisabled ? "normal" : "primary",
+      onClick: bar.isMarkDisabled ? null : () => this.handleMarkSeen(bar.toMark),
+    }).tooltip(bar.markTip).when(bar.isMarkDisabled, (el) => el.opacity(DISABLED_OPACITY));
+    return this.dockBox("oncall-selection-bar").pl(6).pr(6)
       .child(this.dockIconButton({
         id: "oncall-bar-check", iconName: bar.isAll ? "checkbox-checked" : "checkbox-some", iconSize: 15, color: t.accent,
         tip: bar.isAll ? "Deselect all" : `Select all ${shownCount}`, onClick: bar.isAll ? clear : pickAll,
       }))
-      .child(div().flex_none().text_size(12.5).font_semibold().child(`${bar.count} selected`))
-      .when(!bar.isAll, (el) => el.child(div().id("oncall-bar-all").flex_none().px(6).py(4).rounded(5).text_size(12).text_color(t.accent)
+      .child(div().flex_none().text_size(12).font_medium().child(`${bar.count} selected`))
+      .when(!bar.isAll, (el) => el.child(div().id("oncall-bar-all").flex_none().px(6).py(4).rounded(4).text_size(12).text_color(t.accent)
         .cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); pickAll(); cx.notify(); })
         .child(`Select all ${shownCount}`)))
@@ -496,16 +522,16 @@ export class OncallView {
     const left = Math.max(0, Math.round((1 - (now - undo.at) / UNDO_MS) * 100));
     return this.dockBox("oncall-undo-toast").pl(12).pr(6).gap(10).overflow_hidden()
       .child(svg(icon("check")).size(14).flex_none().text_color(palette(t).success))
-      .child(h_flex().flex_1().min_w(0).gap(4).text_size(12.5)
+      .child(h_flex().flex_1().min_w(0).gap(4).text_size(12)
         .child(div().flex_none().child(getUndoText(undo.decisions.length)))
         .child(div().min_w(0).truncate().text_color(t.muted).child("· out of Needs you")))
-      .child(h_flex().id("oncall-undo").flex_none().px(8).py(5).gap(6).items_center().rounded(5).text_size(12).font_semibold().text_color(t.accent)
+      .child(h_flex().id("oncall-undo").flex_none().px(8).py(4).gap(6).items_center().rounded(6).text_size(12).font_medium().text_color(t.accent)
         .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Undo · ⌘Z")
         .on_click((_e, cx) => { cx.stop_propagation(); this.handleUndo(); cx.notify(); })
         .child("Undo")
-        .child(div().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.dim).child("⌘Z")))
+        .child(div().font_family(MONO_FONT).text_size(11).font_normal().text_color(t.dim).child("⌘Z")))
       .child(this.dockIconButton({ id: "oncall-undo-dismiss", iconName: "x", iconSize: 11, color: t.muted, tip: "Dismiss", onClick: () => { this.undo = null; } }))
-      .child(div().absolute().left(0).bottom(0).h(UNDO_TIMER_HEIGHT).w(`${left}%`).bg(t.muted).opacity(0.6).transition("width", SECOND_MS));
+      .child(div().absolute().left(0).bottom(0).h(UNDO_TIMER_HEIGHT).w(`${left}%`).bg(t.muted).opacity(UNDO_TIMER_OPACITY).transition("width", SECOND_MS));
   }
 
   // ● Listening to 5 projects · next check in 29s · [Check now] (or [Go on call]), and under it a
@@ -515,7 +541,7 @@ export class OncallView {
     const t = theme();
     const service = state.service;
     const isRunning = Boolean(service?.isRunning);
-    const projects = `${config.projects.length} project${config.projects.length === 1 ? "" : "s"}`;
+    const projects = plural({ count: config.projects.length, word: "project" });
     const nextIn = service?.nextPollAt ? Date.parse(service.nextPollAt) - Date.now() : null;
     // The issue the AI triages right now, in place of the countdown.
     const current = isRunning && !service?.lastError ? service?.current ?? null : null;
@@ -624,10 +650,9 @@ export class OncallView {
     return defs;
   }
 
-  // A pulsing badge with rings going out, "All clear", and what keeps watching.
+  // A pulsing badge with rings going out, "All clear", and what keeps watching: the panel's message.
   allClear() {
-    const t = theme();
-    const green = palette(t).success;
+    const green = palette(theme()).success;
     const service = state.service;
     const isRunning = Boolean(service?.isRunning);
     /** @param {number} delay */
@@ -637,14 +662,16 @@ export class OncallView {
       .loop("height", { from: RING_FROM, to: RING_TO, period: RING_PERIOD_MS + delay, easing: "ease-out" })
       .loop("opacity", { from: 0.55, to: 0, period: RING_PERIOD_MS + delay, easing: "ease-out" });
     const badge = div().size(BADGE_SIZE).rounded(BADGE_SIZE).flex().items_center().justify_center()
-      .bg(`${green}26`).border(1).border_color(`${green}66`)
-      .child(svg(icon("check")).size(28).text_color(green));
-    return v_flex().id("oncall-all-clear").flex_none().pt(18).pb(24).gap(10).items_center()
-      .child(div().relative().w_full().h(HERO_HEIGHT).flex().items_center().justify_center()
+      .bg(`${green}${STRONG_TINT}`).border(1).border_color(`${green}${TINT_BORDER}`)
+      .child(svg(icon("check")).size(BADGE_ICON_SIZE).text_color(green));
+    return this.hub.message({
+      id: "oncall-all-clear",
+      art: div().relative().w_full().h(HERO_HEIGHT).flex().items_center().justify_center()
         .when(isRunning, (el) => el.child(ring(0)).child(ring(700)))
-        .child(badge))
-      .child(div().text_size(22).font_bold().text_color(t.foreground).child(isRunning ? "All clear" : "Nothing needs you"))
-      .child(div().px(24).text_size(12).text_color(t.dim).text_center().child(isRunning ? "Nothing that matches your rules needs you right now." : "Go on call to keep watching in the background."));
+        .child(badge),
+      title: isRunning ? "All clear" : "Nothing needs you",
+      body: isRunning ? "Nothing that matches your rules needs you right now." : "Go on call to keep watching in the background.",
+    });
   }
 
   // "Show 26 more": the list draws ROW_PAGE rows at a time.
@@ -701,7 +728,7 @@ export class OncallView {
       tab: "oncall", situation, rowId: id, skills, sections, agent: agent ? { space: agent.space, tab: agent.tab } : null,
       oncall: { decision: d, config: runConfig, caseWhere: caseRun.where, isTriaging },
     };
-    const holder = { ...getCaseLook(situation), tip: d.severity ? `${d.severity} · ${OUTCOME_TIP[d.outcome]}` : OUTCOME_TIP[d.outcome] };
+    const holder = { ...getCaseLook(situation), tip: d.severity ? `${toSeverityLabel(d.severity)} · ${OUTCOME_TIP[d.outcome]}` : OUTCOME_TIP[d.outcome] };
     /** @param {{ action: import("../row-action.js").OncallMenuId }} params */
     const runAction = ({ action: actionId }) => runOncallAction({ action: actionId, decision: d, config: runConfig });
     const openDetails = () => {
@@ -759,17 +786,11 @@ export class OncallView {
     });
   }
 
-  // The "hero" for set up: an icon, a title, a line and one button.
-  /** @param {{ tone: string, iconName: string, title: string, body: string, action: { label: string, onClick: (cx: import("gpui-kit").Context) => void } }} params */
-  hero({ tone, iconName, title, body, action }) {
-    const t = theme();
-    const color = palette(t)[tone];
-    return v_flex().flex_1().min_h(0).px(24).gap(10).items_center().justify_center()
-      .child(div().size(BADGE_SIZE).rounded(BADGE_SIZE).flex().items_center().justify_center().bg(t.surface).border(1).border_color(t.border)
-        .child(svg(icon(iconName)).size(26).text_color(color)))
-      .child(div().text_size(18).font_bold().text_color(t.foreground).child(title))
-      .child(div().text_size(12).text_color(t.dim).text_center().child(body))
-      .child(button({ id: "oncall-hero-action", label: action.label, variant: "primary", onClick: action.onClick }));
+  // Set up and Off call: the panel's message, in the middle of the tab, with one primary button.
+  /** @param {{ id: string, title: string, body: string, action: { label: string, onClick: (cx: import("gpui-kit").Context) => void } }} params */
+  hero({ id, title, body, action }) {
+    return v_flex().flex_1().min_h(0).justify_center()
+      .child(this.hub.message({ id, title, body, action: { ...action, variant: "primary" } }));
   }
 }
 
@@ -794,11 +815,10 @@ export class ReportView {
     const t = theme();
     return v_flex().id("oncall-report").size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .child(h_flex().flex_none().h(36).px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(svg(icon("oncall")).size(14).text_color(t.accent))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().child(this.report.title))
-        .child(div().id("report-tracker").h(24).px(10).flex().items_center().rounded(6).border(1).border_color(t.border).text_size(12)
-          .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(this.report.url)).child(`Open in ${this.report.trackerName ?? "tracker"}`)))
-      .child(div().id("oncall-report-body").flex_1().min_h(0).overflow_y_scrollbar().px(18).py(14).text_size(13)
+        .child(svg(icon("oncall")).size(13).text_color(t.muted))
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_medium().child(this.report.title))
+        .child(button({ id: "report-tracker", label: `Open in ${this.report.trackerName ?? "tracker"}`, onClick: (cx) => cx.open_url(this.report.url) })))
+      .child(div().id("oncall-report-body").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(14).text_size(12)
         .child(this.text === null ? div().text_color(t.dim).child("Loading the report…") : reportBody({ id: "oncall-report", text: this.text })));
   }
 

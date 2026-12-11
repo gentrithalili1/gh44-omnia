@@ -27,10 +27,11 @@ export const getFittingCount = ({ widths, width }) => {
 
 // ---------- header tabs ----------
 
-// A header tab's width estimate in px: its padding, icon, label in the 13.5px font and its count chip.
-const TAB_CHROME = 2 * 4 + 2 * 8 + 15 + 7;
+// A header tab's width estimate in px: its padding, icon, label in the 13.5px font and its count.
+const TAB_GAP_INSIDE = 6;
+const TAB_CHROME = 2 * 4 + 2 * 8 + 15 + TAB_GAP_INSIDE;
 const TAB_CHAR_WIDTH = 7.6;
-const COUNT_CHROME = 7 + 12;
+const COUNT_CHROME = TAB_GAP_INSIDE;
 const COUNT_CHAR_WIDTH = 6.6;
 const TAB_GAP = 2;
 

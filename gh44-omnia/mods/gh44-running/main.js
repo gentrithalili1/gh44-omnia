@@ -8,6 +8,8 @@
 // checkout's), By status (Running, Idle; rows name their space) or By machine (groupTerminals.js),
 // with the agents list's headers and guide lines. A header's click folds its group, and the view
 // menu's Collapse all folds them all (Expand all opens them); folds stay.
+// In By space and By machine, drag a terminal between two of its space's terminals to put it there
+// (an omnia.rank label on the terminal, groupTerminals.js); it can't leave its space.
 // The + beside the view button opens Run script: the package.json scripts of the shown space's project (the
 // focused folder's package and the ones above it, scripts.js), recent first; a click runs one in a
 // new tab of that space named after it, or goes to its terminal while it runs.
@@ -20,10 +22,11 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
-  panes, spaces, agents, focused, run, hc, exec, readTextFile, theme, shared, setShared, window, layout, openOverlay, closeOverlay, props, notify,
+  panes, spaces, agents, terminals, focused, run, hc, exec, readTextFile, theme, shared, setShared, settings, window, layout, openOverlay, closeOverlay, props, notify,
 } from "herdr";
 import { getTerminalRows, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS, mixHex, getSpaceFill } from "./running.js";
-import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, TERMINALS_LAYOUT_STORE } from "./groupTerminals.js";
+import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, getTerminalDrop, TERMINALS_LAYOUT_STORE } from "./groupTerminals.js";
+import { getRankLabels } from "./ranks.js";
 import { familyIcon, isOmniaIconsShown } from "./crewIcon.js";
 import { getSpaceStates } from "./crew.js";
 import { getPackageDirs, parsePackage, getPackageManager, getScriptCommand, getScriptShellCommand, getScriptList, addRecent, isScriptTitle } from "./scripts.js";
@@ -40,6 +43,11 @@ const FOLDED_PX = HEADER_PX + 1;
 const MONO_FONT = "Lilex";
 const PORTS_MS = 5_000;
 const STOP_KEY = "ctrl+c";
+// How far the pointer moves (px) before a press on a row becomes a drag, as in the agents list
+// (gh44-agents/drag.js): a smaller move stays a click.
+const DRAG_THRESHOLD = 4;
+// A dragged row's opacity, the agents list's.
+const DRAGGED_OPACITY = 0.4;
 const FALLBACK_SHELL = "/bin/sh";
 // A script's new pane is looked for this often, this many times, to give it the script's name.
 const NEW_PANE_MS = 200;
@@ -183,6 +191,23 @@ async function stopRunning({ terminal, name }) {
 
 const closeRunning = (pane) => run("pane.close", { pane });
 
+// Event positions are window px; layout is in script px.
+const zoom = () => Number(settings().zoom) || 1;
+
+// Sets the ranks a drop gave (the dragged terminal's, and any it had to rank too); says so when hc refuses.
+/** @param {{ ranks: { id: string, rank: number | null }[], name: string }} params */
+async function moveRunning({ ranks, name }) {
+  for (const change of getRankLabels(ranks)) {
+    try {
+      const r = await hc(["label", change.terminal, ...change.labels]);
+      if (r.code !== 0) throw new Error(r.stderr || r.stdout);
+    } catch (error) {
+      notify({ title: `Could not move ${name}`, body: `hc label ${change.terminal}: ${error}`.trim(), level: "error" });
+      return;
+    }
+  }
+}
+
 // The shown space's project: where its package.json files are looked for.
 function readProject() {
   const space = spaces().find((s) => s.active);
@@ -227,6 +252,11 @@ export default class Running extends View {
       return;
     }
     this.shells = {}; // machine ("" here) -> its login shell
+    this.press = null; // a left press on a row: { terminal, name, x, y } (window px), until its release
+    this.drag = null; // that press once it moved past DRAG_THRESHOLD: { terminal, name }
+    this.dropAt = null; // the slot under a drag: { key, space, line: { pane, edge }, isAllowed }
+    this.slotRows = new Map(); // each space group's rows as the list last drew them, by space: a drop reads them again
+    this.isJustDragged = false; // a drag just ended: the click its release makes on its row is no click
     // The folded groups' ids (groupTerminals.js), kept across restarts.
     try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
     // The run requests already there were for an earlier list.
@@ -477,17 +507,90 @@ export default class Running extends View {
   // tag when it is out of its space's group (isCross: By status). Grey = the focused terminal.
   /** @param {any} t @param {import("./running.js").RunningRow} r @param {{ isCross: boolean }} params */
   row(t, r, { isCross }) {
-    return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4).pr(10).mr(6).gap(9).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4).pr(10).mr(6).gap(9).items_center().rounded(6)
+      .when(!this.drag, (el) => el.cursor_pointer())
       // The selected row keeps its fill on hover, as in Spaces.
       .when(r.isFocused, (el) => el.bg(t.selected))
-      .when(!r.isFocused, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!r.isFocused && !this.drag, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(this.drag?.terminal === r.terminal, (el) => el.opacity(DRAGGED_OPACITY))
       .tooltip(`${r.spaceName} › ${r.tabName}${r.cwd ? ` · ${r.cwd}` : ""}`)
-      .on_click(() => run("pane.focus", { pane: r.pane }))
+      // A press may become a drag, except in By status (isCross), which has no order to change.
+      .on_mouse_down("left", (e) => {
+        this.isJustDragged = false;
+        if (!isCross) this.press = { terminal: r.terminal, name: r.title, x: e.position.x, y: e.position.y };
+      })
+      // A drag released on its own row is no click.
+      .on_click(() => {
+        const isDrag = Boolean(this.drag) || this.isJustDragged;
+        this.isJustDragged = false;
+        if (!isDrag) run("pane.focus", { pane: r.pane });
+      })
       .on_mouse_down("right", () => this.openMenu(r))
       .child(h_flex().w(ROW_ICON).flex_none().items_center().justify_center().child(programIcon(r.program, r.isFocused ? t.foreground : t.muted, r.isRunning)))
       .child(div().flex_1().min_w(0).truncate().text_size(ROW_TEXT).text_color(r.isFocused ? t.foreground : r.isRunning ? t.muted : t.dim).child(r.title))
       .children(this.portChips(t, r))
       .when(isCross, (el) => el.child(this.spaceTag(t, { space: r.space, name: r.spaceName, isCalm: !r.isFocused })));
+  }
+
+  // A row in a space's group (rows: the group's own, as shown) as a drag's slot: over its top half
+  // the dragged terminal drops before it, over its bottom half after it; an accent line on that
+  // edge shows where. Where getTerminalDrop moves nothing (its own place, another space's rows): no
+  // line, a not-allowed pointer.
+  /** @param {any} el @param {any} t @param {{ rows: import("./groupTerminals.js").LabeledRow[], index: number, pane: string, space: string }} target */
+  slotTarget(el, t, { rows, index, pane, space }) {
+    const at = this.drag && this.dropAt?.line?.pane === pane ? this.dropAt : null;
+    const edge = at?.isAllowed ? at.line.edge : null;
+    return el
+      .when(Boolean(this.drag), (e) => (this.dropAt?.isAllowed ? e.cursor_grabbing() : e.cursor_not_allowed()))
+      .when(edge !== null, (e) => e.child(div().absolute().left(12).right(6).h(2).rounded(1).bg(t.accent)
+        .when(edge === "top", (x) => x.top(-1))
+        .when(edge === "bottom", (x) => x.bottom(-1))))
+      .on_mouse_move((/** @type {import("gpui-kit").MouseMoveEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        const drag = this.drag;
+        if (!drag || !e.local_position || !e.bounds) return;
+        cx.stop_propagation();
+        const half = e.local_position.y < e.bounds.height / 2 ? "top" : "bottom";
+        const slot = half === "top" ? index : index + 1;
+        const key = `slot-${pane}-${half}`;
+        if (this.dropAt?.key === key) return;
+        const drop = getTerminalDrop({ rows, terminal: drag.terminal, slot });
+        this.dropAt = { key, space, line: { pane, edge: half }, isAllowed: drop.status === "move" };
+        cx.notify();
+      });
+  }
+
+  // Every pointer move in the window: a press becomes a drag once it moves past DRAG_THRESHOLD.
+  handleDragMove(e, cx) {
+    if (!this.press || this.drag) return;
+    if (Math.hypot(e.position.x - this.press.x, e.position.y - this.press.y) < DRAG_THRESHOLD * zoom()) return;
+    this.drag = { terminal: this.press.terminal, name: this.press.name };
+    cx.notify();
+  }
+
+  // The pointer is over the list but on no slot (a header, a By status row, the gap): nothing lit.
+  handleDragAway(cx) {
+    if (!this.drag || !this.dropAt) return;
+    this.dropAt = null;
+    cx.notify();
+  }
+
+  // The left button's release anywhere: over a slot, the drop is worked out again from its space's
+  // rows as the list shows them now (labels can change during the drag); a move moves it there.
+  handleDrop(cx) {
+    const drag = this.drag;
+    const at = this.dropAt;
+    this.press = null;
+    this.drag = null;
+    this.dropAt = null;
+    if (!drag) return;
+    this.isJustDragged = true;
+    cx.notify();
+    if (!at) return;
+    const rows = this.slotRows.get(at.space) ?? [];
+    const index = rows.findIndex((r) => r.pane === at.line.pane);
+    if (index < 0) return;
+    const drop = getTerminalDrop({ rows, terminal: drag.terminal, slot: at.line.edge === "top" ? index : index + 1 });
+    if (drop.status === "move") cx.spawn(async () => moveRunning({ ranks: drop.ranks, name: drag.name }));
   }
 
   // A space's tag: its name in a faint chip of its colour (the agents list's). Calm (not the focused
@@ -564,7 +667,8 @@ export default class Running extends View {
   header(t, g, { mark, isMachine = false }) {
     return h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
-      .cursor_pointer().hover((s) => s.bg(t.hover))
+      // A drag shows nothing on a header: no drop lands there.
+      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold({ id: g.id, cx }))
       .child(svg(icon(this.folded.has(g.id) ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
       .child(mark)
@@ -612,7 +716,12 @@ export default class Running extends View {
   groupTree(t, g) {
     const isOpen = !this.folded.has(g.id);
     const color = g.space ? this.spaceFill(t, g.space) : t.unknown;
-    const rows = () => g.rows.map((r) => this.node([this.row(t, r, { isCross: g.kind === "status" })], ROW_MID));
+    // A space's rows are slots for a drag (By space, By machine); By status has none.
+    const rows = () => g.rows.map((r, index) => {
+      const el = this.row(t, r, { isCross: g.kind === "status" });
+      return this.node([g.kind === "space" && g.space ? this.slotTarget(el, t, { rows: g.rows, index, pane: r.pane, space: g.space }) : el], ROW_MID);
+    });
+    if (g.kind === "space" && g.space) this.slotRows.set(g.space, g.rows);
     const inner = () => g.groups.map((sub) => this.node(this.groupTree(t, sub), HEADER_MID));
     switch (g.kind) {
       case "machine": return [this.header(t, g, { mark: this.machineMark(t, g), isMachine: true }), ...(isOpen ? [this.kids(inner(), { color })] : [])];
@@ -768,6 +877,7 @@ export default class Running extends View {
   listBody(t, { rows, groups, isCollapsed }) {
     if (isCollapsed) return rows.map((r) => this.compactRow(t, r));
     if (!rows.length) return [div().px(16).pt(6).text_size(12).text_color(t.dim).child("No terminals open. Shells and the programs you start in them show up here.")];
+    this.slotRows = new Map();
     return groups.flatMap((g) => this.groupTree(t, g));
   }
 
@@ -782,7 +892,9 @@ export default class Running extends View {
     // Each space's loudest live agent, for its Omnia icon's mark.
     this.spaceStates = getSpaceStates({ agents: agents() });
     fitRail("running", { weight: 1 });
-    const rows = getTerminalRows({ panes: panes(), spaces: spaces() });
+    // Each row with its terminal's labels: its rank orders it in its space (groupTerminals.js).
+    const labelsOf = new Map(terminals().map((x) => [String(x.address), x.labels ?? {}]));
+    const rows = getTerminalRows({ panes: panes(), spaces: spaces() }).map((r) => ({ ...r, labels: labelsOf.get(r.terminal) }));
     const layoutId = getTerminalsLayout(shared(TERMINALS_LAYOUT_STORE));
     const label = getLayoutChoices().find((c) => c.id === layoutId)?.label ?? "";
     const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
@@ -812,6 +924,13 @@ export default class Running extends View {
         .child(svg(icon("view")).size(14)));
     const body = this.listBody(t, { rows, groups, isCollapsed: collapsed });
     return v_flex().id("running-root").size_full().min_h(0).text_size(13)
+      .on_window_mouse_move((e, cx) => this.handleDragMove(e, cx))
+      .on_window_mouse_up("left", (_e, cx) => this.handleDrop(cx))
+      .on_mouse_move((_e, cx) => this.handleDragAway(cx))
+      // Anywhere a release does nothing: a not-allowed pointer.
+      .when(Boolean(this.drag), (el) => (this.dropAt?.isAllowed ? el.cursor_grabbing() : el.cursor_not_allowed()))
+      // Off the list: a release out there drops nowhere.
+      .on_hover((hovered, cx) => { if (!hovered) this.handleDragAway(cx); })
       .when(!collapsed, (el) => el.border_t(1).border_color(t.border))
       .when(collapsed, (el) => el.child(h_flex().h(9).flex_none().items_end().justify_center().child(div().w(16).h(1).bg(t.border))))
       .when(!collapsed, (el) => el.child(header))

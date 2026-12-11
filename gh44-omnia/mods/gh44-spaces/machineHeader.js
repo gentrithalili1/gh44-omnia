@@ -68,8 +68,9 @@ export const machineHeader = {
     return h_flex().id(`machine-${m ?? "local"}`).h(24).mt(2).flex_none().px(collapsed ? 0 : 8).pl(collapsed ? 0 : 10).gap(7).items_center().rounded(6)
       .text_size(13).text_color(t.muted)
       .when(collapsed, el => el.w(RAIL_CELL).justify_center().hover(s => s.bg(t.hover)).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${label.name} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : label.name))
-      .when(!collapsed, el => el.hover(s => s.bg(t.hover)))
-      .cursor_pointer()
+      // A space's drag shows nothing here: no drop lands on a header.
+      .when(!collapsed && !this.isDragging, el => el.hover(s => s.bg(t.hover)))
+      .when(!this.isDragging, el => el.cursor_pointer())
       .on_mouse_down("right", () => this.openMachineMenu(m))
       .on_click((_e, cx) => {
         if (collapsed && login) { run("app.settings", { section: "machines" }); return; }

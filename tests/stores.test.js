@@ -18,6 +18,7 @@ test("the shared keys keep their names", () => {
     nameLabel: "omnia.name",
     leadLabel: "omnia.lead",
     roleLabel: "omnia.role",
+    rankLabel: "omnia.rank",
     leadRole: "lead",
   });
 });

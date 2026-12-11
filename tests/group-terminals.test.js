@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds } from "../gh44-omnia/mods/gh44-running/groupTerminals.js";
+import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, getTerminalDrop } from "../gh44-omnia/mods/gh44-running/groupTerminals.js";
 
 const SPACES = [
   { id: "web", name: "frontend", machine: null, parent: null },
@@ -78,4 +78,32 @@ test("fold ids: every group and the groups inside it; a folded group only its ow
   assert.deepEqual(getTerminalFoldIds({ groups }), ["machine:local", "space:web", "space:wt", "space:api", "machine:vps", "space:box"]);
   assert.deepEqual(getTerminalFoldIds({ groups, folded: new Set(["space:web", "machine:vps"]) }), ["machine:local", "space:web", "space:api", "machine:vps"]);
   assert.deepEqual(getTerminalFoldIds({ groups: [] }), []);
+});
+
+const rankedRow = (pane, space, rank, isRunning = false) => ({ ...row(pane, space, isRunning), terminal: `t-${pane}`, labels: rank === null ? {} : { "omnia.rank": String(rank) } });
+
+test("By space and By machine order each space's terminals by omnia.rank, unranked after in today's order; By status keeps space order", () => {
+  const rows = [rankedRow("p1", "web", null), rankedRow("p2", "web", 2), rankedRow("p3", "web", 1), rankedRow("p4", "api", null, true), rankedRow("p5", "web", null, true)];
+  assert.deepEqual(shape(groupTerminals({ rows, layout: "space", spaces: SPACES, machines: MACHINES })), [
+    ["space:web", "frontend", 4, ["p3", "p2", "p1", "p5"], []],
+    ["space:api", "api", 1, ["p4"], []],
+  ]);
+  assert.deepEqual(shape(groupTerminals({ rows, layout: "machine", spaces: SPACES, machines: MACHINES }))[0][4][0], ["space:web", "frontend", 4, ["p3", "p2", "p1", "p5"], []]);
+  assert.deepEqual(shape(groupTerminals({ rows, layout: "status", spaces: SPACES, machines: MACHINES })), [
+    ["status:running", "Running", 2, ["p4", "p5"], []],
+    ["status:idle", "Idle", 3, ["p1", "p2", "p3"], []],
+  ]);
+});
+
+test("dragging a terminal between two of its space's terminals ranks it there; beside itself nothing moves", () => {
+  const rows = [rankedRow("p1", "web", 1), rankedRow("p2", "web", 2), rankedRow("p3", "web", 3)];
+  assert.deepEqual(getTerminalDrop({ rows, terminal: "t-p3", slot: 1 }), { status: "move", ranks: [{ id: "t-p3", rank: 1.5 }] });
+  assert.deepEqual(getTerminalDrop({ rows, terminal: "t-p2", slot: 2 }), { status: "same" });
+  const unranked = [rankedRow("p1", "web", null), rankedRow("p2", "web", null)];
+  assert.deepEqual(getTerminalDrop({ rows: unranked, terminal: "t-p1", slot: 2 }), { status: "move", ranks: [{ id: "t-p2", rank: 1 }, { id: "t-p1", rank: 2 }] });
+});
+
+test("a terminal can't be dropped among another space's terminals", () => {
+  const rows = [rankedRow("p1", "web", 1), rankedRow("p2", "web", 2)];
+  assert.deepEqual(getTerminalDrop({ rows, terminal: "t-p9", slot: 1 }), { status: "otherSpace" });
 });

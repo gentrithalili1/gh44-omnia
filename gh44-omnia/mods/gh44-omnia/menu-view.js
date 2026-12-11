@@ -52,6 +52,7 @@ const WHERE_OPTIONS = [
   { id: "here", label: "This space", icon: "play", isWorktree: false },
 ];
 const MENU_WIDTH = 240;
+const MENU_CENTERED_EXTRA_WIDTH = 120;
 // The Filters popover is frameless and this big; its visible box grows with the open section.
 const FILTER_POPOVER_WIDTH = 260;
 const FILTER_POPOVER_HEIGHT = 580;
@@ -136,6 +137,11 @@ export function openMenu(menu) {
     });
     return;
   }
+  // A menu opened from the command palette has no button to open under: it opens centered.
+  if (menu.isCentered) {
+    openOverlay({ mod: "gh44-omnia", kind: "dialog", width: MENU_WIDTH + MENU_CENTERED_EXTRA_WIDTH, height, props: { menu: { ...menu, height } } });
+    return;
+  }
   openOverlay({ mod: "gh44-omnia", kind: "popup", width: MENU_WIDTH, height, at: menuSpot({ anchor, align, width: MENU_WIDTH }), props: { menu: { ...menu, anchor, height } } });
 }
 
@@ -149,13 +155,14 @@ export class MenuViewMethods {
 
   // An action row gets a leading `actionIcon`; a choice row (`isChecked` set) gets a leading checkbox.
   // isDisabled: dimmed, not clickable and skipped by ↑/↓. isLoading: a spinner in place of the icon.
-  // onEdit, onRemove: a trailing ✎ and ✕, like a saved filter set's rename and delete.
+  // onEdit, onRemove: a trailing ✎ and ✕, like a saved filter set's rename and delete. trailingCheck: a ✓ after the label.
   /**
    * @param {{ id: string, label: string, actionIcon?: string | null, iconColor?: string | null, isChecked?: boolean | null,
    *   onClick: (cx: import("gpui-kit").Context) => void, scroll?: { handle: any, index: number } | null, isDisabled?: boolean, isLoading?: boolean,
-   *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null }} params
+   *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null,
+   *   optionIcon?: string | null, trailingCheck?: boolean | null }} params
    */
-  menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null }) {
+  menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null, trailingCheck = null }) {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(MENU_ROW_PADDING).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
@@ -173,6 +180,7 @@ export class MenuViewMethods {
       .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(MENU_ICON_SIZE).flex_none().text_color(iconColor ?? t.dim)))
       .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
+      .when(trailingCheck === true, (el) => el.child(svg(icon("check")).size(MENU_ICON_SIZE).flex_none().text_color(t.accent)))
       // The key that starts it on the selected row.
       .when(Boolean(hint), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(hint)))
       .when(Boolean(onEdit), (el) => el.child(div().id(`${id}-edit`).size(ROW_BUTTON_SIZE).flex_none().flex().items_center().justify_center().rounded(4)
@@ -234,9 +242,17 @@ export class MenuViewMethods {
     const firstIndex = this.menuItems.length;
     return options.map((o, i) => {
       const isChecked = def.isMulti ? value.includes(o.value) : value === o.value;
+      // A plain list (the repo picker): names only, a check after the picked one.
+      if (def.isPlain) {
+        return this.menuRow({
+          id: `opt-${def.field}-${o.value}`, label: o.label, trailingCheck: isChecked,
+          scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
+          onClick: () => { patchFilters({ store, patch: { [def.field]: o.value } }); this.closeMenu(); },
+        });
+      }
       return this.menuRow({
         // The list's own children: a group title (in a combined menu) may sit before them.
-        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked, optionIcon: o.icon ?? null, iconColor: o.iconColor ?? null,
+        id: `opt-${def.field}-${o.value}`, label: o.label, isChecked, optionIcon: o.icon ?? null, iconColor: o.iconColor ?? null, 
         avatarLogin: PEOPLE_FIELDS.includes(def.field) && o.value !== NO_ASSIGNEE ? o.value : null,
         scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
         onClick: () => {

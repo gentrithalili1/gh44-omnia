@@ -432,7 +432,16 @@ export class SettingsView {
     switch (this.sectionId) {
       case "general": return this.generalGroups(settings);
       case "github":
-        return this.skillGroups({ ...SKILL_TABS[0], skills: settings.skills });
+        return [
+          bay({
+            title: "Repo", description: "Which repo's PRs the GitHub tab shows. Pick another from the repo name above the list.",
+            children: [toggleRow({
+              id: "follow-space", label: "Follow the active space", help: settings.shouldFollowSpace ? "Switching space loads its repo." : "The repo you picked stays until you pick another.",
+              isOn: settings.shouldFollowSpace, onToggle: () => this.patchSettings({ shouldFollowSpace: !settings.shouldFollowSpace }),
+            })],
+          }),
+          ...this.skillGroups({ ...SKILL_TABS[0], skills: settings.skills }),
+        ];
       case "linear":
         return [
           bay({ title: "API key", description: "Your personal Linear key. It stays on this machine, readable only by you.", children: this.linearAccountRows() }),

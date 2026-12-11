@@ -125,7 +125,7 @@ export class RowDetailsDialog {
       .child(svg(icon(iconName)).size(11).flex_none().text_color(iconColor));
   }
 
-  // A PR's or ticket's pages: [GitHub  Open in GitHub  ↗].
+  // A PR's or ticket's pages: [GitHub  Open on GitHub  ↗].
   pageRows() {
     const t = theme();
     return getMorePages(this.details).map((link) => this.actionRow({ id: link.label, iconName: link.icon, iconColor: t.muted, onClick: (cx) => cx.open_url(link.url) })

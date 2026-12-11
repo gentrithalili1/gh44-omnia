@@ -14,7 +14,7 @@ The layout's **Omnia panel** (the `gh44-omnia` mod) lists your tickets and PRs. 
 
 Pick the skills in the panel's ⚙ settings: your own, or the gh44 ones from [gh44-brain](https://github.com/gentrithalili1/gh44-brain). A row without an installed skill shows `open`, which opens the PR or ticket.
 
-A repo can bring its own skills. With a terminal in the repo focused, **+ Add skill** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
+A repo can bring its own skills. With a terminal in the repo focused, **+ Add action** also lists the repo's `.claude/skills` and `.claude/commands/*.md`, tagged with the repo's name. Rows offer a repo skill, its key and its case default only while that repo is focused.
 
 The **Overview** tab follows the focused agent. Its header shows two lines under the tab and branch. The goal comes from one haiku run over your last prompts, made again only when the task changes. The live line, made without AI, says what the agent does this moment ("Editing context/view.js", "Running tests", "Waiting on omnia-rule-hook"), the question it needs you for, or "Idle · last: ..." with what it finished. A spinner shows only while it works. Below it are your prompts and the agent's links.
 
@@ -26,14 +26,14 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 ### Omnia icons
 
-⚙ settings › General › Icons › **Use Omnia icons** (off by default) draws every agent's state the same way, whatever its program: in the agents list, the tab bar, the spaces list and the needs-you tile. Two styles:
+⚙ settings › General › Sidebar › **Omnia icons** (off by default) draws every agent's state the same way, whatever its program: in the agents list, the tab bar, the spaces list and the needs-you tile. Two styles:
 
 - **Minimalist** (default): a solid status disc that reads at the sidebar's 16px. A muted ring (idle), a blue arc spinning around a dot (working), a pulsing orange disc with a ! (needs you), a green disc with a check (done), a red disc with an x (error), a dashed ring (closed).
 - **Astronaut**: a small Pilot with a round white helmet, a navy visor and a periwinkle suit. Its face and one solid badge bottom right, set in a cutout of the helmet, show its state: still with open eyes, no badge (idle), eyes down on the work with a blue spinning badge (working), wide eyes, hopping, with an orange ! (needs you), happy ^^ eyes and a green check until you look (done), >< eyes, head tilted and jittering, with a red x (error), idle's face in greys with a gray minus, still (closed). A sub-agent is the same Pilot without its suit.
 
 A lead wears a gold crown in both styles. A space's mark is a rounded square in its color with a white mark for its loudest live agent (needs you, error, working, done, idle, or none without agents): a ring in Minimalist, the same ring on a navy console screen in Astronaut. The other marks become a plain set: laptop and server for machines, a git branch for worktrees, git-style PR icons, a terminal for shells, a crown for Leads, a crossed-out crown for No lead, and link, ticket and thread icons. Off, every icon is as before. `herdr-app do gh44-omnia.omnia-icons` flips it.
 
-The same section sets the style (Minimalist or Astronaut); it applies at once. **Preview**, beside the switch, opens the Omnia icons dialog: every state as an agent, a lead and a sub-agent, a list sample, the other icons, and the same options. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Icons section.
+**Preview…**, beside the switch, opens the Omnia icons dialog, where you pick the style (Minimalist or Astronaut); it applies at once. The dialog shows every state as an agent, a lead and a sub-agent, a list sample and the other icons. `herdr-app do gh44-omnia.omnia-icons-preview` opens it; `herdr-app do gh44-omnia.settings-icons` opens General at the Sidebar section.
 
 The art is in `gh44-omnia/mods/gh44-agents/icons/omnia/`: after editing a master `.svg`, `node tools/size-omnia-icons.mjs` redraws its per-size copies (stroke widths kept constant across sizes).
 
@@ -74,7 +74,7 @@ Run it again any time: each question starts from what is set. `--yes` asks nothi
 
 ### Updates
 
-The panel checks for a new release once a day. When one is out, a notification says so and ⚙ settings › General › Updates shows an **Update** button. It replaces the mods; your layout, keys and settings stay as they are.
+The panel checks for a new release once a day. When one is out, a notification says so and ⚙ settings › General › gh44-omnia shows an **Update** button. It replaces the mods; your layout, keys and settings stay as they are.
 
 ## Develop
 

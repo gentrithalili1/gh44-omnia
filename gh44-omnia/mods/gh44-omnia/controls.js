@@ -286,6 +286,16 @@ export const fieldBox = ({ id, input, isFocused, iconName = null, trailing = nul
     .when(trailing !== null, (el) => el.child(div().w(1).h_full().bg(t.border)).child(trailing));
 };
 
+// A flat action at a field's trailing end, such as Cancel: the field's full height, no border of its own.
+/** @param {{ id: string, label: string, onClick: () => void }} params */
+export const fieldAction = ({ id, label, onClick }) => {
+  const t = theme();
+  return h_flex().id(id).h_full().px(10).flex_none().items_center().text_size(12).text_color(t.muted).cursor_pointer()
+    .hover((s) => s.text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
+    .child(label);
+};
+
 // A link line, accent, opening a URL.
 /** @param {{ id: string, label: string, url: string }} params */
 export const linkLine = ({ id, label, url }) => {

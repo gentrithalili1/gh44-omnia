@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, notify, shared, pickFolder } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
-  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, segmented, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
+  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, segmented, statusLine, listTag, keyCell, keyCellEditing, fieldBox, fieldAction, linkLine, holderStrip,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
 import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons } from "./actions.js";
@@ -787,7 +787,7 @@ export class SettingsView {
         id: `skill-add-${tab}`, isFocused: this.focusedInput === "addSkill", iconName: "search",
         input: Input.new(this.addSkillInput).flex_1().text_size(12).text_color(t.foreground),
         trailing: div().on_mouse_down("left", stop)
-          .child(button({ id: `skill-add-cancel-${tab}`, label: "Cancel", variant: "ghost", onClick: () => { this.addingTab = null; this.focusPanel(); } })),
+          .child(fieldAction({ id: `skill-add-cancel-${tab}`, label: "Cancel", onClick: () => { this.addingTab = null; this.focusPanel(); } })),
       }),
       v_flex().flex_none().p(3).gap(1).rounded(6).border(1).border_color(t.border).bg(t.popover)
         .children(suggestions.map((c) => option({

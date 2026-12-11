@@ -113,7 +113,7 @@ export async function uninstallGh44Omnia() {
   }
 }
 
-// Settings › General › Icons' "Use Omnia icons": flips it for every mod that draws agents (crew.js).
+// Settings › General › Sidebar's "Omnia icons": flips it for every mod that draws agents (crew.js).
 export function toggleOmniaIcons() {
   setShared(OMNIA_ICONS_STORE, getToggledOmniaIcons(shared(OMNIA_ICONS_STORE)));
 }

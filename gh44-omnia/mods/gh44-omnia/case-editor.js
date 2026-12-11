@@ -8,7 +8,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, shared, openOverlay, closeOverlay, run } from "herdr";
 import { icon, palette, splitButtonLook, MONO_FONT, SPLIT_BUTTON_HEIGHT } from "./ui.js";
 import {
-  controlRow, switchMark, actionChip, selectButton, button, iconButton, listTag, fieldBox, holderStrip, dialogHeader, dialogSection, dialogFooter, toneText,
+  controlRow, switchMark, actionChip, selectButton, button, iconButton, listTag, fieldBox, holderStrip, dialogHeader, dialogSection, dialogFooter, toneText, fieldAction,
   toDialogHeight, DIALOG_SECTION_CHROME_HEIGHT, DIALOG_WIDTH,
 } from "./controls.js";
 import {
@@ -66,7 +66,7 @@ const TAB_LABEL = { github: "GitHub", linear: "Linear", oncall: "On-call" };
 /** @type {Record<Tab, string>} */
 const OPENS = { github: "opens the PR", linear: "opens the ticket", oncall: "opens the report" };
 /** @type {Record<Tab, { label: string, icon: string }>} */
-const OPEN_LINK = { github: { label: "Open in GitHub", icon: "github" }, linear: { label: "Open in Linear", icon: "linear" }, oncall: { label: "Open the report", icon: "oncall" } };
+const OPEN_LINK = { github: { label: "Open on GitHub", icon: "github" }, linear: { label: "Open in Linear", icon: "linear" }, oncall: { label: "Open the report", icon: "oncall" } };
 /** @type {Record<Tab, { id: Situation, label: string }[]>} */
 const SITUATIONS = { github: GITHUB_SITUATIONS, linear: LINEAR_SITUATIONS, oncall: ONCALL_SITUATIONS };
 // Where a case can run, per tab: a PR has no branch to make a worktree from and runs in a
@@ -481,7 +481,7 @@ export class CaseEditorDialog {
     return [
       fieldBox({
         id: "case-add", isFocused: true, iconName: "search", input: Input.new(this.addInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: button({ id: "case-add-cancel", label: "Cancel", variant: "ghost", onClick: () => { this.isAdding = false; } }),
+        trailing: fieldAction({ id: "case-add-cancel", label: "Cancel", onClick: () => { this.isAdding = false; } }),
       }),
       ...suggestions.map((c) => h_flex().id(`case-add-${c.name}`).h(26).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer()
         .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))

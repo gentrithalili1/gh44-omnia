@@ -68,7 +68,7 @@ export const NUDGE_ENTRY = "(nudge)";
 /** @typedef {"open" | "checks" | "conflicts" | "nudge"} LinkEntryId */
 /** @type {{ id: LinkEntryId, name: string, label: string, short: string, icon: string }[]} */
 export const LINK_ENTRIES = [
-  { id: "open", name: OPEN_ENTRY, label: "Open in GitHub", short: "GitHub", icon: "github" },
+  { id: "open", name: OPEN_ENTRY, label: "Open on GitHub", short: "GitHub", icon: "github" },
   { id: "checks", name: CHECKS_ENTRY, label: "Open checks", short: "checks", icon: "link" },
   { id: "conflicts", name: CONFLICTS_ENTRY, label: "Open conflicting files", short: "conflicts", icon: "link" },
   { id: "nudge", name: NUDGE_ENTRY, label: "Nudge reviewers", short: "nudge", icon: "link" },

@@ -21,13 +21,28 @@ export const isOmniaIconsShown = () => hasArt === true && isOmniaIconsOn(shared(
 const UNITS = 16;
 const HIDDEN = "transparent";
 
+// The whole number nearest `value` that is even (parity 0) or odd (parity 1).
+/** @param {{ value: number, parity: number }} params */
+const snapToParity = ({ value, parity }) => {
+  const below = Math.floor(value);
+  const base = below % 2 === parity ? below : below - 1;
+  return value - base <= 1 ? base : base + 2;
+};
+
 // One layer at a pixel size, in its colour, with its loops: the first on the svg, a second (a
 // diagonal's top) on a wrapper the same size.
 /** @param {{ layer: import("./crew.js").CrewLayer, px: number, color: string }} params */
 const drawLayer = ({ layer: l, px, color }) => {
   const unit = px / UNITS;
-  const box = l.box ? l.box.size * unit : px;
-  const at = { left: l.box ? l.box.left * unit : 0, top: l.box ? l.box.top * unit : 0 };
+  const exactBox = l.box ? l.box.size * unit : px;
+  const exactAt = { left: l.box ? l.box.left * unit : 0, top: l.box ? l.box.top * unit : 0 };
+  // A spinning layer turns on whole pixels: a fractional box (a space's 4/3 ring is 21.33 at 16)
+  // shimmers as it rotates. Snapped around the same centre, its size keeps the frame's parity.
+  const isSpinning = l.motions.some((m) => m.prop === "spin");
+  const box = isSpinning ? snapToParity({ value: exactBox, parity: Math.round(px) % 2 }) : exactBox;
+  const at = isSpinning
+    ? { left: Math.round(exactAt.left + (exactBox - box) / 2), top: Math.round(exactAt.top + (exactBox - box) / 2) }
+    : exactAt;
   /** @param {any} el @param {import("./crew.js").CrewMotion} m @param {{ left: number, top: number }} pos */
   const move = (el, m, pos) => {
     switch (m.prop) {

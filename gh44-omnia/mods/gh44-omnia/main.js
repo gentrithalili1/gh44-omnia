@@ -13,7 +13,7 @@ import {
 } from "./ui.js";
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
-import { getFittingCount, getChipWidth, doTabsFit, CHIP_MAX_WIDTH } from "./label-fit.js";
+import { getFittingCount, getChipWidth, getMetaTextWidth, doTabsFit, CHIP_MAX_WIDTH } from "./label-fit.js";
 import { getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG } from "./row-details.js";
 import { CaseEditorDialog, CASE_EDITOR_DIALOG, openCaseEditor } from "./case-editor.js";
@@ -79,6 +79,8 @@ const BAR_BUTTON_SIZE = 28;
 const SEARCH_HEIGHT = 28;
 // A filter chip under the search box, and a meta chip on a strip.
 const CHIP_HEIGHT = 20;
+// A row's corner radius.
+const STRIP_RADIUS = 6;
 // Every block's left edge: rows, group headers, notes, the search block, the first tab's underline.
 const EDGE = GUTTER - 4;
 // A tab's own side padding; the tab bar starts that much before EDGE, so the underline lines up.
@@ -93,6 +95,8 @@ const HOVER_CARD_WIDTH = 300;
 // A label chip's color dot and the gap after it; an avatar chip's gap after the picture.
 const LABEL_DOT_WIDTH = 11;
 const AVATAR_CHIP_GAP = 4;
+// The extra space between the plain meta text and the first label chip.
+const LABELS_GAP = 4;
 const HOVER_CARD_DELAY_MS = 200;
 
 // The groups set to start collapsed are collapsed once per app run.
@@ -427,7 +431,7 @@ export default class Hub extends View {
           .on_click(() => patchFilters({ store, patch: { [c.field]: defaultsFor(store)[c.field] } }))
           .child(svg(icon("x")).size(11)));
     };
-    return h_flex().id(`chips-row-${tabOfStore(store)}`).gap(4).items_center().overflow_x_scrollbar()
+    return h_flex().id(`chips-row-${tabOfStore(store)}`).h(CHIP_HEIGHT).flex_none().gap(4).items_center().overflow_x_scrollbar()
       .children(chips.map(chip));
   }
 
@@ -458,6 +462,22 @@ export default class Hub extends View {
       .child(svg(icon("filter")).size(13))
       .child("Filters")
       .when(isOn, (el) => el.child(div().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(String(count))));
+  }
+
+  // A plain meta item (a ref): muted text; with a url it opens that page on click and underlines on
+  // hover (onOpen, when given, opens it instead).
+  metaText({ id, label, tip = null, isMono = false, url = null, onOpen = null }) {
+    const t = theme();
+    return div().id(`meta-${id}`).flex_none().max_w(CHIP_MAX_WIDTH).truncate().text_size(11).text_color(t.muted)
+      .when(isMono, (el) => el.font_family(MONO_FONT))
+      .when(Boolean(tip), (el) => el.tooltip(tip))
+      .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground).underline())
+        .on_mouse_down("left", stop).on_click((_e, cx) => {
+          cx.stop_propagation();
+          if (onOpen) onOpen(cx);
+          else cx.open_url(url);
+        }))
+      .child(label);
   }
 
   // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page
@@ -496,38 +516,44 @@ export default class Hub extends View {
     return name ? `${name} (${login})` : login;
   }
 
-  // A strip's one meta line: every item a chip, left to right (the author, the refs, the facts, the
-  // labels), in importance order. As many as fit show; the rest show as "+N", and hovering it shows them.
+  // A strip's one meta line, left to right in importance order: the author, the refs and the facts
+  // as plain text joined by "·", then the labels as chips. As many as fit show; the rest show as
+  // "+N", and hovering it shows them.
   /** @param {{ id: string, refs: { text: string, url: string | null, tip: string, onOpen?: (cx: import("gpui-kit").Context) => void }[], facts: string[], labels?: string[], labelColors?: Record<string, string>, author?: { login: string, tip: string } | null }} params */
   metaLine({ id, refs, facts, labels = [], labelColors = {}, author = null }) {
     const t = theme();
     const colors = palette(t);
     /** @param {import("./row-action.js").FactPart} part */
     const toColor = (part) => (part.tone ? colors[part.tone] ?? t.dim : t.muted);
-    /** @typedef {{ key: string, width: number, render: () => any }} MetaChip */
-    /** @type {MetaChip[]} */
-    const chips = [
+    /** @typedef {{ key: string, text: string, extra?: number, render: () => any }} MetaText */
+    /** @type {MetaText[]} */
+    const texts = [
       ...(author ? [{
-        key: "author", width: getChipWidth({ text: author.login, extra: AVATAR_SIZE + AVATAR_CHIP_GAP }),
+        key: "author", text: author.login, extra: AVATAR_SIZE + AVATAR_CHIP_GAP,
         render: () => personChip({ id: `${id}-author`, login: author.login, tip: author.tip }),
       }] : []),
       ...refs.map((r) => ({
-        key: `ref-${r.text}`, width: getChipWidth({ text: r.text }),
-        render: () => this.chip({ id: `${id}-ref-${r.text}`, label: r.text, isMono: true, tip: r.tip, url: r.url, onOpen: r.onOpen ?? null }),
+        key: `ref-${r.text}`, text: r.text,
+        render: () => this.metaText({ id: `${id}-ref-${r.text}`, label: r.text, isMono: true, tip: r.tip, url: r.url, onOpen: r.onOpen ?? null }),
       })),
-      ...facts.map((fact) => {
-        const parts = getFactParts(fact);
-        return {
-          key: `fact-${fact}`, width: getChipWidth({ text: fact }),
-          render: () => this.chip({
-            id: `${id}-fact-${fact}`,
-            content: () => h_flex().gap(4).children(parts.map((part) => div().whitespace_nowrap().text_color(toColor(part)).child(part.text))),
-          }),
-        };
-      }),
-      ...labels.map((name) => ({
-        key: `label-${name}`, width: getChipWidth({ text: name, extra: LABEL_DOT_WIDTH }),
-        render: () => this.chip(this.labelChip({ id: `${id}-label-${name}`, name, color: labelColors[name] })),
+      ...facts.map((fact) => ({
+        key: `fact-${fact}`, text: fact,
+        render: () => h_flex().flex_none().gap(4).text_size(11)
+          .children(getFactParts(fact).map((part) => div().whitespace_nowrap().text_color(toColor(part)).child(part.text))),
+      })),
+    ];
+    const separator = () => div().flex_none().text_size(11).text_color(t.dim).child("·");
+    /** @typedef {{ key: string, width: number, render: (isFirst: boolean) => any }} MetaChip */
+    /** @type {MetaChip[]} */
+    const chips = [
+      ...texts.map((item, i) => ({
+        key: item.key, width: getMetaTextWidth({ text: item.text, extra: item.extra ?? 0, hasSeparator: i > 0 }),
+        render: (/** @type {boolean} */ isFirst) => (isFirst ? item.render() : h_flex().flex_none().gap(4).items_center().child(separator()).child(item.render())),
+      })),
+      ...labels.map((name, i) => ({
+        key: `label-${name}`, width: getChipWidth({ text: name, extra: LABEL_DOT_WIDTH }) + (i === 0 && texts.length > 0 ? LABELS_GAP : 0),
+        render: (/** @type {boolean} */ isFirst) => this.chip(this.labelChip({ id: `${id}-label-${name}`, name, color: labelColors[name] }))
+          .when(i === 0 && !isFirst, (el) => el.ml(LABELS_GAP)),
       })),
     ];
     // Unmeasured (the first frame): all show, and the line clips until its width is known.
@@ -535,7 +561,7 @@ export default class Hub extends View {
     const count = width === undefined ? chips.length : getFittingCount({ widths: chips.map((c) => c.width), width });
     const hidden = chips.slice(count);
     const card = () => h_flex().max_w(HOVER_CARD_WIDTH).p(6).gap(4).flex_wrap().rounded(8).bg(t.popover).border(1).border_color(t.border)
-      .children(hidden.map((c) => c.render()));
+      .children(hidden.map((c) => c.render(true)));
     return h_flex().id(`${id}-meta`).w_full().min_w(0).gap(4).items_center().overflow_hidden()
       .on_size_change((size, cx) => {
         const next = toLogicalPx(size.width);
@@ -543,7 +569,7 @@ export default class Hub extends View {
         this.metaWidths.set(id, next);
         cx.notify();
       })
-      .children(chips.slice(0, count).map((c) => c.render()))
+      .children(chips.slice(0, count).map((c, i) => c.render(i === 0)))
       .when(hidden.length > 0, (el) => el.child(HoverCard.new(`${id}-meta-card`).open_delay(HOVER_CARD_DELAY_MS).anchor("top_left")
         .trigger(this.chip({ id: `${id}-more`, label: `+${hidden.length}` })).content(card())));
   }
@@ -564,7 +590,8 @@ export default class Hub extends View {
     const isClickOpening = getPanelSettings().rowClick === "details";
     // While rows are picked a click toggles: the row shows as clickable then too.
     const isClickable = isClickOpening || Boolean(select?.isBoxShown);
-    const rowBorder = isSelected ? t.input : t.border;
+    // Selected or picked: a light accent tint and border.
+    const isTinted = isSelected || isPicked;
     /** @param {{ modifiers: import("gpui-kit").Modifiers, isOnBox: boolean, cx: import("gpui-kit").Context }} params */
     const handleClick = ({ modifiers, isOnBox, cx }) => {
       this.handle.focus();
@@ -588,13 +615,15 @@ export default class Hub extends View {
         : svg(icon(holder.icon)).size(HOLDER_GLYPH_SIZE).text_color(look.glyph);
     };
     const holderTip = select?.isBoxShown ? [isPicked ? "Deselect" : "Select", holder.tip].filter(Boolean).join(" · ") : holder.tip;
-    return h_flex().id(`row-${id}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(6).overflow_hidden()
-      .bg(isPicked ? pickedLook.bg : t.popover).border(1).border_color(isPicked ? pickedLook.border : rowBorder)
+    return h_flex().id(`row-${id}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(STRIP_RADIUS).overflow_hidden()
+      .bg(isTinted ? pickedLook.bg : t.popover).border(1).border_color(isTinted ? pickedLook.border : t.border)
       // A click opens the row's details, or toggles it while rows are picked: it shows as clickable.
-      .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.bg(isPicked ? pickedLook.hoverBg : t.hover)))
+      .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.bg(isTinted ? pickedLook.hoverBg : t.hover)))
       .when(select !== null, (el) => el.on_hover((isHovered, cx) => select?.onHover({ isHovered, cx })))
       .on_click((e, cx) => handleClick({ modifiers: e.modifiers, isOnBox: false, cx }))
       .child(div().id(`holder-${id}`).w(HOLDER_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(look.bg)
+        // The row's corners inside its border on the left, square where it meets the body.
+        .rounded_l(STRIP_RADIUS - 1).rounded_r(0)
         .when(Boolean(holderTip), (el) => el.tooltip(holderTip ?? ""))
         .when(select !== null, (el) => el.on_click((e, cx) => { cx.stop_propagation(); handleClick({ modifiers: e.modifiers, isOnBox: true, cx }); }))
         .child(getHolderGlyph()))
@@ -688,8 +717,8 @@ export default class Hub extends View {
     /** @template {import("gpui-kit").Element} E @param {E} el @returns {E} */
     const pulse = (el) => el.bg(t.raised).loop("opacity", { from: 0.4, to: 1, period: SKELETON_PULSE_MS });
     return v_flex().pt(10).children(Array.from({ length: SKELETON_ROWS }, (_, i) =>
-      h_flex().id(`sk-${i}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(6).overflow_hidden().border(1).border_color(t.border).bg(t.popover)
-        .child(pulse(div().w(HOLDER_WIDTH).flex_none().self_stretch()))
+      h_flex().id(`sk-${i}`).flex_none().mx(EDGE).mb(4).min_h(STRIP_MIN_HEIGHT).rounded(STRIP_RADIUS).overflow_hidden().border(1).border_color(t.border).bg(t.popover)
+        .child(pulse(div().w(HOLDER_WIDTH).flex_none().self_stretch().rounded_l(STRIP_RADIUS - 1).rounded_r(0)))
         .child(v_flex().flex_1().min_w(0).px(10).py(6).gap(6).justify_center()
           .child(pulse(div().h(10).w(`${SKELETON_TITLE_PERCENT}%`).rounded(4)))
           .child(pulse(div().h(8).w(`${SKELETON_META_PERCENT}%`).rounded(4))))

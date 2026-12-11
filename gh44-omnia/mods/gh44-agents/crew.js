@@ -1,4 +1,4 @@
-// Omnia icons: Settings › General › Icons' "Use Omnia icons". On, every agent shows its state in one of two
+// Omnia icons: Settings › General › Sidebar's "Omnia icons". On, every agent shows its state in one of two
 // styles: Minimalist (a solid status disc, the default) or Astronaut (a small Pilot whose
 // eyes, pose and one badge bottom right tell its state), and the other marks join a plain set (machine,
 // space, worktree, PR, terminal, link...); off, each agent shows its program's icon with a status badge, as before. The

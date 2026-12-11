@@ -145,7 +145,7 @@ function toggleSectionFold() {
   run("layout.resize", { id: BLOCK_ID, px: FOLDED_PX });
 }
 
-// Settings › General › Icons' "Use Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
+// Settings › General › Sidebar's "Omnia icons" (crew.js, a copy of gh44-agents'): a shell is the comms console.
 const isCrewOn = () => isOmniaIconsShown();
 // With Omnia icons a row's terminal takes the row tier and its space the inline tier (crew.js CREW_TIERS).
 

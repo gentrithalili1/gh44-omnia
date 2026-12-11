@@ -50,7 +50,7 @@ export const CLOSED_VIEW_KEY = "closedView";
 export const CLOSED_HIDDEN_KEY = "closedHidden";
 // A closed agent's Undo toast command ("undo-close-<id>").
 export const UNDO_CLOSE_COMMAND = "undo-close-";
-// Settings › General › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
+// Settings › General › Sidebar's "Omnia icons": every agent is an Omnia icon (crew.js).
 export const isCrewOn = () => isOmniaIconsShown();
 // A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
 export const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);

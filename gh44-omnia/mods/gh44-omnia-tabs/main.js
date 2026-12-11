@@ -286,7 +286,7 @@ export default class Tabs extends View {
     const button = (id, icon, label, action, round = false, size = round ? 22 : 28) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
       .rounded(round ? size / 2 : 6).when(round, el => el.bg(t.raised)).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .accessibility_label(label).tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);
-    // Settings › General › Icons' "Use Omnia icons": an agent's tab shows its Omnia icon in its state, in
+    // Settings › General › Sidebar's "Omnia icons": an agent's tab shows its Omnia icon in its state, in
     // place of its program's icon and the status spinner or dot.
     const isCrew = isOmniaIconsShown();
     const item = (c, i) => {

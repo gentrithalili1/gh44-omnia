@@ -349,8 +349,9 @@ export const getSpaceStates = ({ agents }) => {
   return states;
 };
 
-// The white mark on a space's square: a ring in both styles (faint idle, an arc spinning working, pulsing
-// needs you, a tick done, an x error, dashed none). Astronaut draws it on a navy console screen.
+// The white mark on a space's square: a ring in both styles (faint idle, an arc spinning working, a
+// blinking ! needs you like an agent's, a tick done, an x error, dashed none). Astronaut draws it on a
+// navy console screen.
 /** @param {{ state: SpaceState, style: CrewStyle }} params @returns {CrewLayer[]} */
 const getSpaceMark = ({ state, style }) => {
   const white = (/** @type {string} */ name, /** @type {Partial<CrewLayer>} */ rest = {}) => layer(name, { tone: "white", ...rest });
@@ -359,7 +360,7 @@ const getSpaceMark = ({ state, style }) => {
     switch (state) {
       case "idle": return [white("space-ring-idle", { opacity: 0.7 })];
       case "working": return [white("space-ring-idle", { opacity: 0.3 }), white("space-ring-arc", { motions: [spin(1100)] })];
-      case "needs": return [white("space-ring-needs", { motions: [loop("opacity", 0.2, 1, 700)] })];
+      case "needs": return [white("space-ring-bang", { motions: [RING_PULSE] })];
       case "done": return [white("space-ring-tick")];
       case "error": return [white("space-ring-x")];
       case "none": return [white("space-ring-none", { opacity: 0.35 })];

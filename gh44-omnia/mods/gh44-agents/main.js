@@ -10,7 +10,7 @@
 // under that lead, or onto a group header to take it out (leads.js getLeadMove: an omnia.lead label;
 // drag.js: the ghost's hint, the edge scroll), with a toast that undoes it. In a custom view the
 // same drag puts an agent in a section: onto its header (last) or between its rows (views.js ranks).
-// The clock shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
+// The view menu's Recently closed shows the Claude agents closed in the last day (closed.js) with Reopen; a close gets a toast that undoes it.
 // One mod, several copies: the list, the view menu (props().viewMenu), the agent menu
 // (props().agentMenu), a closed agent's menu (props().closedMenu), a space's, machine's, custom view's or section's menu (props().groupMenu), Close all's question (props().closeAll), the rename box (props().renameAgent), the new agent box (props().newAgent),
 // the Edit view sheet (props().viewSheet) and the Move to section picker (props().sectionPicker). The popups hand their actions to the list through shared(REQUEST_STORE),
@@ -56,8 +56,10 @@ import { ViewSheetMethods } from "./viewSheet.js";
 const AGENT_ICON = 16;
 // The status mark's sizes (px): a group header's (as before) and the bigger one an agent's icon wears
 // as its badge, so working's spinner is easy to spot. box: the mark's slot, its centre the badge's.
+// The ! is one size everywhere (the Spaces row's too), on NEEDS_ALPHA of the blocked colour.
 const STATUS_MARK = { box: 16, spinner: 12, dot: 9, bang: 16, bangText: 12 };
-const BADGE_MARK = { box: 16, spinner: 15, dot: 11, bang: 17, bangText: 13 };
+const BADGE_MARK = { box: 16, spinner: 15, dot: 11, bang: 16, bangText: 12 };
+const NEEDS_ALPHA = "40";
 // The badge's slot off the icon's bottom right: its centre 2px right of the icon's edge, on its bottom.
 const BADGE_RIGHT = -10;
 const BADGE_BOTTOM = -8;
@@ -103,11 +105,16 @@ const openPlaceMenu = ({ place, agents, newSection }) => {
   });
 };
 // The view menu's box with the four built-in views; the Custom group adds a line, its title, a
-// row per custom view and "+ New view".
+// row per custom view, Edit view… (while a custom view shows) and "+ New view…"; then a line,
+// Recently closed and Collapse all (when something folds).
 const VIEW_MENU_BOX = { width: 196, height: 138 };
 const VIEW_MENU_TITLE = 24;
-/** @param {{ customViews: number }} params */
-const getViewMenuBox = ({ customViews }) => ({ ...VIEW_MENU_BOX, height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1) * VIEW_MENU_ROW });
+/** @param {{ customViews: number, isCustom: boolean, canFold: boolean }} params */
+const getViewMenuBox = ({ customViews, isCustom, canFold }) => ({
+  ...VIEW_MENU_BOX,
+  height: VIEW_MENU_BOX.height + MENU_LINE + VIEW_MENU_TITLE + (customViews + 1 + (isCustom ? 1 : 0)) * VIEW_MENU_ROW
+    + MENU_LINE + (1 + (canFold ? 1 : 0)) * VIEW_MENU_ROW,
+});
 const RENAME_BOX = { width: 360, height: 150 };
 // Pasted image folders older than a day in $TMPDIR, only mktemp's omnia-images.* ones: deleted when
 // the list starts and every SWEEP_IMAGES_MS. A day leaves a lead time to pass them to its children.
@@ -359,31 +366,22 @@ export default class Agents extends View {
     return this.changed[a.address]?.at ?? 0;
   }
 
-  // Beside the view button while a custom view is on: opens its Edit view sheet.
-  /** @param {any} t @param {string} viewId */
-  editViewButton(t, viewId) {
-    return div().id("edit-view").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Edit view")
-      .on_click(() => this.openViewSheet({ viewId }))
-      .child(svg(icon("pen")).size(13));
-  }
-
-  // Next to the view button: folds every group and lead the view shows, or opens them all when
-  // all are folded already.
-  /** @param {any} t @param {{ groups: any[], hasSubAgents: (address: string) => boolean }} params */
-  foldAllButton(t, { groups, hasSubAgents }) {
-    // The state reads only what shows (not what sits in a folded group); the click acts on everything.
+  // The view menu's Collapse all: every group and lead the view shows, or Expand all when all are
+  // folded already. The state reads only what shows (not what sits in a folded group); the fold acts on everything.
+  /** @param {{ groups: any[], hasSubAgents: (address: string) => boolean }} params */
+  getFoldAll({ groups, hasSubAgents }) {
     const ids = getFoldIds({ groups, hasSubAgents });
     const shownIds = getFoldIds({ groups, folded: this.folded, hasSubAgents });
-    const isAllFolded = shownIds.length > 0 && shownIds.every((id) => this.folded.has(id));
-    return div().id("fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
-      .on_click((_e, cx) => {
-        for (const id of ids) isAllFolded ? this.folded.delete(id) : this.folded.add(id);
-        localStorage.setItem("folded", JSON.stringify([...this.folded]));
-        cx.notify();
-      })
-      .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
+    return { ids, isAllFolded: shownIds.length > 0 && shownIds.every((id) => this.folded.has(id)) };
+  }
+
+  // Collapse all (or Expand all) from the view menu, on what the last render drew.
+  /** @param {import("gpui-kit").Context} cx */
+  toggleFoldAll(cx) {
+    const { ids, isAllFolded } = this.foldAll ?? { ids: [], isAllFolded: false };
+    for (const id of ids) isAllFolded ? this.folded.delete(id) : this.folded.add(id);
+    localStorage.setItem("folded", JSON.stringify([...this.folded]));
+    cx.notify();
   }
 
   toggleFold(id, cx) {
@@ -423,7 +421,7 @@ export default class Agents extends View {
     const agentName = this.nameOf(model, agent);
     const failed = await applyLabels([{ terminal: agent, labels: [move.label] }]);
     if (failed.status === "failed") {
-      notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
+      notify({ title: `Could not move ${agentName}`, body: "hc refused its label.", level: "error" });
       return;
     }
     // Each move's toast undoes that move: its id is in the command (a command carries no args to
@@ -464,7 +462,7 @@ export default class Agents extends View {
     const r = await applyLabels(getSectionLabels({ terminal: agent, viewId, sectionId: section ? sectionId : null, rank }));
     if (r.status === "failed") {
       this.pendingRanks.delete(agent);
-      notify({ title: `${agentName} did not move`, body: "hc refused its label.", level: "error" });
+      notify({ title: `Could not move ${agentName}`, body: "hc refused its label.", level: "error" });
       return;
     }
     if (isQuiet) {
@@ -580,6 +578,8 @@ export default class Agents extends View {
       case "clearSectionLabels": if (req.sectionIds !== undefined) void this.clearSectionLabels({ viewId: req.viewId, sectionIds: req.sectionIds }); break;
       case "reopenClosed": this.startReopen({ address: req.address, scope: req.scope, cx }); break;
       case "hideClosed": this.hideClosed({ session: req.session, cx }); break;
+      case "foldAll": this.toggleFoldAll(cx); break;
+      case "closedView": this.setClosedView({ isOn: req.isOn === true, cx }); break;
       default: break;
     }
   }
@@ -614,7 +614,7 @@ export default class Agents extends View {
     const mark = (() => {
       switch (a.status) {
         case "working": return svg(chromeIcon("spinner")).size(m.spinner).text_color(t.working).spin(900);
-        case "blocked": return div().size(m.bang).rounded(5).bg(`${t.blocked}40`).text_size(m.bangText).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+        case "blocked": return div().size(m.bang).rounded(5).bg(`${t.blocked}${NEEDS_ALPHA}`).text_size(m.bangText).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
         case "done": return div().size(m.dot).rounded(m.dot).bg(t.done);
         default: return div().size(m.dot).rounded(m.dot).border(1).border_color(t.muted);
       }
@@ -693,7 +693,7 @@ export default class Agents extends View {
     const hasMenu = Boolean(menuSpace) || menuMachine !== undefined;
     const place = section ? { viewId: section.viewId, sectionId: section.sectionId } : null;
     const isOpen = !this.folded.has(g.id);
-    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5), t,
+    return this.dropTarget(h_flex().id(`gh-${g.id}`).relative().h(24).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6), t,
       { key: `gh-${g.id}`, to: null, section, foldId: section ? g.id : null })
       .text_size(ROW_TEXT).text_color(isMachine ? t.muted : t.dim).when(isMachine, (e) => e.font_semibold())
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -843,8 +843,10 @@ export default class Agents extends View {
     const hidden = isLeadRow ? r.children : [];
     const hiddenCount = hidden.length + subs.length;
     const box = this.rowBox(`row-${address}`, isFoldable)
+      // The selected row keeps its fill on hover, as in Spaces.
       .when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(!this.drag, (e) => e.cursor_pointer())
+      .when(!this.drag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(this.drag?.address === address, (e) => e.opacity(DRAGGED_OPACITY))
       .on_mouse_down("left", this.dragSource(address));
     const el = box
@@ -941,11 +943,12 @@ export default class Agents extends View {
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
     const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
       .text_size(ROW_TEXT).text_color(a?.focused ? t.foreground : t.muted).when(Boolean(a?.focused), (e) => e.bg(t.selected))
-      .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(!this.drag, (e) => e.cursor_pointer())
+      .when(!this.drag && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(Boolean(a), (e) => e.on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", () => this.openAgentMenu(lead.address)))
       .child(div().id(`lh-fold-${lead.address}`).flex_none().rounded(4).text_color(t.unknown).hover((s) => s.text_color(t.foreground))
@@ -1048,7 +1051,7 @@ export default class Agents extends View {
       .text_size(ROW_TEXT)
       .relative()
       .when(on, (el) => el.bg(t.selected))
-      .when(!this.drag, (e) => e.hover((x) => x.bg(t.hover)))
+      .when(!this.drag && !on, (e) => e.hover((x) => x.bg(t.hover)))
       .when(this.drag?.address === k.address, (e) => e.opacity(DRAGGED_OPACITY))
       .when(this.settle?.address === k.address, (e) => e.child(this.settleMark(t, k.address)))
       .on_mouse_down("left", this.dragSource(k.address));
@@ -1067,11 +1070,15 @@ export default class Agents extends View {
 
   // ── The list ──
 
-  // The view button's box, from its mouse down: the view menu opens under it.
+  // The view button's box, from its mouse down: the view menu opens under it, with what its last
+  // items act on (the list runs them: request).
   openViewMenu() {
     const box = this.viewAnchor;
     const at = box ? { x: Math.max(0, box.left + box.width - VIEW_MENU_BOX.width), y: box.top + box.height + 4 } : "pointer";
-    openOverlay({ mod: "gh44-agents", kind: "popup", ...getViewMenuBox({ customViews: agentViews().length }), at, props: { viewMenu: true } });
+    const editViewId = this.isClosedView ? null : getCustomViewId(currentLayout());
+    const canFold = (this.foldAll?.ids.length ?? 0) > 0;
+    const menu = { editViewId, isClosed: Boolean(this.isClosedView), canFold, isAllFolded: Boolean(this.foldAll?.isAllFolded) };
+    openOverlay({ mod: "gh44-agents", kind: "popup", ...getViewMenuBox({ customViews: agentViews().length, isCustom: editViewId !== null, canFold }), at, props: { viewMenu: menu } });
   }
 
   // The Edit view sheet for a custom view. viewId null starts a new view with one empty section,
@@ -1153,13 +1160,16 @@ export default class Agents extends View {
     const compactRow = (a) => h_flex().flex_none().justify_center().child(h_flex()
       .id(`ag-${a.address}`).relative().size(RAIL_CELL - 2).rounded(7).flex_none().items_center().justify_center()
       .when(a.focused, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .when(!a.focused, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .child(this.agentBadge(t, a, { isLead: model.leads.some((l) => l.address === a.address) })));
     const rows = collapsed
       ? order.map((address) => compactRow(byAddress.get(address)))
       : shownGroups.map((g) => this.groupBlock(t, g, ctx));
-    if (!collapsed) this.groupIds = shownGroups.map((g) => g.id);
+    if (!collapsed) {
+      this.groupIds = shownGroups.map((g) => g.id);
+      this.foldAll = this.getFoldAll({ groups: shownGroups, hasSubAgents: (address) => ctx.model.tree(address).length > 0 });
+    }
     const viewLabel = getViewLabel({ layout: layoutId, views });
     const editViewId = getCustomViewId(layoutId);
 
@@ -1183,9 +1193,12 @@ export default class Agents extends View {
           .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
           .child(div().flex_none().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.unknown).child(`· ${isClosed ? "Recently closed" : viewLabel}`)))
-        .child(this.closedButton(t))
-        .when(!isClosed && editViewId !== null, (el) => el.child(this.editViewButton(t, /** @type {string} */ (editViewId))))
-        .child(this.foldAllButton(t, { groups: shownGroups, hasSubAgents: (address) => ctx.model.tree(address).length > 0 }))
+        // The header's +: the New agent box, as ⌘⇧N opens it.
+        .child(div().id("new-agent-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+          .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("New agent")
+          .on_mouse_down("left", stop)
+          .on_click(() => this.openNewAgent({ space: focused()?.space ?? null }))
+          .child(svg(icon("plus")).size(14)))
         .child(div().id("view-button").size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Group agents")
           .on_mouse_down("left", (e, cx) => {

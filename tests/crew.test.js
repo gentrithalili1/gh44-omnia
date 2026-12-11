@@ -275,7 +275,7 @@ test("every place has one fixed size, as Omnia's other icons there, each with it
 
 test("a stroked layer takes the file drawn for the nearest pixel size, so its strokes keep their width; a fill-only one has one file", () => {
   const line = astro({ state: "idle", role: "agent" }).body.find((l) => l.name === "pilot-line");
-  assert.equal(getLayerFile({ layer: line, px: 22 }), "mods/gh44-agents/icons/omnia/22/pilot-line.svg");
+  assert.equal(getLayerFile({ layer: line, px: 24 }), "mods/gh44-agents/icons/omnia/24/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 21 }), "mods/gh44-agents/icons/omnia/20/pilot-line.svg");
   assert.equal(getLayerFile({ layer: line, px: 40 }), "mods/gh44-agents/icons/omnia/28/pilot-line.svg");
   const shell = astro({ state: "error", role: "agent" }).body.find((l) => l.name === "pilot-shell-error");
@@ -377,7 +377,7 @@ test("the per-size art is what tools/size-omnia-icons.mjs makes from the masters
 
 test("the copies of crew.js, crewIcon.js and stores.js in the other mods match gh44-agents'", () => {
   const read = (path) => readFileSync(new URL(path, MODS), "utf8");
-  const CREW_MODS = ["gh44-omnia", "gh44-omnia-tabs", "gh44-running", "gh44-spaces"];
+  const CREW_MODS = ["gh44-omnia", "gh44-omnia-tabs", "gh44-pane", "gh44-running", "gh44-spaces"];
   const copies = { "crew.js": CREW_MODS, "crewIcon.js": CREW_MODS, "stores.js": ["gh44-omnia", "gh44-omnia-tabs", "gh44-pane", "gh44-running", "gh44-spaces", "gh44-toasts"] };
   assert.deepEqual(Object.keys(copies), SHARED_FILES);
   for (const file of SHARED_FILES) {

@@ -34,10 +34,10 @@ test("the filter matches branch or path, case ignored, and the count says how ma
 
 test("ages read in minutes, hours, days, then months", () => {
   const now = 1_000_000_000;
-  assert.equal(formatAge({ at: now / 1000 - 10, now }), "1m");
-  assert.equal(formatAge({ at: now / 1000 - 7200, now }), "2h");
-  assert.equal(formatAge({ at: now / 1000 - 86400 * 3, now }), "3d");
-  assert.equal(formatAge({ at: now / 1000 - 86400 * 90, now }), "3mo");
+  assert.equal(formatAge({ at: now / 1000 - 10, now }), "1m ago");
+  assert.equal(formatAge({ at: now / 1000 - 7200, now }), "2h ago");
+  assert.equal(formatAge({ at: now / 1000 - 86400 * 3, now }), "3d ago");
+  assert.equal(formatAge({ at: now / 1000 - 86400 * 90, now }), "3mo ago");
 });
 
 test("paths under home show from ~", () => {

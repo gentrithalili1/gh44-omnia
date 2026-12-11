@@ -1,7 +1,7 @@
 // Omnia spaces: Herdr's spaces list (copied from its `spaces` mod, then changed) in the gh44 look.
 // A header per machine (click folds it; its pen names it); a space row is its
-// color tile, its name, how far behind its branch is, a ! when
-// an agent needs you and how many agents it has. Worktrees sit under their checkout. Click to
+// color tile, its name, how far behind its branch is and a ! when
+// an agent needs you. Worktrees sit under their checkout. Click to
 // switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
 // drag to reorder within a machine.
 // One mod, six copies: the list, the name and color box (props().edit), the machine name box
@@ -15,13 +15,13 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
-import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, layoutOptions, keys } from "herdr";
+import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
 import { getSpaceMove, getDropEdge, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { getShortcutLabel } from "./shortcut.js";
 import { WorktreeDialog } from "./worktreeDialog.js";
-import { COLORS_STORE, RECONNECTING_STORE, FOLDED_STORE, MONO_FONT, icon, chromeIcon, stop, RAIL_CELL, spaceAvatar, isCrewOn } from "./spaceParts.js";
+import { COLORS_STORE, RECONNECTING_STORE, FOLDED_STORE, FOLD_ALL_REQUEST, MONO_FONT, icon, chromeIcon, stop, RAIL_CELL, spaceAvatar, isCrewOn } from "./spaceParts.js";
 import { where, repoName, both } from "./spaceGit.js";
 import { spaceEdit } from "./spaceEdit.js";
 import { spaceMenus } from "./spaceMenus.js";
@@ -35,15 +35,29 @@ const mixHex = (a, b, w) => {
   const ch = (m, i) => parseInt(m[1].slice(i, i + 2), 16);
   return `#${[0, 2, 4].map((i) => Math.round(ch(ma, i) * w + ch(mb, i) * (1 - w)).toString(16).padStart(2, "0")).join("")}`;
 };
-// A worktree row's tree line: down from its main space's tile, a rounded elbow into its branch icon,
-// in the main space's colour mixed solid into the sidebar (as the agents list draws its lines).
-const TREE_LINE_X = 35;
+// A row: 26 tall with 1px above and below (the agents list's ROW_GAP), its tile where the agents
+// list's icons start (the list's 6px padding + 29 = x 35).
+const ROW_H = 26;
+const ROW_GAP = 2;
+const TILE_LEFT = 29;
+// A worktree row's tree line, on the agents list's tree grid (gh44-agents/main.js): its column starts
+// TREE_STEP right of its main space's, so its branch icon sits ROW_INSET into it; the line runs
+// TREE_GUIDE into that column, down from the main space's tile, and a rounded elbow ends ELBOW_GAP
+// before the branch icon. In the main space's colour mixed solid into the sidebar.
+const TREE_STEP = 19;
+const ROW_INSET = 16;
+const TREE_GUIDE = 2;
+const ELBOW_GAP = 5;
+const WORKTREE_LEFT = TILE_LEFT + TREE_STEP;
+const TREE_LINE_X = TILE_LEFT - ROW_INSET + TREE_STEP + TREE_GUIDE;
+const TREE_ELBOW_W = ROW_INSET - ELBOW_GAP - TREE_GUIDE;
 const TREE_LINE_W = 1.5;
-const TREE_ELBOW_W = 8;
 const TREE_RADIUS = 7;
-const TREE_MID = 12;
+const TREE_MID = ROW_H / 2;
 const TREE_REACH = 5; // up into the gap under the main space's tile
 const TREE_MIX = 0.55;
+// The "needs you" mark without Omnia icons: the agents list's (gh44-agents/main.js STATUS_MARK).
+const BANG = { size: 16, text: 12, alpha: "40" };
 // A space whose folder was deleted (a removed worktree) is drawn faded, and says why on hover.
 const GONE_OPACITY = 0.5;
 const GONE_TOOLTIP = "Its folder was removed. Right-click › Close to close the space.";
@@ -87,10 +101,8 @@ function fitRail(id, size) {
 // (block id "spaces"), its weight kept to give back. The agents and running lists do the same.
 const BLOCK_ID = "spaces";
 const WEIGHT_STORE = "omnia.section.weights";
-const HEADER_PX = 31;
-// On the Flat rail the header is as tall as a pane's header, so its + sits on that row (Islands keeps 31).
-const FLAT_RAIL_HEADER_PX = 34;
-const getHeaderPx = () => (narrow() && layoutOptions().pane_style !== "islands" ? FLAT_RAIL_HEADER_PX : HEADER_PX);
+// As tall as the Agents and Terminals headers (and a pane's header, on the Flat rail).
+const HEADER_PX = 34;
 // On macOS the window buttons take the sidebar's top row, so the search field sits here, over the header
 // (as in Herdr's sheet layout); elsewhere and in full screen it is in the top row (sheet-side).
 const SEARCH_PX = 28;
@@ -179,6 +191,8 @@ export default class Spaces extends View {
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem(FOLDED_STORE) ?? "[]")); } catch { this.folded = new Set(); }
+    // A Collapse all sent before this list started was for an earlier one.
+    this.handledFoldAll = shared(FOLD_ALL_REQUEST)?.id ?? null;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -186,6 +200,7 @@ export default class Spaces extends View {
   }
 
   checkNew(cx) {
+    this.handleFoldAllRequest(cx);
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
@@ -475,11 +490,10 @@ export default class Spaces extends View {
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
       const head = this.machineHead({ t, m, collapsed, machine, repair, connected, rebuilt, login, folded });
-      const empty = this.machineEmpty({ t, m, collapsed });
       if (!collapsed && rebuilt) { before += 1; return [head]; }
       const cell = collapsed ? railCell : (el) => el;
       const guidance = this.machineLoginGuidance({ t, m, collapsed, login });
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : loading(m) ? [loadingRow(m)] : [])];
       const first = folded ? -1 : mine.findIndex(r => r.w.active);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
@@ -487,19 +501,19 @@ export default class Spaces extends View {
     });
   }
 
-  // A row's end: how far behind its branch is, a ! when an agent needs you, and how many agents it has.
+  // A row's end: how far behind its branch is, and a ! when an agent needs you (Agents › By space
+  // counts its agents).
   meta({ g, summary }, t) {
     const behind = g?.behind > 0 ? g.behind : 0;
     return h_flex().flex_none().gap(7).items_center()
-      .when(behind > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.blocked).tooltip(`${behind} behind its upstream`).child(`\u2193${behind}`)))
-      .when(Boolean(summary?.isBlocked), (el) => el.child(this.bang(t)))
-      .when((summary?.total ?? 0) > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(String(summary.total))));
+      .when(behind > 0, (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).tooltip(`${behind} behind its upstream`).child(`\u2193${behind}`)))
+      .when(Boolean(summary?.isBlocked), (el) => el.child(this.bang(t)));
   }
 
   bang(t) {
     if (isCrewOn()) return crewIcon(t, { state: "needs", tier: "inline" });
-    return div().size(14).flex_none().flex().items_center().justify_center().rounded(4).bg(`${t.blocked}2B`)
-      .text_size(10).font_bold().text_color(t.blocked).child("!");
+    return div().size(BANG.size).flex_none().flex().items_center().justify_center().rounded(5).bg(`${t.blocked}${BANG.alpha}`)
+      .text_size(BANG.text).font_bold().text_color(t.blocked).child("!");
   }
 
   row({ w, g, tree, summary, order }, t) {
@@ -508,7 +522,7 @@ export default class Spaces extends View {
     const isDragging = this.pressed !== null;
     const isHovered = this.hovered === w.id && !isDragging;
     const edge = isDragging && this.over === w.id ? getDropEdge({ spaces: order, from: this.pressed, to: w.id }) : null;
-    const dropLine = div().absolute().left(tree ? 42 : 26).right(8).h(2).rounded(1).bg(t.accent)
+    const dropLine = div().absolute().left(tree ? WORKTREE_LEFT - 4 : TILE_LEFT - 2).right(8).h(2).rounded(1).bg(t.accent)
       .when(edge === "top", (line) => line.top(-1))
       .when(edge === "bottom", (line) => line.bottom(-1))
       .child(div().absolute().left(-4).top(-3).size(8).rounded(4).border(2).border_color(t.accent).bg(t.chrome));
@@ -518,16 +532,17 @@ export default class Spaces extends View {
       : h_flex().size(16).flex_none().rounded(4).bg(fillOf(w, t)).items_center().justify_center()
         .text_size(9.5).font_bold().text_color(t.background).child(spaceAvatar(w.name));
     const branch = isCrewOn()
-      ? familyIcon(t, { kind: "worktree", tier: "header", color: fillOf(w, t) })
+      ? familyIcon(t, { kind: "worktree", tier: "row", color: fillOf(w, t) })
       : svg(chromeIcon("branch")).size(12).flex_none().text_color(fillOf(w, t));
     return h_flex()
       .relative()
       .id(`space-${w.id}`)
-      .h(tree ? 24 : 26)
+      .h(ROW_H)
+      .my(ROW_GAP / 2)
       .flex_none()
-      .pl(tree ? 46 : 28)
+      .pl(tree ? WORKTREE_LEFT : TILE_LEFT)
       .pr(10)
-      .gap(tree ? 7 : 9)
+      .gap(9)
       .items_center()
       .rounded(6)
       .when(isOn, (el) => el.bg(t.selected))
@@ -560,15 +575,15 @@ export default class Spaces extends View {
         const line = mixHex(main ? fillOf(main, t) : t.unknown, t.chrome, TREE_MIX);
         return el
           .when(tree === "├─", (e) => e.child(div().absolute().left(TREE_LINE_X).top(-TREE_REACH).bottom(0).w(TREE_LINE_W).bg(line)))
-          .child(div().absolute().left(TREE_LINE_X).top(-TREE_REACH).w(TREE_ELBOW_W + TREE_LINE_W).h(TREE_MID + TREE_REACH)
+          .child(div().absolute().left(TREE_LINE_X).top(-TREE_REACH).w(TREE_ELBOW_W).h(TREE_MID + TREE_REACH)
             .border_l(TREE_LINE_W).border_b(TREE_LINE_W).border_color(line).rounded_bl(TREE_RADIUS));
       })
       .child(tree ? branch : tile)
       .when(isGone && !isOn, (el) => el.opacity(GONE_OPACITY))
       .child(div().id(`space-name-${w.id}`).flex_1().min_w(0).truncate()
         .when(isGone, (el) => el.tooltip(GONE_TOOLTIP))
-        .when(tree, (el) => el.text_size(11.5).text_color(isOn ? t.foreground : t.dim))
-        .when(!tree, (el) => el.text_color(t.foreground).font_medium())
+        // A worktree reads quieter than its checkout, as the agents list's worktree headers.
+        .text_color(isOn ? t.foreground : tree ? t.dim : t.muted)
         .child(w.name))
       .child(this.meta({ g, summary }, t));
   }
@@ -616,20 +631,23 @@ export default class Spaces extends View {
         : div().absolute().right(0).bottom(-2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
-  // Beside New space, as in Agents: folds every machine group, or opens them all when all are folded.
-  foldAllButton(t) {
+  // The machine menu's Collapse all (FOLD_ALL_REQUEST): folds every machine group, or opens them all
+  // when all are folded. canFold: more than one machine shows.
+  getFoldAll() {
     const names = this.machineNames ?? [];
-    const isAllFolded = names.every((m) => this.folded.has(m));
-    return div().id("spaces-fold-all").size(22).flex_none().flex().items_center().justify_center().rounded(5)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(isAllFolded ? "Expand all" : "Collapse all")
-      .on_click((_e, cx) => {
-        for (const m of names) isAllFolded ? this.folded.delete(m) : this.folded.add(m);
-        localStorage.setItem(FOLDED_STORE, JSON.stringify([...this.folded]));
-        cx.notify();
-      })
-      .child(svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(14));
+    return { canFold: names.length > 1, isAllFolded: names.length > 0 && names.every((m) => this.folded.has(m)) };
   }
 
+  /** @param {import("gpui-kit").Context} cx */
+  handleFoldAllRequest(cx) {
+    const request = shared(FOLD_ALL_REQUEST);
+    if (!request?.id || request.id === this.handledFoldAll) return;
+    this.handledFoldAll = request.id;
+    const { isAllFolded } = this.getFoldAll();
+    for (const m of this.machineNames ?? []) isAllFolded ? this.folded.delete(m) : this.folded.add(m);
+    localStorage.setItem(FOLDED_STORE, JSON.stringify([...this.folded]));
+    cx.notify();
+  }
 
   render() {
     const t = theme();
@@ -665,7 +683,7 @@ export default class Spaces extends View {
     const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = gits.get(s.id); return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
     if (JSON.stringify(parents) !== JSON.stringify(shared(SHARED_KEYS.spaceParents) ?? {})) setShared(SHARED_KEYS.spaceParents, parents);
     const list = this.grouped(t, collapsed);
-    fitRail("spaces", { px: getHeaderPx() + list.length * RAIL_STEP + 6 });
+    fitRail("spaces", { px: HEADER_PX + list.length * RAIL_STEP + 6 });
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(s => s.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -676,15 +694,14 @@ export default class Spaces extends View {
     return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
-      .child(h_flex().h(getHeaderPx()).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().h_full().gap(6).items_center().cursor_pointer()
+        .when(!collapsed, el => el.child(h_flex().id("spaces-fold").flex_1().min_w(0).h_full().gap(6).items_center().cursor_pointer()
           .on_click(() => toggleFold())
           .child(svg(icon(folded ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
-          .child("Spaces")))
-        .when(!collapsed && !folded && (this.machineNames?.length ?? 0) > 1, el => el.child(this.foldAllButton(t)))
-        .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => this.openNewSpaceMenu()).child(svg(chromeIcon("plus")).size(13))))
+          .child(div().flex_1().min_w(0).truncate().font_medium().child("Spaces"))))
+        .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().tooltip("New space").hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click(() => this.openNewSpaceMenu()).child(svg(icon("plus")).size(14))))
       .when(!folded, el => el.child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 6).pb(collapsed ? 0 : 14).when(collapsed, el => el.gap(2)).overflow_y_scrollbar().mode(collapsed ? "hover" : "always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })

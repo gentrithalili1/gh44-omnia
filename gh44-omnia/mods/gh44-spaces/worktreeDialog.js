@@ -319,7 +319,7 @@ export class WorktreeDialog {
           .role("button").accessibility_label("Close").tooltip("Close")
           .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click(() => this.close())
-          .child(svg(chromeIcon("x")).size(13))))
+          .child(svg(icon("x")).size(14))))
       .when(r === undefined, (el) => el.child(div().text_color(t.muted).child("…")))
       .when(r === null && !this.error, (el) => el.child(div().text_color(t.muted).child(notInGit)))
       .when(Boolean(this.error), (el) => el.child(div().role("alert").text_color(t.blocked).child(this.error)))

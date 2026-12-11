@@ -151,13 +151,13 @@ export class StartsMethods {
   async startChild({ lead, name, task, childArgs }) {
     const cwd = panes().find((p) => p.terminal === lead)?.cwd;
     if (!cwd) {
-      notify({ title: `${name} did not start`, body: "Its lead's folder is unknown.", level: "error" });
+      notify({ title: `Could not start ${name}`, body: "Its lead's folder is unknown.", level: "error" });
       return null;
     }
     const args = [lead, cwd, ...childArgs, "--name", name, ...(task ? ["--", task] : [])];
     const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", ...args], { timeout: START_CHILD_MS }).catch(() => /** @type {null} */ (null));
     if (r?.code === 0) return r.stdout.trim().split("\n").pop()?.trim() || null;
-    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });
+    notify({ title: `Could not start ${name}`, body: r?.stderr?.trim() || "omnia-child is not on your PATH: run ./setup.sh", level: "error" });
     return null;
   }
 
@@ -167,7 +167,7 @@ export class StartsMethods {
   async openWork({ name, args }) {
     const r = await exec("zsh", ["-lc", `${OPEN_WORK} "$@"`, OPEN_WORK, ...args], { timeout: OPEN_WORK_MS }).catch(() => null);
     if (r?.code === 0) return r.stdout.trim().split("\n")[0]?.trim() || null;
-    notify({ title: `${name} did not start`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH: run ./setup.sh`, level: "error" });
+    notify({ title: `Could not start ${name}`, body: r?.stderr?.trim() || `${OPEN_WORK} is not on your PATH: run ./setup.sh`, level: "error" });
     return null;
   }
 

@@ -15,8 +15,8 @@ const LOCKFILES = [
 ];
 const MANAGERS = /** @type {const} */ (["pnpm", "yarn", "bun", "npm"]);
 // How far up from the focused folder a package.json is looked for.
-export const MAX_PACKAGE_DEPTH = 8;
-export const MAX_RECENT = 5;
+const MAX_PACKAGE_DEPTH = 8;
+const MAX_RECENT = 5;
 
 // The folders to look in, nearest first: from the focused folder up to the project's root (the
 // space's folder when the focused one is inside it, else as far as MAX_PACKAGE_DEPTH allows).

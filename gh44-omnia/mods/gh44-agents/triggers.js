@@ -230,7 +230,7 @@ const LINK_STATES = { OPEN: "open", MERGED: "merged", CLOSED: "closed" };
 
 // A gh state (OPEN, MERGED, CLOSED) as a token's dot reads it; null for anything else.
 /** @param {unknown} state @returns {LinkState | null} */
-export const readLinkState = (state) => (typeof state === "string" ? LINK_STATES[state.toUpperCase()] ?? null : null);
+const readLinkState = (state) => (typeof state === "string" ? LINK_STATES[state.toUpperCase()] ?? null : null);
 
 /** @param {{ json: string, kind: "pr" | "issue" }} params @returns {TriggerItem[]} */
 const readLinks = ({ json, kind }) => {

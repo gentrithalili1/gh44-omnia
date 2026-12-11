@@ -26,13 +26,16 @@ export class MenusMethods {
   // ── Popups ──
 
   // The view menu, as the Omnia panel's menus: a titled list, a check on the current view; the
-  // built-in views, then a Custom group with the custom views and "+ New view". ⌃1 to ⌃9 pick a
-  // view while it is open.
+  // built-in views, then a Custom group with the custom views, Edit view… and "+ New view…"; then
+  // Recently closed and Collapse all, which the list runs (request). ⌃1 to ⌃9 pick a view while it is open.
   renderViewMenu(t) {
     const current = currentLayout();
     const choices = getViewChoices(agentViews());
+    const { editViewId = null, isClosed = false, canFold = false, isAllFolded = false } = typeof props().viewMenu === "object" ? props().viewMenu : {};
     const pick = (id) => { setShared(AGENTS_LAYOUT_STORE, id); closeOverlay(props().overlay); };
-    const handleNewView = () => { closeOverlay(props().overlay); request({ kind: "editView", viewId: null }); };
+    /** @param {Record<string, unknown>} action */
+    const send = (action) => { closeOverlay(props().overlay); request(action); };
+    const handleNewView = () => send({ kind: "editView", viewId: null });
     const title = (/** @type {string} */ text) => div().px(8).pt(5).pb(3).text_size(11).font_medium().text_color(t.unknown).child(text);
     /** @param {{ id: string, label: string, mark: any, shortcut: number | null, onPick: () => void }} params */
     const item = ({ id, label, mark, shortcut, onPick }) => h_flex().id(id).h(VIEW_MENU_ROW).px(8).gap(8).items_center().rounded(5).text_color(t.foreground)
@@ -59,7 +62,14 @@ export class MenusMethods {
       .child(div().mx(7).my(4).h(1).bg(t.border))
       .child(title("Custom"))
       .children(choices.filter((c) => c.isCustom).map(choiceItem))
-      .child(item({ id: "view-new", label: "New view", shortcut: null, onPick: handleNewView, mark: svg(icon("plus")).size(13).text_color(t.dim) }));
+      .when(editViewId !== null, (el) => el.child(item({ id: "view-edit", label: "Edit view…", shortcut: null, mark: svg(icon("pen")).size(13).text_color(t.dim),
+        onPick: () => send({ kind: "editView", viewId: editViewId }) })))
+      .child(item({ id: "view-new", label: "New view…", shortcut: null, onPick: handleNewView, mark: svg(icon("plus")).size(13).text_color(t.dim) }))
+      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(item({ id: "view-closed", label: isClosed ? "Back to the agents" : "Recently closed", shortcut: null, mark: svg(icon("clock")).size(13).text_color(isClosed ? t.accent : t.dim),
+        onPick: () => send({ kind: "closedView", isOn: !isClosed }) }))
+      .when(canFold, (el) => el.child(item({ id: "view-fold-all", label: isAllFolded ? "Expand all" : "Collapse all", shortcut: null,
+        mark: svg(icon(isAllFolded ? "unfold-all" : "fold-all")).size(13).text_color(t.dim), onPick: () => send({ kind: "foldAll" }) })));
   }
 
   // A right-click menu's item: its icon, its label; isApart puts a line above it.
@@ -82,9 +92,9 @@ export class MenusMethods {
     if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
     const isLead = model.leads.some((l) => l.address === a.address) && isLocal(a.address);
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
-      .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent", iconName: "plus",
+      .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent…", iconName: "plus",
         onPick: () => this.openNewAgent({ space: a.space, lead: a.address }) })))
-      .child(this.menuItem(t, { id: "rename", label: "Rename", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
+      .child(this.menuItem(t, { id: "rename", label: "Rename…", iconName: "pen", isApart: isLead, onPick: () => this.openRename(a.address) }))
       .when(getCustomViewId(currentLayout()) !== null, (el) => el.child(this.menuItem(t, { id: "move-to-section", label: "Move to section", iconName: "view",
         onPick: () => this.openSectionPicker({ address: a.address, isCentered: false }) })))
       .when(isPinnable(), (el) => el.child(this.menuItem(t, { id: "pin", label: a.pinned ? "Unpin" : "Pin to the top", iconName: "pin",
@@ -109,7 +119,8 @@ export class MenusMethods {
         onPick: () => request({ kind: "hideClosed", session }) }));
   }
 
-  // Right-click on a space's or machine's header: New agent there; a space also Close space. On a
+  // Right-click on a space's or machine's header: New agent there; a space also New tab and Close
+  // space (the Spaces list's space menu's order). On a
   // custom view's header or a section's (place): New agent… that lands there, New section and
   // Close all… (asks first, closeAll).
   /** @param {any} t */
@@ -139,10 +150,10 @@ export class MenusMethods {
       return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5).children(items.map(itemOf));
     }
     return v_flex().id("group-menu").w_full().p(4).bg(t.popover).text_size(12.5)
+      .child(this.menuItem(t, { id: "new", label: "New agent…", iconName: "plus",
+        onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "new-tab", label: "New tab", iconName: "plus",
         onPick: () => run("tab.new", { space }) })))
-      .child(this.menuItem(t, { id: "new", label: "New agent", iconName: "plus",
-        onPick: () => this.openNewAgent(space ? { space, trigger: "spaceMenu" } : { machine }) }))
       .when(Boolean(space), (el) => el.child(this.menuItem(t, { id: "close-space", label: "Close space", iconName: "x", isApart: true,
         onPick: () => run("space.close", { id: space }) })));
   }
@@ -249,6 +260,6 @@ export class MenusMethods {
       .child(this.boxHeader(t, { title: "Rename agent" }))
       .child(this.field(t, { label: "Agent name", hint: address, input: this.nameInput }))
       .child(div().flex_1())
-      .child(this.boxFooter(t, { hint: "↵ save · empty: its own title", label: "Save", onSave: () => this.handleRename() }));
+      .child(this.boxFooter(t, { hint: "↵ save · esc cancel", label: "Save", onSave: () => this.handleRename() }));
   }
 }

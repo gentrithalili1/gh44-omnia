@@ -1,12 +1,16 @@
 // Pane headers (the layout's pane frame header): the program's icon, the pane's name, a lead's
 // crown, its folder and branch, then ⋯ (Herdr's pane menu), zoom and close, always shown, and the
-// agent's status last. Close works like cmd-w: a lead takes its agents with it, after asking.
+// agent's status last. With Omnia icons on, an agent shows its Omnia icon in its state (a lead's
+// wears the crown), as its tab does, in place of the icon, crown and status. Close works like
+// cmd-w: a lead takes its agents with it, after asking.
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, props, run, theme, home, openOverlay, exec } from "herdr";
 import { getPaneKind, getPaneTitle, getPaneFolder, isLead } from "./header.js";
 import { getContextTokens, formatContext } from "./context.js";
+import { getCrewState, getCrownGold } from "./crew.js";
+import { crewIcon, isOmniaIconsShown } from "./crewIcon.js";
 
 const ICONS = "mods/gh44-pane/icons";
 const MENU_WIDTH = 200;
@@ -14,6 +18,13 @@ const MENU_WIDTH = 200;
 const CONTEXT_MS = 10_000;
 const TRANSCRIPT_FIND_MS = 30_000;
 const SCRIPT_TIMEOUT_MS = 5_000;
+// The program's icon, and its opacity in a pane that isn't focused (the tab bar's).
+const ICON_PX = 14;
+const IDLE_ICON_OPACITY = 0.6;
+// The working spinner: the tab bar's size.
+const SPINNER_PX = 12;
+// "Needs you": the sidebar's ! tint (gh44-agents NEEDS_ALPHA).
+const NEEDS_ALPHA = "40";
 
 // The Claude session running in a Herdr terminal (from gh44-omnia's context/client.js: a mod can't
 // import another mod's files). Claude Code keeps sessions/<pid>.json, and its process has
@@ -141,8 +152,12 @@ export default class PaneHeader extends View {
     const title = getPaneTitle({ pane: p, labels });
     const folder = getPaneFolder({ cwd: p.cwd, branch: p.branch, home: home() });
     const isActive = p.focused || this.isHovered;
-    const icon = programIcon({ program: p.program, size: 14, color: p.focused ? t.foreground : t.dim });
-    const status = kind === "agent" ? p.status : null;
+    const isCrew = isOmniaIconsShown() && kind === "agent";
+    const isLeadPane = isLead({ labels });
+    const icon = isCrew
+      ? crewIcon(t, { state: getCrewState(p.status), role: isLeadPane ? "lead" : "agent", tier: "tab" })
+      : programIcon({ program: p.program, size: ICON_PX, color: p.focused ? t.foreground : t.dim });
+    const status = kind === "agent" && !isCrew ? p.status : null;
     return h_flex()
       .id(`gh44-pane-${paneId}`)
       .size_full()
@@ -159,9 +174,9 @@ export default class PaneHeader extends View {
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane: paneId }))
-      .when(Boolean(icon), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.7).child(icon)))
+      .when(Boolean(icon), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : IDLE_ICON_OPACITY).child(icon)))
       .child(div().flex_none().truncate().max_w(280).font_medium().text_color(p.focused ? t.foreground : t.muted).child(title))
-      .when(isLead({ labels }), (el) => el.child(svg(`${ICONS}/crown.svg`).size(12).flex_none().text_color(t.working)))
+      .when(isLeadPane && !isCrew, (el) => el.child(svg(`${ICONS}/crown.svg`).size(12).flex_none().text_color(background ? t.foreground : getCrownGold(base))))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(folder))
       .when(kind === "agent" && this.contextTokens !== null, (el) => el.child(div().flex_none().pr(4).text_size(12).text_color(t.dim).tooltip("Tokens in the agent's context, from its last reply").child(formatContext(this.contextTokens ?? 0))))
       .child(h_flex().flex_none().gap(2).items_center()
@@ -169,8 +184,8 @@ export default class PaneHeader extends View {
         .child(this.iconButton(t, { id: `gh44-pane-zoom-${paneId}`, icon: p.zoomed ? "unzoom" : "zoom", label: p.zoomed ? "Show all panes" : "Zoom", isShown: isActive, onClick: () => run("pane.zoom", { pane: paneId }) }))
         .child(this.iconButton(t, { id: `gh44-pane-close-${paneId}`, icon: "x", label: "Close", isShown: isActive, onClick: () => this.handleClose(paneId) })))
       // The agent's status sits last, as in the reference: working, needs you, or done.
-      .when(status === "working", (el) => el.child(div().size(22).flex_none().flex().items_center().justify_center().child(svg("mods/workspace-chrome/spinner.svg").size(13).text_color(t.working).spin(900))))
-      .when(status === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(`${t.blocked}26`).text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(status === "working", (el) => el.child(div().size(22).flex_none().flex().items_center().justify_center().child(svg("mods/workspace-chrome/spinner.svg").size(SPINNER_PX).text_color(t.working).spin(900))))
+      .when(status === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(`${t.blocked}${NEEDS_ALPHA}`).text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(status === "done", (el) => el.child(div().size(22).flex_none().flex().items_center().justify_center().tooltip("Done").child(svg("mods/workspace-chrome/circle-check.svg").size(15).text_color(t.done))));
   }
 }

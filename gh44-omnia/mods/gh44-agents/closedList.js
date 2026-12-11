@@ -1,8 +1,8 @@
-// Recently closed (closed.js): the clock's list of closed Claude agents, Reopen, Remove from list and
+// Recently closed (closed.js): the view menu's list of closed Claude agents, Reopen, Remove from list and
 // the close toast's Undo. Mixed into the Agents view (main.js).
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { terminals, panes, spaces, run, hc, notify, shared, setShared, openOverlay } from "herdr";
 import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
@@ -16,8 +16,7 @@ import {
 } from "./common.js";
 import { getMenuBox } from "./menuBoxes.js";
 
-// The clock's lit background and the band's, as hex alpha on the accent: 22% and 7%.
-const CLOSED_LIT_ALPHA = "38";
+// The band's background, as hex alpha on the accent: 7%.
 const CLOSED_BAND_ALPHA = "12";
 // Reopen: how long a reopened lead's pane gets to show (its tab is where its agents open), how
 // often it is looked for, and how long a row says Resuming before it gives up waiting (ms).
@@ -40,7 +39,7 @@ const CHILD_OF_CLOSED_TIP = "Its lead is closed too. Reopen brings it back on it
 export class ClosedListMethods {
   // ── Recently closed ──
 
-  // One read at a time: the poll, a close, an Undo and the clock share the one in flight.
+  // One read at a time: the poll, a close, an Undo and the view menu share the one in flight.
   // isFresh: a read that starts after this call, chained after the one in flight (a close needs one
   // that sees the session finished).
   /** @param {{ isFresh?: boolean }} [params] @returns {Promise<void>} */
@@ -91,19 +90,6 @@ export class ClosedListMethods {
     cx.notify();
   }
 
-  // First in the header: the clock; lit while the closed list shows.
-  /** @param {any} t */
-  closedButton(t) {
-    const isOn = this.isClosedView;
-    const lit = `${t.accent}${CLOSED_LIT_ALPHA}`;
-    return div().id("closed-button").size(22).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(isOn ? t.accent : t.dim).when(isOn, (e) => e.bg(lit))
-      .cursor_pointer().hover((s) => (isOn ? s.bg(lit) : s.bg(t.hover).text_color(t.foreground)))
-      .tooltip(isOn ? "Back to the agents" : "Recently closed")
-      .on_click((_e, cx) => this.setClosedView({ isOn: !isOn, cx }))
-      .child(svg(icon("clock")).size(14));
-  }
-
   // Under the header while the closed list shows: what it is, in which view, and × back.
   /** @param {any} t @param {string} viewLabel */
   closedBand(t, viewLabel) {
@@ -117,13 +103,11 @@ export class ClosedListMethods {
         .child(svg(icon("x")).size(10)));
   }
 
+  // The sidebar's empty state: a short dim paragraph, as the live list's and Terminals'.
   /** @param {any} t */
   closedEmpty(t) {
-    return v_flex().px(20).pt(24).gap(6).items_center()
-      .child(svg(icon("clock")).size(18).text_color(t.unknown))
-      .child(div().text_size(12).text_color(t.dim).child("No recently closed agents"))
-      .child(div().text_size(11).text_color(t.unknown).text_center()
-        .child("Closed Claude agents stay here for 24 hours, so a mistaken close is one click away."));
+    return div().px(16).pt(6).text_size(12).text_color(t.dim)
+      .child("No recently closed agents. Closed Claude agents stay here for 24 hours, so a mistaken close is one click away.");
   }
 
   // The closed list's groups in the picked view; By status has Leads, then the rest as one group.
@@ -233,7 +217,7 @@ export class ClosedListMethods {
     notify({
       title: `Closed ${a.name}`,
       body: a.leadName ? `Under ${a.leadName} · now in Recently closed` : "Now in Recently closed",
-      level: "info",
+      level: "success",
       timeout: UNDO_TOAST_MS,
       action: { name: `gh44-agents.${UNDO_CLOSE_COMMAND}${id}`, args: { label: "Undo", shortcut: UNDO_CLOSE_SHORTCUT, session: a.session } },
     });
@@ -420,7 +404,7 @@ export class ClosedListMethods {
     const lead = g.lead;
     const a = closed.byAddress.get(lead.address);
     const isOpen = !this.folded.has(g.id);
-    return h_flex().id(`lh-${lead.address}`).relative().h(28).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(5)
+    return h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .text_size(ROW_TEXT).text_color(t.muted).hover((s) => s.bg(t.hover))
       .on_hover(this.closedHoverHandler(lead.address))
       .when(Boolean(a), (e) => e.on_mouse_down("right", () => a && this.openClosedMenu({ a, count: this.reopenCount({ closed, address: lead.address, isLead: true }) })))

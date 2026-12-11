@@ -1,12 +1,12 @@
-// Omnia icons: Settings › General › Icons' "Use Omnia icons". On, every agent shows its state in one of two
+// Omnia icons: Settings › General › Sidebar's "Omnia icons". On, every agent shows its state in one of two
 // styles: Minimalist (a solid status disc, the default) or Astronaut (a small Pilot whose
 // eyes, pose and one badge bottom right tell its state), and the other marks join a plain set (machine,
 // space, worktree, PR, terminal, link...); off, each agent shows its program's icon with a status badge, as before. The
 // agents list, the tab bar, the spaces and terminals lists and the Overview draw them (crewIcon.js).
 // Art: gh44-agents/icons/omnia/*.svg (masters; tools/size-omnia-icons.mjs makes the per-size copies),
 // from the round 11 design.
-// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs, gh44-spaces
-// and gh44-running: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
+// A mod can't import another's, so this file is copied into gh44-omnia, gh44-omnia-tabs, gh44-spaces,
+// gh44-running and gh44-pane: edit it in gh44-agents and copy it (tests/crew.test.js fails while a copy differs).
 // Pure, so tests/ can load it without Herdr.
 
 export const OMNIA_ICONS_STORE = "omnia.icons";
@@ -102,7 +102,7 @@ const spin = (period) => ({ prop: "spin", period });
 const loop = (prop, from, to, period) => ({ prop, from, to, period });
 
 // The pixel sizes a stroked layer is drawn for. Other sizes take the nearest.
-export const CREW_PX = [12, 14, 16, 18, 20, 22, 24, 26, 28];
+export const CREW_PX = [12, 14, 16, 20, 24, 28];
 // A layer's file at a pixel size.
 /** @param {{ layer: CrewLayer, px: number }} params */
 export const getLayerFile = ({ layer: l, px }) => {

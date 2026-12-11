@@ -47,14 +47,14 @@ export const getShownCheckouts = ({ checkouts, filter }) => {
 /** @param {{ shown: number, total: number }} params */
 export const getCheckoutCount = ({ shown, total }) => (shown === total ? `${total} checkouts` : `${shown}/${total} checkouts`);
 
-// How long ago a unix time was: 5m, 3h, 12d, 4mo.
+// How long ago a unix time was: 5m ago, 3h ago, 12d ago, 4mo ago.
 /** @param {{ at: number, now: number }} params now in ms */
 export const formatAge = ({ at, now }) => {
   const d = now / 1000 - at;
-  if (d < SECONDS_PER_HOUR) return `${Math.max(1, Math.round(d / SECONDS_PER_MINUTE))}m`;
-  if (d < SECONDS_PER_DAY) return `${Math.round(d / SECONDS_PER_HOUR)}h`;
-  if (d < SECONDS_PER_DAY * DAYS_AS_DAYS) return `${Math.round(d / SECONDS_PER_DAY)}d`;
-  return `${Math.round(d / SECONDS_PER_DAY / DAYS_PER_MONTH)}mo`;
+  if (d < SECONDS_PER_HOUR) return `${Math.max(1, Math.round(d / SECONDS_PER_MINUTE))}m ago`;
+  if (d < SECONDS_PER_DAY) return `${Math.round(d / SECONDS_PER_HOUR)}h ago`;
+  if (d < SECONDS_PER_DAY * DAYS_AS_DAYS) return `${Math.round(d / SECONDS_PER_DAY)}d ago`;
+  return `${Math.round(d / SECONDS_PER_DAY / DAYS_PER_MONTH)}mo ago`;
 };
 
 // Home as ~ (git says C:/Users/x where Windows says C:\Users\x).

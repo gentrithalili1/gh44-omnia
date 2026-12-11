@@ -44,13 +44,13 @@ export const zoom = () => Number(settings().zoom) || 1;
 export const DRAGGED_OPACITY = 0.4;
 // How long a toast with Undo stays (ms).
 export const UNDO_TOAST_MS = 8000;
-// Recently closed (closed.js): the clock in the header swaps the list to the Claude agents closed
+// Recently closed (closed.js): the view menu's item swaps the list to the Claude agents closed
 // in the last day, remembered. Remove from list hides a session here only.
 export const CLOSED_VIEW_KEY = "closedView";
 export const CLOSED_HIDDEN_KEY = "closedHidden";
 // A closed agent's Undo toast command ("undo-close-<id>").
 export const UNDO_CLOSE_COMMAND = "undo-close-";
-// Settings › General › Icons' "Use Omnia icons": every agent is an Omnia icon (crew.js).
+// Settings › General › Sidebar's "Omnia icons": every agent is an Omnia icon (crew.js).
 export const isCrewOn = () => isOmniaIconsShown();
 // A lead's crown: the theme's amber beside program icons, the Pilot's gold with Omnia icons.
 export const crownColor = (t) => (isCrewOn() ? getCrownGold(t) : t.ansi3);

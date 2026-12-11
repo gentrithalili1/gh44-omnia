@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 export const OMNIA_ICON_DIR = fileURLToPath(new URL("../gh44-omnia/mods/gh44-agents/icons/omnia/", import.meta.url));
 // The same sizes as crew.js's CREW_PX.
-export const SIZES = [12, 14, 16, 18, 20, 22, 24, 26, 28];
+export const SIZES = [12, 14, 16, 20, 24, 28];
 const REF_PX = 18;
 
 // A master has strokes when one of its shapes isn't drawn with stroke="none".

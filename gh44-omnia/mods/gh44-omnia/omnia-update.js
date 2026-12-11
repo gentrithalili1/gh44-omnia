@@ -1,7 +1,7 @@
-// The Updates bay in the General settings, and the daily release check behind it. A gallery install
+// The version row in the General settings' gh44-omnia bay, and the daily release check behind it. A gallery install
 // updates itself from GitHub releases; a checkout linked by install.sh updates with git pull.
 import { notify, shared, setShared } from "herdr";
-import { bay, controlRow, button } from "./controls.js";
+import { controlRow, button } from "./controls.js";
 import { loadIsLinked } from "./actions.js";
 import { OMNIA_VERSION } from "./version.js";
 import { isCheckDue, getUpdateState, shouldToastUpdate, isFreshlyUpdated } from "./update.js";
@@ -115,12 +115,9 @@ export class OmniaUpdate {
     cx.spawn(async (cx) => this.check(cx));
   }
 
-  bay() {
+  row() {
     const state = getUpdateState({ current: OMNIA_VERSION, latest: readRecord().latest, isLinked: this.isUpdateOff });
-    return bay({
-      title: "Updates",
-      children: [controlRow({ id: "omnia-version", label: `Omnia v${OMNIA_VERSION}`, help: this.help(state), control: this.control(state) })],
-    });
+    return controlRow({ id: "omnia-version", label: `Version v${OMNIA_VERSION}`, help: this.help(state), control: this.control(state) });
   }
 
   /** @param {import("./update.js").UpdateState} state @returns {string} */

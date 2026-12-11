@@ -7,10 +7,10 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, notify, shared, pickFolder } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
-  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
+  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, segmented, statusLine, listTag, keyCell, keyCellEditing, fieldBox, linkLine, holderStrip,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
-import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons, setCrewOptions } from "./actions.js";
+import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons } from "./actions.js";
 import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
@@ -22,6 +22,7 @@ import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES, isSameList,
+  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS,
 } from "./settings.js";
 
 /** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
@@ -65,14 +66,9 @@ const ROW_CLICK_OPTIONS = [
 // Where a settings select leaves its pick; the view reads it back each tick.
 const ROW_CLICK_SELECT = "omnia.rowClickSelect";
 const START_COLLAPSED_SELECT = "omnia.startCollapsedSelect";
-// The Icons section's selects: one per Omnia icons option, each a store and its options.
-const OMNIA_ICON_SELECTS = {
-  style: { store: "omnia.omniaIconStyleSelect", title: "Style", options: CREW_STYLES.map((o) => ({ value: o.id, label: o.label })) },
-};
 // Installed skills offered under the Add skill field.
 const SKILL_SUGGESTIONS = 6;
 const LINEAR_API_KEYS_URL = "https://linear.app/settings/account/security";
-const SWITCH_HEIGHT = 32;
 const LAST_TAB_HELP = "The last tab on can't be turned off";
 // How long "Click again to uninstall" waits for the second click.
 const UNINSTALL_CONFIRM_MS = 5_000;
@@ -91,14 +87,14 @@ const handleOmniaSidebarToggle = () => setOmniaSidebar(!isOmniaSidebarOn(shared(
 const isLinearKeyPending = (status) => status === "missing" || status === "checking";
 
 
-// Today's headline runs as a line: "3 runs, $0.0042". Small sums keep 4 decimals so a cent's fraction shows.
+// Today's headline runs as a line: "3 runs today, $0.0042". Small sums keep 4 decimals so a cent's fraction shows.
 const CENT = 0.01;
 /** @param {{ runs: number, costUsd: number } | null} usage */
 const getHeadlineUsageText = (usage) => {
-  if (!usage) return "Reading…";
-  if (usage.runs === 0) return "None yet";
+  if (!usage) return "Reading today's runs…";
+  if (usage.runs === 0) return "No runs today";
   const cost = `$${usage.costUsd.toFixed(usage.costUsd < CENT ? 4 : 2)}`;
-  return `${usage.runs} ${usage.runs === 1 ? "run" : "runs"}, ${cost}`;
+  return `${usage.runs} ${usage.runs === 1 ? "run" : "runs"} today, ${cost}`;
 };
 
 export class SettingsView {
@@ -138,7 +134,7 @@ export class SettingsView {
     this.listScroll = ScrollHandle.new();
     /** @type {"icons" | null} */
     this.scrollTo = null;
-    // General's Icons section as last drawn, found again for scrollTo.
+    // General's Sidebar section (Omnia icons) as last drawn, found again for scrollTo.
     /** @type {any} */
     this.iconsBay = null;
     // The last section shown, kept for the session.
@@ -149,6 +145,8 @@ export class SettingsView {
     // The Linear API key field, in the settings and in the Linear tab until a key works.
     /** @type {{ status: "idle" | "saving" | "failed", message?: string }} */
     this.keySave = { status: "idle" };
+    // A working key opened with Change: its field and Remove show.
+    this.isChangingLinearKey = false;
     // Uninstall takes a second click within UNINSTALL_CONFIRM_MS; confirmedAt tells one click from the next.
     /** @type {{ status: "idle" | "confirming" | "starting", confirmedAt?: number }} */
     this.uninstall = { status: "idle" };
@@ -177,7 +175,7 @@ export class SettingsView {
     this.isAddSkillRefused = false;
     // Add a link… was picked: the field offers the link entries instead of skills.
     this.isPickingLink = false;
-    this.addSkillInput = InputState.new({ placeholder: "Search skills, or type a name" });
+    this.addSkillInput = InputState.new({ placeholder: SKILL_NAME_PLACEHOLDER });
     this.addSkillInput.on("change", (_e, cx) => { this.isAddSkillRefused = false; cx.notify(); });
     this.addSkillInput.on("submit", (_e, cx) => this.handleAddSkill({ skill: this.addSkillInput.value(), repo: this.getTypedSkillRepo(), cx }));
     this.trackFocus({ input: this.addSkillInput, id: "addSkill" });
@@ -223,7 +221,7 @@ export class SettingsView {
     return this.focusedInput !== null;
   }
 
-  // section: where to land; without one, the last section shown. scrollTo: General's Icons section.
+  // section: where to land; without one, the last section shown. scrollTo: General's Sidebar section, with Omnia icons.
   /** @param {{ cx: import("gpui-kit").Context, section?: SectionId, scrollTo?: "icons" | null }} params */
   open({ cx, section, scrollTo = null }) {
     this.isOpen = true;
@@ -311,6 +309,7 @@ export class SettingsView {
       if (r.status === "success") {
         this.session.linearAccount = { status: "connected", name: r.name };
         this.keySave = { status: "idle" };
+        this.isChangingLinearKey = false;
         this.linearKeyInput.set_value("");
         this.onLinearKeyChange(cx);
       } else {
@@ -326,6 +325,7 @@ export class SettingsView {
       const r = await removeLinearKey();
       if (r.status === "success") {
         this.session.linearAccount = { status: "missing" };
+        this.isChangingLinearKey = false;
         this.onLinearKeyChange(cx);
       } else {
         notify({ title: "Could not remove the Linear key", body: r.message, level: "warning" });
@@ -339,7 +339,7 @@ export class SettingsView {
   /** @param {string | undefined} reason */
   linearConnect(reason) {
     const t = theme();
-    return v_flex().id("linear-connect").p(16).gap(10).text_size(12.5).on_mouse_down("left", stop)
+    return v_flex().id("linear-connect").p(16).gap(10).text_size(12).on_mouse_down("left", stop)
       .child(div().text_color(t.foreground).font_semibold().child("Connect Linear"))
       .child(div().text_color(t.dim).child(reason ?? "Paste a personal API key. It stays on this machine, readable only by you."))
       .children(this.linearKeyField());
@@ -350,7 +350,7 @@ export class SettingsView {
     const t = theme();
     const isSaving = this.keySave.status === "saving";
     return [
-      h_flex().flex_none().gap(6).items_center()
+      h_flex().flex_none().gap(6).items_center().on_mouse_down("left", stop)
         .child(div().flex_1().min_w(0).child(fieldBox({
           id: "linear-key", isFocused: this.focusedInput === "linearKey",
           input: Input.new(this.linearKeyInput).flex_1().text_size(12).text_color(t.foreground),
@@ -359,27 +359,34 @@ export class SettingsView {
           id: "linear-key-save", label: isSaving ? "Checking…" : "Save", variant: isSaving ? "busy" : "primary",
           onClick: (cx) => this.handleSaveLinearKey(cx),
         })),
-      ...(this.keySave.status === "failed" ? [div().text_size(11.5).text_color(palette(t).danger).child(this.keySave.message ?? "")] : []),
+      ...(this.keySave.status === "failed" ? [statusLine({ id: "linear-key-failed", tone: "rejected", text: this.keySave.message ?? "" })] : []),
       linkLine({ id: "linear-key-link", label: "Create a key in Linear ↗", url: LINEAR_API_KEYS_URL }),
     ];
   }
 
-  // The API key's states: checking, connected with Remove, rejected or missing with the field.
+  // The API key's states: checking; connected with Change, which opens the field and Remove; rejected
+  // or missing with the field.
   linearAccountRows() {
-    const t = theme();
     const account = this.session.linearAccount;
     switch (account.status) {
       case "checking": return [statusLine({ id: "linear-key-checking", tone: "checking", text: "Checking the key…" })];
-      case "connected": return [statusLine({
-        id: "linear-key-connected", tone: "connected", text: `Connected as ${account.name}`,
-        action: button({ id: "linear-key-remove", label: "Remove", onClick: (cx) => this.handleRemoveLinearKey(cx) }),
-      })];
+      case "connected": return this.isChangingLinearKey
+        ? [statusLine({
+          id: "linear-key-connected", tone: "connected", text: `Connected as ${account.name}`, help: "Paste a new key to replace it.",
+          action: h_flex().gap(6).items_center()
+            .child(button({ id: "linear-key-remove", label: "Remove", onClick: (cx) => this.handleRemoveLinearKey(cx) }))
+            .child(button({ id: "linear-key-done", label: "Done", onClick: () => { this.isChangingLinearKey = false; } })),
+        }), ...this.linearKeyField()]
+        : [statusLine({
+          id: "linear-key-connected", tone: "connected", text: `Connected as ${account.name}`,
+          action: button({ id: "linear-key-change", label: "Change", onClick: () => { this.isChangingLinearKey = true; } }),
+        })];
       case "missing": return [
         ...(account.message ? [statusLine({ id: "linear-key-rejected", tone: "rejected", text: "Key rejected by Linear", help: "Paste a new one." })] : []),
         ...this.linearKeyField(),
       ];
       case "failed": return [
-        div().text_size(11.5).text_color(palette(t).warning).child(`Could not check the key: ${account.message ?? "unknown error"}`),
+        statusLine({ id: "linear-key-failed-check", tone: "warning", text: `Could not check the key: ${account.message ?? "unknown error"}` }),
         ...this.linearKeyField(),
       ];
       case "idle": return this.linearKeyField();
@@ -405,27 +412,18 @@ export class SettingsView {
         .children(groups));
   }
 
-  // [⚙ General | GitHub | Linear]: a full-width segmented control. Every segment keeps a 1px
-  // border (no color, so transparent, when not picked), so picking one moves nothing.
+  // [⚙ General | GitHub | Linear | On-call]: a full-width segmented control.
   sectionSwitch() {
-    const t = theme();
-    return h_flex().id("settings-sections").w_full().h(SWITCH_HEIGHT).p(3).rounded(8).border(1).border_color(t.border).bg(t.background)
-      .children(SECTIONS.map((section) => {
-        const isOn = this.sectionId === section.id;
-        return h_flex().id(`settings-section-${section.id}`).flex_1().h_full().gap(6).items_center().justify_center().rounded(6)
-          .border(1).text_size(12.5)
-          .when(isOn, (el) => el.bg(t.raised).border_color(t.border).text_color(t.foreground).font_medium())
-          .when(!isOn, (el) => el.text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => {
-              this.sectionId = section.id;
-              this.keyEditing = null;
-              this.addingTab = null;
-              if (section.id === "oncall") this.oncall.open(cx);
-              cx.notify();
-            }))
-          .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.accent : t.muted))
-          .child(section.label);
-      }));
+    return segmented({
+      id: "settings-sections", layout: "fill", picked: this.sectionId,
+      options: SECTIONS.map((section) => ({ id: section.id, label: section.label, iconName: section.iconName })),
+      onPick: (id, cx) => {
+        this.sectionId = id;
+        this.keyEditing = null;
+        this.addingTab = null;
+        if (id === "oncall") this.oncall.open(cx);
+      },
+    });
   }
 
   // The bays of the shown section.
@@ -441,7 +439,7 @@ export class SettingsView {
           // Without a working key (or while it is checked) only the key shows.
           ...(isLinearKeyPending(this.session.linearAccount.status) ? [] : [
             ...this.skillGroups({ ...SKILL_TABS[1], skills: settings.skills }),
-            bay({ title: "Where runs go", description: "Where a ticket's skill runs when the ticket has no worktree yet. A case can set its own.", children: this.whereToRunRows(settings) }),
+            bay({ title: "Where runs go", children: this.whereToRunRows(settings) }),
           ]),
         ];
       case "oncall":
@@ -464,36 +462,25 @@ export class SettingsView {
     });
     return [
       bay({
-        title: "Panel", description: "Which tabs and filters the panel shows.",
+        title: "Tabs",
         children: [
-          tabToggle({ id: "github", label: "Show the GitHub tab", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
-          tabToggle({ id: "linear", label: "Show the Linear tab", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
-          toggleRow({ id: "oncall", label: "Show the On-call tab", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
-          toggleRow({ id: "context", label: "Show the Overview tab", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
+          tabToggle({ id: "github", label: "GitHub", isOn: settings.shouldShowGithub, key: "shouldShowGithub" }),
+          tabToggle({ id: "linear", label: "Linear", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
+          toggleRow({ id: "oncall", label: "On-call", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
+          toggleRow({ id: "context", label: "Overview", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
           toggleRow({
-            id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline,
-            help: "The focused agent's goal, from haiku. Made when you open the Overview on an agent, only if its task changed. Off: the last prompt.",
+            id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline, help: getHeadlineUsageText(this.headlineUsage),
             onToggle: () => this.patchSettings({ shouldAutoHeadline: !settings.shouldAutoHeadline }),
           }),
-          controlRow({ id: "context-headline-usage", label: "Headline runs today", help: getHeadlineUsageText(this.headlineUsage) }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
       }),
-      bay({
-        title: "Sidebar", description: "Spaces and agents on the left.",
-        children: [
-          toggleRow({
-            id: "omnia-sidebar", label: "Omnia sidebar", help: "Leads, agent kinds and colors. Off: Herdr's own spaces and agents lists.",
-            isOn: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)), onToggle: () => handleOmniaSidebarToggle(),
-          }),
-        ],
-      }),
       // Kept so open({ scrollTo: "icons" }) can find it.
-      (this.iconsBay = this.omniaIconsBay()),
+      (this.iconsBay = this.sidebarBay()),
       bay({
         title: "New agent", description: "Where Auto and lead children find your repos by name.",
         children: [controlRow({
-          id: "repos-folder", label: "Repos folder", help: this.reposFolder ?? "Not set: Auto cannot pick a repo",
+          id: "repos-folder", label: "Repos folder", help: this.reposFolder ?? "Not set: Auto cannot pick a repo", isHelpMono: Boolean(this.reposFolder),
           control: button({ id: "repos-folder-pick", label: this.reposFolder ? "Change…" : "Pick folder…", onClick: (cx) => this.handlePickReposFolder(cx) }),
         })],
       }),
@@ -512,14 +499,16 @@ export class SettingsView {
         title: "gh44 setup", description: "The gh44-brain skills: plan, implement and review tickets and PRs, one skill per step.",
         children: this.gh44.cards(),
       }),
-      this.omniaUpdate.bay(),
-      ...(this.omniaUpdate.isLinked ? [bay({
-        title: "Uninstall",
-        children: [controlRow({
-          id: "uninstall", label: "Remove gh44-omnia", help: "Herdr switches to its main layout; your old keys and settings come back from their backup.",
-          control: this.uninstallButton(),
-        })],
-      })] : []),
+      bay({
+        title: "gh44-omnia",
+        children: [
+          this.omniaUpdate.row(),
+          ...(this.omniaUpdate.isLinked ? [controlRow({
+            id: "uninstall", label: "Uninstall", help: "Herdr switches to its main layout; your old keys and settings come back from their backup.",
+            control: this.uninstallButton(),
+          })] : []),
+        ],
+      }),
     ];
   }
 
@@ -575,37 +564,25 @@ export class SettingsView {
     });
   }
 
-  // General's Icons section: Omnia icons on or off (Preview opens the whole set), and their style.
-  omniaIconsBay() {
+  // General's Sidebar section: the Omnia sidebar, and Omnia icons on or off. Their style is picked in
+  // the icons dialog (Preview…).
+  sidebarBay() {
+    const style = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE)).style;
     return bay({
-      title: "Icons", description: "Omnia icons: agents, machines, spaces and the rest of the sidebar's marks.",
+      title: "Sidebar",
       children: [
+        toggleRow({
+          id: "omnia-sidebar", label: "Omnia sidebar", help: "Leads, agent kinds and colors. Off: Herdr's own spaces and agents lists.",
+          isOn: isOmniaSidebarOn(shared(OMNIA_SIDEBAR_STORE)), onToggle: () => handleOmniaSidebarToggle(),
+        }),
         controlRow({
-          id: "omnia-icons", label: "Use Omnia icons", help: "Every agent shows its state as a ring or a small astronaut. Off: each program's own icon.",
+          id: "omnia-icons", label: "Omnia icons", help: `${CREW_STYLES.find((o) => o.id === style)?.label ?? ""} style`,
           onClick: () => toggleOmniaIcons(),
           control: h_flex().gap(8).items_center()
-            .child(button({ id: "omnia-icons-preview", label: "Preview", onClick: () => openOmniaIconsDialog() }))
+            .child(button({ id: "omnia-icons-preview", label: "Preview…", onClick: () => openOmniaIconsDialog() }))
             .child(switchMark({ isOn: isOmniaIconsOn(shared(OMNIA_ICONS_STORE)) })),
         }),
-        controlRow({ id: "omnia-icons-style", label: "Style", help: "Minimalist: a status disc. Astronaut: a small Pilot.", control: this.omniaIconSelect("style") }),
       ],
-    });
-  }
-
-  // One Omnia icons option as a select, saved with the dialog's other options.
-  /** @param {"style"} key */
-  omniaIconSelect(key) {
-    const { store, title, options } = OMNIA_ICON_SELECTS[key];
-    const picked = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE))[key];
-    return selectButton({
-      id: `omnia-icon-${key}`, text: options.find((o) => o.value === picked)?.label ?? "",
-      onOpen: ({ anchor }) => this.openSettingSelect({
-        store, title, value: picked, options, anchor,
-        apply: (value) => {
-          const option = options.find((o) => o.value === value);
-          if (option && option.value !== getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE))[key]) setCrewOptions({ [key]: option.value });
-        },
-      }),
     });
   }
 
@@ -709,7 +686,7 @@ export class SettingsView {
     ];
   }
 
-  // A tab's actions as strips (name with its tags, key cell, remove), then Add skill. Built-in
+  // A tab's actions as strips (name with its tags, key cell, remove), then Add action. Built-in
   // actions have no remove. A repo skill carries its repo's name; rows offer it only in that repo.
   /** @param {{ tab: SkillTab, skills: import("./settings.js").Skills }} params */
   skillListRows({ tab, skills }) {
@@ -724,7 +701,7 @@ export class SettingsView {
       return holderStrip({
         id: `skill-${tab}-${entry.name}`, tone: "neutral", iconName: link?.icon ?? "play",
         body: h_flex().min_w(0).gap(6).items_center()
-          .child(div().min_w(0).truncate().text_size(12.5).text_color(isRunnable && !isOtherRepo ? t.foreground : t.dim).child(link?.label ?? entry.name))
+          .child(div().min_w(0).truncate().text_size(12).text_color(isRunnable && !isOtherRepo ? t.foreground : t.dim).child(link?.label ?? entry.name))
           .when(Boolean(entry.repo), (el) => el.child(listTag({ kind: "repo", text: shortRepo(entry.repo ?? ""), tip: `Only in ${entry.repo}`, isDim: isOtherRepo })))
           .when(!isRunnable, (el) => el.child(listTag({ kind: entry.repo ? "notInRepo" : "notInstalled" })))
           .when(isBuiltIn, (el) => el.child(listTag({ kind: "builtIn", tip: entry.name === ASK_ACTION ? ASK_DESCRIPTION : CONTINUE_DESCRIPTION }))),
@@ -738,11 +715,7 @@ export class SettingsView {
 
   /** @param {{ tab: SkillTab, skills: import("./settings.js").Skills, skill: string }} params */
   removeSkillButton({ tab, skills, skill }) {
-    const t = theme();
-    return div().id(`skill-remove-${tab}-${skill}`).size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Remove this skill")
-      .on_click((_e, cx) => { this.saveSkills({ tab, skills: removeSkill({ skills, tab, skill }) }); cx.notify(); })
-      .child(svg(icon("x")).size(12));
+    return iconButton({ id: `skill-remove-${tab}-${skill}`, tip: "Remove this action", onClick: () => this.saveSkills({ tab, skills: removeSkill({ skills, tab, skill }) }) });
   }
 
   // The key cell: idle shows the letter; clicking it takes the next letter typed, or "No key".
@@ -773,13 +746,13 @@ export class SettingsView {
     });
   }
 
-  // "+ Add skill", or a search over the focused repo's skills and the installed ones not in the list
+  // "+ Add action", or a search over the focused repo's skills and the installed ones not in the list
   // yet. On GitHub, Add a link… swaps them for the link entries not in the list.
   /** @param {{ tab: SkillTab, list: { name: string }[] }} params */
   addSkillRows({ tab, list }) {
     const t = theme();
     if (this.addingTab !== tab) {
-      return [h_flex().id(`skill-add-${tab}`).h(30).flex_none().px(6).gap(6).items_center().rounded(4).cursor_pointer().text_size(12.5)
+      return [h_flex().id(`skill-add-${tab}`).h(30).flex_none().px(6).gap(6).items_center().rounded(4).cursor_pointer().text_size(12)
         .text_color(t.accent).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           this.addingTab = tab;
@@ -788,7 +761,7 @@ export class SettingsView {
           this.addSkillInput.focus();
           cx.notify();
         })
-        .child("+ Add skill")];
+        .child("+ Add action")];
     }
     const typed = this.addSkillInput.value().trim();
     const { repo, installedSkills } = this.session;
@@ -796,11 +769,11 @@ export class SettingsView {
     const links = tab === "github" ? LINK_ENTRIES.filter((e) => isLinkEntry(e.name) && !names.includes(e.name)) : [];
     const suggestions = this.isPickingLink ? [] : getSkillCandidates({ names, installedSkills, repo, typed }).slice(0, SKILL_SUGGESTIONS);
     /** @param {{ id: string, iconName: string, label: string, tag: ReturnType<typeof div>, onClick: (cx: import("gpui-kit").Context) => void }} params */
-    const option = ({ id, iconName, label, tag, onClick }) => h_flex().id(id).h(26).px(8).gap(6).items_center().rounded(5).cursor_pointer()
+    const option = ({ id, iconName, label, tag, onClick }) => h_flex().id(id).h(26).px(8).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.foreground).hover((st) => st.bg(t.hover))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => onClick(cx))
-      .child(svg(icon(iconName)).size(10).flex_none().text_color(iconName === "play" ? t.accent : t.muted))
+      .child(svg(icon(iconName)).size(10).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().child(label))
       .child(tag);
     const linkOptions = this.isPickingLink
@@ -813,10 +786,8 @@ export class SettingsView {
       fieldBox({
         id: `skill-add-${tab}`, isFocused: this.focusedInput === "addSkill", iconName: "search",
         input: Input.new(this.addSkillInput).flex_1().text_size(12).text_color(t.foreground),
-        trailing: div().id(`skill-add-cancel-${tab}`).px(8).text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .on_mouse_down("left", stop)
-          .on_click((_e, cx) => { this.addingTab = null; this.focusPanel(); cx.notify(); })
-          .child("Cancel"),
+        trailing: div().on_mouse_down("left", stop)
+          .child(button({ id: `skill-add-cancel-${tab}`, label: "Cancel", variant: "ghost", onClick: () => { this.addingTab = null; this.focusPanel(); } })),
       }),
       v_flex().flex_none().p(3).gap(1).rounded(6).border(1).border_color(t.border).bg(t.popover)
         .children(suggestions.map((c) => option({
@@ -827,9 +798,8 @@ export class SettingsView {
         .children(linkOptions)
         .children(addLink)
         .when(suggestions.length === 0 && !this.isPickingLink, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(t.dim)
-          .child(typed ? "↵ adds it by this name" : "No more skills in ~/.claude/skills or this repo's .claude. Type a name.")))
-        .when(this.isAddSkillRefused, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(palette(t).danger)
-          .child("A skill name is one word: letters, digits, _ : . or -"))),
+          .child(typed ? "↵ adds it by this name" : NO_MORE_SKILLS)))
+        .when(this.isAddSkillRefused, (el) => el.child(div().px(8).py(4).text_size(11.5).text_color(palette(t).danger).child(SKILL_NAME_RULE))),
     ];
   }
 }

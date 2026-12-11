@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getRowAction, getRowMenu, getPullRequestFacts, getFactParts, formatClock, getRowDetails, getCaseRunPlace, getNewlyBlocked, getOncallRowAction, getOncallRowMenu, getDecisionFacts, getPullRequestLinks, getRowActions, matchCaseRule, getRuleReason, getPullRequestRuleFacts, getIssueRuleFacts, getRowBoxStart } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 import { getSettings, moveCaseEntry, addCaseRule, isLinkEntry, AFTER_DONE_NOTHING, OPEN_ENTRY, CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 
-const githubLink = { label: "Open in GitHub", icon: "github" };
+const githubLink = { label: "Open on GitHub", icon: "github" };
 const linearLink = { label: "Open in Linear", icon: "linear" };
 const facts = (params) => ({
   isPreparing: false, agent: null, spaceName: null, isMergeReady: false, skill: null,
@@ -130,7 +130,7 @@ test("an agent that needs you: red status and an alert button to answer it", () 
 test("an idle agent: a quiet status and a quiet button to its tab", () => {
   const main = agentOn({ status: "idle" });
   assert.deepEqual(main.status, { tone: "idle", text: "idle", elapsed: null });
-  assert.equal(main.label, "open tab");
+  assert.equal(main.label, "go to agent");
   assert.equal(main.style, "quiet");
 });
 
@@ -198,11 +198,11 @@ test("CI shows once: as the reason, or once as a bit after it", () => {
   assert.deepEqual(prFacts({ pr: pullRequest({ ci: "passing" }), groupId: "review" }), ["+44 −6"]);
 });
 
-test("each group's reason: approved, asked again, you reviewed, waiting, and no author (the avatar shows it)", () => {
-  assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", decision: "APPROVED" }), groupId: "merge" }), ["approved", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "rereview" }), ["asked again", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "reviewed" }), ["you reviewed", "+44 −6"]);
-  assert.deepEqual(prFacts({ pr: pullRequest({ author: "me" }), groupId: "waiting" }), ["waiting for review", "+44 −6"]);
+test("a group's name is no fact: no approved, asked again, you reviewed or waiting, and no author (the avatar shows it)", () => {
+  assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", decision: "APPROVED" }), groupId: "merge" }), ["+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "rereview" }), ["+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({}), groupId: "reviewed" }), ["+44 −6"]);
+  assert.deepEqual(prFacts({ pr: pullRequest({ author: "me" }), groupId: "waiting" }), ["+44 −6"]);
   assert.deepEqual(prFacts({ pr: pullRequest({ isDraft: true }), groupId: "draft" }), ["+44 −6"]);
   assert.deepEqual(prFacts({ pr: pullRequest({ author: "me", isDraft: true }), groupId: "draft" }), ["+44 −6"]);
 });
@@ -355,7 +355,7 @@ test("a done agent suggests the case's after done action, or keeps its tab on th
   assert.equal(next.label, "code-review");
   const nothing = action({ skill: "gh44-address-review", afterDone: AFTER_DONE_NOTHING, agent: { status: "done", tabName: "#15 address-review", since: null } });
   assert.equal(nothing.kind, "agent");
-  assert.equal(nothing.label, "open tab");
+  assert.equal(nothing.label, "go to agent");
   assert.equal(nothing.style, "quiet");
   assert.equal(action({ skill: "gh44-plan", afterDone: "gh44-code-review" }).label, "plan");
 });
@@ -495,7 +495,7 @@ const localTime = (at) => `${String(new Date(at).getHours()).padStart(2, "0")}:$
 const TWO_HOURS_AGO = NOW - 2 * 60 * MINUTE;
 
 test("an On-call row's meta: new, when it was decided, project, a regression, events and users", () => {
-  const decided = `${localTime(TWO_HOURS_AGO)} (2h ago)`;
+  const decided = `${localTime(TWO_HOURS_AGO)} (2h)`;
   assert.deepEqual(getDecisionFacts({ decision: decision({}), isUnseen: true, now: NOW }), ["new", decided, "web", "40 events · 12 users"]);
   assert.deepEqual(getDecisionFacts({ decision: decision({ kind: "regressed", project: "", decidedAt: "x" }), isUnseen: false, now: NOW }), ["regressed", "40 events · 12 users"]);
   assert.deepEqual(getDecisionFacts({ decision: decision({ count: 1, userCount: 0 }), isUnseen: false, now: NOW }), [decided, "web", "1 event"]);
@@ -610,7 +610,7 @@ test("details: a suggested link entry and a rule's reason; the menu's links and 
   const d = details({ row: prRow({ author: "me", hasConflicts: true }), menu: rowMenu, main: "gh44-resolve-conflicts" });
   assert.deepEqual(d.suggested.map((s) => [s.skill, s.reason, s.isMain]), [["gh44-resolve-conflicts", "lint fails", true], [CONFLICTS_ENTRY, null, false]]);
   assert.deepEqual(d.links.map((l) => [l.label, l.url, l.entry]), [
-    ["Open in GitHub", "https://github.com/o/n/pull/15", null],
+    ["Open on GitHub", "https://github.com/o/n/pull/15", null],
     ["Open checks", "https://github.com/o/n/pull/15/checks", CHECKS_ENTRY],
     ["Nudge reviewers", null, NUDGE_ENTRY],
   ]);

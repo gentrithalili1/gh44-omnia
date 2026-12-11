@@ -5,7 +5,7 @@ import {
 } from "./settings.js";
 import { isMyPullRequest, getUnresolvedThreads, getReplies, isRepliedTo, PRIORITY_OPTIONS, UNASSIGNED } from "./filters.js";
 import { getDecidedBy } from "./oncall/decisions.js";
-import { SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS } from "./time.js";
+import { SECOND_MS, MINUTE_MS } from "./time.js";
 import { plural } from "./guards.js";
 
 /** @typedef {import("herdr").Status} AgentStatus */
@@ -96,7 +96,7 @@ const getNextStep = ({ agent, afterDone, skill }) => {
 const getAgentAction = ({ agent, isKeepingAgent }) => {
   if (agent?.status === "blocked") return toAction({ kind: "agent", label: "answer", icon: "resume", style: "alert", tip: `Answer ${agent.tabName}` });
   if (agent?.status === "working") return toAction({ kind: "agent", label: "working", icon: "resume", tip: `${agent.tabName} is working. Go to its tab` });
-  if (agent && (agent.status !== "done" || isKeepingAgent)) return toAction({ kind: "agent", label: "open tab", icon: "resume", tip: `Go to ${agent.tabName}` });
+  if (agent && (agent.status !== "done" || isKeepingAgent)) return toAction({ kind: "agent", label: "go to agent", icon: "resume", tip: `Go to ${agent.tabName}` });
   return null;
 };
 
@@ -318,7 +318,7 @@ export const formatClock = ({ at, now }) => {
   return date.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[date.getMonth()]} ${date.getDate()} ${time}`;
 };
 
-// An On-call row's meta facts, only those it has: new (unseen), when it was decided ("14:32 (2h ago)"),
+// An On-call row's meta facts, only those it has: new (unseen), when it was decided ("14:32 (2h)"),
 // its project, a regression, events and users.
 /** @param {{ decision: Decision, isUnseen: boolean, now?: number }} params @returns {string[]} */
 export function getDecisionFacts({ decision: d, isUnseen, now = Date.now() }) {
@@ -326,11 +326,12 @@ export function getDecisionFacts({ decision: d, isUnseen, now = Date.now() }) {
   const impact = [d.count > 0 ? plural({ count: d.count, word: "event" }) : null, d.userCount > 0 ? plural({ count: d.userCount, word: "user" }) : null]
     .filter((part) => part !== null).join(" · ");
   const decidedAt = Date.parse(d.decidedAt);
-  const time = Number.isFinite(decidedAt) ? `${formatClock({ at: decidedAt, now })} (${formatElapsed(now - decidedAt)} ago)` : null;
+  const time = Number.isFinite(decidedAt) ? `${formatClock({ at: decidedAt, now })} (${formatElapsed(now - decidedAt)})` : null;
   const facts = [isUnseen ? "new" : null, time, d.project || null, isRegression ? d.kind : null, impact || null];
   return facts.filter((fact) => fact !== null);
 }
 
+// Details' reason for the ready to approve case.
 const READY_TO_APPROVE = "ready to approve";
 // The fixed ends of facts with a count or names before them ("2 unresolved", "ana replied"), and their tones.
 const UNRESOLVED_SUFFIX = " unresolved";
@@ -358,16 +359,16 @@ const getUnresolvedFact = ({ pr, login }) => {
 /** @param {{ pr: PullRequestFactsShape, login: string | null }} params */
 const getRepliedFact = ({ pr, login }) => `${formatNames([...new Set(getReplies({ pr, login }).map((t) => t.last.author))])}${REPLIED_SUFFIX}`;
 
-// "2h", "3d": how old a PR is. null: no or a bad date.
+// "12m", "2h", "3d": how old a PR is. null: no or a bad date.
 /** @param {{ iso: string | null, now: number }} params */
 const formatAge = ({ iso, now }) => {
   const ms = iso ? now - Date.parse(iso) : Number.NaN;
-  if (!Number.isFinite(ms)) return null;
-  return ms < DAY_MS ? `${Math.max(1, Math.round(ms / HOUR_MS))}h` : `${Math.round(ms / DAY_MS)}d`;
+  return Number.isFinite(ms) ? formatElapsed(ms) : null;
 };
 
-// Why a PR is in its group, then the bits worth a glance: "conflicts · checks failing", "asked again · 2h · +44 −6".
-// The author shows as the row's avatar, not here. CI shows once, as the reason or as a bit after it.
+// Why a PR is in its group, then the bits worth a glance: "conflicts · checks failing", "2h · +44 −6".
+// A reason only when it adds to the group's name: what to fix, who replied. The author shows as the
+// row's avatar, not here. CI shows once, as the reason or as a bit after it.
 /**
  * @param {{ pr: PullRequestFactsShape, groupId: PullRequestGroupId, login: string | null, now?: number }} params
  * @returns {string[]}
@@ -381,13 +382,13 @@ export function getPullRequestFacts({ pr, groupId, login, now = Date.now() }) {
         pr.hasConflicts ? "conflicts" : null, pr.ci === "failing" ? checks : null, pr.decision === "CHANGES_REQUESTED" ? "changes requested" : null,
         getUnresolvedFact({ pr, login }),
       ];
-      case "merge": return ["approved"];
-      case "approve": return [READY_TO_APPROVE];
       case "replied": return [getRepliedFact({ pr, login })];
-      case "waiting": return [pr.ci === "pending" ? checks : "waiting for review"];
-      case "rereview": return ["asked again"];
-      case "reviewed": return ["you reviewed"];
-      case "review": return [];
+      case "merge":
+      case "approve":
+      case "waiting":
+      case "rereview":
+      case "reviewed":
+      case "review":
       case "draft": return [];
       default: {
         /** @type {never} */
@@ -407,7 +408,9 @@ export function getPullRequestFacts({ pr, groupId, login, now = Date.now() }) {
 const FACT_TONE = {
   conflicts: "danger", "checks failing": "danger", "changes requested": "danger", "triage failed": "danger",
   "checks running": "warning", regressed: "warning", escalating: "warning",
-  approved: "success", "checks passing": "success", [READY_TO_APPROVE]: "success",
+  approved: "success", "checks passing": "success",
+  // A ticket's pressing priorities, as PRIORITY_OPTIONS names them (the details' Priority row: PRIORITY_TONE).
+  Urgent: "danger", High: "warning",
 };
 const DIFF_FACT = /^\+(\d+) −(\d+)$/;
 

@@ -23,7 +23,7 @@ import { openRowDetails } from "./row-details.js";
 /** @type {Record<string, string>} */
 export const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
 /** @param {string} url */
-export const toGithubLink = (url) => ({ id: "github", label: "Open in GitHub", icon: "github", url });
+export const toGithubLink = (url) => ({ id: "github", label: "Open on GitHub", icon: "github", url });
 
 // Why a nudge failed, for its toast.
 /** @param {{ reason: import("./github.js").NudgeFailure, detail: string }} params */

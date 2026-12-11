@@ -96,7 +96,7 @@ export class OmniaIconsDialog {
         .child(dialogSection({
           id: "omnia-icons-options", title: "Options",
           children: [
-            toggleRow({ id: "omnia-icons-on", label: "Use Omnia icons", help: "Off: each program's own icon.", isOn, onToggle: () => toggleOmniaIcons() }),
+            toggleRow({ id: "omnia-icons-on", label: "Omnia icons", help: "Off: each program's own icon.", isOn, onToggle: () => toggleOmniaIcons() }),
             controlRow({
               id: "omnia-icons-style", label: "Style", help: "Minimalist: a status disc. Astronaut: a small Pilot.",
               control: segmented({ id: "crew-style", options: CREW_STYLES, picked: options.style, onPick: (style) => setCrewOptions({ style }) }),

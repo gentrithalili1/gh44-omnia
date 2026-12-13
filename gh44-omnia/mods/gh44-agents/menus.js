@@ -3,12 +3,13 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { focused, run, setShared, openOverlay, closeOverlay, props } from "herdr";
+import { focused, run, setShared, openOverlay, closeOverlay, props, agents, terminals } from "herdr";
 import { getCustomViewId, getViewChoices, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import { addSection, getCloseAllPrompt, getPlaceMenuItems, getSectionChoices } from "./views.js";
 import { AGENT_NAME_LABEL } from "./names.js";
 import { getMenuStep } from "./newAgent.js";
 import { MONO_FONT, icon, isLocal, request, readModel, stop } from "./common.js";
+import { getMenuAgent } from "./menuAgent.js";
 import { MENU_ROW, getMenuBox, VIEW_MENU_ROW, VIEW_MENU_PAD, VIEW_MENU_INSET, SECTION_PICKER_BOX, VIEW_SHEET_BOX } from "./menuBoxes.js";
 import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable } from "./viewStore.js";
 
@@ -93,12 +94,19 @@ export class MenusMethods {
         .when(Boolean(trail), (el) => el.child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.unknown).child(trail ?? ""))));
   }
 
+  // The agent menu's New agent… row: a lead on this computer with a space (openAgentMenu sizes the
+  // box by it too).
+  /** @param {import("./menuAgent.js").MenuAgent | null} a @param {any} [model] */
+  isMenuLead(a, model = readModel({ isCollapsed: false })) {
+    return Boolean(a) && model.leads.some((/** @type {any} */ l) => l.address === a.address) && isLocal(a.address) && a.space !== null;
+  }
+
   // Right-click on an agent: New agent (a lead: one under it), Rename, Pin (By status only) and Close.
   renderMenu(t) {
     const model = readModel({ isCollapsed: false });
-    const a = model.list.find((x) => x.address === props().agentMenu.address);
+    const a = getMenuAgent({ agents: agents(), terminals: terminals(), address: props().agentMenu.address });
     if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
-    const isLead = model.leads.some((l) => l.address === a.address) && isLocal(a.address);
+    const isLead = this.isMenuLead(a, model);
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)
       .when(isLead, (el) => el.child(this.menuItem(t, { id: "new-child", label: "New agent…", iconName: "plus",
         onPick: () => this.openNewAgent({ space: a.space, lead: a.address }) })))

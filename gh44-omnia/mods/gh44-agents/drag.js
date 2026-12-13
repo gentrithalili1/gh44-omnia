@@ -79,3 +79,8 @@ export const getMoveToast = ({ agentName, toName, fromName, isUndo = false }) =>
   if (isUndo) return toName ? `Moved ${agentName} back under ${toName}` : `Moved ${agentName} back out of ${fromName ?? "its lead"}`;
   return toName ? `Moved ${agentName} under ${toName}` : `Removed ${agentName} from ${fromName ?? "its lead"}`;
 };
+
+// A lead's agent in By space, By lead or By machine moves only among its lead's agents: what the
+// drag says anywhere else.
+/** @param {{ leadName: string }} params @returns {DropHint} */
+export const getStaysUnderHint = ({ leadName }) => ({ isAllowed: false, text: `Stays under ${leadName}` });

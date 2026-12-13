@@ -8,6 +8,7 @@ import { getDisplayName } from "./names.js";
 import { getCrownGold } from "./crew.js";
 import { isOmniaIconsShown } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
+import { getLabelRank, sortByRank } from "./ranks.js";
 import { leadPanes, title, getRowDetails } from "./rowNames.js";
 
 // A section of the custom view on screen, as a drop target: its rows top to bottom with their ranks.
@@ -96,7 +97,8 @@ export function readModel({ isCollapsed }) {
   const listed = new Map(list.map((a) => [a.address, a.status]));
   // Under its lead: its hc parent, or the lead a drag moved it to. seen: a label loop can't recurse.
   const tree = (addr, lead = [], seen = new Set([addr])) => {
-    const kids = all.filter((k) => getParentOf(k) === addr && k.state === "live" && !seen.has(k.address));
+    // In their manual order (a drag among them sets it), unranked ones after in Herdr's.
+    const kids = sortByRank({ items: all.filter((k) => getParentOf(k) === addr && k.state === "live" && !seen.has(k.address)), rankOf: (k) => getLabelRank(k.labels) });
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
       return [{ t: k, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"], new Set([...seen, k.address]))];

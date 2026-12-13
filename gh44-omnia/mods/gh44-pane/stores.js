@@ -29,6 +29,8 @@ export const SHARED_KEYS = /** @type {const} */ ({
   nameLabel: "omnia.name",
   leadLabel: "omnia.lead",
   roleLabel: "omnia.role",
+  // A row's place in its group, set by a drag: Agents By space / By lead / By machine and Terminals (ranks.js).
+  rankLabel: "omnia.rank",
   leadRole: "lead",
 });
 

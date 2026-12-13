@@ -3,7 +3,8 @@
 // color tile, its name, how far behind its branch is and a ! when
 // an agent needs you. Worktrees sit under their checkout. Click to
 // switch; its pen or right-click › Rename for the name and color box; its x on hover closes it;
-// drag to reorder within a machine.
+// drag to reorder within a machine: a checkout among checkouts (its worktrees go with it), a
+// worktree among its checkout's worktrees.
 // One mod, six copies: the list, the name and color box (props().edit), the machine name box
 // (props().machineEdit), the space menu (props().spaceMenu), the machine menu (props().machineMenu),
 // the header +'s machine pick (props().newSpaceMenu) and the Open worktree dialog (props().worktreeOpen, worktreeDialog.js).
@@ -16,7 +17,7 @@ import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
 import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
-import { getSpaceMove, getDropEdge, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
+import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { getShortcutLabel } from "./shortcut.js";
@@ -178,7 +179,9 @@ export default class Spaces extends View {
     // worktree appears under its repo instead of jumping there.
     this.shown = new Set(spaces().map((s) => s.id));
     this.born = {};
-    this.pressed = null;
+    this.pressed = null; // the space a left press is on, until its release
+    this.pressAt = null; // where that press started (window px)
+    this.isDragging = false; // the press moved past DRAG_THRESHOLD
     this.over = null;
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
@@ -457,11 +460,22 @@ export default class Spaces extends View {
     return moved.size > 0;
   }
 
+  // Herdr's spaces in order, each with the checkout its row sits under (rows: tree order), for a drag.
+  dragOrder(rows) {
+    const parents = new Map();
+    let top = null;
+    for (const r of rows) {
+      if (r.tree) parents.set(r.w.id, top);
+      else top = r.w.id;
+    }
+    return spaces().map((s) => ({ id: s.id, machine: s.machine ?? null, parent: parents.get(s.id) ?? null }));
+  }
+
   // The rows, under a section per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
     const summaries = getSpaceSummaries({ agents: agents() });
-    const order = spaces().map((s) => ({ id: s.id, machine: s.machine ?? null }));
+    const order = this.dragOrder(rows);
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row({ ...r, summary: summaries.get(r.w.id) ?? null, order }, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -519,9 +533,13 @@ export default class Spaces extends View {
   row({ w, g, tree, summary, order }, t) {
     const isOn = w.active;
     const isGone = Boolean(g?.gone);
-    const isDragging = this.pressed !== null;
+    const isDragging = this.isDragging;
     const isHovered = this.hovered === w.id && !isDragging;
-    const edge = isDragging && this.over === w.id ? getDropEdge({ spaces: order, from: this.pressed, to: w.id }) : null;
+    // What a drop on the row under the pointer does: only a move shows its line, on the row it
+    // lands next to (past a checkout's worktrees when moving down), and lets the pointer grab.
+    const drop = isDragging && this.over ? getSpaceDrop({ spaces: order, from: this.pressed, to: this.over }) : null;
+    const line = drop?.status === "move" ? drop.line : null;
+    const edge = line?.id === w.id ? line.edge : null;
     const dropLine = div().absolute().left(tree ? WORKTREE_LEFT - 4 : TILE_LEFT - 2).right(8).h(2).rounded(1).bg(t.accent)
       .when(edge === "top", (line) => line.top(-1))
       .when(edge === "bottom", (line) => line.bottom(-1))
@@ -546,8 +564,9 @@ export default class Spaces extends View {
       .items_center()
       .rounded(6)
       .when(isOn, (el) => el.bg(t.selected))
-      .when(!isOn, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
+      .when(!isOn && !isDragging, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(isDragging, (el) => (drop?.status === "move" ? el.cursor_grabbing() : el.cursor_not_allowed()))
+      .when(isDragging && this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(edge !== null, (el) => el.child(dropLine))
       .on_hover((hovered, cx) => {
         if (hovered) this.hovered = w.id;
@@ -556,17 +575,16 @@ export default class Spaces extends View {
         if (!hovered && this.over === w.id) this.over = null;
         cx.notify();
       })
-      .on_mouse_down("left", () => {
+      .on_mouse_down("left", (e) => {
         this.pressed = w.id;
+        this.pressAt = { x: e.position.x, y: e.position.y };
+        this.isDragging = false;
         this.over = w.id;
       })
       .on_mouse_move((_e, cx) => {
-        if (this.pressed === null) return;
-        const over = this.pressed === w.id || getDropEdge({ spaces: order, from: this.pressed, to: w.id }) ? w.id : null;
-        if (this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
+        if (!this.isDragging || this.over === w.id) return;
+        this.over = w.id;
+        cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
       .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).child(svg(icon("grip")).size(12))))
@@ -588,25 +606,42 @@ export default class Spaces extends View {
       .child(this.meta({ g, summary }, t));
   }
 
+  // Every pointer move in the window: a press becomes a drag once it moves past DRAG_THRESHOLD.
+  handleDragMove(e, cx) {
+    if (this.pressed === null || this.isDragging || !this.pressAt) return;
+    if (!isPastDragThreshold({ from: this.pressAt, to: e.position, zoom: Number(settings().zoom) || 1 })) return;
+    this.isDragging = true;
+    cx.notify();
+  }
+
   // The left button's release anywhere in the window (so a drag let go outside the list ends too).
-  // Over another row of its machine: the pressed space moves there. Over its own row: a click,
-  // which selects it.
+  // A press that never became a drag is a click, which selects its space; a drag over a row it can
+  // go to moves the pressed space there with one space.move; syncOrder brings its worktrees after it.
   handleRelease(cx) {
     const from = this.pressed;
     const over = this.over;
+    const isDragging = this.isDragging;
     this.pressed = null;
+    this.pressAt = null;
+    this.isDragging = false;
     this.over = null;
     if (from === null) return;
-    const order = spaces().map((s) => ({ id: s.id, machine: s.machine ?? null }));
-    const w = spaces().find((s) => s.id === over);
-    if (!w) {
-      cx.notify();
-      return;
+    const release = getSpaceRelease({ spaces: this.dragOrder(this.ordered()), from, over, isDragging });
+    switch (release.status) {
+      case "select":
+        run("space.select", { id: release.id });
+        break;
+      case "move":
+        run("space.move", { id: release.id, index: release.index });
+        break;
+      case "none":
+        break;
+      default: {
+        /** @type {never} */
+        const unknownRelease = release;
+        return unknownRelease;
+      }
     }
-    if (from !== w.id) {
-      const move = getSpaceMove({ spaces: order, from, to: w.id });
-      if (move.status === "move") run("space.move", { id: move.id, index: move.index });
-    } else run("space.select", { id: w.id });
     cx.notify();
   }
 
@@ -693,6 +728,9 @@ export default class Spaces extends View {
     }
     return v_flex().id("spaces-root").size_full().min_h(0).text_size(13)
       .on_window_mouse_up("left", (_e, cx) => this.handleRelease(cx))
+      // Off a row a release does nothing: a not-allowed pointer.
+      .when(this.isDragging, (el) => el.cursor_not_allowed())
+      .on_window_mouse_move((e, cx) => this.handleDragMove(e, cx))
       .when(isSearchShown(), (el) => el.child(searchField(t)))
       .child(h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())

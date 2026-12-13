@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, EDGE_ZONE } from "../gh44-omnia/mods/gh44-agents/drag.js";
+import { getDropHint, getEdgeDirection, getScrollStep, getMoveToast, getStaysUnderHint, EDGE_ZONE } from "../gh44-omnia/mods/gh44-agents/drag.js";
 
 test("getDropHint: a move under a lead names it", () => {
   assert.deepEqual(getDropHint({ move: { status: "move", from: null, label: "omnia.lead=t1" }, toName: "Lead", fromName: null }), { isAllowed: true, text: "Move under Lead" });
@@ -42,4 +42,8 @@ test("getMoveToast: under, out and undo", () => {
   assert.equal(getMoveToast({ agentName: "a", toName: null, fromName: "L" }), "Removed a from L");
   assert.equal(getMoveToast({ agentName: "a", toName: "L", fromName: "M", isUndo: true }), "Moved a back under L");
   assert.equal(getMoveToast({ agentName: "a", toName: null, fromName: "L", isUndo: true }), "Moved a back out of L");
+});
+
+test("a lead's agent dragged anywhere but among its lead's agents stays under its lead", () => {
+  assert.deepEqual(getStaysUnderHint({ leadName: "Ana" }), { isAllowed: false, text: "Stays under Ana" });
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getOwnStatus, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadModel, getOwnStatus, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, getSubRowSiblings, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -155,4 +155,16 @@ test("an agent whose turn ended reads idle while only its background shells run 
   assert.equal(getOwnStatus({ status: "working", report: null }), "working");
   assert.equal(getOwnStatus({ status: "blocked", report: { state: "blocked", msg: "1 shell still running" } }), "blocked");
   assert.equal(getOwnStatus({ status: "done" }), "done");
+});
+
+test("a lead's sub-agents in the shown tree are each other's siblings, by parent, with their ranks", () => {
+  const siblings = getSubRowSiblings({ tree: [
+    { address: "a", parent: "L", labels: { "omnia.rank": "1" } },
+    { address: "a1", parent: "a", labels: {} },
+    { address: "b", parent: "L", labels: {} },
+  ] });
+  const kids = [{ id: "a", rank: 1 }, { id: "b", rank: null }];
+  assert.deepEqual(siblings.get("a"), kids);
+  assert.equal(siblings.get("b"), siblings.get("a"));
+  assert.deepEqual(siblings.get("a1"), [{ id: "a1", rank: null }]);
 });

@@ -213,3 +213,33 @@ test("a custom view nests subsections after a section's own agents; a section co
   assert.deepEqual(review.groups[0].groups.map((g) => [g.id, g.rows.map((r) => r.agent.address)]), [["section:s4", ["t5", "t4"]]]);
   assert.deepEqual(order, ["t1", "t3", "t5", "t4"]);
 });
+
+const ranked = (address, space, rank, over = {}) => ({ ...agent(address, space, over), labels: rank === null ? {} : { "omnia.rank": String(rank) } });
+
+test("By space, By machine and By lead order each group's rows by omnia.rank, unranked after in today's order", () => {
+  const list = [ranked("t1", "a", null), ranked("t2", "a", 2), ranked("t3", "a", 1), ranked("t4", "a", null), ranked("t5", "vps/d", null)];
+  const machines = [{ id: null, name: "Here" }, { id: "vps", name: "VPS" }];
+  assert.deepEqual(shape(groupAgents({ agents: list, leads: [], spaces: SPACES, machines, layout: "space" }).groups)[0], ["space:a", "A", 4, ["t3", "t2", "t1", "t4"]]);
+  assert.deepEqual(shape(groupAgents({ agents: list, leads: [], spaces: SPACES, machines, layout: "machine" }).groups)[0], ["machine:local", "Here", 4, [["space:a", "A", 4, ["t3", "t2", "t1", "t4"]]]]);
+  const byLead = groupAgents({ agents: list, leads: [lead("t5", "vps/d", ["t1", "t2", "t3"])], spaces: SPACES, machines, layout: "lead" });
+  assert.deepEqual(shape(byLead.groups), [
+    ["lead:t5", "lead t5", 3, ["t3+", "t2+", "t1+"]],
+    ["noLead", "No lead", 1, ["t4+"]],
+  ]);
+  assert.deepEqual(groupAgents({ agents: list, leads: [], spaces: SPACES, machines, layout: "space" }).order, ["t3", "t2", "t1", "t4", "t5"]);
+});
+
+test("a lead's row takes its place among its space's rows by rank; the agents under it are ordered by rank too", () => {
+  const list = [ranked("t1", "a", null), ranked("t2", "a", 1), ranked("t3", "a", 3), ranked("t4", "a", 2), ranked("t5", "a", 1)];
+  assert.deepEqual(shape(groupAgents({ agents: list, leads: [lead("t1", "a", ["t3", "t4"])], spaces: SPACES, machines: [], layout: "space" }).groups), [
+    ["space:a", "A", 5, ["t2", "t5", ["👑t1", ["t4", "t3"]]]],
+  ]);
+});
+
+test("By status keeps its recency order and custom views their own rank, whatever omnia.rank says", () => {
+  const list = [ranked("t1", "a", 3), ranked("t2", "a", 1), ranked("t3", "a", 2)];
+  assert.deepEqual(shape(groupAgents({ agents: list, leads: [], spaces: SPACES, machines: [], layout: "status" }).groups), [["status:idle", "Idle", 3, ["t1+", "t2+", "t3+"]]]);
+  const views = [{ id: "v", name: "V", sections: [{ id: "s", name: "S", color: "ansi4", parentId: null }] }];
+  const inView = list.map((a, i) => ({ ...a, labels: { ...a.labels, "omnia.section.v": "s", "omnia.rank.v": String(i) } }));
+  assert.deepEqual(shape(groupAgents({ agents: inView, leads: [], spaces: SPACES, machines: [], views, layout: "custom:v" }).groups)[0], ["section:s", "S", 3, ["t1+", "t2+", "t3+"]]);
+});

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 export const MODS_DIR = fileURLToPath(new URL("../gh44-omnia/mods/", import.meta.url));
 export const MASTER_MOD = "gh44-agents";
-export const SHARED_FILES = ["crew.js", "crewIcon.js", "stores.js"];
+export const SHARED_FILES = ["crew.js", "crewIcon.js", "stores.js", "ranks.js"];
 
 // The mods that carry a copy of file, master left out.
 /** @param {string} file @returns {string[]} */

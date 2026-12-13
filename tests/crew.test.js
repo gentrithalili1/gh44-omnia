@@ -375,10 +375,10 @@ test("the per-size art is what tools/size-omnia-icons.mjs makes from the masters
   }
 });
 
-test("the copies of crew.js, crewIcon.js and stores.js in the other mods match gh44-agents'", () => {
+test("the copies of crew.js, crewIcon.js, stores.js and ranks.js in the other mods match gh44-agents'", () => {
   const read = (path) => readFileSync(new URL(path, MODS), "utf8");
   const CREW_MODS = ["gh44-omnia", "gh44-omnia-tabs", "gh44-pane", "gh44-running", "gh44-spaces"];
-  const copies = { "crew.js": CREW_MODS, "crewIcon.js": CREW_MODS, "stores.js": ["gh44-omnia", "gh44-omnia-tabs", "gh44-pane", "gh44-running", "gh44-spaces", "gh44-toasts"] };
+  const copies = { "crew.js": CREW_MODS, "crewIcon.js": CREW_MODS, "stores.js": ["gh44-omnia", "gh44-omnia-tabs", "gh44-pane", "gh44-running", "gh44-spaces", "gh44-toasts"], "ranks.js": ["gh44-running"] };
   assert.deepEqual(Object.keys(copies), SHARED_FILES);
   for (const file of SHARED_FILES) {
     assert.deepEqual(getCopyMods(file), copies[file], file);

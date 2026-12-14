@@ -7,6 +7,7 @@ import { GUTTER, SPINNER_ICON, SPINNER_PERIOD_MS, HOVER_TINT, SPLIT_LINE, TINT, 
 import { button } from "./controls.js";
 import { STORE, activeMachine, cache, cacheSet } from "./panel-data.js";
 import { isWorktreeDirty, removeWorktree } from "./data.js";
+import { getWorktreeClosePlan } from "./worktree-close.js";
 
 // The merged worktrees the open Clean up dialog is about; its confirm runs `gh44-omnia.cleanup`.
 let pendingCleanup = null;
@@ -106,18 +107,18 @@ export class CleanupMethods {
       mod: "confirm", kind: "dialog", width: 460, height: 230,
       props: {
         title: items.length === 1 ? `Remove ${worktreeName(items[0]).key}?` : `Clean up ${items.length} merged worktrees?`,
-        detail: `${names}.\n\nCloses their spaces, removes the worktree${items.length === 1 ? "" : "s"} and deletes the local branch${items.length === 1 ? "" : "es"}. A worktree with uncommitted changes is skipped.`,
+        detail: `${names}.\n\nCloses the agents and terminals running in them, removes the worktree${items.length === 1 ? "" : "s"} and deletes the local branch${items.length === 1 ? "" : "es"}. A worktree with uncommitted changes is skipped.`,
         command: { name: "gh44-omnia.cleanup" },
       },
     });
   }
 
-  // Close each merged worktree's spaces, then remove the worktree and its branch.
+  // Close the terminals running in each merged worktree (whole spaces only when nothing else runs
+  // there), then remove the worktree and its branch.
   async runCleanup(cx) {
     const job = pendingCleanup;
     pendingCleanup = null;
     if (!job) return;
-    const inside = (folder, path) => folder === path || folder?.startsWith(`${path}/`);
     const key = `wt|${job.repoId}`;
     // A removed worktree leaves the list at once; the refetch takes a few seconds.
     const drop = (path) => {
@@ -133,15 +134,14 @@ export class CleanupMethods {
     cx.notify();
     for (const w of job.items) {
       try {
-        // A dirty worktree is skipped before its spaces close, so its agents keep running.
+        // A dirty worktree is skipped before its terminals close, so its agents keep running.
         if (await isWorktreeDirty({ path: w.path, machine: job.machine })) {
           skipped.push(worktreeName(w).key);
           continue;
         }
-        const tabsInside = new Set(panes().filter((p) => inside(p.cwd, w.path)).map((p) => p.tab));
-        for (const space of spaces().filter((sp) => inside(sp.folder, w.path) || (sp.tabs ?? []).some((tab) => tabsInside.has(tab.id)))) {
-          run("space.close", { id: space.id, confirmed: true });
-        }
+        const plan = getWorktreeClosePlan({ path: w.path, spaces: spaces(), panes: panes() });
+        for (const pane of plan.panes) run("pane.close", { pane, confirmed: true });
+        for (const id of plan.spaces) run("space.close", { id, confirmed: true });
         const result = await removeWorktree({ main: job.main, path: w.path, branch: w.branch, machine: job.machine });
         if (result.status === "removed") drop(w.path);
         (result.status === "removed" ? removed : skipped).push(worktreeName(w).key);

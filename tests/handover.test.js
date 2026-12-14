@@ -1,44 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getImageRefs, getImageTask, getNewAgent, IMAGE_NOTE } from "../gh44-omnia/mods/gh44-agents/handover.js";
+import { getImageTask, withoutImagePaths, getNewAgent, IMAGE_NOTE } from "../gh44-omnia/mods/gh44-agents/handover.js";
 
-/** @param {{ text: string, ids: string[] }} params */
-const spansOf = ({ text, ids }) => ids.map((id) => {
-  const label = `[Image #${id.split(":")[1]}]`;
-  const start = text.indexOf(label);
-  return { range: { start, end: start + label.length }, token: { id, text: label, label } };
+test("no images: the task as typed", () => {
+  assert.equal(getImageTask(" fix it "), "fix it");
 });
 
-test("no images: nothing to write, the task as typed", () => {
-  assert.deepEqual(getImageRefs({ task: "fix it", spans: [], numbers: [] }), []);
-  assert.equal(getImageTask({ task: " fix it ", refs: [], files: [] }), "fix it");
+test("each pasted image keeps its file and is numbered in its order in the task, with a note to open it", () => {
+  const task = "  look at [Image #3: /t/image-3.png] then [Image #1: /t/image-1.png]  ";
+  assert.equal(getImageTask(task), `look at [Image #1: /t/image-3.png] then [Image #2: /t/image-1.png]\n\n${IMAGE_NOTE}`);
 });
 
-test("images go in their order in the task, numbered in that order", () => {
-  const task = "see [Image #3] and [Image #1] then [Image #4]";
-  const spans = [
-    ...spansOf({ text: task, ids: ["image:3", "image:1", "image:4"] }),
-    { range: { start: 0, end: 3 }, token: { id: "file:a", text: "see" } },
-  ];
-  assert.deepEqual(getImageRefs({ task, spans, numbers: [1, 3, 4] }).map(({ number, as }) => ({ number, as })), [
-    { number: 3, as: 1 }, { number: 1, as: 2 }, { number: 4, as: 3 },
-  ]);
+test("the image's path is in the task's text: a token turned back into text still reaches Claude", () => {
+  // The regression: the box lost its picture and Claude got a bare [Image #2].
+  assert.equal(getImageTask("[Image #2: /t/image-2.png] im still receiving these"), `[Image #1: /t/image-2.png] im still receiving these\n\n${IMAGE_NOTE}`);
 });
 
-test("an image whose token turned back into text still goes, when the box holds its picture", () => {
-  const task = "/gh44-plan [Image #1]  the icons\n\n\nand [Image #2] and [Image #7]";
-  const refs = getImageRefs({ task, spans: spansOf({ text: task, ids: ["image:2"] }), numbers: [1, 2] });
-  // #7 is text the box has no picture for: it stays as typed.
-  assert.deepEqual(refs.map(({ number, as }) => ({ number, as })), [{ number: 1, as: 1 }, { number: 2, as: 2 }]);
+test("an [Image #n] typed by hand has no file: it stays as typed and adds no note", () => {
+  assert.equal(getImageTask("what is [Image #7]?"), "what is [Image #7]?");
 });
 
-test("Claude's task names each image by its file, with a note to open it", () => {
-  const task = "  look at [Image #3] then [Image #1]  ";
-  const refs = getImageRefs({ task, spans: spansOf({ text: task, ids: ["image:3", "image:1"] }), numbers: [1, 3] });
-  assert.equal(
-    getImageTask({ task, refs, files: ["/tmp/x/image-1.png", "/tmp/x/image-2.png"] }),
-    `look at [Image #1: /tmp/x/image-1.png] then [Image #2: /tmp/x/image-2.png]\n\n${IMAGE_NOTE}`,
-  );
+test("the agent's name reads the task without the images' paths", () => {
+  assert.equal(withoutImagePaths("[Image #2: /t/image-2.png] fix the toast"), "[Image #2] fix the toast");
 });
 
 test("our new agent, matched exactly: by the address its start printed, its new tab, or its folder", () => {

@@ -48,7 +48,7 @@ import {
 import { MENU_LINE, getMenuBox, VIEW_MENU_ROW, VIEW_MENU_PAD, SECTION_PICKER_BOX, VIEW_SHEET_BOX, NEW_AGENT_BOX } from "./menuBoxes.js";
 import { agentViews, saveAgentViews, newViewPartId, currentLayout, isPinnable, removeView } from "./viewStore.js";
 import { changeNewAgentFile } from "./newAgentFile.js";
-import { IMAGE_FOLDER_PREFIX } from "./imageFolder.js";
+import { IMAGE_FOLDER_PREFIX, removeImageFolder } from "./imageFolder.js";
 import { mixHex } from "./rowNames.js";
 import { ClosedListMethods } from "./closedList.js";
 import { DragDropMethods } from "./dragDrop.js";
@@ -242,7 +242,8 @@ export default class Agents extends View {
       return;
     }
     if (!props()?.newAgent) return;
-    this.isClosed = true;
+    // Pasted images no agent started with go with the box.
+    if (this.imageDir && !this.hasStarted) void removeImageFolder(this.imageDir);
     const open = shared(SHARED_KEYS.newAgentOpen);
     if (!open || open.overlay === (props().overlay ?? null)) setShared(SHARED_KEYS.newAgentOpen, null);
   }

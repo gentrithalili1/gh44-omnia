@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar, Popup } from "gpui-base";
 import {
-  agents, panes, focused, spaces, run, hc, notify, theme, shared, setShared, openOverlay, closeOverlay, props, exec, appHome, home, readTextFile, writeTextFile,
+  agents, panes, focused, spaces, run, hc, notify, theme, shared, setShared, openOverlay, closeOverlay, props, exec, appHome, home, readTextFile,
   pickFiles, pickFolder,
 } from "herdr";
 import { getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
@@ -15,7 +15,7 @@ import {
   isWebUrl,
 } from "./newAgent.js";
 import { LIST_SKILLS, readSkills, getCaretLine } from "./skills.js";
-import { getImageRefs, getImageTask } from "./handover.js";
+import { getImageTask, withoutImagePaths } from "./handover.js";
 import {
   getTriggerQuery, getTriggerMatches, readRepoPathSteps, getPathMatches, readLinkList, readLinkView, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber,
   getShownText, shouldLoadList,
@@ -26,11 +26,10 @@ import {
 } from "./common.js";
 import { NEW_AGENT_BOX } from "./menuBoxes.js";
 import { changeNewAgentFile, getNewAgentSettings, loadNewAgentSettings } from "./newAgentFile.js";
-import { IMAGE_FOLDER_PREFIX, removeImageFolder } from "./imageFolder.js";
+import { IMAGE_FOLDER_PREFIX } from "./imageFolder.js";
 import { repoNameOf } from "./rowNames.js";
 
 /** @typedef {import("./common.js").NewAgentPlace} NewAgentPlace */
-/** @typedef {import("./imageFolder.js").ImageFiles} ImageFiles */
 
 // The New agent box's agent icons.
 const SUB_AGENT_ICON = 16;
@@ -107,21 +106,14 @@ const PATHS_PARSE_MS = 10_000;
 const LINKS_MS = 15_000;
 const LINK_LIMIT = "30";
 const LINK_FIELDS = "number,title,state,url";
-// A pasted image (paste_other): the clipboard written as a PNG to a temporary file, printed as
-// base64 and the file deleted at once; nothing and a failure when the clipboard holds no image.
-// Exit IMAGE_TOO_LARGE, printing nothing, when the PNG is over $1 bytes.
-const READ_CLIPBOARD_IMAGE = 'f=$(mktemp -t omnia-image) || exit 1; '
-  + "osascript -e 'on run argv' -e 'set f to open for access POSIX file (item 1 of argv) with write permission' "
-  + "-e 'write (the clipboard as «class PNGf») to f' -e 'close access f' -e 'end run' \"$f\" >/dev/null 2>&1 "
-  + '&& [ -s "$f" ] && { if [ "$(stat -f %z "$f")" -gt "$1" ]; then rm -f "$f"; exit 3; fi; base64 -i "$f"; }; code=$?; rm -f "$f"; exit $code';
-const IMAGE_TOO_LARGE = 3;
+// A pasted image (paste_other): the clipboard written as a PNG to $1, only its owner can read it;
+// exit NO_CLIPBOARD_IMAGE (and no file) when the clipboard holds no image.
+const WRITE_CLIPBOARD_IMAGE = "osascript -e 'on run argv' -e 'set f to open for access POSIX file (item 1 of argv) with write permission' "
+  + "-e 'write (the clipboard as «class PNGf») to f' -e 'close access f' -e 'end run' \"$1\" >/dev/null 2>&1 "
+  + '&& [ -s "$1" ] && chmod 600 "$1" && exit 0; rm -f "$1"; exit 1';
 // Its exit when the clipboard holds no image (osascript can't write it as a PNG).
 const NO_CLIPBOARD_IMAGE = 1;
-// The largest PNG a paste takes: its base64 (4 bytes per 3) has to fit exec's 8 MiB of output.
-const IMAGE_MAX_BYTES = Math.floor(((8 * 1024 * 1024) / 4) * 3) - 1024;
 const READ_IMAGE_MS = 10_000;
-// Decodes a pasted image: $1 the base64 file, deleted, $2 the PNG (see IMAGE_FOLDER_PREFIX).
-const DECODE_IMAGE = 'base64 -D -i "$1" -o "$2" && chmod 600 "$2"; code=$?; rm -f "$1"; exit $code';
 // Which dropped paths are folders: one line each, d or f, in order.
 const CLASSIFY_PATHS = 'for p in "$@"; do if [ -d "$p" ]; then echo d; else echo f; fi; done';
 // While the picker shows, these keys work the list instead of the first task: bound to a context
@@ -646,29 +638,44 @@ export class NewAgentBoxMethods {
     });
   }
 
-  // A paste with no text: when the clipboard holds an image, it is kept in the box (base64) and an
-  // [Image #n] token goes in at the cursor. No image (exit 1) pastes nothing, quietly; a script that
-  // could not run, timed out or failed another way says so.
+  // A paste with no text: when the clipboard holds an image, it is written to this box's image
+  // folder at once and an [Image #n] token naming the file goes in at the cursor. No image pastes
+  // nothing, quietly; a script that could not run, timed out or failed another way says so.
   /** @param {import("gpui-kit").Context} cx */
   handlePasteImage(cx) {
     cx.spawn(async (/** @type {import("gpui-kit").AsyncContext} */ cx) => {
-      const r = await exec("sh", ["-c", READ_CLIPBOARD_IMAGE, "sh", String(IMAGE_MAX_BYTES)], { timeout: READ_IMAGE_MS }).catch(() => null);
-      if (r?.code === IMAGE_TOO_LARGE) {
-        notify({ title: "That image is too large to paste", body: `Images up to ${Math.floor(IMAGE_MAX_BYTES / 1024 / 1024)} MB go into the task.`, level: "warning" });
+      // Taken before the wait, past the last one taken: two quick pastes get a number each.
+      const number = Math.max(getNextImageNumber(this.taskInput.value()), this.lastImageNumber + 1);
+      this.lastImageNumber = number;
+      const dir = await this.ensureImageFolder();
+      if (!dir) return;
+      const file = `${dir}/image-${number}.png`;
+      const r = await exec("sh", ["-c", WRITE_CLIPBOARD_IMAGE, "sh", file], { timeout: READ_IMAGE_MS }).catch(() => null);
+      if (r?.code === NO_CLIPBOARD_IMAGE) return;
+      if (!r || r.code !== 0) {
+        notify({ title: "Could not read the pasted image", body: r?.stderr.trim() || "Reading the clipboard failed or timed out.", level: "warning" });
         return;
       }
-      if (!r || (r.code !== 0 && r.code !== NO_CLIPBOARD_IMAGE)) {
-        notify({ title: "Could not read the pasted image", body: r.stderr.trim() || "Reading the clipboard failed or timed out.", level: "warning" });
-        return;
-      }
-      const png = r?.code === 0 ? r.stdout.replace(/\s+/g, "") : "";
-      if (!png) return;
-      // Past every picture the box holds too: a token that turned back into text keeps its number.
-      const number = Math.max(getNextImageNumber(this.taskInput.tokens()), ...[...this.images.keys()].map((n) => n + 1));
-      this.images.set(number, png);
-      this.insertToken({ token: toToken({ kind: "image", value: "", number }) });
+      this.insertToken({ token: toToken({ kind: "image", value: file, number }) });
       cx.notify();
     });
+  }
+
+  // This box's folder for pasted images (mktemp -d, its owner's only), made once at the first
+  // paste; null (and a warning) when it could not be made.
+  /** @returns {Promise<string | null>} */
+  ensureImageFolder() {
+    this.imageDirMade ??= exec("mktemp", ["-d", "-t", IMAGE_FOLDER_PREFIX]).catch(() => null).then((made) => {
+      const dir = made?.code === 0 ? made.stdout.trim() : "";
+      if (!dir) {
+        this.imageDirMade = null;
+        notify({ title: "Could not paste the image", body: made?.stderr.trim() || "mktemp failed", level: "warning" });
+        return null;
+      }
+      this.imageDir = dir;
+      return dir;
+    });
+    return this.imageDirMade;
   }
 
   // The task's bottom edge: drag it to make the task taller or shorter. The box follows the pointer
@@ -816,9 +823,14 @@ export class NewAgentBoxMethods {
     // The token under the pointer and its box (window px), for its tooltip.
     /** @type {{ span: import("gpui-base").InlineTokenSpan, bounds: { x: number, y: number, width: number, height: number } } | null} */
     this.hoveredToken = null;
-    // Pasted images, by their token's number: the PNG as base64, kept in the box only.
-    /** @type {Map<number, string>} */
-    this.images = new Map();
+    // This box's folder of pasted images (ensureImageFolder); removed on close unless an agent
+    // started with them (hasStarted).
+    /** @type {string | null} */
+    this.imageDir = null;
+    /** @type {Promise<string | null> | null} */
+    this.imageDirMade = null;
+    this.lastImageNumber = 0;
+    this.hasStarted = false;
     // The + menu: closed (null), its list, or its Docs link or Instructions field; the highlighted row.
     /** @type {{ mode: "list" | "docs" | "note" } | null} */
     this.plus = null;
@@ -1386,36 +1398,17 @@ export class NewAgentBoxMethods {
     this.worktreeCache.set(mainFolder, r?.code === 0 ? readWorktreeList(r.stdout) : []);
   }
 
-  // Start. With pasted images, they are written to temporary files first and the task names each
-  // by path (getImageTask); without, it starts now. The plan, the task, its tokens and the picks
-  // are taken before the wait, so the start matches what was there at Start.
+  // Start. Pasted images are files already: the task names each by path (getImageTask). The
+  // agent's name and branch read your words without the paths.
   handleNewAgent() {
     const plan = this.newAgentPlan();
-    if (!plan || this.isStarting) return;
+    if (!plan) return;
     const value = this.taskInput.value();
-    const task = value.trim();
+    const task = withoutImagePaths(value).trim();
     const tokens = this.taskInput.tokens().map((x) => x.token);
-    const picks = this.startPicks();
-    // The token ranges are offsets in the untrimmed value.
     // A machine's agent gets no images (newAgentBlock): their paths are this computer's.
-    const refs = this.machine ? [] : getImageRefs({ task: value, spans: this.taskInput.tokens(), numbers: [...this.images.keys()] });
-    if (refs.length === 0) {
-      this.startFromBox({ plan, task, prompt: task, tokens, picks });
-      return;
-    }
-    this.isStarting = true;
-    void this.writeImageFiles(refs).then(async (images) => {
-      // Closed while the files were written: nothing starts, and the files go.
-      if (this.isClosed) {
-        if (images) await removeImageFolder(images.dir);
-        return;
-      }
-      const prompt = images ? getImageTask({ task: value, refs, files: images.files }) : task;
-      this.startFromBox({ plan, task, prompt, tokens, picks });
-    }).catch((error) => {
-      this.abortStart();
-      notify({ title: "Could not start the agent", body: error instanceof Error ? error.message : String(error), level: "error" });
-    });
+    const prompt = this.machine ? task : getImageTask(value);
+    this.startFromBox({ plan, task, prompt, tokens, picks: this.startPicks() });
   }
 
   // What Start reads from the box's picks, taken when it is pressed (handleNewAgent).
@@ -1429,37 +1422,11 @@ export class NewAgentBoxMethods {
     };
   }
 
-  // A start that can't go ahead after all: Start works again. Its image files, if any, wait for
-  // the daily sweep (main.js SWEEP_IMAGE_FOLDERS).
-  abortStart() {
-    this.isStarting = false;
-  }
-
-  // The task's images as PNG files in a new temporary folder (only its owner can read it), named
-  // by their order in the task; null (and a warning) when they could not be written: the task starts as is.
-  /** @param {import("./handover.js").ImageRef[]} refs @returns {Promise<ImageFiles | null>} */
-  async writeImageFiles(refs) {
-    let dir = "";
-    try {
-      const made = await exec("mktemp", ["-d", "-t", IMAGE_FOLDER_PREFIX]);
-      dir = made.code === 0 ? made.stdout.trim() : "";
-      if (!dir) throw new Error(made.stderr.trim() || "mktemp failed");
-      const files = [];
-      for (const ref of refs) {
-        const png = this.images.get(ref.number);
-        if (!png) throw new Error(`[Image #${ref.number}] is no longer in the box`);
-        const path = `${dir}/image-${ref.as}.png`;
-        await writeTextFile(`${path}.b64`, png, null);
-        const r = await exec("sh", ["-c", DECODE_IMAGE, "sh", `${path}.b64`, path]);
-        if (r.code !== 0) throw new Error(r.stderr.trim() || "base64 failed");
-        files.push(path);
-      }
-      return { dir, files };
-    } catch (error) {
-      if (dir) await removeImageFolder(dir);
-      notify({ title: "Pasted images did not reach Claude", body: `Starting with the task only. ${error instanceof Error ? error.message : String(error)}`, level: "warning" });
-      return null;
-    }
+  // A start went ahead: the box closes, and its image files stay for the new agent (main.js
+  // SWEEP_IMAGE_FOLDERS clears them after a day).
+  finishStart() {
+    this.hasStarted = true;
+    closeOverlay(props().overlay);
   }
 
   // Starts what the box shows. task: your words (they name the agent and its branch); prompt: what
@@ -1484,12 +1451,11 @@ export class NewAgentBoxMethods {
       const childArgs = getChildArgs({ checkout: checkout.value, repo: repo === AUTO_REPO ? leadCwd ?? "" : repo, mainFolder: checkout.mainFolder, branch });
       if (!childArgs) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
-        this.abortStart();
         return;
       }
       rememberRepo();
       request({ kind: "newAgent", lead: lead.address, childArgs, name, isNamed: !task, task, prompt, place });
-      closeOverlay(props().overlay);
+      this.finishStart();
       return;
     }
     if (plan.kind === "row" && this.rowStart) {
@@ -1498,7 +1464,6 @@ export class NewAgentBoxMethods {
       const main = isRowRepo ? this.rowRepo ?? base.main ?? checkout.mainFolder : checkout.mainFolder;
       if (!main) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
-        this.abortStart();
         return;
       }
       const isWorktree = checkout.value !== MAIN_CHECKOUT;
@@ -1518,12 +1483,12 @@ export class NewAgentBoxMethods {
       if (asLead) request({ kind: "watchLead", known, rowId });
       setShared(store, { skill, target, role, isBackground, isWorktree, prompt: promptOf(prompt), rowId, space: pickedSpace });
       run("gh44-omnia.start-row");
-      closeOverlay(props().overlay);
+      this.finishStart();
       return;
     }
     rememberRepo();
     request({ kind: "newAgent", asLead, plan, name, isNamed: !task, task, prompt, place });
-    closeOverlay(props().overlay);
+    this.finishStart();
   }
 
   // Opens the Omnia panel's select menu under the pressed part (its box from the mouse down). Its

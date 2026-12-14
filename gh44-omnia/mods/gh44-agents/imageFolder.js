@@ -2,15 +2,13 @@
 
 import { exec } from "herdr";
 
-/** @typedef {{ dir: string, files: string[] }} ImageFiles */
-
-// Start with pasted images: they go to a temporary folder (mktemp -d, its owner's only), each a
-// PNG decoded from the box's base64 (DECODE_IMAGE: $1 the base64 file, deleted, $2 the PNG). The
-// new agent's task names each file by path, so Claude reads it and a lead can pass it to its
-// children. The folder stays a day (main.js SWEEP_IMAGE_FOLDERS); macOS also clears it on restart.
+// Pasted images: each New agent box writes them to a temporary folder of its own (mktemp -d, its
+// owner's only) the moment they are pasted. The new agent's task names each file by path, so
+// Claude reads it and a lead can pass it to its children. A box closed without a start removes
+// its folder; a started one stays a day (main.js SWEEP_IMAGE_FOLDERS); macOS also clears it on restart.
 export const IMAGE_FOLDER_PREFIX = "omnia-images";
 
-// Deletes a start's image folder: only a folder mktemp made for it.
+// Deletes a box's image folder: only a folder mktemp made for it.
 /** @param {string} dir */
 export async function removeImageFolder(dir) {
   if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;

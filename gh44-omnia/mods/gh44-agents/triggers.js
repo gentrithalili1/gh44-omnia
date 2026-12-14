@@ -2,7 +2,7 @@
 // Claude gets (the task's value()), its label what the box shows. / @ and # typed at the cursor open
 // a picker; a pasted GitHub PR or issue link becomes a token too. Pure, so tests/ can load it without Herdr.
 
-import { AUTO_REPO, PR, ISSUE, IMAGE_ID } from "./newAgent.js";
+import { AUTO_REPO, PR, ISSUE } from "./newAgent.js";
 
 /** @typedef {"/" | "@" | "#"} Trigger */
 
@@ -283,7 +283,7 @@ const getLinkLabel = ({ url, repo }) => {
 };
 
 // The token for a pick. value: a skill's name, a path (absolute, or relative to the repo), a link's
-// URL, a #number's digits, a note's words (an image has none: the box keeps its picture). root: the repo's folder, so its files
+// URL, a #number's digits, a note's words, an image's PNG file. root: the repo's folder, so its files
 // read as repo paths. repo: the picked repo, for a link's label. number: an image's.
 /** @param {{ kind: TokenKind, value: string, root?: string | null, repo?: string | null, number?: number }} params @returns {InlineToken} */
 export function toToken({ kind, value, root = null, repo = null, number = 1 }) {
@@ -305,7 +305,8 @@ export function toToken({ kind, value, root = null, repo = null, number = 1 }) {
       const words = value.trim();
       return { id: `note:${words}`, text: `\n\nInstructions: ${words}`, label: `Note · ${words.split(/\s+/).slice(0, NOTE_WORDS).join(" ")}` };
     }
-    case "image": return { id: `image:${number}`, text: `[Image #${number}]`, label: `[Image #${number}]` };
+    // Its text names its file: the task carries it even when the token turns back into text.
+    case "image": return { id: `image:${number}`, text: `[Image #${number}: ${value}]`, label: `[Image #${number}]` };
     default: {
       /** @type {never} */
       const unknownKind = kind;
@@ -318,13 +319,11 @@ export function toToken({ kind, value, root = null, repo = null, number = 1 }) {
 /** @param {InlineToken} token @returns {TokenKind | null} */
 export const getTokenKind = (token) => TOKEN_KINDS.find((k) => token.id.startsWith(`${k}:`)) ?? null;
 
-// The next pasted image's number in this task: one more than the highest image token's.
-/** @param {InlineTokenSpan[]} spans */
-export const getNextImageNumber = (spans) => spans.reduce((max, s) => {
-  const m = IMAGE_ID.exec(s.token.id);
-  return m ? Math.max(max, Number(m[1])) : max;
-}, 0) + 1;
+// The next pasted image's number in this task: one more than the highest [Image #n] in its text.
+/** @param {string} text */
+export const getNextImageNumber = (text) => Math.max(0, ...[...text.matchAll(IMAGE_NUMBER)].map((m) => Number(m[1]))) + 1;
 
+const IMAGE_NUMBER = /\[Image #(\d+)/g;
 const GITHUB_RUN = /https:\/\/github\.com\/\S+/g;
 
 /** @param {{ a: InputRange, b: InputRange }} params */

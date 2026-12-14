@@ -22,7 +22,7 @@ import {
 } from "./triggers.js";
 import { SHARED_KEYS } from "./stores.js";
 import {
-  MONO_FONT, LEAD_CROWN, OPEN_WORK, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, crownColor, isLocal, machineName, request, readModel,
+  MONO_FONT, LEAD_CROWN, OPEN_WORK, NO_RING, icon, chromeIcon, stop, toPartBox, zoom, crownColor, isCrewOn, isLocal, machineName, request, readModel,
 } from "./common.js";
 import { NEW_AGENT_BOX } from "./menuBoxes.js";
 import { changeNewAgentFile, getNewAgentSettings, loadNewAgentSettings } from "./newAgentFile.js";
@@ -71,6 +71,10 @@ const TYPE_MENU = { width: 300, row: 30, crownRow: 34, crownPad: 6, preview: 26,
 const REPO_MENU = { row: 28, header: 28 };
 // The agent icon in the type part of the destination line.
 const TYPE_CHIP_ICON = 13;
+// The type chip's icon offsets (px): the program icon's crown sits above its glyph, so a lead's goes
+// lower; the Omnia helmet draws its crown inside and its art sits low in its box, so it goes up.
+const TYPE_CHIP_CROWN_PAD = 4;
+const TYPE_CHIP_CREW_LIFT = 2;
 // The widest a lead's name gets in the type chip, so the destination stays on one line; its tip has it whole.
 const LEAD_NAME_MAX = 170;
 // The new worktree's branch input: fits "branch (auto)" at the picks' font, so its box stays their size.
@@ -1720,7 +1724,10 @@ export class NewAgentBoxMethods {
   typePart(t, { program, asLead, lead, onOpen }) {
     const focus = { stop: /** @type {const} */ ("type"), store: LEAD_PICK_STORE };
     if (!lead) {
-      const mark = div().flex_none().pt(asLead ? 4 : 0).child(this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON, tier: "inline" }));
+      const mark = div().flex_none()
+        .when(isCrewOn(), (el) => el.pb(TYPE_CHIP_CREW_LIFT))
+        .when(!isCrewOn() && asLead, (el) => el.pt(TYPE_CHIP_CROWN_PAD))
+        .child(this.agentIcon(t, { program, isLead: asLead, size: TYPE_CHIP_ICON, tier: "inline" }));
       return this.destPart(t, { id: "opens", iconPath: icon("agent"), mark, text: asLead ? "Lead" : "Agent", isBoxed: true, onOpen, focus });
     }
     const trail = h_flex().flex_shrink(1).min_w(0).gap(4).items_center()

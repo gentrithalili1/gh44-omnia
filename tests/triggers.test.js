@@ -95,7 +95,9 @@ test("tokens: a docs link, a note and an image", () => {
   assert.equal(toToken({ kind: "docs", value: "https://react.dev" }).label, "react.dev");
   assert.deepEqual(toToken({ kind: "note", value: "  Keep the API stable and add tests " }),
     { id: "note:Keep the API stable and add tests", text: "\n\nInstructions: Keep the API stable and add tests", label: "Note · Keep the API stable" });
-  assert.deepEqual(toToken({ kind: "image", value: "", number: 2 }), { id: "image:2", text: "[Image #2]", label: "[Image #2]" });
+  // An image's text names its file, so the task carries it even when the token turns back into text.
+  assert.deepEqual(toToken({ kind: "image", value: "/tmp/omnia-images.x/image-2.png", number: 2 }),
+    { id: "image:2", text: "[Image #2: /tmp/omnia-images.x/image-2.png]", label: "[Image #2]" });
 });
 
 test("a token's kind comes from its id", () => {
@@ -104,10 +106,10 @@ test("a token's kind comes from its id", () => {
   assert.equal(getTokenKind({ id: "whatever", text: "" }), null);
 });
 
-test("images are numbered per task: one more than the highest image token", () => {
-  const span = (/** @type {string} */ id) => ({ range: { start: 0, end: 1 }, token: { id, text: "" } });
-  assert.equal(getNextImageNumber([]), 1);
-  assert.equal(getNextImageNumber([span("image:1"), span("file:a"), span("image:3")]), 4);
+test("images are numbered per task: one more than the highest image in it, token or text", () => {
+  assert.equal(getNextImageNumber(""), 1);
+  assert.equal(getNextImageNumber("see [Image #1: /t/image-1.png] and [Image #3: /t/image-3.png]"), 4);
+  assert.equal(getNextImageNumber("typed [Image #5] by hand"), 6);
 });
 
 const PR_URL = "https://github.com/acme/web/pull/51";

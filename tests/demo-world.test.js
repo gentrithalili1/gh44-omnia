@@ -80,3 +80,22 @@ test("New agent's demo settings, repos and skills are made up and every recent r
   assert.ok(world.skills.length > 0);
   assert.equal(world.packages[0].dir, "/demo/orbit-labs/storefront");
 });
+
+test("the demo's custom view sorts agents into nested sections that exist", async () => {
+  const { readAgentViews } = await import("../gh44-omnia/mods/gh44-agents/views.js");
+  const [view] = readAgentViews({ views: world.views });
+  assert.equal(view.name, "Sprint 42");
+  assert.equal(view.sections.find((s) => s.id === "s-reviews")?.parentId, "s-checkout");
+  const ids = new Set(view.sections.map((s) => s.id));
+  const sorted = world.terminals.filter((t) => t.labels[`omnia.section.${view.id}`]);
+  assert.ok(sorted.length >= 5);
+  for (const t of sorted) assert.ok(ids.has(t.labels[`omnia.section.${view.id}`]), t.address);
+});
+
+test("Recently closed reads the demo's closed agents: a lead with its agent, newest first", async () => {
+  const { getClosedModel } = await import("../gh44-omnia/mods/gh44-agents/closed.js");
+  const model = getClosedModel({ terminals: [...world.terminals, ...world.closedTerminals], now: NOW, hidden: [] });
+  assert.deepEqual(model.agents.map((a) => a.name), ["WEB-405 free shipping bar", "WEB-401 gift card balance", "Balance API client", "Fix the flaky checkout e2e"]);
+  assert.deepEqual(model.leads.map((l) => [l.address, l.followers]), [["demo-c2", ["demo-c3"]]]);
+  assert.equal(model.agents[0].spaceName, "storefront");
+});

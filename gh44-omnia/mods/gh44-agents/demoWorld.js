@@ -49,22 +49,43 @@ const SPACES = [
 // lead: the agent leads a team; parent: its lead (an omnia-child pane in the lead's tab).
 /**
  * @type {{ id: string, space: string, tab: string, tabName: string, program: string, status?: DemoStatus,
- *   title: string, ago?: number, isLead?: boolean, parent?: string, name?: string, port?: number, cwd?: string }[]}
+ *   title: string, ago?: number, isLead?: boolean, parent?: string, name?: string, port?: number, cwd?: string, section?: string }[]}
  */
 const PANES = [
-  { id: "demo-t11", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "WEB-427 order history filters", ago: 2, isLead: true },
+  { id: "demo-t11", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "WEB-427 order history filters", ago: 2, isLead: true, section: "s-account" },
   { id: "demo-t12", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "Filter chips and date range", ago: 1, parent: "demo-t11" },
   { id: "demo-t13", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "done", title: "Orders query by status", ago: 6, parent: "demo-t11" },
-  { id: "demo-t14", space: "demo-sp-storefront", tab: "demo-tab-1291", tabName: "#1291 code-review", program: "claude", status: "blocked", title: "#1291 code-review", ago: 4 },
+  { id: "demo-t14", space: "demo-sp-storefront", tab: "demo-tab-1291", tabName: "#1291 code-review", program: "claude", status: "blocked", title: "#1291 code-review", ago: 4, section: "s-reviews" },
   { id: "demo-t15", space: "demo-sp-storefront", tab: "demo-tab-dev", tabName: "dev", program: "pnpm", title: "pnpm dev", port: 5173 },
   { id: "demo-t16", space: "demo-sp-storefront", tab: "demo-tab-shell", tabName: "2", program: "shell", title: "mara@orbit:~/storefront" },
-  { id: "demo-t21", space: "demo-sp-412", tab: "demo-tab-412", tabName: "WEB-412 implement", program: "claude", status: "working", title: "WEB-412 implement", ago: 12 },
-  { id: "demo-t31", space: "demo-sp-398", tab: "demo-tab-398", tabName: "WEB-398 address-review", program: "claude", status: "done", title: "WEB-398 address-review", ago: 3 },
+  { id: "demo-t21", space: "demo-sp-412", tab: "demo-tab-412", tabName: "WEB-412 implement", program: "claude", status: "working", title: "WEB-412 implement", ago: 12, section: "s-checkout" },
+  { id: "demo-t31", space: "demo-sp-398", tab: "demo-tab-398", tabName: "WEB-398 address-review", program: "claude", status: "done", title: "WEB-398 address-review", ago: 3, section: "s-reviews" },
   { id: "demo-t41", space: "demo-sp-design", tab: "demo-tab-storybook", tabName: "storybook", program: "node", title: "storybook dev -p 6006", port: 6006 },
-  { id: "demo-t42", space: "demo-sp-design", tab: "demo-tab-tokens", tabName: "Token docs", program: "claude", status: "idle", title: "Document the color tokens", ago: 40 },
+  { id: "demo-t42", space: "demo-sp-design", tab: "demo-tab-tokens", tabName: "Token docs", program: "claude", status: "idle", title: "Document the color tokens", ago: 40, section: "s-platform" },
   { id: "demo-t51", space: "demo-sp-api", tab: "demo-tab-api", tabName: "api", program: "node", title: "node --watch server.ts", port: 8080 },
   { id: "demo-t52", space: "demo-sp-api", tab: "demo-tab-db", tabName: "db", program: "docker", title: "docker compose up", port: 5432 },
-  { id: "demo-t53", space: "demo-sp-api", tab: "demo-tab-431", tabName: "WEB-431 plan", program: "claude", status: "working", title: "WEB-431 plan", ago: 7 },
+  { id: "demo-t53", space: "demo-sp-api", tab: "demo-tab-431", tabName: "WEB-431 plan", program: "claude", status: "working", title: "WEB-431 plan", ago: 7, section: "s-checkout" },
+];
+
+// The demo's custom view: sections (nested, colored) that agents are sorted into by hand.
+export const DEMO_VIEW_ID = "demo-view";
+const DEMO_VIEW = {
+  id: DEMO_VIEW_ID, name: "Sprint 42",
+  sections: [
+    { id: "s-checkout", name: "Checkout v2", color: "ansi4", parentId: null },
+    { id: "s-reviews", name: "Reviews", color: "ansi2", parentId: "s-checkout" },
+    { id: "s-account", name: "Account", color: "ansi5", parentId: null },
+    { id: "s-platform", name: "Platform", color: "ansi6", parentId: null },
+  ],
+};
+
+// Claude agents closed today, for Recently closed: a lead with its agent, and two on their own.
+// Each: hc's address, its name, minutes ago, its space and tab, and its lead.
+const CLOSED = [
+  { id: "demo-c1", name: "WEB-405 free shipping bar", ago: 18, space: "demo-sp-storefront", parent: null, isLead: false },
+  { id: "demo-c2", name: "WEB-401 gift card balance", ago: 95, space: "demo-sp-storefront", parent: null, isLead: true },
+  { id: "demo-c3", name: "Balance API client", ago: 96, space: "demo-sp-storefront", parent: "demo-c2", isLead: false },
+  { id: "demo-c4", name: "Fix the flaky checkout e2e", ago: 260, space: "demo-sp-design", parent: null, isLead: false },
 ];
 
 // Shown space and focused pane.
@@ -130,7 +151,8 @@ export const getDemoWorld = ({ now, programOf = () => null }) => {
 
   const terminals = PANES.map((p) => ({
     address: addressOf(p.id), name: p.title, state: "live", status: p.status ?? null, report: NO_VALUE, program: program(p.program),
-    parent: p.parent ? addressOf(p.parent) : null, labels: p.isLead ? { "omnia.role": "lead" } : {},
+    parent: p.parent ? addressOf(p.parent) : null,
+    labels: { ...(p.isLead ? { "omnia.role": "lead" } : {}), ...(p.section ? { [`omnia.section.${DEMO_VIEW_ID}`]: p.section } : {}) },
     argv: [program(p.program).key], selection: NO_VALUE,
   }));
 
@@ -156,6 +178,16 @@ export const getDemoWorld = ({ now, programOf = () => null }) => {
       { name: "implement", description: "Build an approved plan slice by slice." },
       { name: "plan", description: "Turn a ticket into a plan of small slices." },
     ],
+    views: [DEMO_VIEW],
+    // Finished terminals as hc get describes them, for Recently closed.
+    closedTerminals: CLOSED.map((c) => ({
+      address: c.id, name: c.name, state: "finished", parent: c.parent, finished_ms: now - c.ago * MINUTE_MS,
+      where: `${spaceOf.get(c.space)?.name ?? ""} / 1 · ${c.name}`,
+      labels: {
+        "revive.agent": "claude", "revive.session": `${c.id}-session`, "herdr.space": c.space, "herdr.tab": `${c.id}-tab`,
+        "revive.cwd": spaceOf.get(c.space)?.folder ?? "", ...(c.isLead ? { "omnia.role": "lead" } : {}),
+      },
+    })),
     // Run script's packages for the shown space, nearest first, and their package manager.
     packages: [
       { dir: STOREFRONT, label: "@orbit/storefront", scripts: [

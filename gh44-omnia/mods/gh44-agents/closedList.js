@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, hc, notify, shared, setShared, openOverlay } from "herdr";
-import { listTerminals, listPanes, listSpaces, isDemo } from "./live.js";
+import { listTerminals, listPanes, listSpaces, isDemo, getWorld } from "./live.js";
 import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
 import { SHARED_KEYS } from "./stores.js";
@@ -84,7 +84,9 @@ export class ClosedListMethods {
   // The closed list: closed.js over the live terminals (a session live again drops out) and the finished ones.
   readClosed() {
     const live = listTerminals().filter((k) => (k.state ?? "live") === "live");
-    return getClosedModel({ terminals: [...live, ...this.closedRecords.values()], now: Date.now(), hidden: this.closedHidden });
+    // Demo mode: the demo's closed agents in place of hc's.
+    const closed = isDemo() ? getWorld().closedTerminals : [...this.closedRecords.values()];
+    return getClosedModel({ terminals: [...live, ...closed], now: Date.now(), hidden: this.closedHidden });
   }
 
   /** @param {{ isOn: boolean, cx: import("gpui-kit").Context }} params */

@@ -477,12 +477,20 @@ export class SettingsView {
           tabToggle({ id: "linear", label: "Linear", isOn: settings.shouldShowLinear, key: "shouldShowLinear" }),
           toggleRow({ id: "oncall", label: "On-call", isOn: settings.shouldShowOncall, onToggle: () => this.patchSettings({ shouldShowOncall: !settings.shouldShowOncall }) }),
           toggleRow({ id: "context", label: "Overview", isOn: settings.shouldShowContext, onToggle: () => this.patchSettings({ shouldShowContext: !settings.shouldShowContext }) }),
+          toggleRow({ id: "review", label: "Review", isOn: settings.shouldShowReview, onToggle: () => this.patchSettings({ shouldShowReview: !settings.shouldShowReview }) }),
           toggleRow({
             id: "context-headline", label: "Overview headline with AI", isOn: settings.shouldAutoHeadline, help: getHeadlineUsageText(this.headlineUsage),
             onToggle: () => this.patchSettings({ shouldAutoHeadline: !settings.shouldAutoHeadline }),
           }),
           toggleRow({ id: "filter-chips", label: "Show active filters inline", isOn: settings.shouldShowFilterChips, onToggle: () => this.patchSettings({ shouldShowFilterChips: !settings.shouldShowFilterChips }) }),
         ],
+      }),
+      bay({
+        title: "Review",
+        children: [toggleRow({
+          id: "review-confirm-reject", label: "Ask before rejecting a file or all changes", help: "A single change's Reject never asks.",
+          isOn: settings.shouldConfirmReject, onToggle: () => this.patchSettings({ shouldConfirmReject: !settings.shouldConfirmReject }),
+        })],
       }),
       // Kept so open({ scrollTo: "icons" }) can find it.
       (this.iconsBay = this.sidebarBay()),

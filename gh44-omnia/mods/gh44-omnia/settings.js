@@ -38,12 +38,15 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /** @typedef {"details" | "select"} RowClick */
 // startCollapsed: list group ids ("pr-draft", "ln-Todo") that start collapsed when the panel loads.
 /**
- * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldAutoHeadline: boolean, shouldFollowSpace: boolean,
+ * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldShowReview: boolean,
+ *   shouldAutoHeadline: boolean, shouldFollowSpace: boolean, reviewScope: ReviewScope, reviewIgnore: string[], shouldConfirmReject: boolean,
  *   shouldShowFilterChips: boolean, whereToRun: WhereToRun,
  *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
-// The header tabs: the skill tabs, and Context, which runs no skills.
-/** @typedef {Tab | "context"} PanelTab */
+// Review's All files switch at start: the agent's files, or every changed file.
+/** @typedef {"agent" | "all"} ReviewScope */
+// The header tabs: the skill tabs, and Context and Review, which run no skills.
+/** @typedef {Tab | "context" | "review"} PanelTab */
 
 // Ask: a built-in action, not a skill. Claude reads the PR or ticket and waits for questions.
 export const ASK_ACTION = "ask";
@@ -252,6 +255,10 @@ const DEFAULT_SKILLS = { github: builtInTab("github"), linear: builtInTab("linea
 const WHERE_TO_RUN = ["ask", "worktree", "here"];
 /** @type {RowClick[]} */
 const ROW_CLICKS = ["details", "select"];
+/** @type {ReviewScope[]} */
+const REVIEW_SCOPES = ["agent", "all"];
+// Files Review leaves out, even with All files on: lock files, snapshots and build output.
+const DEFAULT_REVIEW_IGNORE = ["pnpm-lock.yaml", "*.snap", "dist/**"];
 // Taken by the panel itself: j/k move, o opens.
 const RESERVED_KEYS = ["j", "k", "o"];
 const KEY_LETTER = /^[a-z]$/;
@@ -368,6 +375,11 @@ export function getSettings({ saved, installedSkills = null }) {
     shouldShowLinear,
     shouldShowOncall: s.shouldShowOncall !== false,
     shouldShowContext: s.shouldShowContext !== false,
+    shouldShowReview: s.shouldShowReview !== false,
+    reviewScope: REVIEW_SCOPES.find((scope) => scope === s.reviewScope) ?? "agent",
+    // Review asks before Reject all and a file's Reject.
+    shouldConfirmReject: s.shouldConfirmReject !== false,
+    reviewIgnore: Array.isArray(s.reviewIgnore) ? toNames(s.reviewIgnore).map((glob) => glob.trim()).filter(Boolean) : [...DEFAULT_REVIEW_IGNORE],
     // Overview's AI headline (haiku), made on its own when the agent's input changes.
     shouldAutoHeadline: s.shouldAutoHeadline !== false,
     // The GitHub tab shows the active space's repo; off: the repo picked last stays.
@@ -445,6 +457,7 @@ export function getShownTab({ saved, settings }) {
   if (saved === "linear" && settings.shouldShowLinear) return "linear";
   if (saved === "oncall" && settings.shouldShowOncall) return "oncall";
   if (saved === "context" && settings.shouldShowContext) return "context";
+  if (saved === "review" && settings.shouldShowReview) return "review";
   return settings.shouldShowGithub ? "github" : "linear";
 }
 
@@ -835,7 +848,34 @@ export function getRunnableSkills({ skills, installedSkills, repo = null }) {
 }
 
 /** @type {PanelTab[]} */
-const PANEL_TABS = ["github", "linear", "oncall", "context"];
+const PANEL_TABS = ["github", "linear", "oncall", "context", "review"];
+
+// Whether a header tab shows.
+/** @param {{ tab: PanelTab, settings: Settings }} params */
+export function isTabShown({ tab, settings }) {
+  switch (tab) {
+    case "github": return settings.shouldShowGithub;
+    case "linear": return settings.shouldShowLinear;
+    case "oncall": return settings.shouldShowOncall;
+    case "context": return settings.shouldShowContext;
+    case "review": return settings.shouldShowReview;
+    default: {
+      /** @type {never} */
+      const unknownTab = tab;
+      return unknownTab;
+    }
+  }
+}
+
+// The tab a number key opens (1 GitHub … 5 Review), or null: another key, or a hidden tab.
+/** @type {Record<string, PanelTab>} */
+const NUMBER_KEY_TABS = { 1: "github", 2: "linear", 3: "oncall", 4: "context", 5: "review" };
+
+/** @param {{ key: string, settings: Settings }} params @returns {PanelTab | null} */
+export function getNumberKeyTab({ key, settings }) {
+  const tab = NUMBER_KEY_TABS[key];
+  return tab && isTabShown({ tab, settings }) ? tab : null;
+}
 
 // The header's tab order: the saved one, without unknown or repeated tabs, then any it lacks.
 /** @param {unknown} saved @returns {PanelTab[]} */

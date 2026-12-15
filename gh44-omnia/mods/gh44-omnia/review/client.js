@@ -125,7 +125,7 @@ export async function applyBlock({ root, action, patch }) {
   /** @type {string | null} */
   let folder = null;
   try {
-    const made = await exec("mktemp", ["-d", "-t", "omnia-review"]);
+    const made = await exec("mktemp", ["-d", "-t", "omnia-review.XXXXXX"]);
     if (made.code !== 0) return { status: "error", reason: "failed", message: failText(made) };
     folder = made.stdout.trim();
     const file = `${folder}/${PATCH_NAME}`;

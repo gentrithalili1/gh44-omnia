@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Renders docs/preview.html to gh44-omnia/preview.png (1600x1000), the Herdr gallery card.
+# Renders docs/preview.html to gh44-omnia/preview.png, the Herdr gallery card: a 1600x1000 page at 2x
+# (3200x2000), so the screenshots in it keep their own resolution and stay readable.
 # Uses Chrome or Edge headless; set BROWSER to point at another Chromium.
 set -euo pipefail
 
@@ -19,6 +20,6 @@ done
 
 page="$HERE/preview.html"
 command -v cygpath > /dev/null && page=$(cygpath -w "$page") && out=$(cygpath -w "$OUT") || out=$OUT
-"$browser" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 \
+"$browser" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
   --virtual-time-budget=5000 --window-size="$WIDTH,$HEIGHT" --screenshot="$out" "file:///$page" > /dev/null 2>&1
 echo "rendered $OUT"

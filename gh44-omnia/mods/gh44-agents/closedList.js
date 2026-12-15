@@ -17,6 +17,9 @@ import {
 } from "./common.js";
 import { getMenuBox } from "./menuBoxes.js";
 
+// What `hc ls --all --json` answers with no terminals, for demo mode.
+const NOTHING_CLOSED = { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
+
 // The band's background, as hex alpha on the accent: 7%.
 const CLOSED_BAND_ALPHA = "12";
 // Reopen: how long a reopened lead's pane gets to show (its tab is where its agents open), how
@@ -56,14 +59,10 @@ export class ClosedListMethods {
   // The finished Claude terminals with their labels: one hc get each, kept while hc lists them (a
   // finished terminal never changes, so it is never read again).
   async readClosedRecords() {
-    // Demo mode shows no closed agents: the real ones come back when it ends.
-    if (isDemo()) {
-      this.closedRecords.clear();
-      return;
-    }
     let listed;
     try {
-      listed = await hc(["ls", "--all", "--json"]);
+      // Demo mode lists no closed agents: the real ones come back when it ends.
+      listed = isDemo() ? NOTHING_CLOSED : await hc(["ls", "--all", "--json"]);
     } catch {
       return; // hc is busy or restarting: the next poll asks again.
     }

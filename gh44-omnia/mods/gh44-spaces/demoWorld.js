@@ -27,7 +27,16 @@ const FALLBACK_PROGRAMS = {
   shell: { key: "shell", name: "zsh", icon: "icons/shell.svg", tint: true, tile: null, color: null, shell: true, agent: false },
 };
 
+// Typed empties, so the made-up objects match the real shapes.
+/** @type {string | null} */
+const NO_TEXT = null;
+/** @type {number | null} */
+const NO_TIME = null;
+/** @type {null} */
+const NO_VALUE = null;
+
 // Spaces top to bottom. A worktree space names its checkout's space in `parent`.
+/** @type {{ id: string, name: string, folder: string, branch: string, machine: string | null, parent: string | null, behind?: number }[]} */
 const SPACES = [
   { id: "demo-sp-storefront", name: "storefront", folder: STOREFRONT, branch: "main", machine: null, parent: null, behind: 3 },
   { id: "demo-sp-412", name: "web-412-keep-promo-code", folder: `${WORKTREES}/web-412-keep-promo-code`, branch: "web-412-keep-promo-code", machine: null, parent: "demo-sp-storefront" },
@@ -90,8 +99,8 @@ export const getDemoWorld = ({ now, programOf = () => null }) => {
       const own = PANES.filter((p) => p.tab === id);
       return {
         id, index: i + 1, name: own[0].tabName, named: !/^\d+$/.test(own[0].tabName), active: i === 0,
-        status: getLoudest(own.map((p) => p.status)), panes: own.length, zoomed: false, settled: false, settled_at: null,
-        changed_at: null, working_since: own.some((p) => p.status === "working") ? now - 15 * MINUTE_MS : null,
+        status: getLoudest(own.map((p) => p.status)), panes: own.length, zoomed: false, settled: false, settled_at: NO_TIME,
+        changed_at: NO_TIME, working_since: own.some((p) => p.status === "working") ? now - 15 * MINUTE_MS : null,
       };
     });
   };
@@ -107,22 +116,22 @@ export const getDemoWorld = ({ now, programOf = () => null }) => {
     address: addressOf(p.id), pane: paneId(p.id), space: p.space, space_name: spaceOf.get(p.space)?.name ?? "",
     tab: p.tab, tab_index: tabIndex.get(p.tab) ?? 1, tab_name: p.tabName, status: p.status,
     since: now - (p.ago ?? 0) * MINUTE_MS, app: "claude-code", program: program(p.program), title: p.title,
-    pane_name: null, seq: agentPanes.length - i, pinned: false, focused: p.id === FOCUSED_PANE,
+    pane_name: NO_TEXT, seq: agentPanes.length - i, pinned: false, focused: p.id === FOCUSED_PANE,
   }));
 
   const panes = PANES.map((p) => {
     const space = spaceOf.get(p.space);
     return {
-      pane: paneId(p.id), terminal: addressOf(p.id), tab: p.tab, title: p.title, name: null, cwd: space?.folder ?? null,
+      pane: paneId(p.id), terminal: addressOf(p.id), tab: p.tab, title: p.title, name: NO_TEXT, cwd: space?.folder ?? null,
       branch: space?.branch ?? null, status: p.status ?? null, app: p.status ? "claude-code" : null, program: program(p.program),
-      focused: p.id === FOCUSED_PANE, zoomed: false, movable: false, scroll: null, program_background: null,
+      focused: p.id === FOCUSED_PANE, zoomed: false, movable: false, scroll: NO_VALUE, program_background: NO_TEXT,
     };
   });
 
   const terminals = PANES.map((p) => ({
-    address: addressOf(p.id), name: p.title, state: "live", status: p.status ?? null, report: null, program: program(p.program),
+    address: addressOf(p.id), name: p.title, state: "live", status: p.status ?? null, report: NO_VALUE, program: program(p.program),
     parent: p.parent ? addressOf(p.parent) : null, labels: p.isLead ? { "omnia.role": "lead" } : {},
-    argv: [program(p.program).key], selection: null,
+    argv: [program(p.program).key], selection: NO_VALUE,
   }));
 
   return {

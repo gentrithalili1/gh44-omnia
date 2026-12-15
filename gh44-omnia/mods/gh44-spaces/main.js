@@ -323,7 +323,7 @@ export default class Spaces extends View {
     this.unsure.delete(key);
     // Demo folders don't exist: git's answer comes from the demo world.
     if (isDemo()) {
-      this.git[key] = getDemoGit({ cwd, on });
+      Object.assign(this.git, { [key]: getDemoGit({ cwd, on }) });
       return;
     }
     try {
@@ -715,7 +715,8 @@ export default class Spaces extends View {
     const ids = new Set(sp.map(s => s.id));
     const saved = shared(COLORS_STORE) ?? {};
     // Demo mode keeps the real spaces' colors: they come back when it ends.
-    const kept = isDemo() ? { ...saved } : Object.fromEntries(Object.entries(saved).filter(([id]) => ids.has(id)));
+    const savedEntries = Object.entries(saved);
+    const kept = Object.fromEntries(isDemo() ? savedEntries : savedEntries.filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(saved).length;
     for (const s of sp) {
       if (kept[s.id] || s.name === "~") continue;

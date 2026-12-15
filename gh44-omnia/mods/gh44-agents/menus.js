@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { focused, run, setShared, openOverlay, closeOverlay, props, agents, terminals } from "herdr";
+import { focused, run, setShared, openOverlay, closeOverlay, props } from "herdr";
+import { listAgents, listTerminals } from "./live.js";
 import { getCustomViewId, getViewChoices, AGENTS_LAYOUT_STORE } from "./groupAgents.js";
 import { addSection, getCloseAllPrompt, getPlaceMenuItems, getSectionChoices } from "./views.js";
 import { AGENT_NAME_LABEL } from "./names.js";
@@ -104,7 +105,7 @@ export class MenusMethods {
   // Right-click on an agent: New agent (a lead: one under it), Rename, Pin (By status only) and Close.
   renderMenu(t) {
     const model = readModel({ isCollapsed: false });
-    const a = getMenuAgent({ agents: agents(), terminals: terminals(), address: props().agentMenu.address });
+    const a = getMenuAgent({ agents: listAgents(), terminals: listTerminals(), address: props().agentMenu.address });
     if (!a) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That agent is gone.");
     const isLead = this.isMenuLead(a, model);
     return v_flex().id("agent-menu").w_full().p(4).bg(t.popover).text_size(12.5)

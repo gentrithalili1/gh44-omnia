@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, run, openOverlay, closeOverlay, props, settings, shared, setShared } from "herdr";
+import { run, openOverlay, closeOverlay, props, settings, shared, setShared } from "herdr";
+import { listSpaces } from "./live.js";
 import { SHARED_KEYS } from "./stores.js";
 import { HUES, getHueFill } from "./spaceColors.js";
 import { getMachineLabel, setMachineName } from "./machineNames.js";
@@ -47,7 +48,7 @@ export const spaceEdit = {
 
   // The name and color box.
   initEdit(id) {
-    const w = spaces().find((s) => s.id === id);
+    const w = listSpaces().find((s) => s.id === id);
     this.color = (shared(COLORS_STORE) ?? {})[id] ?? HUES[0].id;
     this.nameInput = InputState.new({ placeholder: w && !w.named ? w.name : "Name" });
     this.nameInput.set_value(w?.named ? w.name : "");
@@ -88,7 +89,7 @@ export const spaceEdit = {
 
   // Empty name: Herdr's automatic name again.
   handleSave() {
-    const w = spaces().find((s) => s.id === props().edit);
+    const w = listSpaces().find((s) => s.id === props().edit);
     if (w) {
       const name = this.nameInput.value().trim();
       if (name !== (w.named ? w.name : "")) run("space.rename", { id: w.id, name });
@@ -99,7 +100,7 @@ export const spaceEdit = {
   },
 
   renderEdit(t) {
-    const w = spaces().find((s) => s.id === props().edit);
+    const w = listSpaces().find((s) => s.id === props().edit);
     const typed = this.nameInput.value().trim();
     const initial = spaceAvatar(typed || w?.name || "?");
     const label = (text, hint) => h_flex().justify_between().text_size(10.5).text_color(t.dim).child(text).child(hint);

@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, closeOverlay, props, shared, setShared } from "herdr";
+import { run, openOverlay, closeOverlay, props, shared, setShared } from "herdr";
+import { listSpaces, listPanes } from "./live.js";
 import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
 import { getMachineLabel } from "./machineNames.js";
 import { openWorktreeDialog } from "./worktreeDialog.js";
@@ -24,7 +25,7 @@ const NEW_AGENT_BOX = { width: 660 };
 export const spaceMenus = {
   // A popup is as tall as its items; height is only the most.
   menu(w) {
-    const g = this.git[where(w, panes())] ?? null;
+    const g = this.git[where(w, listPanes())] ?? null;
     // A gone folder (a removed worktree) has nothing left to branch from or remove: only Close.
     const isRepo = Boolean(g) && !g.gone;
     const isWorktree = isRepo && Boolean(g.linked);
@@ -36,7 +37,7 @@ export const spaceMenus = {
   // The space's menu: what to start there (an agent, a tab, worktrees), then its name and color, then close.
   renderMenu(t) {
     const { id, isRepo, isWorktree } = props().spaceMenu;
-    const w = spaces().find((s) => s.id === id);
+    const w = listSpaces().find((s) => s.id === id);
     // New and Remove are Herdr's worktree mod; Open is Omnia's, which can also remove from the list.
     const worktree = (action) => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: id, action } });
     const items = [
@@ -76,7 +77,7 @@ export const spaceMenus = {
   // The header's +: a new space on a connected machine, picked from a menu; straight away when
   // this computer is the only one.
   openNewSpaceMenu() {
-    const remote = this.machines.filter((k) => k.state === "connected").map((k) => k.name).sort();
+    const remote = this.knownMachines().filter((k) => k.state === "connected").map((k) => k.name).sort();
     if (!remote.length) { run("space.new", { machine: "" }); return; }
     openOverlay({ mod: "gh44-spaces", kind: "popup", ...getMenuBox({ rows: remote.length + 1, lines: 0 }), props: { newSpaceMenu: { machines: [null, ...remote] } } });
   },

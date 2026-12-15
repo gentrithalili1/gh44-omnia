@@ -16,7 +16,9 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { getCrewState, getSpaceStates } from "./crew.js";
 import { crewIcon, familyIcon } from "./crewIcon.js";
 import { SHARED_KEYS } from "./stores.js";
-import { spaces, machines, panes, agents, run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
+import { run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
+import { listSpaces, listMachines, listPanes, listAgents, isDemo, getWorld } from "./live.js";
+import { getDemoGit } from "./demoWorld.js";
 import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
@@ -177,7 +179,7 @@ export default class Spaces extends View {
     this.watching = new Map(); // local repos' pending folder watches
     // Spaces made while this runs wait (at most a moment) for their git, so a
     // worktree appears under its repo instead of jumping there.
-    this.shown = new Set(spaces().map((s) => s.id));
+    this.shown = new Set(listSpaces().map((s) => s.id));
     this.born = {};
     this.pressed = null; // the space a left press is on, until its release
     this.pressAt = null; // where that press started (window px)
@@ -205,9 +207,9 @@ export default class Spaces extends View {
   checkNew(cx) {
     this.handleFoldAllRequest(cx);
     const now = Date.now();
-    const sp = spaces();
+    const sp = listSpaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    const ps = panes();
+    const ps = listPanes();
     const due = this.due(now, sp, ps);
     if (due.size) this.refreshGit(due, cx);
     const isShownChanged = this.showReady(now, sp, ps);
@@ -245,7 +247,7 @@ export default class Spaces extends View {
       if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
     }
     this.busy = busy;
-    for (const m of machines()) {
+    for (const m of listMachines()) {
       const ready = m.layout === "ready";
       if (ready && this.ready[m.name] === false) for (const k of keys) if (JSON.parse(k)[0] === m.name) due.add(k);
       this.ready[m.name] = ready;
@@ -263,6 +265,11 @@ export default class Spaces extends View {
   sameRepo(key, keys) {
     const repo = this.git[key]?.repo;
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
+  }
+
+  // hc's machines (machine ls), or the demo's.
+  knownMachines() {
+    return isDemo() ? getWorld().hcMachines : this.machines;
   }
 
   refreshMachines(cx, { isAfterChange = false } = {}) {
@@ -314,6 +321,11 @@ export default class Spaces extends View {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
     this.unsure.delete(key);
+    // Demo folders don't exist: git's answer comes from the demo world.
+    if (isDemo()) {
+      this.git[key] = getDemoGit({ cwd, on });
+      return;
+    }
     try {
       // Ref-only reads avoid scanning the worktree or waking its index watch.
       // Two reads: a folder name may itself contain a newline.
@@ -394,7 +406,7 @@ export default class Spaces extends View {
 
   orderingDue(now) {
     return this.ordering && now - this.ordering.at >= 1000
-      && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
+      && this.ordering.machines.every(name => listMachines().some(m => m.name === name && m.layout === "ready"));
   }
 
   // Shows a new space once its git is known, or after 1.5 s without it. True when one was added.
@@ -431,17 +443,19 @@ export default class Spaces extends View {
 
   // The shown rows, in tree order.
   ordered() {
-    return this.tree(spaces(), panes()).filter(r => this.shown.has(r.w.id));
+    return this.tree(listSpaces(), listPanes()).filter(r => this.shown.has(r.w.id));
   }
 
   // Moves Herdr's spaces into tree order, from the timer, not from render. True when it sent a move.
   syncOrder(now, sp, ps) {
+    // Demo spaces aren't Herdr's: nothing to move.
+    if (isDemo()) return false;
     const out = this.tree(sp, ps);
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
     const target = out.map(r => r.w.id);
-    const key = JSON.stringify([order, target, machines()]);
+    const key = JSON.stringify([order, target, listMachines()]);
     if (order.every((id, i) => id === target[i])) {
       this.ordering = null;
       return false;
@@ -468,24 +482,24 @@ export default class Spaces extends View {
       if (r.tree) parents.set(r.w.id, top);
       else top = r.w.id;
     }
-    return spaces().map((s) => ({ id: s.id, machine: s.machine ?? null, parent: parents.get(s.id) ?? null }));
+    return listSpaces().map((s) => ({ id: s.id, machine: s.machine ?? null, parent: parents.get(s.id) ?? null }));
   }
 
   // The rows, under a section per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const summaries = getSpaceSummaries({ agents: agents() });
+    const summaries = getSpaceSummaries({ agents: listAgents() });
     const order = this.dragOrder(rows);
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row({ ...r, summary: summaries.get(r.w.id) ?? null, order }, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.knownMachines().map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
-      const layout = machines().find(k => k.name === m)?.layout;
-      return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+      const layout = listMachines().find(k => k.name === m)?.layout;
+      return layout === "loading" || (!layout && this.knownMachines().some(k => k.name === m && k.state === "connected"))
+        || listSpaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 16).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length && collapsed) {
@@ -498,7 +512,7 @@ export default class Spaces extends View {
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
-      const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
+      const machine = this.knownMachines().find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
@@ -589,7 +603,7 @@ export default class Spaces extends View {
       .on_mouse_down("right", () => this.menu(w))
       .when(isHovered && !tree, (el) => el.child(div().absolute().left(12).top(7).text_color(t.unknown).child(svg(icon("grip")).size(12))))
       .when(Boolean(tree), (el) => {
-        const main = spaces().find((s) => s.id === (shared(SHARED_KEYS.spaceParents) ?? {})[w.id]);
+        const main = listSpaces().find((s) => s.id === (shared(SHARED_KEYS.spaceParents) ?? {})[w.id]);
         const line = mixHex(main ? fillOf(main, t) : t.unknown, t.chrome, TREE_MIX);
         return el
           .when(tree === "├─", (e) => e.child(div().absolute().left(TREE_LINE_X).top(-TREE_REACH).bottom(0).w(TREE_LINE_W).bg(line)))
@@ -696,11 +710,12 @@ export default class Spaces extends View {
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
     // Each space's loudest live agent, for its Omnia icon's mark.
-    this.spaceStates = getSpaceStates({ agents: agents() });
-    const sp = spaces();
+    this.spaceStates = getSpaceStates({ agents: listAgents() });
+    const sp = listSpaces();
     const ids = new Set(sp.map(s => s.id));
     const saved = shared(COLORS_STORE) ?? {};
-    const kept = Object.fromEntries(Object.entries(saved).filter(([id]) => ids.has(id)));
+    // Demo mode keeps the real spaces' colors: they come back when it ends.
+    const kept = isDemo() ? { ...saved } : Object.fromEntries(Object.entries(saved).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(saved).length;
     for (const s of sp) {
       if (kept[s.id] || s.name === "~") continue;
@@ -711,7 +726,7 @@ export default class Spaces extends View {
     // The agents list tints its icons in these: mods can't import each other's files.
     const fills = Object.fromEntries(sp.map((s) => [s.id, fillOf(s, t)]));
     if (JSON.stringify(fills) !== JSON.stringify(shared(SHARED_KEYS.spaceFills) ?? {})) setShared(SHARED_KEYS.spaceFills, fills);
-    const ps = panes();
+    const ps = listPanes();
     const gits = this.gitBySpace(sp, ps);
     const repos = Object.fromEntries(sp.map((s) => [s.id, gits.get(s.id)?.repo]).filter(([, repo]) => repo));
     if (JSON.stringify(repos) !== JSON.stringify(shared(SHARED_KEYS.spaceRepos) ?? {})) setShared(SHARED_KEYS.spaceRepos, repos);

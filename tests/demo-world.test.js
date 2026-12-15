@@ -48,7 +48,7 @@ test("a space and a tab show their loudest agent; ages are relative to now", () 
   assert.equal(storefront?.status, "blocked");
   assert.equal(storefront?.tabs.find((t) => t.id === "demo-tab-lead")?.status, "done");
   assert.equal(storefront?.tabs.find((t) => t.id === "demo-tab-dev")?.status, null);
-  assert.equal(world.agents.find((a) => a.address === "t21")?.since, NOW - 12 * 60_000);
+  assert.equal(world.agents.find((a) => a.address === "demo-t21")?.since, NOW - 12 * 60_000);
 });
 
 test("Herdr's own program wins over the fallback", () => {
@@ -60,5 +60,5 @@ test("Herdr's own program wins over the fallback", () => {
 
 test("the lead model reads the demo lead and its team", () => {
   const model = getLeadModel({ agents: world.agents.map((a) => ({ address: a.address, space: a.space, title: a.title })), terminals: world.terminals });
-  assert.deepEqual(model.leads.map((l) => [l.address, l.followers]), [["t11", ["t12", "t13"]]]);
+  assert.deepEqual(model.leads.map((l) => [l.address, l.followers]), [["demo-t11", ["demo-t12", "demo-t13"]]]);
 });

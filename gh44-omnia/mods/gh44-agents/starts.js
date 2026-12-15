@@ -1,7 +1,8 @@
 // Starting a new agent from the New agent box's request: omnia-work or omnia-child, then its name,
 // lead label and section. Mixed into the Agents view (main.js).
 
-import { agents, terminals, panes, spaces, run, notify, shared, exec } from "herdr";
+import { run, notify, shared, exec } from "herdr";
+import { listAgents, listTerminals, listPanes, listSpaces } from "./live.js";
 import { getNewAgentSectionLabels } from "./views.js";
 import { getLeadPrompt, LEAD_ROLE_LABEL } from "./leads.js";
 import { getNameArgs, readNameReply, getWorkPromptArgs } from "./newAgent.js";
@@ -26,9 +27,9 @@ const WAIT_EVERY_MS = 400;
 // The agent a start made (findStartAgent), from Herdr's live agents and spaces.
 /** @param {{ known: string[], match: StartMatch }} params */
 const findNewAgent = ({ known, match }) => findStartAgent({
-  known, match, spaces: match.kind === "space" ? spaces() : [],
-  agents: agents().map((a) => ({
-    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: panes().find((p) => p.terminal === a.address)?.cwd ?? null, isLocal: isLocal(a.address),
+  known, match, spaces: match.kind === "space" ? listSpaces() : [],
+  agents: listAgents().map((a) => ({
+    address: a.address, space: a.space ?? null, tab: a.tab ?? null, cwd: listPanes().find((p) => p.terminal === a.address)?.cwd ?? null, isLocal: isLocal(a.address),
   })),
 });
 
@@ -41,7 +42,7 @@ export class StartsMethods {
   // names it a moment later. place: the custom view's section it lands in (placeNewAgent).
   /** @param {{ plan?: import("./newAgent.js").StartPlan | null, asLead?: boolean, lead?: string | null, childArgs?: string[], name: string, isNamed?: boolean, task?: string, prompt?: string, place?: NewAgentPlace | null }} params @param {import("gpui-kit").Context} cx */
   startNewAgent({ plan = null, asLead = false, lead = null, childArgs = [], name, isNamed = true, task = "", prompt = task, place = null }, cx) {
-    const known = agents().map((a) => a.address);
+    const known = listAgents().map((a) => a.address);
     if (lead) {
       void this.startChild({ lead, name, task: prompt, childArgs }).then((address) => {
         if (address && place) void this.placeAgent({ address, place });
@@ -52,13 +53,13 @@ export class StartsMethods {
     const first = asLead ? getLeadPrompt({ task: prompt, brief: this.leadBrief }) : prompt;
     switch (plan.kind) {
       case "machine": {
-        const knownSpaces = spaces().map((x) => x.id);
+        const knownSpaces = listSpaces().map((x) => x.id);
         run("space.new", { name, machine: plan.machine, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
         if (place) this.placeNewAgent({ known, match: { kind: "space", machine: plan.machine, name, knownSpaces }, place, cx });
         return;
       }
       case "tab": {
-        const knownTabs = spaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
+        const knownTabs = listSpaces().find((x) => x.id === plan.space)?.tabs.map((x) => x.id) ?? [];
         run("tab.new", { space: plan.space, name, argv: ["claude"], ...(first ? { task: first } : {}), focus: false });
         /** @type {StartMatch} */
         const match = { kind: "tab", space: plan.space, knownTabs };
@@ -120,7 +121,7 @@ export class StartsMethods {
 
   /** @param {{ address: string, place: NewAgentPlace }} params */
   async placeAgent({ address, place }) {
-    const r = await applyLabels(getNewAgentSectionLabels({ terminal: address, ...place, terminals: toLabeledTerminals(terminals()) }));
+    const r = await applyLabels(getNewAgentSectionLabels({ terminal: address, ...place, terminals: toLabeledTerminals(listTerminals()) }));
     if (r.status === "failed") notify({ title: "Could not put the new agent in its section", body: `hc label failed for ${address}`, level: "warning" });
   }
 
@@ -149,7 +150,7 @@ export class StartsMethods {
   // Resolves with the child's address (omnia-child prints it last), or null when it did not start.
   /** @param {{ lead: string, name: string, task: string, childArgs: string[] }} params @returns {Promise<string | null>} */
   async startChild({ lead, name, task, childArgs }) {
-    const cwd = panes().find((p) => p.terminal === lead)?.cwd;
+    const cwd = listPanes().find((p) => p.terminal === lead)?.cwd;
     if (!cwd) {
       notify({ title: `Could not start ${name}`, body: "Its lead's folder is unknown.", level: "error" });
       return null;
@@ -177,9 +178,9 @@ export class StartsMethods {
     const r = await exec("zsh", ["-lc", 'claude "$@" </dev/null', "claude", ...getNameArgs(task)], { timeout: NAME_MS }).catch(() => null);
     const name = r?.code === 0 ? readNameReply(r.stdout) : null;
     if (!name || name === from) return;
-    const tab = spaces().find((x) => x.id === space)?.tabs.find((x) => !knownTabs.includes(x.id) && x.name === from);
+    const tab = listSpaces().find((x) => x.id === space)?.tabs.find((x) => !knownTabs.includes(x.id) && x.name === from);
     if (!tab) return;
-    const agent = agents().find((a) => a.tab === tab.id);
+    const agent = listAgents().find((a) => a.tab === tab.id);
     if (agent) await this.renameAgent({ address: agent.address, name });
     else run("tab.rename", { id: tab.id, name });
   }

@@ -29,10 +29,10 @@ const FALLBACK_PROGRAMS = {
 
 // Spaces top to bottom. A worktree space names its checkout's space in `parent`.
 const SPACES = [
-  { id: "demo-sp-storefront", name: "storefront", folder: STOREFRONT, branch: "main", machine: null, parent: null },
+  { id: "demo-sp-storefront", name: "storefront", folder: STOREFRONT, branch: "main", machine: null, parent: null, behind: 3 },
   { id: "demo-sp-412", name: "web-412-keep-promo-code", folder: `${WORKTREES}/web-412-keep-promo-code`, branch: "web-412-keep-promo-code", machine: null, parent: "demo-sp-storefront" },
   { id: "demo-sp-398", name: "web-398-cart-skeleton", folder: `${WORKTREES}/web-398-cart-skeleton`, branch: "web-398-cart-skeleton", machine: null, parent: "demo-sp-storefront" },
-  { id: "demo-sp-design", name: "design-system", folder: `${ROOT}/design-system`, branch: "main", machine: null, parent: null },
+  { id: "demo-sp-design", name: "design-system", folder: `${ROOT}/design-system`, branch: "main", machine: null, parent: null, behind: 1 },
   { id: "demo-sp-api", name: "api", folder: `/srv/orbit-labs/api`, branch: "main", machine: DEMO_MACHINE, parent: null },
 ];
 
@@ -43,24 +43,24 @@ const SPACES = [
  *   title: string, ago?: number, isLead?: boolean, parent?: string, name?: string, port?: number, cwd?: string }[]}
  */
 const PANES = [
-  { id: "t11", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "WEB-427 order history filters", ago: 2, isLead: true },
-  { id: "t12", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "Filter chips and date range", ago: 1, parent: "t11" },
-  { id: "t13", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "done", title: "Orders query by status", ago: 6, parent: "t11" },
-  { id: "t14", space: "demo-sp-storefront", tab: "demo-tab-1291", tabName: "#1291 code-review", program: "claude", status: "blocked", title: "#1291 code-review", ago: 4 },
-  { id: "t15", space: "demo-sp-storefront", tab: "demo-tab-dev", tabName: "dev", program: "pnpm", title: "pnpm dev", port: 5173 },
-  { id: "t16", space: "demo-sp-storefront", tab: "demo-tab-shell", tabName: "2", program: "shell", title: "mara@orbit:~/storefront" },
-  { id: "t21", space: "demo-sp-412", tab: "demo-tab-412", tabName: "WEB-412 implement", program: "claude", status: "working", title: "WEB-412 implement", ago: 12 },
-  { id: "t31", space: "demo-sp-398", tab: "demo-tab-398", tabName: "WEB-398 address-review", program: "claude", status: "done", title: "WEB-398 address-review", ago: 3 },
-  { id: "t41", space: "demo-sp-design", tab: "demo-tab-storybook", tabName: "storybook", program: "node", title: "storybook dev -p 6006", port: 6006 },
-  { id: "t42", space: "demo-sp-design", tab: "demo-tab-tokens", tabName: "Token docs", program: "claude", status: "idle", title: "Document the color tokens", ago: 40 },
-  { id: "t51", space: "demo-sp-api", tab: "demo-tab-api", tabName: "api", program: "node", title: "node --watch server.ts", port: 8080 },
-  { id: "t52", space: "demo-sp-api", tab: "demo-tab-db", tabName: "db", program: "docker", title: "docker compose up", port: 5432 },
-  { id: "t53", space: "demo-sp-api", tab: "demo-tab-431", tabName: "WEB-431 plan", program: "claude", status: "working", title: "WEB-431 plan", ago: 7 },
+  { id: "demo-t11", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "WEB-427 order history filters", ago: 2, isLead: true },
+  { id: "demo-t12", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "working", title: "Filter chips and date range", ago: 1, parent: "demo-t11" },
+  { id: "demo-t13", space: "demo-sp-storefront", tab: "demo-tab-lead", tabName: "WEB-427 order history", program: "claude", status: "done", title: "Orders query by status", ago: 6, parent: "demo-t11" },
+  { id: "demo-t14", space: "demo-sp-storefront", tab: "demo-tab-1291", tabName: "#1291 code-review", program: "claude", status: "blocked", title: "#1291 code-review", ago: 4 },
+  { id: "demo-t15", space: "demo-sp-storefront", tab: "demo-tab-dev", tabName: "dev", program: "pnpm", title: "pnpm dev", port: 5173 },
+  { id: "demo-t16", space: "demo-sp-storefront", tab: "demo-tab-shell", tabName: "2", program: "shell", title: "mara@orbit:~/storefront" },
+  { id: "demo-t21", space: "demo-sp-412", tab: "demo-tab-412", tabName: "WEB-412 implement", program: "claude", status: "working", title: "WEB-412 implement", ago: 12 },
+  { id: "demo-t31", space: "demo-sp-398", tab: "demo-tab-398", tabName: "WEB-398 address-review", program: "claude", status: "done", title: "WEB-398 address-review", ago: 3 },
+  { id: "demo-t41", space: "demo-sp-design", tab: "demo-tab-storybook", tabName: "storybook", program: "node", title: "storybook dev -p 6006", port: 6006 },
+  { id: "demo-t42", space: "demo-sp-design", tab: "demo-tab-tokens", tabName: "Token docs", program: "claude", status: "idle", title: "Document the color tokens", ago: 40 },
+  { id: "demo-t51", space: "demo-sp-api", tab: "demo-tab-api", tabName: "api", program: "node", title: "node --watch server.ts", port: 8080 },
+  { id: "demo-t52", space: "demo-sp-api", tab: "demo-tab-db", tabName: "db", program: "docker", title: "docker compose up", port: 5432 },
+  { id: "demo-t53", space: "demo-sp-api", tab: "demo-tab-431", tabName: "WEB-431 plan", program: "claude", status: "working", title: "WEB-431 plan", ago: 7 },
 ];
 
 // Shown space and focused pane.
 const ACTIVE_SPACE = "demo-sp-storefront";
-const FOCUSED_PANE = "t11";
+const FOCUSED_PANE = "demo-t11";
 
 /** @type {Record<DemoStatus, number>} */
 const URGENCY = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -70,7 +70,7 @@ const getLoudest = (statuses) => statuses.reduce((loudest, s) => (s && (!loudest
 // A pane id as Herdr writes one: a remote machine's carry its name.
 /** @param {{ id: string, machine: string | null }} params */
 const toAddress = ({ id, machine }) => (machine ? `${machine}/${id}` : id);
-const paneId = (/** @type {string} */ id) => `demo-pane-${id}`;
+const paneId = (/** @type {string} */ id) => `${id}-pane`;
 
 /**
  * The whole demo world at `now`, in the shapes spaces(), agents(), terminals(), panes() and machines() return.
@@ -128,11 +128,44 @@ export const getDemoWorld = ({ now, programOf = () => null }) => {
   return {
     spaces, agents, panes, terminals,
     machines: [{ name: null, layout: "ready" }, { name: DEMO_MACHINE, layout: "ready" }],
+    // What `hc machine ls` would list.
+    hcMachines: [{ name: DEMO_MACHINE, state: "connected", temporary: false }],
     // Each worktree space's checkout space, as gh44-spaces works it out from git.
     spaceParents: Object.fromEntries(SPACES.filter((s) => s.parent).map((s) => [s.id, s.parent])),
     // Each space's repo: a checkout and its worktrees share one.
     spaceRepos: Object.fromEntries(SPACES.map((s) => [s.id, `${s.parent ? spaceOf.get(s.parent)?.folder : s.folder}/.git`])),
+    // New agent's repos folder listing (omnia-work --list-repos), its saved settings (hub/new-agent.json) and the skills it offers.
+    repos: ["orbit-labs/api", "orbit-labs/design-system", "orbit-labs/docs", "orbit-labs/storefront", "playground/ui-experiments"],
+    newAgentFile: {
+      reposFolder: "~/code", recentRepos: ["orbit-labs/storefront", "orbit-labs/api", "orbit-labs/design-system"], pinnedRepos: ["orbit-labs/storefront"],
+    },
+    skills: [
+      { name: "address-review", description: "Fix the open review comments on a PR and reply to each." },
+      { name: "code-review", description: "Review a PR or branch for bugs and broken conventions." },
+      { name: "create-pr", description: "Verify, commit, push and open a pull request." },
+      { name: "debug", description: "Find the cause of a bug or slowdown, then fix it." },
+      { name: "implement", description: "Build an approved plan slice by slice." },
+      { name: "plan", description: "Turn a ticket into a plan of small slices." },
+    ],
+    // Run script's packages for the shown space, nearest first, and their package manager.
+    packages: [
+      { dir: STOREFRONT, label: "@orbit/storefront", scripts: [
+        { name: "dev", command: "vite --port 5173" }, { name: "test", command: "vitest" }, { name: "lint", command: "oxlint ." },
+        { name: "typecheck", command: "tsc --noEmit" }, { name: "storybook", command: "storybook dev -p 6006" }, { name: "build", command: "vite build" },
+      ] },
+    ],
+    manager: /** @type {const} */ ("pnpm"),
     // The TCP ports each terminal listens on.
     ports: Object.fromEntries(PANES.filter((p) => p.port).map((p) => [addressOf(p.id), [p.port]])),
   };
+};
+
+// What git says about a demo folder, as gh44-spaces' check() reads it: null for a folder outside the demo.
+/** @param {{ cwd: string, on: string | null }} params */
+export const getDemoGit = ({ cwd, on }) => {
+  const space = SPACES.find((s) => s.folder === cwd && s.machine === (on ?? null));
+  if (!space) return null;
+  const main = space.parent ? SPACES.find((s) => s.id === space.parent) ?? space : space;
+  const repo = `${main.folder}/.git`;
+  return { name: main.name, branch: space.branch, ahead: 0, behind: space.behind ?? 0, repo: JSON.stringify([on ?? null, repo]), linked: Boolean(space.parent) };
 };

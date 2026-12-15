@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { terminals, panes, spaces, run, hc, notify, shared, setShared, openOverlay } from "herdr";
+import { run, hc, notify, shared, setShared, openOverlay } from "herdr";
+import { listTerminals, listPanes, listSpaces, isDemo } from "./live.js";
 import { groupAgents, getCustomViewId } from "./groupAgents.js";
 import { getParentOf, getTeamToStop } from "./leads.js";
 import { SHARED_KEYS } from "./stores.js";
@@ -55,6 +56,11 @@ export class ClosedListMethods {
   // The finished Claude terminals with their labels: one hc get each, kept while hc lists them (a
   // finished terminal never changes, so it is never read again).
   async readClosedRecords() {
+    // Demo mode shows no closed agents: the real ones come back when it ends.
+    if (isDemo()) {
+      this.closedRecords.clear();
+      return;
+    }
     let listed;
     try {
       listed = await hc(["ls", "--all", "--json"]);
@@ -78,7 +84,7 @@ export class ClosedListMethods {
 
   // The closed list: closed.js over the live terminals (a session live again drops out) and the finished ones.
   readClosed() {
-    const live = terminals().filter((k) => (k.state ?? "live") === "live");
+    const live = listTerminals().filter((k) => (k.state ?? "live") === "live");
     return getClosedModel({ terminals: [...live, ...this.closedRecords.values()], now: Date.now(), hidden: this.closedHidden });
   }
 
@@ -173,7 +179,7 @@ export class ClosedListMethods {
   // Every live Claude agent that closed (the sidebar's Close, ⌘W, /exit) gets a toast with Undo.
   /** @param {import("gpui-kit").Context} cx */
   watchCloses(cx) {
-    const all = terminals();
+    const all = listTerminals();
     // No terminals at all: hc is restarting, not every agent closing.
     if (all.length === 0) return;
     const model = this.model ?? readModel({ isCollapsed: false });
@@ -200,7 +206,7 @@ export class ClosedListMethods {
         if (!finished.has(a.session)) continue;
         this.toastClose({ a, team: getTeamSessions({ lead: a.address, seen: before }) });
         // A closed lead takes its agents with it; Undo brings the team back.
-        for (const address of getTeamToStop({ lead: a.address, terminals: terminals() })) run("terminal.kill", { terminal: address });
+        for (const address of getTeamToStop({ lead: a.address, terminals: listTerminals() })) run("terminal.kill", { terminal: address });
       }
       cx.notify();
     });
@@ -309,12 +315,12 @@ export class ClosedListMethods {
   /** @param {{ address: string, scope: "all" | "one", cx: import("gpui-kit").Context }} params */
   async reopenClosed({ address, scope, cx }) {
     const closed = this.readClosed();
-    const liveNames = terminals().filter((k) => (k.state ?? "live") === "live").map((k) => k.name).filter(Boolean);
+    const liveNames = listTerminals().filter((k) => (k.state ?? "live") === "live").map((k) => k.name).filter(Boolean);
     const plan = getReopenPlan({ model: closed, address, scope, liveNames });
     const nameOf = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.name ?? old;
     if (plan.length === 0) return /** @type {const} */ ({ status: "gone" });
     const finishedAt = (/** @type {string} */ old) => closed.agents.find((a) => a.address === old)?.finishedAt ?? 0;
-    const liveSessions = new Set(terminals().map(getLiveSession).filter((x) => x !== null));
+    const liveSessions = new Set(listTerminals().map(getLiveSession).filter((x) => x !== null));
     // A start whose session is live is busy anyway (liveSessions); one older than REOPEN_KEEP_MS came back or failed.
     for (const [session, at] of this.reopenedAt) if (liveSessions.has(session) || Date.now() - at > REOPEN_KEEP_MS) this.reopenedAt.delete(session);
     const steps = plan.map((step) => ({ session: step.session, finishedAt: finishedAt(step.address) }));
@@ -358,8 +364,8 @@ export class ClosedListMethods {
   /** @param {{ address: string, cx: import("gpui-kit").Context }} params @returns {Promise<{ space: string, tab: string } | null>} */
   async placementOf({ address, cx }) {
     for (let waited = 0; waited < REOPEN_PANE_WAIT.for; waited += REOPEN_PANE_WAIT.every) {
-      const pane = panes().find((p) => p.terminal === address);
-      const space = pane ? spaces().find((s) => s.tabs.some((tab) => tab.id === pane.tab)) : null;
+      const pane = listPanes().find((p) => p.terminal === address);
+      const space = pane ? listSpaces().find((s) => s.tabs.some((tab) => tab.id === pane.tab)) : null;
       if (pane && space) return { space: space.id, tab: pane.tab };
       await cx.sleep(REOPEN_PANE_WAIT.every);
     }

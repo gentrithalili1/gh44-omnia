@@ -9,7 +9,7 @@ import { PAGE_SIZE } from "./github.js";
 import { loadGithubLogin, findAgentFor, runInAgent } from "./data.js";
 import {
   NOTHING_MATCHES, CLEAR_FILTERS, icon, palette, stop, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
-  DISABLED_OPACITY,
+  DISABLED_OPACITY, themeColors,
 } from "./ui.js";
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
@@ -26,7 +26,7 @@ import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG } from "./oncall/triage-dialog
 import { resumeOncall, loadReport } from "./oncall/client.js";
 import { OncallView, ReportView } from "./oncall/view.js";
 import { ContextView } from "./context/view.js";
-import { ReviewView } from "./review/index.js";
+import { ReviewView, getNewColor } from "./review/index.js";
 import { toAgentCommand } from "./context/state.js";
 import { findActiveSet, getFilterChips } from "./saved-filters.js";
 import { FilterSavePopup } from "./filter-save-popup.js";
@@ -334,6 +334,11 @@ export default class Hub extends View {
 
   handleKey(e, cx) {
     if (this.settingsView.isTyping()) return;
+    // The Review tab's comment box: Esc cancels it, every other key is typing.
+    if (this.reviewView.isTyping()) {
+      if (e.key === "escape") { this.reviewView.closeComposer(); cx.stop_propagation(); cx.notify(); }
+      return;
+    }
     if (this.settingsView.isOpen) {
       if (e.key === "escape") { this.settingsView.close(); cx.stop_propagation(); cx.notify(); }
       return;
@@ -487,6 +492,10 @@ export default class Hub extends View {
   // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page
   // (onOpen, when given, opens it instead: an Overview link opens in its app).
   // `content` builds custom inner content; a function, since one chip can be drawn in two places.
+  /**
+   * @param {{ id: string, label?: string | null, content?: (() => import("gpui-kit").Element) | null, tone?: keyof ReturnType<typeof palette>,
+   *   iconName?: string | null, tip?: string | null, isMono?: boolean, url?: string | null, onOpen?: ((cx: import("gpui-kit").Context) => void) | null }} params
+   */
   chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null, onOpen = null }) {
     const t = theme();
     const color = palette(t)[tone];
@@ -950,9 +959,9 @@ export default class Hub extends View {
   // moving onto another tab drags it; the accent line shows where it lands. A plain click shows it.
   /**
    * @param {{ id: import("./settings.js").PanelTab, label: string, iconName: string, count: number | null, isOn: boolean,
-   *   isAlert?: boolean, isCompact?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
+   *   isAlert?: boolean, isNew?: boolean, isCompact?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
    */
-  tabButton({ id, label, iconName, count, isOn, isAlert = false, isCompact = false, index, order }) {
+  tabButton({ id, label, iconName, count, isOn, isAlert = false, isNew = false, isCompact = false, index, order }) {
     const t = theme();
     const drag = this.tabDrag;
     const isDragging = Boolean(drag?.isMoved);
@@ -988,11 +997,11 @@ export default class Hub extends View {
         .text_color(isOn ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
         .child(svg(icon(iconName)).size(15))
         // The label and the count, on one baseline. A plain count; an alert count (On-call's unseen)
-        // stays red: it is a severity.
+        // stays red: it is a severity. Review's count of blocks new since its last send is blue.
         .child(h_flex().gap(isCompact ? 4 : 6).items_baseline()
           .when(!isCompact, (el) => el.child(label))
           .when(count !== null, (el) => el.child(div().font_family(MONO_FONT).text_size(11).font_normal()
-            .text_color(isAlert ? palette(t).danger : t.dim).child(String(count))))))
+            .text_color(isNew ? getNewColor(themeColors()) : isAlert ? palette(t).danger : t.dim).child(String(count))))))
       .child(div().h(2).w_full().rounded(1).when(isOn, (el) => el.bg(t.accent)));
   }
 
@@ -1008,7 +1017,10 @@ export default class Hub extends View {
         case "linear": return { label: "Linear", iconName: "linear", count: this.shownItems("linear")?.length ?? null, isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
         case "context": return { label: "Overview", iconName: "context", count: this.contextView.attentionCount() || null, isAlert: true };
-        case "review": return { label: "Review", iconName: "diff", count: this.reviewView.pendingCount() || null, isAlert: false };
+        case "review": {
+          const badge = this.reviewView.badge();
+          return { label: "Review", iconName: "diff", count: badge.count || null, isAlert: false, isNew: badge.isNew };
+        }
         default: {
           /** @type {never} */
           const unknownTab = id;

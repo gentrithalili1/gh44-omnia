@@ -2,29 +2,44 @@
 // open in place. It follows the focused agent and stays on it while the panel or a plain shell has
 // focus. Rows are hand-drawn, as the Changes mod draws them.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, TextareaState } from "gpui-base";
 import { agents, notify } from "herdr";
 import { icon, palette, themeColors, MONO_FONT, GUTTER, DISABLED_OPACITY } from "../ui.js";
-import { switchMark } from "../controls.js";
-import { readFocusedTab } from "../data.js";
+import { switchMark, button } from "../controls.js";
+import { readFocusedTab, sendToAgent } from "../data.js";
 import { getPanelSettings } from "../panel-data.js";
 import { formatShortElapsed } from "../context/state.js";
-import { nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, lexLines, getSyntaxColors, shouldColorFile, toFileDiffKey } from "./state.js";
-import { loadReview, loadSources, applyBlock, watchWorktree } from "./client.js";
-import { fileDiff, segmentedPair } from "./diff-view.js";
+import { formatClock } from "../row-action.js";
+import { focusAgent } from "../actions.js";
+import {
+  nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, toAnchor, findRow, locateAnchor, placeDrafts, toRowKey,
+  toReviewMessage, pickReviewSend, settleReviewSend, toSendSummary, getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge,
+  lexLines, getSyntaxColors, shouldColorFile, toFileDiffKey,
+} from "./state.js";
+import { loadReview, loadSources, applyBlock, watchWorktree, readWorktreeFile } from "./client.js";
+import { fileDiff, segmentedPair, commentComposer, draftCard, newPill, getNewColor } from "./diff-view.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
 /** @typedef {import("./state.js").ReviewAgent} ReviewAgent */
 /** @typedef {import("./client.js").ReviewLoad} ReviewLoad */
 /** @typedef {import("./state.js").ChangeBlock} ChangeBlock */
 /** @typedef {import("./state.js").ApplyAction} ApplyAction */
+/** @typedef {import("./state.js").DiffRow} DiffRow */
+/** @typedef {import("./state.js").CommentAnchor} CommentAnchor */
+/** @typedef {import("./state.js").DraftComment} DraftComment */
 // A rejected block, kept for Undo and for the agent ("Rejected, don't redo"). patch: the block with
 // the lines around it, put back by Undo. undoError: why the last Undo failed ("can't undo, file
-// changed" when the lines around it changed), null when none did.
-/** @typedef {{ id: string, path: string, line: number, symbol: string, add: number, del: number, patch: string, undoError: string | null }} RejectedBlock */
+// changed" when the lines around it changed), null when none did. isSent: a review named it already.
+/**
+ * @typedef {{ id: string, path: string, line: number, symbol: string, add: number, del: number, patch: string, undoError: string | null,
+ *   isSent: boolean }} RejectedBlock
+ */
 /** @typedef {import("./client.js").ApplyResult} ApplyResult */
+// A review on its way: its message, its summary ("2 comments · 1 rejected") and the drafts and rejected blocks it carries.
+/** @typedef {{ text: string, summary: string, sent: { drafts: DraftComment[], rejected: RejectedBlock[] } }} ReviewSend */
 /** @typedef {ReturnType<typeof themeColors>} Colors */
 /** @typedef {import("./state.js").SourceLines} SourceLines */
+/** @typedef {import("./state.js").SyntaxToken} SyntaxToken */
 /** @typedef {ReturnType<typeof getSyntaxColors>} SyntaxColors */
 // A file's text per side and its token lines, as last read. diffKey: the file's diff it was read for
 // (toFileDiffKey); read again only when that changes. Too large or failed: both sides null.
@@ -42,6 +57,12 @@ const CONFIRM_MS = 4000;
 const CONFIRM_LABEL = "Click again";
 const FILE_BUTTON_SIZE = 22;
 const PATH_NAME_MAX_WIDTH = 260;
+// The send preview and the last sent message scroll past this height.
+const SEND_TEXT_MAX_HEIGHT = 160;
+// The "n new" chip's hover: its blue at about 10%.
+const NEW_HOVER_ALPHA = "1a";
+// A banner's tint: its color at about 10%.
+const BANNER_ALPHA = "1a";
 
 // Kept at module scope, so a new panel copy shows the last read at once.
 const state = {
@@ -92,6 +113,53 @@ const state = {
   sources: {},
   /** @type {Set<string>} */
   sourcesLoading: new Set(),
+  // Draft comments per agent, oldest first.
+  /** @type {Record<string, DraftComment[]>} */
+  drafts: {},
+  draftSeq: 0,
+  // The worktree texts of files with drafts, per agent and path, read after each read of the diff; null: gone.
+  /** @type {Record<string, Record<string, string | null>>} */
+  fileTexts: {},
+  // The open comment box: its agent, the row first clicked (a shift-click extends from it) and its anchor.
+  /** @type {{ address: string, from: { side: CommentAnchor["side"], line: number }, anchor: CommentAnchor } | null} */
+  composer: null,
+  // Agents a review is being sent to.
+  /** @type {Set<string>} */
+  sending: new Set(),
+  // Each agent's last sent review: when, what it said, and its summary.
+  /** @type {Record<string, { at: number, text: string, summary: string }>} */
+  lastSent: {},
+  // Reviews waiting for their agent's turn to end, by address; their drafts are out of the list until sent or cancelled.
+  /** @type {Record<string, { agent: ReviewAgent, review: ReviewSend }>} */
+  queued: {},
+  // Agents whose last send hc refused as blocked, though their status said otherwise: the blocked banner
+  // shows, Send still retries. Cleared by a sent review, or once the status was blocked and left it
+  // (the value: whether it was seen blocked since).
+  /** @type {Record<string, boolean>} */
+  refusedBlocked: {},
+  // Each agent's last sent review in the action order (seq), and the agents waiting for a read that
+  // started after it to take the keys of their pending blocks from.
+  /** @type {Record<string, number>} */
+  sentSeq: {},
+  /** @type {Set<string>} */
+  awaitingKeys: new Set(),
+  // The keys of the blocks pending at each agent's last send (toBlockKey): blocks without one are new.
+  /** @type {Record<string, Set<string>>} */
+  seenKeys: {},
+  // Agents whose list shows only the new blocks (the toolbar's "n new" chip).
+  /** @type {Set<string>} */
+  newOnly: new Set(),
+  // Agents whose send preview or last sent message is folded open.
+  /** @type {Set<string>} */
+  previewOpen: new Set(),
+  /** @type {Set<string>} */
+  sentOpen: new Set(),
+};
+
+/** @param {{ set: Set<string>, key: string }} params */
+const toggle = ({ set, key }) => {
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
 };
 
 /** @param {{ address: string, path: string }} params */
@@ -201,7 +269,7 @@ const statusLetter = ({ t, status }) => {
 /** @param {{ file: DiffFile, block: ChangeBlock }} params @returns {RejectedBlock} */
 const toRejected = ({ file, block }) => ({
   id: block.id, path: file.path, line: block.newAt, symbol: file.hunks[block.hunk]?.symbol ?? "",
-  add: block.newLines.length, del: block.oldLines.length, patch: toUndoPatch({ file, block }), undoError: null,
+  add: block.newLines.length, del: block.oldLines.length, patch: toUndoPatch({ file, block }), undoError: null, isSent: false,
 });
 
 /** @param {{ address: string, entries: RejectedBlock[] }} params */
@@ -214,6 +282,15 @@ export class ReviewView {
   /** @param {{ hub: import("../main.js").Panel }} params */
   constructor({ hub }) {
     this.hub = hub;
+    // The comment box's text, made fresh for each comment (its placeholder names the agent).
+    /** @type {import("gpui-base").TextareaState | null} */
+    this.commentInput = null;
+    this.isCommentFocused = false;
+  }
+
+  // The comment box has the keyboard: the panel's own keys stay off.
+  isTyping() {
+    return this.isCommentFocused && state.composer !== null && state.composer.address === state.agent?.address;
   }
 
   // The followed agent: the focused one, else the last one.
@@ -227,28 +304,67 @@ export class ReviewView {
     return state.allFiles[address] ?? getPanelSettings().reviewScope === "all";
   }
 
-  // The followed agent's read, filtered to the files it edited (all files without a transcript).
-  shown() {
-    const agent = state.agent;
-    const load = agent ? state.loads[agent.address] : undefined;
-    if (!agent || load?.status !== "success") return null;
-    const isAll = this.isAll(agent.address);
+  // An agent's last read, filtered to the files it edited (all files without a transcript); null before a good read.
+  /** @param {string} address */
+  listed(address) {
+    const load = state.loads[address];
+    if (load?.status !== "success") return null;
+    const isAll = this.isAll(address);
     const ignore = getPanelSettings().reviewIgnore;
     const filtered = filterFiles({ files: load.files, edited: load.edited, isAll, ignore });
     const staged = filterFiles({ files: load.staged, edited: load.edited, isAll: false, ignore }).files;
-    return { agent, load, isAll, staged, ...filtered };
+    return { load, isAll, staged, ...filtered };
   }
 
-  // The tab's badge: change blocks still to review.
-  pendingCount() {
+  // The followed agent's read, as listed.
+  shown() {
+    const agent = state.agent;
+    const listed = agent ? this.listed(agent.address) : null;
+    return agent && listed ? { agent, ...listed } : null;
+  }
+
+  // The tab's badge: the blocks new since the last send (isNew, blue), else every change block still to review.
+  badge() {
     const shown = this.shown();
-    return shown ? countBlocks(shown.files) : 0;
+    if (!shown) return { count: 0, isNew: false };
+    return getReviewBadge({ files: shown.files, seenKeys: state.seenKeys[shown.agent.address] ?? null });
+  }
+
+  // The keys of an agent's pending blocks in its last read, as the list filters them.
+  /** @param {string} address @returns {Set<string>} */
+  pendingKeys(address) {
+    const files = this.listed(address)?.files ?? [];
+    return new Set(files.flatMap((file) => file.blocks.map((block) => toBlockKey({ path: file.path, block }))));
+  }
+
+  // A refused-as-blocked agent whose status was blocked and left it: the prompt was answered, the banner goes.
+  clearRefusedBlocked() {
+    for (const [address, hasSeenBlocked] of Object.entries(state.refusedBlocked)) {
+      const isBlocked = agents().find((a) => a.address === address)?.status === "blocked";
+      if (isBlocked) state.refusedBlocked[address] = true;
+      else if (hasSeenBlocked) delete state.refusedBlocked[address];
+    }
+  }
+
+  // The comment box closes once its last row left the followed agent's list (decided, gone, or its file folded).
+  dropLostComposer() {
+    const open = state.composer;
+    const shown = this.shown();
+    if (!open || !shown || shown.agent.address !== open.address) return;
+    const { path, side, end } = open.anchor;
+    const file = shown.files.find((f) => f.path === path);
+    const isFolded = state.foldedFiles.has(toFileKey({ address: open.address, path }));
+    if (file && !isFolded && findRow({ file, side, line: end })) return;
+    this.closeComposer();
   }
 
   // Every panel tick: follow the focused agent, and read its worktree when it changed or is due.
   /** @param {{ cx: import("gpui-kit").Context, isShown: boolean }} params */
   tick({ cx, isShown }) {
+    this.sendQueued(cx);
+    this.clearRefusedBlocked();
     const agent = this.follow();
+    this.dropLostComposer();
     if (!isShown || !agent?.folder || agent.address.includes("/")) return;
     const { address, folder } = agent;
     this.readSources({ cx, address });
@@ -263,7 +379,14 @@ export class ReviewView {
         const load = await loadReview({ folder, address, ignore: settings.reviewIgnore, isAll: this.isAll(address) });
         state.loads[address] = load;
         state.readSeq[address] = seq;
-        if (load.status === "success") this.watch({ cx, root: load.root, address });
+        if (state.awaitingKeys.has(address) && seq > (state.sentSeq[address] ?? 0)) {
+          state.awaitingKeys.delete(address);
+          state.seenKeys[address] = this.pendingKeys(address);
+        }
+        if (load.status === "success") {
+          this.watch({ cx, root: load.root, address });
+          await this.readDraftFiles({ address, root: load.root });
+        }
       } finally {
         state.loadedAt[address] = Date.now();
         state.loading.delete(address);
@@ -303,6 +426,16 @@ export class ReviewView {
         }
       });
     }
+  }
+
+  // The worktree text of each file a draft is on, for the outdated check.
+  /** @param {{ address: string, root: string }} params */
+  async readDraftFiles({ address, root }) {
+    const paths = [...new Set((state.drafts[address] ?? []).filter((d) => d.anchor.side === "new").map((d) => d.anchor.path))];
+    /** @type {Record<string, string | null>} */
+    const texts = {};
+    for (const path of paths) texts[path] = await readWorktreeFile({ root, path });
+    state.fileTexts[address] = texts;
   }
 
   // One watch, on the followed agent's worktree: a change marks it for the next tick.
@@ -423,6 +556,204 @@ export class ReviewView {
     });
   }
 
+  // A row clicked: the comment box opens on it. Shift-click extends the open box's range to it, in the same file.
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent, file: DiffFile, row: DiffRow, isShift: boolean }} params */
+  handleRowClick({ cx, agent, file, row, isShift }) {
+    const open = state.composer;
+    if (isShift && open && open.address === agent.address && open.anchor.path === file.path) {
+      const from = findRow({ file, ...open.from }) ?? row;
+      state.composer = { ...open, anchor: toAnchor({ file, from, to: row }) };
+      return;
+    }
+    const anchor = toAnchor({ file, from: row, to: row });
+    const isSameAgent = open?.address === agent.address;
+    state.composer = { address: agent.address, from: { side: anchor.side, line: anchor.start }, anchor };
+    // The box moves to the clicked row with what was typed in it; a new one only for another agent (its placeholder names it).
+    if (isSameAgent && this.commentInput) {
+      this.commentInput.focus();
+      return;
+    }
+    const old = this.commentInput;
+    const input = TextareaState.new({ placeholder: `What should ${agent.name} change?` });
+    input.on("change", (_e, cx) => cx.notify());
+    input.on("submit", (_e, cx) => { this.handleAddDraft(); cx.notify(); });
+    input.on("focus", (_e, cx) => { this.isCommentFocused = true; cx.notify(); });
+    // The old box's blur can come after the new one's focus: only the shown box counts.
+    input.on("blur", (_e, cx) => { if (this.commentInput === input) this.isCommentFocused = false; cx.notify(); });
+    this.commentInput = input;
+    input.focus();
+    // Freed once its blur went by.
+    if (old) cx.spawn(async (cx) => { await cx.sleep(0); old.release(); });
+  }
+
+  // Add to review (or ⌘↵): the comment becomes a draft under its row.
+  handleAddDraft() {
+    const open = state.composer;
+    const text = this.commentInput?.value().trim() ?? "";
+    if (!open || !text) return;
+    const draft = { id: `draft-${++state.draftSeq}`, anchor: open.anchor, text };
+    state.drafts[open.address] = [...(state.drafts[open.address] ?? []), draft];
+    this.closeComposer();
+  }
+
+  // Cancel, Esc, Add, or its row gone: the box closes empty, and the panel takes the keyboard back if the box had it.
+  closeComposer() {
+    const hadFocus = this.isCommentFocused;
+    state.composer = null;
+    this.commentInput?.set_value("");
+    this.commentInput?.blur();
+    this.isCommentFocused = false;
+    if (hadFocus) this.hub.handle.focus();
+  }
+
+  /** @param {{ address: string, id: string }} params */
+  handleDeleteDraft({ address, id }) {
+    state.drafts[address] = (state.drafts[address] ?? []).filter((d) => d.id !== id);
+  }
+
+  // The composer's Send now: the comment becomes a draft and goes alone; a failed send leaves the draft.
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent }} params */
+  handleSendComposer({ cx, agent }) {
+    const before = state.drafts[agent.address]?.length ?? 0;
+    this.handleAddDraft();
+    const added = state.drafts[agent.address]?.[before];
+    if (added) this.handleSend({ cx, agent, draftId: added.id });
+  }
+
+  // What a send carries and its message: every draft and the rejected blocks not named yet, or (draftId) one draft.
+  /** @param {{ agent: ReviewAgent, draftId: string | null }} params @returns {ReviewSend} */
+  toSend({ agent, draftId }) {
+    const sent = pickReviewSend({ drafts: state.drafts[agent.address] ?? [], rejected: state.rejected[agent.address] ?? [], draftId });
+    const files = this.shown()?.files ?? [];
+    const drafts = sent.drafts.map((draft) => {
+      const located = this.locateDraft({ address: agent.address, draft, files });
+      return { draft: { ...draft, anchor: located.anchor }, isOutdated: located.isOutdated };
+    });
+    const text = toReviewMessage({ branch: agent.branch, drafts, rejected: sent.rejected });
+    return { sent, text, summary: toSendSummary({ comments: sent.drafts.length, rejected: sent.rejected.length }) };
+  }
+
+  // Send now is off while a send goes, a review is queued (Send to agent re-queues with it) or the agent is blocked or gone.
+  /** @param {string} address */
+  canSendNow(address) {
+    const step = getSendStep({ status: agents().find((a) => a.address === address)?.status ?? null });
+    return !state.sending.has(address) && !state.queued[address] && (step === "send" || step === "queue");
+  }
+
+  // A draft's anchor where its text is now, and whether it is outdated.
+  /** @param {{ address: string, draft: DraftComment, files: DiffFile[] }} params */
+  locateDraft({ address, draft, files }) {
+    const fileText = state.fileTexts[address]?.[draft.anchor.path];
+    return locateAnchor({ anchor: draft.anchor, fileText, file: files.find((f) => f.path === draft.anchor.path) });
+  }
+
+  // Send to agent (or a draft's Send now), by the agent's status: idle or done, it goes now; working,
+  // it waits in the queue; blocked, nothing goes and the drafts stay (the banner says why).
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent, draftId: string | null }} params */
+  handleSend({ cx, agent, draftId }) {
+    const { address } = agent;
+    if (state.sending.has(address)) return;
+    const step = getSendStep({ status: agents().find((a) => a.address === address)?.status ?? null });
+    switch (step) {
+      case "send": {
+        const review = this.toSend({ agent, draftId });
+        if (review.sent.drafts.length + review.sent.rejected.length > 0) this.deliver({ cx, agent, review, isQueued: false });
+        return;
+      }
+      case "queue": return this.handleQueue({ agent, draftId });
+      case "hold": return;
+      case "fail": {
+        notify({ title: `Did not send the review to ${agent.name}`, body: "Its terminal is gone. The drafts are kept.", level: "warning" });
+        return;
+      }
+      default: {
+        /** @type {never} */
+        const unknownStep = step;
+        return unknownStep;
+      }
+    }
+  }
+
+  // Queue for agent: the review leaves the list and waits for the agent's turn to end. Queuing again
+  // puts the waiting one back first, so one review carries everything.
+  /** @param {{ agent: ReviewAgent, draftId: string | null }} params */
+  handleQueue({ agent, draftId }) {
+    const { address } = agent;
+    this.handleCancelQueued(address);
+    const review = this.toSend({ agent, draftId });
+    if (review.sent.drafts.length + review.sent.rejected.length === 0) return;
+    const next = settleReviewSend({ drafts: state.drafts[address] ?? [], rejected: state.rejected[address] ?? [], sent: review.sent, isSent: true });
+    state.drafts[address] = next.drafts;
+    state.rejected[address] = next.rejected;
+    state.queued[address] = { agent, review };
+  }
+
+  // The queued banner's Cancel (or a queued send refused): its drafts back, its rejected blocks not named.
+  /** @param {string} address */
+  handleCancelQueued(address) {
+    const queued = state.queued[address];
+    if (!queued) return;
+    delete state.queued[address];
+    const back = restoreReview({ drafts: state.drafts[address] ?? [], rejected: state.rejected[address] ?? [], sent: queued.review.sent });
+    state.drafts[address] = back.drafts;
+    state.rejected[address] = back.rejected;
+  }
+
+  // Every tick: a queued review goes once its agent is idle or done; it comes back if the agent closed.
+  /** @param {import("gpui-kit").Context} cx */
+  sendQueued(cx) {
+    for (const [address, { agent, review }] of Object.entries(state.queued)) {
+      if (state.sending.has(address)) continue;
+      const step = getSendStep({ status: agents().find((a) => a.address === address)?.status ?? null });
+      if (step === "send") {
+        delete state.queued[address];
+        this.deliver({ cx, agent, review, isQueued: true });
+      } else if (step === "fail") {
+        this.handleCancelQueued(address);
+        notify({ title: `Did not send the review to ${agent.name}`, body: "Its terminal is gone. The drafts are back.", level: "warning" });
+      }
+    }
+  }
+
+  // One review into the agent's terminal, the focus left where it is. Sent: its drafts clear and its
+  // rejected blocks count as named (a queued one's were already out). Failed: everything stays (a queued
+  // one's come back); refused as blocked, the banner says so, else a toast says why.
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent, review: ReviewSend, isQueued: boolean }} params */
+  deliver({ cx, agent, review, isQueued }) {
+    const { address } = agent;
+    state.sending.add(address);
+    cx.spawn(async (cx) => {
+      try {
+        const r = await sendToAgent({ terminal: address, text: review.text });
+        const lists = { drafts: state.drafts[address] ?? [], rejected: state.rejected[address] ?? [] };
+        const isSent = r.status === "success";
+        // A queued review's lists changed when it was queued: a failure puts them back, a success leaves them.
+        const next = isQueued
+          ? (isSent ? lists : restoreReview({ ...lists, sent: review.sent }))
+          : settleReviewSend({ ...lists, sent: review.sent, isSent });
+        state.drafts[address] = next.drafts;
+        state.rejected[address] = next.rejected;
+        if (r.status === "success") {
+          state.lastSent[address] = { at: Date.now(), text: review.text, summary: review.summary };
+          delete state.refusedBlocked[address];
+          state.newOnly.delete(address);
+          // The new-block keys come from the first read that started after this send (the last one may be 10s old).
+          state.sentSeq[address] = ++state.seq;
+          state.awaitingKeys.add(address);
+          state.dirty.add(address);
+          state.previewOpen.delete(address);
+        } else if (r.reason === "blocked") {
+          state.refusedBlocked[address] = false;
+        } else {
+          notify({ title: `Did not send the review to ${agent.name}`, body: r.message, level: "warning" });
+        }
+      } finally {
+        state.sending.delete(address);
+        cx.notify();
+      }
+    });
+  }
+
   // ↻: read the followed agent's worktree again on the next tick.
   refresh() {
     if (state.agent) state.dirty.add(state.agent.address);
@@ -448,12 +779,22 @@ export class ReviewView {
     const del = shown.files.reduce((n, f) => n + f.del, 0);
     const blocks = countBlocks(shown.files);
     const colors = getSyntaxColors(t);
+    const drafts = state.drafts[agent.address] ?? [];
+    const placed = placeDrafts({ drafts, files: shown.files, fileTexts: state.fileTexts[agent.address] });
+    const newBlocks = findNewBlocks({ files: shown.files, seenKeys: state.seenKeys[agent.address] ?? null });
+    const isNewOnly = newBlocks.size > 0 && state.newOnly.has(agent.address);
+    // The "n new" filter keeps the files with drafts or the open comment box too.
+    /** @param {DiffFile} file */
+    const isKept = (file) => file.blocks.some((block) => newBlocks.has(block.id)) || drafts.some((d) => d.anchor.path === file.path)
+      || (state.composer?.address === agent.address && state.composer.anchor.path === file.path);
+    const listed = isNewOnly ? shown.files.filter(isKept) : shown.files;
     return v_flex().id("review").flex_1().min_h(0)
       .child(this.header({ t, agent, info, isAll: shown.isAll, hasTranscript: load.edited !== null }))
       .child(h_flex().id("review-toolbar").flex_none().h(TOOLBAR_HEIGHT).px(GUTTER).gap(6).items_center().border_t(1).border_b(1).border_color(t.border)
         .child(div().font_semibold().text_color(t.foreground).child(String(blocks)))
         .child(div().text_color(t.foreground).child(blocks === 1 ? "change" : "changes"))
         .child(div().text_color(t.dim).child(`in ${shown.files.length} ${shown.files.length === 1 ? "file" : "files"}`))
+        .when(newBlocks.size > 0, (el) => el.child(this.newChip({ t, address: agent.address, count: newBlocks.size, isOn: isNewOnly })))
         .child(div().flex_1())
         .child(lineCounts({ t, add, del }))
         .child(segmentedPair({
@@ -473,10 +814,87 @@ export class ReviewView {
         .when(shown.files.length === 0, (el) => el.child(this.noChanges({
           t, agent, hiddenCount: shown.hiddenCount, hasDecided: shown.staged.length > 0 || (state.rejected[agent.address] ?? []).length > 0,
         })))
-        .children(shown.files.flatMap((file) => this.fileSection({ t, colors, agent, root: load.root, file })))
+        .children(listed.flatMap((file) => this.fileSection({ t, colors, agent, root: load.root, file, placed, newBlocks, isNewOnly })))
+        .when(placed.loose.length > 0, (el) => el.child(this.looseDrafts({ t, agent, drafts: placed.loose })))
         .child(this.acceptedSection({ t, agent, root: load.root, files: shown.staged }))
         .child(this.rejectedSection({ t, agent, root: load.root }))
-        .when(shown.others.length > 0, (el) => el.child(this.othersSection({ t, agent, files: shown.others }))));
+        .when(shown.others.length > 0, (el) => el.child(this.othersSection({ t, agent, files: shown.others }))))
+      .child(this.sendBar({ t, agent, info }));
+  }
+
+  // The tab's foot: the last sent review (folds open to its message), the queued or blocked banner,
+  // then what the next review carries (folds open to a preview) and Send to agent (Queue for agent
+  // while the agent works; off while it is blocked). Nothing to send, queued or sent: no foot.
+  /** @param {{ t: Colors, agent: ReviewAgent, info: import("herdr").AgentInfo | undefined }} params */
+  sendBar({ t, agent, info }) {
+    const { address } = agent;
+    const next = this.toSend({ agent, draftId: null });
+    const hasNext = next.summary !== "";
+    const last = state.lastSent[address];
+    const queued = state.queued[address];
+    if (!hasNext && !last && !queued) return div();
+    const step = getSendStep({ status: info?.status ?? null });
+    const isBlocked = step === "hold" || address in state.refusedBlocked;
+    const isSending = state.sending.has(address);
+    const isPreviewOpen = hasNext && state.previewOpen.has(address);
+    const isSentOpen = Boolean(last) && state.sentOpen.has(address);
+    /** @param {{ id: string, text: string }} params */
+    const message = ({ id, text }) => div().id(id).flex_none().max_h(SEND_TEXT_MAX_HEIGHT).mx(GUTTER).mb(6).px(8).py(6).rounded(6).border(1).border_color(t.border)
+      .bg(t.background).overflow_y_scrollbar().font_family(MONO_FONT).text_size(11).text_color(t.muted).child(text);
+    return v_flex().id("review-send").flex_none().border_t(1).border_color(t.border).bg(t.raised)
+      .when(Boolean(last), (el) => el
+        .child(h_flex().id("review-sent").flex_none().h(DECIDED_ROW_HEIGHT).px(GUTTER).gap(6).items_center().cursor_pointer().text_size(11.5).text_color(t.dim)
+          .hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { toggle({ set: state.sentOpen, key: address }); cx.notify(); })
+          .child(svg(icon(isSentOpen ? "chevron" : "chevron-right")).size(10).flex_none())
+          .child(svg(icon("check")).size(12).flex_none().text_color(palette(t).success))
+          .child(div().min_w(0).truncate().child(last ? `Sent to ${agent.name} at ${formatClock({ at: last.at, now: Date.now() })} · ${last.summary}` : "")))
+        .when(isSentOpen, (el) => el.child(message({ id: "review-sent-text", text: last?.text ?? "" }))))
+      .when(Boolean(queued), (el) => el.child(this.banner({
+        t, id: "review-queued", color: t.accent, title: `Queued for ${agent.name}`, body: `Sends when its turn ends · ${queued?.review.summary ?? ""}`,
+        action: { label: "Cancel", onClick: () => this.handleCancelQueued(address) },
+      })))
+      .when(isBlocked && (hasNext || Boolean(queued)), (el) => el.child(this.banner({
+        t, id: "review-blocked", color: palette(t).warning, title: `${agent.name} is waiting on a permission prompt`,
+        body: "Your draft is kept. Answer the prompt, then send.",
+        action: { label: "Open pane", onClick: () => { if (info) focusAgent(info); } },
+      })))
+      .when(hasNext, (el) => el
+        .when(isPreviewOpen, (el) => el.child(message({ id: "review-send-preview", text: next.text })))
+        .child(h_flex().flex_none().px(GUTTER).py(8).gap(8).items_center()
+          .child(h_flex().id("review-send-summary").flex_1().min_w(0).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.muted)
+            .hover((s) => s.text_color(t.foreground)).tooltip(isPreviewOpen ? "Hide the message" : "Preview the message")
+            .on_click((_e, cx) => { toggle({ set: state.previewOpen, key: address }); cx.notify(); })
+            .child(svg(icon(isPreviewOpen ? "chevron" : "chevron-right")).size(10).flex_none())
+            .child(div().min_w(0).truncate().child(next.summary)))
+          .child(this.sendButton({ agent, step, isSending }))));
+  }
+
+  // Send to agent; Queue for agent while it works; off while its status is blocked or it is gone.
+  // After hc refused a send as blocked it stays on, so Send retries once the prompt is answered.
+  /** @param {{ agent: ReviewAgent, step: import("./state.js").SendStep, isSending: boolean }} params */
+  sendButton({ agent, step, isSending }) {
+    const id = "review-send-button";
+    if (isSending) return button({ id, label: "Sending…", variant: "busy" });
+    const label = step === "queue" ? "Queue for agent" : "Send to agent";
+    const isOff = step === "hold" || step === "fail";
+    return button({ id, label, variant: isOff ? "normal" : "primary", onClick: isOff ? null : (cx) => this.handleSend({ cx, agent, draftId: null }) })
+      .when(isOff, (el) => el.opacity(DISABLED_OPACITY));
+  }
+
+  // A banner over the send row: a colored edge, its title and line, and one action.
+  /**
+   * @param {{ t: Colors, id: string, color: `#${string}`, title: string, body: string,
+   *   action: { label: string, onClick: (cx: import("gpui-kit").Context) => void } }} params
+   */
+  banner({ t, id, color, title, body, action }) {
+    return h_flex().id(id).flex_none().mx(GUTTER).mt(8).px(10).py(6).gap(8).items_center().rounded(6).border(1).border_color(color).bg(`${color}${BANNER_ALPHA}`)
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).child(title))
+        .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(body)))
+      .child(div().id(`${id}-action`).flex_none().text_size(12).text_color(color).cursor_pointer().hover((s) => s.underline())
+        .on_click((_e, cx) => { action.onClick(cx); cx.notify(); })
+        .child(action.label));
   }
 
   // The agent's line (status, name, terminal, All files switch) and its branch line.
@@ -501,9 +919,25 @@ export class ReviewView {
         .child(div().min_w(0).truncate().child(`· vs staged · ${scope}`)));
   }
 
-  // A file's row, then its diff when open.
-  /** @param {{ t: Colors, colors: SyntaxColors, agent: ReviewAgent, root: string, file: DiffFile }} params */
-  fileSection({ t, colors, agent, root, file }) {
+  // The toolbar's "n new" chip: shows only the blocks new since the last send, or everything again.
+  /** @param {{ t: Colors, address: string, count: number, isOn: boolean }} params */
+  newChip({ t, address, count, isOn }) {
+    const color = getNewColor(t);
+    return div().id("review-new-only").flex_none().h(20).px(8).flex().items_center().rounded(10).border(1).border_color(color).text_size(11).font_medium()
+      .cursor_pointer().tooltip(isOn ? "Show every change" : "Show only the changes new since the last send")
+      .when(isOn, (el) => el.bg(color).text_color(t.background))
+      .when(!isOn, (el) => el.text_color(color).hover((s) => s.bg(`${color}${NEW_HOVER_ALPHA}`)))
+      .on_click((_e, cx) => { toggle({ set: state.newOnly, key: address }); cx.notify(); })
+      .child(`${count} new`);
+  }
+
+  // A file's row, the drafts whose row left its diff, then its diff when open.
+  /**
+   * @param {{ t: Colors, colors: SyntaxColors, agent: ReviewAgent, root: string, file: DiffFile, placed: ReturnType<typeof placeDrafts>, newBlocks: Set<string>,
+   *   isNewOnly: boolean }} params
+   */
+  fileSection({ t, colors, agent, root, file, placed, newBlocks, isNewOnly }) {
+    const newCount = file.blocks.filter((block) => newBlocks.has(block.id)).length;
     const key = toFileKey({ address: agent.address, path: file.path });
     const isOpen = !state.foldedFiles.has(key);
     const row = h_flex().id(`review-file-${file.path}`).flex_none().h(FILE_ROW_HEIGHT).mx(GUTTER - 8).px(8).gap(8).items_center().rounded(7)
@@ -516,20 +950,64 @@ export class ReviewView {
       .child(svg(icon(isOpen ? "chevron" : "chevron-right")).size(10).flex_none().text_color(t.muted))
       .child(statusLetter({ t, status: file.status }))
       .child(pathLabel({ t, path: file.path, nameColor: t.foreground }))
+      .when(newCount > 0, (el) => el.child(newPill({ t, count: newCount })))
       .child(div().flex_none().px(6).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(10.5).text_color(t.muted).child(String(file.blocks.length)))
       .child(lineCounts({ t, add: file.add, del: file.del }))
       // A binary file has no blocks to stage or discard here.
       .when(file.blocks.length > 0, (el) => el
         .child(this.fileButton({ t, file, action: "reject", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "reject", scope: "file" }) }))
         .child(this.fileButton({ t, file, action: "accept", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "accept", scope: "file" }) })));
-    if (!isOpen) return [row];
+    const leftDrafts = (placed.byFile.get(file.path) ?? []).map((draft) => this.draftCard({ t, agent, draft, file }));
+    const fileDrafts = leftDrafts.length > 0 ? [v_flex().id(`review-file-drafts-${file.path}`).flex_none().mx(GUTTER - 8).children(leftDrafts)] : [];
+    if (!isOpen) return [row, ...fileDrafts];
+    const composer = state.composer?.address === agent.address && state.composer.anchor.path === file.path ? state.composer : null;
     const isColored = shouldColorFile({ path: file.path, isOn: getPanelSettings().shouldShowSyntaxColors });
     const lines = isColored ? state.sources[toSourceKey({ root, path: file.path })]?.lines ?? null : null;
-    return [row, fileDiff({
-      t, colors, lines, file, hoveredBlock: state.hoveredBlock, isDisabled: this.isBusy(agent.address),
+    return [row, ...fileDrafts, fileDiff({
+      t, colors, lines, file, hoveredBlock: state.hoveredBlock, isDisabled: this.isBusy(agent.address), selection: composer?.anchor ?? null, newBlocks, isNewOnly,
       onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }),
       onHoverBlock: ({ block, isHovered, cx }) => this.handleHoverBlock({ block, isHovered, cx }),
+      onRowClick: ({ cx, row, isShift }) => this.handleRowClick({ cx, agent, file, row, isShift }),
+      belowRow: (row) => this.belowRow({ t, agent, file, row, placed, composer }),
     })];
+  }
+
+  // Under a row: the drafts on its line, then the comment box when its range ends there.
+  /**
+   * @param {{ t: Colors, agent: ReviewAgent, file: DiffFile, row: DiffRow, placed: ReturnType<typeof placeDrafts>,
+   *   composer: typeof state.composer }} params
+   */
+  belowRow({ t, agent, file, row, placed, composer }) {
+    const side = row.kind === "-" ? "old" : "new";
+    const line = side === "old" ? row.oldNo : row.newNo;
+    if (line === null) return [];
+    const cards = (placed.byRow.get(toRowKey({ path: file.path, side, line })) ?? []).map((draft) => this.draftCard({ t, agent, draft, file }));
+    const input = this.commentInput;
+    if (!composer || !input || composer.anchor.side !== side || composer.anchor.end !== line) return cards;
+    return [...cards, commentComposer({
+      t, anchor: composer.anchor, input, isFocused: this.isCommentFocused,
+      onQuick: (text) => { input.set_value(text); input.focus(); },
+      onCancel: () => this.closeComposer(),
+      onAdd: () => this.handleAddDraft(),
+      onSendNow: this.canSendNow(agent.address) ? (cx) => this.handleSendComposer({ cx, agent }) : null,
+    })];
+  }
+
+  /** @param {{ t: Colors, agent: ReviewAgent, draft: DraftComment, file: DiffFile | undefined }} params */
+  draftCard({ t, agent, draft, file }) {
+    return draftCard({
+      t, draft, isOutdated: this.locateDraft({ address: agent.address, draft, files: file ? [file] : [] }).isOutdated,
+      onDelete: () => this.handleDeleteDraft({ address: agent.address, id: draft.id }),
+      onSendNow: this.canSendNow(agent.address) ? (cx) => this.handleSend({ cx, agent, draftId: draft.id }) : null,
+    });
+  }
+
+  // Drafts on files no longer listed (decided or reverted): still kept and sent.
+  /** @param {{ t: Colors, agent: ReviewAgent, drafts: DraftComment[] }} params */
+  looseDrafts({ t, agent, drafts }) {
+    return v_flex().id("review-loose-drafts").flex_none().pt(10)
+      .child(div().px(GUTTER).pb(4).text_size(11).font_semibold().text_color(t.muted).child("Drafts on files no longer listed"))
+      .child(v_flex().mx(GUTTER - 8).children(drafts.map((draft) => this.draftCard({ t, agent, draft, file: undefined }))));
   }
 
   // A file row's ✕ (Reject file, red on hover; filled while it waits for the second click) or ✓ (Accept file, green on hover).

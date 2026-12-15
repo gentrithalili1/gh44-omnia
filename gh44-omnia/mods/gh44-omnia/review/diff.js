@@ -56,7 +56,7 @@ const addBlock = ({ file, run, hunk, at }) => {
 
 // A short content hash, so a block edited in place gets a new id.
 /** @param {string[]} lines */
-const hashLines = (lines) => {
+export const hashLines = (lines) => {
   let hash = 0;
   for (const char of lines.join("\n")) hash = (Math.imul(hash, 31) + (char.codePointAt(0) ?? 0)) | 0;
   return (hash >>> 0).toString(36);

@@ -1,6 +1,6 @@
 // Review I/O: the agent's worktree diff and its staged changes (git, read-only), the files its
-// transcript edited, a file's text on both sides of the diff, a watch on the worktree, and one block
-// applied (stage, discard, unstage, undo).
+// transcript edited, a file's text on both sides of the diff, a watch on the worktree, one block
+// applied (stage, discard, unstage, undo), and a worktree file's text (for outdated comments).
 import { exec, watchFolder, readTextFile, writeTextFile } from "herdr";
 import { findTranscriptPath } from "../context/client.js";
 import { parseDiff, filterPaths, readEditedFiles, EDIT_CALL, MAX_SOURCE_BYTES } from "./state.js";
@@ -187,3 +187,14 @@ export async function applyBlock({ root, action, patch }) {
 // Resolves once something in the worktree changes; cancel() stops it.
 /** @param {string} root */
 export const watchWorktree = (root) => watchFolder(root);
+
+// A worktree file's text, for the drafts on it; null: the file is gone or can't be read.
+/** @param {{ root: string, path: string }} params @returns {Promise<string | null>} */
+export async function readWorktreeFile({ root, path }) {
+  try {
+    return await readTextFile(`${root}/${path}`);
+  } catch {
+    // Unreadable reads as gone: its drafts show as outdated.
+    return null;
+  }
+}

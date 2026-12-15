@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getDemoWorld, isDemoOn, DEMO_STORE } from "../gh44-omnia/mods/gh44-agents/demoWorld.js";
+import { getDemoWorld, getDemoGit, isDemoOn, DEMO_STORE } from "../gh44-omnia/mods/gh44-agents/demoWorld.js";
 import { getLeadModel } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -61,4 +61,22 @@ test("Herdr's own program wins over the fallback", () => {
 test("the lead model reads the demo lead and its team", () => {
   const model = getLeadModel({ agents: world.agents.map((a) => ({ address: a.address, space: a.space, title: a.title })), terminals: world.terminals });
   assert.deepEqual(model.leads.map((l) => [l.address, l.followers]), [["demo-t11", ["demo-t12", "demo-t13"]]]);
+});
+
+test("git answers for demo folders: a worktree is linked to its checkout's repo, anything else is no repo", () => {
+  const checkout = getDemoGit({ cwd: "/demo/orbit-labs/storefront", on: null });
+  assert.deepEqual(checkout, { name: "storefront", branch: "main", ahead: 0, behind: 3, repo: JSON.stringify([null, "/demo/orbit-labs/storefront/.git"]), linked: false });
+  const worktree = getDemoGit({ cwd: "/demo/orbit-labs/storefront/.worktrees/web-412-keep-promo-code", on: null });
+  assert.equal(worktree?.repo, checkout?.repo);
+  assert.equal(worktree?.linked, true);
+  assert.equal(worktree?.branch, "web-412-keep-promo-code");
+  assert.equal(getDemoGit({ cwd: "/srv/orbit-labs/api", on: "build-box" })?.repo, JSON.stringify(["build-box", "/srv/orbit-labs/api/.git"]));
+  assert.equal(getDemoGit({ cwd: "/srv/orbit-labs/api", on: null }), null);
+  assert.equal(getDemoGit({ cwd: "/Users/someone/real", on: null }), null);
+});
+
+test("New agent's demo settings, repos and skills are made up and every recent repo is listed", () => {
+  for (const repo of world.newAgentFile.recentRepos) assert.ok(world.repos.includes(repo), repo);
+  assert.ok(world.skills.length > 0);
+  assert.equal(world.packages[0].dir, "/demo/orbit-labs/storefront");
 });

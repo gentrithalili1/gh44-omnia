@@ -6,6 +6,8 @@
 
 You jump between Linear, GitHub, a terminal per repo and a Claude tab per task, and you lose track of what runs where. gh44-omnia is a setup for the [Herdr app](https://herdr.dev) that puts it all in one layout. The **Omnia panel** lists your Linear tickets and GitHub PRs; each row starts its skill as a Claude agent in the ticket's worktree and shows how it goes. The **On-call** tab watches Sentry while you are on call and only tells you about the issues in your domain, with an AI report and a suggested fix. Repo skills, the gh44 themes and the gh44-brain skills are one click away, and it updates itself.
 
+<p align="center"><img src="docs/hero.png" alt="The gh44-omnia layout: spaces and worktrees, agents with a lead and its team, terminals with their ports, a Claude agent planning a ticket and the Omnia panel's GitHub tab"></p>
+
 ## Omnia panel
 
 One window for the whole loop: the work to do (Linear tickets, GitHub PRs), the code (spaces and worktrees), and the agents that work on it. Each ticket or PR is linked to a skill, and the skill runs as an agent in the right place.
@@ -122,18 +124,31 @@ The gallery card is `gh44-omnia/preview.png`, rendered from `docs/preview.html` 
 
 ## Screenshots
 
-Made-up data from demo mode (`herdr-app do gh44-omnia.demo-on`, then `./reload.sh`; `gh44-omnia.demo-off` to leave).
+Made-up data from demo mode: `herdr-app do gh44-omnia.demo-on`, then `./reload.sh` (`gh44-omnia.demo-off` to leave). It fills the Omnia panel and the sidebar (Spaces, Agents, Terminals) with a fictional team, so nothing real shows. The tab bar and the terminals stay real.
 
 <table>
   <tr>
+    <th>Sidebar</th>
+    <th>New agent</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="docs/sidebar.png" alt="Sidebar: spaces with worktrees and a second machine, agents by status with a lead and its team, terminals with their ports" width="240"></td>
+    <td align="center" valign="top"><img src="docs/new-agent.png" alt="New agent box: the task, then machine, repo, checkout and agent type, and recent repos" width="460"><br><br><img src="docs/omnia-icons.png" alt="Omnia icons: every agent state as a lead, an agent and a sub-agent, in the Astronaut style" width="320"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th>Overview</th>
     <th>GitHub</th>
     <th>Linear</th>
     <th>On-call</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/omnia-github.png" alt="GitHub tab: PRs grouped by whose move it is, a merged worktree note and an agent working on a PR" width="240"></td>
-    <td align="center"><img src="docs/omnia-linear.png" alt="Linear tab: tickets by status, each with its next skill or its running agent" width="240"></td>
-    <td align="center"><img src="docs/omnia-oncall.png" alt="On-call tab: Sentry issues the AI reported, held and ignored" width="240"></td>
+    <td align="center"><img src="docs/omnia-overview.png" alt="Overview tab: the focused agent's goal, live line, prompts and links" width="190"></td>
+    <td align="center"><img src="docs/omnia-github.png" alt="GitHub tab: PRs grouped by whose move it is, a merged worktree note and an agent working on a PR" width="190"></td>
+    <td align="center"><img src="docs/omnia-linear.png" alt="Linear tab: tickets by status, each with its next skill or its running agent" width="190"></td>
+    <td align="center"><img src="docs/omnia-oncall.png" alt="On-call tab: Sentry issues the AI reported, held and ignored" width="190"></td>
   </tr>
 </table>
 

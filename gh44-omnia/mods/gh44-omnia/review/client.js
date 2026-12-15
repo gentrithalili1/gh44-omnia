@@ -1,8 +1,9 @@
 // Review I/O: the agent's worktree diff and its staged changes (git, read-only), the files its
-// transcript edited, a watch on the worktree, and one block applied (stage, discard, unstage, undo).
-import { exec, watchFolder, writeTextFile } from "herdr";
+// transcript edited, a file's text on both sides of the diff, a watch on the worktree, and one block
+// applied (stage, discard, unstage, undo).
+import { exec, watchFolder, readTextFile, writeTextFile } from "herdr";
 import { findTranscriptPath } from "../context/client.js";
-import { parseDiff, filterPaths, readEditedFiles, EDIT_CALL } from "./state.js";
+import { parseDiff, filterPaths, readEditedFiles, EDIT_CALL, MAX_SOURCE_BYTES } from "./state.js";
 import { toMessage } from "../guards.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
@@ -82,6 +83,47 @@ export async function loadStaged({ root }) {
     const r = await git({ root, args: ["diff", "--cached", "-U0", ...DIFF] });
     if (r.code !== 0) return { status: "error", message: failText(r) };
     return { status: "success", files: parseDiff(r.stdout) };
+  } catch (error) {
+    return { status: "error", message: toMessage(error) };
+  }
+}
+
+// A file's whole text on each side of the diff, for its syntax colors. null: the file is not on that
+// side. tooLarge: a side is over MAX_SOURCE_BYTES, so neither is read.
+/**
+ * @typedef {{ status: "success", old: string | null, new: string | null } | { status: "tooLarge" }
+ *   | { status: "error", message: string }} SourcesLoad
+ */
+
+// A file that is not there (deleted in the worktree) reads as null.
+/** @param {string} path @returns {Promise<string | null>} */
+const readOptionalFile = async (path) => {
+  try {
+    return await readTextFile(path);
+  } catch {
+    return null;
+  }
+};
+
+// The worktree file's size in bytes (wc -c reads the size, not the file); 0 when it is not there.
+/** @param {string} file */
+const readFileSize = async (file) => {
+  const r = await exec("wc", ["-c", file]);
+  return r.code === 0 ? Number.parseInt(r.stdout, 10) || 0 : 0;
+};
+
+// The diff is index to worktree, so the old side is the index's text (HEAD's when nothing is staged).
+// Sizes first, so a file over 1 MiB is never read whole.
+/** @param {{ root: string, path: string }} params @returns {Promise<SourcesLoad>} */
+export async function loadSources({ root, path }) {
+  try {
+    const file = `${root}/${path}`;
+    const [oldSize, newSize] = await Promise.all([git({ root, args: ["cat-file", "-s", `:${path}`] }), readFileSize(file)]);
+    // cat-file fails when the index has no such file: a new file.
+    const isInIndex = oldSize.code === 0;
+    if ((isInIndex && Number(oldSize.stdout.trim()) > MAX_SOURCE_BYTES) || newSize > MAX_SOURCE_BYTES) return { status: "tooLarge" };
+    const [old, next] = await Promise.all([isInIndex ? git({ root, args: ["cat-file", "blob", `:${path}`] }) : null, readOptionalFile(file)]);
+    return { status: "success", old: old?.code === 0 ? old.stdout : null, new: next };
   } catch (error) {
     return { status: "error", message: toMessage(error) };
   }

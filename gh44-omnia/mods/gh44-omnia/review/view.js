@@ -9,8 +9,8 @@ import { switchMark } from "../controls.js";
 import { readFocusedTab } from "../data.js";
 import { getPanelSettings } from "../panel-data.js";
 import { formatShortElapsed } from "../context/state.js";
-import { nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm } from "./state.js";
-import { loadReview, applyBlock, watchWorktree } from "./client.js";
+import { nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, lexLines, getSyntaxColors, getRowTokens, shouldColorFile, toFileDiffKey } from "./state.js";
+import { loadReview, loadSources, applyBlock, watchWorktree } from "./client.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
 /** @typedef {import("./state.js").DiffRow} DiffRow */
@@ -24,6 +24,12 @@ import { loadReview, applyBlock, watchWorktree } from "./client.js";
 /** @typedef {{ id: string, path: string, line: number, symbol: string, add: number, del: number, patch: string, undoError: string | null }} RejectedBlock */
 /** @typedef {import("./client.js").ApplyResult} ApplyResult */
 /** @typedef {ReturnType<typeof themeColors>} Colors */
+/** @typedef {import("./state.js").SourceLines} SourceLines */
+/** @typedef {import("./state.js").SyntaxToken} SyntaxToken */
+/** @typedef {ReturnType<typeof getSyntaxColors>} SyntaxColors */
+// A file's text per side and its token lines, as last read. diffKey: the file's diff it was read for
+// (toFileDiffKey); read again only when that changes. Too large or failed: both sides null.
+/** @typedef {{ diffKey: string, texts: { old: string | null, new: string | null }, lines: SourceLines }} FileSource */
 
 const EMPTY_ICON = 24;
 // The worktree is read again this often even without a watch event (a missed one, a remote edit).
@@ -94,10 +100,26 @@ const state = {
   // The Accepted and Rejected sections, folded.
   /** @type {Set<string>} */
   foldedSections: new Set(),
+  // Open files' text and token lines for syntax colors, by "<root>\0<path>".
+  /** @type {Record<string, FileSource>} */
+  sources: {},
+  /** @type {Set<string>} */
+  sourcesLoading: new Set(),
 };
 
 /** @param {{ address: string, path: string }} params */
 const toFileKey = ({ address, path }) => `${address}\0${path}`;
+
+/** @param {{ root: string, path: string }} params */
+const toSourceKey = ({ root, path }) => `${root}\0${path}`;
+
+// A side's token lines: the last ones while its text is the same, else lexed again.
+/** @param {{ text: string | null, path: string, kept: FileSource | undefined, side: "old" | "new" }} params */
+const toSideLines = ({ text, path, kept, side }) => {
+  if (text === null) return null;
+  if (kept && kept.texts[side] === text) return kept.lines[side];
+  return lexLines({ text, path });
+};
 
 // "src/review/view.js" -> ["src/review/", "view.js"].
 /** @param {string} path */
@@ -277,6 +299,7 @@ export class ReviewView {
     const agent = this.follow();
     if (!isShown || !agent?.folder || agent.address.includes("/")) return;
     const { address, folder } = agent;
+    this.readSources({ cx, address });
     const isDue = !state.loads[address] || state.dirty.has(address) || Date.now() - (state.loadedAt[address] ?? 0) > POLL_MS;
     if (!isDue || state.loading.has(address)) return;
     state.loading.add(address);
@@ -295,6 +318,39 @@ export class ReviewView {
         cx.notify();
       }
     });
+  }
+
+  // The open files' text on both sides, read again only when a file's diff changed, for their syntax
+  // colors (JS/TS files, setting on). Files no longer shown leave the cache.
+  /** @param {{ cx: import("gpui-kit").Context, address: string }} params */
+  readSources({ cx, address }) {
+    const shown = this.shown();
+    const isOn = getPanelSettings().shouldShowSyntaxColors;
+    if (!shown || shown.agent.address !== address || !isOn) return;
+    const root = shown.load.root;
+    const shownKeys = new Set(shown.files.map((file) => toSourceKey({ root, path: file.path })));
+    for (const key of Object.keys(state.sources)) if (!shownKeys.has(key)) delete state.sources[key];
+    for (const file of shown.files) {
+      const key = toSourceKey({ root, path: file.path });
+      const diffKey = toFileDiffKey(file);
+      const isOpen = !state.foldedFiles.has(toFileKey({ address, path: file.path }));
+      if (!isOpen || file.isBinary || !shouldColorFile({ path: file.path, isOn }) || state.sources[key]?.diffKey === diffKey || state.sourcesLoading.has(key)) continue;
+      state.sourcesLoading.add(key);
+      cx.spawn(async (cx) => {
+        try {
+          const r = await loadSources({ root, path: file.path });
+          const kept = state.sources[key];
+          // Too large (over 1 MiB a side) or failed: the whole file plain, kept until its diff changes.
+          const texts = r.status === "success" ? { old: r.old, new: r.new } : { old: null, new: null };
+          state.sources[key] = { diffKey, texts, lines: {
+            old: toSideLines({ text: texts.old, path: file.path, kept, side: "old" }), new: toSideLines({ text: texts.new, path: file.path, kept, side: "new" }),
+          } };
+        } finally {
+          state.sourcesLoading.delete(key);
+          cx.notify();
+        }
+      });
+    }
   }
 
   // One watch, on the followed agent's worktree: a change marks it for the next tick.
@@ -430,6 +486,7 @@ export class ReviewView {
     const add = shown.files.reduce((n, f) => n + f.add, 0);
     const del = shown.files.reduce((n, f) => n + f.del, 0);
     const blocks = countBlocks(shown.files);
+    const colors = getSyntaxColors(t);
     return v_flex().id("review").flex_1().min_h(0)
       .child(this.header({ t, agent, info, isAll: shown.isAll, hasTranscript: load.edited !== null }))
       .child(h_flex().id("review-toolbar").flex_none().h(TOOLBAR_HEIGHT).px(GUTTER).gap(6).items_center().border_t(1).border_b(1).border_color(t.border)
@@ -455,7 +512,7 @@ export class ReviewView {
         .when(shown.files.length === 0, (el) => el.child(this.noChanges({
           t, agent, hiddenCount: shown.hiddenCount, hasDecided: shown.staged.length > 0 || (state.rejected[agent.address] ?? []).length > 0,
         })))
-        .children(shown.files.flatMap((file) => this.fileSection({ t, agent, root: load.root, file })))
+        .children(shown.files.flatMap((file) => this.fileSection({ t, colors, agent, root: load.root, file })))
         .child(this.acceptedSection({ t, agent, root: load.root, files: shown.staged }))
         .child(this.rejectedSection({ t, agent, root: load.root }))
         .when(shown.others.length > 0, (el) => el.child(this.othersSection({ t, agent, files: shown.others }))));
@@ -484,8 +541,8 @@ export class ReviewView {
   }
 
   // A file's row, then its diff when open.
-  /** @param {{ t: Colors, agent: ReviewAgent, root: string, file: DiffFile }} params */
-  fileSection({ t, agent, root, file }) {
+  /** @param {{ t: Colors, colors: SyntaxColors, agent: ReviewAgent, root: string, file: DiffFile }} params */
+  fileSection({ t, colors, agent, root, file }) {
     const key = toFileKey({ address: agent.address, path: file.path });
     const isOpen = !state.foldedFiles.has(key);
     const row = h_flex().id(`review-file-${file.path}`).flex_none().h(FILE_ROW_HEIGHT).mx(GUTTER - 8).px(8).gap(8).items_center().rounded(7)
@@ -505,7 +562,9 @@ export class ReviewView {
         .child(this.fileButton({ t, file, action: "reject", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "reject", scope: "file" }) }))
         .child(this.fileButton({ t, file, action: "accept", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "accept", scope: "file" }) })));
     if (!isOpen) return [row];
-    return [row, this.fileDiff({ t, file, onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }) })];
+    const isColored = shouldColorFile({ path: file.path, isOn: getPanelSettings().shouldShowSyntaxColors });
+    const lines = isColored ? state.sources[toSourceKey({ root, path: file.path })]?.lines ?? null : null;
+    return [row, this.fileDiff({ t, colors, lines, file, onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }) })];
   }
 
   // A file row's ✕ (Reject file, red on hover; filled while it waits for the second click) or ✓ (Accept file, green on hover).
@@ -529,13 +588,16 @@ export class ReviewView {
 
   // An open file's hunks: a header each, then its rows, each change block's rows together with its
   // Reject | Accept control on its last row.
+  // lines: the file's token lines for syntax colors, null while not read (plain rows).
   /**
-   * @param {{ t: Colors, file: DiffFile,
+   * @param {{ t: Colors, colors: SyntaxColors, lines: SourceLines | null, file: DiffFile,
    *   onDecide: (params: { cx: import("gpui-kit").Context, block: ChangeBlock, action: "accept" | "reject" }) => void }} params
    */
-  fileDiff({ t, file, onDecide }) {
+  fileDiff({ t, colors, lines, file, onDecide }) {
     if (file.isBinary) return div().mx(GUTTER).my(4).text_size(11.5).text_color(t.dim).child("Binary file, no text diff");
     let budget = MAX_FILE_ROWS;
+    /** @param {{ row: DiffRow, isHovered: boolean }} params */
+    const toRow = ({ row, isHovered }) => this.diffRow({ t, colors, row, isHovered, tokens: lines ? getRowTokens({ row, lines }) : null });
     // Rows shown per block: a block cut by MAX_FILE_ROWS gets no control.
     /** @type {number[]} */
     const shownRows = file.blocks.map(() => 0);
@@ -549,13 +611,13 @@ export class ReviewView {
           .child(div().min_w(0).truncate().child(hunk.header)))
         .children(groupRows(rows).map((group) => {
           const block = group.block === null ? null : file.blocks[group.block];
-          if (!block) return v_flex().flex_none().children(group.rows.map((row) => this.diffRow({ t, row, isHovered: false })));
+          if (!block) return v_flex().flex_none().children(group.rows.map((row) => toRow({ row, isHovered: false })));
           const isHovered = state.hoveredBlock === block.id;
           const isWhole = group.rows.length === block.oldLines.length + block.newLines.length;
           return v_flex().id(`review-block-${block.id}`).flex_none().relative()
             // A border always, colored only on hover, so the outline moves nothing.
             .border(1).when(isHovered, (el) => el.border_color(t.accent))
-            .children(group.rows.map((row) => this.diffRow({ t, row, isHovered })))
+            .children(group.rows.map((row) => toRow({ row, isHovered })))
             .when(isWhole, (el) => el.child(div().absolute().right(6).bottom(0).child(this.blockControl({ t, block, onDecide }))));
         }));
     });
@@ -588,15 +650,27 @@ export class ReviewView {
     });
   }
 
-  /** @param {{ t: Colors, row: DiffRow, isHovered: boolean }} params */
-  diffRow({ t, row, isHovered }) {
+  // tokens: the row's syntax tokens, a span each; null: plain text.
+  /** @param {{ t: Colors, colors: SyntaxColors, row: DiffRow, isHovered: boolean, tokens: SyntaxToken[] | null }} params */
+  diffRow({ t, colors, row, isHovered, tokens }) {
     const lineNo = row.kind === "-" ? row.oldNo : row.newNo;
     const tint = row.kind === "+" ? palette(t).success : palette(t).danger;
     return h_flex().flex_none().h(DIFF_ROW_HEIGHT).items_center().font_family(MONO_FONT).text_size(DIFF_TEXT_SIZE)
       .when(row.kind !== " ", (el) => el.bg(`${tint}${isHovered ? HOVER_TINT_ALPHA : TINT_ALPHA}`))
       .child(div().w(LINE_NO_WIDTH).flex_none().pr(6).text_right().text_color(t.dim).child(lineNo === null ? "" : String(lineNo)))
       .child(div().w(SIGN_WIDTH).flex_none().text_color(row.kind === " " ? t.dim : tint).child(row.kind === " " ? "" : row.kind))
-      .child(div().flex_1().min_w(0).truncate().text_color(row.kind === " " ? t.muted : t.foreground).child(row.text || " "));
+      .child(this.diffRowText({ t, colors, row, tokens }));
+  }
+
+  // A row's text: one span per token; plain when no tokens. Both clip at the row's end, no ellipsis, so
+  // a row ends the same with or without colors.
+  /** @param {{ t: Colors, colors: SyntaxColors, row: DiffRow, tokens: SyntaxToken[] | null }} params */
+  diffRowText({ t, colors, row, tokens }) {
+    if (!tokens || tokens.length === 0) {
+      return div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_color(row.kind === " " ? t.muted : t.foreground).child(row.text || " ");
+    }
+    return h_flex().flex_1().min_w(0).overflow_hidden()
+      .children(tokens.map((token) => div().flex_none().whitespace_nowrap().text_color(token.kind ? colors[token.kind] : t.foreground).child(token.text)));
   }
 
   // The staged blocks of the agent's files, each with Undo (unstage).

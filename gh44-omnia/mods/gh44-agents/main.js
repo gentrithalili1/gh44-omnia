@@ -151,6 +151,7 @@ const CLOSE_WATCH_MS = 1_000;
 const UNDO_CLOSE_KEY_COMMAND = "undo-close";
 // A move toast's Undo command ("undo-move-<id>"), and how many moves stay undoable.
 const UNDO_MOVE_COMMAND = "undo-move-";
+const VIEW_COMMAND = "view:";
 const UNDO_MOVES_KEPT = 20;
 // The built-in views whose groups a drag orders (groupAgents.js).
 const RANKED_LAYOUTS = ["space", "lead", "machine"];
@@ -337,6 +338,8 @@ export default class Agents extends View {
         // ⌘⇧N (gh44-omnia/keys.json): the New agent box on the focused space's repo, else the last
         // used one; never a lead (a lead's own menu has New agent for that).
         if (command === "new") this.openNewAgent({ space: focused()?.space ?? null });
+        // `herdr-app do gh44-agents.view:<layout>` (status, space, lead, machine or custom:<id>): pick a view, as the view menu does.
+        if (command.startsWith(VIEW_COMMAND)) setShared(AGENTS_LAYOUT_STORE, command.slice(VIEW_COMMAND.length));
         // The palette's Move to section: the focused agent's picker.
         if (command === "moveToSection") this.openSectionPicker({ address: focused()?.agent ?? null, isCentered: true });
         // A move toast's Undo.

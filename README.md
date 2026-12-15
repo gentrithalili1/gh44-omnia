@@ -30,6 +30,23 @@ Spaces, Agents and Terminals fold to their header with the chevron beside their 
 
 Drag a row to reorder it, in each list. **Spaces**: a checkout moves among the checkouts of its machine and takes its worktrees along; a worktree moves only among its checkout's worktrees. **Agents**: in By space, By lead and By machine, drop an agent between two agents of its own group to put it there; drop it on a lead to move it under that lead, or on a group header to take it out. By status keeps its recency order, and a custom view keeps its sections' own order. The agents and terminals order is an `omnia.rank` label on each terminal, so it stays as long as the terminal does.
 
+### Agent views and Recently closed
+
+The view menu beside **Agents** groups agents By status, By space, By lead or By machine, or by a **custom view** of your own. **+ New view…** makes one: name its sections, give each a color and nest them up to 3 levels (a section, its subsection and theirs). Drag an agent into a section, or right-click › Move to section; ⌃1 to ⌃9 pick the first nine views. **Edit view**, the pen beside a view in the menu, renames, recolors, reorders and deletes sections. An agent's section is a label on its terminal, so it stays across restarts.
+
+**Recently closed**, in the same menu, lists the last 5 Claude agents closed in the past day, a closed lead with its team. Reopen resumes the session in its old tab. Every close also gets a toast with Undo (⌘Z) for 8 seconds.
+
+<table>
+  <tr>
+    <th>Custom view</th>
+    <th>Recently closed</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="docs/agents-custom-view.png" alt="Agents in a custom view: nested, colored sections with agents sorted into them and a lead with its team" width="300"></td>
+    <td align="center" valign="top"><img src="docs/agents-recently-closed.png" alt="Recently closed: today's closed agents, a lead with its agent nested under it, and when each closed" width="300"></td>
+  </tr>
+</table>
+
 ### Omnia icons
 
 ⚙ settings › General › Sidebar › **Omnia icons** (off by default) draws every agent's state the same way, whatever its program: in the agents list, the tab bar, the spaces list and the needs-you tile. Two styles:

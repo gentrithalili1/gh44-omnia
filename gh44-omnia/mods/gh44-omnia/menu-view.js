@@ -441,7 +441,7 @@ export class MenuViewMethods {
     return { skills: suggested, sections, target, tab, listTab: currentTab(), isInAgent, situation, rowId, agent: menuAgent ? { space: menuAgent.space, tab: menuAgent.tab } : null };
   }
 
-  // A ticket's first run: "THU-123 · where should plan run?": New worktree (its branch) / This space
+  // A ticket's first run: "WEB-123 · where should plan run?": New worktree (its branch) / This space
   // (the shown space), then Back.
   askRows({ skill, target }) {
     const t = theme();

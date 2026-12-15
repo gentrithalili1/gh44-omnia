@@ -564,7 +564,7 @@ export class PanelDataMethods {
     return space?.folder ?? (cache.get(`wt|${this.repoId}`)?.result.items ?? []).find((w) => w.branch === branch)?.path ?? null;
   }
 
-  // A ticket's branch (worktree-path.js getTicketBranch): thu-123, or Linear's long one if only it is checked out.
+  // A ticket's branch (worktree-path.js getTicketBranch): web-123, or Linear's long one if only it is checked out.
   /** @param {IssueItem} issue @returns {string} */
   ticketBranch(issue) {
     return getTicketBranch({ identifier: issue.identifier, linearBranch: issue.branch, isCheckedOut: (b) => Boolean(this.worktreeFor(b)) });

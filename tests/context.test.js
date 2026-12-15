@@ -715,7 +715,7 @@ test("readWork keeps the last prompt and what the agent did after it: its notes'
   const text = [
     promptLine({ text: "old task", at: "2026-12-08T10:00:00.000Z" }),
     assistantLine({ parts: [note("Old work.")], at: "2026-12-08T10:01:00.000Z" }),
-    promptLine({ text: "<command-message>gh44-clarify</command-message>\n<command-name>/gh44-clarify</command-name>\n<command-args>THU-5091</command-args>", at: "2026-12-08T11:00:00.000Z" }),
+    promptLine({ text: "<command-message>gh44-clarify</command-message>\n<command-name>/gh44-clarify</command-name>\n<command-args>WEB-5091</command-args>", at: "2026-12-08T11:00:00.000Z" }),
     promptLine({ text: "Base directory for this skill: …", at: "2026-12-08T11:00:00.100Z", isMeta: true }),
     assistantLine({ parts: [call("ToolSearch", { query: "linear" }), call("Bash", { command: "git grep x", description: "Find all flag usages" })], at: "2026-12-08T11:00:05.000Z" }),
     assistantLine({ parts: [call("Read", { file_path: "/a/b.ts" })], at: "2026-12-08T11:00:06.000Z" }),
@@ -725,7 +725,7 @@ test("readWork keeps the last prompt and what the agent did after it: its notes'
     "{cut short",
   ].join("\n");
   assert.deepEqual(readWork(text), {
-    prompt: "/gh44-clarify THU-5091",
+    prompt: "/gh44-clarify WEB-5091",
     promptAt: Date.parse("2026-12-08T11:00:00.000Z"),
     events: [
       { title: "Find all flag usages", at: Date.parse("2026-12-08T11:00:05.000Z"), count: 1 },

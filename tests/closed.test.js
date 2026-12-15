@@ -83,12 +83,12 @@ test("a row's name: its given name, else its hc name, else its tab's words; its 
   const m = model([
     closed("t1", { labels: { "omnia.name": "Checkout" }, name: "pr-1" }),
     closed("t2", { name: "pr-2" }),
-    closed("t3", { where: "frontend / 1 · Test agent 2" }),
+    closed("t3", { where: "storefront / 1 · Test agent 2" }),
   ]);
   assert.deepEqual(m.agents.map((a) => [a.name, a.spaceName, a.space, a.tab, a.cwd]), [
     ["Checkout", "web", "sp1", "tb1", "/c/t1"],
     ["pr-2", "web", "sp1", "tb1", "/c/t2"],
-    ["Test agent 2", "frontend", "sp1", "tb1", "/c/t3"],
+    ["Test agent 2", "storefront", "sp1", "tb1", "/c/t3"],
   ]);
 });
 

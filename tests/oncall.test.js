@@ -304,7 +304,7 @@ test("the built-in triage skill is the default and goes into the prompt as text,
 });
 
 test("a skill's own verdict line with an owner counts as a match unless another team owns it", () => {
-  const line = (owner) => `ONCALL_VERDICT {"severity":"HIGH","owner":"${owner}","ownerTeams":["frontend-checkout"],"summary":"Apply is broken"}`;
+  const line = (owner) => `ONCALL_VERDICT {"severity":"HIGH","owner":"${owner}","ownerTeams":["storefront-checkout"],"summary":"Apply is broken"}`;
   assert.equal(parseVerdict(line("mine"))?.matches, true);
   assert.equal(parseVerdict(line("unclear"))?.matches, true);
   assert.equal(parseVerdict(line("other"))?.matches, false);
@@ -355,30 +355,30 @@ test("a saved repo profile is read back safely and goes into the triage and doma
 
 test("noise rules stay per setup file, and a triage gets only its own app's and shared ones", () => {
   const files = [
-    { path: "apps/recruiter-app/src/sentry.ts", source: "ignoreErrors: ['network error', 'ResizeObserver']" },
-    { path: "apps/candidate-app/src/instrumentation-client.ts", source: "ignoreErrors: ['ChunkLoadError']" },
+    { path: "apps/admin-app/src/sentry.ts", source: "ignoreErrors: ['network error', 'ResizeObserver']" },
+    { path: "apps/shop-app/src/instrumentation-client.ts", source: "ignoreErrors: ['ChunkLoadError']" },
     { path: "packages/sentry/src/generateOptions.ts", source: "denyUrls: [/extensions\\//i]" },
     { path: "apps/auth-app/src/instrumentation-client.ts", source: "Sentry.init({})" },
   ];
   const facts = collectNoiseRules({ files, keys: PROVIDERS.sentry.setupScan.noiseKeys });
   assert.deepEqual(Object.keys(facts.noiseRulesByFile), files.slice(0, 3).map((f) => f.path));
-  assert.deepEqual(facts.noiseRulesByFile["apps/recruiter-app/src/sentry.ts"], { ignoreErrors: ["network error", "ResizeObserver"], denyUrls: [] });
+  assert.deepEqual(facts.noiseRulesByFile["apps/admin-app/src/sentry.ts"], { ignoreErrors: ["network error", "ResizeObserver"], denyUrls: [] });
   assert.equal(facts.noiseRules.ignoreErrors.length, 3);
-  assert.equal(getSetupApp("apps/candidate-app/src/sentry.ts"), "candidate-app");
+  assert.equal(getSetupApp("apps/shop-app/src/sentry.ts"), "shop-app");
   assert.equal(getSetupApp("packages/sentry/src/generateOptions.ts"), null);
-  assert.deepEqual(pickNoiseRules({ byFile: facts.noiseRulesByFile, project: "frontend-candidate-app" }).map((f) => f.path), ["apps/candidate-app/src/instrumentation-client.ts", "packages/sentry/src/generateOptions.ts"]);
+  assert.deepEqual(pickNoiseRules({ byFile: facts.noiseRulesByFile, project: "web-shop-app" }).map((f) => f.path), ["apps/shop-app/src/instrumentation-client.ts", "packages/sentry/src/generateOptions.ts"]);
 
   const profile = { folder: "/code/fe", scannedAt: "2026-12-01T09:00:00Z", codeowners: "", setupFiles: files.map((f) => f.path), summary: "", costUsd: null, ...facts };
   const c = readOncallConfig({ ...config, repoProfile: profile });
   assert.deepEqual(c.repoProfile?.noiseRulesByFile, facts.noiseRulesByFile);
-  const candidate = buildPrompt({ config: c, alert: alert({ project: "candidate-app" }), context: null, trigger: "new" });
-  assert.match(candidate, /## Noise rules in the SDK setup of project candidate-app\n/);
-  assert.match(candidate, /- ChunkLoadError/);
-  assert.match(candidate, /packages\/sentry\/src\/generateOptions.ts \(shared/);
-  assert.doesNotMatch(candidate, /network error/);
-  assert.match(buildPrompt({ config: c, alert: alert({ project: "recruiter-app" }), context: null, trigger: "new" }), /- network error/);
-  assert.match(buildDomainPrompt({ config: { ...c, domain: "apps" }, alert: alert({ project: "candidate-app" }), context: null }), /project candidate-app/);
-  const auth = formatRepoContext({ profile: { ...c.repoProfile, noiseRulesByFile: { "apps/recruiter-app/src/sentry.ts": { ignoreErrors: ["x"] } } }, project: "auth-app" });
+  const shop = buildPrompt({ config: c, alert: alert({ project: "shop-app" }), context: null, trigger: "new" });
+  assert.match(shop, /## Noise rules in the SDK setup of project shop-app\n/);
+  assert.match(shop, /- ChunkLoadError/);
+  assert.match(shop, /packages\/sentry\/src\/generateOptions.ts \(shared/);
+  assert.doesNotMatch(shop, /network error/);
+  assert.match(buildPrompt({ config: c, alert: alert({ project: "admin-app" }), context: null, trigger: "new" }), /- network error/);
+  assert.match(buildDomainPrompt({ config: { ...c, domain: "apps" }, alert: alert({ project: "shop-app" }), context: null }), /project shop-app/);
+  const auth = formatRepoContext({ profile: { ...c.repoProfile, noiseRulesByFile: { "apps/admin-app/src/sentry.ts": { ignoreErrors: ["x"] } } }, project: "auth-app" });
   assert.match(auth, /no setup file of project auth-app has noise rules/);
 });
 

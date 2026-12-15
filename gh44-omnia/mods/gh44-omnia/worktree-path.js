@@ -1,6 +1,6 @@
 // Where the panel puts a ticket's new worktree: Herdr's worktrees folder (settings.json
 // worktrees.directory, default ~/.herdr/worktrees), then <repo>/<folder name slug>, like Herdr's dialog.
-// A ticket's worktree is named by its identifier (THU-123) on a branch thu-123, not Linear's long branchName.
+// A ticket's worktree is named by its identifier (WEB-123) on a branch web-123, not Linear's long branchName.
 
 const DEFAULT_WORKTREES_DIRECTORY = "~/.herdr/worktrees";
 
@@ -29,7 +29,7 @@ export function slugBranch(branch) {
   return `branch-${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-// A ticket's branch: its lowercased identifier (thu-123), unless only Linear's long branchName is
+// A ticket's branch: its lowercased identifier (web-123), unless only Linear's long branchName is
 // already checked out (a worktree made before), which is kept.
 /** @param {{ identifier: string, linearBranch: string | null, isCheckedOut: (branch: string) => boolean }} params */
 export function getTicketBranch({ identifier, linearBranch, isCheckedOut }) {

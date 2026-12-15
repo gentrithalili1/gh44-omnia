@@ -20,11 +20,11 @@ test("a row with a skill runs it, named without the gh44 prefix", () => {
 });
 
 test("a ticket's skill in a worktree shows the branch icon and says which worktree", () => {
-  const fresh = action({ skill: "gh44-implement", place: "worktree", link: linearLink, target: { label: "THU-1" } });
+  const fresh = action({ skill: "gh44-implement", place: "worktree", link: linearLink, target: { label: "WEB-1" } });
   assert.equal(fresh.icon, "branch");
   assert.equal(fresh.tip, "/gh44-implement in a new worktree");
-  const existing = action({ skill: "gh44-implement", place: "worktree", target: { label: "THU-1", worktree: "/repo/.worktrees/thu-1-x" } });
-  assert.equal(existing.tip, "/gh44-implement in this ticket's worktree (thu-1-x)");
+  const existing = action({ skill: "gh44-implement", place: "worktree", target: { label: "WEB-1", worktree: "/repo/.worktrees/web-1-x" } });
+  assert.equal(existing.tip, "/gh44-implement in this ticket's worktree (web-1-x)");
   assert.equal(action({ skill: "gh44-plan", place: "ask" }).tip, "/gh44-plan: asks first, new worktree or this space");
   assert.equal(action({ skill: "gh44-plan" }).tip, "/gh44-plan in a new tab here");
 });
@@ -37,10 +37,10 @@ test("a row without a skill opens its PR or ticket", () => {
 });
 
 test("a space on the row's branch is resumed before a skill runs", () => {
-  const main = action({ skill: "gh44-implement", spaceName: "thu-1" });
+  const main = action({ skill: "gh44-implement", spaceName: "web-1" });
   assert.equal(main.kind, "resume");
   assert.equal(main.label, "resume");
-  assert.equal(main.tip, "Go to thu-1");
+  assert.equal(main.tip, "Go to web-1");
 });
 
 test("a PR ready to merge opens GitHub to merge, before a space or a skill", () => {
@@ -56,18 +56,18 @@ test("an agent on the row comes before merging", () => {
 });
 
 test("a worktree being prepared shows that first, loading", () => {
-  const main = action({ isPreparing: true, isMergeReady: true, agent: { status: "working", tabName: "#15 plan", since: null }, target: { label: "THU-1" } });
+  const main = action({ isPreparing: true, isMergeReady: true, agent: { status: "working", tabName: "#15 plan", since: null }, target: { label: "WEB-1" } });
   assert.equal(main.kind, "preparing");
   assert.equal(main.label, "preparing");
   assert.equal(main.isLoading, true);
-  assert.equal(main.tip, "Preparing the THU-1 worktree");
+  assert.equal(main.tip, "Preparing the WEB-1 worktree");
 });
 
 test("filled for a skill to run or a merge, outlined for a link, a space, an agent or a preparing worktree", () => {
   assert.equal(action({ skill: "gh44-code-review" }).style, "suggested");
   assert.equal(action({ isMergeReady: true }).style, "suggested");
   assert.equal(action({}).style, "quiet");
-  assert.equal(action({ skill: "gh44-plan", spaceName: "thu-1" }).style, "quiet");
+  assert.equal(action({ skill: "gh44-plan", spaceName: "web-1" }).style, "quiet");
   assert.equal(action({ isPreparing: true }).style, "quiet");
   assert.equal(action({ agent: { status: "idle", tabName: "#15 plan", since: null } }).style, "quiet");
 });
@@ -283,8 +283,8 @@ test("details: a PR's status is its merge state, checks, review decision, size a
 });
 
 const ticket = (params) => ({
-  identifier: "THU-1", state: "In Progress", stateType: "started", priority: 2, project: "Omnia", assignee: "Gentrit",
-  prUrl: null, isMyPullRequest: true, branch: "thu-1-strip-bay", ...params,
+  identifier: "WEB-1", state: "In Progress", stateType: "started", priority: 2, project: "Omnia", assignee: "Mara",
+  prUrl: null, isMyPullRequest: true, branch: "web-1-strip-bay", ...params,
 });
 
 test("details: a PR's status names failing checks, reviewers, requested reviews, open threads, age, last commit and labels", () => {
@@ -314,7 +314,7 @@ test("details: a ticket's status adds its team, labels, created and updated when
 test("details: a ticket's status is its state, priority, project, assignee, PR and branch; unknown ones leave", () => {
   const d = details({ row: { kind: "issue", issue: ticket({ prUrl: "https://github.com/o/r/pull/19" }) } });
   assert.deepEqual(d.status.map((r) => [r.label, r.value]), [
-    ["State", "In Progress"], ["Priority", "High"], ["Project", "Omnia"], ["Assignee", "Gentrit"], ["PR", "#19"], ["Branch", "thu-1-strip-bay"],
+    ["State", "In Progress"], ["Priority", "High"], ["Project", "Omnia"], ["Assignee", "Mara"], ["PR", "#19"], ["Branch", "web-1-strip-bay"],
   ]);
   assert.equal(d.status.find((r) => r.label === "PR").url, "https://github.com/o/r/pull/19");
   assert.equal(d.owner, "my PR");
@@ -344,8 +344,8 @@ test("details: the agent on the row and its worktree, or no Agent section when n
   assert.deepEqual(d.agent.map((r) => [r.label, r.value, r.tone]), [
     ["Status", "working 12m", "working"], ["Tab", "#19 address-review", null], ["Worktree", ".worktrees/install-no-sudo", null],
   ]);
-  const elsewhere = details({ row: prRow({ author: "me" }), worktree: "/elsewhere/thu-1", repoMain: "/repo" });
-  assert.deepEqual(elsewhere.agent.map((r) => [r.label, r.value]), [["Worktree", "/elsewhere/thu-1"]]);
+  const elsewhere = details({ row: prRow({ author: "me" }), worktree: "/elsewhere/web-1", repoMain: "/repo" });
+  assert.deepEqual(elsewhere.agent.map((r) => [r.label, r.value]), [["Worktree", "/elsewhere/web-1"]]);
   assert.equal(details({ row: prRow({ author: "me" }) }).agent, null);
 });
 
@@ -657,17 +657,17 @@ test("a PR's rule facts: its failing checks, labels, author and lines changed; a
 });
 
 test("a row's New agent box: the case's worktree on the row's branch, else the repo's space, else the focused one", () => {
-  const ticket = { ref: "THU-5022", branch: "thu-5022", main: "/repo", folderName: "THU-5022" };
+  const ticket = { ref: "WEB-5022", branch: "web-5022", main: "/repo", folderName: "WEB-5022" };
   const box = (params) => getRowBoxStart({ skill: "gh44-plan", role: "work", place: "here", target: ticket, repoSpace: "s-repo", focusedSpace: "s-other", ...params });
   assert.deepEqual(box({ place: "worktree" }), {
-    task: "/gh44-plan THU-5022", branch: "thu-5022", repo: "/repo", canWorktree: true, worktreeName: "THU-5022", where: "worktree", space: null,
+    task: "/gh44-plan WEB-5022", branch: "web-5022", repo: "/repo", canWorktree: true, worktreeName: "WEB-5022", where: "worktree", space: null,
   });
   assert.equal(box({ place: "ask" }).where, "worktree");
   assert.deepEqual([box({}).where, box({}).space], ["space", "s-repo"]);
   // The repo has no space open: a worktree, not the focused space of another repo.
   assert.equal(box({ repoSpace: null }).where, "worktree");
   // No branch to make a worktree on: the focused space.
-  const noBranch = box({ target: { ref: "THU-1", folder: "/repo" }, repoSpace: null, place: "worktree" });
+  const noBranch = box({ target: { ref: "WEB-1", folder: "/repo" }, repoSpace: null, place: "worktree" });
   assert.deepEqual([noBranch.where, noBranch.space, noBranch.canWorktree], ["space", "s-other", false]);
 });
 
@@ -680,7 +680,7 @@ test("a row's New agent box: a review skill gets the PR, and a PR's branch names
 });
 
 test("a row's New agent box: a ticket's review stays in the main checkout, never a new worktree", () => {
-  const ticket = { ref: "THU-5022", prRef: "https://x/pull/41", label: "THU-5022", branch: "thu-5022", folderName: "THU-5022", main: "/repo" };
+  const ticket = { ref: "WEB-5022", prRef: "https://x/pull/41", label: "WEB-5022", branch: "web-5022", folderName: "WEB-5022", main: "/repo" };
   const box = (params) => getRowBoxStart({ skill: "gh44-code-review", role: "review", place: "here", target: ticket, repoSpace: "s-repo", focusedSpace: "s-other", ...params });
   assert.deepEqual([box({}).where, box({}).space], ["space", "s-repo"]);
   // No space on the repo: none picked, so it opens in the repo's folder, not another repo's space.

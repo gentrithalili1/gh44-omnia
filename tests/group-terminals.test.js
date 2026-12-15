@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, getTerminalDrop } from "../gh44-omnia/mods/gh44-running/groupTerminals.js";
 
 const SPACES = [
-  { id: "web", name: "frontend", machine: null, parent: null },
-  { id: "wt", name: "frontend-fix", machine: null, parent: "web" },
+  { id: "web", name: "storefront", machine: null, parent: null },
+  { id: "wt", name: "storefront-fix", machine: null, parent: "web" },
   { id: "api", name: "api", machine: null, parent: null },
   { id: "box", name: "server", machine: "vps", parent: null },
 ];
@@ -15,7 +15,7 @@ const shape = (groups) => groups.map((g) => [g.id, g.title, g.count, g.rows.map(
 test("By space: a group per space with terminals, in Herdr's order", () => {
   const groups = groupTerminals({ rows: [row("p1", "web"), row("p2", "api"), row("p3", "web", true)], layout: "space", spaces: SPACES, machines: MACHINES });
   assert.deepEqual(shape(groups), [
-    ["space:web", "frontend", 2, ["p1", "p3"], []],
+    ["space:web", "storefront", 2, ["p1", "p3"], []],
     ["space:api", "api", 1, ["p2"], []],
   ]);
 });
@@ -23,7 +23,7 @@ test("By space: a group per space with terminals, in Herdr's order", () => {
 test("By space: a worktree space nests under its main checkout, which shows with none of its own", () => {
   const groups = groupTerminals({ rows: [row("p1", "wt"), row("p2", "api")], layout: "space", spaces: SPACES, machines: MACHINES });
   assert.deepEqual(shape(groups), [
-    ["space:web", "frontend", 1, [], [["space:wt", "frontend-fix", 1, ["p1"], []]]],
+    ["space:web", "storefront", 1, [], [["space:wt", "storefront-fix", 1, ["p1"], []]]],
     ["space:api", "api", 1, ["p2"], []],
   ]);
   assert.equal(groups[0].groups[0].isWorktree, true);
@@ -50,7 +50,7 @@ test("By machine: a group per machine with terminals, holding its spaces as By s
   const rows = [row("p1", "wt"), row("p2", "box", true), row("p3", "api")];
   assert.deepEqual(shape(groupTerminals({ rows, layout: "machine", spaces: SPACES, machines: MACHINES })), [
     ["machine:local", "This computer", 2, [], [
-      ["space:web", "frontend", 1, [], [["space:wt", "frontend-fix", 1, ["p1"], []]]],
+      ["space:web", "storefront", 1, [], [["space:wt", "storefront-fix", 1, ["p1"], []]]],
       ["space:api", "api", 1, ["p3"], []],
     ]],
     ["machine:vps", "vps", 1, [], [["space:box", "server", 1, ["p2"], []]]],
@@ -85,10 +85,10 @@ const rankedRow = (pane, space, rank, isRunning = false) => ({ ...row(pane, spac
 test("By space and By machine order each space's terminals by omnia.rank, unranked after in today's order; By status keeps space order", () => {
   const rows = [rankedRow("p1", "web", null), rankedRow("p2", "web", 2), rankedRow("p3", "web", 1), rankedRow("p4", "api", null, true), rankedRow("p5", "web", null, true)];
   assert.deepEqual(shape(groupTerminals({ rows, layout: "space", spaces: SPACES, machines: MACHINES })), [
-    ["space:web", "frontend", 4, ["p3", "p2", "p1", "p5"], []],
+    ["space:web", "storefront", 4, ["p3", "p2", "p1", "p5"], []],
     ["space:api", "api", 1, ["p4"], []],
   ]);
-  assert.deepEqual(shape(groupTerminals({ rows, layout: "machine", spaces: SPACES, machines: MACHINES }))[0][4][0], ["space:web", "frontend", 4, ["p3", "p2", "p1", "p5"], []]);
+  assert.deepEqual(shape(groupTerminals({ rows, layout: "machine", spaces: SPACES, machines: MACHINES }))[0][4][0], ["space:web", "storefront", 4, ["p3", "p2", "p1", "p5"], []]);
   assert.deepEqual(shape(groupTerminals({ rows, layout: "status", spaces: SPACES, machines: MACHINES })), [
     ["status:running", "Running", 2, ["p4", "p5"], []],
     ["status:idle", "Idle", 3, ["p1", "p2", "p3"], []],

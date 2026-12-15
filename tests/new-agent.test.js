@@ -69,15 +69,15 @@ test("new worktree on the shown repo: an open space's main checkout as the folde
 });
 
 test("a ticket starts in the shown repo, on the ticket's branch; Claude picks only on Auto", () => {
-  assert.deepEqual(getStartPlan({ task: "THU-5091", repo: "web", checkout: NEW, spaceRepos: SPACE_REPOS }),
-    { kind: "work", what: "Ticket THU-5091", how: "web, new worktree", args: ["--repo", "/c/web", "--branch", "THU-5091"] });
-  assert.deepEqual(getStartPlan({ task: "THU-5091", checkout: NEW }),
-    { kind: "work", what: "Ticket THU-5091", how: "repo from the ticket, new worktree", args: ["--repo", "auto", "--branch", "THU-5091", "--linear", "THU-5091"] });
+  assert.deepEqual(getStartPlan({ task: "WEB-5091", repo: "web", checkout: NEW, spaceRepos: SPACE_REPOS }),
+    { kind: "work", what: "Ticket WEB-5091", how: "web, new worktree", args: ["--repo", "/c/web", "--branch", "WEB-5091"] });
+  assert.deepEqual(getStartPlan({ task: "WEB-5091", checkout: NEW }),
+    { kind: "work", what: "Ticket WEB-5091", how: "repo from the ticket, new worktree", args: ["--repo", "auto", "--branch", "WEB-5091", "--linear", "WEB-5091"] });
 });
 
 test("a typed branch names the new worktree", () => {
-  const plan = getStartPlan({ task: "THU-5091 fix", repo: "api", checkout: { kind: "new", branch: "thu-5091-fix" }, spaceRepos: SPACE_REPOS });
-  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "/c/api", "--branch", "thu-5091-fix"]);
+  const plan = getStartPlan({ task: "WEB-5091 fix", repo: "api", checkout: { kind: "new", branch: "web-5091-fix" }, spaceRepos: SPACE_REPOS });
+  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "/c/api", "--branch", "web-5091-fix"]);
 });
 
 test("an existing worktree: a tab in its open space, else omnia-work on its branch (which reuses it)", () => {
@@ -87,10 +87,10 @@ test("an existing worktree: a tab in its open space, else omnia-work on its bran
 });
 
 test("words next to a Linear link: Claude picks the repo from both", () => {
-  const task = "https://linear.app/join/issue/thu-12/x fix the checkout button";
+  const task = "https://linear.app/orbit/issue/web-12/x fix the checkout button";
   const plan = getStartPlan({ task, checkout: NEW });
   assert.equal(plan.kind === "work" && plan.how, "Claude picks the repo, new worktree");
-  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "auto", "--branch", "THU-12", "--linear", "THU-12", "--extra"]);
+  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "auto", "--branch", "WEB-12", "--linear", "WEB-12", "--extra"]);
 });
 
 test("a PR link: its PR in its own repo; from another repo a plain new worktree; on Auto the PR's own", () => {
@@ -106,8 +106,8 @@ test("a PR link: its PR in its own repo; from another repo a plain new worktree;
 test("a lead: a tab in the repo's space, on Auto the box's own; a new worktree too", () => {
   assert.deepEqual(getStartPlan({ task: "plan it", isLead: true, ownSpace: "api", spaceRepos: SPACE_REPOS }), { kind: "tab", space: "api" });
   assert.deepEqual(getStartPlan({ task: "plan it", repo: "web", isLead: true, ownSpace: "api", spaceRepos: SPACE_REPOS }), { kind: "tab", space: "web" });
-  const plan = getStartPlan({ task: "THU-1 plan it", repo: "web", isLead: true, checkout: NEW, spaceRepos: SPACE_REPOS });
-  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "/c/web", "--branch", "THU-1"]);
+  const plan = getStartPlan({ task: "WEB-1 plan it", repo: "web", isLead: true, checkout: NEW, spaceRepos: SPACE_REPOS });
+  assert.deepEqual(plan.kind === "work" && plan.args, ["--repo", "/c/web", "--branch", "WEB-1"]);
 });
 
 test("a repo's worktrees from git worktree list: no main checkout, bare or detached ones", () => {
@@ -150,8 +150,8 @@ test("a lead's child: the lead's folder, another repo's main checkout or worktre
   assert.deepEqual(getChildArgs({ checkout: LEAD_CHECKOUT, repo: "web" }), []);
   assert.deepEqual(getChildArgs({ checkout: MAIN_CHECKOUT, repo: "api", mainFolder: "/c/api" }), ["--folder", "/c/api"]);
   assert.deepEqual(getChildArgs({ checkout: toWorktreeValue("/w/api/x"), repo: "api", mainFolder: "/c/api" }), ["--folder", "/w/api/x"]);
-  assert.deepEqual(getChildArgs({ checkout: NEW_WORKTREE, repo: "api", mainFolder: "/c/api", branch: "thu-1" }), ["--worktree", "/c/api", "thu-1"]);
-  assert.deepEqual(getChildArgs({ checkout: NEW_WORKTREE, repo: "api", branch: "thu-1" }), ["--worktree", "api", "thu-1"]);
+  assert.deepEqual(getChildArgs({ checkout: NEW_WORKTREE, repo: "api", mainFolder: "/c/api", branch: "web-1" }), ["--worktree", "/c/api", "web-1"]);
+  assert.deepEqual(getChildArgs({ checkout: NEW_WORKTREE, repo: "api", branch: "web-1" }), ["--worktree", "api", "web-1"]);
   assert.equal(getChildArgs({ checkout: NEW_WORKTREE, repo: "api", mainFolder: "/c/api" }), null);
   assert.equal(getChildArgs({ checkout: MAIN_CHECKOUT, repo: "api" }), null);
 });
@@ -202,10 +202,10 @@ test("the quick name: first words without links or skills, a lone ticket's ID, a
   assert.equal(getQuickName("/gh44-debug the checkout button fails on submit"), "The checkout button fails");
   assert.equal(getQuickName("Herdr UI, auto-run and sandbox"), "Herdr UI");
   assert.equal(getQuickName("fix login for the"), "Fix login");
-  assert.equal(getQuickName("THU-5091"), "THU-5091");
-  assert.equal(getQuickName("https://linear.app/join/issue/thu-12/x"), "THU-12");
+  assert.equal(getQuickName("WEB-5091"), "WEB-5091");
+  assert.equal(getQuickName("https://linear.app/orbit/issue/web-12/x"), "WEB-12");
   assert.equal(getQuickName("https://github.com/acme/web/pull/41"), "PR #41");
-  assert.equal(getQuickName("THU-5091 hidden form leader"), "Hidden form leader");
+  assert.equal(getQuickName("WEB-5091 hidden form leader"), "Hidden form leader");
   assert.equal(getQuickName("  "), DEFAULT_NAME);
 });
 
@@ -224,17 +224,17 @@ test("the naming call is a bare Haiku call with the task last", () => {
 });
 
 test("why a worktree: a ticket in the task or an attached PR, nothing for plain words", () => {
-  assert.equal(getWorkLinkReason("fix THU-5022 now"), "THU-5022 in the task");
+  assert.equal(getWorkLinkReason("fix WEB-5022 now"), "WEB-5022 in the task");
   // A PR alone stays in the main checkout: most reviews run there.
   assert.equal(getWorkLinkReason("/gh44-code-review https://github.com/acme/web/pull/7"), null);
-  assert.equal(getWorkLinkReason("THU-1 https://github.com/acme/web/pull/7"), "THU-1 in the task");
+  assert.equal(getWorkLinkReason("WEB-1 https://github.com/acme/web/pull/7"), "WEB-1 in the task");
   assert.equal(getWorkLinkReason("how does caching work?"), null);
 });
 
 test("a new worktree's suggested branch: the row's, a ticket's (lowercased beside a lead), none for a PR or plain words", () => {
-  assert.equal(getSuggestedBranch({ task: "THU-1", rowBranch: "thu-1-fix" }), "thu-1-fix");
-  assert.equal(getSuggestedBranch({ task: "fix THU-5022" }), "THU-5022");
-  assert.equal(getSuggestedBranch({ task: "/gh44-implement THU-4890", isUnderLead: true }), "thu-4890");
+  assert.equal(getSuggestedBranch({ task: "WEB-1", rowBranch: "web-1-fix" }), "web-1-fix");
+  assert.equal(getSuggestedBranch({ task: "fix WEB-5022" }), "WEB-5022");
+  assert.equal(getSuggestedBranch({ task: "/gh44-implement WEB-4890", isUnderLead: true }), "web-4890");
   assert.equal(getSuggestedBranch({ task: "https://github.com/acme/web/pull/7" }), null);
   assert.equal(getSuggestedBranch({ task: "plain words" }), null);
 });

@@ -785,7 +785,7 @@ const getDecisionStatus = ({ decision: d, now }) => [
   ...(d.matchedRule ? [toRow({ text: "Rule", value: d.matchedRule })] : []),
 ];
 
-// A worktree inside the repo's main checkout shows from there (".worktrees/thu-1"); else its full path.
+// A worktree inside the repo's main checkout shows from there (".worktrees/web-1"); else its full path.
 /** @param {{ path: string, repoMain: string | null }} params */
 const formatWorktree = ({ path, repoMain }) => (repoMain && path.startsWith(`${repoMain}/`) ? path.slice(repoMain.length + 1) : path);
 

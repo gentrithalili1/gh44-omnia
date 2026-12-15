@@ -5,7 +5,7 @@ import { getDisplayName, getRenameLabels } from "../gh44-omnia/mods/gh44-agents/
 test("a name someone gave an agent wins over its own title; none, or a blank one, keeps the title", () => {
   assert.equal(getDisplayName({ labels: { "omnia.name": "Checkout bug" }, fallback: "#16492 address-review" }), "Checkout bug");
   assert.equal(getDisplayName({ labels: { "omnia.name": "  " }, fallback: "#16492 address-review" }), "#16492 address-review");
-  assert.equal(getDisplayName({ labels: undefined, fallback: "THU-4890 implement" }), "THU-4890 implement");
+  assert.equal(getDisplayName({ labels: undefined, fallback: "WEB-4890 implement" }), "WEB-4890 implement");
 });
 
 test("renaming sets the trimmed name on the agent's terminal; an empty name takes the label off", () => {

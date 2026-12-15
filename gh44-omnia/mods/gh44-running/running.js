@@ -42,7 +42,7 @@ const getTellingTitle = (/** @type {RunningPane} */ p) => {
   return title && !isPromptTitle && title !== p.program?.name && title !== p.program?.key && title !== p.terminal ? title : "";
 };
 
-// An idle shell without a telling title goes by its folder's name ("frontend" for /r/frontend).
+// An idle shell without a telling title goes by its folder's name ("storefront" for /r/storefront).
 const getFolderName = (/** @type {RunningPane} */ p) => (p.program?.shell && p.cwd ? p.cwd.replace(/\/+$/, "").split("/").pop() ?? "" : "");
 
 // Every terminal but agents and mod panes, in space, then tab, then pane order. A terminal runs

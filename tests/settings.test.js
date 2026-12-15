@@ -117,7 +117,7 @@ test("Ask is in every case's actions by default, on key q", () => {
 });
 
 test("Ask's prompt reads the ticket or PR and changes nothing", () => {
-  assert.equal(getAskPrompt("THU-123"), "Read THU-123 and wait for my questions. Don't change any code.");
+  assert.equal(getAskPrompt("WEB-123"), "Read WEB-123 and wait for my questions. Don't change any code.");
   assert.equal(getAskPrompt("https://github.com/o/r/pull/1"), "Read https://github.com/o/r/pull/1 and wait for my questions. Don't change any code.");
 });
 

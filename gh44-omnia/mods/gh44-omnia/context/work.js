@@ -40,7 +40,7 @@ const toStepTitle = (text) => {
   return toShortLine({ text: sentence, max: MAX_STEP });
 };
 
-// A typed prompt as one line: a slash command keeps its name ("/gh44-clarify THU-5091").
+// A typed prompt as one line: a slash command keeps its name ("/gh44-clarify WEB-5091").
 /** @param {string} content */
 const toPromptLine = (content) => {
   if (SLASH_COMMAND.test(content)) {

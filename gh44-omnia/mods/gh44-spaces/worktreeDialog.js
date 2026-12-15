@@ -5,7 +5,8 @@
 // unless Delete branch is ticked. The list updates in place and the keyboard stays here.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, openOverlay } from "herdr";
+import { run, props, closeOverlay, theme, exec, home, openOverlay } from "herdr";
+import { listSpaces, listPanes, listTerminals } from "./live.js";
 import {
   parseCheckouts, getShownCheckouts, getCheckoutCount, formatAge, toTilde, getSpacesInCheckout,
   getRemoveStep, getRemoveCommands, getRiskText, getChosenAfterRemove,
@@ -47,11 +48,11 @@ const stop = (_e, cx) => cx.stop_propagation();
 export class WorktreeDialog {
   /** @param {{ cx: import("gpui-kit").Context }} params */
   constructor({ cx }) {
-    const space = spaces().find((s) => s.id === props()?.worktreeOpen?.space);
+    const space = listSpaces().find((s) => s.id === props()?.worktreeOpen?.space);
     /** @type {string | null} */
     this.on = space?.machine ?? null;
     this.userHome = this.on ? null : home();
-    this.folder = space ? placeOf(space, panes()) : null;
+    this.folder = space ? placeOf(space, listPanes()) : null;
     /** @type {{ main: string, name: string } | null | undefined} undefined: looking, null: not in git */
     this.repo = undefined;
     /** @type {Checkout[] | undefined} */
@@ -132,8 +133,8 @@ export class WorktreeDialog {
 
   /** @param {string} path */
   spacesIn(path) {
-    const ps = panes();
-    return getSpacesInCheckout({ path, checkouts: this.list ?? [], machine: this.on, spaces: spaces().map((s) => ({ id: s.id, machine: s.machine ?? null, at: placeOf(s, ps) })) });
+    const ps = listPanes();
+    return getSpacesInCheckout({ path, checkouts: this.list ?? [], machine: this.on, spaces: listSpaces().map((s) => ({ id: s.id, machine: s.machine ?? null, at: placeOf(s, ps) })) });
   }
 
   close() {
@@ -194,11 +195,11 @@ export class WorktreeDialog {
   /** @param {{ c: Checkout, isForced: boolean, cx: import("gpui-kit").Context }} params */
   async remove({ c, isForced, cx }) {
     const ids = new Set(this.spacesIn(c.path));
-    const tabs = new Set(spaces().filter((s) => ids.has(s.id)).flatMap((s) => (s.tabs ?? []).map((tab) => tab.id)));
-    const closing = new Set(panes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
+    const tabs = new Set(listSpaces().filter((s) => ids.has(s.id)).flatMap((s) => (s.tabs ?? []).map((tab) => tab.id)));
+    const closing = new Set(listPanes().filter((p) => p.terminal && tabs.has(p.tab)).map((p) => p.terminal));
     for (const id of ids) run("space.close", { id, confirmed: true });
     const deadline = Date.now() + STOP_WAIT_MS;
-    while (closing.size && terminals().some((t) => t.state === "live" && closing.has(t.address))) {
+    while (closing.size && listTerminals().some((t) => t.state === "live" && closing.has(t.address))) {
       if (Date.now() >= deadline) return "Its space's terminals haven't stopped yet. Try again.";
       await cx.sleep(STOP_POLL_MS);
     }

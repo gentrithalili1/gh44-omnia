@@ -1,7 +1,8 @@
 // The agents list's shared parts: the constants, helpers and stores more than one of its files use
 // (main.js and the method files it mixes in).
 
-import { agents, terminals, panes, spaces, hc, shared, setShared, settings } from "herdr";
+import { hc, shared, setShared, settings } from "herdr";
+import { listAgents, listTerminals, listPanes, listSpaces } from "./live.js";
 import { addRequest } from "./requests.js";
 import { getLeadModel, getOwnStatus, getParentOf } from "./leads.js";
 import { getDisplayName } from "./names.js";
@@ -90,10 +91,10 @@ export async function applyLabels(changes) {
 
 // The live list's agents with what a row needs: its words, the lead model and the layout's sections.
 export function readModel({ isCollapsed }) {
-  const all = terminals();
+  const all = listTerminals();
   // Its own status: not working while it only waits on a background shell (leads.js getOwnStatus).
   const reports = new Map(all.map((x) => [x.address, x.report]));
-  let list = agents().map((a) => ({ ...a, status: getOwnStatus({ status: a.status, report: reports.get(a.address) }) }));
+  let list = listAgents().map((a) => ({ ...a, status: getOwnStatus({ status: a.status, report: reports.get(a.address) }) }));
   const listed = new Map(list.map((a) => [a.address, a.status]));
   // Under its lead: its hc parent, or the lead a drag moved it to. seen: a label loop can't recurse.
   const tree = (addr, lead = [], seen = new Set([addr])) => {
@@ -112,8 +113,8 @@ export function readModel({ isCollapsed }) {
   // never an automatic tab number unless two rows would otherwise read the same.
   const tabCounts = new Map();
   for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
-  const tabLeads = leadPanes(panes());
-  const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
+  const tabLeads = leadPanes(listPanes());
+  const tabs = new Map(listSpaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab]));
   const labels = new Map(list.map((a) => {
     const tab = tabs.get(a.tab);
     const many = tabCounts.get(a.tab) > 1;
@@ -133,4 +134,4 @@ export function readModel({ isCollapsed }) {
 }
 
 // Herdr's spaces as the views group them: a worktree space under its main checkout's.
-export const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
+export const groupSpaces = () => listSpaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));

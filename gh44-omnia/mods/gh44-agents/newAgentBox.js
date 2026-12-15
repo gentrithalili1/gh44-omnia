@@ -3,10 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar, Popup } from "gpui-base";
-import {
-  agents, panes, focused, spaces, run, hc, notify, theme, shared, setShared, openOverlay, closeOverlay, props, exec, appHome, home, readTextFile,
-  pickFiles, pickFolder,
-} from "herdr";
+import { focused, run, hc, notify, theme, shared, setShared, openOverlay, closeOverlay, props, exec, appHome, home, readTextFile, pickFiles, pickFolder } from "herdr";
+import { listAgents, listPanes, listSpaces, isDemo, getWorld } from "./live.js";
 import { getLeadPrompt, LEAD_BRIEF_FILE } from "./leads.js";
 import {
   getStartPlan, getQuickName, readSpaceRepo, getDefaultRepo, getWorkLinkReason, getSuggestedBranch, getCheckoutOptions, getDefaultCheckout, keepCheckout, getChildArgs,
@@ -189,9 +187,9 @@ const checkoutIcon = (value) => {
 // A space's folder: a pane's cwd in it, else the folder it was opened on; "" when it has neither.
 /** @param {string | null} space @returns {string} */
 function spaceFolder(space) {
-  const s = space ? spaces().find((x) => x.id === space) : null;
+  const s = space ? listSpaces().find((x) => x.id === space) : null;
   const tabs = new Set((s?.tabs ?? []).map((c) => c.id));
-  return (s && (panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder)) || "";
+  return (s && (listPanes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder)) || "";
 }
 
 // This computer's spaces' repos (the omnia spaces list's store); a worktree space has a parent.
@@ -199,7 +197,7 @@ function spaceFolder(space) {
 function readSpaceRepos() {
   const repos = /** @type {Record<string, unknown>} */ (shared(SHARED_KEYS.spaceRepos) ?? {});
   const parents = /** @type {Record<string, string>} */ (shared(SHARED_KEYS.spaceParents) ?? {});
-  return spaces().filter((s) => !s.machine).flatMap((s) => {
+  return listSpaces().filter((s) => !s.machine).flatMap((s) => {
     const known = readSpaceRepo(repos[s.id]);
     return known ? [{ space: s.id, ...known, isWorktree: s.id in parents }] : [];
   });
@@ -209,6 +207,7 @@ function readSpaceRepos() {
 // for its PATH); [] when it can't list them.
 /** @returns {Promise<string[]>} */
 async function loadRepos() {
+  if (isDemo()) return getWorld().repos;
   try {
     const r = await exec("zsh", ["-lc", `${OPEN_WORK} --list-repos`], { timeout: LIST_REPOS_MS });
     return r.code === 0 ? r.stdout.split("\n").map((line) => line.trim()).filter(Boolean) : [];
@@ -220,7 +219,8 @@ async function loadRepos() {
 // The skills a new agent can run: ~/.claude's and its space's repo's, on its machine; [] when they can't be listed.
 /** @param {{ space: string | null, machine: string | null | undefined }} params @returns {Promise<import("./skills.js").Skill[]>} */
 async function loadSkills({ space, machine }) {
-  const s = space ? spaces().find((x) => x.id === space) : null;
+  if (isDemo()) return getWorld().skills;
+  const s = space ? listSpaces().find((x) => x.id === space) : null;
   const folder = spaceFolder(space);
   const on = machine ?? s?.machine ?? null;
   try {
@@ -751,7 +751,7 @@ export class NewAgentBoxMethods {
     /** @type {Record<"repo" | "lead" | "checkout" | "machine" | "machineSpace", string | null>} */
     this.taken = { repo: null, lead: null, checkout: null, machine: null, machineSpace: null };
     // The machine it starts on (null: this computer): the one it was opened for, else its space's.
-    const ownMachine = space ? spaces().find((x) => x.id === space)?.machine ?? null : null;
+    const ownMachine = space ? listSpaces().find((x) => x.id === space)?.machine ?? null : null;
     /** @type {string | null} */
     this.machine = machine || ownMachine || null;
     // On another machine: its open space for a new tab (null: a new space there). Its own space first.
@@ -939,7 +939,7 @@ export class NewAgentBoxMethods {
     const repo = this.newAgentRepo();
     if (repo !== AUTO_REPO) return this.repoFolder(repo);
     const focusedSpace = focused()?.space ?? null;
-    return spaces().find((x) => x.id === focusedSpace)?.folder ?? null;
+    return listSpaces().find((x) => x.id === focusedSpace)?.folder ?? null;
   }
 
   // A trigger's rows, or why there are none yet (note): / the skills; @ the root's path index; # its
@@ -1264,7 +1264,7 @@ export class NewAgentBoxMethods {
   // On another machine: a new space, or a tab in one of its open spaces.
   /** @param {any} anchor */
   openMachineSpacePick(anchor) {
-    const open = spaces().filter((x) => x.machine === this.machine).map((x) => ({ value: x.id, label: x.name, icon: icon("repo") }));
+    const open = listSpaces().filter((x) => x.machine === this.machine).map((x) => ({ value: x.id, label: x.name, icon: icon("repo") }));
     this.openPick({
       store: MACHINE_SPACE_PICK_STORE, key: "machineSpace", title: "Space", value: this.machineSpace ?? MACHINE_NEW_SPACE, anchor,
       options: [{ value: MACHINE_NEW_SPACE, label: "New space", icon: icon("plus") }, ...open],
@@ -1273,7 +1273,7 @@ export class NewAgentBoxMethods {
 
   // The picked space on another machine, while it is still open.
   liveMachineSpace() {
-    const s = this.machineSpace ? spaces().find((x) => x.id === this.machineSpace && x.machine === this.machine) : null;
+    const s = this.machineSpace ? listSpaces().find((x) => x.id === this.machineSpace && x.machine === this.machine) : null;
     return s ?? null;
   }
 
@@ -1309,7 +1309,7 @@ export class NewAgentBoxMethods {
     const leadRepo = lead ? this.leadRepo(lead) : null;
     const mainFolder = repo === AUTO_REPO ? null : this.repoFolder(repo);
     const worktrees = mainFolder ? this.worktreeCache.get(mainFolder) ?? [] : [];
-    const openFolders = spaces().map((s) => s.folder);
+    const openFolders = listSpaces().map((s) => s.folder);
     const all = getCheckoutOptions({ repo, leadRepo, worktrees, openFolders });
     // A row without a branch to work on can't get a new worktree.
     const options = this.rowStart && !this.rowStart.canWorktree ? all.filter((o) => o.value !== NEW_WORKTREE) : all;
@@ -1344,7 +1344,7 @@ export class NewAgentBoxMethods {
 
   /** @param {string} folder */
   folderSpace(folder) {
-    return spaces().find((s) => s.folder === folder)?.id ?? null;
+    return listSpaces().find((s) => s.folder === folder)?.id ?? null;
   }
 
   // The checkout as getStartPlan takes it (not beside a lead).
@@ -1451,7 +1451,7 @@ export class NewAgentBoxMethods {
     };
     if (lead) {
       // On Auto the child works in its lead's repo: omnia-child can't pick one.
-      const leadCwd = panes().find((p) => p.terminal === lead.address)?.cwd ?? null;
+      const leadCwd = listPanes().find((p) => p.terminal === lead.address)?.cwd ?? null;
       const childArgs = getChildArgs({ checkout: checkout.value, repo: repo === AUTO_REPO ? leadCwd ?? "" : repo, mainFolder: checkout.mainFolder, branch });
       if (!childArgs) {
         notify({ title: `Could not find ${repo}`, body: "It is in no open space and not in your repos folder.", level: "warning" });
@@ -1478,7 +1478,7 @@ export class NewAgentBoxMethods {
       })();
       const pickedSpace = isWorktree ? null : isRowRepo ? space : this.repoSpace(repo);
       rememberRepo();
-      const known = agents().map((a) => a.address);
+      const known = listAgents().map((a) => a.address);
       /** @param {string} words */
       const promptOf = (words) => (asLead ? getLeadPrompt({ task: words, brief: this.leadBrief }) : words);
       // As a lead, gh44-omnia reports the folder it started in under rowId (SHARED_KEYS.rowStarted),
@@ -1648,7 +1648,7 @@ export class NewAgentBoxMethods {
     const { asLead, lead } = this.newAgentLead();
     const checkout = this.checkoutState();
     const isWorktree = checkout.value !== MAIN_CHECKOUT && checkout.value !== LEAD_CHECKOUT;
-    const spaceName = (/** @type {string | null} */ id) => spaces().find((x) => x.id === id)?.name ?? null;
+    const spaceName = (/** @type {string | null} */ id) => listSpaces().find((x) => x.id === id)?.name ?? null;
     const opensKind = plan?.kind ?? (lead ? "child" : this.rowStart ? "row" : "work");
     const rowSpace = this.rowStart ? (this.isRowRepoChanged() ? this.repoSpace(repo) : space) : null;
     const opens = getOpensLabel({
@@ -1686,7 +1686,7 @@ export class NewAgentBoxMethods {
       program: claude, asLead, lead,
       onOpen: (anchor) => this.openTypeMenu({ anchor, value: asLead ? AGENT_TYPE.lead : lead?.address ?? AGENT_TYPE.agent, repo }),
     });
-    const leadCwd = lead ? panes().find((p) => p.terminal === lead.address)?.cwd ?? null : null;
+    const leadCwd = lead ? listPanes().find((p) => p.terminal === lead.address)?.cwd ?? null : null;
     const folder = checkout.value === LEAD_CHECKOUT ? leadCwd : checkout.worktree?.folder ?? (isAuto ? leadCwd : checkout.mainFolder);
     const path = isAuto && !lead ? "Claude picks the repo from the task" : folder ? shortenHome({ path: folder, userHome: home() }) : "";
     const hints = this.destHints(t, { repo, checkout });
@@ -1714,7 +1714,7 @@ export class NewAgentBoxMethods {
 
   // Claude's program, for its icon: the agents list's rows show it.
   claudeProgram() {
-    return agents().find((a) => a.program?.key === "claude")?.program ?? null;
+    return listAgents().find((a) => a.program?.key === "claude")?.program ?? null;
   }
 
   // The agent type part, as the agents list shows that agent: "Agent", a crowned "Lead" (set lower,
@@ -1767,7 +1767,7 @@ export class NewAgentBoxMethods {
       .child(h_flex().gap(6).items_center().min_w(0)
         .children(starts.map((start, i) => {
           const key = getRecentStartKey(start);
-          const live = start.machine && start.space ? spaces().find((x) => x.id === start.space) ?? null : null;
+          const live = start.machine && start.space ? listSpaces().find((x) => x.id === start.space) ?? null : null;
           const place = start.machine ? live?.name ?? start.label ?? "new space" : start.repo;
           const text = start.machine ? `${machineName(start.machine)} · ${place}` : place;
           const isOpen = start.machine ? Boolean(live) || !start.space : open.has(start.repo);
@@ -1805,7 +1805,7 @@ export class NewAgentBoxMethods {
   /** @param {import("./newAgent.js").RecentStart} start */
   isRecentStartShown(start) {
     if ((start.machine ?? null) !== this.machine) return false;
-    if (start.machine) return (this.liveMachineSpace()?.id ?? null) === (start.space && spaces().some((x) => x.id === start.space) ? start.space : null);
+    if (start.machine) return (this.liveMachineSpace()?.id ?? null) === (start.space && listSpaces().some((x) => x.id === start.space) ? start.space : null);
     const isWorktree = this.checkoutState().value === NEW_WORKTREE;
     return this.newAgentRepo() === start.repo && isWorktree === (start.checkout === "worktree") && this.isLead === (start.type === "lead");
   }
@@ -1816,7 +1816,7 @@ export class NewAgentBoxMethods {
   pickRecentStart(start) {
     this.pickMachine(start.machine);
     if (start.machine) {
-      this.machineSpace = start.space && spaces().some((x) => x.id === start.space) ? start.space : null;
+      this.machineSpace = start.space && listSpaces().some((x) => x.id === start.space) ? start.space : null;
       return;
     }
     this.pickRepo(start.repo);
@@ -1886,7 +1886,7 @@ export class NewAgentBoxMethods {
       .child(this.boxHeader(t, {
         title: this.isLead ? "New lead" : "New agent",
         // Claude's own icon, as a running Claude agent's row shows it.
-        mark: this.agentIcon(t, { program: agents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
+        mark: this.agentIcon(t, { program: listAgents().find((a) => a.program?.key === "claude")?.program ?? null, isLead: this.isLead }),
       }))
       .child(this.taskField(t))
       .child(this.destination(t))

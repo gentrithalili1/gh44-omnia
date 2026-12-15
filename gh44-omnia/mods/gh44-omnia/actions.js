@@ -174,7 +174,7 @@ export const findSpaceOnBranch = (branch) => (branch ? spaces().find((s) => !s.a
 // Most urgent first, like Herdr's own space and tab status.
 const STATUS_RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 
-// The agent working on an item: in a tab this panel named after it ("THU-123 plan",
+// The agent working on an item: in a tab this panel named after it ("WEB-123 plan",
 // "#123 code-review"), or anywhere in a space on its branch. The most urgent one wins.
 export function findAgentFor({ label, branch }) {
   const branchSpaces = new Set(spaces().filter((s) => branch && s.branch === branch).map((s) => s.id));
@@ -284,7 +284,7 @@ function startAsk(target) {
 const GIT_FETCH_TIMEOUT_MS = 120_000;
 const GIT_WORKTREE_ADD_TIMEOUT_MS = 600_000;
 const DEFAULT_BASE = "origin/main";
-// Numbered folders tried after a leftover one (thu-1, thu-1-2, ...) before giving up.
+// Numbered folders tried after a leftover one (web-1, web-1-2, ...) before giving up.
 const MAX_WORKTREE_PATH_ATTEMPTS = 10;
 
 /** @param {{ stderr: string, stdout: string }} r */

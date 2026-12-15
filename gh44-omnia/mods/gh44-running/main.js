@@ -21,9 +21,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import {
-  panes, spaces, agents, terminals, focused, run, hc, exec, readTextFile, theme, shared, setShared, settings, window, layout, openOverlay, closeOverlay, props, notify,
-} from "herdr";
+import { focused, run, hc, exec, readTextFile, theme, shared, setShared, settings, window, layout, openOverlay, closeOverlay, props, notify } from "herdr";
+import { listPanes, listSpaces, listAgents, listTerminals, isDemo, getWorld } from "./live.js";
 import { getTerminalRows, parseParents, parseListening, getPortsByTerminal, MAX_PORT_CHIPS, mixHex, getSpaceFill } from "./running.js";
 import { groupTerminals, getTerminalsLayout, getLayoutChoices, getTerminalFoldIds, getTerminalDrop, TERMINALS_LAYOUT_STORE } from "./groupTerminals.js";
 import { getRankLabels } from "./ranks.js";
@@ -174,8 +173,8 @@ function programIcon(program, color, isRunning = false) {
 function renameRunning({ pane, name }) {
   const trimmed = name.trim();
   run("pane.rename", { pane, name: trimmed });
-  const tab = panes().find((p) => p.pane === pane)?.tab;
-  if (tab && panes().filter((p) => p.tab === tab && p.terminal).length === 1) run("tab.rename", { id: tab, name: trimmed });
+  const tab = listPanes().find((p) => p.pane === pane)?.tab;
+  if (tab && listPanes().filter((p) => p.tab === tab && p.terminal).length === 1) run("tab.rename", { id: tab, name: trimmed });
 }
 
 // ctrl+c in the terminal; says so, by its row's name, when hc refuses.
@@ -210,7 +209,7 @@ async function moveRunning({ ranks, name }) {
 
 // The shown space's project: where its package.json files are looked for.
 function readProject() {
-  const space = spaces().find((s) => s.active);
+  const space = listSpaces().find((s) => s.active);
   if (!space) return null;
   const f = focused();
   const cwd = f?.space === space.id ? f.cwd : null;
@@ -236,7 +235,7 @@ const machineName = (machine) => {
 };
 
 // Herdr's spaces as the views group them: a worktree space under its main checkout's (gh44-agents/common.js groupSpaces).
-const groupSpaces = () => spaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
+const groupSpaces = () => listSpaces().map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: (shared(SHARED_KEYS.spaceParents) ?? {})[s.id] ?? null }));
 
 export default class Running extends View {
   init(_props, cx) {
@@ -275,9 +274,15 @@ export default class Running extends View {
 
   // Looks only while the window is in front, the list is open and something local runs.
   async refreshPorts(cx) {
+    // Demo terminals run nothing: their ports come from the demo world.
+    if (isDemo()) {
+      const ports = getWorld().ports;
+      if (JSON.stringify(ports) !== JSON.stringify(this.ports)) { this.ports = ports; cx.notify(); }
+      return;
+    }
     if (!window().active || isFolded()) return;
     if (this.isRefreshingPorts) return;
-    const local = getTerminalRows({ panes: panes(), spaces: spaces() }).filter((r) => r.isRunning && !r.machine);
+    const local = getTerminalRows({ panes: listPanes(), spaces: listSpaces() }).filter((r) => r.isRunning && !r.machine);
     // Terminals that stopped running drop their shell's pid: a new program there gets a fresh look.
     const live = new Set(local.map((r) => r.terminal));
     for (const terminal of Object.keys(this.roots)) if (!live.has(terminal)) delete this.roots[terminal];
@@ -323,6 +328,13 @@ export default class Running extends View {
   // Every package.json from the focused folder up to the project's root, and its manager.
   async loadProject(project, key, cx) {
     if (!project) { this.packages = []; cx.notify(); return; }
+    if (isDemo()) {
+      const world = getWorld();
+      this.packages = world.packages;
+      this.manager = world.manager;
+      cx.notify();
+      return;
+    }
     const on = project.machine;
     const packages = [];
     /** @type {(import("./scripts.js").PackageManager | null)[]} */
@@ -401,20 +413,20 @@ export default class Running extends View {
   async runScript({ request, cx }) {
     const { space, machine, dir, name, command } = request;
     const shell = await this.shellOn(machine);
-    const known = new Set(panes().map((p) => p.pane));
+    const known = new Set(listPanes().map((p) => p.pane));
     run("tab.new", { space, name, folder: dir, argv: [shell, "-lic", getScriptShellCommand({ command, shell })], focus: false });
     cx.notify();
-    const tabIds = () => new Set(spaces().find((s) => s.id === space)?.tabs.filter((tab) => tab.name === name).map((tab) => tab.id) ?? []);
+    const tabIds = () => new Set(listSpaces().find((s) => s.id === space)?.tabs.filter((tab) => tab.name === name).map((tab) => tab.id) ?? []);
     for (let i = 0; i < NEW_PANE_TRIES; i++) {
       const tabs = tabIds();
-      const pane = panes().find((p) => p.terminal && !known.has(p.pane) && tabs.has(p.tab));
+      const pane = listPanes().find((p) => p.terminal && !known.has(p.pane) && tabs.has(p.tab));
       if (pane) { run("pane.rename", { pane: pane.pane, name }); return; }
       await cx.sleep(NEW_PANE_MS);
     }
   }
 
   initRename({ pane }) {
-    const current = panes().find((p) => p.pane === pane);
+    const current = listPanes().find((p) => p.pane === pane);
     this.nameInput = InputState.new({ placeholder: current?.title || "Name" });
     this.nameInput.set_value(current?.name ?? "");
     this.nameInput.on("submit", () => this.handleRename());
@@ -437,7 +449,7 @@ export default class Running extends View {
     const p = props();
     const { pane, terminal, title = terminal, ports, isRunning } = p.runningMenu;
     const close = () => closeOverlay(p.overlay);
-    if (!panes().some((x) => x.pane === pane)) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That terminal is gone.");
+    if (!listPanes().some((x) => x.pane === pane)) return div().p(10).bg(t.popover).text_size(12).text_color(t.dim).child("That terminal is gone.");
     const item = ({ id, label, name, onPick }) => h_flex().id(`menu-${id}`).h(MENU_ITEM_PX).px(8).gap(8).rounded(5).items_center()
       .text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(() => { onPick(); close(); })
@@ -795,7 +807,7 @@ export default class Running extends View {
 
   // The Run script picker: its title, the filter field, then the scripts (scriptList), recent first.
   renderScriptPicker(t) {
-    const rows = getTerminalRows({ panes: panes(), spaces: spaces() }).filter((r) => r.isRunning);
+    const rows = getTerminalRows({ panes: listPanes(), spaces: listSpaces() }).filter((r) => r.isRunning);
     return v_flex().id("script-picker").size_full().pt(4).bg(t.popover).text_size(12.5)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -890,14 +902,14 @@ export default class Running extends View {
     const collapsed = narrow();
     const folded = !collapsed && isFolded();
     // Each space's loudest live agent, for its Omnia icon's mark.
-    this.spaceStates = getSpaceStates({ agents: agents() });
+    this.spaceStates = getSpaceStates({ agents: listAgents() });
     fitRail("running", { weight: 1 });
     // Each row with its terminal's labels: its rank orders it in its space (groupTerminals.js).
-    const labelsOf = new Map(terminals().map((x) => [String(x.address), x.labels ?? {}]));
-    const rows = getTerminalRows({ panes: panes(), spaces: spaces() }).map((r) => ({ ...r, labels: labelsOf.get(r.terminal) }));
+    const labelsOf = new Map(listTerminals().map((x) => [String(x.address), x.labels ?? {}]));
+    const rows = getTerminalRows({ panes: listPanes(), spaces: listSpaces() }).map((r) => ({ ...r, labels: labelsOf.get(r.terminal) }));
     const layoutId = getTerminalsLayout(shared(TERMINALS_LAYOUT_STORE));
     const label = getLayoutChoices().find((c) => c.id === layoutId)?.label ?? "";
-    const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
+    const machines = [null, ...new Set(listSpaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
     const groups = groupTerminals({ rows, layout: layoutId, spaces: groupSpaces(), machines });
     this.foldAll = this.getFoldAll(groups);
     const header = h_flex().h(HEADER_PX).flex_none().pl(10).pr(10).gap(8).items_center()

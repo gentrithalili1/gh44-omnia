@@ -169,11 +169,11 @@ test("the search field's key reads as the menus show it", async () => {
 test("a removed worktree's space finds its checkout's repo from its folder's parent", () => {
   const mains = [
     { machine: null, name: "gh44-omnia", repo: '[null,"/code/gh44-omnia/.git"]' },
-    { machine: "box", name: "frontend", repo: '["box","/srv/frontend/.git"]' },
+    { machine: "box", name: "storefront", repo: '["box","/srv/storefront/.git"]' },
   ];
   assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/gh44-omnia/icon-remove", machine: null, mains }), '[null,"/code/gh44-omnia/.git"]');
   assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/gh44-omnia/icon-remove/", machine: null, mains }), '[null,"/code/gh44-omnia/.git"]');
   // Another machine's checkout of that name, or no checkout open: it stays a space of its own.
-  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/frontend/fix", machine: null, mains }), null);
+  assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/storefront/fix", machine: null, mains }), null);
   assert.equal(getGoneRepo({ path: "/home/.herdr/worktrees/operating-model/x", machine: null, mains }), null);
 });

@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { terminals, closeOverlay, props } from "herdr";
+import { closeOverlay, props } from "herdr";
+import { listTerminals } from "./live.js";
 import {
   renameView, getDeleteViewPrompt, addSection, updateSection, moveSection, deleteSection, getClearSectionLabels, getSectionTreeDrop, getSectionOutline, getSectionSubtreeIds,
   indentSection, nestSection, canAddSubsection, getDeleteSectionPrompt, getSectionColorStep, SECTION_COLORS,
@@ -168,7 +169,7 @@ export class ViewSheetMethods {
   sectionDeleteCounts(sectionId) {
     const { viewId } = props().viewSheet;
     const sectionIds = getSectionSubtreeIds({ sections: this.sheetSections(), sectionId });
-    const live = terminals().filter((k) => (k.state ?? "live") === "live");
+    const live = listTerminals().filter((k) => (k.state ?? "live") === "live");
     return { subsectionCount: sectionIds.length - 1, agentCount: getClearSectionLabels({ terminals: toLabeledTerminals(live), viewId, sectionIds }).length };
   }
 
@@ -181,7 +182,7 @@ export class ViewSheetMethods {
   // How many live agents the view places, for the delete question.
   /** @param {string} viewId */
   viewAgentCount(viewId) {
-    const live = terminals().filter((k) => (k.state ?? "live") === "live");
+    const live = listTerminals().filter((k) => (k.state ?? "live") === "live");
     return getClearSectionLabels({ terminals: toLabeledTerminals(live), viewId, sectionIds: null }).length;
   }
 

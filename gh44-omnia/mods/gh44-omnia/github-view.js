@@ -27,7 +27,7 @@ import { iconButton } from "./controls.js";
 /** @type {Record<string, string>} */
 export const PR_GROUP_GLYPH = { fix: "x", merge: "check", approve: "check", replied: "alert", rereview: "refresh", review: "state-review", waiting: "state-progress", reviewed: "check", draft: "state-backlog" };
 const PULL_NUMBER = /\/pull\/(\d+)/;
-// A repo's own name, without its owner: "frontend" for join-com/frontend.
+// A repo's own name, without its owner: "storefront" for orbit-labs/storefront.
 /** @param {string} repo */
 const toRepoName = (repo) => repo.split("/").pop() ?? repo;
 // copyId: a PR's "#123", for the menu's Copy ID; null for any other page.

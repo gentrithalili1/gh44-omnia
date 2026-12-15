@@ -6,7 +6,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, run } from "herdr";
+import { run } from "herdr";
+import { listSpaces, listAgents } from "./live.js";
 import { moveSection } from "./views.js";
 import { getDrop } from "./drop.js";
 import { getEdgeDirection, getScrollStep, DRAG_THRESHOLD, EXPAND_MS } from "./drag.js";
@@ -103,7 +104,7 @@ export class DragDropMethods {
   /** @returns {import("./drop.js").DropState} */
   dropState() {
     const model = this.model ?? readModel({ isCollapsed: false });
-    const spaceOf = new Map(agents().map((a) => [a.address, a.space]));
+    const spaceOf = new Map(listAgents().map((a) => [a.address, a.space]));
     return {
       terminals: model.all, spaces: groupSpaces(), views: agentViews(),
       nameOf: (address) => this.nameOf(model, address),
@@ -231,7 +232,7 @@ export class DragDropMethods {
     const k = model.all.find((x) => x.address === drag.address) ?? null;
     const isLead = model.leads.some((l) => l.address === drag.address);
     const space = a?.space ?? model.leads.find((l) => l.address === drag.address)?.space ?? null;
-    const spaceName = spaces().find((s) => s.id === space)?.name ?? a?.space_name ?? "";
+    const spaceName = listSpaces().find((s) => s.id === space)?.name ?? a?.space_name ?? "";
     return v_flex().absolute().left(drag.x + 14).top(drag.y + 10).w(GHOST_WIDTH).px(10).py(7).gap(5)
       .rounded(7).border(1).border_color(t.border).bg(t.popover).shadow_lg()
       .child(h_flex().gap(8).items_center()

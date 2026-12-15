@@ -33,7 +33,7 @@ test("a one-word title that only starts with t is a real title", () => {
 });
 
 test("a terminal is called by the pane's name, then its program, then Terminal", () => {
-  const pane = { terminal: "t4", name: null, title: "gentrit@mac:~/repo", program: zsh };
+  const pane = { terminal: "t4", name: null, title: "mara@mac:~/repo", program: zsh };
   assert.equal(getPaneTitle({ pane: { ...pane, name: "Dev server" }, labels: undefined }), "Dev server");
   assert.equal(getPaneTitle({ pane, labels: undefined }), "zsh");
   assert.equal(getPaneTitle({ pane: { ...pane, program: null, title: "t4" }, labels: undefined }), "Terminal");

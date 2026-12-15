@@ -17,7 +17,7 @@ const removing = new Set();
 const CLOSE_SIZE = 22;
 const CLOSE_RADIUS = 5;
 const CLOSE_ICON_SIZE = 14;
-// "thu-4696-fe-2-remove-ff_jobs" -> { key: "THU-4696", title: "fe 2 remove ff_jobs" }; else the folder name.
+// "web-4696-fe-2-remove-old_banner" -> { key: "WEB-4696", title: "fe 2 remove old_banner" }; else the folder name.
 const worktreeName = (w) => {
   const folder = w.path.split("/").pop();
   const match = folder.match(/^([a-z]+-\d+)-?(.*)$/i);

@@ -26,12 +26,12 @@
   body::after {
     content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: var(--green);
   }
-  .copy { position: absolute; left: 80px; top: 150px; width: 520px; }
+  .copy { position: absolute; left: 72px; top: 150px; width: 500px; }
   .brand { display: flex; align-items: center; gap: 28px; }
-  .brand svg { width: 112px; height: 112px; flex: none; }
-  .eyebrow { font: 700 34px "IBM Plex Mono", monospace; color: var(--muted); }
+  .brand svg { width: 112px; height: 112px; flex: none; align-self: flex-end; margin-bottom: -9px; }
+  .eyebrow { font: 700 34px "IBM Plex Mono", monospace; color: var(--muted); padding-left: 6px; }
   h1 { font: 700 112px/1 "IBM Plex Mono", monospace; color: var(--green); letter-spacing: -4px; margin-top: 4px; }
-  .tagline { white-space: nowrap; font: 500 22px/1.35 "IBM Plex Mono", monospace; color: var(--muted); margin-top: 40px; }
+  .tagline { white-space: nowrap; font: 500 19px/1.35 "IBM Plex Mono", monospace; color: var(--muted); margin-top: 40px; }
   .pitch { font-size: 19px; line-height: 1.55; color: var(--text); margin-top: 28px; }
   .parts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px; }
   .parts span {
@@ -39,17 +39,23 @@
     padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
   }
   .parts span b { color: var(--green); }
-  .shots { position: absolute; right: 56px; top: 110px; display: flex; gap: 22px; align-items: flex-start; }
-  .shot { width: 300px; position: relative; }
-  .shot:nth-child(2) { margin-top: 56px; }
-  .shot:nth-child(3) { margin-top: 112px; }
+  .shots { position: absolute; right: 48px; top: 96px; width: 920px; height: 820px; }
+  .shot { position: absolute; }
+  .shot.hero { left: 0; top: 0; width: 920px; }
+  .shot.hero .frame { height: 518px; }
+  .shot.card { width: 212px; }
+  .shot.card .frame { height: 330px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7); }
+  .shot.card:nth-child(2) { left: 0; top: 430px; }
+  .shot.card:nth-child(3) { left: 236px; top: 470px; }
+  .shot.card:nth-child(4) { left: 472px; top: 430px; }
+  .shot.card:nth-child(5) { left: 708px; top: 470px; }
   .label {
     position: absolute; top: -14px; left: 14px; z-index: 1;
     font: 700 13px "IBM Plex Mono", monospace; letter-spacing: 1.5px;
     background: var(--green); color: #10211c; padding: 5px 10px; border-radius: 6px;
   }
   .frame {
-    height: 520px; overflow: hidden; border-radius: 14px; border: 1px solid var(--border);
+    overflow: hidden; border-radius: 14px; border: 1px solid var(--border);
     box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45);
   }
   .frame img { width: 100%; display: block; }
@@ -76,15 +82,20 @@
     <p class="pitch">Linear tickets and GitHub PRs start their skill as a Claude agent in the right worktree. The sidebar shows spaces, agents with their leads, and the dev servers running with their ports. On-call watches Sentry and only pings you for your domain.</p>
     <div class="parts">
       <span><b>●</b> Omnia panel</span>
-      <span><b>●</b> Agents &amp; leads</span>
-      <span><b>●</b> Running</span>
+      <span><b>●</b> GitHub</span>
+      <span><b>●</b> Linear</span>
+      <span><b>●</b> Overview panel</span>
+      <span><b>●</b> Lead agents</span>
+      <span><b>●</b> Terminals</span>
       <span><b>●</b> On-call</span>
     </div>
   </div>
   <div class="shots">
-    <div class="shot"><span class="label">GITHUB</span><div class="frame"><img src="omnia-github.png" alt="GitHub tab: PRs grouped by whose move it is"></div></div>
-    <div class="shot"><span class="label">LINEAR</span><div class="frame"><img src="omnia-linear.png" alt="Linear tab: tickets by status with their next skill"></div></div>
-    <div class="shot"><span class="label">ON-CALL</span><div class="frame"><img src="omnia-oncall.png" alt="On-call tab: Sentry issues the AI reported"></div></div>
+    <div class="shot hero"><span class="label">ONE WINDOW</span><div class="frame"><img src="hero.png" alt="The gh44-omnia layout: spaces, agents with a lead and its team, terminals with ports, a Claude agent planning a ticket and the Omnia panel's GitHub tab"></div></div>
+    <div class="shot card"><span class="label">GITHUB</span><div class="frame"><img src="omnia-github.png" alt="GitHub tab: PRs grouped by whose move it is"></div></div>
+    <div class="shot card"><span class="label">LINEAR</span><div class="frame"><img src="omnia-linear.png" alt="Linear tab: tickets by status with their next skill"></div></div>
+    <div class="shot card"><span class="label">ON-CALL</span><div class="frame"><img src="omnia-oncall.png" alt="On-call tab: Sentry issues the AI reported"></div></div>
+    <div class="shot card"><span class="label">OMNIA ICONS</span><div class="frame"><img src="omnia-icons.png" alt="Omnia icons: every agent state as an astronaut"></div></div>
   </div>
 </body>
 </html>

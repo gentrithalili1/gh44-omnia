@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getTerminalRows, mixHex, getSpaceFill, parseParents, parseListening, getPortsByTerminal } from "../gh44-omnia/mods/gh44-running/running.js";
 
 const SPACES = [
-  { id: "a", name: "frontend", machine: null, tabs: [{ id: "ta", name: "1" }, { id: "tb", name: "2" }] },
+  { id: "a", name: "storefront", machine: null, tabs: [{ id: "ta", name: "1" }, { id: "tb", name: "2" }] },
   { id: "b", name: "api", machine: "vps", tabs: [{ id: "tc", name: "1" }] },
 ];
 const pane = (id, tab, program, extra = {}) => ({
@@ -24,8 +24,8 @@ test("lists every terminal, running or idle, not agents or mod panes", () => {
     ],
   });
   assert.deepEqual(rows.map((r) => [r.pane, r.title, r.spaceName, r.tabName, r.isRunning]), [
-    ["idle", "~/repo", "frontend", "1", false],
-    ["dev", "pnpm apps:start", "frontend", "2", true],
+    ["idle", "~/repo", "storefront", "1", false],
+    ["dev", "pnpm apps:start", "storefront", "2", true],
   ]);
 });
 
@@ -62,8 +62,8 @@ test("a title that is only the terminal's id falls back to the tab's name", () =
 });
 
 test("an idle shell with only a prompt title goes by its folder's name", () => {
-  const rows = getTerminalRows({ spaces: SPACES, panes: [pane("idle", "ta", SHELL, { title: "me@my-mac:~", cwd: "/r/frontend/" })] });
-  assert.equal(rows[0].title, "frontend");
+  const rows = getTerminalRows({ spaces: SPACES, panes: [pane("idle", "ta", SHELL, { title: "me@my-mac:~", cwd: "/r/storefront/" })] });
+  assert.equal(rows[0].title, "storefront");
 });
 
 test("a guide line's colour: the space's mixed solid into the sidebar; a non-hex colour comes back as is", () => {

@@ -24,9 +24,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import {
-  agents, terminals, panes, focused, spaces, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder, openOverlay, props, layout, exec, checking,
-} from "herdr";
+import { focused, run, hc, notify, nextCommand, theme, shared, setShared, setAgentOrder, openOverlay, props, layout, exec, checking } from "herdr";
+import { listAgents, listTerminals, listPanes, listSpaces } from "./live.js";
 import { groupAgents, getAgentsLayout, getCustomViewId, getFoldIds, getViewLabel, AGENTS_LAYOUT_STORE, UNSORTED_SECTION } from "./groupAgents.js";
 import { readRequests, getNewRequests } from "./requests.js";
 import {
@@ -642,20 +641,20 @@ export default class Agents extends View {
   // A deleted section's agents and its subsections' (or a deleted view's, sectionIds null) lose their section and rank labels.
   /** @param {{ viewId: string, sectionIds: string[] | null }} params */
   async clearSectionLabels({ viewId, sectionIds }) {
-    const r = await applyLabels(getClearSectionLabels({ terminals: toLabeledTerminals(terminals()), viewId, sectionIds }));
+    const r = await applyLabels(getClearSectionLabels({ terminals: toLabeledTerminals(listTerminals()), viewId, sectionIds }));
     if (r.status === "failed") notify({ title: "Could not clear the agents' sections", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
   }
 
   // The name on its terminal (empty: its own title again), and on its tab so the tab bar matches.
   async renameAgent({ address, name }) {
-    const a = agents().find((x) => x.address === address);
+    const a = listAgents().find((x) => x.address === address);
     const r = await applyLabels(getRenameLabels({ terminal: address, name }));
     if (r.status === "failed") {
       notify({ title: "Could not rename the agent", body: `hc label failed for ${r.failed.join(", ")}`, level: "error" });
       return;
     }
     // The tab bar follows only when the tab is this agent's alone.
-    if (a && panes().filter((x) => x.tab === a.tab && x.terminal).length === 1) run("tab.rename", { id: a.tab, name: name.trim() });
+    if (a && listPanes().filter((x) => x.tab === a.tab && x.terminal).length === 1) run("tab.rename", { id: a.tab, name: name.trim() });
   }
 
   // ── Pieces ──
@@ -807,7 +806,7 @@ export default class Agents extends View {
   /** @param {any} t @param {{ space: string, model: any }} params */
   spaceMark(t, { space, model }) {
     if (isCrewOn()) {
-      const ownStatuses = agents().map((a) => ({ space: a.space, status: model.listed.get(a.address) ?? a.status }));
+      const ownStatuses = listAgents().map((a) => ({ space: a.space, status: model.listed.get(a.address) ?? a.status }));
       const spaceState = getSpaceStates({ agents: ownStatuses }).get(space);
       return familyIcon(t, { kind: "space", tier: "row", color: spaceFill(space, t), spaceState });
     }
@@ -834,7 +833,7 @@ export default class Agents extends View {
   /** @param {string} address */
   openAgentMenu(address) {
     // (New agent, for a lead on this computer), Rename, (Pin), Close.
-    const isLead = this.isMenuLead(getMenuAgent({ agents: agents(), terminals: terminals(), address }));
+    const isLead = this.isMenuLead(getMenuAgent({ agents: listAgents(), terminals: listTerminals(), address }));
     const isCustom = getCustomViewId(currentLayout()) !== null;
     const box = getMenuBox({ rows: (isLead ? 1 : 0) + (isPinnable() ? 3 : 2) + (isCustom ? 1 : 0), lines: isLead ? 2 : 1 });
     openOverlay({ mod: "gh44-agents", kind: "popup", ...box, props: { agentMenu: { address } } });
@@ -892,7 +891,7 @@ export default class Agents extends View {
     const a = isLeadRow ? (model.list.find((x) => x.address === lead.address) ?? null) : r.agent;
     const address = isLeadRow ? lead.address : a.address;
     const space = isLeadRow ? lead.space : a.space;
-    const spaceName = spaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
+    const spaceName = listSpaces().find((x) => x.id === space)?.name ?? a?.space_name ?? "";
     const name = isLeadRow ? lead.name : model.words(a);
     // A lead folds what is under it: its sub-agents and the agents it follows here. Folded, it says
     // how many it hides. Status shows only on the icon, never at the row's end.
@@ -1023,7 +1022,7 @@ export default class Agents extends View {
   // color: its parent's, for the tree lines; inset: where its parent's icon (or a header's chevron) starts.
   /** @param {any} t @param {string} address @param {any} ctx @param {{ color: string, inset?: number }} lines */
   subRows(t, address, ctx, { color, inset = ICON_LEFT }) {
-    const branchOf = (/** @type {string} */ terminal) => panes().find((p) => p.terminal === terminal)?.branch ?? null;
+    const branchOf = (/** @type {string} */ terminal) => listPanes().find((p) => p.terminal === terminal)?.branch ?? null;
     const own = branchOf(address);
     const tree = ctx.model.tree(address).map((s) => ({ s, branch: branchOf(s.t.address) }));
     const others = [...new Set(tree.map((x) => x.branch).filter((b) => b && b !== own))];
@@ -1046,7 +1045,7 @@ export default class Agents extends View {
     const lead = g.lead;
     const a = ctx.model.list.find((x) => x.address === lead.address) ?? null;
     const isOpen = !this.folded.has(g.id);
-    const spaceName = spaces().find((x) => x.id === lead.space)?.name ?? "";
+    const spaceName = listSpaces().find((x) => x.id === lead.space)?.name ?? "";
     return h_flex().id(`lh-${lead.address}`).relative().h(26).mt(6).mx(6).px(10).gap(7).flex_none().items_center().rounded(6)
       .on_mouse_down("left", this.dragSource(lead.address))
       .when(this.drag?.address === lead.address, (e) => e.opacity(DRAGGED_OPACITY))
@@ -1242,7 +1241,7 @@ export default class Agents extends View {
     const listed = new Set(model.list.map((a) => a.address));
     // By status walks the stock priority order: most recently changed first.
     const byRecent = layoutId === "status" ? [...model.list].sort((x, y) => this.since(y) - this.since(x) || y.seq - x.seq) : model.list;
-    const machines = [null, ...new Set(spaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
+    const machines = [null, ...new Set(listSpaces().map((s) => s.machine).filter(Boolean))].map((m) => ({ id: m, name: machineName(m) }));
     // A custom view places each agent by its labels; By space, By lead and By machine order by them.
     const grouped = layoutId === "status" ? byRecent : byRecent.map((a) => ({ ...a, labels: model.labelsOf.get(a.address) }));
     const { groups, order } = groupAgents({
@@ -1268,7 +1267,7 @@ export default class Agents extends View {
     this.rankGroups = [];
     // Each agent's space, for the sub-rows' slots (once a render).
     /** @type {Map<string, string>} */
-    this.agentSpaces = new Map(agents().map((a) => [a.address, a.space]));
+    this.agentSpaces = new Map(listAgents().map((a) => [a.address, a.space]));
     const closed = this.readClosed();
     // The closed list shows in the full sidebar only; the rail keeps the live agents.
     const isClosed = this.isClosedView && !collapsed;

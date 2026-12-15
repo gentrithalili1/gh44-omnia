@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getWorktreeClosePlan, isInsideFolder } from "../gh44-omnia/mods/gh44-omnia/worktree-close.js";
 
-const WT = "/repo/.worktrees/thu-1";
+const WT = "/repo/.worktrees/web-1";
 const pane = ({ pane, tab, cwd, terminal = `t-${pane}` }) => ({ pane, tab, cwd, terminal });
 
 test("a folder is inside the worktree only at it or below it", () => {
@@ -24,7 +24,7 @@ test("a space with agents in other folders keeps them: only the worktree's panes
   const panes = [
     pane({ pane: "lead", tab: "a", cwd: "/repo" }),
     pane({ pane: "child", tab: "a", cwd: WT }),
-    pane({ pane: "other", tab: "b", cwd: "/repo/.worktrees/thu-2" }),
+    pane({ pane: "other", tab: "b", cwd: "/repo/.worktrees/web-2" }),
   ];
   assert.deepEqual(getWorktreeClosePlan({ path: WT, spaces, panes }), { spaces: [], panes: ["child"] });
 });

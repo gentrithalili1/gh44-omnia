@@ -93,6 +93,9 @@ const LINE_MIX = 0.55;
 const ROW_INSET = 16;
 const CHEVRON_SLOT = 12;
 const ICON_LEFT = ROW_INSET + CHEVRON_SLOT;
+// A row with no chevron starts its icon half a slot in, so it sits centred over a sibling lead's
+// chevron and icon.
+const PLAIN_ICON_LEFT = ROW_INSET + CHEVRON_SLOT / 2;
 const GUIDE_LEFT = ICON_LEFT + AGENT_ICON / 2 - LINE_W / 2;
 const ELBOW_GAP = 5;
 const TREE_STEP = 32;
@@ -845,7 +848,7 @@ export default class Agents extends View {
   // A row's box, in its group right of the guide line, sized like a Spaces row. hasSlot: a lead with a
   // fold chevron, its icon a CHEVRON_SLOT in, after the chevron.
   rowBox(id, hasSlot = false) {
-    return h_flex().id(id).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasSlot ? CHEVRON_SLOT : 0)).pr(10).mr(6).gap(ICON_TEXT_GAP).items_center().rounded(6);
+    return h_flex().id(id).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + (hasSlot ? CHEVRON_SLOT : CHEVRON_SLOT / 2)).pr(10).mr(6).gap(ICON_TEXT_GAP).items_center().rounded(6);
   }
 
   // The Move to section picker for an agent, in a custom view: from the palette (centered, for the
@@ -980,15 +983,16 @@ export default class Agents extends View {
   rowTreeEls(t, r, ctx) {
     const isFolded = r.kind === "lead" && this.folded.has(`fold:${r.lead.address}`);
     const color = spaceFill(r.kind === "lead" ? r.lead.space : r.agent.space, t);
-    // Where the row's icon starts: after its chevron (a lead with agents under it), else at ROW_INSET.
-    const inset = this.hasFoldChevron(r, ctx) ? ICON_LEFT : ROW_INSET;
+    // Where the row's icon starts: after its chevron (a lead with agents under it), else at PLAIN_ICON_LEFT.
+    const inset = this.hasFoldChevron(r, ctx) ? ICON_LEFT : PLAIN_ICON_LEFT;
     const built = [this.row(t, r, ctx), ...(isFolded ? [] : this.subRows(t, r.kind === "lead" ? r.lead.address : r.agent.address, ctx, { color, inset }))];
     if (r.kind === "lead" && r.children.length && !isFolded) built.push(this.kids(this.groupRows(t, r.children, ctx, r.lead), { color, reachUp: ROW_REACH_UP }));
     return built;
   }
 
-  // A list of sibling rows: each one's chevron (a lead's) or icon starts at ROW_INSET, so its elbow
-  // ends ELBOW_GAP before it. lead: the lead they're under (a lead's children, By lead's group), or null.
+  // A list of sibling rows: each one's chevron (a lead's) starts at ROW_INSET, its icon otherwise at
+  // PLAIN_ICON_LEFT; every elbow ends ELBOW_GAP before ROW_INSET, the same length on all of them.
+  // lead: the lead they're under (a lead's children, By lead's group), or null.
   groupRows(t, rows, ctx, lead = null) {
     const rowsCtx = this.withSiblings(rows, ctx, lead);
     return rows.map((r) => this.node(this.rowTree(t, r, rowsCtx), ROW_MID, ROW_INSET));

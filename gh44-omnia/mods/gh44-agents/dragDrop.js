@@ -27,6 +27,9 @@ import { icon, zoom, readModel, groupSpaces } from "./common.js";
 
 // The drag's ghost width.
 const GHOST_WIDTH = 230;
+// A lead's row, for one of its siblings: a drag over its top this many px drops before it, the rest
+// moves under it (so a lead first in its group still has a slot above it).
+const LEAD_TOP_EDGE = 8;
 
 // The accent line on a slot row's top or bottom edge: where the drop lands.
 /** @param {any} t @param {"top" | "bottom"} edge */
@@ -219,6 +222,27 @@ export class DragDropMethods {
         const key = isSibling ? `rank-${slot}-${address}-${edge}` : `row-${address}`;
         if (this.dropAt?.key === key) return;
         this.hoverDrop({ key, target: { kind: "rankSlot", rows, slot, to, space }, line: { address, edge }, cx });
+      });
+  }
+
+  // A lead's row in a group of By space / By lead / By machine (rows: the group's, with their ranks):
+  // a sibling dragged over its top edge drops before it; anywhere else the pointer passes on to the
+  // lead's group, which takes it under the lead. space: the row's.
+  /** @param {any} el @param {any} t @param {{ rows: import("./ranks.js").RankedRow[], address: string, space: string | null }} target */
+  leadTopSlotTarget(el, t, { rows, address, space }) {
+    const at = this.isDropMove() && this.dropAt?.line?.address === address ? this.dropAt : null;
+    const hasLine = at?.drop.status === "move" && at.drop.move.kind === "rank";
+    return el
+      .when(hasLine, (/** @type {any} */ e) => e.child(slotLine(t, "top")))
+      .on_mouse_move((/** @type {import("gpui-kit").MouseMoveEvent} */ e, /** @type {import("gpui-kit").Context} */ cx) => {
+        const source = this.dragged();
+        if (source?.kind !== "agent" || !e.local_position || source.address === address) return;
+        if (!rows.some((r) => r.id === source.address) || e.local_position.y >= LEAD_TOP_EDGE) return;
+        cx.stop_propagation();
+        const slot = rows.findIndex((r) => r.id === address);
+        const key = `rank-${slot}-${address}-top`;
+        if (this.dropAt?.key === key) return;
+        this.hoverDrop({ key, target: { kind: "rankSlot", rows, slot, to: null, space }, line: { address, edge: "top" }, cx });
       });
   }
 

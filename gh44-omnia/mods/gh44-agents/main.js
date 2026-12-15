@@ -913,6 +913,7 @@ export default class Agents extends View {
       .when(!isDragging && !a?.focused, (e) => e.hover((s) => s.bg(t.hover)))
       .when(this.drag?.address === address, (e) => e.opacity(DRAGGED_OPACITY))
       .when(isLeadRow, (e) => this.leadSelfTarget(e, address))
+      .when(isLeadRow && Boolean(ctx.siblings) && !ctx.isCustom, (e) => this.leadTopSlotTarget(e, t, { rows: ctx.siblings, address, space }))
       .on_mouse_down("left", this.dragSource(address, ctx.lockLead ?? null));
     const el = box
       .when(Boolean(a), (e) => e

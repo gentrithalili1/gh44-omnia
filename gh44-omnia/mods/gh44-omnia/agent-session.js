@@ -18,7 +18,7 @@ export const SETTINGS_VERSION = 1;
  */
 /** @typedef {"quiet" | "balanced" | "clear"} PresetId */
 /** @typedef {{ value: string | number, label: string, glyph?: string, hex?: string }} SettingOption */
-/** @typedef {{ key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string, isMarker?: boolean, unit?: string, isSlider?: boolean }} SettingRow */
+/** @typedef {{ key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string, isMarker?: boolean, unit?: string }} SettingRow */
 
 /** @type {SettingOption[]} */
 export const PALETTE = [
@@ -76,7 +76,7 @@ const ON_OFF = [{ value: "off", label: "Off" }, { value: "on", label: "On" }];
 /** @param {number} n */
 const LINES_UNIT = "lines";
 // Spacing is whole rows: a terminal row can't be split without half-block glyphs.
-export const MAX_LINES = 3;
+const MAX_LINES = 3;
 /** @type {SettingOption[]} */
 const LINE_OPTIONS = Array.from({ length: MAX_LINES + 1 }, (_, n) => ({ value: n, label: String(n) }));
 
@@ -98,8 +98,8 @@ export const SETTING_GROUPS = [
     { key: "chip", label: "Chip", options: [{ value: "single", label: "One color" }, { value: "status", label: "By status" }], colorKey: "chipColor", colorWhen: "single" },
   ] },
   { name: "Spacing", rows: [
-    { key: "promptGap", label: "Prompt to reply", options: LINE_OPTIONS, unit: LINES_UNIT, isSlider: true },
-    { key: "gap", label: "Between turns", options: LINE_OPTIONS, unit: LINES_UNIT, isSlider: true },
+    { key: "promptGap", label: "Prompt to reply", options: LINE_OPTIONS, unit: LINES_UNIT },
+    { key: "gap", label: "Between turns", options: LINE_OPTIONS, unit: LINES_UNIT },
   ] },
 ];
 const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);

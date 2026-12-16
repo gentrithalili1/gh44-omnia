@@ -24,7 +24,7 @@ export type TurnClocks = { byRow: Record<string, number>; unclaimed: number[] }
 // The main loop's running turn: when it started (null between turns), the prompt it runs, whether
 // a step of it has landed in the transcript, the reply text the current step has streamed so far,
 // and the loading row's frame.
-export type RunningTurn = { startedAt: number | null; text: string; hasOutput: boolean; stream: string; frame: number }
+export type RunningTurn = { startedAt: number | null; text: string; hasText: boolean; stream: string; frame: number }
 
 declare module 'claude-code' {
   interface PluginState {

@@ -33,8 +33,8 @@ const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as co
 const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
 })
-const NO_TURN: RunningTurn = { startedAt: null, text: '', hasOutput: false, stream: '', frame: 0 }
-const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-3' })
+const NO_TURN: RunningTurn = { startedAt: null, text: '', hasText: false, stream: '', frame: 0 }
+const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-4' })
 // How often the streamed text so far is drawn.
 const STREAM_DRAW_MS = 120
 // Drawn before the engine's spinner line has said its word.
@@ -90,17 +90,20 @@ let keptClaims = 0
 // look. The mod's own files are read at start and on each poll; once they change, the pane says so.
 const CODE_FILES = ['hooks/register.tsx', 'hooks/conversation.js', 'hooks/agent-session.js'] as const
 const STALE_NOTICE = 'Agent session updated: run /reload-plugins to see the new look.'
-const STALE_NOTICE_MS = 3_600_000
+// A bar line lasts at most a minute: it comes back every STALE_REPEAT_MS until the pane reloads.
+const STALE_NOTICE_MS = 60_000
+const STALE_REPEAT_MS = 600_000
 let loadedCode: string | null = null
-let isStaleShown = false
+let staleShownAt: number | null = null
 
 async function checkCode($: EngineInterface) {
-  if (isStaleShown) return
+  const now = await $.clock.now()
+  if (staleShownAt !== null && now - staleShownAt < STALE_REPEAT_MS) return
   try {
     const code = (await Promise.all(CODE_FILES.map(file => $.fs.read(`${$.plugin.root}/${file}`)))).join('\n')
     if (loadedCode === null) loadedCode = code
     if (code === loadedCode) return
-    isStaleShown = true
+    staleShownAt = now
     $.ui.toast(STALE_NOTICE, { place: 'bar', key: 'stale-code', timeoutMs: STALE_NOTICE_MS })
   } catch {
     // Mid-reinstall the files are gone for a moment: the next poll reads them.
@@ -233,7 +236,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const now = await $.clock.now()
       spinnerWord = LOADING_WORD
-      await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasOutput: false, stream: '', frame: 0 }))
+      await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasText: false, stream: '', frame: 0 }))
     }
 
     return next(e)
@@ -267,7 +270,7 @@ export const register: Register = on => {
         await update($, turnAtom, running => ({ ...running, stream: drawn }))
       }
     } finally {
-      await update($, turnAtom, running => ({ ...running, stream: '', hasOutput: running.hasOutput || held.length > 0 }))
+      await update($, turnAtom, running => ({ ...running, stream: '', hasText: running.hasText || text.length > 0 }))
     }
   })
 
@@ -293,8 +296,9 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const promptBg = getPromptBackground(s)
     const replyBg = getReplyBackground(s)
-    // This prompt's turn runs and nothing of the reply has arrived: the reply block shows it loading.
-    const isLoading = turn.startedAt !== null && !turn.hasOutput && turn.text === e.props.text
+    // This prompt's turn runs and no reply text has arrived (tool rows may have): the loading row stays
+    // at the top of the reply block.
+    const isLoading = turn.startedAt !== null && !turn.hasText && turn.text === e.props.text
     const loading = getLoadingParts({ s, turn, now, word: spinnerWord })
     const ui = $.ui.resolve(e)
     const replyEdge = getReplyEdge(s)
@@ -461,7 +465,16 @@ export const register: Register = on => {
     })
   })
 
-  // The engine's line above the input while a turn runs. Until the reply's first row it stays empty:
+  // A running tool's (ctrl+b to run in background) line, inside the reply block under its call.
+  on('ui.render', { component: 'ToolProgress' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
+      return next(e)
+    }
+    const s = await read($, settingsAtom)
+    return bandRow({ ui: $.ui.resolve(e), edge: getReplyEdge(s), background: getReplyBackground(s), children: [await next(e)] })
+  })
+
+  // The engine's line above the input while a turn runs. Until the reply's first text it stays empty:
   // the loading row under the prompt says the same. Then a quiet line: the pulsing marker, the word
   // and the time so far.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
@@ -475,11 +488,11 @@ export const register: Register = on => {
     const turn = await read($, turnAtom)
     const now = await $.clock.now()
     const { Box, Text } = $.ui.resolve(e)
-    if (turn.startedAt !== null && !turn.hasOutput) {
+    if (turn.startedAt !== null && !turn.hasText) {
       return <Box height={0} />
     }
 
-    // After the reply's first rows: a later step's text so far, then the loading row, both in the
+    // After the reply's first text: a later step's text so far, then the loading row, both in the
     // reply band right under the transcript.
     const loading = getLoadingParts({ s, turn, now, word })
     const ui = $.ui.resolve(e)

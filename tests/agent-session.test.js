@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getDefaultSettings, getPresetId, getPresetSettings, sanitizeSettings, setSetting, parseSettingsFile, formatSettingsFile,
-  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS, MAX_LINES,
+  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
   unwrapMessage, parseChildReport, getChipColors, getToolSummary, getDividerText, formatDuration,
@@ -45,13 +45,10 @@ test("unknown keys and values fall back to the defaults; a bad value is not set"
   assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }), settings);
 });
 
-test("spacing is whole lines from 0 to the slider's max; a saved half line rounds up", () => {
+test("spacing is whole lines, 0 to 3; a saved half line rounds up", () => {
   const rows = SETTING_GROUPS.flatMap((g) => g.rows).filter((r) => r.unit === "lines");
   assert.deepEqual(rows.map((r) => r.key), ["promptGap", "gap"]);
-  for (const row of rows) {
-    assert.equal(row.isSlider, true);
-    assert.deepEqual(row.options.map((o) => o.value), Array.from({ length: MAX_LINES + 1 }, (_, n) => n));
-  }
+  for (const row of rows) assert.deepEqual(row.options.map((o) => o.value), [0, 1, 2, 3]);
   assert.deepEqual([sanitizeSettings({ gap: 2.5, promptGap: 0.5 }).gap, sanitizeSettings({ gap: 2.5, promptGap: 0.5 }).promptGap], [3, 1]);
   for (const id of PRESET_IDS) assert.deepEqual(sanitizeSettings(getPresetSettings(id)), getPresetSettings(id), id);
 });
@@ -111,14 +108,7 @@ test("the divider words the turn like the engine, with the time inline or on the
 const CHAIN = "const chain = new Proxy(function () {}, { get: (_t, key) => (key === 'then' ? undefined : () => chain), apply: () => chain });";
 const STUBS = {
   "gpui-kit": `data:text/javascript,${CHAIN} export const div = () => chain; export const svg = () => chain;`,
-  "gpui-base": `data:text/javascript,${CHAIN} export const h_flex = () => chain; export const v_flex = () => chain;
-    export const Slider = { new: () => chain }; export const SliderTrack = { new: () => chain };
-    export const SliderIndicator = { new: () => chain }; export const SliderThumb = { new: () => chain };
-    export const SliderState = { new: ({ value = 0 } = {}) => {
-      let current = value; const handlers = [];
-      return { value: () => current, set_value: (next) => { current = next; }, on: (_event, handler) => handlers.push(handler) > 0,
-        drag: (next) => { current = next; handlers.forEach((handler) => handler(next, { notify: () => {} })); } };
-    } };`,
+  "gpui-base": `data:text/javascript,${CHAIN} export const h_flex = () => chain; export const v_flex = () => chain;`,
   herdr: `data:text/javascript,${CHAIN}
     export const files = new Map();
     export const writes = [];
@@ -157,22 +147,6 @@ test("Session settings load the file, and each change is written whole, one save
   assert.equal(saved.divider, "full");
   assert.equal(saved.prompt, "block");
   assert.equal(getPresetId(saved), "custom");
-});
-
-test("dragging a spacing slider saves each whole step it reaches; a preset moves the knob", async () => {
-  herdrStub.files.set(FILE, formatSettingsFile(getPresetSettings("quiet")));
-  const view = new AgentSessionView({ openSettingSelect: () => {} });
-  await view.load(cx);
-  await new Promise((resolve) => setImmediate(resolve));
-  const writes = herdrStub.writes.length;
-  view.sliders.get("gap").drag(3);
-  view.sliders.get("gap").drag(3);
-  await view.saving;
-  assert.equal(herdrStub.writes.length, writes + 1, "the same step is not saved twice");
-  assert.equal(parseSettingsFile(herdrStub.files.get(FILE)).gap, 3);
-  view.save(getPresetSettings("balanced"));
-  view.groups();
-  assert.equal(view.sliders.get("gap").value(), getPresetSettings("balanced").gap);
 });
 
 test("Session settings draw for every preset and a custom mix", () => {

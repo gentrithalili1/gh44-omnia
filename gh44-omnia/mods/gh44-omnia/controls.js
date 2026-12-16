@@ -2,7 +2,7 @@
 // is a strip with its label (and an optional help line) on the left and its control on the right;
 // a holder strip adds a holder end in a tone. Presentational only: state lives in the views.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
 import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, SPINNER_ICON, SPINNER_PERIOD_MS, DISABLED_OPACITY } from "./ui.js";
 
@@ -19,10 +19,6 @@ const HOLDER_GLYPH_SIZE = 12;
 const ICON_BUTTON_SIZE = 22;
 const ICON_BUTTON_GLYPH = 14;
 const SEGMENT_HEIGHT = 28;
-const SLIDER_WIDTH = 160;
-const SLIDER_GROOVE = 4;
-const SLIDER_KNOB = 14;
-const SLIDER_VALUE_WIDTH = 16;
 // A clickable text or button's hover: a touch lighter.
 export const HOVER_OPACITY = 0.85;
 // A dialog's width: a form, or a long text to read.
@@ -215,22 +211,6 @@ export const segmented = ({ id, options, picked, layout = "hug", onPick }) => {
         .when(Boolean(o.iconName), (el) => el.child(svg(icon(o.iconName ?? "")).size(13).flex_none().text_color(isOn ? t.foreground : t.muted)))
         .child(o.label);
     }));
-};
-
-// A slider over a SliderState the view keeps, with its value beside it. GPUI moves the fill and the
-// knob; the view reads the value back from the state's change event.
-/** @param {{ id: string, state: import("gpui-base").SliderState, valueText: string }} params */
-export const slider = ({ id, state, valueText }) => {
-  const t = theme();
-  return h_flex().id(id).gap(10).items_center().flex_none()
-    .child(Slider.new(state).child(
-      SliderTrack.new(state).flex().items_center().h(SEGMENT_HEIGHT).w(SLIDER_WIDTH).cursor_pointer().child(
-        SliderIndicator.new(state).relative().w_full().h(SLIDER_GROOVE).rounded(SLIDER_GROOVE / 2).bg(t.border)
-          .range_style((fill) => fill.rounded(SLIDER_GROOVE / 2).bg(t.accent))
-          .child(SliderThumb.new(state).id(`${id}-thumb`).size(SLIDER_KNOB).rounded(SLIDER_KNOB / 2).bg(t.foreground).ml(-SLIDER_KNOB / 2)),
-      ),
-    ))
-    .child(div().w(SLIDER_VALUE_WIDTH).text_size(12).text_color(t.foreground).child(valueText));
 };
 
 // warning: works, but something failed (a check). off: not running.

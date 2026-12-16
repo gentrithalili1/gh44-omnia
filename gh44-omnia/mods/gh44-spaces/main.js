@@ -19,7 +19,7 @@ import { SHARED_KEYS } from "./stores.js";
 import { run, props, exec, hc, theme, settings, shared, setShared, watchFolder, window, layout, keys } from "herdr";
 import { listSpaces, listMachines, listPanes, listAgents, isDemo, getWorld } from "./live.js";
 import { getDemoGit } from "./demoWorld.js";
-import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo } from "./spaceOrder.js";
+import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, getWorktreeParents, getGoneRepo, getMissingMains } from "./spaceOrder.js";
 import { getSpaceSummaries } from "./spaceSummary.js";
 import { HUES, getNewSpaceColor, getHueFill } from "./spaceColors.js";
 import { getShortcutLabel } from "./shortcut.js";
@@ -177,6 +177,7 @@ export default class Spaces extends View {
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
     this.watching = new Map(); // local repos' pending folder watches
+    this.requestedMains = new Set(); // repo keys whose main checkout was opened for a worktree this run
     // Spaces made while this runs wait (at most a moment) for their git, so a
     // worktree appears under its repo instead of jumping there.
     this.shown = new Set(listSpaces().map((s) => s.id));
@@ -420,6 +421,13 @@ export default class Spaces extends View {
       }
     }
     return isAdded;
+  }
+
+  // A worktree's main checkout with no space open: opened once per run, so closing it sticks.
+  openMain({ key, folder, machine }) {
+    if (isDemo() || this.requestedMains.has(key)) return;
+    this.requestedMains.add(key);
+    run("space.new", { folder, machine: machine ?? "" });
   }
 
   // Spaces in order, each worktree space under its main checkout's. Reads only: syncOrder moves them.
@@ -731,7 +739,9 @@ export default class Spaces extends View {
     const gits = this.gitBySpace(sp, ps);
     const repos = Object.fromEntries(sp.map((s) => [s.id, gits.get(s.id)?.repo]).filter(([, repo]) => repo));
     if (JSON.stringify(repos) !== JSON.stringify(shared(SHARED_KEYS.spaceRepos) ?? {})) setShared(SHARED_KEYS.spaceRepos, repos);
-    const parents = getWorktreeParents({ spaces: sp.map((s) => { const g = gits.get(s.id); return { id: s.id, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; }) });
+    const links = sp.map((s) => { const g = gits.get(s.id); return { id: s.id, machine: s.machine ?? null, repo: g?.repo ?? null, linked: Boolean(g?.linked) }; });
+    const parents = getWorktreeParents({ spaces: links });
+    for (const main of getMissingMains({ spaces: links })) this.openMain(main);
     if (JSON.stringify(parents) !== JSON.stringify(shared(SHARED_KEYS.spaceParents) ?? {})) setShared(SHARED_KEYS.spaceParents, parents);
     const list = this.grouped(t, collapsed);
     fitRail("spaces", { px: HEADER_PX + list.length * RAIL_STEP + 6 });

@@ -70,6 +70,23 @@ export const getWorktreeParents = ({ spaces }) => {
   return Object.fromEntries(spaces.filter((s) => s.repo && s.linked && mainOf.has(s.repo)).map((s) => [s.id, /** @type {string} */ (mainOf.get(s.repo ?? ""))]));
 };
 
+// The main checkout folder of each linked worktree whose repo has no main checkout open as a space,
+// so Spaces can open it. `repo` is where()'s git key: [machine, git common dir]. Bare repos have no
+// .git folder to name a checkout, so they are skipped.
+/** @param {{ spaces: { machine: string | null, repo: string | null, linked: boolean }[] }} params @returns {{ key: string, folder: string, machine: string | null }[]} */
+export const getMissingMains = ({ spaces }) => {
+  const withMain = new Set(spaces.filter((s) => s.repo && !s.linked).map((s) => s.repo));
+  /** @type {Map<string, { key: string, folder: string, machine: string | null }>} */
+  const missing = new Map();
+  for (const s of spaces) {
+    if (!s.repo || !s.linked || withMain.has(s.repo) || missing.has(s.repo)) continue;
+    const common = JSON.parse(s.repo)[1];
+    if (!common.endsWith("/.git")) continue;
+    missing.set(s.repo, { key: s.repo, folder: common.slice(0, -"/.git".length), machine: s.machine });
+  }
+  return [...missing.values()];
+};
+
 // A gone space's repo when git never answered for it: Herdr puts a worktree at
 // <worktrees folder>/<repo name>/<folder>, so its parent folder names its checkout's repo.
 /** @param {{ path: string, machine: string | null, mains: { machine: string | null, name: string, repo: string }[] }} params @returns {string | null} */

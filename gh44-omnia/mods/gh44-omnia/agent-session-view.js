@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
-  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption,
+  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, getOption,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
@@ -99,7 +99,7 @@ export class AgentSessionView {
         options: row.options.map((o) => ({ id: String(o.value), label: o.label })),
         onPick: (value) => this.set({ key: row.key, value: row.options.find((o) => String(o.value) === value)?.value }),
       });
-    if (!colorKey || !isColorShown({ settings: s, row })) return main;
+    if (!colorKey) return main;
     return h_flex().gap(6).items_center()
       .child(main)
       .child(this.select({ id: String(colorKey), title: `${groupName} ${COLOR_TITLE.toLowerCase()}`, key: colorKey, options: PALETTE, getMark: getColorMark }));

@@ -42,8 +42,9 @@ export const parseChildReport = (body) => {
   return { name: match[1], id: match[2], status: /** @type {ChildStatus} */ (match[3]), summary: match[4].trim() };
 };
 
-/** @param {{ chip: "single" | "status", chipHex: string, status: ChildStatus }} params */
-export const getChipColors = ({ chip, chipHex, status }) => ({ background: chip === "single" ? chipHex : STATUS_COLORS[status], text: CHIP_TEXT });
+// A child report's chip takes its status color: done green, blocked amber, needs-permission red.
+/** @param {ChildStatus} status */
+export const getChipColors = (status) => ({ background: STATUS_COLORS[status], text: CHIP_TEXT });
 
 // "3s", "1m 4s", "1h 2m", as the engine words a turn.
 /** @param {number} ms */

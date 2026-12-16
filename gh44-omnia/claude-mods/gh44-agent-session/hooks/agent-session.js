@@ -12,7 +12,6 @@ export const SETTINGS_VERSION = 1;
  * @typedef {{
  *   prompt: string, color: ColorId, promptBg: BackgroundId, promptEdge: "off" | "on",
  *   reply: string, replyColor: ColorId, tint: BackgroundId, replyEdge: "off" | "on", time: "inline" | "right",
- *   chip: "single" | "status", chipColor: ColorId,
  *   agents: "off" | "on", notices: "off" | "on", toolFirst: "off" | "on",
  *   promptGap: number, gap: number,
  * }} AgentSessionSettings
@@ -21,7 +20,7 @@ export const SETTINGS_VERSION = 1;
 /** @typedef {{ value: string | number, label: string, glyph?: string, hex?: string }} SettingOption */
 /**
  * @typedef {{
- *   key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string,
+ *   key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings,
  *   isMarker?: boolean, unit?: string, help?: string,
  * }} SettingRow
  */
@@ -105,9 +104,6 @@ export const SETTING_GROUPS = [
     { key: "replyEdge", label: "Edge", options: ON_OFF },
     { key: "time", label: "Time", options: [{ value: "inline", label: "Inline" }, { value: "right", label: "Right" }] },
   ] },
-  { name: "Child messages", rows: [
-    { key: "chip", label: "Chip", options: [{ value: "single", label: "One color" }, { value: "status", label: "By status" }], colorKey: "chipColor", colorWhen: "single" },
-  ] },
   { name: "Other rows", rows: [
     { key: "agents", label: "Agent messages", help: "Child reports, lead, peer and teammate messages", options: ON_OFF },
     { key: "notices", label: "Notices", help: "Background commands, task notifications", options: ON_OFF },
@@ -123,15 +119,15 @@ const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
   quiet: { name: "Quiet", settings: {
-    tint: "none", promptBg: "none", promptEdge: "off", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal",
+    tint: "none", promptBg: "none", promptEdge: "off", time: "inline", prompt: "chevron", color: "accent",
     reply: "dot", replyColor: "neutral", replyEdge: "off", agents: "on", notices: "off", toolFirst: "on", promptGap: 1, gap: 2,
   } },
   balanced: { name: "Balanced", settings: {
-    tint: "faint", promptBg: "soft", promptEdge: "on", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal",
+    tint: "faint", promptBg: "soft", promptEdge: "on", time: "inline", prompt: "chevron", color: "accent",
     reply: "dot", replyColor: "slate", replyEdge: "on", agents: "on", notices: "on", toolFirst: "on", promptGap: 1, gap: 1,
   } },
   clear: { name: "Clear", settings: {
-    tint: "soft", promptBg: "accent", promptEdge: "off", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal",
+    tint: "soft", promptBg: "accent", promptEdge: "off", time: "right", prompt: "block", color: "blue",
     reply: "diamond", replyColor: "violet", replyEdge: "off", agents: "on", notices: "on", toolFirst: "on", promptGap: 1, gap: 1,
   } },
 };
@@ -144,18 +140,8 @@ const SETTING_KEYS = [...ROWS.map((r) => r.key), ...ROWS.flatMap((r) => (r.color
 /** @returns {AgentSessionSettings} */
 export const getDefaultSettings = () => ({ ...PRESETS[DEFAULT_PRESET].settings });
 
-// A color key counts only while its row shows the color: chipColor only while the chip uses one color.
-/** @param {{ settings: AgentSessionSettings, row: SettingRow }} params */
-export const isColorShown = ({ settings, row }) => Boolean(row.colorKey) && (!row.colorWhen || settings[row.key] === row.colorWhen);
-
-/** @param {{ settings: AgentSessionSettings, key: keyof AgentSessionSettings }} params */
-const isActive = ({ settings, key }) => {
-  const row = ROWS.find((r) => r.colorKey === key);
-  return !row || isColorShown({ settings, row });
-};
-
 /** @param {AgentSessionSettings} settings @returns {PresetId | "custom"} */
-export const getPresetId = (settings) => PRESET_IDS.find((id) => SETTING_KEYS.every((key) => !isActive({ settings, key }) || PRESETS[id].settings[key] === settings[key])) ?? "custom";
+export const getPresetId = (settings) => PRESET_IDS.find((id) => SETTING_KEYS.every((key) => PRESETS[id].settings[key] === settings[key])) ?? "custom";
 
 /** @param {unknown} value @param {keyof AgentSessionSettings} key */
 const isValid = (value, key) => {

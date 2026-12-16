@@ -11,8 +11,6 @@ export type AgentSessionSettings = {
   tint: BackgroundId
   replyEdge: 'off' | 'on'
   time: 'inline' | 'right'
-  chip: 'single' | 'status'
-  chipColor: ColorId
   agents: 'off' | 'on'
   notices: 'off' | 'on'
   toolFirst: 'off' | 'on'

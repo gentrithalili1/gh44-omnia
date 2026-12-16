@@ -574,7 +574,7 @@ export const register: Register = on => {
     const message = unwrapMessage(e.props.text)
     const report = parseChildReport(message.body)
     if (report) {
-      const status = getChipColors({ chip: s.chip, chipHex: getColorHex(s.chipColor), status: report.status })
+      const status = getChipColors(report.status)
       const chip = getOtherRowChip(status)
       return otherTurnRow({
         isShown: s.agents === 'on',

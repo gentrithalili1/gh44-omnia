@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getDefaultSettings, getPresetId, getPresetSettings, sanitizeSettings, setSetting, parseSettingsFile, formatSettingsFile,
-  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS, getOtherRowChip,
+  getPromptBackground, getReplyBackground, mixColors, getSettingsPath, SETTING_GROUPS, PRESET_IDS, getOtherRowChip,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
   unwrapMessage, parseChildReport, getOtherMessageText, getChipColors, getToolSummary, getDividerText, formatDuration,
@@ -24,13 +24,12 @@ test("the defaults are Balanced, and each preset is told apart from a custom mix
   assert.equal(getPresetId(setSetting({ settings: getPresetSettings("quiet"), key: "time", value: "right" })), "custom");
 });
 
-test("the chip's color counts only while the chip uses one color", () => {
-  const byStatus = getPresetSettings("balanced");
-  assert.equal(getPresetId({ ...byStatus, chipColor: "pink" }), "balanced");
-  assert.equal(getPresetId({ ...getPresetSettings("quiet"), chipColor: "pink" }), "custom");
-  const chipRow = SETTING_GROUPS.flatMap((g) => g.rows).find((r) => r.key === "chip");
-  assert.equal(isColorShown({ settings: byStatus, row: chipRow }), false);
-  assert.equal(isColorShown({ settings: { ...byStatus, chip: "single" }, row: chipRow }), true);
+test("the child chip always takes its status color; a saved chip setting is dropped", () => {
+  assert.equal("Child messages" in Object.fromEntries(SETTING_GROUPS.map((g) => [g.name, g])), false);
+  const saved = sanitizeSettings({ ...getPresetSettings("balanced"), chip: "single", chipColor: "pink" });
+  assert.equal("chip" in saved, false);
+  assert.equal("chipColor" in saved, false);
+  assert.equal(getPresetId(saved), "balanced");
 });
 
 test("unknown keys and values fall back to the defaults; a bad value is not set", () => {
@@ -101,9 +100,8 @@ test("an hc message names its innermost sender; a child report becomes id, statu
   assert.equal(parseChildReport("[omnia] child x (t1) needs-permission: Bash prompt").status, "needs-permission");
 });
 
-test("the chip takes its status color, or the one color picked", () => {
-  assert.equal(getChipColors({ chip: "status", chipHex: "#4fc1c9", status: "blocked" }).background, "#e5a54b");
-  assert.equal(getChipColors({ chip: "single", chipHex: "#4fc1c9", status: "blocked" }).background, "#4fc1c9");
+test("the chip takes its status color", () => {
+  assert.deepEqual(["done", "blocked", "needs-permission"].map((status) => getChipColors(status).background), ["#4eba65", "#e5a54b", "#e2716b"]);
 });
 
 test("a finished tool group reads as one quiet line; a running or failed one keeps the engine's rows", () => {
@@ -173,7 +171,7 @@ test("Session settings draw for every preset and a custom mix", () => {
     view.settings = getPresetSettings(id);
     assert.equal(view.groups().length, SETTING_GROUPS.length + 1);
   }
-  view.settings = { ...getPresetSettings("quiet"), chip: "single", replyEdge: "on" };
+  view.settings = { ...getPresetSettings("quiet"), replyEdge: "on" };
   assert.equal(view.groups().length, SETTING_GROUPS.length + 1);
 });
 

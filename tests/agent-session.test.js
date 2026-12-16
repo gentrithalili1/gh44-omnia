@@ -129,6 +129,7 @@ const STUBS = {
     export const files = new Map();
     export const writes = [];
     export const theme = () => new Proxy({}, { get: () => '#000000' });
+    export const fonts = () => []; export const settings = () => ({});
     export const props = () => ({}); export const closeOverlay = () => {}; export const notify = () => {};
     export const appHome = () => '/app';
     export const exec = async () => ({ code: 0, stdout: '', stderr: '' });

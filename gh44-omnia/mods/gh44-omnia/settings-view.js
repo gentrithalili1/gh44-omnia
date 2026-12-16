@@ -30,7 +30,7 @@ import {
 /** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId} InputId */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
-/** @typedef {{ value: string, label: string }} SelectOption */
+/** @typedef {{ value: string, label: string, mark?: import("./controls.js").OptionMark }} SelectOption */
 /**
  * @typedef {{
  *   login: string | null,
@@ -111,7 +111,7 @@ export class SettingsView {
    *   onLinearKeyChange: (cx: import("gpui-kit").Context) => void,
    *   reloadRepoSkills: (cx: import("gpui-kit").Context) => void,
    *   focusPanel: () => void,
-   *   openSelect: (params: { store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, anchor?: import("./ui.js").Anchor | null }) => void,
+   *   openSelect: (params: { store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, isPlain?: boolean, anchor?: import("./ui.js").Anchor | null }) => void,
    *   openCaseEditor: (params: { tab: SkillTab, situation: Situation }) => void,
    *   getCaseMatches: (params: { tab: SkillTab, situation: Situation }) => { count: number, refs: string[] } | null,
    *   getGroupOptions: () => SelectOption[],
@@ -205,10 +205,10 @@ export class SettingsView {
     }
   }
 
-  /** @param {{ store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, anchor: import("./ui.js").Anchor | null, apply: (value: unknown) => void }} params */
-  openSettingSelect({ store, title, value, options, isMulti = false, anchor, apply }) {
+  /** @param {{ store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, isPlain?: boolean, anchor: import("./ui.js").Anchor | null, apply: (value: unknown) => void }} params */
+  openSettingSelect({ store, title, value, options, isMulti = false, isPlain = false, anchor, apply }) {
     this.openSelects.set(store, apply);
-    this.openSelect({ store, title, value, options, isMulti, anchor });
+    this.openSelect({ store, title, value, options, isMulti, isPlain, anchor });
   }
 
   // Which of the view's inputs has the keyboard, so the panel's own keys stay off while typing.

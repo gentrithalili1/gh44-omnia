@@ -107,13 +107,30 @@ export const getPickedText = (labels) => (labels.length === 0
   ? { text: "None picked", more: 0, isEmpty: true }
   : { text: labels[0], more: labels.length - 1, isEmpty: false });
 
+// An option's mark before its label: a color dot, or a glyph drawn in its color.
+/** @typedef {{ kind: "dot", color: string } | { kind: "glyph", text: string, color: string }} OptionMark */
+const DOT_SIZE = 10;
+const MARK_GLYPH_SIZE = 13;
+/** @param {OptionMark} mark */
+export const optionMark = (mark) => {
+  switch (mark.kind) {
+    case "dot": return div().size(DOT_SIZE).flex_none().rounded(DOT_SIZE / 2).border(1).border_color(theme().input).bg(mark.color);
+    case "glyph": return div().w(MARK_GLYPH_SIZE).flex_none().flex().justify_center().font_family(MONO_FONT).text_size(MARK_GLYPH_SIZE).text_color(mark.color).child(mark.text);
+    default: {
+      /** @type {never} */
+      const unknownMark = mark;
+      return unknownMark;
+    }
+  }
+};
+
 // A select, closed: its value (a multiselect: first pick + "+N") and a chevron. onOpen gets the
 // button's box, so the menu opens under it.
 /**
- * @param {{ id: string, text: string, more?: number, isEmpty?: boolean,
+ * @param {{ id: string, text: string, more?: number, isEmpty?: boolean, mark?: OptionMark | null,
  *   onOpen: (params: { anchor: import("./ui.js").Anchor | null }) => void }} params
  */
-export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) => {
+export const selectButton = ({ id, text, more = 0, isEmpty = false, mark = null, onOpen }) => {
   const t = theme();
   /** @type {import("./ui.js").Anchor | null} */
   let anchor = null;
@@ -121,6 +138,7 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
     .bg(t.background).cursor_pointer().hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (e) => { anchor = toAnchor(e); })
     .on_click((_e, cx) => { cx.stop_propagation(); onOpen({ anchor }); })
+    .when(mark !== null, (el) => el.child(optionMark(mark ?? { kind: "dot", color: t.input })))
     .child(div().min_w(0).truncate().text_size(12).text_color(isEmpty ? t.dim : t.foreground).child(text))
     .when(more > 0, (el) => el.child(div().flex_none().px(5).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(11).text_color(t.muted).child(`+${more}`)))
     .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted));

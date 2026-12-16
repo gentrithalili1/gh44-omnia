@@ -8,10 +8,11 @@ export const DIVIDER_COLOR: string
 export function unwrapMessage(text: string): { from: string | null; body: string }
 export function parseChildReport(body: string): ChildReport | null
 export function getChipColors(params: { chip: 'single' | 'status'; chipHex: string; status: ChildStatus }): { background: string; text: string }
-export function getSpacer(params: { lines: number; above: string | null; below: string | null }): {
-  blankRows: number
-  half: { glyph: string; color: string } | null
-}
+export type Half = string | null
+export type HalfRow = { glyph: ' ' | '▀' | '▄'; color: string | null; background: string | null }
+export function getHalvesAbove(params: { gap: number; band: Half }): Half[]
+export function getHalvesBelow(params: { promptGap: number; band: Half; replyBand: Half }): Half[]
+export function packHalves(halves: Half[]): HalfRow[]
 export function formatDuration(ms: number): string
 export function getToolSummary(calls: readonly GroupCall[]): string | null
 export function getDividerText(params: { word: string; durationMs: number; clock: string | null; time: 'inline' | 'right' }): {

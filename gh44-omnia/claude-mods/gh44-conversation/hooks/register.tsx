@@ -18,11 +18,14 @@ import {
   NOISE_COLOR,
   getChipColors,
   getDividerText,
-  getSpacer,
+  getHalvesAbove,
+  getHalvesBelow,
   getToolSummary,
+  packHalves,
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
+import type { Half } from './conversation.js'
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -40,6 +43,12 @@ const KEPT_CLOCKS = 500
 // Wider than any pane: a rule or half-block row is cut to the width it gets.
 const FILL_WIDTH = 512
 const SHORT_RULE_WIDTH = 6
+// Bands stop one column short of the right edge: Herdr paints a row that spans the whole width
+// into the terminal padding and the pane header.
+const BAND_GAP = 1
+// Text inside a band, and rows without one, start this far in.
+const ROW_INSET = 2
+const MARKER_WIDTH = 2
 const EDGE_GLYPH = '▎'
 const CHILD_GLYPH = '↳'
 const NOTICE_GLYPH = '●'
@@ -56,18 +65,20 @@ const formatClock = (ms: number) => {
 // The file as last read, so a poll that finds it unchanged does nothing.
 let settingsText: string | null = null
 let settingsMtime = -1
-
 // Set at session start: hub/agent-session.json in the Herdr app's folder.
 let settingsPath = ''
+// When each divider row's turn ended, by the row's requestId: claimed while drawing, kept in
+// clocksAtom by the next poll so a reload or a redraw shows the same time.
+const claimed = new Map<string, number>()
+let keptClaims = 0
 
 // Takes $ alone: the mod engine refuses $ inside an object.
 async function loadSettings($: EngineInterface) {
-  const path = settingsPath
   try {
-    const { mtimeMs } = await $.fs.stat(path)
+    const { mtimeMs } = await $.fs.stat(settingsPath)
     if (mtimeMs === settingsMtime) return
     settingsMtime = mtimeMs
-    const text = await $.fs.read(path)
+    const text = await $.fs.read(settingsPath)
     if (text === settingsText) return
     settingsText = text
     await update($, settingsAtom, () => parseSettingsFile(text))
@@ -76,14 +87,24 @@ async function loadSettings($: EngineInterface) {
   }
 }
 
+async function keepClaims($: EngineInterface) {
+  if (claimed.size === keptClaims) return
+  keptClaims = claimed.size
+  await update($, clocksAtom, clocks => ({
+    byRow: Object.fromEntries([...Object.entries(clocks.byRow), ...claimed].slice(-KEPT_CLOCKS)),
+    unclaimed: clocks.unclaimed,
+  }))
+}
+
 export const register: Register = on => {
-  // Divider rows given a turn's end since this module loaded; written to clocksAtom at each turn end.
-  const claimed = new Map<string, number>()
   on('session.start', async ($, e, next) => {
     const appHome = (await $.env.get('HERDR_APP_HOME')) ?? `${(await $.env.get('HOME')) ?? ''}/.config/herdr-app`
     settingsPath = getSettingsPath(appHome)
     await loadSettings($)
-    $.clock.every(POLL_MS, () => void loadSettings($))
+    $.clock.every(POLL_MS, () => {
+      void loadSettings($)
+      void keepClaims($)
+    })
 
     return next(e)
   })
@@ -91,7 +112,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const now = await $.clock.now()
     await update($, clocksAtom, clocks => ({
-      byRow: Object.fromEntries([...Object.entries(clocks.byRow), ...claimed].slice(-KEPT_CLOCKS)),
+      byRow: clocks.byRow,
       unclaimed: [...clocks.unclaimed.filter(at => now - at < CLAIM_WINDOW_MS), now],
     }))
 
@@ -107,40 +128,38 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const promptBg = getPromptBackground(s)
     const replyBg = getReplyBackground(s)
-    const fill = ({ glyph, color }: { glyph: string; color: string }) => (
-      <Box width="100%" height={1} overflow="hidden">
-        <Text color={color}>{glyph.repeat(FILL_WIDTH)}</Text>
+    const halfRows = (halves: Half[]) => (
+      <Box flexDirection="column" width="100%">
+        {packHalves(halves).map(row => (
+          <Box marginRight={BAND_GAP} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
+            <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
+          </Box>
+        ))}
       </Box>
     )
-    const spacer = ({ lines, above, below }: { lines: number; above: string | null; below: string | null }) => {
-      const gap = getSpacer({ lines, above, below })
-      return (
-        <Box flexDirection="column" width="100%">
-          {gap.blankRows > 0 ? <Box height={gap.blankRows} /> : null}
-          {gap.half ? fill(gap.half) : null}
-        </Box>
-      )
-    }
     const turnRow = ({ band, row }: { band: string | null; row: ReturnType<typeof Box> }) => (
       <Box flexDirection="column" width="100%">
-        {spacer({ lines: s.gap, above: null, below: band })}
+        {halfRows(getHalvesAbove({ gap: s.gap, band }))}
         {row}
-        {spacer({ lines: s.promptGap, above: band, below: replyBg })}
+        {halfRows(getHalvesBelow({ promptGap: s.promptGap, band, replyBand: replyBg }))}
+      </Box>
+    )
+    // A row of quiet words: a glyph, then the text wrapping under itself.
+    const quietRow = ({ glyph, lead, body }: { glyph: string; lead: string | null; body: string }) => (
+      <Box width="100%" flexDirection="row" paddingLeft={ROW_INSET} paddingRight={ROW_INSET}>
+        <Box flexShrink={0}>
+          <Text color={NOISE_COLOR}>
+            {glyph} {lead === null ? '' : `${lead} `}
+          </Text>
+        </Box>
+        <Box flexGrow={1}>
+          <Text color={lead === null ? NOISE_COLOR : undefined}>{body}</Text>
+        </Box>
       </Box>
     )
 
     if (e.props.origin.kind === 'task-notification') {
-      return turnRow({
-        band: null,
-        row: (
-          <Box width="100%" flexDirection="row">
-            <Text color={NOISE_COLOR}>{NOTICE_GLYPH} </Text>
-            <Box flexGrow={1}>
-              <Text color={NOISE_COLOR}>{e.props.text}</Text>
-            </Box>
-          </Box>
-        ),
-      })
+      return turnRow({ band: null, row: quietRow({ glyph: NOTICE_GLYPH, lead: null, body: e.props.text }) })
     }
 
     const message = unwrapMessage(e.props.text)
@@ -150,8 +169,10 @@ export const register: Register = on => {
       return turnRow({
         band: null,
         row: (
-          <Box width="100%" flexDirection="row">
-            <Text color={NOISE_COLOR}>{CHILD_GLYPH} </Text>
+          <Box width="100%" flexDirection="row" paddingLeft={ROW_INSET} paddingRight={ROW_INSET}>
+            <Box flexShrink={0}>
+              <Text color={NOISE_COLOR}>{CHILD_GLYPH} </Text>
+            </Box>
             <Box flexShrink={0}>
               <Text backgroundColor={chip.background} color={chip.text} bold>
                 {` ${report.id} ${report.status} `}
@@ -167,33 +188,28 @@ export const register: Register = on => {
     // Another agent's words: an hc message, or one the engine names a sender for (a teammate, a session).
     const sender = message.from ?? e.props.from?.name ?? null
     if (sender !== null) {
-      return turnRow({
-        band: null,
-        row: (
-          <Box width="100%" flexDirection="row">
-            <Box flexShrink={0}>
-              <Text color={NOISE_COLOR}>
-                {CHILD_GLYPH} {sender}{' '}
-              </Text>
-            </Box>
-            <Box flexGrow={1}>
-              <Text>{message.body}</Text>
-            </Box>
-          </Box>
-        ),
-      })
+      return turnRow({ band: null, row: quietRow({ glyph: CHILD_GLYPH, lead: sender, body: message.body }) })
     }
 
     const markerHex = getColorHex(s.color)
+    const isEdge = s.promptEdge === 'on'
     return turnRow({
       band: promptBg,
       row: (
-        <Box width="100%" flexDirection="row" backgroundColor={promptBg ?? undefined}>
-          {s.promptEdge === 'on' ? <Text color={markerHex}>{EDGE_GLYPH}</Text> : null}
-          <Text color={markerHex} bold>
-            {getOption({ options: PROMPT_MARKERS, value: s.prompt }).glyph}{' '}
-          </Text>
-          <Box flexGrow={1} paddingRight={1}>
+        <Box
+          marginRight={BAND_GAP}
+          flexDirection="row"
+          backgroundColor={promptBg ?? undefined}
+          paddingLeft={isEdge ? ROW_INSET - EDGE_GLYPH.length : ROW_INSET}
+          paddingRight={ROW_INSET - BAND_GAP}
+        >
+          {isEdge ? <Text color={markerHex}>{EDGE_GLYPH}</Text> : null}
+          <Box flexShrink={0} width={MARKER_WIDTH}>
+            <Text color={markerHex} bold>
+              {getOption({ options: PROMPT_MARKERS, value: s.prompt }).glyph}
+            </Text>
+          </Box>
+          <Box flexGrow={1}>
             <Text bold>{e.props.text}</Text>
           </Box>
         </Box>
@@ -208,19 +224,23 @@ export const register: Register = on => {
 
     const s = await read($, settingsAtom)
     const { Box, Text, Markdown } = $.ui.resolve(e)
-    const replyBg = getReplyBackground(s)
     const markerHex = getColorHex(s.replyColor)
     const glyph = getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? ''
 
     return (
-      <Box width="100%" flexDirection="row" backgroundColor={replyBg ?? undefined} paddingBottom={1}>
-        {s.replyEdge === 'on' ? (
-          <Box flexShrink={0} borderStyle="quote" borderColor={markerHex} />
-        ) : null}
-        <Box flexShrink={0} width={2}>
+      <Box
+        marginRight={BAND_GAP}
+        flexDirection="row"
+        backgroundColor={getReplyBackground(s) ?? undefined}
+        paddingLeft={ROW_INSET}
+        paddingRight={ROW_INSET - BAND_GAP}
+        paddingBottom={1}
+      >
+        {s.replyEdge === 'on' ? <Box flexShrink={0} borderStyle="quote" borderColor={markerHex} /> : null}
+        <Box flexShrink={0} width={MARKER_WIDTH}>
           <Text color={markerHex}>{e.props.isFirstOfReply ? glyph : ''}</Text>
         </Box>
-        <Box flexGrow={1} paddingRight={1}>
+        <Box flexGrow={1}>
           <Markdown text={e.props.text} />
         </Box>
       </Box>
@@ -239,8 +259,17 @@ export const register: Register = on => {
     const s = await read($, settingsAtom)
     const { Box, Text } = $.ui.resolve(e)
     return (
-      <Box width="100%" backgroundColor={getReplyBackground(s) ?? undefined} paddingLeft={2} paddingBottom={1}>
-        <Text color={NOISE_COLOR}>{summary}</Text>
+      <Box
+        marginRight={BAND_GAP}
+        flexDirection="row"
+        backgroundColor={getReplyBackground(s) ?? undefined}
+        paddingLeft={ROW_INSET + MARKER_WIDTH}
+        paddingRight={ROW_INSET - BAND_GAP}
+        paddingBottom={1}
+      >
+        <Box flexGrow={1}>
+          <Text color={NOISE_COLOR}>{summary}</Text>
+        </Box>
       </Box>
     )
   })
@@ -253,16 +282,17 @@ export const register: Register = on => {
     const s = await read($, settingsAtom)
     const clocks = await read($, clocksAtom)
     const now = await $.clock.now()
+    // The turn's end as the engine reported it; else when this row first drew, kept per row.
     let endedAt = claimed.get(e.requestId) ?? clocks.byRow[e.requestId] ?? null
     if (endedAt === null) {
       const claimedEnds = new Set(claimed.values())
-      endedAt = clocks.unclaimed.find(at => now - at < CLAIM_WINDOW_MS && !claimedEnds.has(at)) ?? null
-      if (endedAt !== null) claimed.set(e.requestId, endedAt)
+      endedAt = clocks.unclaimed.find(at => now - at < CLAIM_WINDOW_MS && !claimedEnds.has(at)) ?? now
+      claimed.set(e.requestId, endedAt)
     }
     const text = getDividerText({
       word: e.props.word,
       durationMs: e.props.durationMs,
-      clock: endedAt === null ? null : formatClock(endedAt),
+      clock: formatClock(endedAt),
       time: s.time,
     })
     const { Box, Text } = $.ui.resolve(e)
@@ -281,34 +311,34 @@ export const register: Register = on => {
         <Text color={NOISE_COLOR}>{text.right}</Text>
       </Box>
     ) : null
+    const replyBg = getReplyBackground(s)
+    // The last row of the reply band, then a half row that closes it.
+    const row = (children: ReturnType<typeof Box>[]) => (
+      <Box flexDirection="column" width="100%">
+        <Box
+          marginRight={BAND_GAP}
+          flexDirection="row"
+          backgroundColor={replyBg ?? undefined}
+          paddingLeft={ROW_INSET}
+          paddingRight={ROW_INSET - BAND_GAP}
+        >
+          {children}
+        </Box>
+        {replyBg ? (
+          <Box marginRight={BAND_GAP} height={1} overflow="hidden">
+            <Text color={replyBg}>{'▀'.repeat(FILL_WIDTH)}</Text>
+          </Box>
+        ) : null}
+      </Box>
+    )
 
     switch (s.divider) {
       case 'full':
-        return (
-          <Box width="100%" flexDirection="row">
-            {label}
-            {rule()}
-            {right}
-          </Box>
-        )
+        return row([label, rule(), ...(right ? [right] : [])])
       case 'short':
-        return (
-          <Box width="100%" flexDirection="row">
-            {label}
-            {rule(SHORT_RULE_WIDTH)}
-            <Box flexGrow={1} />
-            {right}
-          </Box>
-        )
+        return row([label, rule(SHORT_RULE_WIDTH), <Box flexGrow={1} />, ...(right ? [right] : [])])
       case 'center':
-        return (
-          <Box width="100%" flexDirection="row">
-            {rule()}
-            {label}
-            {rule()}
-            {right}
-          </Box>
-        )
+        return row([rule(), label, rule(), ...(right ? [right] : [])])
       default: {
         const unknown: never = s.divider
         return unknown

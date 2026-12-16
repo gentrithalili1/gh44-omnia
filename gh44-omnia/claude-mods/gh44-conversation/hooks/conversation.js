@@ -34,16 +34,47 @@ export const parseChildReport = (body) => {
 /** @param {{ chip: "single" | "status", chipHex: string, status: ChildStatus }} params */
 export const getChipColors = ({ chip, chipHex, status }) => ({ background: chip === "single" ? chipHex : STATUS_COLORS[status], text: CHIP_TEXT });
 
-// A gap of whole and half lines. A terminal row can't be split, so half a line is a row of half
-// blocks painted in the band it touches: ▄ in the band below, else ▀ in the band above. With no
-// band on either side it rounds up to a whole blank row.
-/** @param {{ lines: number, above: string | null, below: string | null }} params */
-export const getSpacer = ({ lines, above, below }) => {
-  const whole = Math.floor(lines);
-  if (lines === whole) return { blankRows: whole, half: null };
-  if (below) return { blankRows: whole, half: { glyph: "▄", color: below } };
-  if (above) return { blankRows: whole, half: { glyph: "▀", color: above } };
-  return { blankRows: whole + 1, half: null };
+// The rows between bands are built from half rows: a list of colors, top to bottom, null for the
+// terminal's own background. Two halves make one row: ▀ or ▄ in the colored half, a colored blank
+// when both match. A band's padding is one half row of its color.
+/** @typedef {string | null} Half */
+/** @typedef {{ glyph: " " | "▀" | "▄", color: string | null, background: string | null }} HalfRow */
+
+/** @param {{ color: Half, count: number }} params @returns {Half[]} */
+const repeatHalf = ({ color, count }) => Array.from({ length: Math.round(count) }, () => color);
+
+// Above a prompt: the gap between turns, then the prompt band's top padding. An odd count gets one
+// more blank half at the top, so the prompt starts on a whole row.
+/** @param {{ gap: number, band: Half }} params @returns {Half[]} */
+export const getHalvesAbove = ({ gap, band }) => {
+  const halves = [...repeatHalf({ color: null, count: gap * 2 }), ...(band ? [band] : [])];
+  return halves.length % 2 ? [null, ...halves] : halves;
+};
+
+// Below a prompt: the band's bottom padding, the prompt-to-reply gap, then the reply band's top
+// padding, so the gap comes before whatever row follows (a tool row or the reply). An odd count
+// gets one more blank half in the gap.
+/** @param {{ promptGap: number, band: Half, replyBand: Half }} params @returns {Half[]} */
+export const getHalvesBelow = ({ promptGap, band, replyBand }) => {
+  const top = band ? [band] : [];
+  const gap = repeatHalf({ color: null, count: promptGap * 2 });
+  const bottom = replyBand ? [replyBand] : [];
+  const isOdd = (top.length + gap.length + bottom.length) % 2 === 1;
+  return [...top, ...gap, ...(isOdd ? [null] : []), ...bottom];
+};
+
+/** @param {Half[]} halves @returns {HalfRow[]} */
+export const packHalves = (halves) => {
+  /** @type {HalfRow[]} */
+  const rows = [];
+  for (let i = 0; i < halves.length; i += 2) {
+    const top = halves[i];
+    const bottom = halves[i + 1] ?? null;
+    if (top === bottom) rows.push({ glyph: " ", color: null, background: top });
+    else if (top === null) rows.push({ glyph: "▄", color: bottom, background: null });
+    else rows.push({ glyph: "▀", color: top, background: bottom });
+  }
+  return rows;
 };
 
 // "3s", "1m 4s", "1h 2m", as the engine words a turn.

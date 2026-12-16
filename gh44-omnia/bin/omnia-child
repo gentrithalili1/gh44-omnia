@@ -11,8 +11,10 @@
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
 #   --notify-lead               send a new lead its brief with hc send (Omnia started the child, not the lead)
 # The child types a one-line alert into this agent when a turn ends (omnia-alert).
-# Give the task here, so it is the first message. Prints the child's address (t7): follow it with
-# hc read, hc wait and hc send. It keeps running when its parent ends.
+# Give the task here, so it is the first message. Each child gets a number under its lead (1, 2,
+# 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Child <n> · <name>
+# (<address>)" on stderr, then the child's address (t7): follow it with hc read, hc wait and hc send.
+# It keeps running when its parent ends.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -68,6 +70,11 @@ read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
   'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
 
+# Its number under this lead: 1, 2, 3..., never reused. The lead's omnia.children label counts the
+# children it started; the child keeps its own as omnia.n. Its pane is titled "<n> · <name>".
+n=$(( $(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.children"] // "0" | tonumber? // 0' 2> /dev/null || echo 0) + 1 ))
+hc label "$parent" "omnia.children=$n" > /dev/null 2>&1 || printf 'Could not count the children of %s\n' "$parent" >&2
+
 # The child alerts its lead when a turn ends or it waits on a permission (omnia-alert).
 here=$(dirname "$(readlink -f "$0")")
 alert=$(jq -nc --arg c "\"$here/omnia-alert\"" \
@@ -77,13 +84,19 @@ cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
 [ -n "$task" ] && cmd+=(-- "$task")
-args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab")
+args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab" --label "omnia.n=$n")
 [ -n "$name" ] && args+=(--name "$name")
 # Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in
 # one row of equal widths below it now, and its watcher again whenever one opens or ends.
 nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
 "$here/omnia-row" "$parent" "$address" || printf 'Could not lay out the tab of %s\n' "$parent" >&2
+# The pane title, after omnia-row waited for the pane (its layout keeps the title).
+label="$n · ${name:-$address}"
+pane=$(herdr-app ls | jq -r --arg a "$address" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $a) | .pane) // ""')
+if [ -z "$pane" ] || ! herdr-app do pane.rename --pane "$pane" --name "$label" > /dev/null 2>&1; then
+  printf 'Could not title the pane of %s\n' "$address" >&2
+fi
 # A lead for good: it keeps its crown in the sidebar, even when no agent is under it.
 hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %s as a lead\n' "$parent" >&2
 
@@ -94,9 +107,10 @@ if [ "$is_first" = true ]; then
   if [ "$is_notify" = 1 ]; then
     hc send "$parent" "$brief
 
-Omnia just started your first child, $address${name:+ ($name)}." > /dev/null || printf 'Could not send the lead brief to %s\n' "$parent" >&2
+Omnia just started your first child, $label ($address)." > /dev/null || printf 'Could not send the lead brief to %s\n' "$parent" >&2
   else
     printf '%s\n' "$brief" >&2
   fi
 fi
+printf 'Child %s (%s)\n' "$label" "$address" >&2
 printf '%s\n' "$address"

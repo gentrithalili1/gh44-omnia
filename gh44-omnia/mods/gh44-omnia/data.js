@@ -64,6 +64,8 @@ export const scrollToPrompt = pick(context.scrollToPrompt, () => ({ status: /** 
 export const openLink = pick(context.openLink, async () => true);
 // Demo mode types nothing into a real agent.
 export const runInAgent = pick(context.runInAgent, async () => ({ status: /** @type {const} */ ("success") }));
+// Demo mode sends no review into a real agent either.
+export const sendToAgent = pick(context.sendToAgent, async () => ({ status: /** @type {const} */ ("success") }));
 
 // Settings: in demo mode they read made-up accounts, and every write is refused, so the real
 // keys and On-call config stay as they are.

@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDiff, filterFiles, filterPaths, readEditedFiles, nextAgent, countBlocks, needsRejectConfirm } from "../gh44-omnia/mods/gh44-omnia/review/state.js";
+import {
+  parseDiff, filterFiles, filterPaths, readEditedFiles, nextAgent, countBlocks, needsRejectConfirm, toAnchor, isOutdated, placeDrafts, toRowKey,
+  toReviewMessage, pickReviewSend, settleReviewSend, getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge,
+  locateAnchor,
+} from "../gh44-omnia/mods/gh44-omnia/review/state.js";
 
 // Recorded with git in a repo of three tracked files and one new one: app.js has one hunk with two
 // change blocks (b -> B, e -> E1 E2), pnpm-lock.yaml one line, src/old.js lost its last line, and
@@ -87,4 +91,176 @@ test("new files to read: the edited ones (all with All files on or no transcript
   assert.deepEqual(filterPaths({ paths, edited: ["src/new.js"], isAll: false, ignore }), ["src/new.js"]);
   assert.deepEqual(filterPaths({ paths, edited: ["src/new.js"], isAll: true, ignore }), ["src/new.js", "notes.md"]);
   assert.deepEqual(filterPaths({ paths, edited: null, isAll: false, ignore }), ["src/new.js", "notes.md"]);
+});
+
+// app.js in the worktree after the recorded diff: a B c d E1 E2 f g h.
+const APP_WORKTREE = "a\nB\nc\nd\nE1\nE2\nf\ng\nh\n";
+
+/** @param {{ file: import("../gh44-omnia/mods/gh44-omnia/review/state.js").DiffFile, kind: string, text: string }} params */
+const rowOf = ({ file, kind, text }) => file.hunks.flatMap((h) => h.rows).find((r) => r.kind === kind && r.text === text);
+
+test("a shift-click range anchors to the new file's lines, - rows left out, either click order; a - row anchors to the old line", () => {
+  const app = parseDiff(WORKTREE_DIFF)[0];
+  const range = toAnchor({ file: app, from: rowOf({ file: app, kind: " ", text: "c" }), to: rowOf({ file: app, kind: "+", text: "E2" }) });
+  assert.deepEqual(range, { path: "app.js", side: "new", start: 3, end: 6, lines: ["c", "d", "E1", "E2"] });
+  assert.deepEqual(toAnchor({ file: app, from: rowOf({ file: app, kind: "+", text: "E2" }), to: rowOf({ file: app, kind: " ", text: "c" }) }), range);
+  const removed = rowOf({ file: app, kind: "-", text: "e" });
+  assert.deepEqual(toAnchor({ file: app, from: removed, to: removed }), { path: "app.js", side: "old", start: 5, end: 5, lines: ["e"] });
+  // A removed line's range stays on its block's - rows.
+  assert.deepEqual(toAnchor({ file: app, from: removed, to: rowOf({ file: app, kind: " ", text: "h" }) }), { path: "app.js", side: "old", start: 5, end: 5, lines: ["e"] });
+});
+
+test("a draft is outdated once its lines changed in the worktree or its - row left the diff; other lines changing or moving don't count", () => {
+  const app = parseDiff(WORKTREE_DIFF)[0];
+  const anchor = { path: "app.js", side: /** @type {const} */ ("new"), start: 3, end: 6, lines: ["c", "d", "E1", "E2"] };
+  assert.equal(isOutdated({ anchor, fileText: APP_WORKTREE, file: app }), false);
+  assert.equal(isOutdated({ anchor, fileText: APP_WORKTREE.replace("d\n", "D\n"), file: app }), true);
+  assert.equal(isOutdated({ anchor, fileText: "a\nB\nc\nd\nE1\nE2\nh\nf\nG\n", file: app }), false);
+  assert.equal(isOutdated({ anchor, fileText: null, file: app }), true);
+  // Not read yet: not outdated.
+  assert.equal(isOutdated({ anchor, fileText: undefined, file: app }), false);
+  const removed = { path: "app.js", side: /** @type {const} */ ("old"), start: 5, end: 5, lines: ["e"] };
+  assert.equal(isOutdated({ anchor: removed, fileText: APP_WORKTREE, file: app }), false);
+  const restored = parseDiff(WORKTREE_DIFF.replace("-e\n+E1\n+E2\n", " e\n"))[0];
+  assert.equal(isOutdated({ anchor: removed, fileText: APP_WORKTREE, file: restored }), true);
+  assert.equal(isOutdated({ anchor: removed, fileText: APP_WORKTREE, file: undefined }), true);
+});
+
+test("a draft shows under its last row; once that row left the diff it is listed under its file, or loose when the file is not shown", () => {
+  const files = parseDiff(WORKTREE_DIFF);
+  const onRow = { id: "d1", text: "why?", anchor: { path: "app.js", side: /** @type {const} */ ("new"), start: 3, end: 6, lines: ["c", "d", "E1", "E2"] } };
+  const gone = { id: "d2", text: "x", anchor: { path: "app.js", side: /** @type {const} */ ("new"), start: 40, end: 40, lines: ["z"] } };
+  const loose = { id: "d3", text: "y", anchor: { path: "gone.js", side: /** @type {const} */ ("new"), start: 1, end: 1, lines: ["q"] } };
+  const placed = placeDrafts({ drafts: [onRow, gone, loose], files });
+  assert.deepEqual(placed.byRow.get(toRowKey({ path: "app.js", side: "new", line: 6 }))?.map((d) => d.id), ["d1"]);
+  assert.deepEqual(placed.byFile.get("app.js")?.map((d) => d.id), ["d2"]);
+  assert.deepEqual(placed.loose.map((d) => d.id), ["d3"]);
+});
+
+/** @param {{ id: string, path: string, side: "new" | "old", start: number, lines: string[], text: string }} params */
+const draftOf = ({ id, path, side, start, lines, text }) => ({ id, text, anchor: { path, side, start, end: start + lines.length - 1, lines } });
+
+test("the review message lists path:line, the snippet and the comment per draft, then what was rejected; removed and outdated lines say so", () => {
+  const range = draftOf({ id: "d1", path: "app.js", side: "new", start: 3, lines: ["c", "d", "E1", "E2", "f", "g"], text: "Why two lines?" });
+  const removed = draftOf({ id: "d2", path: "app.js", side: "old", start: 5, lines: ["e"], text: "Keep e" });
+  const changed = draftOf({ id: "d3", path: "src/new.js", side: "new", start: 1, lines: ["new"], text: "Rename" });
+  const text = toReviewMessage({
+    branch: "feat/x",
+    drafts: [{ draft: range, isOutdated: false }, { draft: removed, isOutdated: false }, { draft: changed, isOutdated: true }],
+    rejected: [{ path: "pnpm-lock.yaml", line: 1, symbol: "" }, { path: "app.js", line: 2, symbol: "function go()" }],
+  });
+  assert.equal(text, [
+    "Review of your changes on feat/x:",
+    "",
+    "app.js:3-8",
+    "> c", "> d", "> E1", "> E2", "> f", "> …",
+    "Why two lines?",
+    "",
+    "app.js:5 (removed line)",
+    "> e",
+    "Keep e",
+    "",
+    "src/new.js:1 (outdated, line changed)",
+    "> new",
+    "Rename",
+    "",
+    "Rejected, don't redo:",
+    "- pnpm-lock.yaml:1",
+    "- app.js:2 function go()",
+    "",
+  ].join("\n"));
+  assert.equal(toReviewMessage({ branch: null, drafts: [{ draft: changed, isOutdated: false }], rejected: [] }), "Review of your changes:\n\nsrc/new.js:1\n> new\nRename\n");
+  // A removed line whose - row left the diff says both.
+  assert.equal(toReviewMessage({ branch: null, drafts: [{ draft: removed, isOutdated: true }], rejected: [] }), "Review of your changes:\n\napp.js:5 (removed line, outdated)\n> e\nKeep e\n");
+});
+
+test("Send to agent takes every draft and the rejected blocks not sent before; Send now takes only its comment, no rejected list", () => {
+  const drafts = [
+    draftOf({ id: "d1", path: "app.js", side: "new", start: 3, lines: ["c"], text: "a" }),
+    draftOf({ id: "d2", path: "app.js", side: "new", start: 4, lines: ["d"], text: "b" }),
+  ];
+  const rejected = [{ id: "r1", path: "app.js", line: 2, symbol: "", isSent: true }, { id: "r2", path: "app.js", line: 5, symbol: "", isSent: false }];
+  const all = pickReviewSend({ drafts, rejected, draftId: null });
+  assert.deepEqual(all.drafts.map((d) => d.id), ["d1", "d2"]);
+  assert.deepEqual(all.rejected.map((r) => r.id), ["r2"]);
+  const one = pickReviewSend({ drafts, rejected, draftId: "d2" });
+  assert.deepEqual(one.drafts.map((d) => d.id), ["d2"]);
+  assert.deepEqual(one.rejected, []);
+});
+
+test("a sent review clears its drafts and marks its rejected blocks sent; a failed send keeps both as they were", () => {
+  const drafts = [
+    draftOf({ id: "d1", path: "app.js", side: "new", start: 3, lines: ["c"], text: "a" }),
+    draftOf({ id: "d2", path: "app.js", side: "new", start: 4, lines: ["d"], text: "b" }),
+  ];
+  const rejected = [{ id: "r1", path: "app.js", line: 2, symbol: "", isSent: false }];
+  const sent = pickReviewSend({ drafts, rejected, draftId: "d1" });
+  assert.deepEqual(settleReviewSend({ drafts, rejected, sent, isSent: false }), { drafts, rejected });
+  const afterOne = settleReviewSend({ drafts, rejected, sent, isSent: true });
+  assert.deepEqual(afterOne.drafts.map((d) => d.id), ["d2"]);
+  assert.deepEqual(afterOne.rejected.map((r) => r.isSent), [false]);
+  const afterAll = settleReviewSend({ drafts, rejected, sent: pickReviewSend({ drafts, rejected, draftId: null }), isSent: true });
+  assert.deepEqual(afterAll.drafts, []);
+  assert.deepEqual(afterAll.rejected.map((r) => r.isSent), [true]);
+});
+
+test("a review goes at once to an idle or done agent, waits in the queue while it works, is held while it is blocked, and fails once it closed", () => {
+  assert.equal(getSendStep({ status: "idle" }), "send");
+  assert.equal(getSendStep({ status: "done" }), "send");
+  assert.equal(getSendStep({ status: "working" }), "queue");
+  assert.equal(getSendStep({ status: "blocked" }), "hold");
+  assert.equal(getSendStep({ status: null }), "fail");
+});
+
+test("queuing a review takes its drafts out and counts its rejected blocks as named; Cancel puts both back", () => {
+  const drafts = [
+    draftOf({ id: "d1", path: "app.js", side: "new", start: 3, lines: ["c"], text: "a" }),
+    draftOf({ id: "d2", path: "app.js", side: "new", start: 4, lines: ["d"], text: "b" }),
+  ];
+  const rejected = [{ id: "r1", path: "app.js", line: 2, symbol: "", isSent: false }];
+  const sent = pickReviewSend({ drafts, rejected, draftId: null });
+  const queued = settleReviewSend({ drafts, rejected, sent, isSent: true });
+  assert.deepEqual(queued.drafts, []);
+  // A draft added while it waits stays after the ones put back.
+  const later = draftOf({ id: "d3", path: "app.js", side: "new", start: 7, lines: ["f"], text: "c" });
+  const back = restoreReview({ drafts: [later], rejected: queued.rejected, sent });
+  assert.deepEqual(back.drafts.map((d) => d.id), ["d1", "d2", "d3"]);
+  assert.deepEqual(back.rejected, rejected);
+});
+
+// The recorded diff with app.js's lines shifted down by two lines added above its hunk (the same blocks, moved).
+const MOVED_DIFF = WORKTREE_DIFF.replace("@@ -1,8 +1,9 @@", "@@ -3,8 +3,9 @@");
+
+test("after a send, a block edited since is new and one that only moved is not; before the first send nothing is new", () => {
+  const files = parseDiff(WORKTREE_DIFF);
+  const seenKeys = new Set(files.flatMap((file) => file.blocks.map((block) => toBlockKey({ path: file.path, block }))));
+  assert.deepEqual(findNewBlocks({ files: parseDiff(MOVED_DIFF), seenKeys }), new Set());
+  const edited = parseDiff(WORKTREE_DIFF.replace("+E2", "+E3"));
+  assert.deepEqual([...findNewBlocks({ files: edited, seenKeys })], [edited[0].blocks[1].id]);
+  assert.deepEqual(findNewBlocks({ files: edited, seenKeys: null }), new Set());
+});
+
+test("the badge counts only the new blocks after a send; with none new, or before any send, it is the plain count", () => {
+  const files = parseDiff(WORKTREE_DIFF);
+  const seenKeys = new Set(files.flatMap((file) => file.blocks.map((block) => toBlockKey({ path: file.path, block }))));
+  assert.deepEqual(getReviewBadge({ files: parseDiff(WORKTREE_DIFF.replace("+E2", "+E3").replace("+two", "+three")), seenKeys }), { count: 2, isNew: true });
+  assert.deepEqual(getReviewBadge({ files, seenKeys }), { count: 5, isNew: false });
+  assert.deepEqual(getReviewBadge({ files, seenKeys: null }), { count: 5, isNew: false });
+});
+
+test("lines added above a draft move it with its text: one match keeps it current and placed on its new row; changed text or two matches make it outdated", () => {
+  const moved = parseDiff(MOVED_DIFF);
+  const shiftedText = `x\ny\n${APP_WORKTREE}`;
+  const range = { path: "app.js", side: /** @type {const} */ ("new"), start: 3, end: 6, lines: ["c", "d", "E1", "E2"] };
+  assert.deepEqual(locateAnchor({ anchor: range, fileText: shiftedText, file: moved[0] }), { anchor: { ...range, start: 5, end: 8 }, isOutdated: false });
+  assert.equal(isOutdated({ anchor: range, fileText: shiftedText, file: moved[0] }), false);
+  assert.equal(isOutdated({ anchor: range, fileText: shiftedText.replace("d\n", "D\n"), file: moved[0] }), true);
+  const single = { path: "app.js", side: /** @type {const} */ ("new"), start: 3, end: 3, lines: ["c"] };
+  assert.equal(isOutdated({ anchor: single, fileText: `c\nc\n${APP_WORKTREE.replace("c\n", "")}`, file: moved[0] }), true);
+  const draft = { id: "d1", text: "why?", anchor: single };
+  const placed = placeDrafts({ drafts: [draft], files: moved, fileTexts: { "app.js": shiftedText } });
+  assert.deepEqual(placed.byRow.get(toRowKey({ path: "app.js", side: "new", line: 5 }))?.map((d) => [d.id, d.anchor.start]), [["d1", 5]]);
+  // A removed line follows its - row when a block above it was staged.
+  const removed = { path: "app.js", side: /** @type {const} */ ("old"), start: 5, end: 5, lines: ["e"] };
+  assert.deepEqual(locateAnchor({ anchor: removed, fileText: undefined, file: moved[0] }), { anchor: { ...removed, start: 7, end: 7 }, isOutdated: false });
 });

@@ -380,15 +380,13 @@ export async function runHeadline({ key, inputHash, input }) {
 
 // ---------- run in the agent ----------
 
-// An Overview row's action: the agent's terminal takes the focus, then hc types the text and presses
-// Enter, without the clipboard. A busy agent queues it. hc types nothing while the agent needs you
-// (reason "blocked") or once its terminal is gone (reason "notFound").
-/**
- * @param {{ terminal: string, text: string }} params
- * @returns {Promise<{ status: "success" } | { status: "error", reason: import("./state.js").SendFailureReason, message: string }>}
- */
-export async function runInAgent({ terminal, text }) {
-  run("agent.focus", { terminal });
+// hc pastes the text into the agent's terminal and presses Enter, without the clipboard or the focus.
+// A busy agent queues it. hc types nothing while the agent needs you (reason "blocked") or once its
+// terminal is gone (reason "notFound").
+/** @typedef {{ status: "success" } | { status: "error", reason: import("./state.js").SendFailureReason, message: string }} SendResult */
+
+/** @param {{ terminal: string, text: string }} params @returns {Promise<SendResult>} */
+export async function sendToAgent({ terminal, text }) {
   try {
     const r = await hc(["send", "--json", terminal, text]);
     if (r.code === 0) return { status: "success" };
@@ -397,4 +395,11 @@ export async function runInAgent({ terminal, text }) {
   } catch (error) {
     return { status: "error", reason: "failed", message: toMessage(error) };
   }
+}
+
+// An Overview row's action: the agent's terminal takes the focus, then the text goes in (sendToAgent).
+/** @param {{ terminal: string, text: string }} params @returns {Promise<SendResult>} */
+export async function runInAgent({ terminal, text }) {
+  run("agent.focus", { terminal });
+  return sendToAgent({ terminal, text });
 }

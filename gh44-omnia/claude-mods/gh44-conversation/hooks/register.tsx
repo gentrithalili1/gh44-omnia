@@ -33,8 +33,8 @@ const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as co
 const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
 })
-const NO_TURN: RunningTurn = { startedAt: null, text: '', hasText: false, stream: '', frame: 0 }
-const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-4' })
+const NO_TURN: RunningTurn = { startedAt: null, text: '', hasText: false, stream: '', frame: 0, tail: null }
+const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-5' })
 // How often the streamed text so far is drawn.
 const STREAM_DRAW_MS = 120
 // Drawn before the engine's spinner line has said its word.
@@ -196,13 +196,39 @@ const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getCol
 
 // A reply row, as the AssistantMessage hook draws the finished one: the streamed text so far draws
 // the same, so the finished row takes its place without a jump.
-const replyRow = ({ ui, s, text, isFirst }: { ui: Ui; s: AgentSessionSettings; text: string; isFirst: boolean }) => {
+// The running reply's last transcript row: a tool call by its id, or a text step by its words. While
+// the turn runs that row closes the reply block with a padding row: the engine's line above the input
+// sits at the window's bottom on a short screen, away from the block.
+const getToolTail = (toolUseId: string) => `tool:${toolUseId}`
+const getTextTail = (text: string) => `text:${text.trim()}`
+const isTail = ({ turn, tail }: { turn: RunningTurn; tail: string }) => turn.startedAt !== null && turn.tail === tail
+
+// One empty row of the reply band: the running block's bottom padding.
+const closingRow = ({ ui, s }: { ui: Ui; s: AgentSessionSettings }) =>
+  bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), children: [<ui.Box key="pad" height={BAND_PADDING} />] })
+
+const replyRow = ({
+  ui,
+  s,
+  text,
+  isFirst,
+  paddingTop = PART_GAP,
+  paddingBottom = 0,
+}: {
+  ui: Ui
+  s: AgentSessionSettings
+  text: string
+  isFirst: boolean
+  paddingTop?: number
+  paddingBottom?: number
+}) => {
   const { Box, Text, Markdown } = ui
   return bandRow({
     ui,
     edge: getReplyEdge(s),
     background: getReplyBackground(s),
-    paddingTop: PART_GAP,
+    paddingTop,
+    paddingBottom,
     children: [
       <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
         <Text color={getColorHex(s.replyColor)}>
@@ -236,7 +262,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const now = await $.clock.now()
       spinnerWord = LOADING_WORD
-      await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasText: false, stream: '', frame: 0 }))
+      await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasText: false, stream: '', frame: 0, tail: null }))
     }
 
     return next(e)
@@ -249,6 +275,8 @@ export const register: Register = on => {
     if (e.agentId !== undefined) {
       return yield* next(e)
     }
+    // A call the step makes claims the tail before the step ends: its text then sits above that call.
+    const tailBefore = (await read($, turnAtom)).tail
     const stream = next(e)
     const held = []
     let text = ''
@@ -270,8 +298,23 @@ export const register: Register = on => {
         await update($, turnAtom, running => ({ ...running, stream: drawn }))
       }
     } finally {
-      await update($, turnAtom, running => ({ ...running, stream: '', hasText: running.hasText || text.length > 0 }))
+      await update($, turnAtom, running => ({
+        ...running,
+        stream: '',
+        hasText: running.hasText || text.length > 0,
+        tail: text.trim() && running.tail === tailBefore ? getTextTail(text) : running.tail,
+      }))
     }
+  })
+
+  // The running reply's last transcript row is the call the model just made, until its next text.
+  on('tool.call', async ($, e, next) => {
+    if (e.agentId === undefined && e.tool_use_id !== undefined) {
+      const tail = getToolTail(e.tool_use_id)
+      // Drawing only: a failed write must never fail the call.
+      await update($, turnAtom, running => (running.startedAt === null ? running : { ...running, tail })).catch(() => undefined)
+    }
+    return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -317,7 +360,13 @@ export const register: Register = on => {
       ],
     })
     // Under the running prompt until its reply's first row arrives: the text so far, else the loading row.
-    const pendingRow = turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow
+    // While nothing follows it in the transcript it is the block's last row: a padding row closes it.
+    const pendingRow = (
+      <Box flexDirection="column" width="100%">
+        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow}
+        {turn.tail === null ? closingRow({ ui, s }) : null}
+      </Box>
+    )
     // The gap between turns, the row, then the prompt-to-reply gap before whatever follows.
     const turnRow = (row: Node) => (
       <Box flexDirection="column" width="100%">
@@ -401,7 +450,9 @@ export const register: Register = on => {
     }
 
     const s = await read($, settingsAtom)
-    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply })
+    const turn = await read($, turnAtom)
+    const paddingBottom = isTail({ turn, tail: getTextTail(e.props.text) }) ? BAND_PADDING : 0
+    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply, paddingBottom })
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -409,15 +460,17 @@ export const register: Register = on => {
       return next(e)
     }
     const s = await read($, settingsAtom)
+    const turn = await read($, turnAtom)
+    const isLast = e.props.calls.some(call => call.tool_use_id !== undefined && isTail({ turn, tail: getToolTail(call.tool_use_id) }))
+    const paddingBottom = isLast ? BAND_PADDING : 0
     const summary = e.props.isActive || e.props.isCallsOnly === false ? null : getToolSummary(e.props.calls)
-    // A running or failed group keeps the engine's rows, inside the reply band. While it runs it is the
-    // block's last row: a padding row closes the block, as the divider's does once the reply ends.
+    // A running or failed group keeps the engine's rows, inside the reply band.
     if (summary === null) {
       return bandRow({
         ui: $.ui.resolve(e),
         edge: getReplyEdge(s),
         background: getReplyBackground(s),
-        paddingBottom: e.props.isActive ? BAND_PADDING : 0,
+        paddingBottom,
         children: [await next(e)],
       })
     }
@@ -429,6 +482,7 @@ export const register: Register = on => {
       edge: getReplyEdge(s),
       background: getReplyBackground(s),
       paddingTop: PART_GAP,
+      paddingBottom,
       children: [
         <Box key="body" flexGrow={1} paddingLeft={MARKER_WIDTH}>
           <Text color={NOISE_COLOR}>{summary}</Text>
@@ -444,11 +498,13 @@ export const register: Register = on => {
       return next(e)
     }
     const s = await read($, settingsAtom)
+    const turn = await read($, turnAtom)
     // The engine leads the row with its blank line: the one every part of the reply starts with.
     return bandRow({
       ui: $.ui.resolve(e),
       edge: getReplyEdge(s),
       background: getReplyBackground(s),
+      paddingBottom: isTail({ turn, tail: getToolTail(e.props.tool_use_id) }) ? BAND_PADDING : 0,
       children: [await next(e)],
     })
   })
@@ -467,25 +523,21 @@ export const register: Register = on => {
     })
   })
 
-  // A running tool's (ctrl+b to run in background) line, inside the reply block under its call: the
-  // block's last row while the call runs, so a padding row closes the block. An empty one draws nothing.
+  // A running tool's (ctrl+b to run in background) line: hidden, the shortcut still works. Under the
+  // block's last call it would sit below the block's padding row, and a render can't tell the call's
+  // row that a line follows it.
   on('ui.render', { component: 'ToolProgress' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
       return next(e)
     }
-    const s = await read($, settingsAtom)
-    return bandRow({
-      ui: $.ui.resolve(e),
-      edge: getReplyEdge(s),
-      background: getReplyBackground(s),
-      paddingBottom: e.props.hint ? BAND_PADDING : 0,
-      children: [await next(e)],
-    })
+    return next({ ...e, props: { ...e.props, hint: '' } })
   })
 
   // The engine's line above the input while a turn runs. Until the reply's first text it stays empty:
-  // the loading row under the prompt says the same. Then a quiet line: the pulsing marker, the word
-  // and the time so far.
+  // the loading row under the prompt says the same. Then the text so far of a later step, the loading
+  // row and a padding row. The block's last transcript row already ends in a padding row (isTail): on a
+  // full screen these rows follow it with no top padding of their own, and on a short one, where the
+  // line sits at the window's bottom, they read as a band of their own.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
       return next(e)
@@ -501,18 +553,16 @@ export const register: Register = on => {
       return <Box height={0} />
     }
 
-    // After the reply's first text: a later step's text so far, then the loading row, both in the
-    // reply band right under the transcript.
-    const loading = getLoadingParts({ s, turn, now, word })
     const ui = $.ui.resolve(e)
+    const loading = getLoadingParts({ s, turn, now, word })
     return (
       <Box flexDirection="column" width="100%">
-        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false }) : null}
+        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false, paddingTop: 0 }) : null}
         {bandRow({
           ui,
           edge: getReplyEdge(s),
           background: loading.replyBg,
-          paddingTop: PART_GAP,
+          paddingTop: turn.stream ? PART_GAP : 0,
           children: [
             <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
               <Text color={loading.glyphColor}>{loading.glyph}</Text>
@@ -522,6 +572,7 @@ export const register: Register = on => {
             </Box>,
           ],
         })}
+        {closingRow({ ui, s })}
       </Box>
     )
   })

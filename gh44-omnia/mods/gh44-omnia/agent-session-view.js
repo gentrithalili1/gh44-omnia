@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
-  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, isRowOff, getOption,
+  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
@@ -17,10 +17,8 @@ import {
 
 const SELECT_STORE_PREFIX = "omnia.agentSessionSelect.";
 const CUSTOM_LABEL = "Custom mix";
-const INTRO = "How Claude Code draws the conversation in Herdr panes: prompt and reply bands, a divider after each turn, agent messages and notices set apart from the prompt and the reply. Durations and tool summaries are always dimmed.";
+const INTRO = "How Claude Code draws the conversation in Herdr panes: prompt and reply bands, a divider after each turn, agent messages and notices shown dim inside the reply. Durations and tool summaries are always dimmed.";
 const COLOR_TITLE = "Color";
-// A row another setting makes moot: a tone while its rows are hidden.
-const OFF_OPACITY = 0.4;
 
 // A color option leads with its dot; a marker option with its glyph, in the row's color.
 /** @param {{ option: SettingOption, color: string }} params @returns {OptionMark} */
@@ -127,10 +125,7 @@ export class AgentSessionView {
         title: group.name,
         children: group.rows.map((row) => controlRow({
           id: `agent-session-${String(row.key)}`, label: row.label, help: row.help ?? row.unit ?? null,
-          isDisabled: isRowOff({ settings: this.settings, row }),
-          control: isRowOff({ settings: this.settings, row })
-            ? h_flex().opacity(OFF_OPACITY).child(this.rowControl({ groupName: group.name, row }))
-            : this.rowControl({ groupName: group.name, row }),
+          control: this.rowControl({ groupName: group.name, row }),
         })),
       })),
     ];

@@ -1,7 +1,5 @@
 export type ColorId = 'neutral' | 'slate' | 'accent' | 'orange' | 'amber' | 'green' | 'teal' | 'blue' | 'violet' | 'pink'
 export type BackgroundId = 'none' | 'faint' | 'soft' | 'accent'
-export type PlaceId = 'band' | 'strip' | 'top' | 'hidden'
-export type ToneId = 'normal' | 'dim' | 'faint'
 
 export type AgentSessionSettings = {
   prompt: string
@@ -15,11 +13,9 @@ export type AgentSessionSettings = {
   time: 'inline' | 'right'
   chip: 'single' | 'status'
   chipColor: ColorId
-  agents: PlaceId
-  agentsTone: ToneId
-  notices: PlaceId
-  noticesTone: ToneId
-  toolFirst: 'plain' | 'marker' | 'hidden'
+  agents: 'off' | 'on'
+  notices: 'off' | 'on'
+  toolFirst: 'off' | 'on'
   promptGap: number
   gap: number
 }

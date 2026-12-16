@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentSessionSettings, PlaceId, RunningTurn, ToneId, TurnClocks } from '../types'
+import type { AgentSessionSettings, RunningTurn, TurnClocks } from '../types'
 import {
   PROMPT_MARKERS,
   REPLY_MARKERS,
@@ -11,8 +11,8 @@ import {
   getPromptBackground,
   getReplyBackground,
   getSettingsPath,
-  getToneChip,
-  getToneColors,
+  getOtherRowChip,
+  OTHER_ROW_COLORS,
   mixColors,
   parseSettingsFile,
 } from './agent-session.js'
@@ -31,7 +31,7 @@ import {
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const settingsAtom = atom({ plugin: 'gh44-agent-session', key: 'settings' } as const, getDefaultSettings(), {
-  shape: 'settings-2',
+  shape: 'settings-3',
 })
 const clocksAtom = atom({ plugin: 'gh44-agent-session', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
@@ -245,15 +245,11 @@ const isTail = ({ turn, tail }: { turn: RunningTurn; tail: string }) => turn.sta
 const isBlockEnd = ({ turn, openEnds, tail }: { turn: RunningTurn; openEnds: string[]; tail: string }) =>
   isTail({ turn, tail }) || openEnds.includes(tail)
 
-// A row from someone other than the person: an agent's message or a notice. A speaker band has the
-// prompt band's shape, an event strip is one row with no marker, the top of the reply opens the reply
-// block it started; hidden draws nothing (the message still reaches the model). The tone sets how far
-// it steps back: its words, its marker (Faint: a dot) and its tint.
+// A row from someone other than the person: an agent's message or a notice, dim, at the top of the
+// reply block it starts or inside the one it joins.
 const otherRow = ({
   ui,
   s,
-  place,
-  tone,
   glyph,
   lead,
   body,
@@ -261,18 +257,16 @@ const otherRow = ({
 }: {
   ui: Ui
   s: AgentSessionSettings
-  place: PlaceId
-  tone: ToneId
   glyph: string
   lead: Node | null
   body: string
   paddingBottom?: number
 }) => {
   const { Box, Text } = ui
-  const colors = getToneColors(tone)
+  const colors = OTHER_ROW_COLORS
   const children = [
     <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
-      <Text color={colors.marker}>{place === 'strip' ? '' : (colors.glyph ?? glyph)}</Text>
+      <Text color={colors.marker}>{glyph}</Text>
     </Box>,
     ...(lead === null
       ? []
@@ -285,20 +279,7 @@ const otherRow = ({
       <Text color={colors.text}>{body}</Text>
     </Box>,
   ]
-  switch (place) {
-    case 'band':
-      return bandRow({ ui, edge: null, background: colors.band, paddingTop: BAND_PADDING, paddingBottom: BAND_PADDING, children })
-    case 'strip':
-      return bandRow({ ui, edge: null, background: colors.strip, children })
-    case 'top':
-      return bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), paddingTop: BAND_PADDING, paddingBottom, children })
-    case 'hidden':
-      return null
-    default: {
-      const unknown: never = place
-      return unknown
-    }
-  }
+  return bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), paddingTop: BAND_PADDING, paddingBottom, children })
 }
 
 // One empty row of the reply band: the running block's bottom padding.
@@ -544,36 +525,32 @@ export const register: Register = on => {
     )
     const joined = await read($, joinedAtom)
     const openEnds = await read($, openEndsAtom)
-    // An agent's message or a notice: placed and toned by its group's settings. One the engine delivered
-    // into a running reply is a row of that reply's block, whatever its place.
-    const otherTurnRow = ({ place, tone, glyph, lead, body }: { place: PlaceId; tone: ToneId; glyph: string; lead: Node | null; body: string }) => {
+    // An agent's message or a notice, when its group is on (off draws nothing; the message still
+    // reaches the model). One the engine delivered into a running reply is a row of that reply's block.
+    const otherTurnRow = ({ isShown, glyph, lead, body }: { isShown: boolean; glyph: string; lead: Node | null; body: string }) => {
       const tail = getJoinedTail(e.props.text)
       if (joined.includes(tail)) {
         const paddingBottom = isBlockEnd({ turn, openEnds, tail }) ? BAND_PADDING : 0
-        if (place === 'hidden') return paddingBottom ? closingRow({ ui, s }) : <Box height={0} />
-        return otherRow({ ui, s, place: 'top', tone, glyph, lead, body, paddingBottom }) ?? <Box height={0} />
+        if (!isShown) return paddingBottom ? closingRow({ ui, s }) : <Box height={0} />
+        return otherRow({ ui, s, glyph, lead, body, paddingBottom })
       }
-      return turnRow({
-        row: otherRow({ ui, s, place, tone, glyph, lead, body }),
-        isJoined: place === 'top' || place === 'hidden',
-      })
+      return turnRow({ row: isShown ? otherRow({ ui, s, glyph, lead, body }) : null, isJoined: true })
     }
 
     if (e.props.origin.kind === 'task-notification') {
-      return otherTurnRow({ place: s.notices, tone: s.noticesTone, glyph: NOTICE_GLYPH, lead: null, body: e.props.text })
+      return otherTurnRow({ isShown: s.notices === 'on', glyph: NOTICE_GLYPH, lead: null, body: e.props.text })
     }
 
     const message = unwrapMessage(e.props.text)
     const report = parseChildReport(message.body)
     if (report) {
       const status = getChipColors({ chip: s.chip, chipHex: getColorHex(s.chipColor), status: report.status })
-      const chip = getToneChip({ tone: s.agentsTone, ...status })
+      const chip = getOtherRowChip(status)
       return otherTurnRow({
-        place: s.agents,
-        tone: s.agentsTone,
+        isShown: s.agents === 'on',
         glyph: CHILD_GLYPH,
         lead: (
-          <Text backgroundColor={chip.background ?? undefined} color={chip.text} bold>
+          <Text backgroundColor={chip.background} color={chip.text} bold>
             {` ${report.id} ${report.status} `}
           </Text>
         ),
@@ -584,11 +561,10 @@ export const register: Register = on => {
     const sender = message.from ?? e.props.from?.name ?? null
     if (sender !== null) {
       return otherTurnRow({
-        place: s.agents,
-        tone: s.agentsTone,
+        isShown: s.agents === 'on',
         glyph: CHILD_GLYPH,
         lead: (
-          <Text color={getToneColors(s.agentsTone).from} bold>
+          <Text color={OTHER_ROW_COLORS.from} bold>
             {sender}
           </Text>
         ),
@@ -656,12 +632,8 @@ export const register: Register = on => {
 
     const ui = $.ui.resolve(e)
     const { Box, Text } = ui
-    // Hidden summaries keep the running block's padding row while they are its last row.
-    if (s.toolFirst === 'hidden') {
-      return isLast ? closingRow({ ui, s }) : <Box height={0} />
-    }
     const firstTools = await read($, firstToolsAtom)
-    const isFirst = s.toolFirst === 'marker' && e.props.calls.some(call => call.tool_use_id !== undefined && firstTools.includes(call.tool_use_id))
+    const isFirst = s.toolFirst === 'on' && e.props.calls.some(call => call.tool_use_id !== undefined && firstTools.includes(call.tool_use_id))
     const markerHex = mixColors({ color: getColorHex(s.replyColor), base: QUIET_BASE, share: FIRST_TOOL_MARKER_SHARE })
     return bandRow({
       ui,

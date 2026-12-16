@@ -12,7 +12,7 @@ import {
   DISABLED_OPACITY, themeColors,
 } from "./ui.js";
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
-import { SettingsView } from "./settings-view.js";
+import { SettingsView, SETTINGS_DIALOG, openSettingsDialog } from "./settings-view.js";
 import { getFittingCount, getChipWidth, getMetaTextWidth, doTabsFit, CHIP_MAX_WIDTH } from "./label-fit.js";
 import { getRowAction, getPullRequestFacts, getFactParts, getPullRequestLinks } from "./row-action.js";
 import { RowDetailsDialog, ROW_DETAILS_DIALOG } from "./row-details.js";
@@ -156,6 +156,12 @@ export default class Hub extends View {
       hasMovedLegacyStores = true;
       moveLegacyStores({ read: shared, write: setShared });
     }
+    if (props()?.dialog === SETTINGS_DIALOG) {
+      this.isSettingsDialog = true;
+      this.settingsView = this.makeSettingsView();
+      this.settingsView.open({ cx, section: props().section, scrollTo: props().scrollTo });
+      return;
+    }
     if (props()?.dialog === GH44_DIALOG) {
       this.gh44Dialog = new Gh44Dialog({ cx, getSettings: readPanelSettings, patchSettings });
       return;
@@ -263,16 +269,7 @@ export default class Hub extends View {
     this.oncallView = new OncallView({ hub: this });
     this.contextView = new ContextView({ hub: this });
     this.reviewView = new ReviewView({ hub: this });
-    this.settingsView = new SettingsView({
-      session, getSettings: getPanelSettings, patchSettings, saveSkills,
-      onLinearKeyChange: (cx) => this.reloadLinear(cx),
-      reloadRepoSkills: (cx) => loadFocusedRepo({ cx, repoId: session.repo.id, folder: session.repo.folder }),
-      focusPanel: () => this.handle.focus(),
-      openSelect,
-      openCaseEditor: ({ tab, situation }) => this.openCaseEditorFor({ tab, situation }),
-      getCaseMatches: ({ tab, situation }) => this.getCaseMatches({ tab, situation }),
-      getGroupOptions: () => this.getGroupOptions(),
-    });
+    this.settingsView = this.makeSettingsView();
     if (checking()) return;
     if (!hasAppliedStartCollapsed) {
       hasAppliedStartCollapsed = true;
@@ -337,14 +334,9 @@ export default class Hub extends View {
   }
 
   handleKey(e, cx) {
-    if (this.settingsView.isTyping()) return;
     // The Review tab's comment box: Esc cancels it, every other key is typing.
     if (this.reviewView.isTyping()) {
       if (e.key === "escape") { this.reviewView.handleEscape(); cx.stop_propagation(); cx.notify(); }
-      return;
-    }
-    if (this.settingsView.isOpen) {
-      if (e.key === "escape") { this.settingsView.close(); cx.stop_propagation(); cx.notify(); }
       return;
     }
     if (this.isSearchFocused) {
@@ -831,7 +823,7 @@ export default class Hub extends View {
     return [this.note({
       id: `${tab}-skills-banner`,
       text: "Choose which skills your rows run.",
-      action: { label: "Open settings", onClick: (/** @type {import("gpui-kit").Context} */ cx) => { this.settingsView.open({ cx, section: tab }); cx.notify(); } },
+      action: { label: "Open settings", onClick: (/** @type {import("gpui-kit").Context} */ cx) => { openSettingsDialog({ section: tab }); cx.notify(); } },
     })];
   }
 
@@ -991,7 +983,6 @@ export default class Hub extends View {
         if (done?.isMoved && done.to !== null) {
           setShared(STORE.tabOrder, moveTab({ order, tab: done.tab, to: done.to }));
         } else {
-          this.settingsView.close();
           setShared(STORE.tab, id);
         }
         cx.notify();
@@ -1117,13 +1108,26 @@ export default class Hub extends View {
     });
   }
 
+  // The settings view, for the panel (its Linear connect and update check) and for the Settings dialog.
+  makeSettingsView() {
+    return new SettingsView({
+      session, getSettings: getPanelSettings, patchSettings, saveSkills,
+      onLinearKeyChange: (cx) => this.reloadLinear(cx),
+      reloadRepoSkills: (cx) => loadFocusedRepo({ cx, repoId: session.repo.id, folder: session.repo.folder }),
+      focusPanel: () => this.handle?.focus(),
+      openSelect,
+      openCaseEditor: ({ tab, situation }) => this.openCaseEditorFor({ tab, situation }),
+      getCaseMatches: ({ tab, situation }) => this.getCaseMatches({ tab, situation }),
+      getGroupOptions: () => this.getGroupOptions(),
+    });
+  }
+
   /** @param {import("./settings.js").PanelTab} tab */
   mainView(tab) {
-    if (this.settingsView.isOpen) return this.settingsView.render();
     switch (tab) {
       case "github": return this.githubView();
       case "linear": return this.linearView();
-      case "oncall": return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
+      case "oncall": return this.oncallView.render({ openSettings: (cx) => { openSettingsDialog({ section: "oncall" }); cx.notify(); } });
       case "context": return this.contextView.render();
       case "review": return this.reviewView.render();
       default: {
@@ -1135,6 +1139,7 @@ export default class Hub extends View {
   }
 
   render(cx) {
+    if (this.isSettingsDialog) return this.settingsView.render(cx);
     if (this.gh44Dialog) return this.gh44Dialog.render();
     if (this.omniaIconsDialog) return this.omniaIconsDialog.render();
     if (this.reviewDialog) return this.reviewDialog.render();
@@ -1190,14 +1195,10 @@ export default class Hub extends View {
           .on_click((_e, cx) => this.handleRefresh(cx))
           .child(isLoading ? svg(SPINNER_ICON).size(15).text_color(t.working).spin(SPINNER_PERIOD_MS) : svg(icon("refresh")).size(15)))
         .child(div().id("hub-settings").flex_none().self_center().size(BAR_BUTTON_SIZE).flex().items_center().justify_center().rounded(6).cursor_pointer()
-          .text_color(this.settingsView.isOpen ? t.foreground : t.muted).when(this.settingsView.isOpen, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
-          .tooltip(this.settingsView.isOpen ? "Close settings" : "Settings")
-          .on_click((_e, cx) => {
-            if (this.settingsView.isOpen) this.settingsView.close();
-            // On a Linear tab asking for its key, land on the key.
-            else this.settingsView.open({ cx, section: this.isLinearKeyMissing() ? "linear" : undefined });
-            cx.notify();
-          })
+          .text_color(t.muted).hover((s) => s.bg(t.hover))
+          .tooltip("Settings")
+          // On a Linear tab asking for its key, the dialog lands on the key.
+          .on_click((_e, cx) => { openSettingsDialog({ section: this.isLinearKeyMissing() ? "linear" : null }); cx.notify(); })
           .child(svg(icon("settings")).size(15))))
       .child(this.mainView(tab));
   }

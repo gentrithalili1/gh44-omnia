@@ -4,10 +4,11 @@
 // count a case's rows and open its editor.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, notify, shared, pickFolder } from "herdr";
+import { theme, notify, shared, setShared, pickFolder, openOverlay, closeOverlay, props } from "herdr";
 import { icon, palette, stop, GUTTER } from "./ui.js";
 import {
-  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, segmented, statusLine, listTag, keyCell, keyCellEditing, fieldBox, fieldAction, linkLine, holderStrip,
+  bay, controlRow, toggleRow, switchMark, radioRow, selectButton, getPickedText, button, iconButton, statusLine, listTag, keyCell, keyCellEditing, fieldBox, fieldAction, linkLine, holderStrip,
+  dialogHeader,
 } from "./controls.js";
 import { loadLinearViewer, saveLinearKey, removeLinearKey, loadHeadlineUsageToday } from "./data.js";
 import { loadInstalledSkills, uninstallGh44Omnia, setOmniaSidebar, toggleOmniaIcons } from "./actions.js";
@@ -56,6 +57,17 @@ const SECTIONS = [
   // How Claude Code draws the conversation (agent-session-view.js).
   { id: "session", label: "Agent session", iconName: "prompt" },
 ];
+// The Settings dialog (the Omnia mod opened as a dialog, props().dialog === SETTINGS_DIALOG): from the panel's ⚙
+// or a command. Its last section is kept in shared() so it opens there again.
+export const SETTINGS_DIALOG = "settings";
+const SETTINGS_DIALOG_SIZE = { width: 760, height: 560 };
+const SECTION_STORE = "omnia.settingsSection";
+const SETTINGS_RAIL_WIDTH = 180;
+/** @param {{ section?: SectionId | null, scrollTo?: "icons" | null }} params */
+export const openSettingsDialog = ({ section = null, scrollTo = null } = {}) => openOverlay({
+  mod: "gh44-omnia", kind: "dialog", ...SETTINGS_DIALOG_SIZE, props: { dialog: SETTINGS_DIALOG, section, scrollTo },
+});
+
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
   { id: "ask", label: "Ask every time" },
@@ -134,7 +146,6 @@ export class SettingsView {
     // The selects opened from here: store -> how its pick is saved. Read back each tick.
     /** @type {Map<string, (value: unknown) => void>} */
     this.openSelects = new Map();
-    this.isOpen = false;
     // The settings list's scroll, so a command can land on one of its sections (scrollTo).
     this.listScroll = ScrollHandle.new();
     /** @type {"icons" | null} */
@@ -194,7 +205,7 @@ export class SettingsView {
   }
 
   isOncallShown() {
-    return this.isOpen && this.sectionId === "oncall";
+    return this.sectionId === "oncall";
   }
 
   // Called every panel tick: saves the picks of the selects opened from here.
@@ -230,8 +241,9 @@ export class SettingsView {
   // section: where to land; without one, the last section shown. scrollTo: General's Sidebar section, with Omnia icons.
   /** @param {{ cx: import("gpui-kit").Context, section?: SectionId, scrollTo?: "icons" | null }} params */
   open({ cx, section, scrollTo = null }) {
-    this.isOpen = true;
+    const saved = shared(SECTION_STORE);
     if (section) this.sectionId = section;
+    else if (SECTIONS.some((s) => s.id === saved)) this.sectionId = /** @type {SectionId} */ (saved);
     this.scrollTo = scrollTo;
     if (this.sectionId === "oncall") this.oncall.open(cx);
     if (this.sectionId === "session") this.agentSession.load(cx);
@@ -248,15 +260,6 @@ export class SettingsView {
       else this.session.linearAccount = r.reason === "auth" ? { status: "missing", message: r.message } : { status: "failed", message: r.message };
       cx.notify();
     });
-  }
-
-  // Back to the list; an edit left open in the settings is dropped.
-  close() {
-    this.isOpen = false;
-    this.keyEditing = null;
-    this.addingTab = null;
-    this.openSelects.clear();
-    this.focusPanel();
   }
 
   // A skill added to ~/.claude/skills shows up the next time the settings open.
@@ -405,33 +408,53 @@ export class SettingsView {
     }
   }
 
-  // The General · GitHub · Linear · On-call · Agent session switch, then the picked section.
-  // It takes the list's place until Esc or ⚙.
-  render() {
+  // The dialog: its header, then the section rail beside the picked section's bays. Esc closes it.
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
     const t = theme();
+    this.tick(cx);
     const settings = this.getSettings();
     const groups = this.settingsGroups(settings);
     if (this.scrollTo === "icons" && this.iconsBay) this.listScroll.scroll_to_item(groups.indexOf(this.iconsBay));
     this.scrollTo = null;
-    return v_flex().flex_1().min_h(0)
-      .child(div().flex_none().px(GUTTER).pt(12).pb(12).border_b(1).border_color(t.border).child(this.sectionSwitch()))
-      .child(v_flex().id("settings-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).px(GUTTER).pt(14).pb(14).gap(18)
-        .children(groups));
+    const section = SECTIONS.find((s) => s.id === this.sectionId);
+    return v_flex().id("settings-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || this.isTyping()) return;
+        cx.stop_propagation();
+        closeOverlay(props().overlay);
+      })
+      .child(dialogHeader({ tone: "accent", iconName: "settings", title: "Settings", subtitle: section?.label ?? null }))
+      .child(h_flex().flex_1().min_h(0)
+        .child(this.sectionRail())
+        .child(v_flex().id("settings-list").flex_1().min_w(0).min_h(0).overflow_y_scrollbar().track_scroll(this.listScroll).px(GUTTER).pt(14).pb(14).gap(18)
+          .children(groups)));
   }
 
-  // [⚙ General | GitHub | Linear | On-call | Agent session]: a full-width segmented control.
-  sectionSwitch() {
-    return segmented({
-      id: "settings-sections", layout: "fill", picked: this.sectionId,
-      options: SECTIONS.map((section) => ({ id: section.id, label: section.label, iconName: section.iconName })),
-      onPick: (id, cx) => {
-        this.sectionId = id;
-        this.keyEditing = null;
-        this.addingTab = null;
-        if (id === "oncall") this.oncall.open(cx);
-        if (id === "session") this.agentSession.load(cx);
-      },
-    });
+  // The sections, down the left: each its icon and name, the picked one lit.
+  sectionRail() {
+    const t = theme();
+    return v_flex().id("settings-rail").w(SETTINGS_RAIL_WIDTH).flex_none().h_full().p(8).gap(2).border_r(1).border_color(t.border).bg(t.background)
+      .children(SECTIONS.map((section) => {
+        const isOn = section.id === this.sectionId;
+        return h_flex().id(`settings-section-${section.id}`).h(30).px(10).gap(8).items_center().rounded(6).text_size(12.5).cursor_pointer()
+          .when(isOn, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
+          .when(!isOn, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
+          .on_click((_e, cx) => this.pickSection({ id: section.id, cx }))
+          .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.foreground : t.muted))
+          .child(section.label);
+      }));
+  }
+
+  /** @param {{ id: SectionId, cx: import("gpui-kit").Context }} params */
+  pickSection({ id, cx }) {
+    this.sectionId = id;
+    setShared(SECTION_STORE, id);
+    this.keyEditing = null;
+    this.addingTab = null;
+    if (id === "oncall") this.oncall.open(cx);
+    if (id === "session") this.agentSession.load(cx);
+    cx.notify();
   }
 
   // The bays of the shown section.

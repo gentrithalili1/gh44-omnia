@@ -28,12 +28,12 @@ import {
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
-import type { Half } from './conversation.js'
+import type { Cell, Half } from './conversation.js'
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as const, getDefaultSettings(), {
-  shape: 'settings-1',
+  shape: 'settings-2',
 })
 const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
@@ -163,20 +163,34 @@ const bandRow = ({ ui, edge, background, paddingBottom, children }: {
   )
 }
 
-const halfRows = ({ ui, halves }: { ui: Ui; halves: Half[] }) => {
+// before and after: the band of what sits above and below these halves, for the rounded corners.
+const halfRows = ({ ui, s, halves, before, after }: {
+  ui: Ui
+  s: AgentSessionSettings
+  halves: Half[]
+  before: string | null
+  after: string | null
+}) => {
   const { Box, Text } = ui
+  const cornerCell = (corner: Cell) => (
+    <Box width={1} flexShrink={0}>
+      <Text color={corner.color ?? undefined}>{corner.glyph}</Text>
+    </Box>
+  )
   return (
     <Box flexDirection="column" width="100%">
-      {packHalves(halves).map(row => (
+      {packHalves({ halves, before, after, isRounded: s.corners === 'rounded' }).map(row => (
         <Box marginRight={BAND_GAP} height={1} flexDirection="row">
           {row.edgeCell ? (
             <Box width={1} flexShrink={0} backgroundColor={row.edgeCell.background ?? undefined}>
               <Text color={row.edgeCell.color ?? undefined}>{row.edgeCell.glyph}</Text>
             </Box>
           ) : null}
+          {row.corner && !row.edgeCell ? cornerCell(row.corner) : null}
           <Box flexGrow={1} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
             <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
           </Box>
+          {row.corner ? cornerCell(row.corner) : null}
         </Box>
       ))}
     </Box>
@@ -306,11 +320,20 @@ export const register: Register = on => {
     })
     const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
       <Box flexDirection="column" width="100%">
-        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }) })}
+        {halfRows({
+          ui,
+          s,
+          halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }),
+          before: s.gap === 0 ? replyBg : null,
+          after: band,
+        })}
         {row}
         {halfRows({
           ui,
+          s,
           halves: getHalvesBelow({ promptGap: s.promptGap, band, edge, replyBand: replyBg, replyEdge }),
+          before: band,
+          after: replyBg,
         })}
         {isLoading ? (turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow) : null}
       </Box>
@@ -517,7 +540,10 @@ export const register: Register = on => {
         {bandRow({ ui, edge, background: replyBg, paddingBottom: 0, children })}
         {halfRows({
           ui,
+          s,
           halves: getClosingHalves({ gap: s.gap, band: getPromptBackground(s), replyBand: replyBg, replyEdge: edge }),
+          before: replyBg,
+          after: s.gap === 0 ? getPromptBackground(s) : null,
         })}
       </Box>
     )

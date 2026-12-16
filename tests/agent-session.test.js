@@ -6,7 +6,7 @@ import {
   getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, getRowOptions, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, getCornerCell, packHalves, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -128,11 +128,11 @@ test("every half step of a gap shows: a band's padding takes the odd half, else 
   assert.deepEqual(getClosingHalves({ gap: 1.5, band: "#p", replyBand: "#r", replyEdge: null }), [R, R]);
   assert.deepEqual(getHalvesAbove({ gap: 1.5, band: "#p", edge: null, replyBand: "#r" }), [BLANK, BLANK, BLANK, P]);
   assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
-  assert.deepEqual(packHalves([P, BLANK, BLANK, R]), [
-    { glyph: "▀", color: "#p", background: null, edgeCell: null },
-    { glyph: "▄", color: "#r", background: null, edgeCell: null },
+  assert.deepEqual(packHalves({ halves: [P, BLANK, BLANK, R] }), [
+    { glyph: "▀", color: "#p", background: null, edgeCell: null, corner: null },
+    { glyph: "▄", color: "#r", background: null, edgeCell: null, corner: null },
   ]);
-  assert.deepEqual(packHalves([P, R]), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null }]);
+  assert.deepEqual(packHalves({ halves: [P, R] }), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null, corner: null }]);
   // An edge is a right-half bar in each half of an edged block; a half without one shows its band.
   assert.deepEqual(getEdgeCell({ top: BLANK, bottom: { band: "#p", edge: "#e" } }), { glyph: "▗", color: "#e", background: null });
   assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: R }), { glyph: "▝", color: "#e", background: "#r" });
@@ -210,4 +210,19 @@ test("Session settings draw for every preset and a custom mix", () => {
   }
   view.settings = { ...getPresetSettings("quiet"), chip: "single", replyEdge: "on" };
   assert.equal(view.groups().length, SETTING_GROUPS.length + 1);
+});
+
+test("rounded corners drop a quarter row at a band's outer edge, and stay square where bands touch", () => {
+  const P = { band: "#p", edge: null };
+  const BLANK = { band: null, edge: null };
+  const rows = packHalves({ halves: [P, BLANK, BLANK, P], before: "#p", after: "#p", isRounded: true });
+  assert.deepEqual(rows.map((r) => r.corner?.glyph), ["\u{1FB82}", "▂"]);
+  assert.equal(packHalves({ halves: [P, BLANK, BLANK, P] })[0].corner, null);
+  // A full padding row: its outer edge is the cell's top or bottom.
+  assert.equal(getCornerCell({ top: "#p", bottom: "#p", prev: null, next: "#p" }).glyph, "▆");
+  assert.equal(getCornerCell({ top: "#r", bottom: "#r", prev: "#r", next: null }).glyph, "\u{1FB85}");
+  // Two bands meeting in one cell, or a band against a band: square.
+  assert.equal(getCornerCell({ top: "#p", bottom: "#r", prev: "#p", next: "#r" }), null);
+  assert.equal(getCornerCell({ top: "#p", bottom: "#p", prev: "#r", next: "#p" }), null);
+  assert.equal(getPresetSettings("balanced").corners, "square");
 });

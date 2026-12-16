@@ -13,7 +13,7 @@ export const SETTINGS_VERSION = 1;
  *   prompt: string, color: ColorId, promptBg: BackgroundId, promptEdge: "off" | "on",
  *   reply: string, replyColor: ColorId, tint: BackgroundId, replyEdge: "off" | "on", divider: "full" | "short" | "center", time: "inline" | "right",
  *   chip: "single" | "status", chipColor: ColorId,
- *   promptGap: number, gap: number,
+ *   promptGap: number, gap: number, corners: "square" | "rounded",
  * }} AgentSessionSettings
  */
 /** @typedef {"quiet" | "balanced" | "clear"} PresetId */
@@ -100,14 +100,17 @@ export const SETTING_GROUPS = [
     { key: "promptGap", label: "Prompt to reply", options: lineOptions([0, 0.5, 1, 1.5]), unit: LINES_UNIT },
     { key: "gap", label: "Between turns", options: lineOptions([0, 0.5, 1, 1.5, 2, 2.5, 3]), unit: LINES_UNIT },
   ] },
+  { name: "Shape", rows: [
+    { key: "corners", label: "Corners", options: [{ value: "square", label: "Square" }, { value: "rounded", label: "Rounded" }] },
+  ] },
 ];
 const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
-  quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 2 } },
-  balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 0.5, gap: 1 } },
-  clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 0.5, gap: 1 } },
+  quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 2, corners: "square" } },
+  balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 0.5, gap: 1, corners: "square" } },
+  clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 0.5, gap: 1, corners: "square" } },
 };
 /** @type {PresetId[]} */
 export const PRESET_IDS = ["quiet", "balanced", "clear"];

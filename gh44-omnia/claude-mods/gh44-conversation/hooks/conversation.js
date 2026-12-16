@@ -40,7 +40,7 @@ export const getChipColors = ({ chip, chipHex, status }) => ({ background: chip 
 // row of its color.
 /** @typedef {{ band: string | null, edge: string | null }} Half */
 /** @typedef {{ glyph: string, color: string | null, background: string | null }} Cell */
-/** @typedef {Cell & { edgeCell: Cell | null }} HalfRow */
+/** @typedef {Cell & { edgeCell: Cell | null, corner: Cell | null }} HalfRow */
 
 /** @type {Half} */
 const BLANK_HALF = { band: null, edge: null };
@@ -115,14 +115,37 @@ export const getEdgeCell = ({ top, bottom }) => {
   return { glyph: "▗", color: bottom.edge, background: top.band };
 };
 
-/** @param {Half[]} halves @returns {HalfRow[]} */
-export const packHalves = (halves) => {
+// Rounded corners: a cell can't draw a radius, so a band's outer corner cell drops a quarter row at its
+// edge, one cell wide (about 8 by 5 px where Islands rounds 10 px). Only against the terminal's own
+// background: where a band touches another, the corner stays square.
+const CORNER_GLYPHS = { midTop: "▂", midBottom: "\u{1FB82}", cellTop: "▆", cellBottom: "\u{1FB85}" };
+
+/** @param {{ top: string | null, bottom: string | null, prev: string | null, next: string | null }} params @returns {Cell | null} */
+export const getCornerCell = ({ top, bottom, prev, next }) => {
+  if (top === null && bottom !== null) return { glyph: CORNER_GLYPHS.midTop, color: bottom, background: null };
+  if (top !== null && bottom === null) return { glyph: CORNER_GLYPHS.midBottom, color: top, background: null };
+  if (top === null || top !== bottom) return null;
+  if (prev === null && next !== null) return { glyph: CORNER_GLYPHS.cellTop, color: top, background: null };
+  if (next === null && prev !== null) return { glyph: CORNER_GLYPHS.cellBottom, color: top, background: null };
+  return null;
+};
+
+// Two halves make one row. before and after: the band of what sits above and below these halves (null:
+// the terminal's background), so a full padding row knows which of its edges is the band's outer one.
+/**
+ * @param {{ halves: Half[], before?: string | null, after?: string | null, isRounded?: boolean }} params
+ * @returns {HalfRow[]}
+ */
+export const packHalves = ({ halves, before = null, after = null, isRounded = false }) => {
   /** @type {HalfRow[]} */
   const rows = [];
   for (let i = 0; i < halves.length; i += 2) {
     const top = halves[i] ?? BLANK_HALF;
     const bottom = halves[i + 1] ?? BLANK_HALF;
-    rows.push({ ...getHalfCell({ top: top.band, bottom: bottom.band }), edgeCell: getEdgeCell({ top, bottom }) });
+    const prev = i === 0 ? before : halves[i - 1].band;
+    const next = i + 2 >= halves.length ? after : halves[i + 2].band;
+    const corner = isRounded ? getCornerCell({ top: top.band, bottom: bottom.band, prev, next }) : null;
+    rows.push({ ...getHalfCell({ top: top.band, bottom: bottom.band }), edgeCell: getEdgeCell({ top, bottom }), corner });
   }
   return rows;
 };

@@ -1168,8 +1168,7 @@ export class ReviewView {
       .child(this.openButton({ t, root, file }))
       // A binary file has no blocks to stage or discard here.
       .when(file.blocks.length > 0, (el) => el
-        .child(this.fileButton({ t, file, action: "reject", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "reject", scope: "file" }) }))
-        .child(this.fileButton({ t, file, action: "accept", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "accept", scope: "file" }) })));
+        .child(this.fileControl({ t, file, onDecide: ({ cx, action }) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action, scope: "file" }) })));
     const leftDrafts = (placed.byFile.get(file.path) ?? []).map((draft) => this.draftCard({ t, agent, draft, file }));
     const fileDrafts = leftDrafts.length > 0 ? [v_flex().id(`review-file-drafts-${file.path}`).flex_none().mx(GUTTER - 8).children(leftDrafts)] : [];
     if (!isOpen) return [row, ...fileDrafts];
@@ -1241,23 +1240,20 @@ export class ReviewView {
       .child(svg(icon("link")).size(12));
   }
 
-  // A file row's ✕ (Reject file, red on hover; filled while it waits for the second click) or ✓ (Accept file, green on hover).
-  /** @param {{ t: Colors, file: DiffFile, action: "accept" | "reject", onClick: (cx: import("gpui-kit").Context) => void }} params */
-  fileButton({ t, file, action, onClick }) {
-    const isReject = action === "reject";
-    const color = isReject ? palette(t).danger : palette(t).success;
-    const isConfirming = isReject && this.isConfirming(`file:${file.path}`);
-    const isDisabled = state.agent ? this.isBusy(state.agent.address) : true;
-    const tip = isConfirming ? "Click again to reject every change in this file" : isReject ? "Reject every change in this file" : "Stage every change in this file";
-    return h_flex().id(`review-file-${action}-${file.path}`).h(FILE_BUTTON_SIZE).min_w(FILE_BUTTON_SIZE).flex_none().gap(4).items_center().justify_center().rounded(6)
-      .accessibility_label(tip).tooltip(tip)
-      .text_color(isConfirming ? t.background : t.dim)
-      .when(isConfirming, (el) => el.px(6).bg(color).text_size(11.5).font_medium())
-      .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY))
-      .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(color))
-        .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); }))
-      .child(svg(icon(isReject ? "x" : "check")).size(12))
-      .when(isConfirming, (el) => el.child(CONFIRM_LABEL));
+  // A file row's Reject | Accept: the Segmented pair the blocks use, icons only; Reject reads "Click again"
+  // while it waits for the second click.
+  /** @param {{ t: Colors, file: DiffFile, onDecide: (params: { cx: import("gpui-kit").Context, action: "accept" | "reject" }) => void }} params */
+  fileControl({ t, file, onDecide }) {
+    const isConfirming = this.isConfirming(`file:${file.path}`);
+    return segmentedPair({
+      t, id: `review-file-decide-${file.path}`, isDisabled: state.agent ? this.isBusy(state.agent.address) : true,
+      reject: {
+        label: isConfirming ? CONFIRM_LABEL : "",
+        tip: isConfirming ? "Click again to reject every change in this file" : "Reject every change in this file",
+        onClick: (cx) => onDecide({ cx, action: "reject" }),
+      },
+      accept: { label: "", tip: "Stage every change in this file", onClick: (cx) => onDecide({ cx, action: "accept" }) },
+    });
   }
 
   // The staged blocks of the agent's files, each with Undo (unstage); Commit n on its header opens the
@@ -1331,13 +1327,12 @@ export class ReviewView {
       .child(h_flex().gap(6).items_center()
         .child(div().text_size(11).text_color(t.dim).child("⌘↵ commit"))
         .child(div().flex_1())
-        .child(button({ id: "review-commit-cancel", label: "Cancel", variant: "ghost", onClick: isCommitting ? null : () => this.closeCommitBox() }))
+        .child(button({ id: "review-commit-cancel", label: "Cancel", variant: isCommitting ? "disabled" : "normal", onClick: () => this.closeCommitBox() }))
         .child(div().id("review-commit-ask").tooltip(askTip)
-          .child(button({ id: "review-commit-ask-button", label: `Ask ${agent.name} to open PR`, onClick: canAsk && !isCommitting ? (cx) => this.handleAskOpenPr({ cx, agent }) : null })
-            .when(!canAsk, (el) => el.opacity(DISABLED_OPACITY))))
+          .child(button({ id: "review-commit-ask-button", label: `Ask ${agent.name} to open PR`, variant: canAsk && !isCommitting ? "normal" : "disabled", onClick: (cx) => this.handleAskOpenPr({ cx, agent }) })))
         .child(isCommitting
           ? button({ id: "review-commit-run", label: "Committing…", variant: "busy" })
-          : button({ id: "review-commit-run", label: "Commit", variant: canCommit ? "primary" : "normal", onClick: canCommit ? (cx) => this.handleCommit({ cx, address: agent.address }) : null })));
+          : button({ id: "review-commit-run", label: "Commit", variant: canCommit ? "primary" : "disabled", onClick: (cx) => this.handleCommit({ cx, address: agent.address }) })));
   }
 
   // The last commit made here: its short sha and subject, and Undo commit while HEAD is still it.

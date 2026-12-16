@@ -5,7 +5,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { icon, palette, stop, MONO_FONT, GUTTER, DISABLED_OPACITY } from "../ui.js";
 import { button, iconButton } from "../controls.js";
-import { isInAnchor, getRowTokens, getOpenLine } from "./state.js";
+import { isInAnchor, getRowTokens, getOpenLine, toHunkRange } from "./state.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
 /** @typedef {import("./state.js").DiffRow} DiffRow */
@@ -79,12 +79,14 @@ const groupRows = (rows) => {
 export const segmentedPair = ({ t, id, reject, accept, isDisabled, onHover }) => {
   /** @param {{ part: string, action: SegmentAction, iconName: string, color: `#${string}` }} params */
   const segment = ({ part, action, iconName, color }) => h_flex().id(`${id}-${part}`).h(SEGMENT_HEIGHT).px(7).gap(4).items_center()
-    .text_size(11.5).text_color(t.foreground).tooltip(action.tip)
+    .text_size(11.5).text_color(t.foreground).accessibility_label(action.tip).tooltip(action.tip)
     .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY))
-    .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+    // Hover: the segment's red or green tint, so the side about to act shows.
+    .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(`${color}${TINT_ALPHA}`))
       .on_click((_e, cx) => { cx.stop_propagation(); action.onClick(cx); cx.notify(); }))
     .child(svg(icon(iconName)).size(11).flex_none().text_color(color))
-    .child(action.label);
+    // An empty label: an icon-only segment (a file row's pair).
+    .when(action.label !== "", (el) => el.child(action.label));
   return h_flex().id(id).flex_none().rounded(6).border(1).border_color(t.border).bg(t.raised).shadow_sm().overflow_hidden()
     .when(Boolean(onHover), (el) => el.on_hover((isHovered, cx) => onHover?.(isHovered, cx)))
     .child(segment({ part: "reject", action: reject, iconName: "x", color: palette(t).danger }))
@@ -123,7 +125,8 @@ export function fileDiff({ t, colors, lines, file, hoveredBlock, isDisabled, sel
     return v_flex().id(`review-hunk-${file.path}-${index}`).flex_none()
       .when(at > 0, (el) => el.border_t(1).border_color(t.border))
       .child(h_flex().h(HUNK_HEADER_HEIGHT).flex_none().px(10).gap(6).items_center().bg(t.raised).font_family(MONO_FONT).text_size(11).text_color(t.dim)
-        .child(div().min_w(0).truncate().child(hunk.header))
+        .child(div().flex_none().text_color(t.muted).child(toHunkRange(hunk)))
+        .when(hunk.symbol !== "", (el) => el.child(div().min_w(0).truncate().child(`· ${hunk.symbol}`)))
         .when(hasNew(index), (el) => el.child(div().flex_none().px(5).rounded(4).bg(`${getNewColor(t)}${TINT_ALPHA}`).text_size(10.5).text_color(getNewColor(t)).child("New")))
         .when(onOpenHunk !== null, (el) => el.child(div().flex_1()).child(openHunkLink({ t, id: `review-hunk-open-${file.path}-${index}`, line: getOpenLine({ file, hunk: index }), openHunk: onOpenHunk }))))
       .children(groupRows(rows).map((group) => {
@@ -245,10 +248,9 @@ export function commentComposer({ t, anchor, input, isFocused, onQuick, onCancel
     .child(h_flex().gap(6).items_center()
       .child(div().text_size(11).text_color(t.dim).child("⌘↵ add"))
       .child(div().flex_1())
-      .child(button({ id: "review-composer-cancel", label: "Cancel", variant: "ghost", onClick: onCancel }))
-      .child(button({ id: "review-composer-send", label: "Send now", variant: "normal", onClick: hasText ? onSendNow : null })
-        .when(!hasText || onSendNow === null, (el) => el.opacity(DISABLED_OPACITY)))
-      .child(button({ id: "review-composer-add", label: "Add to review", variant: hasText ? "primary" : "normal", onClick: hasText ? onAdd : null })));
+      .child(button({ id: "review-composer-cancel", label: "Cancel", variant: "normal", onClick: onCancel }))
+      .child(button({ id: "review-composer-send", label: "Send now", variant: hasText && onSendNow !== null ? "normal" : "disabled", onClick: onSendNow }))
+      .child(button({ id: "review-composer-add", label: "Add to review", variant: hasText ? "primary" : "disabled", onClick: onAdd })));
 }
 
 // A draft under its row (or file): where it is, its text, Send now (null: a send is going) and Delete.

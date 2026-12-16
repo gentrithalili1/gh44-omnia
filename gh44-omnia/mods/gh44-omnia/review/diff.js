@@ -151,6 +151,19 @@ const readFileLine = ({ file, line }) => {
 };
 
 /** @param {DiffFile[]} files */
+// A hunk header's short label: its new-side line range, "L35–42" ("L35" for one line, or where a
+// delete-only hunk's lines were). The raw header when it is not a hunk header.
+/** @param {Hunk} hunk @returns {string} */
+export function toHunkRange(hunk) {
+  const match = HUNK_HEADER.exec(hunk.header);
+  if (!match) return hunk.header;
+  const start = Number(match[3]);
+  const count = match[4] === undefined ? 1 : Number(match[4]);
+  // A side with no lines names the line before it: the lines were after it.
+  if (count === 0) return `L${start + 1}`;
+  return count === 1 ? `L${start}` : `L${start}–${start + count - 1}`;
+}
+
 export const countBlocks = (files) => files.reduce((n, f) => n + f.blocks.length, 0);
 
 // A reviewIgnore glob as a test on a repo path: * stays in a folder, ** spans folders, and a glob

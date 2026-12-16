@@ -126,9 +126,10 @@ export const selectButton = ({ id, text, more = 0, isEmpty = false, onOpen }) =>
     .child(svg(icon("chevron")).size(12).flex_none().text_color(t.muted));
 };
 
-/** @typedef {"primary" | "normal" | "ghost" | "busy" | "danger" | "dangerConfirm"} ButtonVariant */
+/** @typedef {"primary" | "normal" | "ghost" | "busy" | "danger" | "dangerConfirm" | "disabled"} ButtonVariant */
 
 // A button. busy: a spinner and no click. dangerConfirm: the second click of a two-click danger.
+// disabled: a normal button's box with dim text and no click, so it lines up with the buttons beside it.
 /** @param {{ id: string, label: string, variant?: ButtonVariant, onClick?: ((cx: import("gpui-kit").Context) => void) | null }} params */
 export const button = ({ id, label, variant = "normal", onClick = null }) => {
   const t = theme();
@@ -145,6 +146,7 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
         .child(svg(SPINNER_ICON).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS));
       case "danger": return base.border_color(danger).text_color(danger);
       case "dangerConfirm": return base.bg(danger).border_color(danger).text_color(t.background);
+      case "disabled": return base.bg(t.raised).border_color(t.input).text_color(t.dim);
       default: {
         /** @type {never} */
         const unknownVariant = variant;
@@ -152,7 +154,7 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
       }
     }
   };
-  const isClickable = variant !== "busy" && onClick !== null;
+  const isClickable = variant !== "busy" && variant !== "disabled" && onClick !== null;
   return styled()
     .when(isClickable, (el) => el.cursor_pointer().hover((s) => s.opacity(HOVER_OPACITY)).on_click((_e, cx) => { cx.stop_propagation(); onClick?.(cx); cx.notify(); }))
     .child(label);

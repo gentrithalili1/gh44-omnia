@@ -313,6 +313,7 @@
     }
   ],
   "toast": "gh44-toasts",
+  "link_handlers": ["gh44-agents"],
   "background": "chrome",
   "terminal_padding": [
     6,

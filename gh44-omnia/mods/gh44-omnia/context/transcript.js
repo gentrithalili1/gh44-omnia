@@ -48,7 +48,7 @@ export const NO_TRANSCRIPT = { prompts: [], promptTimes: [], madePullRequests: [
 
 // One link (or a bare ticket ID) as the tab keeps it, or null.
 /** @param {string} text @returns {ParsedLink | null} */
-function parseLink(text) {
+export function parseLink(text) {
   if (WHOLE_TICKET_ID.test(text)) return { kind: "ticket", ticket: { id: text, url: null } };
   const issue = /^(https:\/\/linear\.app\/[^/]+\/issue\/)([A-Za-z]{2,6}-\d+)/.exec(text);
   if (issue) {

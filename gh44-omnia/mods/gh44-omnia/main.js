@@ -9,7 +9,7 @@ import { PAGE_SIZE } from "./github.js";
 import { loadGithubLogin, findAgentFor, runInAgent } from "./data.js";
 import {
   NOTHING_MATCHES, CLEAR_FILTERS, icon, palette, stop, holderLook, splitButtonLook, selectedRowLook, isNeutralTone, MONO_FONT, GUTTER, HOLDER_WIDTH, ACTION_COLUMN_WIDTH, SPLIT_BUTTON_HEIGHT, SPINNER_ICON, SPINNER_PERIOD_MS,
-  DISABLED_OPACITY,
+  DISABLED_OPACITY, themeColors,
 } from "./ui.js";
 import { findSpaceOnBranch, focusAgent } from "./actions.js";
 import { SettingsView } from "./settings-view.js";
@@ -26,13 +26,14 @@ import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG } from "./oncall/triage-dialog
 import { resumeOncall, loadReport } from "./oncall/client.js";
 import { OncallView, ReportView } from "./oncall/view.js";
 import { ContextView } from "./context/view.js";
+import { ReviewView, getNewColor } from "./review/index.js";
 import { toAgentCommand } from "./context/state.js";
 import { findActiveSet, getFilterChips } from "./saved-filters.js";
 import { FilterSavePopup } from "./filter-save-popup.js";
 import { button } from "./controls.js";
 import {
   getGithubSituation, getLinearSituation,
-  getKeySkills, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, moveTab,
+  getKeySkills, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, getNumberKeyTab, isTabShown, moveTab,
   withStartCollapsed, NUDGE_ENTRY,
 } from "./settings.js";
 import {
@@ -224,7 +225,7 @@ export default class Hub extends View {
     // A header tab pressed (and, once moved onto another tab, dragged) and where it would land.
     /** @type {{ tab: import("./settings.js").PanelTab, to: number | null, isMoved: boolean } | null} */
     this.tabDrag = null;
-    this.selected = { github: null, linear: null, oncall: null, context: null };
+    this.selected = { github: null, linear: null, oncall: null, context: null, review: null };
     // Each strip's free width on its meta line for labels, measured after layout.
     /** @type {Map<string, number>} */
     this.metaWidths = new Map();
@@ -235,7 +236,7 @@ export default class Hub extends View {
     this.followedTab = { github: undefined, linear: undefined };
     this.scrollToRow = { github: null, linear: null };
     // Overview's rows (context/view.js) are its PRs, ticket, Slack threads and docs.
-    this.visible = { github: [], linear: [], oncall: [], context: [] };
+    this.visible = { github: [], linear: [], oncall: [], context: [], review: [] };
     this.isSearchFocused = false;
     this.isShowingReviewed = false;
     this.folder = undefined;
@@ -257,6 +258,7 @@ export default class Hub extends View {
     this.linearSearch = this.createSearch({ placeholder: "Search ID or title" });
     this.oncallView = new OncallView({ hub: this });
     this.contextView = new ContextView({ hub: this });
+    this.reviewView = new ReviewView({ hub: this });
     this.settingsView = new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
       onLinearKeyChange: (cx) => this.reloadLinear(cx),
@@ -326,11 +328,17 @@ export default class Hub extends View {
     if (getPanelSettings().shouldShowLinear) this.loadMeta(cx);
     if (currentTab() === "context") this.contextView.refresh();
     if (currentTab() === "oncall") this.oncallView.refresh();
+    if (currentTab() === "review") this.reviewView.refresh();
     this.tick(cx);
   }
 
   handleKey(e, cx) {
     if (this.settingsView.isTyping()) return;
+    // The Review tab's comment box: Esc cancels it, every other key is typing.
+    if (this.reviewView.isTyping()) {
+      if (e.key === "escape") { this.reviewView.handleEscape(); cx.stop_propagation(); cx.notify(); }
+      return;
+    }
     if (this.settingsView.isOpen) {
       if (e.key === "escape") { this.settingsView.close(); cx.stop_propagation(); cx.notify(); }
       return;
@@ -364,14 +372,15 @@ export default class Hub extends View {
       case "space": row?.openDetails(); break;
       case "o": if (row?.url) cx.open_url(row.url); break;
       case "/": this.searchFor(tab)?.focus(); break;
-      case "1": if (getPanelSettings().shouldShowGithub) setShared(STORE.tab, "github"); break;
-      case "2": if (getPanelSettings().shouldShowLinear) setShared(STORE.tab, "linear"); break;
-      case "3": if (getPanelSettings().shouldShowOncall) setShared(STORE.tab, "oncall"); break;
-      case "4": if (getPanelSettings().shouldShowContext) setShared(STORE.tab, "context"); break;
+      case "1": case "2": case "3": case "4": case "5": {
+        const keyTab = getNumberKeyTab({ key: e.key, settings: getPanelSettings() });
+        if (keyTab) setShared(STORE.tab, keyTab);
+        break;
+      }
       default: {
         // Keys start only the row's suggested skills (the menu shows them with their key); others do nothing.
         // An Overview row's keys are its case's (a PR's GitHub ones, a ticket's Linear ones).
-        const keyTab = row?.caseTab ?? (tab === "context" ? null : tab);
+        const keyTab = row?.caseTab ?? (tab === "context" || tab === "review" ? null : tab);
         const skill = row && keyTab ? getKeySkills({ skills: getRowSkills(), tab: keyTab, actions: row.actions })[e.key] : undefined;
         if (!skill) return;
         row.start({ skill, cx });
@@ -483,6 +492,10 @@ export default class Hub extends View {
   // A detail on a row: icon and text in its tone, on a raised surface. With a url it opens that page
   // (onOpen, when given, opens it instead: an Overview link opens in its app).
   // `content` builds custom inner content; a function, since one chip can be drawn in two places.
+  /**
+   * @param {{ id: string, label?: string | null, content?: (() => import("gpui-kit").Element) | null, tone?: keyof ReturnType<typeof palette>,
+   *   iconName?: string | null, tip?: string | null, isMono?: boolean, url?: string | null, onOpen?: ((cx: import("gpui-kit").Context) => void) | null }} params
+   */
   chip({ id, label = null, content = null, tone = "quiet", iconName = null, tip = null, isMono = false, url = null, onOpen = null }) {
     const t = theme();
     const color = palette(t)[tone];
@@ -946,9 +959,9 @@ export default class Hub extends View {
   // moving onto another tab drags it; the accent line shows where it lands. A plain click shows it.
   /**
    * @param {{ id: import("./settings.js").PanelTab, label: string, iconName: string, count: number | null, isOn: boolean,
-   *   isAlert?: boolean, isCompact?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
+   *   isAlert?: boolean, isNew?: boolean, isCompact?: boolean, index: number, order: import("./settings.js").PanelTab[] }} params
    */
-  tabButton({ id, label, iconName, count, isOn, isAlert = false, isCompact = false, index, order }) {
+  tabButton({ id, label, iconName, count, isOn, isAlert = false, isNew = false, isCompact = false, index, order }) {
     const t = theme();
     const drag = this.tabDrag;
     const isDragging = Boolean(drag?.isMoved);
@@ -984,30 +997,18 @@ export default class Hub extends View {
         .text_color(isOn ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
         .child(svg(icon(iconName)).size(15))
         // The label and the count, on one baseline. A plain count; an alert count (On-call's unseen)
-        // stays red: it is a severity.
+        // stays red: it is a severity. Review's count of blocks new since its last send is blue.
         .child(h_flex().gap(isCompact ? 4 : 6).items_baseline()
           .when(!isCompact, (el) => el.child(label))
           .when(count !== null, (el) => el.child(div().font_family(MONO_FONT).text_size(11).font_normal()
-            .text_color(isAlert ? palette(t).danger : t.dim).child(String(count))))))
+            .text_color(isNew ? getNewColor(themeColors()) : isAlert ? palette(t).danger : t.dim).child(String(count))))))
       .child(div().h(2).w_full().rounded(1).when(isOn, (el) => el.bg(t.accent)));
   }
 
   // The shown tabs in the saved order.
   /** @param {{ tab: import("./settings.js").PanelTab, settings: import("./settings.js").Settings }} params */
   headerTabs({ tab, settings }) {
-    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => {
-      switch (id) {
-        case "github": return settings.shouldShowGithub;
-        case "linear": return settings.shouldShowLinear;
-        case "oncall": return settings.shouldShowOncall;
-        case "context": return settings.shouldShowContext;
-        default: {
-          /** @type {never} */
-          const unknownTab = id;
-          return unknownTab;
-        }
-      }
-    });
+    const shown = getTabOrder(shared(STORE.tabOrder)).filter((id) => isTabShown({ tab: id, settings }));
     /** @param {import("./settings.js").PanelTab} id */
     const details = (id) => {
       switch (id) {
@@ -1016,6 +1017,10 @@ export default class Hub extends View {
         case "linear": return { label: "Linear", iconName: "linear", count: this.shownItems("linear")?.length ?? null, isAlert: false };
         case "oncall": return { label: "On-call", iconName: "oncall", count: this.oncallView.unseenCount() || null, isAlert: true };
         case "context": return { label: "Overview", iconName: "context", count: this.contextView.attentionCount() || null, isAlert: true };
+        case "review": {
+          const badge = this.reviewView.badge();
+          return { label: "Review", iconName: "diff", count: badge.count || null, isAlert: false, isNew: badge.isNew };
+        }
         default: {
           /** @type {never} */
           const unknownTab = id;
@@ -1029,7 +1034,7 @@ export default class Hub extends View {
     return tabs.map((t, index) => this.tabButton({ ...t, isOn: tab === t.id, isCompact, index, order: shown }));
   }
 
-  // The search box "/" focuses on a tab; Context has none.
+  // The search box "/" focuses on a tab; Context and Review have none.
   /** @param {import("./settings.js").PanelTab} tab */
   searchFor(tab) {
     switch (tab) {
@@ -1037,6 +1042,7 @@ export default class Hub extends View {
       case "linear": return this.linearSearch;
       case "oncall": return this.oncallView.search;
       case "context": return null;
+      case "review": return null;
       default: {
         /** @type {never} */
         const unknownTab = tab;
@@ -1115,6 +1121,7 @@ export default class Hub extends View {
       case "linear": return this.linearView();
       case "oncall": return this.oncallView.render({ openSettings: (cx) => { this.settingsView.open({ cx, section: "oncall" }); cx.notify(); } });
       case "context": return this.contextView.render();
+      case "review": return this.reviewView.render();
       default: {
         /** @type {never} */
         const unknownTab = tab;

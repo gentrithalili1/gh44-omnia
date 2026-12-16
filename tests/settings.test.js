@@ -4,7 +4,7 @@ import {
   getSettings, getDefaultSkill, OPEN_ENTRY, getGithubSituation, getLinearSituation, getSkillRole, getTabSkills, getKeySkills,
   addSkill, removeSkill, moveCaseEntry, setSkillKey, setCaseHidden, getCaseActions, hasNoDefaults, isValidSkillName,
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
-  getTabOrder, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
+  getTabOrder, getNumberKeyTab, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
   CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
 } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
@@ -342,6 +342,45 @@ test("the Context tab shows by default, and once turned off the shown tab falls 
   assert.equal(getShownTab({ saved: "context", settings: off }), "github");
 });
 
+test("the Review tab shows by default, and once turned off the shown tab falls back to another one", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.equal(settings.shouldShowReview, true);
+  assert.equal(getShownTab({ saved: "review", settings }), "review");
+  const off = getSettings({ saved: { shouldShowReview: false } });
+  assert.equal(off.shouldShowReview, false);
+  assert.equal(getShownTab({ saved: "review", settings: off }), "github");
+});
+
+test("Review lists the agent's files by default and leaves lock files, snapshots and dist out; saved values must be valid", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.equal(settings.reviewScope, "agent");
+  assert.deepEqual(settings.reviewIgnore, ["pnpm-lock.yaml", "*.snap", "dist/**"]);
+  const saved = getSettings({ saved: { reviewScope: "all", reviewIgnore: ["*.lock", 3, " ", "build/**"] } });
+  assert.equal(saved.reviewScope, "all");
+  assert.deepEqual(saved.reviewIgnore, ["*.lock", "build/**"]);
+  assert.equal(getSettings({ saved: { reviewScope: "nope" } }).reviewScope, "agent");
+  assert.equal(settings.shouldConfirmReject, true);
+  assert.equal(getSettings({ saved: { shouldConfirmReject: false } }).shouldConfirmReject, false);
+});
+
+test("Review's syntax colors are on by default; a saved false turns them off", () => {
+  assert.equal(getSettings({ saved: undefined }).shouldShowSyntaxColors, true);
+  assert.equal(getSettings({ saved: { shouldShowSyntaxColors: false } }).shouldShowSyntaxColors, false);
+});
+
+test("Review's editor is auto by default; a saved CLI name is kept; anything else reads as auto", () => {
+  assert.equal(getSettings({ saved: undefined }).reviewEditor, "auto");
+  assert.equal(getSettings({ saved: { reviewEditor: "cursor" } }).reviewEditor, "cursor");
+  assert.equal(getSettings({ saved: { reviewEditor: " subl " } }).reviewEditor, "subl");
+  assert.deepEqual([3, "", "zed; rm -rf ~", null].map((reviewEditor) => getSettings({ saved: { reviewEditor } }).reviewEditor), ["auto", "auto", "auto", "auto"]);
+});
+
+test("number keys 1 to 5 open GitHub, Linear, On-call, Overview and Review while shown; a hidden tab's key does nothing", () => {
+  const settings = getSettings({ saved: undefined });
+  assert.deepEqual(["1", "2", "3", "4", "5", "6", "j"].map((key) => getNumberKeyTab({ key, settings })), ["github", "linear", "oncall", "context", "review", null, null]);
+  assert.equal(getNumberKeyTab({ key: "5", settings: getSettings({ saved: { shouldShowReview: false } }) }), null);
+});
+
 test("the Overview's AI headline is on by default and can be turned off", () => {
   assert.equal(getSettings({ saved: undefined }).shouldAutoHeadline, true);
   assert.equal(getSettings({ saved: { shouldAutoHeadline: false } }).shouldAutoHeadline, false);
@@ -462,8 +501,9 @@ test("a saved On-call list from before Continue gets it back", () => {
 });
 
 test("the header tab order keeps known tabs once, adds missing ones, and moves a dropped tab", () => {
-  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall", "context"]);
-  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear", "context"]);
+  assert.deepEqual(getTabOrder(undefined), ["github", "linear", "oncall", "context", "review"]);
+  assert.deepEqual(getTabOrder(["oncall", "nope", "github", "oncall"]), ["oncall", "github", "linear", "context", "review"]);
+  assert.deepEqual(getTabOrder(["review", "github"]), ["review", "github", "linear", "oncall", "context"]);
   const order = ["github", "linear", "oncall"];
   assert.deepEqual(moveTab({ order, tab: "oncall", to: 0 }), ["oncall", "github", "linear"]);
   assert.deepEqual(moveTab({ order, tab: "github", to: 3 }), ["linear", "oncall", "github"]);

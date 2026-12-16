@@ -1,0 +1,38 @@
+diff --git a/app.js b/app.js
+index 71ac1b5..7eec469 100644
+--- a/app.js
++++ b/app.js
+@@ -1,8 +1,9 @@
+ a
+-b
++B
+ c
+ d
+-e
++E1
++E2
+ f
+ g
+ h
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 5626abf..f719efd 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -1 +1 @@
+-one
++two
+diff --git a/src/old.js b/src/old.js
+index b77b4eb..587be6b 100644
+--- a/src/old.js
++++ b/src/old.js
+@@ -1,2 +1 @@
+ x
+-y
+diff --git a/src/new.js b/src/new.js
+new file mode 100644
+index 0000000..07f33c4
+--- /dev/null
++++ b/src/new.js
+@@ -0,0 +1,2 @@
++new
++file

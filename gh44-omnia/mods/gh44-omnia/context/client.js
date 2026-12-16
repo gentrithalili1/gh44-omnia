@@ -4,7 +4,7 @@ import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome
 import { findProgram, findClaude, getDataFolder, lastLine, parseJson, NODE_PROBE, NODE_FLAGS, NO_NODE, NO_CLAUDE_BASE } from "../find-program.js";
 import {
   readTranscript, readActivity, readSlackTeams, toAppUrl, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
-  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
+  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork, toSessionId,
 } from "./state.js";
 import { toMessage } from "../guards.js";
 import { READ_TRANSCRIPT, NO_READ, mergeTranscriptChunk, getTranscriptTexts } from "./transcript-read.js";
@@ -63,8 +63,11 @@ const TRANSCRIPT_FIND_MS = 30_000;
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
 /** @typedef {import("./transcript-read.js").TranscriptRead} TranscriptRead */
 
-/** @type {Map<string, { path: string | null, foundAt: number, read: TranscriptRead, transcript: AgentTranscript }>} */
+/** @type {Map<string, { path: string | null, read: TranscriptRead, transcript: AgentTranscript }>} */
 const transcripts = new Map();
+// Each terminal's transcript file as last found, and when; null: none then.
+/** @type {Map<string, { path: string | null, foundAt: number }>} */
+const foundTranscripts = new Map();
 
 /** @param {{ script: string, args: string[] }} params @returns {Promise<string | null>} */
 async function runScript({ script, args }) {
@@ -80,6 +83,20 @@ async function runScript({ script, args }) {
 /** @param {string} address */
 export function forgetTranscript(address) {
   transcripts.delete(address);
+  foundTranscripts.delete(address);
+}
+
+// The terminal's transcript file, looked for again after TRANSCRIPT_FIND_MS. null: none, or a
+// terminal on another machine (its address has a machine/ prefix). Review reads its edits from it.
+/** @param {string} address @returns {Promise<string | null>} */
+export async function findTranscriptPath(address) {
+  if (address.includes("/")) return null;
+  const now = Date.now();
+  const kept = foundTranscripts.get(address);
+  if (kept && now - kept.foundAt < TRANSCRIPT_FIND_MS) return kept.path;
+  const path = (await runScript({ script: FIND_TRANSCRIPT, args: [address] }))?.trim() || null;
+  foundTranscripts.set(address, { path, foundAt: now });
+  return path;
 }
 
 // What the agent's transcript says about links. Only the bytes added since the last read are read; a terminal
@@ -87,13 +104,10 @@ export function forgetTranscript(address) {
 /** @param {string} address @returns {Promise<AgentTranscript>} */
 export async function loadTranscript(address) {
   if (address.includes("/")) return NO_TRANSCRIPT;
-  const now = Date.now();
   const kept = transcripts.get(address);
-  const isFound = Boolean(kept) && now - (kept?.foundAt ?? 0) < TRANSCRIPT_FIND_MS;
-  const path = isFound ? kept?.path ?? null : (await runScript({ script: FIND_TRANSCRIPT, args: [address] }))?.trim() || null;
-  const foundAt = isFound ? kept?.foundAt ?? now : now;
+  const path = await findTranscriptPath(address);
   if (!path) {
-    transcripts.set(address, { path: null, foundAt, read: NO_READ, transcript: NO_TRANSCRIPT });
+    transcripts.set(address, { path: null, read: NO_READ, transcript: NO_TRANSCRIPT });
     return NO_TRANSCRIPT;
   }
   const same = kept?.path === path ? kept : null;
@@ -101,13 +115,13 @@ export async function loadTranscript(address) {
   const output = await runScript({ script: READ_TRANSCRIPT, args: [path, String(previous.size)] });
   const read = output === null ? null : mergeTranscriptChunk({ output, previous });
   if (!read) {
-    if (output !== null) transcripts.set(address, { path, foundAt, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
+    if (output !== null) transcripts.set(address, { path, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
     return same?.transcript ?? NO_TRANSCRIPT;
   }
-  const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
+  const sessionId = toSessionId(path);
   const texts = getTranscriptTexts(read);
   const transcript = { ...readTranscript(texts.links), activity: readActivity(texts.tail), work: readWork(texts.work), sessionId };
-  transcripts.set(address, { path, foundAt, read, transcript });
+  transcripts.set(address, { path, read, transcript });
   return transcript;
 }
 
@@ -366,15 +380,13 @@ export async function runHeadline({ key, inputHash, input }) {
 
 // ---------- run in the agent ----------
 
-// An Overview row's action: the agent's terminal takes the focus, then hc types the text and presses
-// Enter, without the clipboard. A busy agent queues it. hc types nothing while the agent needs you
-// (reason "blocked") or once its terminal is gone (reason "notFound").
-/**
- * @param {{ terminal: string, text: string }} params
- * @returns {Promise<{ status: "success" } | { status: "error", reason: import("./state.js").SendFailureReason, message: string }>}
- */
-export async function runInAgent({ terminal, text }) {
-  run("agent.focus", { terminal });
+// hc pastes the text into the agent's terminal and presses Enter, without the clipboard or the focus.
+// A busy agent queues it. hc types nothing while the agent needs you (reason "blocked") or once its
+// terminal is gone (reason "notFound").
+/** @typedef {{ status: "success" } | { status: "error", reason: import("./state.js").SendFailureReason, message: string }} SendResult */
+
+/** @param {{ terminal: string, text: string }} params @returns {Promise<SendResult>} */
+export async function sendToAgent({ terminal, text }) {
   try {
     const r = await hc(["send", "--json", terminal, text]);
     if (r.code === 0) return { status: "success" };
@@ -383,4 +395,11 @@ export async function runInAgent({ terminal, text }) {
   } catch (error) {
     return { status: "error", reason: "failed", message: toMessage(error) };
   }
+}
+
+// An Overview row's action: the agent's terminal takes the focus, then the text goes in (sendToAgent).
+/** @param {{ terminal: string, text: string }} params @returns {Promise<SendResult>} */
+export async function runInAgent({ terminal, text }) {
+  run("agent.focus", { terminal });
+  return sendToAgent({ terminal, text });
 }

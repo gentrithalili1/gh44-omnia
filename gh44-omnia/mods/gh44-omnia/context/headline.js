@@ -207,6 +207,10 @@ const hashText = (text) => {
   return (hash >>> 0).toString(16).padStart(8, "0");
 };
 
+// A Claude session's id: its transcript file's name without .jsonl.
+/** @param {string} path */
+export const toSessionId = (path) => path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
+
 // Where an agent's headline is saved: a hash of its Claude session (else its terminal), so two
 // agents on one ticket keep their own.
 /** @param {{ sessionId: string | null, address: string }} params */

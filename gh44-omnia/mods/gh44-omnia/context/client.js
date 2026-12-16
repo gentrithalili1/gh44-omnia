@@ -63,8 +63,11 @@ const TRANSCRIPT_FIND_MS = 30_000;
 /** @typedef {import("./state.js").AgentTranscript} AgentTranscript */
 /** @typedef {import("./transcript-read.js").TranscriptRead} TranscriptRead */
 
-/** @type {Map<string, { path: string | null, foundAt: number, read: TranscriptRead, transcript: AgentTranscript }>} */
+/** @type {Map<string, { path: string | null, read: TranscriptRead, transcript: AgentTranscript }>} */
 const transcripts = new Map();
+// Each terminal's transcript file as last found, and when; null: none then.
+/** @type {Map<string, { path: string | null, foundAt: number }>} */
+const foundTranscripts = new Map();
 
 /** @param {{ script: string, args: string[] }} params @returns {Promise<string | null>} */
 async function runScript({ script, args }) {
@@ -80,6 +83,20 @@ async function runScript({ script, args }) {
 /** @param {string} address */
 export function forgetTranscript(address) {
   transcripts.delete(address);
+  foundTranscripts.delete(address);
+}
+
+// The terminal's transcript file, looked for again after TRANSCRIPT_FIND_MS. null: none, or a
+// terminal on another machine (its address has a machine/ prefix). Review reads its edits from it.
+/** @param {string} address @returns {Promise<string | null>} */
+export async function findTranscriptPath(address) {
+  if (address.includes("/")) return null;
+  const now = Date.now();
+  const kept = foundTranscripts.get(address);
+  if (kept && now - kept.foundAt < TRANSCRIPT_FIND_MS) return kept.path;
+  const path = (await runScript({ script: FIND_TRANSCRIPT, args: [address] }))?.trim() || null;
+  foundTranscripts.set(address, { path, foundAt: now });
+  return path;
 }
 
 // What the agent's transcript says about links. Only the bytes added since the last read are read; a terminal
@@ -87,13 +104,10 @@ export function forgetTranscript(address) {
 /** @param {string} address @returns {Promise<AgentTranscript>} */
 export async function loadTranscript(address) {
   if (address.includes("/")) return NO_TRANSCRIPT;
-  const now = Date.now();
   const kept = transcripts.get(address);
-  const isFound = Boolean(kept) && now - (kept?.foundAt ?? 0) < TRANSCRIPT_FIND_MS;
-  const path = isFound ? kept?.path ?? null : (await runScript({ script: FIND_TRANSCRIPT, args: [address] }))?.trim() || null;
-  const foundAt = isFound ? kept?.foundAt ?? now : now;
+  const path = await findTranscriptPath(address);
   if (!path) {
-    transcripts.set(address, { path: null, foundAt, read: NO_READ, transcript: NO_TRANSCRIPT });
+    transcripts.set(address, { path: null, read: NO_READ, transcript: NO_TRANSCRIPT });
     return NO_TRANSCRIPT;
   }
   const same = kept?.path === path ? kept : null;
@@ -101,13 +115,13 @@ export async function loadTranscript(address) {
   const output = await runScript({ script: READ_TRANSCRIPT, args: [path, String(previous.size)] });
   const read = output === null ? null : mergeTranscriptChunk({ output, previous });
   if (!read) {
-    if (output !== null) transcripts.set(address, { path, foundAt, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
+    if (output !== null) transcripts.set(address, { path, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
     return same?.transcript ?? NO_TRANSCRIPT;
   }
   const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
   const texts = getTranscriptTexts(read);
   const transcript = { ...readTranscript(texts.links), activity: readActivity(texts.tail), work: readWork(texts.work), sessionId };
-  transcripts.set(address, { path, foundAt, read, transcript });
+  transcripts.set(address, { path, read, transcript });
   return transcript;
 }
 

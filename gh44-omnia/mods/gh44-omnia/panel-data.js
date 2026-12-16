@@ -333,6 +333,7 @@ export class PanelDataMethods {
     this.watchAgents();
     this.oncallView.tick({ cx, isShown: isPanelShown() && currentTab() === "oncall" && !this.settingsView.isOpen });
     this.contextView.tick({ cx, isShown: isPanelShown() && currentTab() === "context" && !this.settingsView.isOpen, isHeadlineOn: getPanelSettings().shouldAutoHeadline });
+    if (getPanelSettings().shouldShowReview) this.reviewView.tick({ cx, isShown: isPanelShown() });
     const folder = this.shownFolder();
     const isIdStale = repoIds.get(folder) === null && Date.now() - (repoCheckedAt.get(folder) ?? 0) > ERROR_RETRY_MS;
     if (folder !== this.folder || isIdStale) {

@@ -13,12 +13,20 @@ export const SETTINGS_VERSION = 1;
  *   prompt: string, color: ColorId, promptBg: BackgroundId, promptEdge: "off" | "on",
  *   reply: string, replyColor: ColorId, tint: BackgroundId, replyEdge: "off" | "on", divider: "full" | "short" | "center", time: "inline" | "right",
  *   chip: "single" | "status", chipColor: ColorId,
+ *   agents: PlaceId, agentsTone: ToneId, notices: PlaceId, noticesTone: ToneId, toolFirst: "plain" | "marker" | "hidden",
  *   promptGap: number, gap: number,
  * }} AgentSessionSettings
  */
+/** @typedef {"band" | "strip" | "top" | "hidden"} PlaceId */
+/** @typedef {"normal" | "dim" | "faint"} ToneId */
 /** @typedef {"quiet" | "balanced" | "clear"} PresetId */
 /** @typedef {{ value: string | number, label: string, glyph?: string, hex?: string }} SettingOption */
-/** @typedef {{ key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string, isMarker?: boolean, unit?: string }} SettingRow */
+/**
+ * @typedef {{
+ *   key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string,
+ *   isMarker?: boolean, unit?: string, help?: string, offWhen?: { key: keyof AgentSessionSettings, value: string },
+ * }} SettingRow
+ */
 
 /** @type {SettingOption[]} */
 export const PALETTE = [
@@ -80,6 +88,17 @@ const MAX_LINES = 3;
 /** @type {SettingOption[]} */
 const LINE_OPTIONS = Array.from({ length: MAX_LINES + 1 }, (_, n) => ({ value: n, label: String(n) }));
 
+// Rows from someone other than the person and the reply: where they sit, and how far they step back.
+/** @type {SettingOption[]} */
+const PLACES = [
+  { value: "band", label: "Speaker band" },
+  { value: "strip", label: "Event strip" },
+  { value: "top", label: "Top of reply" },
+  { value: "hidden", label: "Hidden" },
+];
+/** @type {SettingOption[]} */
+const TONES = [{ value: "normal", label: "Normal" }, { value: "dim", label: "Dim" }, { value: "faint", label: "Faint" }];
+
 /** @type {{ name: string, rows: SettingRow[] }[]} */
 export const SETTING_GROUPS = [
   { name: "Prompt", rows: [
@@ -97,6 +116,15 @@ export const SETTING_GROUPS = [
   { name: "Child messages", rows: [
     { key: "chip", label: "Chip", options: [{ value: "single", label: "One color" }, { value: "status", label: "By status" }], colorKey: "chipColor", colorWhen: "single" },
   ] },
+  { name: "Other rows", rows: [
+    { key: "agents", label: "Agent messages", help: "Child reports, lead, peer and teammate messages", options: PLACES },
+    { key: "agentsTone", label: "Tone", options: TONES, offWhen: { key: "agents", value: "hidden" } },
+    { key: "notices", label: "Notices", help: "Background commands, task notifications", options: PLACES },
+    { key: "noticesTone", label: "Tone", options: TONES, offWhen: { key: "notices", value: "hidden" } },
+    { key: "toolFirst", label: "Tool-first reply", help: "A reply that opens with a tool summary", options: [
+      { value: "plain", label: "No marker" }, { value: "marker", label: "Dim marker" }, { value: "hidden", label: "Hide summaries" },
+    ] },
+  ] },
   { name: "Spacing", rows: [
     { key: "promptGap", label: "Prompt to reply", options: LINE_OPTIONS, unit: LINES_UNIT },
     { key: "gap", label: "Between turns", options: LINE_OPTIONS, unit: LINES_UNIT },
@@ -106,9 +134,18 @@ const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
-  quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 2 } },
-  balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 1, gap: 1 } },
-  clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 1, gap: 1 } },
+  quiet: { name: "Quiet", settings: {
+    tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal",
+    reply: "dot", replyColor: "neutral", replyEdge: "off", agents: "band", agentsTone: "dim", notices: "hidden", noticesTone: "faint", toolFirst: "plain", promptGap: 1, gap: 2,
+  } },
+  balanced: { name: "Balanced", settings: {
+    tint: "faint", promptBg: "soft", promptEdge: "on", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal",
+    reply: "dot", replyColor: "slate", replyEdge: "on", agents: "top", agentsTone: "dim", notices: "top", noticesTone: "dim", toolFirst: "marker", promptGap: 1, gap: 1,
+  } },
+  clear: { name: "Clear", settings: {
+    tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal",
+    reply: "diamond", replyColor: "violet", replyEdge: "off", agents: "band", agentsTone: "normal", notices: "top", noticesTone: "dim", toolFirst: "marker", promptGap: 1, gap: 1,
+  } },
 };
 /** @type {PresetId[]} */
 export const PRESET_IDS = ["quiet", "balanced", "clear"];
@@ -118,6 +155,10 @@ const SETTING_KEYS = [...ROWS.map((r) => r.key), ...ROWS.flatMap((r) => (r.color
 
 /** @returns {AgentSessionSettings} */
 export const getDefaultSettings = () => ({ ...PRESETS[DEFAULT_PRESET].settings });
+
+// A row is off while another setting makes it moot: a tone while its rows are hidden.
+/** @param {{ settings: AgentSessionSettings, row: SettingRow }} params */
+export const isRowOff = ({ settings, row }) => Boolean(row.offWhen) && settings[row.offWhen.key] === row.offWhen.value;
 
 // A color key counts only while its row shows the color: chipColor only while the chip uses one color.
 /** @param {{ settings: AgentSessionSettings, row: SettingRow }} params */
@@ -221,3 +262,31 @@ const getBand = ({ background, fixed, color, share }) => {
 export const getPromptBackground = (s) => getBand({ background: s.promptBg, fixed: BAND_GRAYS, color: s.color, share: PROMPT_ACCENT_SHARE });
 /** @param {AgentSessionSettings} s @returns {string | null} */
 export const getReplyBackground = (s) => getBand({ background: s.tint, fixed: BAND_GRAYS, color: s.replyColor, share: REPLY_ACCENT_SHARE });
+
+// How far an agent message or a notice steps back from the prompt and the reply: its words, the
+// sender's name, its marker, and the tint of a speaker band and of an event strip (null: none).
+/** @typedef {{ text: string, from: string, marker: string, band: string | null, strip: string | null, glyph: string | null }} ToneColors */
+/** @type {Record<ToneId, ToneColors>} */
+const TONE_COLORS = {
+  normal: { text: "#c8c8c8", from: "#e0e0e0", marker: "#8b93a0", band: "#1c1d21", strip: "#17181b", glyph: null },
+  dim: { text: "#8c8f96", from: "#a9adb5", marker: "#5c5f66", band: "#161719", strip: "#141517", glyph: null },
+  faint: { text: "#5c5f66", from: "#70747c", marker: "#4a4d54", band: null, strip: null, glyph: "·" },
+};
+/** @param {ToneId} tone @returns {ToneColors} */
+export const getToneColors = (tone) => TONE_COLORS[tone] ?? TONE_COLORS.normal;
+
+// A chip in a tone: Normal as it is, Dim mixed toward the background, Faint as colored words alone.
+const CHIP_DIM_SHARE = 0.55;
+/** @param {{ tone: ToneId, background: string, text: string }} params @returns {{ background: string | null, text: string }} */
+export const getToneChip = ({ tone, background, text }) => {
+  switch (tone) {
+    case "normal": return { background, text };
+    case "dim": return { background: mixColors({ color: background, base: ACCENT_BASE, share: CHIP_DIM_SHARE }), text };
+    case "faint": return { background: null, text: mixColors({ color: background, base: ACCENT_BASE, share: CHIP_DIM_SHARE }) };
+    default: {
+      /** @type {never} */
+      const unknown = tone;
+      return unknown;
+    }
+  }
+};

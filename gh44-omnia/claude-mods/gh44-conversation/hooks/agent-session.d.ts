@@ -1,5 +1,5 @@
 // Types for agent-session.js, a copy of gh44-omnia/mods/gh44-omnia/agent-session.js.
-import type { AgentSessionSettings, BackgroundId, ColorId } from '../types'
+import type { AgentSessionSettings, BackgroundId, ColorId, ToneId } from '../types'
 
 export type SettingOption = { value: string | number; label: string; glyph?: string; hex?: string }
 export type PresetId = 'quiet' | 'balanced' | 'clear'
@@ -19,4 +19,7 @@ export function getColorHex(value: ColorId | string): string
 export function mixColors(params: { color: string; base: string; share: number }): string
 export function getPromptBackground(settings: AgentSessionSettings): string | null
 export function getReplyBackground(settings: AgentSessionSettings): string | null
+export type ToneColors = { text: string; from: string; marker: string; band: string | null; strip: string | null; glyph: string | null }
+export function getToneColors(tone: ToneId): ToneColors
+export function getToneChip(params: { tone: ToneId; background: string; text: string }): { background: string | null; text: string }
 export type { BackgroundId }

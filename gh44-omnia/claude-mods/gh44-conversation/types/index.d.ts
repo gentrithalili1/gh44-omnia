@@ -1,5 +1,7 @@
 export type ColorId = 'neutral' | 'slate' | 'accent' | 'orange' | 'amber' | 'green' | 'teal' | 'blue' | 'violet' | 'pink'
 export type BackgroundId = 'none' | 'faint' | 'soft' | 'accent'
+export type PlaceId = 'band' | 'strip' | 'top' | 'hidden'
+export type ToneId = 'normal' | 'dim' | 'faint'
 
 export type AgentSessionSettings = {
   prompt: string
@@ -14,6 +16,11 @@ export type AgentSessionSettings = {
   time: 'inline' | 'right'
   chip: 'single' | 'status'
   chipColor: ColorId
+  agents: PlaceId
+  agentsTone: ToneId
+  notices: PlaceId
+  noticesTone: ToneId
+  toolFirst: 'plain' | 'marker' | 'hidden'
   promptGap: number
   gap: number
 }
@@ -26,12 +33,14 @@ export type TurnClocks = { byRow: Record<string, number>; unclaimed: number[] }
 // and the loading row's frame.
 export type RunningTurn = { startedAt: number | null; text: string; hasText: boolean; stream: string; frame: number; tail: string | null }
 
+// The tool calls that opened their reply, by id: their summary row carries the reply's dim marker.
 declare module 'claude-code' {
   interface PluginState {
     'gh44-conversation': {
       settings: Shaped<AgentSessionSettings>
       clocks: Shaped<TurnClocks>
       turn: Shaped<RunningTurn>
+      firstTools: Shaped<string[]>
     }
   }
 }

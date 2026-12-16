@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
-  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption,
+  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, isRowOff, getOption,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
@@ -17,8 +17,10 @@ import {
 
 const SELECT_STORE_PREFIX = "omnia.agentSessionSelect.";
 const CUSTOM_LABEL = "Custom mix";
-const INTRO = "How Claude Code draws the conversation in Herdr panes: prompt and reply bands, a divider after each turn, chips for child reports. Durations, tool summaries and background-command lines are always dimmed.";
+const INTRO = "How Claude Code draws the conversation in Herdr panes: prompt and reply bands, a divider after each turn, agent messages and notices set apart from the prompt and the reply. Durations and tool summaries are always dimmed.";
 const COLOR_TITLE = "Color";
+// A row another setting makes moot: a tone while its rows are hidden.
+const OFF_OPACITY = 0.4;
 
 // A color option leads with its dot; a marker option with its glyph, in the row's color.
 /** @param {{ option: SettingOption, color: string }} params @returns {OptionMark} */
@@ -124,8 +126,11 @@ export class AgentSessionView {
       ...SETTING_GROUPS.map((group) => bay({
         title: group.name,
         children: group.rows.map((row) => controlRow({
-          id: `agent-session-${String(row.key)}`, label: row.label, help: row.unit ?? null,
-          control: this.rowControl({ groupName: group.name, row }),
+          id: `agent-session-${String(row.key)}`, label: row.label, help: row.help ?? row.unit ?? null,
+          isDisabled: isRowOff({ settings: this.settings, row }),
+          control: isRowOff({ settings: this.settings, row })
+            ? h_flex().opacity(OFF_OPACITY).child(this.rowControl({ groupName: group.name, row }))
+            : this.rowControl({ groupName: group.name, row }),
         })),
       })),
     ];

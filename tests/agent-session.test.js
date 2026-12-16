@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getDefaultSettings, getPresetId, getPresetSettings, sanitizeSettings, setSetting, parseSettingsFile, formatSettingsFile,
-  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS,
+  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS, isRowOff, getToneColors, getToneChip,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
   unwrapMessage, parseChildReport, getChipColors, getToolSummary, getDividerText, formatDuration,
@@ -61,12 +61,41 @@ test("the settings file round-trips, and a missing or broken file reads as the d
   assert.equal(getSettingsPath("/h/herdr-app"), "/h/herdr-app/hub/agent-session.json");
 });
 
+test("other rows: presets place agent messages and notices; a bad or missing value falls back to Balanced's", () => {
+  const balanced = getPresetSettings("balanced");
+  assert.deepEqual(
+    [balanced.agents, balanced.agentsTone, balanced.notices, balanced.noticesTone, balanced.toolFirst],
+    ["top", "dim", "top", "dim", "marker"],
+  );
+  assert.equal(getPresetSettings("quiet").notices, "hidden");
+  assert.equal(getPresetSettings("clear").agentsTone, "normal");
+  const saved = sanitizeSettings({ ...getPresetSettings("clear"), agents: "floating", noticesTone: undefined });
+  assert.equal(saved.agents, "top");
+  assert.equal(saved.noticesTone, "dim");
+  assert.equal(saved.toolFirst, "marker");
+});
+
+test("other rows: a tone row is off while its rows are hidden; tones step the chip back", () => {
+  const toneRow = SETTING_GROUPS.flatMap((g) => g.rows).find((r) => r.key === "noticesTone");
+  assert.ok(toneRow);
+  assert.equal(isRowOff({ settings: getPresetSettings("quiet"), row: toneRow }), true);
+  assert.equal(isRowOff({ settings: getPresetSettings("balanced"), row: toneRow }), false);
+  assert.equal(getToneColors("faint").glyph, "·");
+  assert.equal(getToneColors("dim").glyph, null);
+  assert.deepEqual(getToneChip({ tone: "normal", background: "#4eba65", text: "#0d0d0d" }), { background: "#4eba65", text: "#0d0d0d" });
+  const dim = getToneChip({ tone: "dim", background: "#4eba65", text: "#0d0d0d" });
+  assert.equal(dim.background, mixColors({ color: "#4eba65", base: "#141414", share: 0.55 }));
+  const faint = getToneChip({ tone: "faint", background: "#4eba65", text: "#0d0d0d" });
+  assert.equal(faint.background, null);
+  assert.equal(faint.text, dim.background);
+});
+
 test("bands: none draws nothing, faint and soft are fixed, accent tint mixes the marker color", () => {
   const quiet = getPresetSettings("quiet");
   assert.equal(getPromptBackground(quiet), null);
   assert.equal(getReplyBackground(quiet), null);
   const balanced = getPresetSettings("balanced");
-  assert.equal(getPromptBackground(balanced), "#18191b");
+  assert.equal(getPromptBackground(balanced), "#1e2023");
   assert.equal(getReplyBackground(balanced), "#18191b");
   assert.equal(getPromptBackground(getPresetSettings("clear")), mixColors({ color: "#6fa8f7", base: "#141414", share: 0.17 }));
   assert.equal(getReplyBackground({ ...balanced, tint: "accent", replyColor: "violet" }), mixColors({ color: "#a993f5", base: "#141414", share: 0.07 }));

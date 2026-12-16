@@ -1,13 +1,16 @@
 // The Review tab's pure part, re-exported from the files beside it: diff.js (parse and filter),
 // agent.js (the followed agent and its edited files), blocks.js (a block as a patch), syntax.js (diff rows' syntax colors),
-// comments.js (draft comments and the review message), feedback.js (sending to a busy agent, new blocks).
+// comments.js (draft comments and the review message), feedback.js (sending to a busy agent, new blocks),
+// editor.js (Open in editor), commit.js (Commit staged).
 // Pure, so tests/ can load it without Herdr.
-export { parseDiff, filterFiles, filterPaths, countBlocks } from "./diff.js";
+export { parseDiff, filterFiles, filterPaths, countBlocks, toHunkRange } from "./diff.js";
 export { nextAgent, readEditedFiles, EDIT_CALL } from "./agent.js";
 export { toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm } from "./blocks.js";
 export { lexLines, getSyntaxColors, getRowTokens, shouldColorFile, toFileDiffKey, MAX_SOURCE_BYTES } from "./syntax.js";
 export { toAnchor, findRow, locateAnchor, isOutdated, isInAnchor, toRowKey, placeDrafts, toReviewMessage, pickReviewSend, settleReviewSend, toSendSummary } from "./comments.js";
 export { getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge } from "./feedback.js";
+export { pickEditor, getEditorLabel, toOpenCommand, readEditorEnv, getOpenLine, AUTO_EDITOR, KNOWN_EDITORS, EDITOR_ENV_MARKS, CLI_NAME } from "./editor.js";
+export { toCommitMessage, toTicketId, toOpenPrSend } from "./commit.js";
 
 /** @typedef {import("./diff.js").DiffFile} DiffFile */
 /** @typedef {import("./diff.js").DiffRow} DiffRow */

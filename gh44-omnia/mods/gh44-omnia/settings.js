@@ -2,6 +2,7 @@
 // which one it runs.
 // Pure, so tests/ can load it without Herdr.
 import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.js";
+import { AUTO_EDITOR } from "./review/editor.js";
 
 /** @typedef {"github" | "linear" | "oncall"} Tab */
 /** @typedef {"myConflicts" | "myChecksFailing" | "myChangesRequested" | "myUnresolvedComments" | "myApproved" | "myDraft" | "myPullRequest" | "othersReadyToApprove" | "othersReplied" | "othersPullRequest"} GithubSituation */
@@ -40,7 +41,7 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /**
  * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldShowReview: boolean,
  *   shouldAutoHeadline: boolean, shouldFollowSpace: boolean, reviewScope: ReviewScope, reviewIgnore: string[], shouldConfirmReject: boolean,
- *   shouldShowSyntaxColors: boolean,
+ *   shouldShowSyntaxColors: boolean, reviewEditor: string,
  *   shouldShowFilterChips: boolean, whereToRun: WhereToRun,
  *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
@@ -260,6 +261,8 @@ const ROW_CLICKS = ["details", "select"];
 const REVIEW_SCOPES = ["agent", "all"];
 // Files Review leaves out, even with All files on: lock files, snapshots and build output.
 const DEFAULT_REVIEW_IGNORE = ["pnpm-lock.yaml", "*.snap", "dist/**"];
+// Review's Open in: "auto" (AUTO_EDITOR) picks the editor; else an editor CLI or app name ("zed", "Sublime Text").
+const EDITOR_NAME = /^\w[\w .+-]{0,39}$/;
 // Taken by the panel itself: j/k move, o opens.
 const RESERVED_KEYS = ["j", "k", "o"];
 const KEY_LETTER = /^[a-z]$/;
@@ -382,6 +385,7 @@ export function getSettings({ saved, installedSkills = null }) {
     shouldConfirmReject: s.shouldConfirmReject !== false,
     // Review's diff rows in syntax colors (JS/TS files).
     shouldShowSyntaxColors: s.shouldShowSyntaxColors !== false,
+    reviewEditor: typeof s.reviewEditor === "string" && EDITOR_NAME.test(s.reviewEditor.trim()) ? s.reviewEditor.trim() : AUTO_EDITOR,
     reviewIgnore: Array.isArray(s.reviewIgnore) ? toNames(s.reviewIgnore).map((glob) => glob.trim()).filter(Boolean) : [...DEFAULT_REVIEW_IGNORE],
     // Overview's AI headline (haiku), made on its own when the agent's input changes.
     shouldAutoHeadline: s.shouldAutoHeadline !== false,

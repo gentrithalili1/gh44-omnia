@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   parseDiff, filterFiles, filterPaths, readEditedFiles, nextAgent, countBlocks, needsRejectConfirm, toAnchor, isOutdated, placeDrafts, toRowKey,
   toReviewMessage, pickReviewSend, settleReviewSend, getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge,
-  locateAnchor,
+  locateAnchor, pickEditor, toOpenCommand, getEditorLabel, readEditorEnv, getOpenLine, toCommitMessage, toTicketId, toOpenPrSend, toHunkRange,
 } from "../gh44-omnia/mods/gh44-omnia/review/state.js";
 
 // Recorded with git in a repo of three tracked files and one new one: app.js has one hunk with two
@@ -28,6 +28,15 @@ test("a recorded diff parses into files, hunks and change blocks: a hunk with tw
   assert.deepEqual(files[3].blocks.map((b) => [b.oldLines, b.newLines]), [[[], ["new", "file"]]]);
   assert.equal(countBlocks(files), 5);
   assert.deepEqual(parseDiff(""), []);
+});
+
+test("a hunk header reads as its new-side line range: L35–42, one line as L35, a delete-only hunk where its lines were", () => {
+  /** @param {string} header */
+  const range = (header) => toHunkRange({ header, symbol: "", rows: [] });
+  assert.equal(range("@@ -35,6 +35,8 @@ interface Props {"), "L35–42");
+  assert.equal(range("@@ -3 +3 @@"), "L3");
+  assert.equal(range("@@ -10,2 +9,0 @@"), "L10");
+  assert.equal(range("not a hunk"), "not a hunk");
 });
 
 test("refreshing with a new edit elsewhere keeps every untouched block's id, so the list and its scroll stay put", () => {
@@ -263,4 +272,55 @@ test("lines added above a draft move it with its text: one match keeps it curren
   // A removed line follows its - row when a block above it was staged.
   const removed = { path: "app.js", side: /** @type {const} */ ("old"), start: 5, end: 5, lines: ["e"] };
   assert.deepEqual(locateAnchor({ anchor: removed, fileText: undefined, file: moved[0] }), { anchor: { ...removed, start: 7, end: 7 }, isOutdated: false });
+});
+
+test("the editor comes from the reviewEditor setting, then a GUI $VISUAL / $EDITOR (flags dropped, terminal ones skipped), then the first of zed, cursor, code installed", () => {
+  const installed = ["cursor", "code"];
+  assert.equal(pickEditor({ setting: "zed", env: ["code --wait"], installed }), "zed");
+  assert.equal(pickEditor({ setting: "auto", env: ["/usr/local/bin/code --wait", "zed"], installed }), "code");
+  assert.equal(pickEditor({ setting: "auto", env: ["nvim", "emacs -nw"], installed }), "cursor");
+  assert.equal(pickEditor({ setting: "auto", env: ["vim", "subl -w"], installed }), "subl");
+  // A known editor named in $EDITOR but not installed falls through.
+  assert.equal(pickEditor({ setting: "auto", env: ["zed"], installed }), "cursor");
+  assert.equal(pickEditor({ setting: "auto", env: ["", "hx"], installed: [] }), null);
+});
+
+test("zed opens path:line, cursor and code open with -g path:line; another editor runs its CLI with the path, or opens its app without a line when no CLI was found", () => {
+  assert.deepEqual(toOpenCommand({ editor: "zed", program: "/usr/local/bin/zed", path: "/r/app.js", line: 43 }), { program: "/usr/local/bin/zed", args: ["/r/app.js:43"] });
+  assert.deepEqual(toOpenCommand({ editor: "cursor", program: "/bin/cursor", path: "/r/app.js", line: 7 }), { program: "/bin/cursor", args: ["-g", "/r/app.js:7"] });
+  assert.deepEqual(toOpenCommand({ editor: "code", program: "/bin/code", path: "/r/app.js", line: 7 }), { program: "/bin/code", args: ["-g", "/r/app.js:7"] });
+  assert.deepEqual(toOpenCommand({ editor: "Sublime Text", program: null, path: "/r/app.js", line: 7 }), { program: "open", args: ["-a", "Sublime Text", "/r/app.js"] });
+  // Another editor found as a CLI ($EDITOR="subl -w", or a saved name): the CLI itself, with the path only.
+  assert.deepEqual(toOpenCommand({ editor: "subl", program: "/usr/local/bin/subl", path: "/r/app.js", line: 7 }), { program: "/usr/local/bin/subl", args: ["/r/app.js"] });
+  assert.deepEqual(["zed", "cursor", "code", "subl"].map(getEditorLabel), ["Zed", "Cursor", "VS Code", "subl"]);
+});
+
+test("the login shell's $VISUAL and $EDITOR are read from their marked lines, whatever the shell printed first", () => {
+  assert.deepEqual(readEditorEnv("Welcome!\nOMNIA_VISUAL=\nOMNIA_EDITOR=code --wait\n"), ["", "code --wait"]);
+  assert.deepEqual(readEditorEnv(""), ["", ""]);
+});
+
+test("Open L<n> on a hunk goes to its first block's first new line; a removed-only block goes to the line where it was", () => {
+  const [app, , old] = parseDiff(WORKTREE_DIFF);
+  assert.equal(getOpenLine({ file: app, hunk: 0 }), 2);
+  assert.equal(getOpenLine({ file: old, hunk: 0 }), 2);
+  assert.equal(getOpenLine({ file: app, hunk: null }), 2);
+});
+
+test("the commit message: feat: and the Overview headline's goal, then Refs and the linked ticket; without a headline, the branch in words", () => {
+  assert.equal(toCommitMessage({ goal: "review tab commits staged changes.", ticket: "GH-146", branch: "feat/review-tab-commit" }), "feat: Review tab commits staged changes\n\nRefs GH-146");
+  assert.equal(toCommitMessage({ goal: null, ticket: null, branch: "feat/review-tab-commit" }), "feat: Review tab commit");
+  assert.equal(toCommitMessage({ goal: " ", ticket: "ABC-12", branch: "me/abc-12-fix_login-form" }), "feat: Fix login form\n\nRefs ABC-12");
+  assert.equal(toCommitMessage({ goal: null, ticket: null, branch: null }), "feat: Staged changes");
+});
+
+test("the ticket for Refs comes from the link.ticket label: an ID or a Linear issue URL; none or another link gives nothing", () => {
+  assert.equal(toTicketId("ABC-12"), "ABC-12");
+  assert.equal(toTicketId("https://linear.app/acme/issue/abc-12/fix-login"), "ABC-12");
+  assert.deepEqual([undefined, "none", "https://github.com/a/b/pull/3"].map(toTicketId), [null, null, null]);
+});
+
+test("Ask the agent to open PR sends /gh44-create-pr told to commit only the staged changes, carrying no drafts; a working agent gets it queued", () => {
+  assert.deepEqual(toOpenPrSend(), { text: "/gh44-create-pr Commit only the staged changes.", summary: "asked to open a PR", sent: { drafts: [], rejected: [] } });
+  assert.equal(getSendStep({ status: "working" }), "queue");
 });

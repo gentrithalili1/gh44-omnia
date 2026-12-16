@@ -336,7 +336,7 @@ export default class Hub extends View {
     if (this.settingsView.isTyping()) return;
     // The Review tab's comment box: Esc cancels it, every other key is typing.
     if (this.reviewView.isTyping()) {
-      if (e.key === "escape") { this.reviewView.closeComposer(); cx.stop_propagation(); cx.notify(); }
+      if (e.key === "escape") { this.reviewView.handleEscape(); cx.stop_propagation(); cx.notify(); }
       return;
     }
     if (this.settingsView.isOpen) {

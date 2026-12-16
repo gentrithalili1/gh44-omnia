@@ -9,8 +9,8 @@ export const getDataFolder = () => `${appHome()}/hub`;
 export const NODE_FLAGS = ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"];
 export const NO_NODE = "Node.js was not found. Install Node 22 or newer.";
 
-// The login shell's answer, for a program Herdr's own PATH lacks.
-const FROM_LOGIN_SHELL = 'exec "${SHELL:-/bin/zsh}" -lic "$0" 2>/dev/null';
+// The login shell's answer, for a program Herdr's own PATH lacks (or its environment): sh -c FROM_LOGIN_SHELL <line>.
+export const FROM_LOGIN_SHELL = 'exec "${SHELL:-/bin/zsh}" -lic "$0" 2>/dev/null';
 // The real node binary, not a version manager's per-shell shim.
 export const NODE_PROBE = ["node", "-p", "process.execPath"];
 const CLAUDE_PROBE = ["command", "-v", "claude"];

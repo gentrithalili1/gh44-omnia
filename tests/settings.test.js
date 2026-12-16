@@ -368,6 +368,13 @@ test("Review's syntax colors are on by default; a saved false turns them off", (
   assert.equal(getSettings({ saved: { shouldShowSyntaxColors: false } }).shouldShowSyntaxColors, false);
 });
 
+test("Review's editor is auto by default; a saved CLI name is kept; anything else reads as auto", () => {
+  assert.equal(getSettings({ saved: undefined }).reviewEditor, "auto");
+  assert.equal(getSettings({ saved: { reviewEditor: "cursor" } }).reviewEditor, "cursor");
+  assert.equal(getSettings({ saved: { reviewEditor: " subl " } }).reviewEditor, "subl");
+  assert.deepEqual([3, "", "zed; rm -rf ~", null].map((reviewEditor) => getSettings({ saved: { reviewEditor } }).reviewEditor), ["auto", "auto", "auto", "auto"]);
+});
+
 test("number keys 1 to 5 open GitHub, Linear, On-call, Overview and Review while shown; a hidden tab's key does nothing", () => {
   const settings = getSettings({ saved: undefined });
   assert.deepEqual(["1", "2", "3", "4", "5", "6", "j"].map((key) => getNumberKeyTab({ key, settings })), ["github", "linear", "oncall", "context", "review", null, null]);

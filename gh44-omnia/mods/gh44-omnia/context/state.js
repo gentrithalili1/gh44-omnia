@@ -12,7 +12,7 @@ export {
 } from "./slack.js";
 export {
   toHeadlineInput, getHeadlineHash, getPullRequestNote, getHeadlineFallback, buildHeadlinePrompt, readHeadlineAnswer, readHeadline,
-  readHeadlineUsage, readHeadlineRuns, getHeadlineUsageToday, countPullRequestsToFix, getAgentKey, isAgentKey,
+  readHeadlineUsage, readHeadlineRuns, getHeadlineUsageToday, countPullRequestsToFix, getAgentKey, isAgentKey, toSessionId,
 } from "./headline.js";
 export { toPromptNeedle, findPromptRow, countPromptRows, getNewRows, readPromptPage, toTypedPrompt, countLaterSamePrompts } from "./terminal-prompts.js";
 export { toAgentMarkdown, toAgentCommand, toCatchUpPrompt } from "./agent-command.js";

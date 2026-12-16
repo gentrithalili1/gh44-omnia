@@ -19,6 +19,7 @@ import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
 import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES } from "./crew.js";
 import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
 import { loadReposFolder, saveReposFolder } from "./new-agent-settings.js";
+import { getEditorLabel, KNOWN_EDITORS, AUTO_EDITOR } from "./review/state.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES, isSameList,
@@ -66,6 +67,7 @@ const ROW_CLICK_OPTIONS = [
 // Where a settings select leaves its pick; the view reads it back each tick.
 const ROW_CLICK_SELECT = "omnia.rowClickSelect";
 const START_COLLAPSED_SELECT = "omnia.startCollapsedSelect";
+const REVIEW_EDITOR_SELECT = "omnia.reviewEditorSelect";
 // Installed skills offered under the Add skill field.
 const SKILL_SUGGESTIONS = 6;
 const LINEAR_API_KEYS_URL = "https://linear.app/settings/account/security";
@@ -496,6 +498,10 @@ export class SettingsView {
             id: "review-syntax-colors", label: "Syntax colors", help: "JS and TS files, in gh44's colors on a gh44 theme.",
             isOn: settings.shouldShowSyntaxColors, onToggle: () => this.patchSettings({ shouldShowSyntaxColors: !settings.shouldShowSyntaxColors }),
           }),
+          controlRow({
+            id: "review-editor", label: "Open files in", help: "Auto: $VISUAL or $EDITOR, else Zed, Cursor or VS Code, whichever is installed.",
+            control: this.reviewEditorSelect(settings),
+          }),
         ],
       }),
       // Kept so open({ scrollTo: "icons" }) can find it.
@@ -582,6 +588,23 @@ export class SettingsView {
         apply: (value) => {
           const option = ROW_CLICK_OPTIONS.find((o) => o.value === value);
           if (option && option.value !== this.getSettings().rowClick) this.patchSettings({ rowClick: option.value });
+        },
+      }),
+    });
+  }
+
+  // Review's editor: Auto, Zed, Cursor or VS Code, and another name saved in settings.json, kept as an option.
+  /** @param {import("./settings.js").Settings} settings */
+  reviewEditorSelect(settings) {
+    const names = [...KNOWN_EDITORS, ...(KNOWN_EDITORS.includes(settings.reviewEditor) || settings.reviewEditor === AUTO_EDITOR ? [] : [settings.reviewEditor])];
+    const options = [{ value: AUTO_EDITOR, label: "Auto" }, ...names.map((name) => ({ value: name, label: getEditorLabel(name) }))];
+    return selectButton({
+      id: "review-editor", text: options.find((o) => o.value === settings.reviewEditor)?.label ?? "",
+      onOpen: ({ anchor }) => this.openSettingSelect({
+        store: REVIEW_EDITOR_SELECT, title: "Open files in", value: settings.reviewEditor, options, anchor,
+        apply: (value) => {
+          const option = options.find((o) => o.value === value);
+          if (option && option.value !== this.getSettings().reviewEditor) this.patchSettings({ reviewEditor: option.value });
         },
       }),
     });

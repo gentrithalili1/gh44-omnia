@@ -4,7 +4,7 @@ import { spaces, panes, agents, terminals, terminalRows, exec, hc, home, appHome
 import { findProgram, findClaude, getDataFolder, lastLine, parseJson, NODE_PROBE, NODE_FLAGS, NO_NODE, NO_CLAUDE_BASE } from "../find-program.js";
 import {
   readTranscript, readActivity, readSlackTeams, toAppUrl, readHeadline, readHeadlineRuns, getHeadlineUsageToday, readPromptPage, getNewRows, NO_TRANSCRIPT,
-  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork,
+  readSlackAnswer, readSlackCache, mergeSlackRead, buildSlackReadArgs, getSlackThreadKeyOfUrl, readSendFailure, readWork, toSessionId,
 } from "./state.js";
 import { toMessage } from "../guards.js";
 import { READ_TRANSCRIPT, NO_READ, mergeTranscriptChunk, getTranscriptTexts } from "./transcript-read.js";
@@ -118,7 +118,7 @@ export async function loadTranscript(address) {
     if (output !== null) transcripts.set(address, { path, read: previous, transcript: same?.transcript ?? NO_TRANSCRIPT });
     return same?.transcript ?? NO_TRANSCRIPT;
   }
-  const sessionId = path.split("/").pop()?.replace(/\.jsonl$/, "") ?? null;
+  const sessionId = toSessionId(path);
   const texts = getTranscriptTexts(read);
   const transcript = { ...readTranscript(texts.links), activity: readActivity(texts.tail), work: readWork(texts.work), sessionId };
   transcripts.set(address, { path, read, transcript });

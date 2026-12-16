@@ -2,18 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, realpathSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, realpathSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // review/client.js runs git through Herdr's exec; here a stub runs git, grep and the temp folder
 // commands for real and reads and writes files (anything else, like the transcript lookup, finds nothing), so the tests drive real repos.
+// Every other call is kept in globalThis.execCalls; globalThis.execFakes answers one by its program.
 const HERDR_STUB = `data:text/javascript,
 import { spawnSync } from "node:child_process";
 import { writeFileSync, readFileSync } from "node:fs";
 const REAL = ["git", "grep", "mktemp", "rm", "wc"];
 export const exec = async (command, args = [], options = {}) => {
-  if (!REAL.includes(command)) return { code: 1, stdout: "", stderr: "" };
+  if (!REAL.includes(command)) {
+    globalThis.execCalls?.push({ command, args });
+    return globalThis.execFakes?.[command] ?? { code: 1, stdout: "", stderr: "" };
+  }
   const r = spawnSync(command, args, { cwd: options.cwd, encoding: "utf8" });
   return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
 };
@@ -24,7 +28,7 @@ export const home = () => "", appHome = () => "", run = () => {}, watchFolder = 
 export const readTextFile = async (path) => readFileSync(path, "utf8");
 export const writeTextFile = async (path, text) => { writeFileSync(path, text); return null; };`;
 registerHooks({ resolve: (specifier, context, next) => (specifier === "herdr" ? { url: HERDR_STUB, shortCircuit: true } : next(specifier, context)) });
-const { loadReview, loadStaged, applyBlock, loadSources } = await import("../gh44-omnia/mods/gh44-omnia/review/client.js");
+const { loadReview, loadStaged, applyBlock, loadSources, openInEditor, commitStaged, undoCommit } = await import("../gh44-omnia/mods/gh44-omnia/review/client.js");
 const { toBlockPatch, toUndoPatch, toFilesPatch } = await import("../gh44-omnia/mods/gh44-omnia/review/state.js");
 
 const APP_HEAD = "a\nb\nc\nd\ne\nf\ng\nh\n";
@@ -278,6 +282,92 @@ test("a changed file's sources: the diff's old side from git, the new side from 
     git({ root, args: ["add", "app.js"] });
     writeFileSync(join(root, "app.js"), "small\n");
     assert.deepEqual(await loadSources({ root, path: "app.js" }), { status: "tooLarge" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Open in editor runs the editor's CLI with the file's absolute path and line; a failure says why", async () => {
+  /** @type {{ command: string, args: string[] }[]} */
+  const calls = [];
+  Object.assign(globalThis, { execCalls: calls, execFakes: { "/usr/local/bin/zed": { code: 0, stdout: "", stderr: "" } } });
+  try {
+    assert.deepEqual(await openInEditor({ editor: { name: "zed", program: "/usr/local/bin/zed" }, root: "/repo", path: "src/app.js", line: 43 }), { status: "success" });
+    await openInEditor({ editor: { name: "subl", program: "/usr/local/bin/subl" }, root: "/repo", path: "src/app.js", line: 43 });
+    const failed = await openInEditor({ editor: { name: "Sublime Text", program: null }, root: "/repo", path: "src/app.js", line: 43 });
+    assert.deepEqual(calls, [
+      { command: "/usr/local/bin/zed", args: ["/repo/src/app.js:43"] },
+      { command: "/usr/local/bin/subl", args: ["/repo/src/app.js"] },
+      { command: "open", args: ["-a", "Sublime Text", "/repo/src/app.js"] },
+    ]);
+    assert.deepEqual(failed, { status: "error", message: "open exited with 1" });
+  } finally {
+    Object.assign(globalThis, { execCalls: undefined, execFakes: undefined });
+  }
+});
+
+// app.js's block 2 (e -> E1 E2) staged, block 1 (b -> B) left in the worktree.
+/** @param {string} root */
+const stageBlock2 = async (root) => {
+  const file = await loadApp(root);
+  if (!file) return;
+  await apply({ root, action: "accept", patch: toBlockPatch({ file, block: file.blocks[1], action: "accept" }) });
+};
+
+test("Commit takes only the staged changes: the worktree's other edits stay out, and the read after it has the new HEAD", async () => {
+  const root = makeRepo();
+  try {
+    await stageBlock2(root);
+    const r = await commitStaged({ root, message: "feat: E lines\n\nRefs ABC-1\n#146 follow-up" });
+    const head = git({ root, args: ["rev-parse", "HEAD"] }).trim();
+    assert.deepEqual(r, { status: "success", sha: head, short: head.slice(0, 7) });
+    assert.equal(git({ root, args: ["show", "HEAD:app.js"] }), "a\nb\nc\nd\nE1\nE2\nf\ng\nh\n");
+    // A body line starting with # is kept, not read as a comment.
+    assert.equal(git({ root, args: ["log", "-1", "--format=%B"] }).trim(), "feat: E lines\n\nRefs ABC-1\n#146 follow-up");
+    assert.equal(readFileSync(join(root, "app.js"), "utf8"), APP_EDITED);
+    assert.deepEqual((await loadApp(root))?.blocks.map((b) => [b.oldLines, b.newLines]), [[["b"], ["B"]]]);
+    const load = await loadReview({ folder: root, address: "t-test", ignore: [], isAll: false });
+    assert.equal(load.status === "success" ? load.head : null, head);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Undo commit puts the commit's changes back staged; once HEAD moved past it, it refuses and changes nothing", async () => {
+  const root = makeRepo();
+  try {
+    const first = git({ root, args: ["rev-parse", "HEAD"] }).trim();
+    await stageBlock2(root);
+    const r = await commitStaged({ root, message: "feat: E lines" });
+    if (r.status !== "success") return assert.fail(r.message);
+    assert.deepEqual(await undoCommit({ root, sha: r.sha }), { status: "success" });
+    assert.equal(git({ root, args: ["rev-parse", "HEAD"] }).trim(), first);
+    assert.equal(git({ root, args: ["show", ":app.js"] }), "a\nb\nc\nd\nE1\nE2\nf\ng\nh\n");
+    assert.equal(readFileSync(join(root, "app.js"), "utf8"), APP_EDITED);
+    // Committed again, then a newer commit on top: Undo is refused.
+    const again = await commitStaged({ root, message: "feat: E lines" });
+    if (again.status !== "success") return assert.fail(again.message);
+    git({ root, args: ["commit", "-qam", "newer"] });
+    const newer = git({ root, args: ["rev-parse", "HEAD"] }).trim();
+    assert.deepEqual(await undoCommit({ root, sha: again.sha }), { status: "error", reason: "moved", message: "HEAD moved past the commit" });
+    assert.equal(git({ root, args: ["rev-parse", "HEAD"] }).trim(), newer);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a failing commit hook commits nothing and says why", async () => {
+  const root = makeRepo();
+  try {
+    const first = git({ root, args: ["rev-parse", "HEAD"] }).trim();
+    await stageBlock2(root);
+    const hook = join(root, ".git", "hooks", "pre-commit");
+    writeFileSync(hook, "#!/bin/sh\necho 'lint failed: app.js' >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const r = await commitStaged({ root, message: "feat: E lines" });
+    assert.deepEqual(r, { status: "error", message: "lint failed: app.js" });
+    assert.equal(git({ root, args: ["rev-parse", "HEAD"] }).trim(), first);
+    assert.equal(git({ root, args: ["show", ":app.js"] }), "a\nb\nc\nd\nE1\nE2\nf\ng\nh\n");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

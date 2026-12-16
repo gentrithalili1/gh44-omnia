@@ -2,21 +2,23 @@
 // open in place. It follows the focused agent and stays on it while the panel or a plain shell has
 // focus. Rows are hand-drawn, as the Changes mod draws them.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, TextareaState } from "gpui-base";
+import { h_flex, v_flex, TextareaState, Textarea } from "gpui-base";
 import { agents, notify } from "herdr";
-import { icon, palette, themeColors, MONO_FONT, GUTTER, DISABLED_OPACITY } from "../ui.js";
-import { switchMark, button } from "../controls.js";
-import { readFocusedTab, sendToAgent } from "../data.js";
+import { icon, palette, stop, themeColors, MONO_FONT, GUTTER, DISABLED_OPACITY } from "../ui.js";
+import { switchMark, button, iconButton } from "../controls.js";
+import { readFocusedTab, sendToAgent, loadHeadline, readLinkLabels } from "../data.js";
 import { getPanelSettings } from "../panel-data.js";
-import { formatShortElapsed } from "../context/state.js";
+import { formatShortElapsed, getAgentKey } from "../context/state.js";
 import { formatClock } from "../row-action.js";
 import { focusAgent } from "../actions.js";
 import {
   nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, toAnchor, findRow, locateAnchor, placeDrafts, toRowKey,
   toReviewMessage, pickReviewSend, settleReviewSend, toSendSummary, getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge,
-  lexLines, getSyntaxColors, shouldColorFile, toFileDiffKey,
+  lexLines, getSyntaxColors, shouldColorFile, toFileDiffKey, getOpenLine, toCommitMessage, toTicketId, toOpenPrSend,
 } from "./state.js";
-import { loadReview, loadSources, applyBlock, watchWorktree, readWorktreeFile } from "./client.js";
+import {
+  loadReview, loadSources, applyBlock, watchWorktree, readWorktreeFile, findEditor, openInEditor, findSessionId, commitStaged, undoCommit,
+} from "./client.js";
 import { fileDiff, segmentedPair, commentComposer, draftCard, newPill, getNewColor } from "./diff-view.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
@@ -35,6 +37,10 @@ import { fileDiff, segmentedPair, commentComposer, draftCard, newPill, getNewCol
  *   isSent: boolean }} RejectedBlock
  */
 /** @typedef {import("./client.js").ApplyResult} ApplyResult */
+/** @typedef {import("./client.js").Editor} Editor */
+/**
+ * @typedef {{ sha: string, short: string, subject: string } & ({ status: "idle" | "undoing" } | { status: "failed", error: string })} Committed
+ */
 // A review on its way: its message, its summary ("2 comments · 1 rejected") and the drafts and rejected blocks it carries.
 /** @typedef {{ text: string, summary: string, sent: { drafts: DraftComment[], rejected: RejectedBlock[] } }} ReviewSend */
 /** @typedef {ReturnType<typeof themeColors>} Colors */
@@ -63,6 +69,9 @@ const SEND_TEXT_MAX_HEIGHT = 160;
 const NEW_HOVER_ALPHA = "1a";
 // A banner's tint: its color at about 10%.
 const BANNER_ALPHA = "1a";
+const CANT_UNDO_COMMIT = "can't undo, newer commits";
+const COMMIT_ROWS = { min: 3, max: 8 };
+const LINK_TICKET = "link.ticket";
 
 // Kept at module scope, so a new panel copy shows the last read at once.
 const state = {
@@ -154,6 +163,15 @@ const state = {
   previewOpen: new Set(),
   /** @type {Set<string>} */
   sentOpen: new Set(),
+  // The editor Open in uses, found for the reviewEditor setting it was looked up for; editor null: none found.
+  /** @type {{ setting: string, status: "loading" } | { setting: string, status: "success", editor: Editor | null } | null} */
+  editor: null,
+  // The open commit box: its agent, whether git commit runs, and why the last one failed.
+  /** @type {{ address: string, status: "editing" | "committing", error: string | null } | null} */
+  commitBox: null,
+  // Each agent's last commit made here, for Undo commit: idle, its Undo running, or its last Undo failed (and why).
+  /** @type {Record<string, Committed>} */
+  committed: {},
 };
 
 /** @param {{ set: Set<string>, key: string }} params */
@@ -272,6 +290,20 @@ const toRejected = ({ file, block }) => ({
   add: block.newLines.length, del: block.oldLines.length, patch: toUndoPatch({ file, block }), undoError: null, isSent: false,
 });
 
+// Why the last Undo commit failed; null while none did.
+/** @param {Committed} committed */
+const getUndoCommitFailure = (committed) => {
+  switch (committed.status) {
+    case "idle": case "undoing": return null;
+    case "failed": return committed.error;
+    default: {
+      /** @type {never} */
+      const unknownCommitted = committed;
+      return unknownCommitted;
+    }
+  }
+};
+
 /** @param {{ address: string, entries: RejectedBlock[] }} params */
 const keepRejected = ({ address, entries }) => {
   state.rejected[address] = [...(state.rejected[address] ?? []), ...entries];
@@ -286,11 +318,23 @@ export class ReviewView {
     /** @type {import("gpui-base").TextareaState | null} */
     this.commentInput = null;
     this.isCommentFocused = false;
+    // The commit box's message, made fresh each time it opens.
+    /** @type {import("gpui-base").TextareaState | null} */
+    this.commitInput = null;
+    this.isCommitFocused = false;
   }
 
-  // The comment box has the keyboard: the panel's own keys stay off.
+  // The comment or commit box has the keyboard: the panel's own keys stay off.
   isTyping() {
-    return this.isCommentFocused && state.composer !== null && state.composer.address === state.agent?.address;
+    const address = state.agent?.address;
+    const isCommenting = this.isCommentFocused && state.composer !== null && state.composer.address === address;
+    return isCommenting || (this.isCommitFocused && state.commitBox?.address === address);
+  }
+
+  // Esc while typing: the box with the keyboard closes (the commit box keeps nothing it had).
+  handleEscape() {
+    if (this.isCommitFocused && state.commitBox?.status !== "committing") this.closeCommitBox();
+    else this.closeComposer();
   }
 
   // The followed agent: the focused one, else the last one.
@@ -358,6 +402,15 @@ export class ReviewView {
     this.closeComposer();
   }
 
+  // The commit box closes once the followed agent's Accepted list is empty (the agent committed, or the last Undo):
+  // the panel gets its keys back, and an old message does not come back with the next staged change.
+  dropLostCommitBox() {
+    const box = state.commitBox;
+    const listed = box ? this.listed(box.address) : null;
+    if (!box || box.status === "committing" || !listed || countBlocks(listed.staged) > 0) return;
+    this.closeCommitBox();
+  }
+
   // Every panel tick: follow the focused agent, and read its worktree when it changed or is due.
   /** @param {{ cx: import("gpui-kit").Context, isShown: boolean }} params */
   tick({ cx, isShown }) {
@@ -365,7 +418,9 @@ export class ReviewView {
     this.clearRefusedBlocked();
     const agent = this.follow();
     this.dropLostComposer();
+    this.dropLostCommitBox();
     if (!isShown || !agent?.folder || agent.address.includes("/")) return;
+    this.lookUpEditor(cx);
     const { address, folder } = agent;
     this.readSources({ cx, address });
     const isDue = !state.loads[address] || state.dirty.has(address) || Date.now() - (state.loadedAt[address] ?? 0) > POLL_MS;
@@ -392,6 +447,34 @@ export class ReviewView {
         state.loading.delete(address);
         cx.notify();
       }
+    });
+  }
+
+  // The editor for Open in, looked up again when the reviewEditor setting changes.
+  /** @param {import("gpui-kit").Context} cx */
+  lookUpEditor(cx) {
+    const setting = getPanelSettings().reviewEditor;
+    if (state.editor?.setting === setting) return;
+    state.editor = { setting, status: "loading" };
+    cx.spawn(async (cx) => {
+      const editor = await findEditor({ setting }).catch(() => null);
+      if (state.editor?.setting === setting) state.editor = { setting, status: "success", editor };
+      cx.notify();
+    });
+  }
+
+  // The editor found, undefined while it is looked up.
+  /** @returns {Editor | null | undefined} */
+  shownEditor() {
+    return state.editor?.status === "success" ? state.editor.editor : undefined;
+  }
+
+  // Open in: the file at a line in the editor; a failure says why.
+  /** @param {{ cx: import("gpui-kit").Context, editor: Editor, root: string, path: string, line: number }} params */
+  handleOpen({ cx, editor, root, path, line }) {
+    cx.spawn(async () => {
+      const r = await openInEditor({ editor, root, path, line });
+      if (r.status === "error") notify({ title: `Could not open ${path} in ${editor.label}`, body: r.message, level: "warning" });
     });
   }
 
@@ -474,13 +557,24 @@ export class ReviewView {
   // Applies one block's patch to the agent's worktree, then reads it again. A failure says why.
   /** @param {{ cx: import("gpui-kit").Context, address: string, root: string, action: ApplyAction, patch: string, onDone?: (result: ApplyResult) => void }} params */
   apply({ cx, address, root, action, patch, onDone = () => {} }) {
+    this.runAction({
+      cx, address,
+      run: async () => {
+        const r = await applyBlock({ root, action, patch });
+        if (r.status === "error" && action !== "redo") notify({ title: getApplyFailTitle(action), body: r.message, level: "warning" });
+        onDone(r);
+      },
+    });
+  }
+
+  // One git action on the agent's worktree at a time (apply, commit, undo commit), then a read before the next.
+  /** @param {{ cx: import("gpui-kit").Context, address: string, run: () => Promise<void> }} params */
+  runAction({ cx, address, run }) {
     if (this.isBusy(address)) return;
     state.applying.add(address);
     cx.spawn(async (cx) => {
       try {
-        const r = await applyBlock({ root, action, patch });
-        if (r.status === "error" && action !== "redo") notify({ title: getApplyFailTitle(action), body: r.message, level: "warning" });
-        onDone(r);
+        await run();
       } finally {
         state.applying.delete(address);
         state.actedSeq[address] = ++state.seq;
@@ -554,6 +648,120 @@ export class ReviewView {
         state.rejected[address] = list.map((entry) => (entry === rejected ? { ...entry, undoError } : entry));
       },
     });
+  }
+
+  // Commit n: the commit box opens, its message from the branch at once, then from the Overview's
+  // saved headline and the linked ticket once read (unless typed over by then).
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent }} params */
+  handleOpenCommit({ cx, agent }) {
+    const ticket = toTicketId(readLinkLabels(agent.address)[LINK_TICKET]);
+    const first = toCommitMessage({ goal: null, ticket, branch: agent.branch });
+    const old = this.commitInput;
+    const input = TextareaState.new({ value: first });
+    input.set_auto_grow(COMMIT_ROWS.min, COMMIT_ROWS.max);
+    input.on("change", (_e, cx) => cx.notify());
+    input.on("submit", (_e, cx) => { this.handleCommit({ cx, address: agent.address }); cx.notify(); });
+    input.on("focus", (_e, cx) => { this.isCommitFocused = true; cx.notify(); });
+    input.on("blur", (_e, cx) => { if (this.commitInput === input) this.isCommitFocused = false; cx.notify(); });
+    this.commitInput = input;
+    state.commitBox = { address: agent.address, status: "editing", error: null };
+    state.foldedSections.delete("accepted");
+    input.focus();
+    if (old) cx.spawn(async (cx) => { await cx.sleep(0); old.release(); });
+    cx.spawn(async (cx) => {
+      const sessionId = await findSessionId(agent.address);
+      const headline = await loadHeadline(getAgentKey({ sessionId, address: agent.address }));
+      if (!headline || this.commitInput !== input || input.value() !== first) return;
+      input.set_value(toCommitMessage({ goal: headline.goal, ticket, branch: agent.branch }));
+      cx.notify();
+    });
+  }
+
+  // Cancel, or a commit made: the box closes, and the panel takes the keyboard back if the box had it.
+  closeCommitBox() {
+    const hadFocus = this.isCommitFocused;
+    state.commitBox = null;
+    this.commitInput?.blur();
+    this.isCommitFocused = false;
+    if (hadFocus) this.hub.handle.focus();
+  }
+
+  // Commit (or ⌘↵): git commit on the staged changes. Made: the box closes and Undo commit shows. Failed
+  // (a hook, say): the box stays with the message and says why.
+  /** @param {{ cx: import("gpui-kit").Context, address: string }} params */
+  handleCommit({ cx, address }) {
+    const box = state.commitBox;
+    const root = this.listed(address)?.load.root;
+    const message = this.commitInput?.value().trim() ?? "";
+    if (!box || box.address !== address || box.status === "committing" || !root) return;
+    if (!message) {
+      state.commitBox = { ...box, error: "Write a commit message first." };
+      return;
+    }
+    if (this.isBusy(address)) return;
+    state.commitBox = { ...box, status: "committing", error: null };
+    this.runAction({
+      cx, address,
+      run: async () => {
+        const r = await commitStaged({ root, message });
+        if (r.status === "success") {
+          state.committed[address] = { sha: r.sha, short: r.short, subject: message.split("\n")[0] ?? "", status: "idle" };
+          if (state.commitBox?.address === address) this.closeCommitBox();
+          return;
+        }
+        if (state.commitBox?.address === address) state.commitBox = { address, status: "editing", error: r.message };
+      },
+    });
+  }
+
+  // Undo commit: a soft reset, the changes staged again. Refused once HEAD moved past it.
+  /** @param {{ cx: import("gpui-kit").Context, address: string, root: string }} params */
+  handleUndoCommit({ cx, address, root }) {
+    const committed = state.committed[address];
+    if (!committed || committed.status === "undoing") return;
+    const { sha, short, subject } = committed;
+    state.committed[address] = { sha, short, subject, status: "undoing" };
+    this.runAction({
+      cx, address,
+      run: async () => {
+        const r = await undoCommit({ root, sha });
+        if (r.status === "success") {
+          delete state.committed[address];
+          return;
+        }
+        state.committed[address] = { sha, short, subject, status: "failed", error: r.reason === "moved" ? CANT_UNDO_COMMIT : r.message };
+      },
+    });
+  }
+
+  // Ask <agent> to open PR: /gh44-create-pr through the review's send path. Idle or done, it goes now; working,
+  // it waits in the queue; blocked, nothing goes (the button is off). The box closes once it went or waits.
+  /** @param {{ cx: import("gpui-kit").Context, agent: ReviewAgent }} params */
+  handleAskOpenPr({ cx, agent }) {
+    const { address } = agent;
+    if (state.sending.has(address) || state.queued[address]) return;
+    const review = toOpenPrSend();
+    const step = getSendStep({ status: agents().find((a) => a.address === address)?.status ?? null });
+    switch (step) {
+      case "send":
+        this.deliver({ cx, agent, review, isQueued: false });
+        this.closeCommitBox();
+        return;
+      case "queue":
+        state.queued[address] = { agent, review };
+        this.closeCommitBox();
+        return;
+      case "hold": return;
+      case "fail": {
+        notify({ title: `Did not ask ${agent.name} to open a PR`, body: "Its terminal is gone.", level: "warning" });
+        return;
+      }
+      default: {
+        /** @type {never} */
+        const unknownStep = step;
+        return unknownStep;
+      }
+    }
   }
 
   // A row clicked: the comment box opens on it. Shift-click extends the open box's range to it, in the same file.
@@ -733,15 +941,19 @@ export class ReviewView {
           : settleReviewSend({ ...lists, sent: review.sent, isSent });
         state.drafts[address] = next.drafts;
         state.rejected[address] = next.rejected;
+        // Ask to open PR carries no drafts or rejected blocks: what counts as new stays as it was.
+        const isReview = review.sent.drafts.length + review.sent.rejected.length > 0;
         if (r.status === "success") {
           state.lastSent[address] = { at: Date.now(), text: review.text, summary: review.summary };
           delete state.refusedBlocked[address];
-          state.newOnly.delete(address);
-          // The new-block keys come from the first read that started after this send (the last one may be 10s old).
-          state.sentSeq[address] = ++state.seq;
-          state.awaitingKeys.add(address);
-          state.dirty.add(address);
-          state.previewOpen.delete(address);
+          if (isReview) {
+            state.newOnly.delete(address);
+            // The new-block keys come from the first read that started after this send (the last one may be 10s old).
+            state.sentSeq[address] = ++state.seq;
+            state.awaitingKeys.add(address);
+            state.dirty.add(address);
+            state.previewOpen.delete(address);
+          }
         } else if (r.reason === "blocked") {
           state.refusedBlocked[address] = false;
         } else {
@@ -816,7 +1028,7 @@ export class ReviewView {
         })))
         .children(listed.flatMap((file) => this.fileSection({ t, colors, agent, root: load.root, file, placed, newBlocks, isNewOnly })))
         .when(placed.loose.length > 0, (el) => el.child(this.looseDrafts({ t, agent, drafts: placed.loose })))
-        .child(this.acceptedSection({ t, agent, root: load.root, files: shown.staged }))
+        .child(this.acceptedSection({ t, agent, info, root: load.root, head: load.head, files: shown.staged, allStaged: countBlocks(load.staged) }))
         .child(this.rejectedSection({ t, agent, root: load.root }))
         .when(shown.others.length > 0, (el) => el.child(this.othersSection({ t, agent, files: shown.others }))))
       .child(this.sendBar({ t, agent, info }));
@@ -953,6 +1165,7 @@ export class ReviewView {
       .when(newCount > 0, (el) => el.child(newPill({ t, count: newCount })))
       .child(div().flex_none().px(6).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(10.5).text_color(t.muted).child(String(file.blocks.length)))
       .child(lineCounts({ t, add: file.add, del: file.del }))
+      .child(this.openButton({ t, root, file }))
       // A binary file has no blocks to stage or discard here.
       .when(file.blocks.length > 0, (el) => el
         .child(this.fileButton({ t, file, action: "reject", onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root, files: [file], action: "reject", scope: "file" }) }))
@@ -963,8 +1176,10 @@ export class ReviewView {
     const composer = state.composer?.address === agent.address && state.composer.anchor.path === file.path ? state.composer : null;
     const isColored = shouldColorFile({ path: file.path, isOn: getPanelSettings().shouldShowSyntaxColors });
     const lines = isColored ? state.sources[toSourceKey({ root, path: file.path })]?.lines ?? null : null;
+    const editor = this.shownEditor();
     return [row, ...fileDrafts, fileDiff({
       t, colors, lines, file, hoveredBlock: state.hoveredBlock, isDisabled: this.isBusy(agent.address), selection: composer?.anchor ?? null, newBlocks, isNewOnly,
+      onOpenHunk: editor && file.status !== "D" ? { label: editor.label, onOpen: ({ cx, line }) => this.handleOpen({ cx, editor, root, path: file.path, line }) } : null,
       onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }),
       onHoverBlock: ({ block, isHovered, cx }) => this.handleHoverBlock({ block, isHovered, cx }),
       onRowClick: ({ cx, row, isShift }) => this.handleRowClick({ cx, agent, file, row, isShift }),
@@ -1010,6 +1225,22 @@ export class ReviewView {
       .child(v_flex().mx(GUTTER - 8).children(drafts.map((draft) => this.draftCard({ t, agent, draft, file: undefined }))));
   }
 
+  // A file row's open icon: the file in the editor at its first change. Hidden while the editor is looked up,
+  // when none was found, and for a deleted file.
+  /** @param {{ t: Colors, root: string, file: DiffFile }} params */
+  openButton({ t, root, file }) {
+    const editor = this.shownEditor();
+    if (!editor || file.status === "D") return div();
+    const tip = `Open in ${editor.label}`;
+    return h_flex().id(`review-file-open-${file.path}`).size(FILE_BUTTON_SIZE).flex_none().items_center().justify_center().rounded(6)
+      .accessibility_label(tip).tooltip(tip).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.handleOpen({ cx, editor, root, path: file.path, line: getOpenLine({ file, hunk: null }) });
+      })
+      .child(svg(icon("link")).size(12));
+  }
+
   // A file row's ✕ (Reject file, red on hover; filled while it waits for the second click) or ✓ (Accept file, green on hover).
   /** @param {{ t: Colors, file: DiffFile, action: "accept" | "reject", onClick: (cx: import("gpui-kit").Context) => void }} params */
   fileButton({ t, file, action, onClick }) {
@@ -1029,14 +1260,30 @@ export class ReviewView {
       .when(isConfirming, (el) => el.child(CONFIRM_LABEL));
   }
 
-  // The staged blocks of the agent's files, each with Undo (unstage).
-  /** @param {{ t: Colors, agent: ReviewAgent, root: string, files: DiffFile[] }} params */
-  acceptedSection({ t, agent, root, files }) {
+  // The staged blocks of the agent's files, each with Undo (unstage); Commit n on its header opens the
+  // commit box, and the last commit made here shows with Undo commit. allStaged: every staged block, also in files
+  // the list leaves out (others' files, reviewIgnore): git commit takes them all, so Commit n counts them.
+  /**
+   * @param {{ t: Colors, agent: ReviewAgent, info: import("herdr").AgentInfo | undefined, root: string, head: string | null, files: DiffFile[],
+   *   allStaged: number }} params
+   */
+  acceptedSection({ t, agent, info, root, head, files, allStaged }) {
     const rows = files.flatMap((file) => file.blocks.map((block) => ({ file, block })));
-    if (rows.length === 0) return div();
+    const committed = state.committed[agent.address];
+    const box = state.commitBox?.address === agent.address && this.commitInput && rows.length > 0 ? state.commitBox : null;
+    if (rows.length === 0 && !committed) return div();
     const isBusy = this.isBusy(agent.address);
+    const isBoxShown = box !== null;
+    const commitButton = rows.length > 0 && !isBoxShown
+      ? button({ id: "review-commit-open", label: `Commit ${allStaged}`, onClick: isBusy ? null : (cx) => this.handleOpenCommit({ cx, agent }) })
+        .when(isBusy, (el) => el.opacity(DISABLED_OPACITY))
+      : null;
     return this.decidedSection({
-      t, id: "accepted", title: "Accepted", count: rows.length, note: "staged",
+      t, id: "accepted", title: "Accepted", count: rows.length, note: "staged", action: commitButton,
+      top: [
+        ...(box && this.commitInput ? [this.commitBox({ t, agent, info, box, input: this.commitInput, isBusy, outside: allStaged - rows.length })] : []),
+        ...(committed ? [this.committedRow({ t, agent, root, head, committed, isBusy })] : []),
+      ],
       rows: rows.map(({ file, block }) => this.decidedRow({
         t, id: `review-accepted-${block.id}`, isAccepted: true, path: file.path, line: block.newAt, symbol: file.hunks[block.hunk]?.symbol ?? "",
         add: block.newLines.length, del: block.oldLines.length, note: null, isBusy,
@@ -1061,8 +1308,67 @@ export class ReviewView {
     });
   }
 
-  /** @param {{ t: Colors, id: string, title: string, count: number, note: string, rows: ReturnType<ReviewView["decidedRow"]>[] }} params */
-  decidedSection({ t, id, title, count, note, rows }) {
+  // The commit box: the staged blocks outside the list (committed too), the message, why the last commit failed, then Cancel, Ask <agent> to open PR and Commit.
+  /**
+   * @param {{ t: Colors, agent: ReviewAgent, info: import("herdr").AgentInfo | undefined, box: NonNullable<typeof state.commitBox>,
+   *   input: import("gpui-base").TextareaState, isBusy: boolean, outside: number }} params
+   */
+  commitBox({ t, agent, info, box, input, isBusy, outside }) {
+    const isCommitting = box.status === "committing";
+    const canCommit = input.value().trim() !== "" && !isBusy;
+    const step = getSendStep({ status: info?.status ?? null });
+    const isWaiting = state.sending.has(agent.address) || Boolean(state.queued[agent.address]);
+    const canAsk = !isWaiting && (step === "send" || step === "queue");
+    const askTip = step === "hold" ? `${agent.name} is waiting on a permission prompt` : isWaiting ? "A review is on its way to the agent" : "Runs /gh44-create-pr, committing only the staged changes";
+    return v_flex().id("review-commit-box").flex_none().mx(GUTTER - 8).my(4).p(8).gap(6).rounded(6).border(1).border_color(t.accent).bg(t.background)
+      .text_size(12).on_mouse_down("left", stop)
+      .child(div().id("review-commit-text").rounded(6).border(1).border_color(this.isCommitFocused ? t.accent : t.input).px(8).py(6).bg(t.background)
+        .child(Textarea.new(input).w_full().font_family(MONO_FONT).text_size(12).text_color(t.foreground)))
+      .when(outside > 0, (el) => el.child(div().id("review-commit-outside").text_size(11.5).text_color(palette(t).warning)
+        .child(`+${outside} staged outside this list`)))
+      .when(box.error !== null, (el) => el.child(div().id("review-commit-error").max_h(SEND_TEXT_MAX_HEIGHT).overflow_y_scrollbar().font_family(MONO_FONT)
+        .text_size(11).text_color(palette(t).danger).child(box.error ?? "")))
+      .child(h_flex().gap(6).items_center()
+        .child(div().text_size(11).text_color(t.dim).child("⌘↵ commit"))
+        .child(div().flex_1())
+        .child(button({ id: "review-commit-cancel", label: "Cancel", variant: "ghost", onClick: isCommitting ? null : () => this.closeCommitBox() }))
+        .child(div().id("review-commit-ask").tooltip(askTip)
+          .child(button({ id: "review-commit-ask-button", label: `Ask ${agent.name} to open PR`, onClick: canAsk && !isCommitting ? (cx) => this.handleAskOpenPr({ cx, agent }) : null })
+            .when(!canAsk, (el) => el.opacity(DISABLED_OPACITY))))
+        .child(isCommitting
+          ? button({ id: "review-commit-run", label: "Committing…", variant: "busy" })
+          : button({ id: "review-commit-run", label: "Commit", variant: canCommit ? "primary" : "normal", onClick: canCommit ? (cx) => this.handleCommit({ cx, address: agent.address }) : null })));
+  }
+
+  // The last commit made here: its short sha and subject, and Undo commit while HEAD is still it.
+  /**
+   * @param {{ t: Colors, agent: ReviewAgent, root: string, head: string | null, committed: Committed, isBusy: boolean }} params
+   */
+  committedRow({ t, agent, root, head, committed, isBusy }) {
+    // HEAD is read again after each action: until then it is the one before the commit.
+    const isMoved = !isBusy && head !== committed.sha;
+    const failure = getUndoCommitFailure(committed);
+    const note = failure ?? (isMoved ? CANT_UNDO_COMMIT : null);
+    const isUndoing = committed.status === "undoing";
+    const isUndoOff = isBusy || isUndoing;
+    return h_flex().id("review-committed").flex_none().h(DECIDED_ROW_HEIGHT).mx(GUTTER - 8).px(8).gap(8).items_center().rounded(6)
+      .child(svg(icon("check")).size(12).flex_none().text_color(palette(t).success))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).child(committed.short))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(note ? palette(t).warning : t.dim).child(note ?? committed.subject))
+      .when(!isMoved && failure === null, (el) => el.child(div().id("review-committed-undo").flex_none().text_size(11.5)
+        .text_color(isUndoOff ? t.dim : t.accent).tooltip("Undo commit: its changes go back to staged")
+        .when(!isUndoOff, (el) => el.cursor_pointer().hover((s) => s.underline())
+          .on_click((_e, cx) => { cx.stop_propagation(); this.handleUndoCommit({ cx, address: agent.address, root }); cx.notify(); }))
+        .child(isUndoing ? "Undoing…" : "Undo commit")))
+      .child(iconButton({ id: "review-committed-dismiss", tip: "Hide", onClick: () => { delete state.committed[agent.address]; } }));
+  }
+
+  // A section of decided blocks; action: a control at the end of its header; top: what shows above its rows.
+  /**
+   * @param {{ t: Colors, id: string, title: string, count: number, note: string, rows: ReturnType<ReviewView["decidedRow"]>[],
+   *   action?: import("gpui-kit").Element | null, top?: import("gpui-kit").Element[] }} params
+   */
+  decidedSection({ t, id, title, count, note, rows, action = null, top = [] }) {
     const isFolded = state.foldedSections.has(id);
     return v_flex().id(`review-${id}`).flex_none().pt(10)
       .child(h_flex().id(`review-${id}-head`).flex_none().px(GUTTER).py(4).gap(6).items_center().cursor_pointer().text_size(11.5).text_color(t.muted)
@@ -1075,8 +1381,9 @@ export class ReviewView {
         .child(svg(icon(isFolded ? "chevron-right" : "chevron")).size(10))
         .child(div().font_semibold().child(title))
         .child(div().font_family(MONO_FONT).text_size(11).child(String(count)))
-        .child(div().text_color(t.dim).child(`· ${note}`)))
-      .when(!isFolded, (el) => el.children(rows));
+        .child(div().text_color(t.dim).child(`· ${note}`))
+        .when(action !== null, (el) => el.child(div().flex_1()).child(div().on_mouse_down("left", stop).child(action ?? div()))))
+      .when(!isFolded, (el) => el.children(top).children(rows));
   }
 
   /**

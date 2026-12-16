@@ -38,6 +38,7 @@ declare module 'claude-code' {
       firstTools: Shaped<string[]>
       openEnds: Shaped<string[]>
       joined: Shaped<string[]>
+      previews: Shaped<string[]>
     }
   }
 }

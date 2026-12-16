@@ -55,6 +55,10 @@ const KEPT_OPEN_ENDS = 500
 const NO_JOINED: string[] = []
 const joinedAtom = atom({ plugin: 'gh44-agent-session', key: 'joined' } as const, NO_JOINED, { shape: 'joined-1' })
 const KEPT_JOINED = 500
+// The words of messages queued while a reply runs and not delivered yet: the engine previews each
+// above the input.
+const NO_PREVIEWS: string[] = []
+const previewsAtom = atom({ plugin: 'gh44-agent-session', key: 'previews' } as const, NO_PREVIEWS, { shape: 'previews-1' })
 const getJoinedTail = (text: string) => `joined:${text.trim()}`
 // A row's text blocks, whatever shape its content came in.
 const getTextParts = (content: unknown): string[] =>
@@ -351,6 +355,7 @@ export const register: Register = on => {
       spinnerWord = LOADING_WORD
       queued = []
       deliveredTexts = []
+      await update($, previewsAtom, () => NO_PREVIEWS).catch(() => undefined)
       await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasText: false, stream: '', frame: 0, tail: null }))
     }
 
@@ -411,6 +416,15 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A prompt submitted over a running reply waits in the engine's queue, previewed above the input.
+  on('prompt.submit', async ($, e, next) => {
+    if (e.turnId !== undefined && e.origin.kind === 'composer' && !e.isMeta && e.command === undefined) {
+      const text = e.text.trim()
+      await update($, previewsAtom, previews => [...previews.filter(preview => preview !== text), text]).catch(() => undefined)
+    }
+    return next(e)
+  })
+
   // The divider the engine writes as a reply ends: before or after turn.complete. A message queued
   // while the reply ran is delivered into the same turn: it closes the block so far, with no divider.
   // An agent message or a notice delivered mid-turn joins the block instead, as its last row so far.
@@ -437,6 +451,10 @@ export const register: Register = on => {
         .reduce<(typeof queued)[number] | undefined>((best, entry) => (best && best.text.length >= entry.text.length ? best : entry), undefined)
       const joined = match?.tail ?? null
       queued = queued.filter(entry => entry !== match)
+      if (match) {
+        const text = match.text.trim()
+        await update($, previewsAtom, previews => previews.filter(preview => preview !== text)).catch(() => undefined)
+      }
       if (match) deliveredTexts = [...deliveredTexts, match.text]
       if (turn.startedAt !== null && joined !== null) {
         await update($, joinedAtom, keys => [...keys.slice(1 - KEPT_JOINED), joined]).catch(() => undefined)
@@ -472,6 +490,7 @@ export const register: Register = on => {
       dividedTail = null
       queued = []
       deliveredTexts = []
+      await update($, previewsAtom, () => NO_PREVIEWS).catch(() => undefined)
       await update($, turnAtom, () => NO_TURN)
     }
     await update($, clocksAtom, clocks => ({
@@ -483,7 +502,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    if (e.props.isExpanded || e.surface !== 'terminal') {
+    // A message queued while a reply runs shows above the input until the engine delivers it: the
+    // engine's own preview, outside any block.
+    const isQueuedPreview = (await read($, previewsAtom)).includes(e.props.text.trim())
+    if (e.props.isExpanded || e.surface !== 'terminal' || isQueuedPreview) {
       return next(e)
     }
 

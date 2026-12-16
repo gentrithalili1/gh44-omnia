@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { TurnClocks } from '../types'
+import type { AgentSessionSettings, RunningTurn, TurnClocks } from '../types'
 import {
   PROMPT_MARKERS,
   REPLY_MARKERS,
@@ -11,6 +11,7 @@ import {
   getPromptBackground,
   getReplyBackground,
   getSettingsPath,
+  mixColors,
   parseSettingsFile,
 } from './agent-session.js'
 import {
@@ -20,6 +21,7 @@ import {
   getDividerText,
   getHalvesAbove,
   getHalvesBelow,
+  formatDuration,
   getToolSummary,
   packHalves,
   parseChildReport,
@@ -35,6 +37,17 @@ const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as co
 const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
 })
+const NO_TURN: RunningTurn = { startedAt: null, text: '', hasOutput: false, stream: '', frame: 0 }
+const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-3' })
+// How often the streamed text so far is drawn.
+const STREAM_DRAW_MS = 120
+// Drawn before the engine's spinner line has said its word.
+const LOADING_WORD = 'Working…'
+// The loading row's marker pulses between its color and the band, one step per frame.
+const FRAME_MS = 500
+const PULSE_SHARES = [1, 0.7, 0.4, 0.7]
+// What the pulse fades into where the reply has no band: a dark terminal's background.
+const QUIET_BASE = '#141414'
 // How often the settings file is checked for a change Omnia's ⚙ › Agent session made.
 const POLL_MS = 1500
 // A turn's end is given to the next divider row drawn within this time.
@@ -49,7 +62,8 @@ const BAND_GAP = 1
 // Text inside a band, and rows without one, start this far in.
 const ROW_INSET = 2
 const MARKER_WIDTH = 2
-const EDGE_GLYPH = '▎'
+// An edge is a right-half bar in column 0, flush against its band: ▐ on a whole row.
+const EDGE_GLYPH = '▐'
 const CHILD_GLYPH = '↳'
 const NOTICE_GLYPH = '●'
 
@@ -67,6 +81,8 @@ let settingsText: string | null = null
 let settingsMtime = -1
 // Set at session start: hub/agent-session.json in the Herdr app's folder.
 let settingsPath = ''
+// The engine's spinner word as its line last drew it ("Baking…"), for the loading row under the prompt.
+let spinnerWord = LOADING_WORD
 // When each divider row's turn ended, by the row's requestId: claimed while drawing, kept in
 // clocksAtom by the next poll so a reload or a redraw shows the same time.
 const claimed = new Map<string, number>()
@@ -87,6 +103,12 @@ async function loadSettings($: EngineInterface) {
   }
 }
 
+async function stepFrame($: EngineInterface) {
+  const turn = await read($, turnAtom)
+  if (turn.startedAt === null) return
+  await update($, turnAtom, running => ({ ...running, frame: running.frame + 1 }))
+}
+
 async function keepClaims($: EngineInterface) {
   if (claimed.size === keptClaims) return
   keptClaims = claimed.size
@@ -94,6 +116,100 @@ async function keepClaims($: EngineInterface) {
     byRow: Object.fromEntries([...Object.entries(clocks.byRow), ...claimed].slice(-KEPT_CLOCKS)),
     unclaimed: clocks.unclaimed,
   }))
+}
+
+// The loading row: the reply marker pulsing in its color, then the engine's word and the time so far.
+const getLoadingParts = ({ s, turn, now, word }: { s: AgentSessionSettings; turn: RunningTurn; now: number; word: string }) => {
+  const replyBg = getReplyBackground(s)
+  const markerHex = getColorHex(s.replyColor)
+  const share = PULSE_SHARES[turn.frame % PULSE_SHARES.length] ?? 1
+  return {
+    replyBg,
+    markerHex,
+    glyph: getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '',
+    glyphColor: mixColors({ color: markerHex, base: replyBg ?? QUIET_BASE, share }),
+    words: turn.startedAt === null ? word : `${word} ${formatDuration(now - turn.startedAt)}`,
+  }
+}
+
+type Ui = ReturnType<EngineInterface['ui']['resolve']>
+type Node = ReturnType<Ui['Box']>
+
+// One band row: the edge column when the block has an edge, then the band with the text inset.
+// The edge spans every row the band takes, as a CSS border-left would.
+const bandRow = ({ ui, edge, background, paddingBottom, children }: {
+  ui: Ui
+  edge: string | null
+  background: string | null
+  paddingBottom: number
+  children: Node[]
+}) => {
+  const { Box, Text } = ui
+  return (
+    <Box marginRight={BAND_GAP} flexDirection="row">
+      {edge ? (
+        <Box width={1} flexShrink={0}>
+          <Box position="absolute" top={0} bottom={0} left={0} width={1} overflow="hidden">
+            <Text color={edge}>{EDGE_GLYPH.repeat(FILL_WIDTH)}</Text>
+          </Box>
+        </Box>
+      ) : null}
+      <Box
+        flexGrow={1}
+        flexDirection="row"
+        backgroundColor={background ?? undefined}
+        paddingLeft={edge ? ROW_INSET - 1 : ROW_INSET}
+        paddingRight={ROW_INSET - BAND_GAP}
+        paddingBottom={paddingBottom}
+      >
+        {children}
+      </Box>
+    </Box>
+  )
+}
+
+const halfRows = ({ ui, halves }: { ui: Ui; halves: Half[] }) => {
+  const { Box, Text } = ui
+  return (
+    <Box flexDirection="column" width="100%">
+      {packHalves(halves).map(row => (
+        <Box marginRight={BAND_GAP} height={1} flexDirection="row">
+          {row.edgeCell ? (
+            <Box width={1} flexShrink={0} backgroundColor={row.edgeCell.background ?? undefined}>
+              <Text color={row.edgeCell.color ?? undefined}>{row.edgeCell.glyph}</Text>
+            </Box>
+          ) : null}
+          <Box flexGrow={1} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
+            <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getColorHex(s.replyColor) : null)
+
+// A reply row, as the AssistantMessage hook draws the finished one: the streamed text so far draws
+// the same, so the finished row takes its place without a jump.
+const replyRow = ({ ui, s, text, isFirst }: { ui: Ui; s: AgentSessionSettings; text: string; isFirst: boolean }) => {
+  const { Box, Text, Markdown } = ui
+  return bandRow({
+    ui,
+    edge: getReplyEdge(s),
+    background: getReplyBackground(s),
+    paddingBottom: 1,
+    children: [
+      <Box flexShrink={0} width={MARKER_WIDTH}>
+        <Text color={getColorHex(s.replyColor)}>
+          {isFirst ? (getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '') : ''}
+        </Text>
+      </Box>,
+      <Box flexGrow={1}>
+        <Markdown text={text} />
+      </Box>,
+    ],
+  })
 }
 
 export const register: Register = on => {
@@ -105,12 +221,56 @@ export const register: Register = on => {
       void loadSettings($)
       void keepClaims($)
     })
+    $.clock.every(FRAME_MS, () => void stepFrame($))
 
     return next(e)
   })
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const now = await $.clock.now()
+      spinnerWord = LOADING_WORD
+      await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasOutput: false, stream: '', frame: 0 }))
+    }
+
+    return next(e)
+  })
+
+  // The engine draws a streaming reply plain, with no hook. So the main loop's response is held
+  // back while it streams and passed on whole, in order, as the step ends: the engine then draws the
+  // finished, styled rows at once. Meanwhile the mod draws the text so far in the reply block.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) {
+      return yield* next(e)
+    }
+    const stream = next(e)
+    const held = []
+    let text = ''
+    let drawnAt = 0
+    try {
+      while (true) {
+        const step = await stream.next()
+        if (step.done) {
+          for (const chunk of held) yield chunk
+          return step.value
+        }
+        held.push(step.value)
+        if (step.value.kind !== 'text') continue
+        text += step.value.text
+        const now = await $.clock.now()
+        if (now - drawnAt < STREAM_DRAW_MS) continue
+        drawnAt = now
+        const drawn = text
+        await update($, turnAtom, running => ({ ...running, stream: drawn }))
+      }
+    } finally {
+      await update($, turnAtom, running => ({ ...running, stream: '', hasOutput: running.hasOutput || held.length > 0 }))
+    }
+  })
+
   on('turn.complete', async ($, e, next) => {
     const now = await $.clock.now()
+    if (e.agentId === undefined) await update($, turnAtom, () => NO_TURN)
     await update($, clocksAtom, clocks => ({
       byRow: clocks.byRow,
       unclaimed: [...clocks.unclaimed.filter(at => now - at < CLAIM_WINDOW_MS), now],
@@ -125,23 +285,39 @@ export const register: Register = on => {
     }
 
     const s = await read($, settingsAtom)
+    const turn = await read($, turnAtom)
+    const now = await $.clock.now()
     const { Box, Text } = $.ui.resolve(e)
     const promptBg = getPromptBackground(s)
     const replyBg = getReplyBackground(s)
-    const halfRows = (halves: Half[]) => (
+    // This prompt's turn runs and nothing of the reply has arrived: the reply block shows it loading.
+    const isLoading = turn.startedAt !== null && !turn.hasOutput && turn.text === e.props.text
+    const loading = getLoadingParts({ s, turn, now, word: spinnerWord })
+    const ui = $.ui.resolve(e)
+    const replyEdge = getReplyEdge(s)
+    const loadingRow = bandRow({
+      ui,
+      edge: replyEdge,
+      background: replyBg,
+      paddingBottom: 1,
+      children: [
+        <Box flexShrink={0} width={MARKER_WIDTH}>
+          <Text color={loading.glyphColor}>{loading.glyph}</Text>
+        </Box>,
+        <Box flexGrow={1}>
+          <Text color={NOISE_COLOR}>{loading.words}</Text>
+        </Box>,
+      ],
+    })
+    const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
       <Box flexDirection="column" width="100%">
-        {packHalves(halves).map(row => (
-          <Box marginRight={BAND_GAP} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
-            <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
-          </Box>
-        ))}
-      </Box>
-    )
-    const turnRow = ({ band, row }: { band: string | null; row: ReturnType<typeof Box> }) => (
-      <Box flexDirection="column" width="100%">
-        {halfRows(getHalvesAbove({ gap: s.gap, band }))}
+        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge }) })}
         {row}
-        {halfRows(getHalvesBelow({ promptGap: s.promptGap, band, replyBand: replyBg }))}
+        {halfRows({
+          ui,
+          halves: getHalvesBelow({ promptGap: s.promptGap, band, edge, replyBand: replyBg, replyEdge }),
+        })}
+        {isLoading ? (turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow) : null}
       </Box>
     )
     // A row of quiet words: a glyph, then the text wrapping under itself.
@@ -159,7 +335,7 @@ export const register: Register = on => {
     )
 
     if (e.props.origin.kind === 'task-notification') {
-      return turnRow({ band: null, row: quietRow({ glyph: NOTICE_GLYPH, lead: null, body: e.props.text }) })
+      return turnRow({ band: null, edge: null, row: quietRow({ glyph: NOTICE_GLYPH, lead: null, body: e.props.text }) })
     }
 
     const message = unwrapMessage(e.props.text)
@@ -168,6 +344,7 @@ export const register: Register = on => {
       const chip = getChipColors({ chip: s.chip, chipHex: getColorHex(s.chipColor), status: report.status })
       return turnRow({
         band: null,
+        edge: null,
         row: (
           <Box width="100%" flexDirection="row" paddingLeft={ROW_INSET} paddingRight={ROW_INSET}>
             <Box flexShrink={0}>
@@ -188,32 +365,30 @@ export const register: Register = on => {
     // Another agent's words: an hc message, or one the engine names a sender for (a teammate, a session).
     const sender = message.from ?? e.props.from?.name ?? null
     if (sender !== null) {
-      return turnRow({ band: null, row: quietRow({ glyph: CHILD_GLYPH, lead: sender, body: message.body }) })
+      return turnRow({ band: null, edge: null, row: quietRow({ glyph: CHILD_GLYPH, lead: sender, body: message.body }) })
     }
 
     const markerHex = getColorHex(s.color)
-    const isEdge = s.promptEdge === 'on'
+    const edge = s.promptEdge === 'on' ? markerHex : null
     return turnRow({
       band: promptBg,
-      row: (
-        <Box
-          marginRight={BAND_GAP}
-          flexDirection="row"
-          backgroundColor={promptBg ?? undefined}
-          paddingLeft={isEdge ? ROW_INSET - EDGE_GLYPH.length : ROW_INSET}
-          paddingRight={ROW_INSET - BAND_GAP}
-        >
-          {isEdge ? <Text color={markerHex}>{EDGE_GLYPH}</Text> : null}
+      edge,
+      row: bandRow({
+        ui,
+        edge,
+        background: promptBg,
+        paddingBottom: 0,
+        children: [
           <Box flexShrink={0} width={MARKER_WIDTH}>
             <Text color={markerHex} bold>
               {getOption({ options: PROMPT_MARKERS, value: s.prompt }).glyph}
             </Text>
-          </Box>
+          </Box>,
           <Box flexGrow={1}>
             <Text bold>{e.props.text}</Text>
-          </Box>
-        </Box>
-      ),
+          </Box>,
+        ],
+      }),
     })
   })
 
@@ -223,53 +398,80 @@ export const register: Register = on => {
     }
 
     const s = await read($, settingsAtom)
-    const { Box, Text, Markdown } = $.ui.resolve(e)
-    const markerHex = getColorHex(s.replyColor)
-    const glyph = getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? ''
-
-    return (
-      <Box
-        marginRight={BAND_GAP}
-        flexDirection="row"
-        backgroundColor={getReplyBackground(s) ?? undefined}
-        paddingLeft={ROW_INSET}
-        paddingRight={ROW_INSET - BAND_GAP}
-        paddingBottom={1}
-      >
-        {s.replyEdge === 'on' ? <Box flexShrink={0} borderStyle="quote" borderColor={markerHex} /> : null}
-        <Box flexShrink={0} width={MARKER_WIDTH}>
-          <Text color={markerHex}>{e.props.isFirstOfReply ? glyph : ''}</Text>
-        </Box>
-        <Box flexGrow={1}>
-          <Markdown text={e.props.text} />
-        </Box>
-      </Box>
-    )
+    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply })
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
-    if (e.props.isExpanded || e.props.isActive || e.props.isCallsOnly === false || e.surface !== 'terminal') {
+    if (e.props.isExpanded || e.surface !== 'terminal') {
       return next(e)
     }
-    const summary = getToolSummary(e.props.calls)
+    const s = await read($, settingsAtom)
+    const summary = e.props.isActive || e.props.isCallsOnly === false ? null : getToolSummary(e.props.calls)
+    // A running or failed group keeps the engine's rows, inside the reply band.
     if (summary === null) {
+      return bandRow({
+        ui: $.ui.resolve(e),
+        edge: getReplyEdge(s),
+        background: getReplyBackground(s),
+        paddingBottom: 1,
+        children: [await next(e)],
+      })
+    }
+
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    return bandRow({
+      ui,
+      edge: getReplyEdge(s),
+      background: getReplyBackground(s),
+      paddingBottom: 1,
+      children: [
+        <Box flexGrow={1} paddingLeft={MARKER_WIDTH}>
+          <Text color={NOISE_COLOR}>{summary}</Text>
+        </Box>,
+      ],
+    })
+  })
+
+  // The engine's line above the input while a turn runs. Until the reply's first row it stays empty:
+  // the loading row under the prompt says the same. Then a quiet line: the pulsing marker, the word
+  // and the time so far.
+  on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
       return next(e)
     }
 
+    const word = `${e.props.message ?? e.props.word}${e.props.suffix}`
+    spinnerWord = word
     const s = await read($, settingsAtom)
+    const turn = await read($, turnAtom)
+    const now = await $.clock.now()
     const { Box, Text } = $.ui.resolve(e)
+    if (turn.startedAt !== null && !turn.hasOutput) {
+      return <Box height={0} />
+    }
+
+    // After the reply's first rows: a later step's text so far, then the loading row, both in the
+    // reply band right under the transcript.
+    const loading = getLoadingParts({ s, turn, now, word })
+    const ui = $.ui.resolve(e)
     return (
-      <Box
-        marginRight={BAND_GAP}
-        flexDirection="row"
-        backgroundColor={getReplyBackground(s) ?? undefined}
-        paddingLeft={ROW_INSET + MARKER_WIDTH}
-        paddingRight={ROW_INSET - BAND_GAP}
-        paddingBottom={1}
-      >
-        <Box flexGrow={1}>
-          <Text color={NOISE_COLOR}>{summary}</Text>
-        </Box>
+      <Box flexDirection="column" width="100%">
+        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false }) : null}
+        {bandRow({
+          ui,
+          edge: getReplyEdge(s),
+          background: loading.replyBg,
+          paddingBottom: 1,
+          children: [
+            <Box flexShrink={0} width={MARKER_WIDTH}>
+              <Text color={loading.glyphColor}>{loading.glyph}</Text>
+            </Box>,
+            <Box flexGrow={1}>
+              <Text color={NOISE_COLOR}>{loading.words}</Text>
+            </Box>,
+          ],
+        })}
       </Box>
     )
   })
@@ -295,7 +497,8 @@ export const register: Register = on => {
       clock: formatClock(endedAt),
       time: s.time,
     })
-    const { Box, Text } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
     const rule = (width?: number) => (
       <Box flexGrow={width ? 0 : 1} flexShrink={width ? 0 : 1} width={width} height={1} overflow="hidden">
         <Text color={DIVIDER_COLOR}>{'─'.repeat(width ?? FILL_WIDTH)}</Text>
@@ -312,23 +515,12 @@ export const register: Register = on => {
       </Box>
     ) : null
     const replyBg = getReplyBackground(s)
-    // The last row of the reply band, then a half row that closes it.
-    const row = (children: ReturnType<typeof Box>[]) => (
+    const edge = getReplyEdge(s)
+    // The last row of the reply band, then a half row that closes it, its edge included.
+    const row = (children: Node[]) => (
       <Box flexDirection="column" width="100%">
-        <Box
-          marginRight={BAND_GAP}
-          flexDirection="row"
-          backgroundColor={replyBg ?? undefined}
-          paddingLeft={ROW_INSET}
-          paddingRight={ROW_INSET - BAND_GAP}
-        >
-          {children}
-        </Box>
-        {replyBg ? (
-          <Box marginRight={BAND_GAP} height={1} overflow="hidden">
-            <Text color={replyBg}>{'▀'.repeat(FILL_WIDTH)}</Text>
-          </Box>
-        ) : null}
+        {bandRow({ ui, edge, background: replyBg, paddingBottom: 0, children })}
+        {replyBg ? halfRows({ ui, halves: [{ band: replyBg, edge }, { band: null, edge: null }] }) : null}
       </Box>
     )
 

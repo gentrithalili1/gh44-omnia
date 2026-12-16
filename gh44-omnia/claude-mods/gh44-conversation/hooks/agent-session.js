@@ -175,8 +175,9 @@ export const getOption = ({ options, value }) => options.find((o) => o.value ===
 export const getColorHex = (value) => /** @type {string} */ (getOption({ options: PALETTE, value }).hex);
 
 // Band colors, tuned for a dark terminal (#101114 to #151515).
-const PROMPT_BACKGROUNDS = { faint: "#241f1b", soft: "#2e2622" };
-const REPLY_BACKGROUNDS = { faint: "#18191b", soft: "#1e2023" };
+// Neutral grays, no hue: the prompt band sits a step lighter than the reply tint at the same level.
+const PROMPT_BACKGROUNDS = { faint: "#232323", soft: "#2c2c2c" };
+const REPLY_BACKGROUNDS = { faint: "#1a1a1a", soft: "#212121" };
 const ACCENT_BASE = "#141414";
 const PROMPT_ACCENT_SHARE = 0.17;
 const REPLY_ACCENT_SHARE = 0.07;

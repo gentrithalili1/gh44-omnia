@@ -34,33 +34,58 @@ export const parseChildReport = (body) => {
 /** @param {{ chip: "single" | "status", chipHex: string, status: ChildStatus }} params */
 export const getChipColors = ({ chip, chipHex, status }) => ({ background: chip === "single" ? chipHex : STATUS_COLORS[status], text: CHIP_TEXT });
 
-// The rows between bands are built from half rows: a list of colors, top to bottom, null for the
-// terminal's own background. Two halves make one row: ▀ or ▄ in the colored half, a colored blank
-// when both match. A band's padding is one half row of its color.
-/** @typedef {string | null} Half */
-/** @typedef {{ glyph: " " | "▀" | "▄", color: string | null, background: string | null }} HalfRow */
+// The rows between bands are built from half rows, top to bottom. A half carries its band's color
+// and its block's edge color (null: the terminal's own background, or no edge). Two halves make one
+// row: ▀ or ▄ in the colored half, a colored blank when both match. A band's padding is one half
+// row of its color.
+/** @typedef {{ band: string | null, edge: string | null }} Half */
+/** @typedef {{ glyph: string, color: string | null, background: string | null }} Cell */
+/** @typedef {Cell & { edgeCell: Cell | null }} HalfRow */
 
-/** @param {{ color: Half, count: number }} params @returns {Half[]} */
-const repeatHalf = ({ color, count }) => Array.from({ length: Math.round(count) }, () => color);
+/** @type {Half} */
+const BLANK_HALF = { band: null, edge: null };
+
+/** @param {{ count: number }} params @returns {Half[]} */
+const blankHalves = ({ count }) => Array.from({ length: Math.round(count) }, () => BLANK_HALF);
 
 // Above a prompt: the gap between turns, then the prompt band's top padding. An odd count gets one
 // more blank half at the top, so the prompt starts on a whole row.
-/** @param {{ gap: number, band: Half }} params @returns {Half[]} */
-export const getHalvesAbove = ({ gap, band }) => {
-  const halves = [...repeatHalf({ color: null, count: gap * 2 }), ...(band ? [band] : [])];
-  return halves.length % 2 ? [null, ...halves] : halves;
+/** @param {{ gap: number, band: string | null, edge: string | null }} params @returns {Half[]} */
+export const getHalvesAbove = ({ gap, band, edge }) => {
+  const halves = [...blankHalves({ count: gap * 2 }), ...(band ? [{ band, edge }] : [])];
+  return halves.length % 2 ? [BLANK_HALF, ...halves] : halves;
 };
 
 // Below a prompt: the band's bottom padding, the prompt-to-reply gap, then the reply band's top
 // padding, so the gap comes before whatever row follows (a tool row or the reply). An odd count
 // gets one more blank half in the gap.
-/** @param {{ promptGap: number, band: Half, replyBand: Half }} params @returns {Half[]} */
-export const getHalvesBelow = ({ promptGap, band, replyBand }) => {
-  const top = band ? [band] : [];
-  const gap = repeatHalf({ color: null, count: promptGap * 2 });
-  const bottom = replyBand ? [replyBand] : [];
+/**
+ * @param {{ promptGap: number, band: string | null, edge: string | null, replyBand: string | null, replyEdge: string | null }} params
+ * @returns {Half[]}
+ */
+export const getHalvesBelow = ({ promptGap, band, edge, replyBand, replyEdge }) => {
+  const top = band ? [{ band, edge }] : [];
+  const gap = blankHalves({ count: promptGap * 2 });
+  const bottom = replyBand ? [{ band: replyBand, edge: replyEdge }] : [];
   const isOdd = (top.length + gap.length + bottom.length) % 2 === 1;
-  return [...top, ...gap, ...(isOdd ? [null] : []), ...bottom];
+  return [...top, ...gap, ...(isOdd ? [BLANK_HALF] : []), ...bottom];
+};
+
+/** @param {{ top: string | null, bottom: string | null }} params @returns {Cell} */
+const getHalfCell = ({ top, bottom }) => {
+  if (top === bottom) return { glyph: " ", color: null, background: top };
+  if (top === null) return { glyph: "▄", color: bottom, background: null };
+  return { glyph: "▀", color: top, background: bottom };
+};
+
+// The edge column's cell: a right-half bar in each half whose block has an edge, flush against
+// the band. A half without one shows its band, so a block without an edge still reaches column 0.
+/** @param {{ top: Half, bottom: Half }} params @returns {Cell | null} */
+export const getEdgeCell = ({ top, bottom }) => {
+  if (top.edge === null && bottom.edge === null) return null;
+  if (top.edge !== null && bottom.edge !== null) return { glyph: "▐", color: top.edge, background: null };
+  if (top.edge !== null) return { glyph: "▝", color: top.edge, background: bottom.band };
+  return { glyph: "▗", color: bottom.edge, background: top.band };
 };
 
 /** @param {Half[]} halves @returns {HalfRow[]} */
@@ -68,11 +93,9 @@ export const packHalves = (halves) => {
   /** @type {HalfRow[]} */
   const rows = [];
   for (let i = 0; i < halves.length; i += 2) {
-    const top = halves[i];
-    const bottom = halves[i + 1] ?? null;
-    if (top === bottom) rows.push({ glyph: " ", color: null, background: top });
-    else if (top === null) rows.push({ glyph: "▄", color: bottom, background: null });
-    else rows.push({ glyph: "▀", color: top, background: bottom });
+    const top = halves[i] ?? BLANK_HALF;
+    const bottom = halves[i + 1] ?? BLANK_HALF;
+    rows.push({ ...getHalfCell({ top: top.band, bottom: bottom.band }), edgeCell: getEdgeCell({ top, bottom }) });
   }
   return rows;
 };

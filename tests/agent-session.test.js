@@ -6,7 +6,7 @@ import {
   getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getHalvesAbove, getHalvesBelow, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -57,8 +57,8 @@ test("bands: none draws nothing, faint and soft are fixed, accent tint mixes the
   assert.equal(getPromptBackground(quiet), null);
   assert.equal(getReplyBackground(quiet), null);
   const balanced = getPresetSettings("balanced");
-  assert.equal(getPromptBackground(balanced), "#241f1b");
-  assert.equal(getReplyBackground(balanced), "#18191b");
+  assert.equal(getPromptBackground(balanced), "#232323");
+  assert.equal(getReplyBackground(balanced), "#1a1a1a");
   assert.equal(getPromptBackground(getPresetSettings("clear")), mixColors({ color: "#6fa8f7", base: "#141414", share: 0.17 }));
   assert.equal(getReplyBackground({ ...balanced, tint: "accent", replyColor: "violet" }), mixColors({ color: "#a993f5", base: "#141414", share: 0.07 }));
   assert.equal(mixColors({ color: "#ffffff", base: "#000000", share: 0.5 }), "#808080");
@@ -84,23 +84,27 @@ test("the chip takes its status color, or the one color picked", () => {
 });
 
 test("half a line is a half-block row in the band it touches, else a whole blank row", () => {
+  const P = { band: "#p", edge: null };
+  const R = { band: "#r", edge: null };
+  const BLANK = { band: null, edge: null };
   // Above: gap halves, then the band's top padding; an odd count gets a blank half on top.
-  assert.deepEqual(getHalvesAbove({ gap: 1, band: "#p" }), [null, null, null, "#p"]);
-  assert.deepEqual(getHalvesAbove({ gap: 1, band: null }), [null, null]);
-  assert.deepEqual(getHalvesAbove({ gap: 0, band: null }), []);
+  assert.deepEqual(getHalvesAbove({ gap: 1, band: "#p", edge: null }), [BLANK, BLANK, BLANK, P]);
+  assert.deepEqual(getHalvesAbove({ gap: 1, band: null, edge: null }), [BLANK, BLANK]);
+  assert.deepEqual(getHalvesAbove({ gap: 0, band: null, edge: null }), []);
   // Below: band padding, the prompt-to-reply gap, then the reply band's top padding.
-  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: "#p", replyBand: "#r" }), ["#p", null, null, "#r"]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 0, band: "#p", replyBand: "#r" }), ["#p", "#r"]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: null, replyBand: null }), [null, null]);
-  assert.deepEqual(packHalves(["#p", null, null, "#r"]), [
-    { glyph: "▀", color: "#p", background: null },
-    { glyph: "▄", color: "#r", background: null },
+  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, BLANK, R]);
+  assert.deepEqual(getHalvesBelow({ promptGap: 0, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, R]);
+  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
+  assert.deepEqual(packHalves([P, BLANK, BLANK, R]), [
+    { glyph: "▀", color: "#p", background: null, edgeCell: null },
+    { glyph: "▄", color: "#r", background: null, edgeCell: null },
   ]);
-  assert.deepEqual(packHalves(["#p", "#r"]), [{ glyph: "▀", color: "#p", background: "#r" }]);
-  assert.deepEqual(packHalves([null, null, "#a", "#a"]), [
-    { glyph: " ", color: null, background: null },
-    { glyph: " ", color: null, background: "#a" },
-  ]);
+  assert.deepEqual(packHalves([P, R]), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null }]);
+  // An edge is a right-half bar in each half of an edged block; a half without one shows its band.
+  assert.deepEqual(getEdgeCell({ top: BLANK, bottom: { band: "#p", edge: "#e" } }), { glyph: "▗", color: "#e", background: null });
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: R }), { glyph: "▝", color: "#e", background: "#r" });
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#p", edge: "#e" } }), { glyph: "▐", color: "#e", background: null });
+  assert.equal(getEdgeCell({ top: P, bottom: R }), null);
 });
 
 test("a finished tool group reads as one quiet line; a running or failed one keeps the engine's rows", () => {

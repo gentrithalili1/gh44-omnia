@@ -64,6 +64,7 @@ done
 echo "rules: removed"
 # Omnia's Claude Code mods and their folder marketplace.
 if command -v claude > /dev/null 2>&1; then
+  claude plugin uninstall gh44-agent-session@gh44-omnia > /dev/null 2>&1 || true
   claude plugin uninstall gh44-conversation@gh44-omnia > /dev/null 2>&1 || true
   claude plugin marketplace remove gh44-omnia > /dev/null 2>&1 || true
   echo "Claude mods: removed"

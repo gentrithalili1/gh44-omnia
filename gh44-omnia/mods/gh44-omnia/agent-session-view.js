@@ -1,6 +1,6 @@
 // ⚙ › Agent session: how Claude Code draws the conversation in Herdr panes. A preset, then the Prompt,
 // Reply, Child messages and Spacing rows of the decision grid. Each change is written to
-// hub/agent-session.json at once; the gh44-conversation Claude Code mod reads it within 2 seconds.
+// hub/agent-session.json at once; the gh44-agent-session Claude Code mod reads it within 2 seconds.
 import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";

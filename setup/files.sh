@@ -251,12 +251,14 @@ install_rules() {
   remove_former_rules
 }
 
-# The Claude Code mods in claude-mods/ (gh44-conversation: how the conversation looks, set in
+# The Claude Code mods in claude-mods/ (gh44-agent-session: how the conversation looks, set in
 # ⚙ › Agent session) form one folder marketplace, gh44-omnia, that Claude reads in place: --dev
 # points it at this checkout, else at a copy in ~/.local/share/gh44-omnia/claude-mods. A running
 # Claude picks a change up after /reload-plugins.
 CLAUDE_MARKETPLACE=gh44-omnia
-CLAUDE_MODS="gh44-conversation"
+CLAUDE_MODS="gh44-agent-session"
+# Former ids of those mods, uninstalled so a renamed mod does not run twice.
+FORMER_CLAUDE_MODS="gh44-conversation"
 install_claude_mods() {
   local from="$ENTRY/claude-mods" known mod
   if ! command -v claude > /dev/null 2>&1; then
@@ -282,6 +284,9 @@ install_claude_mods() {
     STILL_TO_DO+=("Run: claude plugin marketplace add $from")
     return 0
   fi
+  for mod in $FORMER_CLAUDE_MODS; do
+    claude plugin uninstall "$mod@$CLAUDE_MARKETPLACE" > /dev/null 2>&1 || true
+  done
   for mod in $CLAUDE_MODS; do
     claude plugin list --json 2> /dev/null | jq -e --arg id "$mod@$CLAUDE_MARKETPLACE" 'any(.[]?; .id == $id)' > /dev/null 2>&1 && continue
     if ! claude plugin install "$mod@$CLAUDE_MARKETPLACE" --scope user > /dev/null 2>&1; then

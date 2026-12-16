@@ -29,16 +29,16 @@ import {
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as const, getDefaultSettings(), {
+const settingsAtom = atom({ plugin: 'gh44-agent-session', key: 'settings' } as const, getDefaultSettings(), {
   shape: 'settings-2',
 })
-const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
+const clocksAtom = atom({ plugin: 'gh44-agent-session', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
 })
 const NO_TURN: RunningTurn = { startedAt: null, text: '', hasText: false, stream: '', frame: 0, tail: null }
-const turnAtom = atom({ plugin: 'gh44-conversation', key: 'turn' } as const, NO_TURN, { shape: 'turn-5' })
+const turnAtom = atom({ plugin: 'gh44-agent-session', key: 'turn' } as const, NO_TURN, { shape: 'turn-5' })
 const NO_FIRST_TOOLS: string[] = []
-const firstToolsAtom = atom({ plugin: 'gh44-conversation', key: 'firstTools' } as const, NO_FIRST_TOOLS, {
+const firstToolsAtom = atom({ plugin: 'gh44-agent-session', key: 'firstTools' } as const, NO_FIRST_TOOLS, {
   shape: 'first-tools-1',
 })
 // Enough for a long session's scrollback.

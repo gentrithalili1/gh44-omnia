@@ -10,7 +10,7 @@ export const MODS_DIR = fileURLToPath(new URL("../gh44-omnia/mods/", import.meta
 export const MASTER_MOD = "gh44-agents";
 export const SHARED_FILES = ["crew.js", "crewIcon.js", "stores.js", "ranks.js", "demoWorld.js", "live.js"];
 // Files a Claude Code mod in claude-mods/ copies from a Herdr mod: [master, copy], from gh44-omnia/.
-export const CLAUDE_COPIES = [["mods/gh44-omnia/agent-session.js", "claude-mods/gh44-conversation/hooks/agent-session.js"]];
+export const CLAUDE_COPIES = [["mods/gh44-omnia/agent-session.js", "claude-mods/gh44-agent-session/hooks/agent-session.js"]];
 const ENTRY_DIR = fileURLToPath(new URL("../gh44-omnia/", import.meta.url));
 
 // The mods that carry a copy of file, master left out.

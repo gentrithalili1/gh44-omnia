@@ -1,6 +1,6 @@
 // Agent session settings: how Claude Code draws the conversation in a Herdr pane. Omnia's ⚙ › Agent
-// session writes them to hub/agent-session.json; the gh44-conversation Claude Code mod reads them.
-// Pure: this file is the master, claude-mods/gh44-conversation/hooks/agent-session.js a copy
+// session writes them to hub/agent-session.json; the gh44-agent-session Claude Code mod reads them.
+// Pure: this file is the master, claude-mods/gh44-agent-session/hooks/agent-session.js a copy
 // (node tools/sync-shared.mjs copies it, tests/agent-session.test.js checks the copy matches).
 
 export const SETTINGS_FILE_NAME = "agent-session.json";

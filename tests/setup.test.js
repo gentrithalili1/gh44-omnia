@@ -244,17 +244,18 @@ test("uninstall removes the rules hook and keeps every other hook", () => {
 /** @param {ReturnType<typeof makeHome>} home */
 const readClaudeLog = (home) => readFileSync(join(home.root, "claude.log"), "utf8").trim().split("\n");
 
-test("setup adds Omnia's Claude marketplace from its copy once and installs gh44-conversation; uninstall removes both", () => {
+test("setup adds Omnia's Claude marketplace from its copy once and installs gh44-agent-session; uninstall removes both", () => {
   const home = makeHome();
   assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
   const copy = join(home.root, ".local", "share", "gh44-omnia", "claude-mods");
-  assert.ok(existsSync(join(copy, "gh44-conversation", "hooks", "register.tsx")));
+  assert.ok(existsSync(join(copy, "gh44-agent-session", "hooks", "register.tsx")));
   assert.ok(readClaudeLog(home).includes(`plugin marketplace add ${copy}`));
-  assert.ok(readClaudeLog(home).includes("plugin install gh44-conversation@gh44-omnia --scope user"));
+  assert.ok(readClaudeLog(home).includes("plugin install gh44-agent-session@gh44-omnia --scope user"));
+  assert.ok(readClaudeLog(home).includes("plugin uninstall gh44-conversation@gh44-omnia"), "the mod's former id is uninstalled");
   assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
   assert.equal(readClaudeLog(home).filter((line) => line.startsWith("plugin marketplace add")).length, 1, "the same folder is not added again");
   assert.equal(runUninstall(home).status, 0);
-  assert.ok(readClaudeLog(home).includes("plugin uninstall gh44-conversation@gh44-omnia"));
+  assert.ok(readClaudeLog(home).includes("plugin uninstall gh44-agent-session@gh44-omnia"));
   assert.ok(readClaudeLog(home).includes("plugin marketplace remove gh44-omnia"));
   rmSync(home.root, { recursive: true, force: true });
 });

@@ -7,7 +7,7 @@ import {
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
   unwrapMessage, parseChildReport, getChipColors, getToolSummary, getDividerText, formatDuration,
-} from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
+} from "../gh44-omnia/claude-mods/gh44-agent-session/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
 const ENTRY = new URL("../gh44-omnia/", import.meta.url);

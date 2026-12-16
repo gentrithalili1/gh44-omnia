@@ -35,7 +35,7 @@ export type RunningTurn = { startedAt: number | null; text: string; hasText: boo
 // The tool calls that opened their reply, by id: their summary row carries the reply's dim marker.
 declare module 'claude-code' {
   interface PluginState {
-    'gh44-conversation': {
+    'gh44-agent-session': {
       settings: Shaped<AgentSessionSettings>
       clocks: Shaped<TurnClocks>
       turn: Shaped<RunningTurn>

@@ -35,6 +35,7 @@ import {
   getGithubSituation, getLinearSituation,
   getKeySkills, getIssueStage, shortSkill, hasNoDefaults, getShownTab, getTabOrder, getNumberKeyTab, isTabShown, moveTab,
   withStartCollapsed, NUDGE_ENTRY,
+  getCaseMatchRefs,
 } from "./settings.js";
 import {
   PanelDataMethods, STORE, cache, cacheSet, countPicked, currentFolder, currentTab, defaultsFor, getFilters, getPanelSettings, getRole, getRowSkills, getSavedSets, inflight,
@@ -160,7 +161,7 @@ export default class Hub extends View {
       this.isSettingsDialog = true;
       // The panel's focused repo: its skills load here, and reloadRepoSkills keeps them.
       session.repo = { id: props().repo?.id ?? null, folder: props().repo?.folder ?? null, name: null, skills: null };
-      this.settingsView = this.makeSettingsView();
+      this.settingsView = this.makeSettingsView({ isPanel: false });
       this.settingsView.open({ cx, section: props().section, scrollTo: props().scrollTo });
       // The dialog takes the keyboard, so Esc reaches its root.
       this.dialogHandle = cx.focus_handle();
@@ -274,7 +275,7 @@ export default class Hub extends View {
     this.oncallView = new OncallView({ hub: this });
     this.contextView = new ContextView({ hub: this });
     this.reviewView = new ReviewView({ hub: this });
-    this.settingsView = this.makeSettingsView();
+    this.settingsView = this.makeSettingsView({ isPanel: true });
     if (checking()) return;
     if (!hasAppliedStartCollapsed) {
       hasAppliedStartCollapsed = true;
@@ -888,10 +889,7 @@ export default class Hub extends View {
   // How many of the shown rows a case matches, and their refs.
   /** @param {{ tab: import("./settings.js").Tab, situation: import("./settings.js").Situation }} params */
   getCaseMatches({ tab, situation }) {
-    const items = this.shownItems(tab);
-    if (!items) return null;
-    const refs = items.filter((item) => item.situation === situation).map((item) => item.ref);
-    return { count: refs.length, refs };
+    return getCaseMatchRefs({ items: this.shownItems(tab), situation });
   }
 
   /** @param {PullRequestItem} pr @returns {import("./case-editor.js").CasePreview} */
@@ -1116,16 +1114,21 @@ export default class Hub extends View {
   }
 
   // The settings view, for the panel (its Linear connect and update check) and for the Settings dialog.
-  makeSettingsView() {
+  // The dialog has no panel rows or Linear list: its case counts and state options stay empty, and it never reads the Hub's panel data.
+  /** @param {{ isPanel: boolean }} params */
+  makeSettingsView({ isPanel }) {
     return new SettingsView({
       session, getSettings: getPanelSettings, patchSettings, saveSkills,
-      onLinearKeyChange: (cx) => this.reloadLinear(cx),
+      onLinearKeyChange: (cx) => { if (isPanel) this.reloadLinear(cx); },
       reloadRepoSkills: (cx) => loadFocusedRepo({ cx, repoId: session.repo.id, folder: session.repo.folder }),
-      focusPanel: () => this.handle?.focus(),
+      focusPanel: () => (isPanel ? this.handle : this.dialogHandle)?.focus(),
       openSelect,
-      openCaseEditor: ({ tab, situation }) => this.openCaseEditorFor({ tab, situation }),
-      getCaseMatches: ({ tab, situation }) => this.getCaseMatches({ tab, situation }),
-      getGroupOptions: () => this.getGroupOptions(),
+      openCaseEditor: ({ tab, situation }) => {
+        if (isPanel) this.openCaseEditorFor({ tab, situation });
+        else openCaseEditor({ editor: { tab, situation, matches: null, preview: null }, skills: getPanelSettings().skills });
+      },
+      getCaseMatches: ({ tab, situation }) => (isPanel ? this.getCaseMatches({ tab, situation }) : null),
+      getGroupOptions: () => (isPanel ? this.getGroupOptions() : []),
     });
   }
 

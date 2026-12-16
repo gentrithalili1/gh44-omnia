@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, DRAG_THRESHOLD, getWorktreeParents, getGoneRepo } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
+import { getSpaceDrop, getSpaceRelease, isPastDragThreshold, DRAG_THRESHOLD, getWorktreeParents, getGoneRepo, getMissingMains } from "../gh44-omnia/mods/gh44-spaces/spaceOrder.js";
 import { getSpaceSummaries } from "../gh44-omnia/mods/gh44-spaces/spaceSummary.js";
 import { getMachineLabel, setMachineName } from "../gh44-omnia/mods/gh44-spaces/machineNames.js";
 import { HUES, getNewSpaceColor, getHueFill } from "../gh44-omnia/mods/gh44-spaces/spaceColors.js";
@@ -157,6 +157,23 @@ test("a linked worktree's parent is its repo's main checkout space", () => {
     { id: "plain", repo: null, linked: false },
   ] });
   assert.deepEqual(parents, { wt: "main" });
+});
+
+test("a worktree with no main checkout open names the checkout to open, once per repo", () => {
+  const r1 = '[null,"/code/app/.git"]';
+  const missing = getMissingMains({ spaces: [
+    { machine: null, repo: r1, linked: true },
+    { machine: null, repo: r1, linked: true },
+    { machine: null, repo: '[null,"/code/other/.git"]', linked: false },
+    { machine: null, repo: '[null,"/code/other/.git"]', linked: true },
+    { machine: "vps", repo: '[null,"/srv/lib/.git"]', linked: true },
+    { machine: null, repo: '[null,"/code/bare.git"]', linked: true },
+    { machine: null, repo: null, linked: true },
+  ] });
+  assert.deepEqual(missing, [
+    { key: r1, folder: "/code/app", machine: null },
+    { key: '[null,"/srv/lib/.git"]', folder: "/srv/lib", machine: "vps" },
+  ]);
 });
 
 test("the search field's key reads as the menus show it", async () => {

@@ -18,14 +18,13 @@ You are a lead now. These rules hold for the rest of this session.
 
 **Next for you:** <the one thing I should do now, or "nothing, all moving">
 
-🔴 needs you · 🟡 working · 🟢 done · ⚪ idle
-
-| # | | Child | PR | Ticket | What | Status / next step |
-|---|---|---|---|---|---|---|
-| 3 | 🔴 | [comments-send](http://omnia.localhost/agent/t4p) | [#123](<pr url>) | [ABC-123](<ticket url>) | <what, up to 6 words> | <status, one line>. **<what waits on me>** |
+🔴 [3 · comments-send](http://omnia.localhost/agent/t4p)   PR [#123](<pr url>) · <short next step>
+🟡 [1 · review-tab-copy](http://omnia.localhost/agent/t5a)   PR [#124](<pr url>) · <short state>
+🟢 [2 · lead-brief-fix](http://omnia.localhost/agent/t6b)   PR [#125](<pr url>) · done
+⚪ [4 · docs-pass](http://omnia.localhost/agent/t7c)   queued
 
 **Sent:** <what you sent and to whom, or "nothing">
 **Proposed:** <numbered actions waiting for my yes, or "nothing">
 ```
 
-One row per child, ordered needs you, working, done, idle. The first columns are always `#` (its number), status and Child. The Child cell is its name linked to its pane: `[<name>](http://omnia.localhost/agent/<address>)`; clicking it focuses that pane. Use the PR and Ticket columns the topic has and drop empty ones; every id is a link. In **Next for you**, **Sent** and **Proposed**, name children as `<n> · <name>`. What: up to 6 words. Status: one line with names, numbers and dates. Bold only what waits on me.
+One line per child, flat, no group headings, ordered needs you, working, done, idle. Each line: its status emoji, then its name linked to its pane, `[<n> · <name>](http://omnia.localhost/agent/<address>)`; clicking it focuses that pane. Then the PR link and a short next step, state or `done`, or `queued`. Keep each line short; long detail stays in the child's pane. Add no ticket links to the report. In **Next for you**, **Sent** and **Proposed**, name children as `<n> · <name>`. Bold only what waits on me.

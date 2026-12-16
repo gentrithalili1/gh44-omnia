@@ -3,6 +3,7 @@
 // CommandMethods is taken as Hub's own in main.js.
 import { focused, notify, openOverlay, run, setShared, shared } from "herdr";
 import { ASK_ACTION, getCaseRun } from "./settings.js";
+import { openSettingsDialog } from "./settings-view.js";
 import { DEMO_STORE, isDemo, loadGithubLogin, loadOncallConfig, startOncall, stopOncall } from "./data.js";
 import { SHARED_KEYS, focusOpenNewAgent } from "./stores.js";
 import { STORE, blockedAgent, getPanelSettings, getRole, getSavedSettings, session } from "./panel-data.js";
@@ -128,24 +129,22 @@ export class CommandMethods {
     // `herdr-app do gh44-omnia.oncall` (also a nudge toast's click): the Omnia panel on the On-call tab.
     if (command === "oncall") {
       setShared(STORE.tab, "oncall");
-      this.settingsView.close();
       run("layout.select", { stack: "panel-body", child: "omnia" });
       run("layout.show", { id: "panel" });
     }
     // `herdr-app do gh44-omnia.github-repo` (command palette): the GitHub tab, with its repo picker open.
     if (command === "github-repo" && getPanelSettings().shouldShowGithub) {
       setShared(STORE.tab, "github");
-      this.settingsView.close();
       run("layout.select", { stack: "panel-body", child: "omnia" });
       run("layout.show", { id: "panel" });
       this.openRepoPicker({ isCentered: true });
     }
-    // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
+    // `herdr-app do gh44-omnia.settings` opens the Settings dialog on its last section;
     // gh44-omnia.settings-general / -github / -linear / -oncall / -session on that one; -icons on General, with its Icons section.
-    if (command === "settings") this.settingsView.open({ cx });
+    if (command === "settings") openSettingsDialog({ repo: session.repo });
     const section = SETTINGS_COMMANDS[command];
-    if (section) this.settingsView.open({ cx, section });
-    if (command === "settings-icons") this.settingsView.open({ cx, section: "general", scrollTo: "icons" });
+    if (section) openSettingsDialog({ section, repo: session.repo });
+    if (command === "settings-icons") openSettingsDialog({ section: "general", scrollTo: "icons", repo: session.repo });
     // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Sidebar's "Omnia icons" (bindable in keys.json).
     if (command === "omnia-icons") toggleOmniaIcons();
     // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.

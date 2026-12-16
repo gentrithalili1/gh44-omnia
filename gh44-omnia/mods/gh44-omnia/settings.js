@@ -900,3 +900,16 @@ export function moveTab({ order, tab, to }) {
   const at = Math.max(0, Math.min(to > from ? to - 1 : to, rest.length));
   return [...rest.slice(0, at), tab, ...rest.slice(at)];
 }
+
+// The Settings dialog's sections, in the rail's order. The last one opened is saved; a missing or unknown one reads as General.
+export const SETTINGS_SECTION_IDS = ["general", "session", "github", "linear", "oncall"];
+/** @param {unknown} saved @returns {string} */
+export const getSavedSection = (saved) => (typeof saved === "string" && SETTINGS_SECTION_IDS.includes(saved) ? saved : "general");
+
+// A case's rows among the shown ones. null when no rows are shown (the Settings dialog has no panel rows): its counts stay empty.
+/** @param {{ items: { ref: string, situation: string }[] | null, situation: string }} params */
+export const getCaseMatchRefs = ({ items, situation }) => {
+  if (!items) return null;
+  const refs = items.filter((item) => item.situation === situation).map((item) => item.ref);
+  return { count: refs.length, refs };
+};

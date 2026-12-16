@@ -5,7 +5,7 @@ import {
   addSkill, removeSkill, moveCaseEntry, setSkillKey, setCaseHidden, getCaseActions, hasNoDefaults, isValidSkillName,
   getWhereToRun, getShownTab, getGh44Setup, getOncallSituation, isUsingGh44Setup, countInstalledSkills, getRunnableSkills, getAskPrompt, canRun, canRunEntry, ASK_ACTION,
   getTabOrder, getNumberKeyTab, moveTab, withStartCollapsed, shouldMoveIssue, getCaseRun, setCaseRun, resetCase, addCaseSkill, AFTER_DONE_NOTHING, getSkillCandidates,
-  CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction,
+  CHECKS_ENTRY, CONFLICTS_ENTRY, NUDGE_ENTRY, isLinkEntry, addCaseRule, removeCaseRule, setCaseRuleAction, getSavedSection, getCaseMatchRefs,
 } from "../gh44-omnia/mods/gh44-omnia/settings.js";
 import { getTicketActions } from "../gh44-omnia/mods/gh44-omnia/row-action.js";
 
@@ -694,4 +694,17 @@ test("a started ticket on staging or in QA has its own case, which opens the tic
   assert.equal(getLinearSituation(issue({ stateType: "started", state: "In Progress" })), "inProgress");
   assert.equal(getLinearSituation(issue({ stateType: "completed", state: "Staging done" })), "todo");
   assert.equal(linearDefault(issue({ stateType: "started", state: "On Staging" })), null);
+});
+
+test("the Settings dialog reopens on the section last opened, and an unknown one reads as General", () => {
+  assert.equal(getSavedSection("linear"), "linear");
+  assert.equal(getSavedSection("session"), "session");
+  assert.equal(getSavedSection("nope"), "general");
+  assert.equal(getSavedSection(undefined), "general");
+  assert.equal(getSavedSection(null), "general");
+});
+
+test("the Settings dialog has no panel rows: a case has no count and nothing throws", () => {
+  assert.equal(getCaseMatchRefs({ items: null, situation: "myConflicts" }), null);
+  assert.deepEqual(getCaseMatchRefs({ items: [{ ref: "#1", situation: "myConflicts" }, { ref: "#2", situation: "othersPullRequest" }], situation: "myConflicts" }), { count: 1, refs: ["#1"] });
 });

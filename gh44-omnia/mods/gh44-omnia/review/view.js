@@ -9,11 +9,11 @@ import { switchMark } from "../controls.js";
 import { readFocusedTab } from "../data.js";
 import { getPanelSettings } from "../panel-data.js";
 import { formatShortElapsed } from "../context/state.js";
-import { nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, lexLines, getSyntaxColors, getRowTokens, shouldColorFile, toFileDiffKey } from "./state.js";
+import { nextAgent, filterFiles, countBlocks, toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm, lexLines, getSyntaxColors, shouldColorFile, toFileDiffKey } from "./state.js";
 import { loadReview, loadSources, applyBlock, watchWorktree } from "./client.js";
+import { fileDiff, segmentedPair } from "./diff-view.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
-/** @typedef {import("./state.js").DiffRow} DiffRow */
 /** @typedef {import("./state.js").ReviewAgent} ReviewAgent */
 /** @typedef {import("./client.js").ReviewLoad} ReviewLoad */
 /** @typedef {import("./state.js").ChangeBlock} ChangeBlock */
@@ -25,7 +25,6 @@ import { loadReview, loadSources, applyBlock, watchWorktree } from "./client.js"
 /** @typedef {import("./client.js").ApplyResult} ApplyResult */
 /** @typedef {ReturnType<typeof themeColors>} Colors */
 /** @typedef {import("./state.js").SourceLines} SourceLines */
-/** @typedef {import("./state.js").SyntaxToken} SyntaxToken */
 /** @typedef {ReturnType<typeof getSyntaxColors>} SyntaxColors */
 // A file's text per side and its token lines, as last read. diffKey: the file's diff it was read for
 // (toFileDiffKey); read again only when that changes. Too large or failed: both sides null.
@@ -36,18 +35,6 @@ const EMPTY_ICON = 24;
 const POLL_MS = 10_000;
 const TOOLBAR_HEIGHT = 40;
 const FILE_ROW_HEIGHT = 30;
-const HUNK_HEADER_HEIGHT = 26;
-const DIFF_ROW_HEIGHT = 20;
-const LINE_NO_WIDTH = 38;
-const SIGN_WIDTH = 14;
-const DIFF_TEXT_SIZE = 11.5;
-// A diff row's tint: the theme's green or red at about 12%.
-const TINT_ALPHA = "1f";
-// A file shows this many diff rows; the rest are counted.
-const MAX_FILE_ROWS = 600;
-const SEGMENT_HEIGHT = 20;
-// A hovered block's tint and outline.
-const HOVER_TINT_ALPHA = "33";
 const CANT_UNDO = "can't undo, file changed";
 const DECIDED_ROW_HEIGHT = 26;
 // A Reject that asks first waits this long for the second click.
@@ -220,41 +207,6 @@ const toRejected = ({ file, block }) => ({
 /** @param {{ address: string, entries: RejectedBlock[] }} params */
 const keepRejected = ({ address, entries }) => {
   state.rejected[address] = [...(state.rejected[address] ?? []), ...entries];
-};
-
-// A hunk's rows in runs: each change block's rows together, context rows between.
-/** @param {DiffRow[]} rows @returns {{ block: number | null, rows: DiffRow[] }[]} */
-const groupRows = (rows) => {
-  /** @type {{ block: number | null, rows: DiffRow[] }[]} */
-  const groups = [];
-  for (const row of rows) {
-    const last = groups.at(-1);
-    if (last && last.block === row.block) last.rows.push(row);
-    else groups.push({ block: row.block, rows: [row] });
-  }
-  return groups;
-};
-
-// The Segmented pair: one bordered control, red ✕ on the left, green ✓ on the right, a divider between.
-/** @typedef {{ label: string, tip: string, onClick: (cx: import("gpui-kit").Context) => void }} SegmentAction */
-/**
- * @param {{ t: Colors, id: string, reject: SegmentAction, accept: SegmentAction, isDisabled: boolean,
- *   onHover?: (isHovered: boolean, cx: import("gpui-kit").Context) => void }} params
- */
-const segmentedPair = ({ t, id, reject, accept, isDisabled, onHover }) => {
-  /** @param {{ part: string, action: SegmentAction, iconName: string, color: `#${string}` }} params */
-  const segment = ({ part, action, iconName, color }) => h_flex().id(`${id}-${part}`).h(SEGMENT_HEIGHT).px(7).gap(4).items_center()
-    .text_size(11.5).text_color(t.foreground).tooltip(action.tip)
-    .when(isDisabled, (el) => el.opacity(DISABLED_OPACITY))
-    .when(!isDisabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { cx.stop_propagation(); action.onClick(cx); cx.notify(); }))
-    .child(svg(icon(iconName)).size(11).flex_none().text_color(color))
-    .child(action.label);
-  return h_flex().id(id).flex_none().rounded(6).border(1).border_color(t.border).bg(t.raised).shadow_sm().overflow_hidden()
-    .when(Boolean(onHover), (el) => el.on_hover((isHovered, cx) => onHover?.(isHovered, cx)))
-    .child(segment({ part: "reject", action: reject, iconName: "x", color: palette(t).danger }))
-    .child(div().w(1).h(SEGMENT_HEIGHT).bg(t.border))
-    .child(segment({ part: "accept", action: accept, iconName: "check", color: palette(t).success }));
 };
 
 export class ReviewView {
@@ -439,6 +391,15 @@ export class ReviewView {
     this.apply({ cx, address, root, action, patch, onDone: (r) => { if (r.status === "success") keepRejected({ address, entries }); } });
   }
 
+  // The pointer on a block's control outlines its rows; off it, the outline goes unless another took it.
+  /** @param {{ block: ChangeBlock, isHovered: boolean, cx: import("gpui-kit").Context }} params */
+  handleHoverBlock({ block, isHovered, cx }) {
+    const next = isHovered ? block.id : state.hoveredBlock === block.id ? null : state.hoveredBlock;
+    if (next === state.hoveredBlock) return;
+    state.hoveredBlock = next;
+    cx.notify();
+  }
+
   /** @param {string} key */
   isConfirming(key) {
     return state.confirming?.key === key && Date.now() - state.confirming.at < CONFIRM_MS;
@@ -564,7 +525,11 @@ export class ReviewView {
     if (!isOpen) return [row];
     const isColored = shouldColorFile({ path: file.path, isOn: getPanelSettings().shouldShowSyntaxColors });
     const lines = isColored ? state.sources[toSourceKey({ root, path: file.path })]?.lines ?? null : null;
-    return [row, this.fileDiff({ t, colors, lines, file, onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }) })];
+    return [row, fileDiff({
+      t, colors, lines, file, hoveredBlock: state.hoveredBlock, isDisabled: this.isBusy(agent.address),
+      onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }),
+      onHoverBlock: ({ block, isHovered, cx }) => this.handleHoverBlock({ block, isHovered, cx }),
+    })];
   }
 
   // A file row's ✕ (Reject file, red on hover; filled while it waits for the second click) or ✓ (Accept file, green on hover).
@@ -584,93 +549,6 @@ export class ReviewView {
         .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); }))
       .child(svg(icon(isReject ? "x" : "check")).size(12))
       .when(isConfirming, (el) => el.child(CONFIRM_LABEL));
-  }
-
-  // An open file's hunks: a header each, then its rows, each change block's rows together with its
-  // Reject | Accept control on its last row.
-  // lines: the file's token lines for syntax colors, null while not read (plain rows).
-  /**
-   * @param {{ t: Colors, colors: SyntaxColors, lines: SourceLines | null, file: DiffFile,
-   *   onDecide: (params: { cx: import("gpui-kit").Context, block: ChangeBlock, action: "accept" | "reject" }) => void }} params
-   */
-  fileDiff({ t, colors, lines, file, onDecide }) {
-    if (file.isBinary) return div().mx(GUTTER).my(4).text_size(11.5).text_color(t.dim).child("Binary file, no text diff");
-    let budget = MAX_FILE_ROWS;
-    /** @param {{ row: DiffRow, isHovered: boolean }} params */
-    const toRow = ({ row, isHovered }) => this.diffRow({ t, colors, row, isHovered, tokens: lines ? getRowTokens({ row, lines }) : null });
-    // Rows shown per block: a block cut by MAX_FILE_ROWS gets no control.
-    /** @type {number[]} */
-    const shownRows = file.blocks.map(() => 0);
-    const hunks = file.hunks.map((hunk, index) => {
-      const rows = hunk.rows.slice(0, Math.max(0, budget));
-      budget -= rows.length;
-      for (const row of rows) if (row.block !== null) shownRows[row.block] += 1;
-      return v_flex().id(`review-hunk-${file.path}-${index}`).flex_none()
-        .when(index > 0, (el) => el.border_t(1).border_color(t.border))
-        .child(div().h(HUNK_HEADER_HEIGHT).flex_none().px(10).flex().items_center().bg(t.raised).font_family(MONO_FONT).text_size(11).text_color(t.dim)
-          .child(div().min_w(0).truncate().child(hunk.header)))
-        .children(groupRows(rows).map((group) => {
-          const block = group.block === null ? null : file.blocks[group.block];
-          if (!block) return v_flex().flex_none().children(group.rows.map((row) => toRow({ row, isHovered: false })));
-          const isHovered = state.hoveredBlock === block.id;
-          const isWhole = group.rows.length === block.oldLines.length + block.newLines.length;
-          return v_flex().id(`review-block-${block.id}`).flex_none().relative()
-            // A border always, colored only on hover, so the outline moves nothing.
-            .border(1).when(isHovered, (el) => el.border_color(t.accent))
-            .children(group.rows.map((row) => toRow({ row, isHovered })))
-            .when(isWhole, (el) => el.child(div().absolute().right(6).bottom(0).child(this.blockControl({ t, block, onDecide }))));
-        }));
-    });
-    const hiddenRows = file.hunks.reduce((n, h) => n + h.rows.length, 0) - MAX_FILE_ROWS;
-    const hiddenBlocks = file.blocks.filter((block, i) => shownRows[i] < block.oldLines.length + block.newLines.length).length;
-    const hiddenNote = hiddenBlocks > 0 ? `${hiddenRows} more lines not shown · ${hiddenBlocks} more ${hiddenBlocks === 1 ? "change" : "changes"} in hidden rows` : `${hiddenRows} more lines not shown`;
-    return v_flex().id(`review-diff-${file.path}`).flex_none().mx(GUTTER).mt(2).mb(8).rounded(6).border(1).border_color(t.border).overflow_hidden()
-      .children(hunks)
-      .when(hiddenRows > 0, (el) => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(hiddenNote)));
-  }
-
-  // A block's Reject | Accept pair: one raised control, opaque so the line under it stays hidden.
-  // Hovering it outlines the block's rows.
-  /**
-   * @param {{ t: Colors, block: ChangeBlock,
-   *   onDecide: (params: { cx: import("gpui-kit").Context, block: ChangeBlock, action: "accept" | "reject" }) => void }} params
-   */
-  blockControl({ t, block, onDecide }) {
-    return segmentedPair({
-      t, id: `review-decide-${block.id}`,
-      reject: { label: "Reject", tip: "Reject: discard this change", onClick: (cx) => onDecide({ cx, block, action: "reject" }) },
-      accept: { label: "Accept", tip: "Accept: stage this change", onClick: (cx) => onDecide({ cx, block, action: "accept" }) },
-      isDisabled: state.agent ? this.isBusy(state.agent.address) : true,
-      onHover: (isHovered, cx) => {
-        const next = isHovered ? block.id : state.hoveredBlock === block.id ? null : state.hoveredBlock;
-        if (next === state.hoveredBlock) return;
-        state.hoveredBlock = next;
-        cx.notify();
-      },
-    });
-  }
-
-  // tokens: the row's syntax tokens, a span each; null: plain text.
-  /** @param {{ t: Colors, colors: SyntaxColors, row: DiffRow, isHovered: boolean, tokens: SyntaxToken[] | null }} params */
-  diffRow({ t, colors, row, isHovered, tokens }) {
-    const lineNo = row.kind === "-" ? row.oldNo : row.newNo;
-    const tint = row.kind === "+" ? palette(t).success : palette(t).danger;
-    return h_flex().flex_none().h(DIFF_ROW_HEIGHT).items_center().font_family(MONO_FONT).text_size(DIFF_TEXT_SIZE)
-      .when(row.kind !== " ", (el) => el.bg(`${tint}${isHovered ? HOVER_TINT_ALPHA : TINT_ALPHA}`))
-      .child(div().w(LINE_NO_WIDTH).flex_none().pr(6).text_right().text_color(t.dim).child(lineNo === null ? "" : String(lineNo)))
-      .child(div().w(SIGN_WIDTH).flex_none().text_color(row.kind === " " ? t.dim : tint).child(row.kind === " " ? "" : row.kind))
-      .child(this.diffRowText({ t, colors, row, tokens }));
-  }
-
-  // A row's text: one span per token; plain when no tokens. Both clip at the row's end, no ellipsis, so
-  // a row ends the same with or without colors.
-  /** @param {{ t: Colors, colors: SyntaxColors, row: DiffRow, tokens: SyntaxToken[] | null }} params */
-  diffRowText({ t, colors, row, tokens }) {
-    if (!tokens || tokens.length === 0) {
-      return div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_color(row.kind === " " ? t.muted : t.foreground).child(row.text || " ");
-    }
-    return h_flex().flex_1().min_w(0).overflow_hidden()
-      .children(tokens.map((token) => div().flex_none().whitespace_nowrap().text_color(token.kind ? colors[token.kind] : t.foreground).child(token.text)));
   }
 
   // The staged blocks of the agent's files, each with Undo (unstage).

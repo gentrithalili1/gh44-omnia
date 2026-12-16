@@ -17,7 +17,7 @@ import { toMessage } from "./guards.js";
 // Closing a menu hands focus back after its start ran; a foreground tab is selected again after this.
 const REFOCUS_AFTER_MENU_MS = 200;
 /** @type {Record<string, "general" | "github" | "linear" | "oncall">} */
-const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall" };
+const SETTINGS_COMMANDS = { "settings-general": "general", "settings-github": "github", "settings-linear": "linear", "settings-oncall": "oncall", "settings-session": "session" };
 // What a popup or a dialog asked the panel to run on its next command.
 export const pending = {
   // A skill picked in a popup; the panel runs it (`gh44-omnia.start`), since a closed popup's
@@ -141,7 +141,7 @@ export class CommandMethods {
       this.openRepoPicker({ isCentered: true });
     }
     // `herdr-app do gh44-omnia.settings` opens the ⚙ settings on their last section;
-    // gh44-omnia.settings-general / -github / -linear / -oncall on that one; -icons on General, with its Icons section.
+    // gh44-omnia.settings-general / -github / -linear / -oncall / -session on that one; -icons on General, with its Icons section.
     if (command === "settings") this.settingsView.open({ cx });
     const section = SETTINGS_COMMANDS[command];
     if (section) this.settingsView.open({ cx, section });

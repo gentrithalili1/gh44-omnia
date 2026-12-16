@@ -1,0 +1,8 @@
+{
+  "name": "gh44-agent-session",
+  "version": "0.1.0",
+  "description": "Agent session: makes the Claude Code conversation easier to read in Herdr panes, set in Omnia's ⚙ › Agent session.",
+  "author": { "name": "gh44-omnia" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

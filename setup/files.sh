@@ -251,6 +251,52 @@ install_rules() {
   remove_former_rules
 }
 
+# The Claude Code mods in claude-mods/ (gh44-agent-session: how the conversation looks, set in
+# ⚙ › Agent session) form one folder marketplace, gh44-omnia, that Claude reads in place: --dev
+# points it at this checkout, else at a copy in ~/.local/share/gh44-omnia/claude-mods. A running
+# Claude picks a change up after /reload-plugins.
+CLAUDE_MARKETPLACE=gh44-omnia
+CLAUDE_MODS="gh44-agent-session"
+# Former ids of those mods, uninstalled so a renamed mod does not run twice.
+FORMER_CLAUDE_MODS="gh44-conversation"
+install_claude_mods() {
+  local from="$ENTRY/claude-mods" known mod
+  if ! command -v claude > /dev/null 2>&1; then
+    ui_warn "Claude mods" "skipped: claude is not on the PATH"
+    STILL_TO_DO+=("Install Claude Code, then run this again for the Agent session look")
+    return 0
+  fi
+  if [ "$IS_DEV" != 1 ]; then
+    from="${OMNIA_SHARE_HOME:-$HOME/.local/share/gh44-omnia}/claude-mods"
+    rm -rf "$from"
+    mkdir -p "$(dirname "$from")"
+    cp -R "$ENTRY/claude-mods" "$from"
+  fi
+  # A marketplace of this name from another folder (another checkout, or the copy) is replaced.
+  known=$(claude plugin marketplace list --json 2> /dev/null | jq -r --arg name "$CLAUDE_MARKETPLACE" \
+    '.[]? | select(.name == $name) | .path // .installLocation // ""' || true)
+  if [ -n "$known" ] && [ "$known" != "$from" ]; then
+    claude plugin marketplace remove "$CLAUDE_MARKETPLACE" > /dev/null 2>&1 || true
+    known=""
+  fi
+  if [ -z "$known" ] && ! claude plugin marketplace add "$from" > /dev/null 2>&1; then
+    ui_warn "Claude mods" "skipped: claude plugin marketplace add $(short_path "$from") failed"
+    STILL_TO_DO+=("Run: claude plugin marketplace add $from")
+    return 0
+  fi
+  for mod in $FORMER_CLAUDE_MODS; do
+    claude plugin uninstall "$mod@$CLAUDE_MARKETPLACE" > /dev/null 2>&1 || true
+  done
+  for mod in $CLAUDE_MODS; do
+    claude plugin list --json 2> /dev/null | jq -e --arg id "$mod@$CLAUDE_MARKETPLACE" 'any(.[]?; .id == $id)' > /dev/null 2>&1 && continue
+    if ! claude plugin install "$mod@$CLAUDE_MARKETPLACE" --scope user > /dev/null 2>&1; then
+      ui_warn "$mod" "skipped: claude plugin install failed"
+      STILL_TO_DO+=("Run: claude plugin install $mod@$CLAUDE_MARKETPLACE")
+    fi
+  done
+  ui_ok "Claude mods" "$CLAUDE_MODS (restart Claude or /reload-plugins to see them)"
+}
+
 install_themes() {
   local theme_repo="$HERE/../gh44-theme" theme
   if [ ! -d "$theme_repo/herdr" ]; then
@@ -362,6 +408,7 @@ install_files() {
   remove_former_skills
   install_commands
   install_rules
+  install_claude_mods
   install_layout
   check_herdr_errors
 }

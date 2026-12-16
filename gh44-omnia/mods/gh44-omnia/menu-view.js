@@ -11,7 +11,7 @@ import { SAVED_FILTERS_STORE, findActiveSet, getFilterChips, removeFilterSet, su
 import { SAVE_POPUP_SIZE } from "./filter-save-popup.js";
 import { SHARED_KEYS } from "./stores.js";
 import { avatarChip } from "./avatars.js";
-import { button } from "./controls.js";
+import { button, optionMark } from "./controls.js";
 import { countPicked, currentTab, defaultsFor, getFilters, getRole, getRowSkills, getSavedSets, patchFilters, tabOfStore } from "./panel-data.js";
 import { focusAgent } from "./actions.js";
 import { getReviewSkills, shortSkill } from "./settings.js";
@@ -77,13 +77,15 @@ const openSaveFilters = ({ store, scopeLabel, defs }) => {
 
 // The panel's select with search, for a setting: the pick (a list when isMulti) lands in
 // shared(store).value, where the setting reads it back.
+// isPlain: no checkboxes, a check after the picked option; an option's mark (a color dot, a glyph) leads it.
 /**
- * @param {{ store: string, title: string, value: string | string[], options: { value: string, label: string }[], isMulti?: boolean,
+ * @param {{ store: string, title: string, value: string | string[],
+ *   options: { value: string, label: string, mark?: import("./controls.js").OptionMark }[], isMulti?: boolean, isPlain?: boolean,
  *   anchor?: import("./ui.js").Anchor | null }} params
  */
-export const openSelect = ({ store, title, value, options, isMulti = false, anchor = null }) => {
+export const openSelect = ({ store, title, value, options, isMulti = false, isPlain = false, anchor = null }) => {
   setShared(store, { value });
-  openMenu({ store, groups: [{ title, field: "value", isMulti, options }], anchor, align: "left" });
+  openMenu({ store, groups: [{ title, field: "value", isMulti, isPlain, options }], anchor, align: "left" });
 };
 
 // Menus open MENU_GAP below the button pressed to open them: its left edge (align "left") or its
@@ -160,9 +162,9 @@ export class MenuViewMethods {
    * @param {{ id: string, label: string, actionIcon?: string | null, iconColor?: string | null, isChecked?: boolean | null,
    *   onClick: (cx: import("gpui-kit").Context) => void, scroll?: { handle: any, index: number } | null, isDisabled?: boolean, isLoading?: boolean,
    *   onRemove?: (() => void) | null, onEdit?: (() => void) | null, hint?: string | null, avatarLogin?: string | null,
-   *   optionIcon?: string | null, trailingCheck?: boolean | null }} params
+   *   optionIcon?: string | null, trailingCheck?: boolean | null, mark?: import("./controls.js").OptionMark | null }} params
    */
-  menuRow({ id, label, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null, trailingCheck = null }) {
+  menuRow({ id, label, mark = null, actionIcon = null, optionIcon = null, iconColor = null, isChecked = null, onClick, scroll = null, isDisabled = false, isLoading = false, onRemove = null, onEdit = null, hint = null, avatarLogin = null, trailingCheck = null }) {
     const t = theme();
     if (isDisabled) {
       return h_flex().id(id).h(MENU_ROW_HEIGHT).flex_none().px(MENU_ROW_PADDING).gap(8).items_center().rounded(6).bg(t.popover).text_color(t.dim)
@@ -178,6 +180,7 @@ export class MenuViewMethods {
       .when(Boolean(actionIcon), (el) => el.child(svg(icon(actionIcon)).size(MENU_ICON_SIZE).flex_none().text_color(iconColor ?? t.accent)))
       // An option's own icon (a path from the mod that opened the menu), as its picker part shows it.
       .when(Boolean(optionIcon), (el) => el.child(svg(optionIcon ?? "").size(MENU_ICON_SIZE).flex_none().text_color(iconColor ?? t.dim)))
+      .when(mark !== null, (el) => el.child(optionMark(mark ?? { kind: "dot", color: t.input })))
       .when(avatarLogin !== null, (el) => el.child(avatarChip({ id: `${id}-avatar`, login: avatarLogin ?? "", tip: label })))
       .child(div().flex_1().truncate().child(label))
       .when(trailingCheck === true, (el) => el.child(svg(icon("check")).size(MENU_ICON_SIZE).flex_none().text_color(t.accent)))
@@ -245,7 +248,7 @@ export class MenuViewMethods {
       // A plain list (the repo picker): names only, a check after the picked one.
       if (def.isPlain) {
         return this.menuRow({
-          id: `opt-${def.field}-${o.value}`, label: o.label, trailingCheck: isChecked,
+          id: `opt-${def.field}-${o.value}`, label: o.label, trailingCheck: isChecked, mark: o.mark ?? null,
           scroll: scrollHandle ? { handle: scrollHandle, index: firstIndex - this.menuListOffset + i } : null,
           onClick: () => { patchFilters({ store, patch: { [def.field]: o.value } }); this.closeMenu(); },
         });

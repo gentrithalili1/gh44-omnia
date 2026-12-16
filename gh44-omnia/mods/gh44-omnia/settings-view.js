@@ -1,4 +1,4 @@
-// The ⚙ settings view: General · GitHub · Linear · On-call, shown in the Omnia panel in place of its list.
+// The ⚙ settings view: General · GitHub · Linear · On-call · Agent session, shown in the Omnia panel in place of its list.
 // Groups are bays of strips and control rows (controls.js). It owns its inputs and edit state; the
 // panel hands it the settings, the session, what to do when the Linear key changes, and how to
 // count a case's rows and open its editor.
@@ -15,6 +15,7 @@ import { Gh44Setup } from "./gh44-dialog.js";
 import { OmniaUpdate } from "./omnia-update.js";
 import { caseStrips } from "./case-editor.js";
 import { OncallSettings } from "./oncall/settings.js";
+import { AgentSessionView } from "./agent-session-view.js";
 import { OMNIA_SIDEBAR_STORE, isOmniaSidebarOn } from "./omnia-sidebar.js";
 import { OMNIA_ICONS_STORE, OMNIA_ICONS_OPTIONS_STORE, isOmniaIconsOn, getCrewOptions, CREW_STYLES } from "./crew.js";
 import { openOmniaIconsDialog } from "./omnia-icons-dialog.js";
@@ -26,11 +27,11 @@ import {
   SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS,
 } from "./settings.js";
 
-/** @typedef {"general" | "github" | "linear" | "oncall"} SectionId */
+/** @typedef {"general" | "github" | "linear" | "oncall" | "session"} SectionId */
 /** @typedef {"linearKey" | "skillKey" | "addSkill" | import("./oncall/settings.js").OncallInputId} InputId */
 /** @typedef {"github" | "linear" | "oncall"} SkillTab */
 /** @typedef {import("./settings.js").Situation} Situation */
-/** @typedef {{ value: string, label: string }} SelectOption */
+/** @typedef {{ value: string, label: string, mark?: import("./controls.js").OptionMark }} SelectOption */
 /**
  * @typedef {{
  *   login: string | null,
@@ -52,6 +53,8 @@ const SECTIONS = [
   { id: "github", label: "GitHub", iconName: "github" },
   { id: "linear", label: "Linear", iconName: "linear" },
   { id: "oncall", label: "On-call", iconName: "oncall" },
+  // How Claude Code draws the conversation (agent-session-view.js).
+  { id: "session", label: "Agent session", iconName: "prompt" },
 ];
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
 const WHERE_TO_RUN_OPTIONS = [
@@ -110,7 +113,7 @@ export class SettingsView {
    *   onLinearKeyChange: (cx: import("gpui-kit").Context) => void,
    *   reloadRepoSkills: (cx: import("gpui-kit").Context) => void,
    *   focusPanel: () => void,
-   *   openSelect: (params: { store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, anchor?: import("./ui.js").Anchor | null }) => void,
+   *   openSelect: (params: { store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, isPlain?: boolean, anchor?: import("./ui.js").Anchor | null }) => void,
    *   openCaseEditor: (params: { tab: SkillTab, situation: Situation }) => void,
    *   getCaseMatches: (params: { tab: SkillTab, situation: Situation }) => { count: number, refs: string[] } | null,
    *   getGroupOptions: () => SelectOption[],
@@ -187,6 +190,7 @@ export class SettingsView {
       openSelect,
       skillGroups: () => this.skillGroups({ ...SKILL_TABS[2], skills: this.getSettings().skills }),
     });
+    this.agentSession = new AgentSessionView({ openSettingSelect: (params) => this.openSettingSelect(params) });
   }
 
   isOncallShown() {
@@ -203,10 +207,10 @@ export class SettingsView {
     }
   }
 
-  /** @param {{ store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, anchor: import("./ui.js").Anchor | null, apply: (value: unknown) => void }} params */
-  openSettingSelect({ store, title, value, options, isMulti = false, anchor, apply }) {
+  /** @param {{ store: string, title: string, value: string | string[], options: SelectOption[], isMulti?: boolean, isPlain?: boolean, anchor: import("./ui.js").Anchor | null, apply: (value: unknown) => void }} params */
+  openSettingSelect({ store, title, value, options, isMulti = false, isPlain = false, anchor, apply }) {
     this.openSelects.set(store, apply);
-    this.openSelect({ store, title, value, options, isMulti, anchor });
+    this.openSelect({ store, title, value, options, isMulti, isPlain, anchor });
   }
 
   // Which of the view's inputs has the keyboard, so the panel's own keys stay off while typing.
@@ -230,6 +234,7 @@ export class SettingsView {
     if (section) this.sectionId = section;
     this.scrollTo = scrollTo;
     if (this.sectionId === "oncall") this.oncall.open(cx);
+    if (this.sectionId === "session") this.agentSession.load(cx);
     this.loadSkillList(cx);
     this.gh44.load(cx);
     this.reloadRepoSkills(cx);
@@ -400,7 +405,7 @@ export class SettingsView {
     }
   }
 
-  // The General · GitHub · Linear · On-call switch, then the picked section.
+  // The General · GitHub · Linear · On-call · Agent session switch, then the picked section.
   // It takes the list's place until Esc or ⚙.
   render() {
     const t = theme();
@@ -414,7 +419,7 @@ export class SettingsView {
         .children(groups));
   }
 
-  // [⚙ General | GitHub | Linear | On-call]: a full-width segmented control.
+  // [⚙ General | GitHub | Linear | On-call | Agent session]: a full-width segmented control.
   sectionSwitch() {
     return segmented({
       id: "settings-sections", layout: "fill", picked: this.sectionId,
@@ -424,6 +429,7 @@ export class SettingsView {
         this.keyEditing = null;
         this.addingTab = null;
         if (id === "oncall") this.oncall.open(cx);
+        if (id === "session") this.agentSession.load(cx);
       },
     });
   }
@@ -455,6 +461,8 @@ export class SettingsView {
         ];
       case "oncall":
         return this.oncall.groups();
+      case "session":
+        return this.agentSession.groups();
       default: {
         /** @type {never} */
         const unknownSection = this.sectionId;

@@ -6,7 +6,7 @@ import {
   getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS, isRowOff, getToneColors, getToneChip,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getOtherMessageText, getChipColors, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-agent-session/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -187,4 +187,12 @@ test("Session settings draw for every preset and a custom mix", () => {
   }
   view.settings = { ...getPresetSettings("quiet"), chip: "single", replyEdge: "on" };
   assert.equal(view.groups().length, SETTING_GROUPS.length + 1);
+});
+
+test("a queued notice is told by its summary, an agent message whole, the person's own words not at all", () => {
+  const notice = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Wait\" completed (exit code 0)</summary>\n</task-notification>";
+  assert.equal(getOtherMessageText(notice), 'Background command "Wait" completed (exit code 0)');
+  const report = '<hc from="t4s lead">[omnia] child joke (t6s) done: a joke</hc>';
+  assert.equal(getOtherMessageText(`${report}\n`), report);
+  assert.equal(getOtherMessageText("then say ok"), null);
 });

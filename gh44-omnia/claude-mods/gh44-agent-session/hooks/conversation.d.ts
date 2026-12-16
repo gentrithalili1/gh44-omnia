@@ -7,6 +7,7 @@ export const NOISE_COLOR: string
 export const DIVIDER_COLOR: string
 export function unwrapMessage(text: string): { from: string | null; body: string }
 export function parseChildReport(body: string): ChildReport | null
+export function getOtherMessageText(text: string): string | null
 export function getChipColors(params: { chip: 'single' | 'status'; chipHex: string; status: ChildStatus }): { background: string; text: string }
 export function formatDuration(ms: number): string
 export function getToolSummary(calls: readonly GroupCall[]): string | null

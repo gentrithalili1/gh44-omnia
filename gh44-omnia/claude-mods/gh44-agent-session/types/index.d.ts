@@ -41,6 +41,7 @@ declare module 'claude-code' {
       turn: Shaped<RunningTurn>
       firstTools: Shaped<string[]>
       openEnds: Shaped<string[]>
+      joined: Shaped<string[]>
     }
   }
 }

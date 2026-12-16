@@ -23,6 +23,7 @@ import {
   getDividerText,
   formatDuration,
   getToolSummary,
+  getOtherMessageText,
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
@@ -50,6 +51,16 @@ const openEndsAtom = atom({ plugin: 'gh44-agent-session', key: 'openEnds' } as c
 // Enough for a long session's scrollback.
 const KEPT_FIRST_TOOLS = 500
 const KEPT_OPEN_ENDS = 500
+// Agent messages and notices the engine delivered into a running reply: rows inside its block.
+const NO_JOINED: string[] = []
+const joinedAtom = atom({ plugin: 'gh44-agent-session', key: 'joined' } as const, NO_JOINED, { shape: 'joined-1' })
+const KEPT_JOINED = 500
+const getJoinedTail = (text: string) => `joined:${text.trim()}`
+// A row's text blocks, whatever shape its content came in.
+const getTextParts = (content: unknown): string[] =>
+  (Array.isArray(content) ? content : []).flatMap((part: unknown) =>
+    typeof part === 'object' && part !== null && 'text' in part && typeof part.text === 'string' ? [part.text] : [],
+  )
 // The engine's row that writes the divider.
 const DIVIDER_NOTICE = 'turn_duration'
 // The engine's row that delivers a message queued while a reply ran.
@@ -100,6 +111,11 @@ const formatClock = (ms: number) => {
 // Set at session start: hub/agent-session.json in the Herdr app's folder.
 // The running reply's last row as its turn ended, and the one its divider was written for.
 let closedTail: string | null = null
+// The messages the engine queued in the running turn and has not delivered yet, in order: the row
+// an agent message or notice will draw, or null for the person's own words. Then the delivered ones
+// whose queued row the engine has yet to write again.
+let queued: { text: string; tail: string | null }[] = []
+let deliveredTexts: string[] = []
 let dividedTail: string | null = null
 let settingsPath = ''
 // The engine's spinner word as its line last drew it ("Baking…"), for the loading row under the prompt.
@@ -241,6 +257,7 @@ const otherRow = ({
   glyph,
   lead,
   body,
+  paddingBottom = 0,
 }: {
   ui: Ui
   s: AgentSessionSettings
@@ -249,6 +266,7 @@ const otherRow = ({
   glyph: string
   lead: Node | null
   body: string
+  paddingBottom?: number
 }) => {
   const { Box, Text } = ui
   const colors = getToneColors(tone)
@@ -273,7 +291,7 @@ const otherRow = ({
     case 'strip':
       return bandRow({ ui, edge: null, background: colors.strip, children })
     case 'top':
-      return bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), paddingTop: BAND_PADDING, children })
+      return bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), paddingTop: BAND_PADDING, paddingBottom, children })
     case 'hidden':
       return null
     default: {
@@ -342,6 +360,8 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const now = await $.clock.now()
       spinnerWord = LOADING_WORD
+      queued = []
+      deliveredTexts = []
       await update($, turnAtom, () => ({ startedAt: now, text: e.text, hasText: false, stream: '', frame: 0, tail: null }))
     }
 
@@ -404,11 +424,37 @@ export const register: Register = on => {
 
   // The divider the engine writes as a reply ends: before or after turn.complete. A message queued
   // while the reply ran is delivered into the same turn: it closes the block so far, with no divider.
+  // An agent message or a notice delivered mid-turn joins the block instead, as its last row so far.
   on('session.append', async ($, e, next) => {
+    if (e.agentId === undefined && e.door === 'queue' && (await read($, turnAtom).catch(() => NO_TURN)).startedAt !== null) {
+      const text = getTextParts(e.message.content)[0]
+      const other = text === undefined ? null : getOtherMessageText(text)
+      // The engine writes a queued row again once it delivered it: that copy is skipped.
+      const copy = text === undefined ? -1 : deliveredTexts.indexOf(text)
+      if (copy !== -1) {
+        deliveredTexts = deliveredTexts.filter((_, index) => index !== copy)
+      } else if (text !== undefined) {
+        queued = [...queued, { text, tail: other === null ? null : getJoinedTail(other) }]
+      }
+    }
     if (e.agentId === undefined && e.door === 'delivery' && e.message.name === QUEUED_NOTICE) {
       const turn = await read($, turnAtom).catch(() => NO_TURN)
       const { tail } = turn
-      if (turn.startedAt !== null && tail !== null) {
+      // The engine delivers in its own order, its words wrapped around the queued ones.
+      const delivered = getTextParts(e.message.content).join('\n')
+      // The longest match: a short typed "ok" also sits in the words wrapped around a report.
+      const match = queued
+        .filter(entry => delivered.includes(entry.text.trim()))
+        .reduce<(typeof queued)[number] | undefined>((best, entry) => (best && best.text.length >= entry.text.length ? best : entry), undefined)
+      const joined = match?.tail ?? null
+      queued = queued.filter(entry => entry !== match)
+      if (match) deliveredTexts = [...deliveredTexts, match.text]
+      if (turn.startedAt !== null && joined !== null) {
+        await update($, joinedAtom, keys => [...keys.slice(1 - KEPT_JOINED), joined]).catch(() => undefined)
+        await update($, turnAtom, running => (running.startedAt === null ? running : { ...running, tail: joined })).catch(
+          () => undefined,
+        )
+      } else if (turn.startedAt !== null && tail !== null) {
         await update($, openEndsAtom, ends => [...ends.filter(end => end !== tail).slice(1 - KEPT_OPEN_ENDS), tail]).catch(
           () => undefined,
         )
@@ -435,6 +481,8 @@ export const register: Register = on => {
         await update($, openEndsAtom, ends => [...ends.filter(end => end !== tail).slice(1 - KEPT_OPEN_ENDS), tail])
       }
       dividedTail = null
+      queued = []
+      deliveredTexts = []
       await update($, turnAtom, () => NO_TURN)
     }
     await update($, clocksAtom, clocks => ({
@@ -494,12 +542,22 @@ export const register: Register = on => {
         {isLoading ? pendingRow : null}
       </Box>
     )
-    // An agent's message or a notice: placed and toned by its group's settings.
-    const otherTurnRow = ({ place, tone, glyph, lead, body }: { place: PlaceId; tone: ToneId; glyph: string; lead: Node | null; body: string }) =>
-      turnRow({
+    const joined = await read($, joinedAtom)
+    const openEnds = await read($, openEndsAtom)
+    // An agent's message or a notice: placed and toned by its group's settings. One the engine delivered
+    // into a running reply is a row of that reply's block, whatever its place.
+    const otherTurnRow = ({ place, tone, glyph, lead, body }: { place: PlaceId; tone: ToneId; glyph: string; lead: Node | null; body: string }) => {
+      const tail = getJoinedTail(e.props.text)
+      if (joined.includes(tail)) {
+        const paddingBottom = isBlockEnd({ turn, openEnds, tail }) ? BAND_PADDING : 0
+        if (place === 'hidden') return paddingBottom ? closingRow({ ui, s }) : <Box height={0} />
+        return otherRow({ ui, s, place: 'top', tone, glyph, lead, body, paddingBottom }) ?? <Box height={0} />
+      }
+      return turnRow({
         row: otherRow({ ui, s, place, tone, glyph, lead, body }),
         isJoined: place === 'top' || place === 'hidden',
       })
+    }
 
     if (e.props.origin.kind === 'task-notification') {
       return otherTurnRow({ place: s.notices, tone: s.noticesTone, glyph: NOTICE_GLYPH, lead: null, body: e.props.text })

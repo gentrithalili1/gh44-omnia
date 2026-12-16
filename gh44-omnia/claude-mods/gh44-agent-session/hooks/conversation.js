@@ -23,6 +23,17 @@ export const unwrapMessage = (text) => {
   return { from: inner.from ?? match[1], body: inner.body };
 };
 
+// A row from someone other than the person, by its words as the engine queues them: a notice by its
+// summary (what its transcript row shows), an agent's message whole. Null for the person's own words.
+const NOTICE_SUMMARY = /^<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/;
+/** @param {string} text @returns {string | null} */
+export const getOtherMessageText = (text) => {
+  const trimmed = text.trim();
+  const notice = NOTICE_SUMMARY.exec(trimmed);
+  if (notice) return notice[1].trim();
+  return unwrapMessage(trimmed).from === null ? null : trimmed;
+};
+
 // "[omnia] child review-feedback (t4j) done: Next: …", as omnia-child types it into its parent.
 /** @param {string} body @returns {ChildReport | null} */
 export const parseChildReport = (body) => {

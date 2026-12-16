@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getDefaultSettings, getPresetId, getPresetSettings, sanitizeSettings, setSetting, parseSettingsFile, formatSettingsFile,
-  getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, getRowOptions, SETTING_GROUPS, PRESET_IDS,
+  getPromptBackground, getReplyBackground, mixColors, isColorShown, getSettingsPath, SETTING_GROUPS, PRESET_IDS, MAX_LINES,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -42,22 +42,19 @@ test("unknown keys and values fall back to the defaults; a bad value is not set"
   assert.equal(setSetting({ settings, key: "reply", value: "pilot" }), settings);
   assert.equal(sanitizeSettings({ reply: "pilot" }).reply, "dot", "a saved Pilot marker falls back to the dot");
   assert.equal("corners" in sanitizeSettings({ corners: "rounded" }), false);
-  assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }).promptGap, 1.5);
+  assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }), settings);
 });
 
-test("with no background a half-line gap can't show: whole lines only, and a half rounds up", () => {
-  const spacing = SETTING_GROUPS.flatMap((g) => g.rows).find((r) => r.key === "gap");
-  const balanced = getPresetSettings("balanced");
-  assert.equal(getRowOptions({ settings: balanced, row: spacing }).length, 7);
-  const bare = setSetting({ settings: { ...balanced, gap: 1.5, promptGap: 0.5 }, key: "tint", value: "none" });
-  assert.equal(bare.gap, 1.5);
-  const none = setSetting({ settings: bare, key: "promptBg", value: "none" });
-  assert.deepEqual([none.gap, none.promptGap], [2, 1]);
-  assert.deepEqual(getRowOptions({ settings: none, row: spacing }).map((o) => o.value), [0, 1, 2, 3]);
-  assert.equal(sanitizeSettings({ ...none, gap: 2.5 }).gap, 3);
+test("spacing is whole lines from 0 to the slider's max; a saved half line rounds up", () => {
+  const rows = SETTING_GROUPS.flatMap((g) => g.rows).filter((r) => r.unit === "lines");
+  assert.deepEqual(rows.map((r) => r.key), ["promptGap", "gap"]);
+  for (const row of rows) {
+    assert.equal(row.isSlider, true);
+    assert.deepEqual(row.options.map((o) => o.value), Array.from({ length: MAX_LINES + 1 }, (_, n) => n));
+  }
+  assert.deepEqual([sanitizeSettings({ gap: 2.5, promptGap: 0.5 }).gap, sanitizeSettings({ gap: 2.5, promptGap: 0.5 }).promptGap], [3, 1]);
   for (const id of PRESET_IDS) assert.deepEqual(sanitizeSettings(getPresetSettings(id)), getPresetSettings(id), id);
 });
-
 test("the settings file round-trips, and a missing or broken file reads as the defaults", () => {
   const clear = getPresetSettings("clear");
   assert.deepEqual(parseSettingsFile(formatSettingsFile(clear)), clear);
@@ -79,10 +76,6 @@ test("bands: none draws nothing, faint and soft are fixed, accent tint mixes the
   assert.equal(mixColors({ color: "#ffffff", base: "#000000", share: 0.5 }), "#808080");
 });
 
-test("line steps read as 0, ½, 1, 1½", () => {
-  assert.deepEqual([0, 0.5, 1, 1.5, 2.5].map(formatLines), ["0", "½", "1", "1½", "2½"]);
-});
-
 test("an hc message names its innermost sender; a child report becomes id, status and summary", () => {
   const raw = '<hc from="t4s lead"><hc from="t4j review-feedback">[omnia] child review-feedback (t4j) done: Next: step 5.</hc></hc>';
   const message = unwrapMessage(raw);
@@ -96,53 +89,6 @@ test("an hc message names its innermost sender; a child report becomes id, statu
 test("the chip takes its status color, or the one color picked", () => {
   assert.equal(getChipColors({ chip: "status", chipHex: "#4fc1c9", status: "blocked" }).background, "#e5a54b");
   assert.equal(getChipColors({ chip: "single", chipHex: "#4fc1c9", status: "blocked" }).background, "#4fc1c9");
-});
-
-test("every half step of a gap shows: a band's padding takes the odd half, else it rounds up", () => {
-  const P = { band: "#p", edge: null };
-  const R = { band: "#r", edge: null };
-  const BLANK = { band: null, edge: null };
-  /** @param {{ band: string | null }[]} halves */
-  const blanks = (halves) => halves.filter((half) => half.band === null).length;
-  const steps = [0, 0.5, 1, 1.5, 2, 2.5, 3];
-  for (const band of ["#p", null]) {
-    for (const replyBand of ["#r", null]) {
-      for (const gap of steps) {
-        const below = getHalvesBelow({ promptGap: gap, band, edge: null, replyBand, replyEdge: null });
-        const closing = getClosingHalves({ gap, band, replyBand, replyEdge: null });
-        const above = getHalvesAbove({ gap, band, edge: null, replyBand });
-        const expected = band || replyBand ? gap * 2 : Math.ceil(gap) * 2;
-        assert.equal(below.length % 2, 0);
-        assert.equal(closing.length % 2, 0);
-        assert.equal(above.length % 2, 0);
-        assert.equal(blanks(below), expected, `prompt to reply ${gap} ${band} ${replyBand}`);
-        // A turn's closing padding needs a reply band, so between turns starts after its first half.
-        if (gap > 0 || !band || !replyBand) assert.equal(blanks(closing) + blanks(above), expected, `between turns ${gap} ${band} ${replyBand}`);
-      }
-    }
-  }
-  // The band after the gap takes the odd half: the reply below a prompt, the prompt between turns.
-  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, R, R]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, BLANK, R]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: "#p", edge: null, replyBand: null, replyEdge: null }), [P, P, BLANK, BLANK]);
-  assert.deepEqual(getClosingHalves({ gap: 1, band: "#p", replyBand: "#r", replyEdge: null }), [R, BLANK]);
-  assert.deepEqual(getHalvesAbove({ gap: 1, band: "#p", edge: null, replyBand: "#r" }), [BLANK, P]);
-  assert.deepEqual(getClosingHalves({ gap: 1.5, band: "#p", replyBand: "#r", replyEdge: null }), [R, R]);
-  assert.deepEqual(getHalvesAbove({ gap: 1.5, band: "#p", edge: null, replyBand: "#r" }), [BLANK, BLANK, BLANK, P]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
-  assert.deepEqual(packHalves([P, BLANK, BLANK, R]), [
-    { glyph: "▀", color: "#p", background: null, edgeCell: null },
-    { glyph: "▄", color: "#r", background: null, edgeCell: null },
-  ]);
-  assert.deepEqual(packHalves([P, R]), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null }]);
-  // An edge is a right-half bar in each half of an edged block; a half without one shows its band.
-  assert.deepEqual(getEdgeCell({ top: BLANK, bottom: { band: "#p", edge: "#e" } }), { glyph: "▗", color: "#e", background: null });
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: R }), { glyph: "▝", color: "#e", background: "#r" });
-  // Gap 0, two edge colors: the upper edge stops at its block's end, the lower one starts a row on.
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#f" } }), { glyph: "▝", color: "#e", background: "#r" });
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#e" } }), { glyph: "▐", color: "#e", background: "#r" });
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#p", edge: "#e" } }), { glyph: "▐", color: "#e", background: "#p" });
-  assert.equal(getEdgeCell({ top: P, bottom: R }), null);
 });
 
 test("a finished tool group reads as one quiet line; a running or failed one keeps the engine's rows", () => {
@@ -165,7 +111,14 @@ test("the divider words the turn like the engine, with the time inline or on the
 const CHAIN = "const chain = new Proxy(function () {}, { get: (_t, key) => (key === 'then' ? undefined : () => chain), apply: () => chain });";
 const STUBS = {
   "gpui-kit": `data:text/javascript,${CHAIN} export const div = () => chain; export const svg = () => chain;`,
-  "gpui-base": `data:text/javascript,${CHAIN} export const h_flex = () => chain; export const v_flex = () => chain;`,
+  "gpui-base": `data:text/javascript,${CHAIN} export const h_flex = () => chain; export const v_flex = () => chain;
+    export const Slider = { new: () => chain }; export const SliderTrack = { new: () => chain };
+    export const SliderIndicator = { new: () => chain }; export const SliderThumb = { new: () => chain };
+    export const SliderState = { new: ({ value = 0 } = {}) => {
+      let current = value; const handlers = [];
+      return { value: () => current, set_value: (next) => { current = next; }, on: (_event, handler) => handlers.push(handler) > 0,
+        drag: (next) => { current = next; handlers.forEach((handler) => handler(next, { notify: () => {} })); } };
+    } };`,
   herdr: `data:text/javascript,${CHAIN}
     export const files = new Map();
     export const writes = [];
@@ -204,6 +157,22 @@ test("Session settings load the file, and each change is written whole, one save
   assert.equal(saved.divider, "full");
   assert.equal(saved.prompt, "block");
   assert.equal(getPresetId(saved), "custom");
+});
+
+test("dragging a spacing slider saves each whole step it reaches; a preset moves the knob", async () => {
+  herdrStub.files.set(FILE, formatSettingsFile(getPresetSettings("quiet")));
+  const view = new AgentSessionView({ openSettingSelect: () => {} });
+  await view.load(cx);
+  await new Promise((resolve) => setImmediate(resolve));
+  const writes = herdrStub.writes.length;
+  view.sliders.get("gap").drag(3);
+  view.sliders.get("gap").drag(3);
+  await view.saving;
+  assert.equal(herdrStub.writes.length, writes + 1, "the same step is not saved twice");
+  assert.equal(parseSettingsFile(herdrStub.files.get(FILE)).gap, 3);
+  view.save(getPresetSettings("balanced"));
+  view.groups();
+  assert.equal(view.sliders.get("gap").value(), getPresetSettings("balanced").gap);
 });
 
 test("Session settings draw for every preset and a custom mix", () => {

@@ -18,7 +18,7 @@ export const SETTINGS_VERSION = 1;
  */
 /** @typedef {"quiet" | "balanced" | "clear"} PresetId */
 /** @typedef {{ value: string | number, label: string, glyph?: string, hex?: string }} SettingOption */
-/** @typedef {{ key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string, isMarker?: boolean, unit?: string }} SettingRow */
+/** @typedef {{ key: keyof AgentSessionSettings, label: string, options: SettingOption[], colorKey?: keyof AgentSessionSettings, colorWhen?: string, isMarker?: boolean, unit?: string, isSlider?: boolean }} SettingRow */
 
 /** @type {SettingOption[]} */
 export const PALETTE = [
@@ -74,10 +74,11 @@ const BACKGROUNDS = [
 /** @type {SettingOption[]} */
 const ON_OFF = [{ value: "off", label: "Off" }, { value: "on", label: "On" }];
 /** @param {number} n */
-export const formatLines = (n) => `${Math.floor(n) || (n % 1 ? "" : "0")}${n % 1 ? "½" : ""}`;
 const LINES_UNIT = "lines";
-/** @param {number[]} steps @returns {SettingOption[]} */
-const lineOptions = (steps) => steps.map((n) => ({ value: n, label: formatLines(n) }));
+// Spacing is whole rows: a terminal row can't be split without half-block glyphs.
+export const MAX_LINES = 3;
+/** @type {SettingOption[]} */
+const LINE_OPTIONS = Array.from({ length: MAX_LINES + 1 }, (_, n) => ({ value: n, label: String(n) }));
 
 /** @type {{ name: string, rows: SettingRow[] }[]} */
 export const SETTING_GROUPS = [
@@ -97,8 +98,8 @@ export const SETTING_GROUPS = [
     { key: "chip", label: "Chip", options: [{ value: "single", label: "One color" }, { value: "status", label: "By status" }], colorKey: "chipColor", colorWhen: "single" },
   ] },
   { name: "Spacing", rows: [
-    { key: "promptGap", label: "Prompt to reply", options: lineOptions([0, 0.5, 1, 1.5]), unit: LINES_UNIT },
-    { key: "gap", label: "Between turns", options: lineOptions([0, 0.5, 1, 1.5, 2, 2.5, 3]), unit: LINES_UNIT },
+    { key: "promptGap", label: "Prompt to reply", options: LINE_OPTIONS, unit: LINES_UNIT, isSlider: true },
+    { key: "gap", label: "Between turns", options: LINE_OPTIONS, unit: LINES_UNIT, isSlider: true },
   ] },
 ];
 const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
@@ -106,8 +107,8 @@ const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
   quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 2 } },
-  balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 0.5, gap: 1 } },
-  clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 0.5, gap: 1 } },
+  balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 1, gap: 1 } },
+  clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 1, gap: 1 } },
 };
 /** @type {PresetId[]} */
 export const PRESET_IDS = ["quiet", "balanced", "clear"];
@@ -143,22 +144,19 @@ const isValid = (value, key) => {
 export const sanitizeSettings = (saved) => {
   const defaults = getDefaultSettings();
   const from = saved && typeof saved === "object" ? /** @type {Record<string, unknown>} */ (saved) : {};
-  return fitSpacing(/** @type {AgentSessionSettings} */ (Object.fromEntries(SETTING_KEYS.map((key) => [key, isValid(from[key], key) ? from[key] : defaults[key]]))));
+  return /** @type {AgentSessionSettings} */ (Object.fromEntries(SETTING_KEYS.map((key) => {
+    const value = toWholeLines({ key, value: from[key] });
+    return [key, isValid(value, key) ? value : defaults[key]];
+  })));
 };
 
-// A half-row gap is drawn with a band's color beside it. With no prompt or reply background there is
-// none, so the spacing rows offer whole lines only and a half step rounds up.
-/** @param {AgentSessionSettings} settings */
-const hasBand = (settings) => settings.promptBg !== "none" || settings.tint !== "none";
+// A spacing saved in half rows, before spacing was whole rows, rounds up.
+/** @param {{ key: keyof AgentSessionSettings, value: unknown }} params */
+const toWholeLines = ({ key, value }) => (typeof value === "number" && ROWS.find((r) => r.key === key)?.unit === LINES_UNIT ? Math.ceil(value) : value);
 
-/** @param {AgentSessionSettings} settings @returns {AgentSessionSettings} */
-const fitSpacing = (settings) => (hasBand(settings) ? settings : { ...settings, promptGap: Math.ceil(settings.promptGap), gap: Math.ceil(settings.gap) });
-
-/** @param {{ settings: AgentSessionSettings, row: SettingRow }} params @returns {SettingOption[]} */
-export const getRowOptions = ({ settings, row }) => (row.unit === LINES_UNIT && !hasBand(settings) ? row.options.filter((o) => Number.isInteger(o.value)) : row.options);
 
 /** @param {{ settings: AgentSessionSettings, key: keyof AgentSessionSettings, value: unknown }} params @returns {AgentSessionSettings} */
-export const setSetting = ({ settings, key, value }) => (isValid(value, key) ? fitSpacing({ ...settings, [key]: value }) : settings);
+export const setSetting = ({ settings, key, value }) => (isValid(value, key) ? { ...settings, [key]: value } : settings);
 
 /** @param {PresetId} id @returns {AgentSessionSettings} */
 export const getPresetSettings = (id) => ({ ...PRESETS[id].settings });

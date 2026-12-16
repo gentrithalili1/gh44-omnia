@@ -1,11 +1,11 @@
 // ⚙ › Agent session: how Claude Code draws the conversation in Herdr panes. A preset, then the Prompt,
 // Reply, Child messages and Spacing rows of the decision grid. Each change is written to
 // hub/agent-session.json at once; the gh44-conversation Claude Code mod reads it within 2 seconds.
-import { h_flex } from "gpui-base";
+import { h_flex, SliderState } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
-import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
+import { bay, controlRow, selectButton, segmented, slider, listTag } from "./controls.js";
 import {
-  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption, getRowOptions,
+  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption, MAX_LINES,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
@@ -35,6 +35,16 @@ export class AgentSessionView {
     // Saves run one after another, so a quick second click never writes over the first.
     /** @type {Promise<void>} */
     this.saving = Promise.resolve();
+    // One slider state per spacing row, made once: a drag writes to it, and each new step is saved.
+    /** @type {Map<keyof AgentSessionSettings, import("gpui-base").SliderState>} */
+    this.sliders = new Map(SETTING_GROUPS.flatMap((g) => g.rows).filter((row) => row.isSlider).map((row) => {
+      const state = SliderState.new({ min: 0, max: MAX_LINES, step: 1, value: Number(this.settings[row.key]) });
+      state.on("change", (value, cx) => {
+        this.set({ key: row.key, value });
+        cx.notify();
+      });
+      return [row.key, state];
+    }));
   }
 
   // Read again each time the section opens: another window or a hand edit may have changed it.
@@ -63,6 +73,8 @@ export class AgentSessionView {
 
   /** @param {{ key: keyof AgentSessionSettings, value: unknown }} params */
   set({ key, value }) {
+    // A slider reports every pixel of a drag: only a new step is saved.
+    if (this.settings[key] === value) return;
     const next = setSetting({ settings: this.settings, key, value });
     if (next !== this.settings) this.save(next);
   }
@@ -89,6 +101,12 @@ export class AgentSessionView {
     const id = String(row.key);
     const colorKey = row.colorKey;
     const markerColor = colorKey ? getColorHex(s[colorKey]) : getColorHex("neutral");
+    const sliderState = this.sliders.get(row.key);
+    if (sliderState) {
+      // A preset or another window may have moved the value: the knob follows the settings.
+      if (sliderState.value() !== s[row.key]) sliderState.set_value(Number(s[row.key]));
+      return slider({ id: `agent-session-${id}`, state: sliderState, valueText: String(s[row.key]) });
+    }
     const main = row.isMarker
       ? this.select({
         id, title: `${groupName} marker`, key: row.key, options: row.options,
@@ -96,7 +114,7 @@ export class AgentSessionView {
       })
       : segmented({
         id: `agent-session-${id}`, picked: String(s[row.key]),
-        options: getRowOptions({ settings: s, row }).map((o) => ({ id: String(o.value), label: o.label })),
+        options: row.options.map((o) => ({ id: String(o.value), label: o.label })),
         onPick: (value) => this.set({ key: row.key, value: row.options.find((o) => String(o.value) === value)?.value }),
       });
     if (!colorKey || !isColorShown({ settings: s, row })) return main;

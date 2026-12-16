@@ -19,16 +19,11 @@ import {
   NOISE_COLOR,
   getChipColors,
   getDividerText,
-  getClosingHalves,
-  getHalvesAbove,
-  getHalvesBelow,
   formatDuration,
   getToolSummary,
-  packHalves,
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
-import type { Half } from './conversation.js'
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -54,17 +49,22 @@ const POLL_MS = 1500
 // A turn's end is given to the next divider row drawn within this time.
 const CLAIM_WINDOW_MS = 15_000
 const KEPT_CLOCKS = 500
-// Wider than any pane: a rule or half-block row is cut to the width it gets.
+// Wider than any pane: a rule or an edge column is cut to the size it gets.
 const FILL_WIDTH = 512
 const SHORT_RULE_WIDTH = 6
 // Bands stop one column short of the right edge: Herdr paints a row that spans the whole width
 // into the terminal padding and the pane header.
 const BAND_GAP = 1
-// Text inside a band, and rows without one, start this far in.
-const ROW_INSET = 2
+// One grid for every row, banded or not: the marker in column ROW_INSET, the text MARKER_WIDTH after it.
+const ROW_INSET = 4
 const MARKER_WIDTH = 2
-// An edge is a right-half bar in column 0, flush against its band: ▐ on a whole row.
-const EDGE_GLYPH = '▐'
+// Whole rows only. A block's padding, equal above and below; the blank row before each part of a reply
+// (the engine leads its own tool rows with one, so text, loading and divider rows do the same).
+const BAND_PADDING = 1
+const PART_GAP = 1
+// An edge is a thin bar at the left of column 0, flush with the pane, on every row of its block:
+// a CSS border-left. A whole cell, so no half-block glyph can show out of place.
+const EDGE_GLYPH = '▏'
 const CHILD_GLYPH = '↳'
 const NOTICE_GLYPH = '●'
 
@@ -153,11 +153,12 @@ type Node = ReturnType<Ui['Box']>
 
 // One band row: the edge column when the block has an edge, then the band with the text inset.
 // The edge spans every row the band takes, over the band's color, as a CSS border-left would.
-const bandRow = ({ ui, edge, background, paddingBottom, children }: {
+const bandRow = ({ ui, edge, background, paddingTop = 0, paddingBottom = 0, children }: {
   ui: Ui
   edge: string | null
   background: string | null
-  paddingBottom: number
+  paddingTop?: number
+  paddingBottom?: number
   children: Node[]
 }) => {
   const { Box, Text } = ui
@@ -176,6 +177,7 @@ const bandRow = ({ ui, edge, background, paddingBottom, children }: {
         backgroundColor={background ?? undefined}
         paddingLeft={edge ? ROW_INSET - 1 : ROW_INSET}
         paddingRight={ROW_INSET - BAND_GAP}
+        paddingTop={paddingTop}
         paddingBottom={paddingBottom}
       >
         {children}
@@ -184,25 +186,8 @@ const bandRow = ({ ui, edge, background, paddingBottom, children }: {
   )
 }
 
-const halfRows = ({ ui, halves }: { ui: Ui; halves: Half[] }) => {
-  const { Box, Text } = ui
-  return (
-    <Box flexDirection="column" width="100%">
-      {packHalves(halves).map(row => (
-        <Box marginRight={BAND_GAP} height={1} flexDirection="row">
-          {row.edgeCell ? (
-            <Box width={1} flexShrink={0} backgroundColor={row.edgeCell.background ?? undefined}>
-              <Text color={row.edgeCell.color ?? undefined}>{row.edgeCell.glyph}</Text>
-            </Box>
-          ) : null}
-          <Box flexGrow={1} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
-            <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
-          </Box>
-        </Box>
-      ))}
-    </Box>
-  )
-}
+// Whole blank rows on the terminal's background: the gap between blocks.
+const gapRows = ({ ui, rows }: { ui: Ui; rows: number }) => (rows > 0 ? <ui.Box height={rows} /> : null)
 
 const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getColorHex(s.replyColor) : null)
 
@@ -214,7 +199,7 @@ const replyRow = ({ ui, s, text, isFirst }: { ui: Ui; s: AgentSessionSettings; t
     ui,
     edge: getReplyEdge(s),
     background: getReplyBackground(s),
-    paddingBottom: 1,
+    paddingTop: PART_GAP,
     children: [
       <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
         <Text color={getColorHex(s.replyColor)}>
@@ -317,7 +302,7 @@ export const register: Register = on => {
       ui,
       edge: replyEdge,
       background: replyBg,
-      paddingBottom: 1,
+      paddingTop: PART_GAP,
       children: [
         <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
           <Text color={loading.glyphColor}>{loading.glyph}</Text>
@@ -329,24 +314,23 @@ export const register: Register = on => {
     })
     // Under the running prompt until its reply's first row arrives: the text so far, else the loading row.
     const pendingRow = turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow
-    const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
+    // The gap between turns, the row, then the prompt-to-reply gap before whatever follows.
+    const turnRow = (row: Node) => (
       <Box flexDirection="column" width="100%">
-        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }) })}
+        {gapRows({ ui, rows: s.gap })}
         {row}
-        {halfRows({
-          ui,
-          halves: getHalvesBelow({ promptGap: s.promptGap, band, edge, replyBand: replyBg, replyEdge }),
-        })}
+        {gapRows({ ui, rows: s.promptGap })}
         {isLoading ? pendingRow : null}
       </Box>
     )
     // A row of quiet words: a glyph, then the text wrapping under itself.
     const quietRow = ({ glyph, lead, body }: { glyph: string; lead: string | null; body: string }) => (
       <Box width="100%" flexDirection="row" paddingLeft={ROW_INSET} paddingRight={ROW_INSET}>
+        <Box flexShrink={0} width={MARKER_WIDTH}>
+          <Text color={NOISE_COLOR}>{glyph}</Text>
+        </Box>
         <Box flexShrink={0}>
-          <Text color={NOISE_COLOR}>
-            {glyph} {lead === null ? '' : `${lead} `}
-          </Text>
+          <Text color={NOISE_COLOR}>{lead === null ? '' : `${lead} `}</Text>
         </Box>
         <Box flexGrow={1}>
           <Text color={lead === null ? NOISE_COLOR : undefined}>{body}</Text>
@@ -355,20 +339,17 @@ export const register: Register = on => {
     )
 
     if (e.props.origin.kind === 'task-notification') {
-      return turnRow({ band: null, edge: null, row: quietRow({ glyph: NOTICE_GLYPH, lead: null, body: e.props.text }) })
+      return turnRow(quietRow({ glyph: NOTICE_GLYPH, lead: null, body: e.props.text }))
     }
 
     const message = unwrapMessage(e.props.text)
     const report = parseChildReport(message.body)
     if (report) {
       const chip = getChipColors({ chip: s.chip, chipHex: getColorHex(s.chipColor), status: report.status })
-      return turnRow({
-        band: null,
-        edge: null,
-        row: (
+      return turnRow(
           <Box width="100%" flexDirection="row" paddingLeft={ROW_INSET} paddingRight={ROW_INSET}>
-            <Box flexShrink={0}>
-              <Text color={NOISE_COLOR}>{CHILD_GLYPH} </Text>
+            <Box flexShrink={0} width={MARKER_WIDTH}>
+              <Text color={NOISE_COLOR}>{CHILD_GLYPH}</Text>
             </Box>
             <Box flexShrink={0}>
               <Text backgroundColor={chip.background} color={chip.text} bold>
@@ -378,26 +359,24 @@ export const register: Register = on => {
             <Box flexGrow={1} paddingLeft={1}>
               <Text>{report.summary}</Text>
             </Box>
-          </Box>
-        ),
-      })
+          </Box>,
+      )
     }
     // Another agent's words: an hc message, or one the engine names a sender for (a teammate, a session).
     const sender = message.from ?? e.props.from?.name ?? null
     if (sender !== null) {
-      return turnRow({ band: null, edge: null, row: quietRow({ glyph: CHILD_GLYPH, lead: sender, body: message.body }) })
+      return turnRow(quietRow({ glyph: CHILD_GLYPH, lead: sender, body: message.body }))
     }
 
     const markerHex = getColorHex(s.color)
     const edge = s.promptEdge === 'on' ? markerHex : null
-    return turnRow({
-      band: promptBg,
-      edge,
-      row: bandRow({
+    return turnRow(
+      bandRow({
         ui,
         edge,
         background: promptBg,
-        paddingBottom: 0,
+        paddingTop: BAND_PADDING,
+        paddingBottom: BAND_PADDING,
         children: [
           <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
             <Text color={markerHex} bold>
@@ -409,7 +388,7 @@ export const register: Register = on => {
           </Box>,
         ],
       }),
-    })
+    )
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
@@ -433,7 +412,6 @@ export const register: Register = on => {
         ui: $.ui.resolve(e),
         edge: getReplyEdge(s),
         background: getReplyBackground(s),
-        paddingBottom: 1,
         children: [await next(e)],
       })
     }
@@ -444,12 +422,42 @@ export const register: Register = on => {
       ui,
       edge: getReplyEdge(s),
       background: getReplyBackground(s),
-      paddingBottom: 1,
+      paddingTop: PART_GAP,
       children: [
         <Box key="body" flexGrow={1} paddingLeft={MARKER_WIDTH}>
           <Text color={NOISE_COLOR}>{summary}</Text>
         </Box>,
       ],
+    })
+  })
+
+  // A single tool call's row and its ⎿ result lines: the engine's row inside the reply block, its dot in
+  // the marker column and its words in the text column.
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
+      return next(e)
+    }
+    const s = await read($, settingsAtom)
+    // The engine leads the row with its blank line: the one every part of the reply starts with.
+    return bandRow({
+      ui: $.ui.resolve(e),
+      edge: getReplyEdge(s),
+      background: getReplyBackground(s),
+      children: [await next(e)],
+    })
+  })
+
+  // A tool call's ⎿ result lines, under the text column.
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') {
+      return next(e)
+    }
+    const s = await read($, settingsAtom)
+    return bandRow({
+      ui: $.ui.resolve(e),
+      edge: getReplyEdge(s),
+      background: getReplyBackground(s),
+      children: [await next(e)],
     })
   })
 
@@ -482,7 +490,7 @@ export const register: Register = on => {
           ui,
           edge: getReplyEdge(s),
           background: loading.replyBg,
-          paddingBottom: 1,
+          paddingTop: PART_GAP,
           children: [
             <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
               <Text color={loading.glyphColor}>{loading.glyph}</Text>
@@ -536,16 +544,8 @@ export const register: Register = on => {
     ) : null
     const replyBg = getReplyBackground(s)
     const edge = getReplyEdge(s)
-    // The last row of the reply band, then its closing padding, its edge included.
-    const row = (children: Node[]) => (
-      <Box flexDirection="column" width="100%">
-        {bandRow({ ui, edge, background: replyBg, paddingBottom: 0, children })}
-        {halfRows({
-          ui,
-          halves: getClosingHalves({ gap: s.gap, band: getPromptBackground(s), replyBand: replyBg, replyEdge: edge }),
-        })}
-      </Box>
-    )
+    // The reply block's last row.
+    const row = (children: Node[]) => bandRow({ ui, edge, background: replyBg, paddingTop: PART_GAP, paddingBottom: BAND_PADDING, children })
 
     switch (s.divider) {
       case 'full':

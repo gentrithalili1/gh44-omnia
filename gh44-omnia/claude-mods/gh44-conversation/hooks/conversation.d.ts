@@ -8,20 +8,6 @@ export const DIVIDER_COLOR: string
 export function unwrapMessage(text: string): { from: string | null; body: string }
 export function parseChildReport(body: string): ChildReport | null
 export function getChipColors(params: { chip: 'single' | 'status'; chipHex: string; status: ChildStatus }): { background: string; text: string }
-export type Half = { band: string | null; edge: string | null }
-export type Cell = { glyph: string; color: string | null; background: string | null }
-export type HalfRow = Cell & { edgeCell: Cell | null }
-export function getClosingHalves(params: { gap: number; band: string | null; replyBand: string | null; replyEdge: string | null }): Half[]
-export function getHalvesAbove(params: { gap: number; band: string | null; edge: string | null; replyBand: string | null }): Half[]
-export function getHalvesBelow(params: {
-  promptGap: number
-  band: string | null
-  edge: string | null
-  replyBand: string | null
-  replyEdge: string | null
-}): Half[]
-export function getEdgeCell(params: { top: Half; bottom: Half }): Cell | null
-export function packHalves(halves: Half[]): HalfRow[]
 export function formatDuration(ms: number): string
 export function getToolSummary(calls: readonly GroupCall[]): string | null
 export function getDividerText(params: { word: string; durationMs: number; clock: string | null; time: 'inline' | 'right' }): {

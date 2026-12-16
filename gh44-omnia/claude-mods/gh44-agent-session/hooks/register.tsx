@@ -374,8 +374,8 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     if (e.agentId === undefined && e.tool_use_id !== undefined) {
       const tail = getToolTail(e.tool_use_id)
-      // Drawing only: a failed write must never fail the call.
-      const turn = await read($, turnAtom)
+      // Drawing only: a failed read or write must never fail the call.
+      const turn = await read($, turnAtom).catch(() => NO_TURN)
       if (turn.startedAt !== null && turn.tail === null && !turn.hasText) {
         const id = e.tool_use_id
         await update($, firstToolsAtom, ids => [...ids.slice(1 - KEPT_FIRST_TOOLS), id]).catch(() => undefined)
@@ -626,8 +626,8 @@ export const register: Register = on => {
     const s = await read($, settingsAtom)
     const turn = await read($, turnAtom)
     const now = await $.clock.now()
-    const { Box, Text } = $.ui.resolve(e)
     const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
     if (turn.startedAt !== null && !turn.hasText) {
       // The reply's first text after its tool rows streams under them; the loading row stays on top.
       if (!turn.stream || turn.tail === null) return <Box height={0} />

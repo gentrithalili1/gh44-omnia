@@ -2,13 +2,21 @@
 # omnia-rules
 #
 # Claude Code's SessionStart hook (setup.sh adds it to ~/.claude/settings.json): in a session that
-# runs in Herdr (HC_TERMINAL_ID is set), prints Omnia's rules (../rules/*.md) as the session's
-# additional context. Anywhere else it prints nothing.
+# runs in Herdr (HC_TERMINAL_ID is set), labels the terminal with its Claude session (revive.*, what
+# Recently closed reopens with claude --resume), then prints Omnia's rules (../rules/*.md) as the
+# session's additional context. Anywhere else it prints nothing.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 case "${1:-}" in -h | --help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;; esac
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+
+# The hook's JSON on stdin carries the session id. Flags: the ones omnia-lib.sh starts Claude with.
+session=$(jq -r '.session_id // empty' 2> /dev/null || true)
+if [ -n "$session" ]; then
+  hc label "$HC_TERMINAL_ID" "revive.agent=claude" "revive.session=$session" "revive.cwd=$PWD" \
+    'revive.flags=["--permission-mode","auto"]' > /dev/null 2>&1 || true
+fi
 
 rules_dir="$(dirname "$(readlink -f "$0")")/../rules"
 shopt -s nullglob

@@ -40,6 +40,7 @@ import { getUnresolvedThreads, isReadyToApprove, isRepliedTo } from "./filters.j
 /**
  * @typedef {{ shouldShowGithub: boolean, shouldShowLinear: boolean, shouldShowOncall: boolean, shouldShowContext: boolean, shouldShowReview: boolean,
  *   shouldAutoHeadline: boolean, shouldFollowSpace: boolean, reviewScope: ReviewScope, reviewIgnore: string[], shouldConfirmReject: boolean,
+ *   shouldShowSyntaxColors: boolean,
  *   shouldShowFilterChips: boolean, whereToRun: WhereToRun,
  *   rowClick: RowClick, shouldNotifyBlocked: boolean, startCollapsed: string[], shouldMoveToInProgress: boolean, skills: Skills }} Settings
  */
@@ -379,6 +380,8 @@ export function getSettings({ saved, installedSkills = null }) {
     reviewScope: REVIEW_SCOPES.find((scope) => scope === s.reviewScope) ?? "agent",
     // Review asks before Reject all and a file's Reject.
     shouldConfirmReject: s.shouldConfirmReject !== false,
+    // Review's diff rows in syntax colors (JS/TS files).
+    shouldShowSyntaxColors: s.shouldShowSyntaxColors !== false,
     reviewIgnore: Array.isArray(s.reviewIgnore) ? toNames(s.reviewIgnore).map((glob) => glob.trim()).filter(Boolean) : [...DEFAULT_REVIEW_IGNORE],
     // Overview's AI headline (haiku), made on its own when the agent's input changes.
     shouldAutoHeadline: s.shouldAutoHeadline !== false,

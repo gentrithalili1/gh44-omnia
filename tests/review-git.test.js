@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // review/client.js runs git through Herdr's exec; here a stub runs git, grep and the temp folder
-// commands for real and writes files (anything else, like the transcript lookup, finds nothing), so the tests drive real repos.
+// commands for real and reads and writes files (anything else, like the transcript lookup, finds nothing), so the tests drive real repos.
 const HERDR_STUB = `data:text/javascript,
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-const REAL = ["git", "grep", "mktemp", "rm"];
+import { writeFileSync, readFileSync } from "node:fs";
+const REAL = ["git", "grep", "mktemp", "rm", "wc"];
 export const exec = async (command, args = [], options = {}) => {
   if (!REAL.includes(command)) return { code: 1, stdout: "", stderr: "" };
   const r = spawnSync(command, args, { cwd: options.cwd, encoding: "utf8" });
@@ -21,10 +21,10 @@ const none = () => [];
 export const spaces = none, panes = none, agents = none, terminals = none, terminalRows = none;
 export const hc = async () => ({ code: 1, stdout: "", stderr: "" });
 export const home = () => "", appHome = () => "", run = () => {}, watchFolder = () => new Promise(() => {});
-export const readTextFile = async () => null;
+export const readTextFile = async (path) => readFileSync(path, "utf8");
 export const writeTextFile = async (path, text) => { writeFileSync(path, text); return null; };`;
 registerHooks({ resolve: (specifier, context, next) => (specifier === "herdr" ? { url: HERDR_STUB, shortCircuit: true } : next(specifier, context)) });
-const { loadReview, loadStaged, applyBlock } = await import("../gh44-omnia/mods/gh44-omnia/review/client.js");
+const { loadReview, loadStaged, applyBlock, loadSources } = await import("../gh44-omnia/mods/gh44-omnia/review/client.js");
 const { toBlockPatch, toUndoPatch, toFilesPatch } = await import("../gh44-omnia/mods/gh44-omnia/review/state.js");
 
 const APP_HEAD = "a\nb\nc\nd\ne\nf\ng\nh\n";
@@ -254,6 +254,30 @@ test("Reject finds its block by the lines around it: lines the agent added above
     const r = await applyBlock({ root, action: "reject", patch });
     assert.equal(r.status, "error");
     assert.equal(readFileSync(join(root, "app.js"), "utf8"), "a\n}\nb\nC\nD\n}\n}\nE\nf\ng\nh\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a changed file's sources: the diff's old side from git, the new side from the worktree; a side the file is not on is null", async () => {
+  const root = makeRepo();
+  try {
+    assert.deepEqual(await loadSources({ root, path: "app.js" }), { status: "success", old: APP_HEAD, new: APP_EDITED });
+    writeFileSync(join(root, "fresh.js"), "const x = 1;\n");
+    assert.deepEqual(await loadSources({ root, path: "fresh.js" }), { status: "success", old: null, new: "const x = 1;\n" });
+    // A staged edit: the diff starts from the index, so the old side is the staged text.
+    git({ root, args: ["add", "app.js"] });
+    writeFileSync(join(root, "app.js"), "edited again\n");
+    assert.deepEqual(await loadSources({ root, path: "app.js" }), { status: "success", old: APP_EDITED, new: "edited again\n" });
+    rmSync(join(root, "app.js"));
+    assert.deepEqual(await loadSources({ root, path: "app.js" }), { status: "success", old: APP_EDITED, new: null });
+    // Over 1 MiB on either side: neither side is read.
+    writeFileSync(join(root, "big.js"), "x".repeat(1024 * 1024 + 1));
+    assert.deepEqual(await loadSources({ root, path: "big.js" }), { status: "tooLarge" });
+    writeFileSync(join(root, "app.js"), "x".repeat(1024 * 1024 + 1));
+    git({ root, args: ["add", "app.js"] });
+    writeFileSync(join(root, "app.js"), "small\n");
+    assert.deepEqual(await loadSources({ root, path: "app.js" }), { status: "tooLarge" });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

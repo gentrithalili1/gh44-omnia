@@ -487,10 +487,16 @@ export class SettingsView {
       }),
       bay({
         title: "Review",
-        children: [toggleRow({
-          id: "review-confirm-reject", label: "Ask before rejecting a file or all changes", help: "A single change's Reject never asks.",
-          isOn: settings.shouldConfirmReject, onToggle: () => this.patchSettings({ shouldConfirmReject: !settings.shouldConfirmReject }),
-        })],
+        children: [
+          toggleRow({
+            id: "review-confirm-reject", label: "Ask before rejecting a file or all changes", help: "A single change's Reject never asks.",
+            isOn: settings.shouldConfirmReject, onToggle: () => this.patchSettings({ shouldConfirmReject: !settings.shouldConfirmReject }),
+          }),
+          toggleRow({
+            id: "review-syntax-colors", label: "Syntax colors", help: "JS and TS files, in gh44's colors on a gh44 theme.",
+            isOn: settings.shouldShowSyntaxColors, onToggle: () => this.patchSettings({ shouldShowSyntaxColors: !settings.shouldShowSyntaxColors }),
+          }),
+        ],
       }),
       // Kept so open({ scrollTo: "icons" }) can find it.
       (this.iconsBay = this.sidebarBay()),

@@ -363,6 +363,11 @@ test("Review lists the agent's files by default and leaves lock files, snapshots
   assert.equal(getSettings({ saved: { shouldConfirmReject: false } }).shouldConfirmReject, false);
 });
 
+test("Review's syntax colors are on by default; a saved false turns them off", () => {
+  assert.equal(getSettings({ saved: undefined }).shouldShowSyntaxColors, true);
+  assert.equal(getSettings({ saved: { shouldShowSyntaxColors: false } }).shouldShowSyntaxColors, false);
+});
+
 test("number keys 1 to 5 open GitHub, Linear, On-call, Overview and Review while shown; a hidden tab's key does nothing", () => {
   const settings = getSettings({ saved: undefined });
   assert.deepEqual(["1", "2", "3", "4", "5", "6", "j"].map((key) => getNumberKeyTab({ key, settings })), ["github", "linear", "oncall", "context", "review", null, null]);

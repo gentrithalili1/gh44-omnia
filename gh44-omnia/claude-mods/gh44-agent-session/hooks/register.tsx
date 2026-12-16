@@ -245,41 +245,49 @@ const isTail = ({ turn, tail }: { turn: RunningTurn; tail: string }) => turn.sta
 const isBlockEnd = ({ turn, openEnds, tail }: { turn: RunningTurn; openEnds: string[]; tail: string }) =>
   isTail({ turn, tail }) || openEnds.includes(tail)
 
-// A row from someone other than the person: an agent's message or a notice, dim, at the top of the
-// reply block it starts or inside the one it joins.
+// A row from someone other than the person: an agent's message or a notice, dim. It draws inside the
+// reply block it belongs to, with the block's tint and edge. The row's padding is the caller's.
 const otherRow = ({
   ui,
   s,
   glyph,
   lead,
   body,
-  paddingBottom = 0,
+  paddingTop,
+  paddingBottom,
 }: {
   ui: Ui
   s: AgentSessionSettings
   glyph: string
   lead: Node | null
   body: string
-  paddingBottom?: number
+  paddingTop: number
+  paddingBottom: number
 }) => {
   const { Box, Text } = ui
   const colors = OTHER_ROW_COLORS
-  const children = [
-    <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
-      <Text color={colors.marker}>{glyph}</Text>
-    </Box>,
-    ...(lead === null
-      ? []
-      : [
-          <Box key="lead" flexShrink={0} paddingRight={1}>
-            {lead}
-          </Box>,
-        ]),
-    <Box key="body" flexGrow={1}>
-      <Text color={colors.text}>{body}</Text>
-    </Box>,
-  ]
-  return bandRow({ ui, edge: getReplyEdge(s), background: getReplyBackground(s), paddingTop: BAND_PADDING, paddingBottom, children })
+  return bandRow({
+    ui,
+    edge: getReplyEdge(s),
+    background: getReplyBackground(s),
+    paddingTop,
+    paddingBottom,
+    children: [
+      <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
+        <Text color={colors.marker}>{glyph}</Text>
+      </Box>,
+      ...(lead === null
+        ? []
+        : [
+            <Box key="lead" flexShrink={0} paddingRight={1}>
+              {lead}
+            </Box>,
+          ]),
+      <Box key="body" flexGrow={1}>
+        <Text color={colors.text}>{body}</Text>
+      </Box>,
+    ],
+  })
 }
 
 // One empty row of the reply band: the running block's bottom padding.
@@ -513,28 +521,28 @@ export const register: Register = on => {
         {turn.tail === null ? closingRow({ ui, s }) : null}
       </Box>
     )
-    // The gap between turns, the row, then the prompt-to-reply gap before whatever follows. A row that
-    // opens its reply block, or is hidden, has no gap of its own before the reply.
-    const turnRow = ({ row, isJoined = false }: { row: Node | null; isJoined?: boolean }) => (
+    // The gap between turns, the row, then the prompt-to-reply gap before the reply. Only a typed prompt
+    // starts a turn, so only it has these gaps.
+    const turnRow = ({ row }: { row: Node }) => (
       <Box flexDirection="column" width="100%">
         {gapRows({ ui, rows: s.gap })}
         {row}
-        {isJoined ? null : gapRows({ ui, rows: s.promptGap })}
+        {gapRows({ ui, rows: s.promptGap })}
         {isLoading ? pendingRow : null}
       </Box>
     )
     const joined = await read($, joinedAtom)
     const openEnds = await read($, openEndsAtom)
-    // An agent's message or a notice, when its group is on (off draws nothing; the message still
-    // reaches the model). One the engine delivered into a running reply is a row of that reply's block.
+    // An agent's message or a notice: one row of the reply block it belongs to, whatever turn the engine
+    // ran for it, while its group is on (off draws nothing; the message still reaches the model). The row
+    // the engine queued into a running reply gets a blank row above it. Any other follows the divider that
+    // closed the turn before it, which is that blank row.
     const otherTurnRow = ({ isShown, glyph, lead, body }: { isShown: boolean; glyph: string; lead: Node | null; body: string }) => {
       const tail = getJoinedTail(e.props.text)
-      if (joined.includes(tail)) {
-        const paddingBottom = isBlockEnd({ turn, openEnds, tail }) ? BAND_PADDING : 0
-        if (!isShown) return paddingBottom ? closingRow({ ui, s }) : <Box height={0} />
-        return otherRow({ ui, s, glyph, lead, body, paddingBottom })
-      }
-      return turnRow({ row: isShown ? otherRow({ ui, s, glyph, lead, body }) : null, isJoined: true })
+      const paddingBottom = isBlockEnd({ turn, openEnds, tail }) ? BAND_PADDING : 0
+      if (!isShown) return paddingBottom ? closingRow({ ui, s }) : <Box height={0} />
+      const paddingTop = joined.includes(tail) ? BAND_PADDING : 0
+      return otherRow({ ui, s, glyph, lead, body, paddingTop, paddingBottom })
     }
 
     if (e.props.origin.kind === 'task-notification') {

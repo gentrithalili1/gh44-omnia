@@ -40,6 +40,7 @@ declare module 'claude-code' {
       clocks: Shaped<TurnClocks>
       turn: Shaped<RunningTurn>
       firstTools: Shaped<string[]>
+      openEnds: Shaped<string[]>
     }
   }
 }

@@ -41,8 +41,19 @@ const NO_FIRST_TOOLS: string[] = []
 const firstToolsAtom = atom({ plugin: 'gh44-agent-session', key: 'firstTools' } as const, NO_FIRST_TOOLS, {
   shape: 'first-tools-1',
 })
+// The last rows of finished replies the engine closed with no divider (an interrupt, a queued
+// message): each keeps its padding row.
+const NO_OPEN_ENDS: string[] = []
+const openEndsAtom = atom({ plugin: 'gh44-agent-session', key: 'openEnds' } as const, NO_OPEN_ENDS, {
+  shape: 'open-ends-1',
+})
 // Enough for a long session's scrollback.
 const KEPT_FIRST_TOOLS = 500
+const KEPT_OPEN_ENDS = 500
+// The engine's row that writes the divider.
+const DIVIDER_NOTICE = 'turn_duration'
+// The engine's row that delivers a message queued while a reply ran.
+const QUEUED_NOTICE = 'queued_command'
 // The reply marker on a tool summary that opens its reply, mixed toward the background.
 const FIRST_TOOL_MARKER_SHARE = 0.55
 // How often the streamed text so far is drawn.
@@ -87,6 +98,9 @@ const formatClock = (ms: number) => {
 }
 
 // Set at session start: hub/agent-session.json in the Herdr app's folder.
+// The running reply's last row as its turn ended, and the one its divider was written for.
+let closedTail: string | null = null
+let dividedTail: string | null = null
 let settingsPath = ''
 // The engine's spinner word as its line last drew it ("Baking…"), for the loading row under the prompt.
 let spinnerWord = LOADING_WORD
@@ -211,6 +225,9 @@ const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getCol
 const getToolTail = (toolUseId: string) => `tool:${toolUseId}`
 const getTextTail = (text: string) => `text:${text.trim()}`
 const isTail = ({ turn, tail }: { turn: RunningTurn; tail: string }) => turn.startedAt !== null && turn.tail === tail
+// A reply block's last row: the running reply's, or a finished one's with no divider under it.
+const isBlockEnd = ({ turn, openEnds, tail }: { turn: RunningTurn; openEnds: string[]; tail: string }) =>
+  isTail({ turn, tail }) || openEnds.includes(tail)
 
 // A row from someone other than the person: an agent's message or a notice. A speaker band has the
 // prompt band's shape, an event strip is one row with no marker, the top of the reply opens the reply
@@ -385,9 +402,41 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // The divider the engine writes as a reply ends: before or after turn.complete. A message queued
+  // while the reply ran is delivered into the same turn: it closes the block so far, with no divider.
+  on('session.append', async ($, e, next) => {
+    if (e.agentId === undefined && e.door === 'delivery' && e.message.name === QUEUED_NOTICE) {
+      const turn = await read($, turnAtom).catch(() => NO_TURN)
+      const { tail } = turn
+      if (turn.startedAt !== null && tail !== null) {
+        await update($, openEndsAtom, ends => [...ends.filter(end => end !== tail).slice(1 - KEPT_OPEN_ENDS), tail]).catch(
+          () => undefined,
+        )
+        await update($, turnAtom, running => (running.tail === tail ? { ...running, tail: null } : running)).catch(() => undefined)
+      }
+    }
+    if (e.agentId === undefined && e.message.type === 'system' && e.message.name === DIVIDER_NOTICE) {
+      const turn = await read($, turnAtom).catch(() => NO_TURN)
+      const tail = turn.startedAt === null ? closedTail : turn.tail
+      dividedTail = tail
+      if (tail !== null) {
+        await update($, openEndsAtom, ends => ends.filter(end => end !== tail)).catch(() => undefined)
+      }
+    }
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     const now = await $.clock.now()
-    if (e.agentId === undefined) await update($, turnAtom, () => NO_TURN)
+    if (e.agentId === undefined) {
+      const { tail } = await read($, turnAtom)
+      closedTail = tail
+      if (tail !== null && tail !== dividedTail) {
+        await update($, openEndsAtom, ends => [...ends.filter(end => end !== tail).slice(1 - KEPT_OPEN_ENDS), tail])
+      }
+      dividedTail = null
+      await update($, turnAtom, () => NO_TURN)
+    }
     await update($, clocksAtom, clocks => ({
       byRow: clocks.byRow,
       unclaimed: [...clocks.unclaimed.filter(at => now - at < CLAIM_WINDOW_MS), now],
@@ -519,7 +568,8 @@ export const register: Register = on => {
 
     const s = await read($, settingsAtom)
     const turn = await read($, turnAtom)
-    const paddingBottom = isTail({ turn, tail: getTextTail(e.props.text) }) ? BAND_PADDING : 0
+    const openEnds = await read($, openEndsAtom)
+    const paddingBottom = isBlockEnd({ turn, openEnds, tail: getTextTail(e.props.text) }) ? BAND_PADDING : 0
     return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply, paddingBottom })
   })
 
@@ -529,7 +579,10 @@ export const register: Register = on => {
     }
     const s = await read($, settingsAtom)
     const turn = await read($, turnAtom)
-    const isLast = e.props.calls.some(call => call.tool_use_id !== undefined && isTail({ turn, tail: getToolTail(call.tool_use_id) }))
+    const openEnds = await read($, openEndsAtom)
+    const isLast = e.props.calls.some(
+      call => call.tool_use_id !== undefined && isBlockEnd({ turn, openEnds, tail: getToolTail(call.tool_use_id) }),
+    )
     const paddingBottom = isLast ? BAND_PADDING : 0
     const summary = e.props.isActive || e.props.isCallsOnly === false ? null : getToolSummary(e.props.calls)
     // A running or failed group keeps the engine's rows, inside the reply band.
@@ -582,7 +635,9 @@ export const register: Register = on => {
       ui: $.ui.resolve(e),
       edge: getReplyEdge(s),
       background: getReplyBackground(s),
-      paddingBottom: isTail({ turn, tail: getToolTail(e.props.tool_use_id) }) ? BAND_PADDING : 0,
+      paddingBottom: isBlockEnd({ turn, openEnds: await read($, openEndsAtom), tail: getToolTail(e.props.tool_use_id) })
+        ? BAND_PADDING
+        : 0,
       children: [await next(e)],
     })
   })

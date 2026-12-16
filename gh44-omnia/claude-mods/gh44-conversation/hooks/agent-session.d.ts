@@ -6,6 +6,7 @@ export type PresetId = 'quiet' | 'balanced' | 'clear'
 
 export const PALETTE: SettingOption[]
 export const PROMPT_MARKERS: SettingOption[]
+export const PILOT_MARKER: string
 export const REPLY_MARKERS: SettingOption[]
 export const PRESET_IDS: PresetId[]
 export function getDefaultSettings(): AgentSessionSettings

@@ -150,6 +150,16 @@ export const packHalves = ({ halves, before = null, after = null, isRounded = fa
   return rows;
 };
 
+// The Omnia Pilot as a reply marker, two cells of text: a terminal row can't show Omnia's picture
+// (Herdr's terminal doesn't answer Claude Code's image query). A white helmet whose visor takes the
+// state's color, as Omnia's dark Pilot: blue while working, green when done.
+/** @typedef {"working" | "done"} PilotState */
+const PILOT_SHELL = "#ffffff";
+/** @type {Record<PilotState, string>} */
+const PILOT_VISORS = { working: "#5b9cff", done: "#4fbf86" };
+/** @param {PilotState} state @returns {{ glyph: string, color: string, background: string }} */
+export const getPilotHead = (state) => ({ glyph: "▛▜", color: PILOT_SHELL, background: PILOT_VISORS[state] });
+
 // "3s", "1m 4s", "1h 2m", as the engine words a turn.
 /** @param {number} ms */
 export const formatDuration = (ms) => {

@@ -49,10 +49,12 @@ export const PROMPT_MARKERS = [
   { value: "ascii", label: "ASCII", glyph: ">" },
 ];
 
-// The Omnia Pilot of the decision page is a picture; a terminal row is text, so it is left out.
+// The Omnia Pilot: its head in two cells of text, the visor in the reply's state color.
+export const PILOT_MARKER = "pilot";
 /** @type {SettingOption[]} */
 export const REPLY_MARKERS = [
   { value: "dot", label: "Dot", glyph: "●" },
+  { value: PILOT_MARKER, label: "Omnia Pilot", glyph: "●" },
   { value: "record", label: "Record", glyph: "⏺" },
   { value: "fisheye", label: "Fisheye", glyph: "◉" },
   { value: "ring", label: "Ring", glyph: "○" },

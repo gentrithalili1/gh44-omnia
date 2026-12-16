@@ -6,7 +6,7 @@ import {
   getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, getRowOptions, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, getCornerCell, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, getCornerCell, getPilotHead, packHalves, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -39,7 +39,8 @@ test("unknown keys and values fall back to the defaults; a bad value is not set"
   assert.equal(settings.gap, 1);
   assert.equal(settings.divider, "short");
   assert.equal("extra" in settings, false);
-  assert.equal(setSetting({ settings, key: "reply", value: "pilot" }), settings);
+  assert.equal(setSetting({ settings, key: "reply", value: "comet" }), settings);
+  assert.equal(setSetting({ settings, key: "reply", value: "pilot" }).reply, "pilot");
   assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }).promptGap, 1.5);
 });
 
@@ -166,7 +167,7 @@ const STUBS = {
     export const files = new Map();
     export const writes = [];
     export const theme = () => new Proxy({}, { get: () => '#000000' });
-    export const props = () => ({}); export const closeOverlay = () => {}; export const notify = () => {};
+    export const props = () => ({}); export const closeOverlay = () => {}; export const notify = () => {}; export const shared = () => null;
     export const appHome = () => '/app';
     export const exec = async () => ({ code: 0, stdout: '', stderr: '' });
     export const readTextFile = async (path) => files.get(path) ?? null;
@@ -193,7 +194,7 @@ test("Session settings load the file, and each change is written whole, one save
   assert.equal(getPresetId(view.settings), "quiet");
   view.save(getPresetSettings("clear"));
   view.set({ key: "divider", value: "full" });
-  view.set({ key: "reply", value: "pilot" });
+  view.set({ key: "reply", value: "comet" });
   await view.saving;
   assert.equal(herdrStub.writes.length, 2, "the unknown marker is not saved");
   const saved = parseSettingsFile(herdrStub.files.get(FILE));
@@ -225,4 +226,9 @@ test("rounded corners drop a quarter row at a band's outer edge, and stay square
   assert.equal(getCornerCell({ top: "#p", bottom: "#r", prev: "#p", next: "#r" }), null);
   assert.equal(getCornerCell({ top: "#p", bottom: "#p", prev: "#r", next: "#p" }), null);
   assert.equal(getPresetSettings("balanced").corners, "square");
+});
+
+test("the Pilot marker is a white helmet whose visor takes the reply's state color", () => {
+  assert.deepEqual(getPilotHead("working"), { glyph: "▛▜", color: "#ffffff", background: "#5b9cff" });
+  assert.equal(getPilotHead("done").background, "#4fbf86");
 });

@@ -23,6 +23,8 @@ export function getHalvesBelow(params: {
 export function getEdgeCell(params: { top: Half; bottom: Half }): Cell | null
 export function getCornerCell(params: { top: string | null; bottom: string | null; prev: string | null; next: string | null }): Cell | null
 export function packHalves(params: { halves: Half[]; before?: string | null; after?: string | null; isRounded?: boolean }): HalfRow[]
+export type PilotState = 'working' | 'done'
+export function getPilotHead(state: PilotState): { glyph: string; color: string; background: string }
 export function formatDuration(ms: number): string
 export function getToolSummary(calls: readonly GroupCall[]): string | null
 export function getDividerText(params: { word: string; durationMs: number; clock: string | null; time: 'inline' | 'right' }): {

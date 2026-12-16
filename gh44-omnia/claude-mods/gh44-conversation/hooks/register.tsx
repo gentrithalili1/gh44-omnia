@@ -5,6 +5,7 @@ import type { AgentSessionSettings, RunningTurn, TurnClocks } from '../types'
 import {
   PROMPT_MARKERS,
   REPLY_MARKERS,
+  PILOT_MARKER,
   getColorHex,
   getDefaultSettings,
   getOption,
@@ -21,6 +22,7 @@ import {
   getDividerText,
   getClosingHalves,
   getHalvesAbove,
+  getPilotHead,
   getHalvesBelow,
   formatDuration,
   getToolSummary,
@@ -28,7 +30,7 @@ import {
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
-import type { Cell, Half } from './conversation.js'
+import type { Cell, Half, PilotState } from './conversation.js'
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -63,6 +65,9 @@ const BAND_GAP = 1
 // Text inside a band, and rows without one, start this far in.
 const ROW_INSET = 2
 const MARKER_WIDTH = 2
+// The Pilot's head is two cells wide: its column takes one more, so the text keeps a space after it.
+const PILOT_MARKER_WIDTH = 3
+const getReplyMarkerWidth = (s: AgentSessionSettings) => (s.reply === PILOT_MARKER ? PILOT_MARKER_WIDTH : MARKER_WIDTH)
 // An edge is a right-half bar in column 0, flush against its band: ▐ on a whole row.
 const EDGE_GLYPH = '▐'
 const CHILD_GLYPH = '↳'
@@ -199,22 +204,53 @@ const halfRows = ({ ui, s, halves, before, after }: {
 
 const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getColorHex(s.replyColor) : null)
 
+// The reply marker: its glyph in color, or the Omnia Pilot's head in its state (working while the
+// reply loads or streams, done once finished).
+const replyMarker = ({ ui, s, glyph, color, pilot }: {
+  ui: Ui
+  s: AgentSessionSettings
+  glyph: string
+  color: string
+  pilot: PilotState
+}) => {
+  const { Text } = ui
+  if (s.reply !== PILOT_MARKER) return <Text color={color}>{glyph}</Text>
+  const head = getPilotHead(pilot)
+  return (
+    <Text color={head.color} backgroundColor={head.background}>
+      {head.glyph}
+    </Text>
+  )
+}
+
 // A reply row, as the AssistantMessage hook draws the finished one: the streamed text so far draws
 // the same, so the finished row takes its place without a jump.
-const replyRow = ({ ui, s, text, isFirst }: { ui: Ui; s: AgentSessionSettings; text: string; isFirst: boolean }) => {
-  const { Box, Text, Markdown } = ui
+const replyRow = ({ ui, s, text, isFirst, isStreaming }: {
+  ui: Ui
+  s: AgentSessionSettings
+  text: string
+  isFirst: boolean
+  isStreaming: boolean
+}) => {
+  const { Box, Markdown } = ui
   return bandRow({
     ui,
     edge: getReplyEdge(s),
     background: getReplyBackground(s),
     paddingBottom: 1,
     children: [
-      <Box flexShrink={0} width={MARKER_WIDTH}>
-        <Text color={getColorHex(s.replyColor)}>
-          {isFirst ? (getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '') : ''}
-        </Text>
+      <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
+        {isFirst
+          ? replyMarker({
+              ui,
+              s,
+              glyph: getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '',
+              color: getColorHex(s.replyColor),
+              pilot: isStreaming ? 'working' : 'done',
+            })
+          : null}
       </Box>,
-      <Box flexGrow={1}>
+      <Box key="body" flexGrow={1}>
         <Markdown text={text} />
       </Box>,
     ],
@@ -310,14 +346,16 @@ export const register: Register = on => {
       background: replyBg,
       paddingBottom: 1,
       children: [
-        <Box flexShrink={0} width={MARKER_WIDTH}>
-          <Text color={loading.glyphColor}>{loading.glyph}</Text>
+        <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
+          {replyMarker({ ui, s, glyph: loading.glyph, color: loading.glyphColor, pilot: 'working' })}
         </Box>,
-        <Box flexGrow={1}>
+        <Box key="body" flexGrow={1}>
           <Text color={NOISE_COLOR}>{loading.words}</Text>
         </Box>,
       ],
     })
+    // Under the running prompt until its reply's first row arrives: the text so far, else the loading row.
+    const pendingRow = turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true, isStreaming: true }) : loadingRow
     const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
       <Box flexDirection="column" width="100%">
         {halfRows({
@@ -335,7 +373,7 @@ export const register: Register = on => {
           before: band,
           after: replyBg,
         })}
-        {isLoading ? (turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow) : null}
+        {isLoading ? pendingRow : null}
       </Box>
     )
     // A row of quiet words: a glyph, then the text wrapping under itself.
@@ -397,12 +435,12 @@ export const register: Register = on => {
         background: promptBg,
         paddingBottom: 0,
         children: [
-          <Box flexShrink={0} width={MARKER_WIDTH}>
+          <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
             <Text color={markerHex} bold>
               {getOption({ options: PROMPT_MARKERS, value: s.prompt }).glyph}
             </Text>
           </Box>,
-          <Box flexGrow={1}>
+          <Box key="body" flexGrow={1}>
             <Text bold>{e.props.text}</Text>
           </Box>,
         ],
@@ -416,7 +454,7 @@ export const register: Register = on => {
     }
 
     const s = await read($, settingsAtom)
-    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply })
+    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply, isStreaming: false })
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -444,7 +482,7 @@ export const register: Register = on => {
       background: getReplyBackground(s),
       paddingBottom: 1,
       children: [
-        <Box flexGrow={1} paddingLeft={MARKER_WIDTH}>
+        <Box key="body" flexGrow={1} paddingLeft={getReplyMarkerWidth(s)}>
           <Text color={NOISE_COLOR}>{summary}</Text>
         </Box>,
       ],
@@ -475,17 +513,17 @@ export const register: Register = on => {
     const ui = $.ui.resolve(e)
     return (
       <Box flexDirection="column" width="100%">
-        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false }) : null}
+        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false, isStreaming: true }) : null}
         {bandRow({
           ui,
           edge: getReplyEdge(s),
           background: loading.replyBg,
           paddingBottom: 1,
           children: [
-            <Box flexShrink={0} width={MARKER_WIDTH}>
-              <Text color={loading.glyphColor}>{loading.glyph}</Text>
+            <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
+              {replyMarker({ ui, s, glyph: loading.glyph, color: loading.glyphColor, pilot: 'working' })}
             </Box>,
-            <Box flexGrow={1}>
+            <Box key="body" flexGrow={1}>
               <Text color={NOISE_COLOR}>{loading.words}</Text>
             </Box>,
           ],

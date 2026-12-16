@@ -74,12 +74,13 @@ const frame = ({ px, children }) => div().relative().size(px).flex_none().childr
 const toPx = ({ tier, size }) => (tier ? getCrewPx({ tier }) : size ?? getCrewPx({ tier: "row" }));
 
 /**
- * An agent in the picked style (a ring or a Pilot), at its place's size.
+ * An agent in the picked style (a ring or a Pilot), at its place's size. style: this one instead of the
+ * picked one (the Agent session's Pilot reply marker).
  * @param {Record<string, string>} t
- * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, tier?: import("./crew.js").CrewTier, size?: number }} params
+ * @param {{ state: import("./crew.js").CrewState, role?: import("./crew.js").CrewRole, tier?: import("./crew.js").CrewTier, size?: number, style?: import("./crew.js").CrewStyle }} params
  */
-export function crewIcon(t, { state, role = "agent", tier, size }) {
-  const options = getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
+export function crewIcon(t, { state, role = "agent", tier, size, style }) {
+  const options = style ? { style } : getCrewOptions(shared(OMNIA_ICONS_OPTIONS_STORE));
   const px = toPx({ tier, size });
   const unit = px / UNITS;
   const icon = getCrewIcon({ state, role, style: options.style });

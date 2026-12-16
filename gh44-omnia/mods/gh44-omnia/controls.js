@@ -4,7 +4,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay } from "herdr";
-import { crewIcon } from "./crewIcon.js";
 import { icon, palette, radioMark, holderLook, isNeutralTone, toAnchor, MONO_FONT, HOLDER_WIDTH, SPINNER_ICON, SPINNER_PERIOD_MS, DISABLED_OPACITY } from "./ui.js";
 
 /** @typedef {ReturnType<typeof div>} Element */
@@ -109,8 +108,7 @@ export const getPickedText = (labels) => (labels.length === 0
   : { text: labels[0], more: labels.length - 1, isEmpty: false });
 
 // An option's mark before its label: a color dot, or a glyph drawn in its color.
-// pilot: the Omnia Pilot, done, whatever icon style is picked (the Agent session's Pilot reply marker).
-/** @typedef {{ kind: "dot", color: string } | { kind: "glyph", text: string, color: string } | { kind: "pilot" }} OptionMark */
+/** @typedef {{ kind: "dot", color: string } | { kind: "glyph", text: string, color: string }} OptionMark */
 const DOT_SIZE = 10;
 const MARK_GLYPH_SIZE = 13;
 /** @param {OptionMark} mark */
@@ -118,7 +116,6 @@ export const optionMark = (mark) => {
   switch (mark.kind) {
     case "dot": return div().size(DOT_SIZE).flex_none().rounded(DOT_SIZE / 2).border(1).border_color(theme().input).bg(mark.color);
     case "glyph": return div().w(MARK_GLYPH_SIZE).flex_none().flex().justify_center().font_family(MONO_FONT).text_size(MARK_GLYPH_SIZE).text_color(mark.color).child(mark.text);
-    case "pilot": return crewIcon(theme(), { state: "done", size: MARK_GLYPH_SIZE, style: "astronaut" });
     default: {
       /** @type {never} */
       const unknownMark = mark;

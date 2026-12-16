@@ -6,7 +6,7 @@ import {
   getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, getRowOptions, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, getCornerCell, getPilotHead, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -39,8 +39,9 @@ test("unknown keys and values fall back to the defaults; a bad value is not set"
   assert.equal(settings.gap, 1);
   assert.equal(settings.divider, "short");
   assert.equal("extra" in settings, false);
-  assert.equal(setSetting({ settings, key: "reply", value: "comet" }), settings);
-  assert.equal(setSetting({ settings, key: "reply", value: "pilot" }).reply, "pilot");
+  assert.equal(setSetting({ settings, key: "reply", value: "pilot" }), settings);
+  assert.equal(sanitizeSettings({ reply: "pilot" }).reply, "dot", "a saved Pilot marker falls back to the dot");
+  assert.equal("corners" in sanitizeSettings({ corners: "rounded" }), false);
   assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }).promptGap, 1.5);
 });
 
@@ -129,15 +130,17 @@ test("every half step of a gap shows: a band's padding takes the odd half, else 
   assert.deepEqual(getClosingHalves({ gap: 1.5, band: "#p", replyBand: "#r", replyEdge: null }), [R, R]);
   assert.deepEqual(getHalvesAbove({ gap: 1.5, band: "#p", edge: null, replyBand: "#r" }), [BLANK, BLANK, BLANK, P]);
   assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
-  assert.deepEqual(packHalves({ halves: [P, BLANK, BLANK, R] }), [
-    { glyph: "▀", color: "#p", background: null, edgeCell: null, corner: null },
-    { glyph: "▄", color: "#r", background: null, edgeCell: null, corner: null },
+  assert.deepEqual(packHalves([P, BLANK, BLANK, R]), [
+    { glyph: "▀", color: "#p", background: null, edgeCell: null },
+    { glyph: "▄", color: "#r", background: null, edgeCell: null },
   ]);
-  assert.deepEqual(packHalves({ halves: [P, R] }), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null, corner: null }]);
+  assert.deepEqual(packHalves([P, R]), [{ glyph: "▀", color: "#p", background: "#r", edgeCell: null }]);
   // An edge is a right-half bar in each half of an edged block; a half without one shows its band.
   assert.deepEqual(getEdgeCell({ top: BLANK, bottom: { band: "#p", edge: "#e" } }), { glyph: "▗", color: "#e", background: null });
   assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: R }), { glyph: "▝", color: "#e", background: "#r" });
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#f" } }), { glyph: "▗", color: "#f", background: "#p" });
+  // Gap 0, two edge colors: the upper edge stops at its block's end, the lower one starts a row on.
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#f" } }), { glyph: "▝", color: "#e", background: "#r" });
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#e" } }), { glyph: "▐", color: "#e", background: "#r" });
   assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#p", edge: "#e" } }), { glyph: "▐", color: "#e", background: "#p" });
   assert.equal(getEdgeCell({ top: P, bottom: R }), null);
 });
@@ -167,7 +170,7 @@ const STUBS = {
     export const files = new Map();
     export const writes = [];
     export const theme = () => new Proxy({}, { get: () => '#000000' });
-    export const props = () => ({}); export const closeOverlay = () => {}; export const notify = () => {}; export const shared = () => null;
+    export const props = () => ({}); export const closeOverlay = () => {}; export const notify = () => {};
     export const appHome = () => '/app';
     export const exec = async () => ({ code: 0, stdout: '', stderr: '' });
     export const readTextFile = async (path) => files.get(path) ?? null;
@@ -194,7 +197,7 @@ test("Session settings load the file, and each change is written whole, one save
   assert.equal(getPresetId(view.settings), "quiet");
   view.save(getPresetSettings("clear"));
   view.set({ key: "divider", value: "full" });
-  view.set({ key: "reply", value: "comet" });
+  view.set({ key: "reply", value: "pilot" });
   await view.saving;
   assert.equal(herdrStub.writes.length, 2, "the unknown marker is not saved");
   const saved = parseSettingsFile(herdrStub.files.get(FILE));
@@ -211,24 +214,4 @@ test("Session settings draw for every preset and a custom mix", () => {
   }
   view.settings = { ...getPresetSettings("quiet"), chip: "single", replyEdge: "on" };
   assert.equal(view.groups().length, SETTING_GROUPS.length + 1);
-});
-
-test("rounded corners drop a quarter row at a band's outer edge, and stay square where bands touch", () => {
-  const P = { band: "#p", edge: null };
-  const BLANK = { band: null, edge: null };
-  const rows = packHalves({ halves: [P, BLANK, BLANK, P], before: "#p", after: "#p", isRounded: true });
-  assert.deepEqual(rows.map((r) => r.corner?.glyph), ["\u{1FB82}", "▂"]);
-  assert.equal(packHalves({ halves: [P, BLANK, BLANK, P] })[0].corner, null);
-  // A full padding row: its outer edge is the cell's top or bottom.
-  assert.equal(getCornerCell({ top: "#p", bottom: "#p", prev: null, next: "#p" }).glyph, "▆");
-  assert.equal(getCornerCell({ top: "#r", bottom: "#r", prev: "#r", next: null }).glyph, "\u{1FB85}");
-  // Two bands meeting in one cell, or a band against a band: square.
-  assert.equal(getCornerCell({ top: "#p", bottom: "#r", prev: "#p", next: "#r" }), null);
-  assert.equal(getCornerCell({ top: "#p", bottom: "#p", prev: "#r", next: "#p" }), null);
-  assert.equal(getPresetSettings("balanced").corners, "square");
-});
-
-test("the Pilot marker is a white helmet whose visor takes the reply's state color", () => {
-  assert.deepEqual(getPilotHead("working"), { glyph: "▛▜", color: "#ffffff", background: "#5b9cff" });
-  assert.equal(getPilotHead("done").background, "#4fbf86");
 });

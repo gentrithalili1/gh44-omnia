@@ -6,7 +6,7 @@ import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
   SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption, getRowOptions,
-  getColorHex, getSettingsPath, PILOT_MARKER, parseSettingsFile, formatSettingsFile,
+  getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
 /** @typedef {import("./agent-session.js").AgentSessionSettings} AgentSessionSettings */
@@ -22,7 +22,7 @@ const COLOR_TITLE = "Color";
 
 // A color option leads with its dot; a marker option with its glyph, in the row's color.
 /** @param {{ option: SettingOption, color: string }} params @returns {OptionMark} */
-const getMarkerMark = ({ option, color }) => (option.value === PILOT_MARKER ? { kind: "pilot" } : { kind: "glyph", text: option.glyph ?? "", color });
+const getMarkerMark = ({ option, color }) => ({ kind: "glyph", text: option.glyph ?? "", color });
 /** @param {SettingOption} option @returns {OptionMark} */
 const getColorMark = (option) => ({ kind: "dot", color: option.hex ?? "" });
 

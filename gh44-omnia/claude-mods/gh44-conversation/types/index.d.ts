@@ -16,7 +16,6 @@ export type AgentSessionSettings = {
   chipColor: ColorId
   promptGap: number
   gap: number
-  corners: 'square' | 'rounded'
 }
 
 // When each turn this session saw end, by its divider row's requestId; ends not yet claimed by a row.

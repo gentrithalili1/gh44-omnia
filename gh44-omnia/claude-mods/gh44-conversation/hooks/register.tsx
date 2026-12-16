@@ -5,7 +5,6 @@ import type { AgentSessionSettings, RunningTurn, TurnClocks } from '../types'
 import {
   PROMPT_MARKERS,
   REPLY_MARKERS,
-  PILOT_MARKER,
   getColorHex,
   getDefaultSettings,
   getOption,
@@ -22,7 +21,6 @@ import {
   getDividerText,
   getClosingHalves,
   getHalvesAbove,
-  getPilotHead,
   getHalvesBelow,
   formatDuration,
   getToolSummary,
@@ -30,12 +28,12 @@ import {
   parseChildReport,
   unwrapMessage,
 } from './conversation.js'
-import type { Cell, Half, PilotState } from './conversation.js'
+import type { Half } from './conversation.js'
 
 const NO_CLOCKS: TurnClocks = { byRow: {}, unclaimed: [] }
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const settingsAtom = atom({ plugin: 'gh44-conversation', key: 'settings' } as const, getDefaultSettings(), {
-  shape: 'settings-2',
+  shape: 'settings-1',
 })
 const clocksAtom = atom({ plugin: 'gh44-conversation', key: 'clocks' } as const, NO_CLOCKS, {
   shape: 'clocks-1',
@@ -65,9 +63,6 @@ const BAND_GAP = 1
 // Text inside a band, and rows without one, start this far in.
 const ROW_INSET = 2
 const MARKER_WIDTH = 2
-// The Pilot's head is two cells wide: its column takes one more, so the text keeps a space after it.
-const PILOT_MARKER_WIDTH = 3
-const getReplyMarkerWidth = (s: AgentSessionSettings) => (s.reply === PILOT_MARKER ? PILOT_MARKER_WIDTH : MARKER_WIDTH)
 // An edge is a right-half bar in column 0, flush against its band: ▐ on a whole row.
 const EDGE_GLYPH = '▐'
 const CHILD_GLYPH = '↳'
@@ -90,6 +85,27 @@ let spinnerWord = LOADING_WORD
 // clocksAtom by the next poll so a reload or a redraw shows the same time.
 const claimed = new Map<string, number>()
 let keptClaims = 0
+
+// A pane keeps the code it loaded until /reload-plugins, so a reinstall leaves open panes on the old
+// look. The mod's own files are read at start and on each poll; once they change, the pane says so.
+const CODE_FILES = ['hooks/register.tsx', 'hooks/conversation.js', 'hooks/agent-session.js'] as const
+const STALE_NOTICE = 'Agent session updated: run /reload-plugins to see the new look.'
+const STALE_NOTICE_MS = 3_600_000
+let loadedCode: string | null = null
+let isStaleShown = false
+
+async function checkCode($: EngineInterface) {
+  if (isStaleShown) return
+  try {
+    const code = (await Promise.all(CODE_FILES.map(file => $.fs.read(`${$.plugin.root}/${file}`)))).join('\n')
+    if (loadedCode === null) loadedCode = code
+    if (code === loadedCode) return
+    isStaleShown = true
+    $.ui.toast(STALE_NOTICE, { place: 'bar', key: 'stale-code', timeoutMs: STALE_NOTICE_MS })
+  } catch {
+    // Mid-reinstall the files are gone for a moment: the next poll reads them.
+  }
+}
 
 // Takes $ alone: the mod engine refuses $ inside an object.
 async function loadSettings($: EngineInterface) {
@@ -168,34 +184,20 @@ const bandRow = ({ ui, edge, background, paddingBottom, children }: {
   )
 }
 
-// before and after: the band of what sits above and below these halves, for the rounded corners.
-const halfRows = ({ ui, s, halves, before, after }: {
-  ui: Ui
-  s: AgentSessionSettings
-  halves: Half[]
-  before: string | null
-  after: string | null
-}) => {
+const halfRows = ({ ui, halves }: { ui: Ui; halves: Half[] }) => {
   const { Box, Text } = ui
-  const cornerCell = (corner: Cell) => (
-    <Box width={1} flexShrink={0}>
-      <Text color={corner.color ?? undefined}>{corner.glyph}</Text>
-    </Box>
-  )
   return (
     <Box flexDirection="column" width="100%">
-      {packHalves({ halves, before, after, isRounded: s.corners === 'rounded' }).map(row => (
+      {packHalves(halves).map(row => (
         <Box marginRight={BAND_GAP} height={1} flexDirection="row">
           {row.edgeCell ? (
             <Box width={1} flexShrink={0} backgroundColor={row.edgeCell.background ?? undefined}>
               <Text color={row.edgeCell.color ?? undefined}>{row.edgeCell.glyph}</Text>
             </Box>
           ) : null}
-          {row.corner && !row.edgeCell ? cornerCell(row.corner) : null}
           <Box flexGrow={1} height={1} overflow="hidden" backgroundColor={row.background ?? undefined}>
             <Text color={row.color ?? undefined}>{row.glyph.repeat(FILL_WIDTH)}</Text>
           </Box>
-          {row.corner ? cornerCell(row.corner) : null}
         </Box>
       ))}
     </Box>
@@ -204,51 +206,20 @@ const halfRows = ({ ui, s, halves, before, after }: {
 
 const getReplyEdge = (s: AgentSessionSettings) => (s.replyEdge === 'on' ? getColorHex(s.replyColor) : null)
 
-// The reply marker: its glyph in color, or the Omnia Pilot's head in its state (working while the
-// reply loads or streams, done once finished).
-const replyMarker = ({ ui, s, glyph, color, pilot }: {
-  ui: Ui
-  s: AgentSessionSettings
-  glyph: string
-  color: string
-  pilot: PilotState
-}) => {
-  const { Text } = ui
-  if (s.reply !== PILOT_MARKER) return <Text color={color}>{glyph}</Text>
-  const head = getPilotHead(pilot)
-  return (
-    <Text color={head.color} backgroundColor={head.background}>
-      {head.glyph}
-    </Text>
-  )
-}
-
 // A reply row, as the AssistantMessage hook draws the finished one: the streamed text so far draws
 // the same, so the finished row takes its place without a jump.
-const replyRow = ({ ui, s, text, isFirst, isStreaming }: {
-  ui: Ui
-  s: AgentSessionSettings
-  text: string
-  isFirst: boolean
-  isStreaming: boolean
-}) => {
-  const { Box, Markdown } = ui
+const replyRow = ({ ui, s, text, isFirst }: { ui: Ui; s: AgentSessionSettings; text: string; isFirst: boolean }) => {
+  const { Box, Text, Markdown } = ui
   return bandRow({
     ui,
     edge: getReplyEdge(s),
     background: getReplyBackground(s),
     paddingBottom: 1,
     children: [
-      <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
-        {isFirst
-          ? replyMarker({
-              ui,
-              s,
-              glyph: getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '',
-              color: getColorHex(s.replyColor),
-              pilot: isStreaming ? 'working' : 'done',
-            })
-          : null}
+      <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
+        <Text color={getColorHex(s.replyColor)}>
+          {isFirst ? (getOption({ options: REPLY_MARKERS, value: s.reply }).glyph ?? '') : ''}
+        </Text>
       </Box>,
       <Box key="body" flexGrow={1}>
         <Markdown text={text} />
@@ -262,8 +233,10 @@ export const register: Register = on => {
     const appHome = (await $.env.get('HERDR_APP_HOME')) ?? `${(await $.env.get('HOME')) ?? ''}/.config/herdr-app`
     settingsPath = getSettingsPath(appHome)
     await loadSettings($)
+    await checkCode($)
     $.clock.every(POLL_MS, () => {
       void loadSettings($)
+      void checkCode($)
       void keepClaims($)
     })
     $.clock.every(FRAME_MS, () => void stepFrame($))
@@ -346,8 +319,8 @@ export const register: Register = on => {
       background: replyBg,
       paddingBottom: 1,
       children: [
-        <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
-          {replyMarker({ ui, s, glyph: loading.glyph, color: loading.glyphColor, pilot: 'working' })}
+        <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
+          <Text color={loading.glyphColor}>{loading.glyph}</Text>
         </Box>,
         <Box key="body" flexGrow={1}>
           <Text color={NOISE_COLOR}>{loading.words}</Text>
@@ -355,23 +328,14 @@ export const register: Register = on => {
       ],
     })
     // Under the running prompt until its reply's first row arrives: the text so far, else the loading row.
-    const pendingRow = turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true, isStreaming: true }) : loadingRow
+    const pendingRow = turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow
     const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
       <Box flexDirection="column" width="100%">
-        {halfRows({
-          ui,
-          s,
-          halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }),
-          before: s.gap === 0 ? replyBg : null,
-          after: band,
-        })}
+        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }) })}
         {row}
         {halfRows({
           ui,
-          s,
           halves: getHalvesBelow({ promptGap: s.promptGap, band, edge, replyBand: replyBg, replyEdge }),
-          before: band,
-          after: replyBg,
         })}
         {isLoading ? pendingRow : null}
       </Box>
@@ -454,7 +418,7 @@ export const register: Register = on => {
     }
 
     const s = await read($, settingsAtom)
-    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply, isStreaming: false })
+    return replyRow({ ui: $.ui.resolve(e), s, text: e.props.text, isFirst: e.props.isFirstOfReply })
   })
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
@@ -482,7 +446,7 @@ export const register: Register = on => {
       background: getReplyBackground(s),
       paddingBottom: 1,
       children: [
-        <Box key="body" flexGrow={1} paddingLeft={getReplyMarkerWidth(s)}>
+        <Box key="body" flexGrow={1} paddingLeft={MARKER_WIDTH}>
           <Text color={NOISE_COLOR}>{summary}</Text>
         </Box>,
       ],
@@ -513,15 +477,15 @@ export const register: Register = on => {
     const ui = $.ui.resolve(e)
     return (
       <Box flexDirection="column" width="100%">
-        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false, isStreaming: true }) : null}
+        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: false }) : null}
         {bandRow({
           ui,
           edge: getReplyEdge(s),
           background: loading.replyBg,
           paddingBottom: 1,
           children: [
-            <Box key="marker" flexShrink={0} width={getReplyMarkerWidth(s)}>
-              {replyMarker({ ui, s, glyph: loading.glyph, color: loading.glyphColor, pilot: 'working' })}
+            <Box key="marker" flexShrink={0} width={MARKER_WIDTH}>
+              <Text color={loading.glyphColor}>{loading.glyph}</Text>
             </Box>,
             <Box key="body" flexGrow={1}>
               <Text color={NOISE_COLOR}>{loading.words}</Text>
@@ -578,10 +542,7 @@ export const register: Register = on => {
         {bandRow({ ui, edge, background: replyBg, paddingBottom: 0, children })}
         {halfRows({
           ui,
-          s,
           halves: getClosingHalves({ gap: s.gap, band: getPromptBackground(s), replyBand: replyBg, replyEdge: edge }),
-          before: replyBg,
-          after: s.gap === 0 ? getPromptBackground(s) : null,
         })}
       </Box>
     )

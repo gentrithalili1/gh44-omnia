@@ -40,7 +40,7 @@ export const getChipColors = ({ chip, chipHex, status }) => ({ background: chip 
 // row of its color.
 /** @typedef {{ band: string | null, edge: string | null }} Half */
 /** @typedef {{ glyph: string, color: string | null, background: string | null }} Cell */
-/** @typedef {Cell & { edgeCell: Cell | null, corner: Cell | null }} HalfRow */
+/** @typedef {Cell & { edgeCell: Cell | null }} HalfRow */
 
 /** @type {Half} */
 const BLANK_HALF = { band: null, edge: null };
@@ -105,60 +105,28 @@ const getHalfCell = ({ top, bottom }) => {
 // The edge column's cell: the bar in the right half of each half whose block has an edge, over its
 // band, as beside the band's rows. A cell holds two colors, so at a cap the other half's color fills
 // the rest of the cell (a quarter notch at the band's outer corner, never a sliver of another color
-// beside the bar). Where two blocks' edges of different colors meet in one cell, the lower block's
-// edge wins and the upper one stops half a row short.
+// beside the bar). Where two blocks' edges of different colors meet in one cell (gap 0), a cell's two
+// colors can't hold both: the upper edge stops exactly at its block's end and the lower one starts on
+// the next row.
 /** @param {{ top: Half, bottom: Half }} params @returns {Cell | null} */
 export const getEdgeCell = ({ top, bottom }) => {
   if (top.edge === null && bottom.edge === null) return null;
-  if (bottom.edge === null) return { glyph: "▝", color: top.edge, background: bottom.band };
-  if (top.edge === bottom.edge && top.band === bottom.band) return { glyph: "▐", color: bottom.edge, background: bottom.band };
-  return { glyph: "▗", color: bottom.edge, background: top.band };
+  if (top.edge === null) return { glyph: "▗", color: bottom.edge, background: top.band };
+  if (top.edge !== bottom.edge) return { glyph: "▝", color: top.edge, background: bottom.band };
+  return { glyph: "▐", color: bottom.edge, background: bottom.band };
 };
 
-// Rounded corners: a cell can't draw a radius, so a band's outer corner cell drops a quarter row at its
-// edge, one cell wide (about 8 by 5 px where Islands rounds 10 px). Only against the terminal's own
-// background: where a band touches another, the corner stays square.
-const CORNER_GLYPHS = { midTop: "▂", midBottom: "\u{1FB82}", cellTop: "▆", cellBottom: "\u{1FB85}" };
-
-/** @param {{ top: string | null, bottom: string | null, prev: string | null, next: string | null }} params @returns {Cell | null} */
-export const getCornerCell = ({ top, bottom, prev, next }) => {
-  if (top === null && bottom !== null) return { glyph: CORNER_GLYPHS.midTop, color: bottom, background: null };
-  if (top !== null && bottom === null) return { glyph: CORNER_GLYPHS.midBottom, color: top, background: null };
-  if (top === null || top !== bottom) return null;
-  if (prev === null && next !== null) return { glyph: CORNER_GLYPHS.cellTop, color: top, background: null };
-  if (next === null && prev !== null) return { glyph: CORNER_GLYPHS.cellBottom, color: top, background: null };
-  return null;
-};
-
-// Two halves make one row. before and after: the band of what sits above and below these halves (null:
-// the terminal's background), so a full padding row knows which of its edges is the band's outer one.
-/**
- * @param {{ halves: Half[], before?: string | null, after?: string | null, isRounded?: boolean }} params
- * @returns {HalfRow[]}
- */
-export const packHalves = ({ halves, before = null, after = null, isRounded = false }) => {
+/** @param {Half[]} halves @returns {HalfRow[]} */
+export const packHalves = (halves) => {
   /** @type {HalfRow[]} */
   const rows = [];
   for (let i = 0; i < halves.length; i += 2) {
     const top = halves[i] ?? BLANK_HALF;
     const bottom = halves[i + 1] ?? BLANK_HALF;
-    const prev = i === 0 ? before : halves[i - 1].band;
-    const next = i + 2 >= halves.length ? after : halves[i + 2].band;
-    const corner = isRounded ? getCornerCell({ top: top.band, bottom: bottom.band, prev, next }) : null;
-    rows.push({ ...getHalfCell({ top: top.band, bottom: bottom.band }), edgeCell: getEdgeCell({ top, bottom }), corner });
+    rows.push({ ...getHalfCell({ top: top.band, bottom: bottom.band }), edgeCell: getEdgeCell({ top, bottom }) });
   }
   return rows;
 };
-
-// The Omnia Pilot as a reply marker, two cells of text: a terminal row can't show Omnia's picture
-// (Herdr's terminal doesn't answer Claude Code's image query). A white helmet whose visor takes the
-// state's color, as Omnia's dark Pilot: blue while working, green when done.
-/** @typedef {"working" | "done"} PilotState */
-const PILOT_SHELL = "#ffffff";
-/** @type {Record<PilotState, string>} */
-const PILOT_VISORS = { working: "#5b9cff", done: "#4fbf86" };
-/** @param {PilotState} state @returns {{ glyph: string, color: string, background: string }} */
-export const getPilotHead = (state) => ({ glyph: "▛▜", color: PILOT_SHELL, background: PILOT_VISORS[state] });
 
 // "3s", "1m 4s", "1h 2m", as the engine words a turn.
 /** @param {number} ms */

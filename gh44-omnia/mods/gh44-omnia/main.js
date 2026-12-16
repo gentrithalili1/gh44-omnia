@@ -26,7 +26,7 @@ import { OncallTriageDialog, ONCALL_TRIAGE_DIALOG } from "./oncall/triage-dialog
 import { resumeOncall, loadReport } from "./oncall/client.js";
 import { OncallView, ReportView } from "./oncall/view.js";
 import { ContextView } from "./context/view.js";
-import { ReviewView, getNewColor } from "./review/index.js";
+import { ReviewView, ReviewDialog, REVIEW_DIALOG, getNewColor } from "./review/index.js";
 import { toAgentCommand } from "./context/state.js";
 import { findActiveSet, getFilterChips } from "./saved-filters.js";
 import { FilterSavePopup } from "./filter-save-popup.js";
@@ -162,6 +162,10 @@ export default class Hub extends View {
     }
     if (props()?.dialog === OMNIA_ICONS_DIALOG) {
       this.omniaIconsDialog = new OmniaIconsDialog();
+      return;
+    }
+    if (props()?.dialog === REVIEW_DIALOG) {
+      this.reviewDialog = new ReviewDialog({ cx });
       return;
     }
     if (props()?.dialog === ONCALL_TEXT_DIALOG) {
@@ -1133,6 +1137,7 @@ export default class Hub extends View {
   render(cx) {
     if (this.gh44Dialog) return this.gh44Dialog.render();
     if (this.omniaIconsDialog) return this.omniaIconsDialog.render();
+    if (this.reviewDialog) return this.reviewDialog.render();
     if (this.caseEditorDialog) return this.caseEditorDialog.render();
     if (this.rowDetailsDialog) return this.rowDetailsDialog.render();
     if (this.oncallTextDialog) return this.oncallTextDialog.render();

@@ -3,7 +3,7 @@
 // comments.js (draft comments and the review message), feedback.js (sending to a busy agent, new blocks),
 // editor.js (Open in editor), commit.js (Commit staged).
 // Pure, so tests/ can load it without Herdr.
-export { parseDiff, filterFiles, filterPaths, countBlocks, toHunkRange } from "./diff.js";
+export { parseDiff, filterFiles, filterPaths, countBlocks } from "./diff.js";
 export { nextAgent, readEditedFiles, EDIT_CALL } from "./agent.js";
 export { toBlockPatch, toUndoPatch, toFilesPatch, needsRejectConfirm } from "./blocks.js";
 export { lexLines, getSyntaxColors, getRowTokens, shouldColorFile, toFileDiffKey, MAX_SOURCE_BYTES } from "./syntax.js";

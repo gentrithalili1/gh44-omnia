@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   parseDiff, filterFiles, filterPaths, readEditedFiles, nextAgent, countBlocks, needsRejectConfirm, toAnchor, isOutdated, placeDrafts, toRowKey,
   toReviewMessage, pickReviewSend, settleReviewSend, getSendStep, restoreReview, toBlockKey, findNewBlocks, getReviewBadge,
-  locateAnchor, pickEditor, toOpenCommand, getEditorLabel, readEditorEnv, getOpenLine, toCommitMessage, toTicketId, toOpenPrSend, toHunkRange,
+  locateAnchor, pickEditor, toOpenCommand, getEditorLabel, readEditorEnv, getOpenLine, toCommitMessage, toTicketId, toOpenPrSend,
 } from "../gh44-omnia/mods/gh44-omnia/review/state.js";
 
 // Recorded with git in a repo of three tracked files and one new one: app.js has one hunk with two
@@ -28,15 +28,6 @@ test("a recorded diff parses into files, hunks and change blocks: a hunk with tw
   assert.deepEqual(files[3].blocks.map((b) => [b.oldLines, b.newLines]), [[[], ["new", "file"]]]);
   assert.equal(countBlocks(files), 5);
   assert.deepEqual(parseDiff(""), []);
-});
-
-test("a hunk header reads as its new-side line range: L35–42, one line as L35, a delete-only hunk where its lines were", () => {
-  /** @param {string} header */
-  const range = (header) => toHunkRange({ header, symbol: "", rows: [] });
-  assert.equal(range("@@ -35,6 +35,8 @@ interface Props {"), "L35–42");
-  assert.equal(range("@@ -3 +3 @@"), "L3");
-  assert.equal(range("@@ -10,2 +9,0 @@"), "L10");
-  assert.equal(range("not a hunk"), "not a hunk");
 });
 
 test("refreshing with a new edit elsewhere keeps every untouched block's id, so the list and its scroll stay put", () => {

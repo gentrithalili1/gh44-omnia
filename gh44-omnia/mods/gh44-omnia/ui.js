@@ -1,6 +1,6 @@
 // Look pieces the panel and its settings view share.
 import { div } from "gpui-kit";
-import { theme } from "herdr";
+import { theme, fonts, settings } from "herdr";
 
 /** @param {string} name */
 export const icon = (name) => `mods/gh44-omnia/icons/${name}.svg`;
@@ -20,8 +20,18 @@ export const themeColors = () => Object.fromEntries(Object.entries(theme()).filt
 export const NOTHING_MATCHES = "Nothing matches";
 export const CLEAR_FILTERS = "Clear filters";
 
-// PR numbers in the terminal's font.
-export const MONO_FONT = "Lilex";
+// Code and PR numbers in Lilex, Zed's code font. GPUI swaps a missing family for the UI's sans, so
+// without Lilex installed it falls back to the terminal's font, then Menlo.
+const PREFERRED_MONO_FONTS = ["Lilex", "Lilex Nerd Font"];
+const FALLBACK_MONO_FONT = "Menlo";
+/** @returns {string} */
+const pickMonoFont = () => {
+  const installed = new Set(fonts());
+  const terminalFont = settings().font_family;
+  const candidates = [...PREFERRED_MONO_FONTS, ...(typeof terminalFont === "string" ? [terminalFont] : [])];
+  return candidates.find((name) => installed.has(name)) ?? FALLBACK_MONO_FONT;
+};
+export const MONO_FONT = pickMonoFont();
 // Side space of the panel's header, search and list.
 export const GUTTER = 14;
 // The working spinner and its turn period.

@@ -19,6 +19,7 @@ import {
   NOISE_COLOR,
   getChipColors,
   getDividerText,
+  getClosingHalves,
   getHalvesAbove,
   getHalvesBelow,
   formatDuration,
@@ -76,9 +77,6 @@ const formatClock = (ms: number) => {
   }
 }
 
-// The file as last read, so a poll that finds it unchanged does nothing.
-let settingsText: string | null = null
-let settingsMtime = -1
 // Set at session start: hub/agent-session.json in the Herdr app's folder.
 let settingsPath = ''
 // The engine's spinner word as its line last drew it ("Baking…"), for the loading row under the prompt.
@@ -91,13 +89,10 @@ let keptClaims = 0
 // Takes $ alone: the mod engine refuses $ inside an object.
 async function loadSettings($: EngineInterface) {
   try {
-    const { mtimeMs } = await $.fs.stat(settingsPath)
-    if (mtimeMs === settingsMtime) return
-    settingsMtime = mtimeMs
-    const text = await $.fs.read(settingsPath)
-    if (text === settingsText) return
-    settingsText = text
-    await update($, settingsAtom, () => parseSettingsFile(text))
+    // Compared with the state, not with the last read: /clear starts the state over at the defaults.
+    const settings = parseSettingsFile(await $.fs.read(settingsPath))
+    const shown = await read($, settingsAtom)
+    if (JSON.stringify(settings) !== JSON.stringify(shown)) await update($, settingsAtom, () => settings)
   } catch {
     // No file yet, or it is being written: keep what is shown.
   }
@@ -136,7 +131,7 @@ type Ui = ReturnType<EngineInterface['ui']['resolve']>
 type Node = ReturnType<Ui['Box']>
 
 // One band row: the edge column when the block has an edge, then the band with the text inset.
-// The edge spans every row the band takes, as a CSS border-left would.
+// The edge spans every row the band takes, over the band's color, as a CSS border-left would.
 const bandRow = ({ ui, edge, background, paddingBottom, children }: {
   ui: Ui
   edge: string | null
@@ -148,7 +143,7 @@ const bandRow = ({ ui, edge, background, paddingBottom, children }: {
   return (
     <Box marginRight={BAND_GAP} flexDirection="row">
       {edge ? (
-        <Box width={1} flexShrink={0}>
+        <Box width={1} flexShrink={0} backgroundColor={background ?? undefined}>
           <Box position="absolute" top={0} bottom={0} left={0} width={1} overflow="hidden">
             <Text color={edge}>{EDGE_GLYPH.repeat(FILL_WIDTH)}</Text>
           </Box>
@@ -311,7 +306,7 @@ export const register: Register = on => {
     })
     const turnRow = ({ band, edge, row }: { band: string | null; edge: string | null; row: Node }) => (
       <Box flexDirection="column" width="100%">
-        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge }) })}
+        {halfRows({ ui, halves: getHalvesAbove({ gap: s.gap, band, edge, replyBand: replyBg }) })}
         {row}
         {halfRows({
           ui,
@@ -516,11 +511,14 @@ export const register: Register = on => {
     ) : null
     const replyBg = getReplyBackground(s)
     const edge = getReplyEdge(s)
-    // The last row of the reply band, then a half row that closes it, its edge included.
+    // The last row of the reply band, then its closing padding, its edge included.
     const row = (children: Node[]) => (
       <Box flexDirection="column" width="100%">
         {bandRow({ ui, edge, background: replyBg, paddingBottom: 0, children })}
-        {replyBg ? halfRows({ ui, halves: [{ band: replyBg, edge }, { band: null, edge: null }] }) : null}
+        {halfRows({
+          ui,
+          halves: getClosingHalves({ gap: s.gap, band: getPromptBackground(s), replyBand: replyBg, replyEdge: edge }),
+        })}
       </Box>
     )
 

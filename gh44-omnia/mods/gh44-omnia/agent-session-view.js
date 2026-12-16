@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify } from "herdr";
 import { bay, controlRow, selectButton, segmented, listTag } from "./controls.js";
 import {
-  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption,
+  SETTING_GROUPS, PALETTE, PRESETS, PRESET_IDS, getDefaultSettings, getPresetId, getPresetSettings, setSetting, isColorShown, getOption, getRowOptions,
   getColorHex, getSettingsPath, parseSettingsFile, formatSettingsFile,
 } from "./agent-session.js";
 
@@ -18,7 +18,6 @@ import {
 const SELECT_STORE_PREFIX = "omnia.agentSessionSelect.";
 const CUSTOM_LABEL = "Custom mix";
 const INTRO = "How Claude Code draws the conversation in Herdr panes: prompt and reply bands, a divider after each turn, chips for child reports. Durations, tool summaries and background-command lines are always dimmed.";
-const MOD_HELP = "Drawn by the gh44-conversation Claude Code mod, which setup.sh installs. Open Claude panes update within 2 seconds.";
 const COLOR_TITLE = "Color";
 
 // A color option leads with its dot; a marker option with its glyph, in the row's color.
@@ -97,7 +96,7 @@ export class AgentSessionView {
       })
       : segmented({
         id: `agent-session-${id}`, picked: String(s[row.key]),
-        options: row.options.map((o) => ({ id: String(o.value), label: o.label })),
+        options: getRowOptions({ settings: s, row }).map((o) => ({ id: String(o.value), label: o.label })),
         onPick: (value) => this.set({ key: row.key, value: row.options.find((o) => String(o.value) === value)?.value }),
       });
     if (!colorKey || !isColorShown({ settings: s, row })) return main;
@@ -112,7 +111,7 @@ export class AgentSessionView {
       bay({
         title: "Agent session", description: INTRO,
         children: [controlRow({
-          id: "agent-session-preset", label: "Preset", help: MOD_HELP,
+          id: "agent-session-preset", label: "Preset", help: null,
           control: h_flex().gap(6).items_center()
             .when(presetId === "custom", (el) => el.child(listTag({ kind: "repo", text: CUSTOM_LABEL, isDim: true })))
             .child(segmented({

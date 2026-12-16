@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getDefaultSettings, getPresetId, getPresetSettings, sanitizeSettings, setSetting, parseSettingsFile, formatSettingsFile,
-  getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, SETTING_GROUPS, PRESET_IDS,
+  getPromptBackground, getReplyBackground, mixColors, isColorShown, formatLines, getSettingsPath, getRowOptions, SETTING_GROUPS, PRESET_IDS,
 } from "../gh44-omnia/mods/gh44-omnia/agent-session.js";
 import {
-  unwrapMessage, parseChildReport, getChipColors, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
+  unwrapMessage, parseChildReport, getChipColors, getClosingHalves, getHalvesAbove, getHalvesBelow, getEdgeCell, packHalves, getToolSummary, getDividerText, formatDuration,
 } from "../gh44-omnia/claude-mods/gh44-conversation/hooks/conversation.js";
 import { CLAUDE_COPIES } from "../tools/sync-shared.mjs";
 
@@ -43,6 +43,19 @@ test("unknown keys and values fall back to the defaults; a bad value is not set"
   assert.equal(setSetting({ settings, key: "promptGap", value: 1.5 }).promptGap, 1.5);
 });
 
+test("with no background a half-line gap can't show: whole lines only, and a half rounds up", () => {
+  const spacing = SETTING_GROUPS.flatMap((g) => g.rows).find((r) => r.key === "gap");
+  const balanced = getPresetSettings("balanced");
+  assert.equal(getRowOptions({ settings: balanced, row: spacing }).length, 7);
+  const bare = setSetting({ settings: { ...balanced, gap: 1.5, promptGap: 0.5 }, key: "tint", value: "none" });
+  assert.equal(bare.gap, 1.5);
+  const none = setSetting({ settings: bare, key: "promptBg", value: "none" });
+  assert.deepEqual([none.gap, none.promptGap], [2, 1]);
+  assert.deepEqual(getRowOptions({ settings: none, row: spacing }).map((o) => o.value), [0, 1, 2, 3]);
+  assert.equal(sanitizeSettings({ ...none, gap: 2.5 }).gap, 3);
+  for (const id of PRESET_IDS) assert.deepEqual(sanitizeSettings(getPresetSettings(id)), getPresetSettings(id), id);
+});
+
 test("the settings file round-trips, and a missing or broken file reads as the defaults", () => {
   const clear = getPresetSettings("clear");
   assert.deepEqual(parseSettingsFile(formatSettingsFile(clear)), clear);
@@ -57,8 +70,8 @@ test("bands: none draws nothing, faint and soft are fixed, accent tint mixes the
   assert.equal(getPromptBackground(quiet), null);
   assert.equal(getReplyBackground(quiet), null);
   const balanced = getPresetSettings("balanced");
-  assert.equal(getPromptBackground(balanced), "#232323");
-  assert.equal(getReplyBackground(balanced), "#1a1a1a");
+  assert.equal(getPromptBackground(balanced), "#18191b");
+  assert.equal(getReplyBackground(balanced), "#18191b");
   assert.equal(getPromptBackground(getPresetSettings("clear")), mixColors({ color: "#6fa8f7", base: "#141414", share: 0.17 }));
   assert.equal(getReplyBackground({ ...balanced, tint: "accent", replyColor: "violet" }), mixColors({ color: "#a993f5", base: "#141414", share: 0.07 }));
   assert.equal(mixColors({ color: "#ffffff", base: "#000000", share: 0.5 }), "#808080");
@@ -83,18 +96,38 @@ test("the chip takes its status color, or the one color picked", () => {
   assert.equal(getChipColors({ chip: "single", chipHex: "#4fc1c9", status: "blocked" }).background, "#4fc1c9");
 });
 
-test("half a line is a half-block row in the band it touches, else a whole blank row", () => {
+test("every half step of a gap shows: a band's padding takes the odd half, else it rounds up", () => {
   const P = { band: "#p", edge: null };
   const R = { band: "#r", edge: null };
   const BLANK = { band: null, edge: null };
-  // Above: gap halves, then the band's top padding; an odd count gets a blank half on top.
-  assert.deepEqual(getHalvesAbove({ gap: 1, band: "#p", edge: null }), [BLANK, BLANK, BLANK, P]);
-  assert.deepEqual(getHalvesAbove({ gap: 1, band: null, edge: null }), [BLANK, BLANK]);
-  assert.deepEqual(getHalvesAbove({ gap: 0, band: null, edge: null }), []);
-  // Below: band padding, the prompt-to-reply gap, then the reply band's top padding.
-  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, BLANK, R]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 0, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, R]);
-  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
+  /** @param {{ band: string | null }[]} halves */
+  const blanks = (halves) => halves.filter((half) => half.band === null).length;
+  const steps = [0, 0.5, 1, 1.5, 2, 2.5, 3];
+  for (const band of ["#p", null]) {
+    for (const replyBand of ["#r", null]) {
+      for (const gap of steps) {
+        const below = getHalvesBelow({ promptGap: gap, band, edge: null, replyBand, replyEdge: null });
+        const closing = getClosingHalves({ gap, band, replyBand, replyEdge: null });
+        const above = getHalvesAbove({ gap, band, edge: null, replyBand });
+        const expected = band || replyBand ? gap * 2 : Math.ceil(gap) * 2;
+        assert.equal(below.length % 2, 0);
+        assert.equal(closing.length % 2, 0);
+        assert.equal(above.length % 2, 0);
+        assert.equal(blanks(below), expected, `prompt to reply ${gap} ${band} ${replyBand}`);
+        // A turn's closing padding needs a reply band, so between turns starts after its first half.
+        if (gap > 0 || !band || !replyBand) assert.equal(blanks(closing) + blanks(above), expected, `between turns ${gap} ${band} ${replyBand}`);
+      }
+    }
+  }
+  // The band after the gap takes the odd half: the reply below a prompt, the prompt between turns.
+  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, R, R]);
+  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: "#p", edge: null, replyBand: "#r", replyEdge: null }), [P, BLANK, BLANK, R]);
+  assert.deepEqual(getHalvesBelow({ promptGap: 1, band: "#p", edge: null, replyBand: null, replyEdge: null }), [P, P, BLANK, BLANK]);
+  assert.deepEqual(getClosingHalves({ gap: 1, band: "#p", replyBand: "#r", replyEdge: null }), [R, BLANK]);
+  assert.deepEqual(getHalvesAbove({ gap: 1, band: "#p", edge: null, replyBand: "#r" }), [BLANK, P]);
+  assert.deepEqual(getClosingHalves({ gap: 1.5, band: "#p", replyBand: "#r", replyEdge: null }), [R, R]);
+  assert.deepEqual(getHalvesAbove({ gap: 1.5, band: "#p", edge: null, replyBand: "#r" }), [BLANK, BLANK, BLANK, P]);
+  assert.deepEqual(getHalvesBelow({ promptGap: 0.5, band: null, edge: null, replyBand: null, replyEdge: null }), [BLANK, BLANK]);
   assert.deepEqual(packHalves([P, BLANK, BLANK, R]), [
     { glyph: "▀", color: "#p", background: null, edgeCell: null },
     { glyph: "▄", color: "#r", background: null, edgeCell: null },
@@ -103,7 +136,8 @@ test("half a line is a half-block row in the band it touches, else a whole blank
   // An edge is a right-half bar in each half of an edged block; a half without one shows its band.
   assert.deepEqual(getEdgeCell({ top: BLANK, bottom: { band: "#p", edge: "#e" } }), { glyph: "▗", color: "#e", background: null });
   assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: R }), { glyph: "▝", color: "#e", background: "#r" });
-  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#p", edge: "#e" } }), { glyph: "▐", color: "#e", background: null });
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#r", edge: "#f" } }), { glyph: "▗", color: "#f", background: "#p" });
+  assert.deepEqual(getEdgeCell({ top: { band: "#p", edge: "#e" }, bottom: { band: "#p", edge: "#e" } }), { glyph: "▐", color: "#e", background: "#p" });
   assert.equal(getEdgeCell({ top: P, bottom: R }), null);
 });
 

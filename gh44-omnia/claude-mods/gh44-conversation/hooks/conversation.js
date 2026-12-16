@@ -48,28 +48,52 @@ const BLANK_HALF = { band: null, edge: null };
 /** @param {{ count: number }} params @returns {Half[]} */
 const blankHalves = ({ count }) => Array.from({ length: Math.round(count) }, () => BLANK_HALF);
 
-// Above a prompt: the gap between turns, then the prompt band's top padding. An odd count gets one
-// more blank half at the top, so the prompt starts on a whole row.
-/** @param {{ gap: number, band: string | null, edge: string | null }} params @returns {Half[]} */
-export const getHalvesAbove = ({ gap, band, edge }) => {
-  const halves = [...blankHalves({ count: gap * 2 }), ...(band ? [{ band, edge }] : [])];
-  return halves.length % 2 ? [BLANK_HALF, ...halves] : halves;
+// A gap of half rows sits between two whole-row edges. When its halves and the bands' padding halves
+// beside it come to an odd count, the band after the gap gets one more padding half (else the one
+// before it), so every half step of the gap shows. With no band beside it a half gap can't be drawn
+// and rounds up.
+/** @param {{ before: Half | null, count: number, after: Half | null }} params @returns {Half[]} */
+const joinHalves = ({ before, count, after }) => {
+  const head = before ? [before] : [];
+  const gap = blankHalves({ count });
+  const tail = after ? [after] : [];
+  if ((head.length + gap.length + tail.length) % 2 === 0) return [...head, ...gap, ...tail];
+  if (after) return [...head, ...gap, after, after];
+  if (before) return [before, before, ...gap];
+  return [BLANK_HALF, ...gap];
 };
 
+// After a reply band's last row: its bottom padding half, then the gap's first half when that leaves
+// an even count for the next prompt; else a second padding half.
+/** @param {{ gap: number, band: string | null, replyBand: string | null }} params */
+const isClosingGap = ({ gap, band, replyBand }) => replyBand !== null && Math.round(gap * 2) % 2 === (band ? 0 : 1) && gap > 0;
+
+/** @param {{ gap: number, band: string | null, replyBand: string | null, replyEdge: string | null }} params @returns {Half[]} */
+export const getClosingHalves = ({ gap, band, replyBand, replyEdge }) => {
+  if (replyBand === null) return [];
+  const padding = { band: replyBand, edge: replyEdge };
+  return [padding, isClosingGap({ gap, band, replyBand }) ? BLANK_HALF : padding];
+};
+
+// Above a prompt: the rest of the gap between turns, then the prompt band's top padding.
+/** @param {{ gap: number, band: string | null, edge: string | null, replyBand: string | null }} params @returns {Half[]} */
+export const getHalvesAbove = ({ gap, band, edge, replyBand }) => joinHalves({
+  before: null,
+  count: Math.round(gap * 2) - (isClosingGap({ gap, band, replyBand }) ? 1 : 0),
+  after: band ? { band, edge } : null,
+});
+
 // Below a prompt: the band's bottom padding, the prompt-to-reply gap, then the reply band's top
-// padding, so the gap comes before whatever row follows (a tool row or the reply). An odd count
-// gets one more blank half in the gap.
+// padding, so the gap comes before whatever row follows (a tool row or the reply).
 /**
  * @param {{ promptGap: number, band: string | null, edge: string | null, replyBand: string | null, replyEdge: string | null }} params
  * @returns {Half[]}
  */
-export const getHalvesBelow = ({ promptGap, band, edge, replyBand, replyEdge }) => {
-  const top = band ? [{ band, edge }] : [];
-  const gap = blankHalves({ count: promptGap * 2 });
-  const bottom = replyBand ? [{ band: replyBand, edge: replyEdge }] : [];
-  const isOdd = (top.length + gap.length + bottom.length) % 2 === 1;
-  return [...top, ...gap, ...(isOdd ? [BLANK_HALF] : []), ...bottom];
-};
+export const getHalvesBelow = ({ promptGap, band, edge, replyBand, replyEdge }) => joinHalves({
+  before: band ? { band, edge } : null,
+  count: Math.round(promptGap * 2),
+  after: replyBand ? { band: replyBand, edge: replyEdge } : null,
+});
 
 /** @param {{ top: string | null, bottom: string | null }} params @returns {Cell} */
 const getHalfCell = ({ top, bottom }) => {
@@ -78,13 +102,16 @@ const getHalfCell = ({ top, bottom }) => {
   return { glyph: "▀", color: top, background: bottom };
 };
 
-// The edge column's cell: a right-half bar in each half whose block has an edge, flush against
-// the band. A half without one shows its band, so a block without an edge still reaches column 0.
+// The edge column's cell: the bar in the right half of each half whose block has an edge, over its
+// band, as beside the band's rows. A cell holds two colors, so at a cap the other half's color fills
+// the rest of the cell (a quarter notch at the band's outer corner, never a sliver of another color
+// beside the bar). Where two blocks' edges of different colors meet in one cell, the lower block's
+// edge wins and the upper one stops half a row short.
 /** @param {{ top: Half, bottom: Half }} params @returns {Cell | null} */
 export const getEdgeCell = ({ top, bottom }) => {
   if (top.edge === null && bottom.edge === null) return null;
-  if (top.edge !== null && bottom.edge !== null) return { glyph: "▐", color: top.edge, background: null };
-  if (top.edge !== null) return { glyph: "▝", color: top.edge, background: bottom.band };
+  if (bottom.edge === null) return { glyph: "▝", color: top.edge, background: bottom.band };
+  if (top.edge === bottom.edge && top.band === bottom.band) return { glyph: "▐", color: bottom.edge, background: bottom.band };
   return { glyph: "▗", color: bottom.edge, background: top.band };
 };
 

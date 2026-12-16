@@ -11,7 +11,8 @@ export function getChipColors(params: { chip: 'single' | 'status'; chipHex: stri
 export type Half = { band: string | null; edge: string | null }
 export type Cell = { glyph: string; color: string | null; background: string | null }
 export type HalfRow = Cell & { edgeCell: Cell | null }
-export function getHalvesAbove(params: { gap: number; band: string | null; edge: string | null }): Half[]
+export function getClosingHalves(params: { gap: number; band: string | null; replyBand: string | null; replyEdge: string | null }): Half[]
+export function getHalvesAbove(params: { gap: number; band: string | null; edge: string | null; replyBand: string | null }): Half[]
 export function getHalvesBelow(params: {
   promptGap: number
   band: string | null

@@ -75,6 +75,7 @@ const BACKGROUNDS = [
 const ON_OFF = [{ value: "off", label: "Off" }, { value: "on", label: "On" }];
 /** @param {number} n */
 export const formatLines = (n) => `${Math.floor(n) || (n % 1 ? "" : "0")}${n % 1 ? "½" : ""}`;
+const LINES_UNIT = "lines";
 /** @param {number[]} steps @returns {SettingOption[]} */
 const lineOptions = (steps) => steps.map((n) => ({ value: n, label: formatLines(n) }));
 
@@ -96,15 +97,15 @@ export const SETTING_GROUPS = [
     { key: "chip", label: "Chip", options: [{ value: "single", label: "One color" }, { value: "status", label: "By status" }], colorKey: "chipColor", colorWhen: "single" },
   ] },
   { name: "Spacing", rows: [
-    { key: "promptGap", label: "Prompt to reply", options: lineOptions([0, 0.5, 1, 1.5]), unit: "lines" },
-    { key: "gap", label: "Between turns", options: lineOptions([0, 0.5, 1, 1.5, 2, 2.5, 3]), unit: "lines" },
+    { key: "promptGap", label: "Prompt to reply", options: lineOptions([0, 0.5, 1, 1.5]), unit: LINES_UNIT },
+    { key: "gap", label: "Between turns", options: lineOptions([0, 0.5, 1, 1.5, 2, 2.5, 3]), unit: LINES_UNIT },
   ] },
 ];
 const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
-  quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 1.5 } },
+  quiet: { name: "Quiet", settings: { tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal", reply: "dot", replyColor: "neutral", replyEdge: "off", promptGap: 1, gap: 2 } },
   balanced: { name: "Balanced", settings: { tint: "faint", promptBg: "faint", promptEdge: "off", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal", reply: "dot", replyColor: "slate", replyEdge: "off", promptGap: 0.5, gap: 1 } },
   clear: { name: "Clear", settings: { tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal", reply: "diamond", replyColor: "violet", replyEdge: "off", promptGap: 0.5, gap: 1 } },
 };
@@ -142,11 +143,22 @@ const isValid = (value, key) => {
 export const sanitizeSettings = (saved) => {
   const defaults = getDefaultSettings();
   const from = saved && typeof saved === "object" ? /** @type {Record<string, unknown>} */ (saved) : {};
-  return /** @type {AgentSessionSettings} */ (Object.fromEntries(SETTING_KEYS.map((key) => [key, isValid(from[key], key) ? from[key] : defaults[key]])));
+  return fitSpacing(/** @type {AgentSessionSettings} */ (Object.fromEntries(SETTING_KEYS.map((key) => [key, isValid(from[key], key) ? from[key] : defaults[key]]))));
 };
 
+// A half-row gap is drawn with a band's color beside it. With no prompt or reply background there is
+// none, so the spacing rows offer whole lines only and a half step rounds up.
+/** @param {AgentSessionSettings} settings */
+const hasBand = (settings) => settings.promptBg !== "none" || settings.tint !== "none";
+
+/** @param {AgentSessionSettings} settings @returns {AgentSessionSettings} */
+const fitSpacing = (settings) => (hasBand(settings) ? settings : { ...settings, promptGap: Math.ceil(settings.promptGap), gap: Math.ceil(settings.gap) });
+
+/** @param {{ settings: AgentSessionSettings, row: SettingRow }} params @returns {SettingOption[]} */
+export const getRowOptions = ({ settings, row }) => (row.unit === LINES_UNIT && !hasBand(settings) ? row.options.filter((o) => Number.isInteger(o.value)) : row.options);
+
 /** @param {{ settings: AgentSessionSettings, key: keyof AgentSessionSettings, value: unknown }} params @returns {AgentSessionSettings} */
-export const setSetting = ({ settings, key, value }) => (isValid(value, key) ? { ...settings, [key]: value } : settings);
+export const setSetting = ({ settings, key, value }) => (isValid(value, key) ? fitSpacing({ ...settings, [key]: value }) : settings);
 
 /** @param {PresetId} id @returns {AgentSessionSettings} */
 export const getPresetSettings = (id) => ({ ...PRESETS[id].settings });
@@ -175,9 +187,9 @@ export const getOption = ({ options, value }) => options.find((o) => o.value ===
 export const getColorHex = (value) => /** @type {string} */ (getOption({ options: PALETTE, value }).hex);
 
 // Band colors, tuned for a dark terminal (#101114 to #151515).
-// Neutral grays, no hue: the prompt band sits a step lighter than the reply tint at the same level.
-const PROMPT_BACKGROUNDS = { faint: "#232323", soft: "#2c2c2c" };
-const REPLY_BACKGROUNDS = { faint: "#1a1a1a", soft: "#212121" };
+// The design page's neutral grays, one pair for both bands: prompt and reply differ by marker, edge
+// and accent tint.
+const BAND_GRAYS = { faint: "#18191b", soft: "#1e2023" };
 const ACCENT_BASE = "#141414";
 const PROMPT_ACCENT_SHARE = 0.17;
 const REPLY_ACCENT_SHARE = 0.07;
@@ -208,6 +220,6 @@ const getBand = ({ background, fixed, color, share }) => {
 };
 
 /** @param {AgentSessionSettings} s @returns {string | null} */
-export const getPromptBackground = (s) => getBand({ background: s.promptBg, fixed: PROMPT_BACKGROUNDS, color: s.color, share: PROMPT_ACCENT_SHARE });
+export const getPromptBackground = (s) => getBand({ background: s.promptBg, fixed: BAND_GRAYS, color: s.color, share: PROMPT_ACCENT_SHARE });
 /** @param {AgentSessionSettings} s @returns {string | null} */
-export const getReplyBackground = (s) => getBand({ background: s.tint, fixed: REPLY_BACKGROUNDS, color: s.replyColor, share: REPLY_ACCENT_SHARE });
+export const getReplyBackground = (s) => getBand({ background: s.tint, fixed: BAND_GRAYS, color: s.replyColor, share: REPLY_ACCENT_SHARE });

@@ -60,7 +60,7 @@ const SECTIONS = [
 // The Settings dialog (the Omnia mod opened as a dialog, props().dialog === SETTINGS_DIALOG): from the panel's ⚙
 // or a command. Its last section is kept in shared() so it opens there again.
 export const SETTINGS_DIALOG = "settings";
-const SETTINGS_DIALOG_SIZE = { width: 760, height: 560 };
+const SETTINGS_DIALOG_SIZE = { width: 900, height: 680 };
 const SECTION_STORE = "omnia.settingsSection";
 const SETTINGS_RAIL_WIDTH = 180;
 // repo: the panel's focused repo ({ id, folder }), so the dialog offers that repo's own skills.

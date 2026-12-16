@@ -410,12 +410,14 @@ export const register: Register = on => {
     }
     const s = await read($, settingsAtom)
     const summary = e.props.isActive || e.props.isCallsOnly === false ? null : getToolSummary(e.props.calls)
-    // A running or failed group keeps the engine's rows, inside the reply band.
+    // A running or failed group keeps the engine's rows, inside the reply band. While it runs it is the
+    // block's last row: a padding row closes the block, as the divider's does once the reply ends.
     if (summary === null) {
       return bandRow({
         ui: $.ui.resolve(e),
         edge: getReplyEdge(s),
         background: getReplyBackground(s),
+        paddingBottom: e.props.isActive ? BAND_PADDING : 0,
         children: [await next(e)],
       })
     }
@@ -465,13 +467,20 @@ export const register: Register = on => {
     })
   })
 
-  // A running tool's (ctrl+b to run in background) line, inside the reply block under its call.
+  // A running tool's (ctrl+b to run in background) line, inside the reply block under its call: the
+  // block's last row while the call runs, so a padding row closes the block. An empty one draws nothing.
   on('ui.render', { component: 'ToolProgress' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
       return next(e)
     }
     const s = await read($, settingsAtom)
-    return bandRow({ ui: $.ui.resolve(e), edge: getReplyEdge(s), background: getReplyBackground(s), children: [await next(e)] })
+    return bandRow({
+      ui: $.ui.resolve(e),
+      edge: getReplyEdge(s),
+      background: getReplyBackground(s),
+      paddingBottom: e.props.hint ? BAND_PADDING : 0,
+      children: [await next(e)],
+    })
   })
 
   // The engine's line above the input while a turn runs. Until the reply's first text it stays empty:

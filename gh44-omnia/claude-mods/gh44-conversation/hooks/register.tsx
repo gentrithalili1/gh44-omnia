@@ -432,7 +432,7 @@ export const register: Register = on => {
     // While nothing follows it in the transcript it is the block's last row: a padding row closes it.
     const pendingRow = (
       <Box flexDirection="column" width="100%">
-        {turn.stream ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow}
+        {turn.stream && turn.tail === null ? replyRow({ ui, s, text: turn.stream, isFirst: true }) : loadingRow}
         {turn.tail === null ? closingRow({ ui, s }) : null}
       </Box>
     )
@@ -628,11 +628,18 @@ export const register: Register = on => {
     const turn = await read($, turnAtom)
     const now = await $.clock.now()
     const { Box, Text } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
     if (turn.startedAt !== null && !turn.hasText) {
-      return <Box height={0} />
+      // The reply's first text after its tool rows streams under them; the loading row stays on top.
+      if (!turn.stream || turn.tail === null) return <Box height={0} />
+      return (
+        <Box flexDirection="column" width="100%">
+          {replyRow({ ui, s, text: turn.stream, isFirst: true, paddingTop: 0 })}
+          {closingRow({ ui, s })}
+        </Box>
+      )
     }
 
-    const ui = $.ui.resolve(e)
     const loading = getLoadingParts({ s, turn, now, word })
     return (
       <Box flexDirection="column" width="100%">

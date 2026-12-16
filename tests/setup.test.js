@@ -30,6 +30,17 @@ esac
 exit 0
 `;
 
+// A stand-in for Claude Code's plugin commands: logs each call; a marketplace added is listed after.
+const CLAUDE_STUB = `#!/usr/bin/env bash
+echo "$*" >> "$HOME/claude.log"
+case "$1 $2 $3" in
+  "plugin marketplace list") [ -f "$HOME/marketplace.json" ] && cat "$HOME/marketplace.json" || echo '[]' ;;
+  "plugin marketplace add") echo '[{"name":"gh44-omnia","source":"directory","path":"'"$4"'"}]' > "$HOME/marketplace.json" ;;
+  "plugin list --json") echo '[]' ;;
+esac
+exit 0
+`;
+
 const STATE = { tabs: { github: true, linear: true, oncall: false }, skills: { github: ["gh44-code-review"], linear: ["gh44-plan"] }, sidebar: true };
 
 /** @param {{ keys?: object, skills?: string[], blockingMod?: string }} params */
@@ -39,6 +50,7 @@ const makeHome = ({ keys, skills = [], blockingMod } = {}) => {
   const bin = join(root, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "herdr-app"), HERDR_STUB, { mode: 0o755 });
+  writeFileSync(join(bin, "claude"), CLAUDE_STUB, { mode: 0o755 });
   writeFileSync(join(root, "state.json"), JSON.stringify(STATE));
   mkdirSync(join(appHome, "mods"), { recursive: true });
   if (keys) writeFileSync(join(appHome, "keys.json"), JSON.stringify(keys));
@@ -226,6 +238,33 @@ test("uninstall removes the rules hook and keeps every other hook", () => {
   const r = spawnSync("bash", [UNINSTALL_FILE], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(sessionStartCommands(settings), [["their-hook"]]);
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+/** @param {ReturnType<typeof makeHome>} home */
+const readClaudeLog = (home) => readFileSync(join(home.root, "claude.log"), "utf8").trim().split("\n");
+
+test("setup adds Omnia's Claude marketplace from its copy once and installs gh44-conversation; uninstall removes both", () => {
+  const home = makeHome();
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  const copy = join(home.root, ".local", "share", "gh44-omnia", "claude-mods");
+  assert.ok(existsSync(join(copy, "gh44-conversation", "hooks", "register.tsx")));
+  assert.ok(readClaudeLog(home).includes(`plugin marketplace add ${copy}`));
+  assert.ok(readClaudeLog(home).includes("plugin install gh44-conversation@gh44-omnia --scope user"));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  assert.equal(readClaudeLog(home).filter((line) => line.startsWith("plugin marketplace add")).length, 1, "the same folder is not added again");
+  assert.equal(runUninstall(home).status, 0);
+  assert.ok(readClaudeLog(home).includes("plugin uninstall gh44-conversation@gh44-omnia"));
+  assert.ok(readClaudeLog(home).includes("plugin marketplace remove gh44-omnia"));
+  rmSync(home.root, { recursive: true, force: true });
+});
+
+test("a gh44-omnia marketplace from another folder is replaced by this one", () => {
+  const home = makeHome();
+  writeFileSync(join(home.root, "marketplace.json"), JSON.stringify([{ name: "gh44-omnia", source: "directory", path: "/old/claude-mods" }]));
+  assert.equal(runSetup({ home, args: ["--yes"] }).status, 0);
+  const log = readClaudeLog(home);
+  assert.ok(log.indexOf("plugin marketplace remove gh44-omnia") < log.findIndex((line) => line.startsWith("plugin marketplace add")));
   rmSync(home.root, { recursive: true, force: true });
 });
 

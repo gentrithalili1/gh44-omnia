@@ -62,6 +62,12 @@ for target in "$RULES_HOME"/omnia-*.md; do
   fi
 done
 echo "rules: removed"
+# Omnia's Claude Code mods and their folder marketplace.
+if command -v claude > /dev/null 2>&1; then
+  claude plugin uninstall gh44-conversation@gh44-omnia > /dev/null 2>&1 || true
+  claude plugin marketplace remove gh44-omnia > /dev/null 2>&1 || true
+  echo "Claude mods: removed"
+fi
 
 # 3. Keys and settings: the copy from before Omnia (.bak-pre-omnia, else the oldest .bak-<stamp>
 # from an older setup), or none for Herdr's defaults. Later backups are Omnia's own copies.

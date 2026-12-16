@@ -1,0 +1,11 @@
+{
+  "name": "gh44-omnia",
+  "owner": { "name": "gh44-omnia" },
+  "plugins": [
+    {
+      "name": "gh44-conversation",
+      "source": "./gh44-conversation",
+      "description": "Agent session: easier to read Claude Code conversations in Herdr panes, set in Omnia's ⚙ › Agent session."
+    }
+  ]
+}

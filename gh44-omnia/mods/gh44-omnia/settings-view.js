@@ -25,7 +25,7 @@ import { getEditorLabel, KNOWN_EDITORS, AUTO_EDITOR } from "./review/state.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES, isSameList,
-  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS, getSavedSection,
+  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS, getSavedSection, SETTINGS_SECTION_IDS,
 } from "./settings.js";
 
 /** @typedef {"general" | "github" | "linear" | "oncall" | "session"} SectionId */
@@ -48,15 +48,18 @@ const SKILL_TABS = [
   { tab: "linear", situations: LINEAR_SITUATIONS },
   { tab: "oncall", situations: ONCALL_SITUATIONS },
 ];
+// Agent session: how Claude Code draws the conversation (agent-session-view.js).
+/** @type {Record<SectionId, { label: string, iconName: string }>} */
+const SECTION_LOOK = {
+  general: { label: "General", iconName: "settings" },
+  session: { label: "Agent session", iconName: "prompt" },
+  github: { label: "GitHub", iconName: "github" },
+  linear: { label: "Linear", iconName: "linear" },
+  oncall: { label: "On-call", iconName: "oncall" },
+};
+// The rail's order is settings.js's section list, so the two cannot drift.
 /** @type {{ id: SectionId, label: string, iconName: string }[]} */
-const SECTIONS = [
-  { id: "general", label: "General", iconName: "settings" },
-  { id: "github", label: "GitHub", iconName: "github" },
-  { id: "linear", label: "Linear", iconName: "linear" },
-  { id: "oncall", label: "On-call", iconName: "oncall" },
-  // How Claude Code draws the conversation (agent-session-view.js).
-  { id: "session", label: "Agent session", iconName: "prompt" },
-];
+const SECTIONS = SETTINGS_SECTION_IDS.map((id) => ({ id: /** @type {SectionId} */ (id), ...SECTION_LOOK[/** @type {SectionId} */ (id)] }));
 // The Settings dialog (the Omnia mod opened as a dialog, props().dialog === SETTINGS_DIALOG): from the panel's ⚙
 // or a command. Its last section is kept in shared() so it opens there again.
 export const SETTINGS_DIALOG = "settings";
@@ -244,6 +247,7 @@ export class SettingsView {
   open({ cx, section, scrollTo = null }) {
     if (section) this.sectionId = section;
     else this.sectionId = /** @type {SectionId} */ (getSavedSection(shared(SECTION_STORE)));
+    setShared(SECTION_STORE, this.sectionId);
     this.scrollTo = scrollTo;
     if (this.sectionId === "oncall") this.oncall.open(cx);
     if (this.sectionId === "session") this.agentSession.load(cx);
@@ -409,8 +413,8 @@ export class SettingsView {
   }
 
   // The dialog: its header, then the section rail beside the picked section's bays. Esc closes it.
-  /** @param {import("gpui-kit").Context} cx */
-  render(cx) {
+  /** @param {{ cx: import("gpui-kit").Context, handle: ReturnType<import("gpui-kit").Context["focus_handle"]> }} params */
+  render({ cx, handle }) {
     const t = theme();
     this.tick(cx);
     const settings = this.getSettings();
@@ -419,6 +423,7 @@ export class SettingsView {
     this.scrollTo = null;
     const section = SECTIONS.find((s) => s.id === this.sectionId);
     return v_flex().id("settings-dialog").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.popover).text_color(t.foreground)
+      .track_focus(handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape" || this.isTyping()) return;
         cx.stop_propagation();
@@ -440,14 +445,14 @@ export class SettingsView {
         return h_flex().id(`settings-section-${section.id}`).h(30).px(10).gap(8).items_center().rounded(6).text_size(12.5).cursor_pointer()
           .when(isOn, (el) => el.bg(t.raised).text_color(t.foreground).font_medium())
           .when(!isOn, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
-          .on_click((_e, cx) => this.pickSection({ id: section.id, cx }))
+          .on_click((_e, cx) => this.handlePickSection({ id: section.id, cx }))
           .child(svg(icon(section.iconName)).size(13).flex_none().text_color(isOn ? t.foreground : t.muted))
           .child(section.label);
       }));
   }
 
   /** @param {{ id: SectionId, cx: import("gpui-kit").Context }} params */
-  pickSection({ id, cx }) {
+  handlePickSection({ id, cx }) {
     this.sectionId = id;
     setShared(SECTION_STORE, id);
     this.keyEditing = null;

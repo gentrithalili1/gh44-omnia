@@ -162,6 +162,9 @@ export default class Hub extends View {
       session.repo = { id: props().repo?.id ?? null, folder: props().repo?.folder ?? null, name: null, skills: null };
       this.settingsView = this.makeSettingsView();
       this.settingsView.open({ cx, section: props().section, scrollTo: props().scrollTo });
+      // The dialog takes the keyboard, so Esc reaches its root.
+      this.dialogHandle = cx.focus_handle();
+      this.dialogHandle.focus();
       return;
     }
     if (props()?.dialog === GH44_DIALOG) {
@@ -336,6 +339,8 @@ export default class Hub extends View {
   }
 
   handleKey(e, cx) {
+    // The Linear key field lives in the hidden settings view: typing there is not a panel key.
+    if (this.settingsView.isTyping()) return;
     // The Review tab's comment box: Esc cancels it, every other key is typing.
     if (this.reviewView.isTyping()) {
       if (e.key === "escape") { this.reviewView.handleEscape(); cx.stop_propagation(); cx.notify(); }
@@ -1141,7 +1146,7 @@ export default class Hub extends View {
   }
 
   render(cx) {
-    if (this.isSettingsDialog) return this.settingsView.render(cx);
+    if (this.isSettingsDialog) return this.settingsView.render({ cx, handle: this.dialogHandle });
     if (this.gh44Dialog) return this.gh44Dialog.render();
     if (this.omniaIconsDialog) return this.omniaIconsDialog.render();
     if (this.reviewDialog) return this.reviewDialog.render();

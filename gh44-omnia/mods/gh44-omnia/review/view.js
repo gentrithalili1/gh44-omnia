@@ -20,6 +20,7 @@ import {
   loadReview, loadSources, applyBlock, watchWorktree, readWorktreeFile, findEditor, openInEditor, findSessionId, commitStaged, undoCommit,
 } from "./client.js";
 import { fileDiff, segmentedPair, commentComposer, draftCard, newPill, getNewColor } from "./diff-view.js";
+import { openReviewDialog, closeReviewDialog } from "./dialog.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
 /** @typedef {import("./state.js").ReviewAgent} ReviewAgent */
@@ -54,7 +55,8 @@ import { fileDiff, segmentedPair, commentComposer, draftCard, newPill, getNewCol
 const EMPTY_ICON = 24;
 // The worktree is read again this often even without a watch event (a missed one, a remote edit).
 const POLL_MS = 10_000;
-const TOOLBAR_HEIGHT = 40;
+const HEADER_HEIGHT = 40;
+const TOOLBAR_HEIGHT = 36;
 const FILE_ROW_HEIGHT = 30;
 const CANT_UNDO = "can't undo, file changed";
 const DECIDED_ROW_HEIGHT = 26;
@@ -63,6 +65,13 @@ const CONFIRM_MS = 4000;
 const CONFIRM_LABEL = "Click again";
 const FILE_BUTTON_SIZE = 22;
 const PATH_NAME_MAX_WIDTH = 260;
+// The name and the branch chip: the name keeps up to its width, the branch gets the rest, never below a stub.
+const AGENT_NAME_MAX_WIDTH = 200;
+const BRANCH_MIN_WIDTH = 72;
+const BRANCH_MAX_WIDTH = 220;
+// The working dot's pulse: there and back, down to this opacity.
+const STATUS_PULSE_MS = 1400;
+const STATUS_PULSE_MIN_OPACITY = 0.35;
 // The send preview and the last sent message scroll past this height.
 const SEND_TEXT_MAX_HEIGHT = 160;
 // The "n new" chip's hover: its blue at about 10%.
@@ -219,14 +228,15 @@ const getStatusText = (info) => {
   }
 };
 
+// The theme's agent-state colors, as the sidebar's agent rows use them; a theme without them gets the palette's.
 /** @param {{ t: Colors, info: import("herdr").AgentInfo | undefined }} params */
 const getStatusColor = ({ t, info }) => {
   if (!info) return t.dim;
   switch (info.status) {
-    case "working": return t.accent;
-    case "blocked": return palette(t).warning;
-    case "done": return palette(t).success;
-    case "idle": return t.dim;
+    case "working": return t.working ?? palette(t).warning;
+    case "blocked": return t.blocked ?? palette(t).danger;
+    case "done": return t.done ?? palette(t).success;
+    case "idle": return t.idle ?? t.dim;
     default: {
       /** @type {never} */
       const unknownStatus = info.status;
@@ -279,8 +289,9 @@ const getFileStatusColor = ({ t, status }) => {
 };
 
 /** @param {{ t: Colors, status: DiffFile["status"] }} params */
+// A modified file keeps the slot empty, so names line up: only added and deleted files are marked.
 const statusLetter = ({ t, status }) => {
-  return div().w(14).flex_none().font_family(MONO_FONT).text_size(11).text_color(getFileStatusColor({ t, status })).child(status);
+  return div().w(14).flex_none().font_family(MONO_FONT).text_size(11).text_color(getFileStatusColor({ t, status })).child(status === "M" ? "" : status);
 };
 
 // A rejected block as kept for Undo and the agent.
@@ -310,10 +321,15 @@ const keepRejected = ({ address, entries }) => {
 };
 
 export class ReviewView {
-  // hub: the panel (main.js), whose keyboard and scroll the tab shares.
-  /** @param {{ hub: import("../main.js").Panel }} params */
-  constructor({ hub }) {
+  // hub: what hosts the tab, whose keyboard and scroll it shares: the panel (main.js) or the full-screen
+  // dialog (dialog.js). isDialog: the header's Full screen becomes Close.
+  /**
+   * @param {{ hub: { handle: import("gpui-kit").FocusHandle, scroll: import("gpui-base").ScrollHandle, visible: { review: unknown[] } },
+   *   isDialog?: boolean }} params
+   */
+  constructor({ hub, isDialog = false }) {
     this.hub = hub;
+    this.isDialog = isDialog;
     // The comment box's text, made fresh for each comment (its placeholder names the agent).
     /** @type {import("gpui-base").TextareaState | null} */
     this.commentInput = null;
@@ -987,8 +1003,6 @@ export class ReviewView {
     if (!shown) return this.empty({ title: "Reading changes…", body: "" });
     const t = themeColors();
     const info = agents().find((a) => a.address === agent.address);
-    const add = shown.files.reduce((n, f) => n + f.add, 0);
-    const del = shown.files.reduce((n, f) => n + f.del, 0);
     const blocks = countBlocks(shown.files);
     const colors = getSyntaxColors(t);
     const drafts = state.drafts[agent.address] ?? [];
@@ -1000,16 +1014,15 @@ export class ReviewView {
     const isKept = (file) => file.blocks.some((block) => newBlocks.has(block.id)) || drafts.some((d) => d.anchor.path === file.path)
       || (state.composer?.address === agent.address && state.composer.anchor.path === file.path);
     const listed = isNewOnly ? shown.files.filter(isKept) : shown.files;
+    const hasTranscript = load.edited !== null;
     return v_flex().id("review").flex_1().min_h(0)
-      .child(this.header({ t, agent, info, isAll: shown.isAll, hasTranscript: load.edited !== null }))
-      .child(h_flex().id("review-toolbar").flex_none().h(TOOLBAR_HEIGHT).px(GUTTER).gap(6).items_center().border_t(1).border_b(1).border_color(t.border)
-        .child(div().font_semibold().text_color(t.foreground).child(String(blocks)))
-        .child(div().text_color(t.foreground).child(blocks === 1 ? "change" : "changes"))
-        .child(div().text_color(t.dim).child(`in ${shown.files.length} ${shown.files.length === 1 ? "file" : "files"}`))
-        .when(newBlocks.size > 0, (el) => el.child(this.newChip({ t, address: agent.address, count: newBlocks.size, isOn: isNewOnly })))
-        .child(div().flex_1())
-        .child(lineCounts({ t, add, del }))
-        .child(segmentedPair({
+      .child(this.header({ t, agent, info }))
+      .when(listed.length > 0 || (hasTranscript && shown.isAll), (el) => el.child(this.toolbar({ t, agent, isAll: shown.isAll, hasTranscript, items: [
+        ...(newBlocks.size > 0 ? [this.newChip({ t, address: agent.address, count: newBlocks.size, isOn: isNewOnly })] : []),
+        div().flex_1(),
+        ...(listed.length > 0 ? [this.foldAllButton({ address: agent.address, files: listed })] : []),
+        // Nothing left to decide: no Reject all | Accept all.
+        ...(blocks > 0 ? [segmentedPair({
           t, id: "review-all",
           reject: {
             label: this.isConfirming("all") ? CONFIRM_LABEL : "Reject all", tip: "Reject all: discard every change left",
@@ -1019,8 +1032,9 @@ export class ReviewView {
             label: "Accept all", tip: "Accept all: stage every change left",
             onClick: (cx) => this.handleDecideMany({ cx, address: agent.address, root: load.root, files: shown.files, action: "accept", scope: "all" }),
           },
-          isDisabled: blocks === 0 || this.isBusy(agent.address),
-        })))
+          isDisabled: this.isBusy(agent.address),
+        })] : []),
+      ] })))
       .child(v_flex().id("review-body").flex_1().min_h(0).pt(6).pb(16).overflow_y_scrollbar().track_scroll(this.hub.scroll)
         .on_mouse_down("left", () => this.hub.handle.focus())
         .when(shown.files.length === 0, (el) => el.child(this.noChanges({
@@ -1109,26 +1123,62 @@ export class ReviewView {
         .child(action.label));
   }
 
-  // The agent's line (status, name, terminal, All files switch) and its branch line.
-  /** @param {{ t: Colors, agent: ReviewAgent, info: import("herdr").AgentInfo | undefined, isAll: boolean, hasTranscript: boolean }} params */
-  header({ t, agent, info, isAll, hasTranscript }) {
-    const scope = hasTranscript ? (isAll ? "every changed file" : `files ${agent.name} edited`) : "no transcript, showing all files";
-    return v_flex().id("review-header").flex_none().px(GUTTER).pt(10).pb(10).gap(6)
-      .child(h_flex().gap(6).items_center().min_w(0)
-        .child(div().size(8).flex_none().rounded(4).bg(getStatusColor({ t, info })))
+  // Who is reviewed: the agent's name with its terminal in parentheses, its status, its branch (cut first),
+  // then Full screen (Close in the dialog).
+  /** @param {{ t: Colors, agent: ReviewAgent, info: import("herdr").AgentInfo | undefined }} params */
+  header({ t, agent, info }) {
+    const statusColor = getStatusColor({ t, info });
+    const branch = agent.branch ?? "detached";
+    return h_flex().id("review-header").flex_none().h(HEADER_HEIGHT).pl(GUTTER).pr(GUTTER - 6).gap(10).items_center().min_w(0)
+      .child(h_flex().flex_shrink_1().min_w(0).max_w(AGENT_NAME_MAX_WIDTH).gap(5).items_baseline()
         .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(agent.name))
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(agent.address))
-        .child(div().flex_none().text_color(t.dim).child(`· ${getStatusText(info)}`))
-        .child(div().flex_1())
-        .when(hasTranscript, (el) => el.child(h_flex().id("review-all-files").flex_none().gap(6).items_center().cursor_pointer()
-          .tooltip(isAll ? "Show only the files the agent edited" : "Also list files the agent did not edit, read-only")
-          .on_click((_e, cx) => { state.allFiles[agent.address] = !isAll; state.dirty.add(agent.address); cx.notify(); })
-          .child(div().text_size(11.5).text_color(isAll ? t.foreground : t.muted).child("All files"))
-          .child(switchMark({ isOn: isAll })))))
-      .child(h_flex().gap(4).items_center().min_w(0).text_size(11.5).text_color(t.dim)
-        .child(svg(icon("branch")).size(11).flex_none())
-        .child(div().flex_none().font_family(MONO_FONT).text_size(11).child(agent.branch ?? "detached"))
-        .child(div().min_w(0).truncate().child(`· vs staged · ${scope}`)));
+        .child(div().flex_none().font_family(MONO_FONT).text_size(11).text_color(t.dim).child(`(${agent.address})`)))
+      .child(h_flex().flex_none().gap(5).items_center().text_size(11.5).text_color(statusColor)
+        // Working: the dot breathes.
+        .child(div().size(7).flex_none().rounded(4).bg(statusColor)
+          .when(info?.status === "working", (el) => el.loop("opacity", { from: 1, to: STATUS_PULSE_MIN_OPACITY, period: STATUS_PULSE_MS })))
+        .child(getStatusText(info)))
+      // The branch takes what is left (at least a readable stub), its chip as wide as its name.
+      .child(h_flex().flex_1().min_w(BRANCH_MIN_WIDTH)
+        .child(h_flex().id("review-branch").min_w(0).max_w(BRANCH_MAX_WIDTH).h(20).px(7).gap(4).items_center().rounded(5)
+          .bg(t.raised).text_color(t.muted).tooltip(branch)
+          .child(svg(icon("branch")).size(11).flex_none())
+          .child(div().min_w(0).truncate().font_family(MONO_FONT).text_size(11).child(branch))))
+      .child(this.isDialog
+        ? iconButton({ id: "review-dialog-close", tip: "Close full screen (Esc)", iconName: "x", onClick: () => closeReviewDialog() })
+        : iconButton({ id: "review-full-screen", tip: "Open full screen", iconName: "maximize", onClick: () => { openReviewDialog(); } }));
+  }
+
+  // The list's controls, shown while there is a list: the All files switch, then items (the "n new" chip,
+  // Collapse all, Reject all | Accept all).
+  /**
+   * @param {{ t: Colors, agent: ReviewAgent, isAll: boolean, hasTranscript: boolean, items: import("gpui-kit").Element[] }} params
+   */
+  toolbar({ t, agent, isAll, hasTranscript, items }) {
+    return h_flex().id("review-toolbar").flex_none().h(TOOLBAR_HEIGHT).px(GUTTER).gap(8).items_center().min_w(0).border_t(1).border_b(1).border_color(t.border)
+      .when(hasTranscript, (el) => el.child(h_flex().id("review-all-files").flex_none().gap(6).items_center().cursor_pointer()
+        .tooltip(isAll ? "Show only the files the agent edited" : "Also list files the agent did not edit, read-only")
+        .on_click((_e, cx) => { state.allFiles[agent.address] = !isAll; state.dirty.add(agent.address); cx.notify(); })
+        .child(switchMark({ isOn: isAll }))
+        .child(div().text_size(11.5).text_color(isAll ? t.foreground : t.muted).child("All files"))))
+      .children(items);
+  }
+
+  // Collapse all while any listed file is open, else Expand all.
+  /** @param {{ address: string, files: DiffFile[] }} params */
+  foldAllButton({ address, files }) {
+    const keys = files.map((file) => toFileKey({ address, path: file.path }));
+    const isAnyOpen = keys.some((key) => !state.foldedFiles.has(key));
+    const tip = isAnyOpen ? "Collapse all files" : "Expand all files";
+    return iconButton({
+      id: "review-fold-all", tip, iconName: isAnyOpen ? "collapse-all" : "expand-all",
+      onClick: () => {
+        for (const key of keys) {
+          if (isAnyOpen) state.foldedFiles.add(key);
+          else state.foldedFiles.delete(key);
+        }
+      },
+    });
   }
 
   // The toolbar's "n new" chip: shows only the blocks new since the last send, or everything again.
@@ -1163,7 +1213,6 @@ export class ReviewView {
       .child(statusLetter({ t, status: file.status }))
       .child(pathLabel({ t, path: file.path, nameColor: t.foreground }))
       .when(newCount > 0, (el) => el.child(newPill({ t, count: newCount })))
-      .child(div().flex_none().px(6).rounded(8).bg(t.raised).font_family(MONO_FONT).text_size(10.5).text_color(t.muted).child(String(file.blocks.length)))
       .child(lineCounts({ t, add: file.add, del: file.del }))
       .child(this.openButton({ t, root, file }))
       // A binary file has no blocks to stage or discard here.
@@ -1175,10 +1224,8 @@ export class ReviewView {
     const composer = state.composer?.address === agent.address && state.composer.anchor.path === file.path ? state.composer : null;
     const isColored = shouldColorFile({ path: file.path, isOn: getPanelSettings().shouldShowSyntaxColors });
     const lines = isColored ? state.sources[toSourceKey({ root, path: file.path })]?.lines ?? null : null;
-    const editor = this.shownEditor();
     return [row, ...fileDrafts, fileDiff({
       t, colors, lines, file, hoveredBlock: state.hoveredBlock, isDisabled: this.isBusy(agent.address), selection: composer?.anchor ?? null, newBlocks, isNewOnly,
-      onOpenHunk: editor && file.status !== "D" ? { label: editor.label, onOpen: ({ cx, line }) => this.handleOpen({ cx, editor, root, path: file.path, line }) } : null,
       onDecide: ({ cx, block, action }) => this.handleDecide({ cx, address: agent.address, root, file, block, action }),
       onHoverBlock: ({ block, isHovered, cx }) => this.handleHoverBlock({ block, isHovered, cx }),
       onRowClick: ({ cx, row, isShift }) => this.handleRowClick({ cx, agent, file, row, isShift }),
@@ -1281,7 +1328,7 @@ export class ReviewView {
         ...(committed ? [this.committedRow({ t, agent, root, head, committed, isBusy })] : []),
       ],
       rows: rows.map(({ file, block }) => this.decidedRow({
-        t, id: `review-accepted-${block.id}`, isAccepted: true, path: file.path, line: block.newAt, symbol: file.hunks[block.hunk]?.symbol ?? "",
+        t, id: `review-accepted-${block.id}`, isAccepted: true, path: file.path,
         add: block.newLines.length, del: block.oldLines.length, note: null, isBusy,
         onUndo: (cx) => this.apply({ cx, address: agent.address, root, action: "unstage", patch: toBlockPatch({ file, block, action: "unstage" }) }),
       })),
@@ -1297,7 +1344,7 @@ export class ReviewView {
     return this.decidedSection({
       t, id: "rejected", title: "Rejected", count: list.length, note: "discarded",
       rows: list.map((rejected, index) => this.decidedRow({
-        t, id: `review-rejected-${index}-${rejected.id}`, isAccepted: false, path: rejected.path, line: rejected.line, symbol: rejected.symbol,
+        t, id: `review-rejected-${index}-${rejected.id}`, isAccepted: false, path: rejected.path,
         add: rejected.add, del: rejected.del, note: rejected.undoError, isBusy,
         onUndo: (cx) => this.handleUndoReject({ cx, address: agent.address, root, rejected }),
       })),
@@ -1382,17 +1429,16 @@ export class ReviewView {
   }
 
   /**
-   * @param {{ t: Colors, id: string, isAccepted: boolean, path: string, line: number, symbol: string, add: number, del: number,
+   * @param {{ t: Colors, id: string, isAccepted: boolean, path: string, add: number, del: number,
    *   note: string | null, isBusy: boolean, onUndo: (cx: import("gpui-kit").Context) => void }} params
    */
-  decidedRow({ t, id, isAccepted, path, line, symbol, add, del, note, isBusy, onUndo }) {
+  decidedRow({ t, id, isAccepted, path, add, del, note, isBusy, onUndo }) {
     const [, name] = splitPath(path);
     const mark = isAccepted ? palette(t).success : palette(t).danger;
     return h_flex().id(id).flex_none().h(DECIDED_ROW_HEIGHT).mx(GUTTER - 8).px(8).gap(8).items_center().rounded(6)
       .child(svg(icon(isAccepted ? "check" : "x")).size(12).flex_none().text_color(mark))
       .child(div().flex_none().max_w(160).truncate().font_family(MONO_FONT).text_size(11.5).text_color(t.foreground).tooltip(path).child(name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(note ? palette(t).warning : t.dim)
-        .child(note ?? (symbol ? `L${line} · ${symbol}` : `L${line}`)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(palette(t).warning).child(note ?? ""))
       .child(lineCounts({ t, add, del }))
       .child(div().id(`${id}-undo`).flex_none().text_size(11.5)
         .text_color(isBusy ? t.dim : t.accent)

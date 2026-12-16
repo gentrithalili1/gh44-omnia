@@ -5,7 +5,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
 import { icon, palette, stop, MONO_FONT, GUTTER, DISABLED_OPACITY } from "../ui.js";
 import { button, iconButton } from "../controls.js";
-import { isInAnchor, getRowTokens, getOpenLine, toHunkRange } from "./state.js";
+import { isInAnchor, getRowTokens } from "./state.js";
 
 /** @typedef {import("./state.js").DiffFile} DiffFile */
 /** @typedef {import("./state.js").DiffRow} DiffRow */
@@ -17,7 +17,7 @@ import { isInAnchor, getRowTokens, getOpenLine, toHunkRange } from "./state.js";
 /** @typedef {ReturnType<typeof import("./state.js").getSyntaxColors>} SyntaxColors */
 /** @typedef {ReturnType<typeof import("../ui.js").themeColors>} Colors */
 
-const HUNK_HEADER_HEIGHT = 26;
+const HUNK_GAP_HEIGHT = 8;
 const DIFF_ROW_HEIGHT = 20;
 const LINE_NO_WIDTH = 38;
 const SIGN_WIDTH = 14;
@@ -45,8 +45,6 @@ const QUICK_COMMENTS = ["Explain this", "Add a test", "Simpler?", "Better name",
 /** @typedef {(params: { cx: import("gpui-kit").Context, row: DiffRow, isShift: boolean }) => void} RowClickHandler */
 // What shows under a row: its draft cards and the composer.
 /** @typedef {(row: DiffRow) => import("gpui-kit").Element[]} BelowRow */
-// A hunk header's "Open L<n>": the editor's label, and what opens the file at that line. null: no editor, no control.
-/** @typedef {{ label: string, onOpen: (params: { cx: import("gpui-kit").Context, line: number }) => void } | null} OpenHunk */
 
 // The mark of a block new since the last send: the theme's blue.
 /** @param {Colors} t */
@@ -94,17 +92,17 @@ export const segmentedPair = ({ t, id, reject, accept, isDisabled, onHover }) =>
     .child(segment({ part: "accept", action: accept, iconName: "check", color: palette(t).success }));
 };
 
-// An open file's hunks: a header each, then its rows, each change block's rows together with its
+// An open file's hunks, split by a thin gap: their rows, each change block's rows together with its
 // Reject | Accept control on its last row. hoveredBlock: the id of the block whose control the pointer is on.
 // selection: the composer's anchor, its rows lit. belowRow: the drafts and composer under a row.
 // newBlocks: the ids of the blocks new since the last send, marked; with isNewOnly, only their hunks show.
-// lines: the file's token lines for syntax colors, null while not read (plain rows). onOpenHunk: each hunk header's "Open L<n>".
+// lines: the file's token lines for syntax colors, null while not read (plain rows).
 /**
  * @param {{ t: Colors, colors: SyntaxColors, lines: SourceLines | null, file: DiffFile, hoveredBlock: string | null, isDisabled: boolean, selection: CommentAnchor | null,
- *   newBlocks: Set<string>, isNewOnly: boolean, onOpenHunk: OpenHunk, onDecide: DecideHandler, onHoverBlock: BlockHoverHandler, onRowClick: RowClickHandler,
+ *   newBlocks: Set<string>, isNewOnly: boolean, onDecide: DecideHandler, onHoverBlock: BlockHoverHandler, onRowClick: RowClickHandler,
  *   belowRow: BelowRow }} params
  */
-export function fileDiff({ t, colors, lines, file, hoveredBlock, isDisabled, selection, newBlocks, isNewOnly, onOpenHunk, onDecide, onHoverBlock, onRowClick, belowRow }) {
+export function fileDiff({ t, colors, lines, file, hoveredBlock, isDisabled, selection, newBlocks, isNewOnly, onDecide, onHoverBlock, onRowClick, belowRow }) {
   if (file.isBinary) return div().mx(GUTTER).my(4).text_size(11.5).text_color(t.dim).child("Binary file, no text diff");
   let budget = MAX_FILE_ROWS;
   // Rows shown per block: a block cut by MAX_FILE_ROWS gets no control.
@@ -122,13 +120,9 @@ export function fileDiff({ t, colors, lines, file, hoveredBlock, isDisabled, sel
     const rows = hunk.rows.slice(0, Math.max(0, budget));
     budget -= rows.length;
     for (const row of rows) if (row.block !== null) shownRows[row.block] += 1;
+    // Hunks split by a thin gap, no header: the gutter's line numbers say where each one is.
     return v_flex().id(`review-hunk-${file.path}-${index}`).flex_none()
-      .when(at > 0, (el) => el.border_t(1).border_color(t.border))
-      .child(h_flex().h(HUNK_HEADER_HEIGHT).flex_none().px(10).gap(6).items_center().bg(t.raised).font_family(MONO_FONT).text_size(11).text_color(t.dim)
-        .child(div().flex_none().text_color(t.muted).child(toHunkRange(hunk)))
-        .when(hunk.symbol !== "", (el) => el.child(div().min_w(0).truncate().child(`· ${hunk.symbol}`)))
-        .when(hasNew(index), (el) => el.child(div().flex_none().px(5).rounded(4).bg(`${getNewColor(t)}${TINT_ALPHA}`).text_size(10.5).text_color(getNewColor(t)).child("New")))
-        .when(onOpenHunk !== null, (el) => el.child(div().flex_1()).child(openHunkLink({ t, id: `review-hunk-open-${file.path}-${index}`, line: getOpenLine({ file, hunk: index }), openHunk: onOpenHunk }))))
+      .when(at > 0, (el) => el.child(div().h(HUNK_GAP_HEIGHT).flex_none().bg(t.background).border_t(1).border_b(1).border_color(t.border)))
       .children(groupRows(rows).map((group) => {
         const block = group.block === null ? null : file.blocks[group.block];
         if (!block) return v_flex().flex_none().children(group.rows.flatMap((row) => rowAndBelow({ row, isHovered: false, isNew: false, control: null })));
@@ -153,17 +147,6 @@ export function fileDiff({ t, colors, lines, file, hoveredBlock, isDisabled, sel
   return v_flex().id(`review-diff-${file.path}`).flex_none().mx(GUTTER).mt(2).mb(8).rounded(6).border(1).border_color(t.border).overflow_hidden()
     .children(hunks)
     .when(hiddenRows > 0, (el) => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(hiddenNote)));
-}
-
-// "Open L43", its tooltip naming the editor ("Open in Zed").
-/** @param {{ t: Colors, id: string, line: number, openHunk: NonNullable<OpenHunk> }} params */
-function openHunkLink({ t, id, line, openHunk }) {
-  const tip = `Open in ${openHunk.label} at line ${line}`;
-  return h_flex().id(id).flex_none().gap(4).items_center().cursor_pointer().text_color(t.dim).accessibility_label(tip).tooltip(tip)
-    .hover((s) => s.text_color(t.foreground))
-    .on_click((_e, cx) => { cx.stop_propagation(); openHunk.onOpen({ cx, line }); })
-    .child(svg(icon("link")).size(10))
-    .child(`Open L${line}`);
 }
 
 // A block's Reject | Accept pair: one raised control, opaque so the line under it stays hidden.

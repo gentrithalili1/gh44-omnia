@@ -164,7 +164,8 @@ export const button = ({ id, label, variant = "normal", onClick = null }) => {
         .child(svg(SPINNER_ICON).size(12).text_color(t.working).spin(SPINNER_PERIOD_MS));
       case "danger": return base.border_color(danger).text_color(danger);
       case "dangerConfirm": return base.bg(danger).border_color(danger).text_color(t.background);
-      case "disabled": return base.bg(t.raised).border_color(t.input).text_color(t.dim);
+      // Faded as a whole, so an off button never reads as a normal one beside it.
+      case "disabled": return base.bg(t.raised).border_color(t.input).text_color(t.dim).opacity(DISABLED_OPACITY);
       default: {
         /** @type {never} */
         const unknownVariant = variant;

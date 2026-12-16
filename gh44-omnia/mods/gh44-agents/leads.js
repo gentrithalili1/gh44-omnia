@@ -13,7 +13,7 @@ import { getLabelRank } from "./ranks.js";
 // (bin/) reads it too, when an agent becomes a lead by starting its first child.
 export const LEAD_BRIEF_FILE = "mods/gh44-agents/lead-brief.md";
 // Used only when the brief file cannot be read.
-const FALLBACK_BRIEF = "You are a lead now. Never do the work yourself: every piece goes to a child agent (omnia-child --name <piece> \"<brief>\"). Report status to me as a table.";
+const FALLBACK_BRIEF = "You are a lead now. Never do the work yourself: every piece goes to a child agent (omnia-child --name <piece> \"<brief>\"). Report status to me as one short line per child: status emoji, child, PR and next step.";
 
 /** @typedef {{ address: string, space: string, name: string, followers: string[] }} Lead */
 /** @typedef {{ address: string, space: string, title: string }} LeadAgent */
@@ -161,7 +161,7 @@ export const getMoveNotes = ({ agent, to, from }) => {
   if (from) {
     notes.push({
       terminal: from.address,
-      text: `<hc from="omnia">${named(agent)} no longer reports to you${to ? `; it now reports to ${named(to)}` : ""}. Drop it from your table and ignore hc's notes about it.</hc>`,
+      text: `<hc from="omnia">${named(agent)} no longer reports to you${to ? `; it now reports to ${named(to)}` : ""}. Drop it from your status report and ignore hc's notes about it.</hc>`,
     });
   }
   return notes;

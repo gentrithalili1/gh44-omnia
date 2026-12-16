@@ -38,18 +38,22 @@ test("a lead's first message is the lead brief with the task", () => {
   assert.match(getLeadPrompt({ task: "x", brief: null }), /^You are a lead now\. Never do the work yourself/);
 });
 
-test("the lead brief file says to delegate and to report as a table", () => {
+test("the lead brief file says to delegate and to report one line per child", () => {
   const brief = readFileSync(new URL("../gh44-omnia/mods/gh44-agents/lead-brief.md", import.meta.url), "utf8");
   assert.match(brief, /Never do the work yourself/);
   assert.match(brief, /omnia-child --name/);
-  assert.match(brief, /\| # \| \| Child \| PR \| Ticket \| What \| Status \/ next step \|/);
+  assert.match(brief, /^🔴 \[<n> · <name>\]|^🔴 \[\d+ · [^\]]+\]/m);
+  assert.match(brief, /^🟡 \[/m);
+  assert.match(brief, /^🟢 \[/m);
+  assert.match(brief, /^⚪ \[/m);
+  assert.doesNotMatch(brief, /^(Needs you|Running|Done|Queued)$/m);
 });
 
 test("the lead brief names children '<n> · <name>' and links each Child cell to its pane", () => {
   const brief = readFileSync(new URL("../gh44-omnia/mods/gh44-agents/lead-brief.md", import.meta.url), "utf8");
   assert.match(brief, /always call a child `<n> · <name>`/);
   assert.match(brief, /Never write a bare address/);
-  assert.match(brief, /\[<name>\]\(http:\/\/omnia\.localhost\/agent\/<address>\)/);
+  assert.match(brief, /\[<n> · <name>\]\(http:\/\/omnia\.localhost\/agent\/<address>\)/);
 });
 
 test("the lead brief says to always watch its children and report on each alert", () => {

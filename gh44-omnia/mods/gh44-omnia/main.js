@@ -158,6 +158,8 @@ export default class Hub extends View {
     }
     if (props()?.dialog === SETTINGS_DIALOG) {
       this.isSettingsDialog = true;
+      // The panel's focused repo: its skills load here, and reloadRepoSkills keeps them.
+      session.repo = { id: props().repo?.id ?? null, folder: props().repo?.folder ?? null, name: null, skills: null };
       this.settingsView = this.makeSettingsView();
       this.settingsView.open({ cx, section: props().section, scrollTo: props().scrollTo });
       return;
@@ -823,7 +825,7 @@ export default class Hub extends View {
     return [this.note({
       id: `${tab}-skills-banner`,
       text: "Choose which skills your rows run.",
-      action: { label: "Open settings", onClick: (/** @type {import("gpui-kit").Context} */ cx) => { openSettingsDialog({ section: tab }); cx.notify(); } },
+      action: { label: "Open settings", onClick: (/** @type {import("gpui-kit").Context} */ cx) => { openSettingsDialog({ section: tab, repo: session.repo }); cx.notify(); } },
     })];
   }
 
@@ -1127,7 +1129,7 @@ export default class Hub extends View {
     switch (tab) {
       case "github": return this.githubView();
       case "linear": return this.linearView();
-      case "oncall": return this.oncallView.render({ openSettings: (cx) => { openSettingsDialog({ section: "oncall" }); cx.notify(); } });
+      case "oncall": return this.oncallView.render({ openSettings: (cx) => { openSettingsDialog({ section: "oncall", repo: session.repo }); cx.notify(); } });
       case "context": return this.contextView.render();
       case "review": return this.reviewView.render();
       default: {
@@ -1198,7 +1200,7 @@ export default class Hub extends View {
           .text_color(t.muted).hover((s) => s.bg(t.hover))
           .tooltip("Settings")
           // On a Linear tab asking for its key, the dialog lands on the key.
-          .on_click((_e, cx) => { openSettingsDialog({ section: this.isLinearKeyMissing() ? "linear" : null }); cx.notify(); })
+          .on_click((_e, cx) => { openSettingsDialog({ section: this.isLinearKeyMissing() ? "linear" : null, repo: session.repo }); cx.notify(); })
           .child(svg(icon("settings")).size(15))))
       .child(this.mainView(tab));
   }

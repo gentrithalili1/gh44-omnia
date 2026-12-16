@@ -900,3 +900,8 @@ export function moveTab({ order, tab, to }) {
   const at = Math.max(0, Math.min(to > from ? to - 1 : to, rest.length));
   return [...rest.slice(0, at), tab, ...rest.slice(at)];
 }
+
+// The Settings dialog's sections, in the rail's order. The last one opened is saved; a missing or unknown one reads as General.
+export const SETTINGS_SECTION_IDS = ["general", "session", "github", "linear", "oncall"];
+/** @param {unknown} saved @returns {string} */
+export const getSavedSection = (saved) => (typeof saved === "string" && SETTINGS_SECTION_IDS.includes(saved) ? saved : "general");

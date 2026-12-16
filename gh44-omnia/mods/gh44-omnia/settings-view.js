@@ -25,7 +25,7 @@ import { getEditorLabel, KNOWN_EDITORS, AUTO_EDITOR } from "./review/state.js";
 import {
   addSkill, removeSkill, setSkillKey, isValidSkillName, getSkillCandidates, GITHUB_SITUATIONS, LINEAR_SITUATIONS, ONCALL_SITUATIONS, canRunEntry, shortRepo,
   getLinkEntry, isLinkEntry, ASK_ACTION, ASK_DESCRIPTION, CONTINUE_ACTION, CONTINUE_DESCRIPTION, LINK_ENTRIES, isSameList,
-  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS,
+  SKILL_NAME_PLACEHOLDER, SKILL_NAME_RULE, NO_MORE_SKILLS, getSavedSection,
 } from "./settings.js";
 
 /** @typedef {"general" | "github" | "linear" | "oncall" | "session"} SectionId */
@@ -63,9 +63,10 @@ export const SETTINGS_DIALOG = "settings";
 const SETTINGS_DIALOG_SIZE = { width: 760, height: 560 };
 const SECTION_STORE = "omnia.settingsSection";
 const SETTINGS_RAIL_WIDTH = 180;
-/** @param {{ section?: SectionId | null, scrollTo?: "icons" | null }} params */
-export const openSettingsDialog = ({ section = null, scrollTo = null } = {}) => openOverlay({
-  mod: "gh44-omnia", kind: "dialog", ...SETTINGS_DIALOG_SIZE, props: { dialog: SETTINGS_DIALOG, section, scrollTo },
+// repo: the panel's focused repo ({ id, folder }), so the dialog offers that repo's own skills.
+/** @param {{ section?: SectionId | null, scrollTo?: "icons" | null, repo?: { id: string | null, folder: string | null } | null }} params */
+export const openSettingsDialog = ({ section = null, scrollTo = null, repo = null } = {}) => openOverlay({
+  mod: "gh44-omnia", kind: "dialog", ...SETTINGS_DIALOG_SIZE, props: { dialog: SETTINGS_DIALOG, section, scrollTo, repo },
 });
 
 /** @type {{ id: import("./settings.js").WhereToRun, label: string }[]} */
@@ -241,9 +242,8 @@ export class SettingsView {
   // section: where to land; without one, the last section shown. scrollTo: General's Sidebar section, with Omnia icons.
   /** @param {{ cx: import("gpui-kit").Context, section?: SectionId, scrollTo?: "icons" | null }} params */
   open({ cx, section, scrollTo = null }) {
-    const saved = shared(SECTION_STORE);
     if (section) this.sectionId = section;
-    else if (SECTIONS.some((s) => s.id === saved)) this.sectionId = /** @type {SectionId} */ (saved);
+    else this.sectionId = /** @type {SectionId} */ (getSavedSection(shared(SECTION_STORE)));
     this.scrollTo = scrollTo;
     if (this.sectionId === "oncall") this.oncall.open(cx);
     if (this.sectionId === "session") this.agentSession.load(cx);

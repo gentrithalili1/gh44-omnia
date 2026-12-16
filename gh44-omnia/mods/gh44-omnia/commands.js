@@ -141,10 +141,10 @@ export class CommandMethods {
     }
     // `herdr-app do gh44-omnia.settings` opens the Settings dialog on its last section;
     // gh44-omnia.settings-general / -github / -linear / -oncall / -session on that one; -icons on General, with its Icons section.
-    if (command === "settings") openSettingsDialog();
+    if (command === "settings") openSettingsDialog({ repo: session.repo });
     const section = SETTINGS_COMMANDS[command];
-    if (section) openSettingsDialog({ section });
-    if (command === "settings-icons") openSettingsDialog({ section: "general", scrollTo: "icons" });
+    if (section) openSettingsDialog({ section, repo: session.repo });
+    if (command === "settings-icons") openSettingsDialog({ section: "general", scrollTo: "icons", repo: session.repo });
     // `herdr-app do gh44-omnia.omnia-icons`: flips Settings › General › Sidebar's "Omnia icons" (bindable in keys.json).
     if (command === "omnia-icons") toggleOmniaIcons();
     // `herdr-app do gh44-omnia.omnia-icons-preview`: the Omnia icons dialog.

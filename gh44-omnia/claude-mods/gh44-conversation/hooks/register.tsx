@@ -61,7 +61,6 @@ const CLAIM_WINDOW_MS = 15_000
 const KEPT_CLOCKS = 500
 // Wider than any pane: a rule or an edge column is cut to the size it gets.
 const FILL_WIDTH = 512
-const SHORT_RULE_WIDTH = 6
 // Bands stop one column short of the right edge: Herdr paints a row that spans the whole width
 // into the terminal padding and the pane header.
 const BAND_GAP = 1
@@ -686,37 +685,31 @@ export const register: Register = on => {
     })
     const ui = $.ui.resolve(e)
     const { Box, Text } = ui
-    const rule = (width?: number) => (
-      <Box flexGrow={width ? 0 : 1} flexShrink={width ? 0 : 1} width={width} height={1} overflow="hidden">
-        <Text color={DIVIDER_COLOR}>{'─'.repeat(width ?? FILL_WIDTH)}</Text>
+    const rule = (
+      <Box key="rule" flexGrow={1} flexShrink={1} height={1} overflow="hidden">
+        <Text color={DIVIDER_COLOR}>{'─'.repeat(FILL_WIDTH)}</Text>
       </Box>
     )
     const label = (
-      <Box flexShrink={0} paddingLeft={s.divider === 'center' ? 1 : 0} paddingRight={1}>
+      <Box key="label" flexShrink={0} paddingRight={1}>
         <Text color={NOISE_COLOR}>{text.label}</Text>
       </Box>
     )
     const right = text.right ? (
-      <Box flexShrink={0} paddingLeft={1}>
+      <Box key="right" flexShrink={0} paddingLeft={1}>
         <Text color={NOISE_COLOR}>{text.right}</Text>
       </Box>
     ) : null
     const replyBg = getReplyBackground(s)
     const edge = getReplyEdge(s)
-    // The reply block's last row.
-    const row = (children: Node[]) => bandRow({ ui, edge, background: replyBg, paddingTop: PART_GAP, paddingBottom: BAND_PADDING, children })
-
-    switch (s.divider) {
-      case 'full':
-        return row([label, rule(), ...(right ? [right] : [])])
-      case 'short':
-        return row([label, rule(SHORT_RULE_WIDTH), <Box flexGrow={1} />, ...(right ? [right] : [])])
-      case 'center':
-        return row([rule(), label, rule(), ...(right ? [right] : [])])
-      default: {
-        const unknown: never = s.divider
-        return unknown
-      }
-    }
+    // The reply block's last row: the words, then a rule to the time or the band's end.
+    return bandRow({
+      ui,
+      edge,
+      background: replyBg,
+      paddingTop: PART_GAP,
+      paddingBottom: BAND_PADDING,
+      children: [label, rule, ...(right ? [right] : [])],
+    })
   })
 }

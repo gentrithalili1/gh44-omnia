@@ -11,7 +11,7 @@ export const SETTINGS_VERSION = 1;
 /**
  * @typedef {{
  *   prompt: string, color: ColorId, promptBg: BackgroundId, promptEdge: "off" | "on",
- *   reply: string, replyColor: ColorId, tint: BackgroundId, replyEdge: "off" | "on", divider: "full" | "short" | "center", time: "inline" | "right",
+ *   reply: string, replyColor: ColorId, tint: BackgroundId, replyEdge: "off" | "on", time: "inline" | "right",
  *   chip: "single" | "status", chipColor: ColorId,
  *   agents: PlaceId, agentsTone: ToneId, notices: PlaceId, noticesTone: ToneId, toolFirst: "plain" | "marker" | "hidden",
  *   promptGap: number, gap: number,
@@ -110,7 +110,6 @@ export const SETTING_GROUPS = [
     { key: "reply", label: "Marker", options: REPLY_MARKERS, colorKey: "replyColor", isMarker: true },
     { key: "tint", label: "Background", options: BACKGROUNDS },
     { key: "replyEdge", label: "Edge", options: ON_OFF },
-    { key: "divider", label: "Divider", options: [{ value: "full", label: "Full" }, { value: "short", label: "Short" }, { value: "center", label: "Centered" }] },
     { key: "time", label: "Time", options: [{ value: "inline", label: "Inline" }, { value: "right", label: "Right" }] },
   ] },
   { name: "Child messages", rows: [
@@ -135,15 +134,15 @@ const ROWS = SETTING_GROUPS.flatMap((g) => g.rows);
 /** @type {Record<PresetId, { name: string, settings: AgentSessionSettings }>} */
 export const PRESETS = {
   quiet: { name: "Quiet", settings: {
-    tint: "none", promptBg: "none", promptEdge: "off", divider: "short", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal",
+    tint: "none", promptBg: "none", promptEdge: "off", time: "inline", prompt: "chevron", color: "accent", chip: "single", chipColor: "teal",
     reply: "dot", replyColor: "neutral", replyEdge: "off", agents: "band", agentsTone: "dim", notices: "hidden", noticesTone: "faint", toolFirst: "plain", promptGap: 1, gap: 2,
   } },
   balanced: { name: "Balanced", settings: {
-    tint: "faint", promptBg: "soft", promptEdge: "on", divider: "full", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal",
+    tint: "faint", promptBg: "soft", promptEdge: "on", time: "inline", prompt: "chevron", color: "accent", chip: "status", chipColor: "teal",
     reply: "dot", replyColor: "slate", replyEdge: "on", agents: "top", agentsTone: "dim", notices: "top", noticesTone: "dim", toolFirst: "marker", promptGap: 1, gap: 1,
   } },
   clear: { name: "Clear", settings: {
-    tint: "soft", promptBg: "accent", promptEdge: "off", divider: "center", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal",
+    tint: "soft", promptBg: "accent", promptEdge: "off", time: "right", prompt: "block", color: "blue", chip: "status", chipColor: "teal",
     reply: "diamond", replyColor: "violet", replyEdge: "off", agents: "band", agentsTone: "normal", notices: "top", noticesTone: "dim", toolFirst: "marker", promptGap: 1, gap: 1,
   } },
 };

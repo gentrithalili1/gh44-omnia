@@ -21,7 +21,7 @@ test("the Claude mod's copy of the settings model matches its master", () => {
 test("the defaults are Balanced, and each preset is told apart from a custom mix", () => {
   assert.equal(getPresetId(getDefaultSettings()), "balanced");
   for (const id of PRESET_IDS) assert.equal(getPresetId(getPresetSettings(id)), id);
-  assert.equal(getPresetId(setSetting({ settings: getPresetSettings("quiet"), key: "divider", value: "full" })), "custom");
+  assert.equal(getPresetId(setSetting({ settings: getPresetSettings("quiet"), key: "time", value: "right" })), "custom");
 });
 
 test("the chip's color counts only while the chip uses one color", () => {
@@ -34,11 +34,12 @@ test("the chip's color counts only while the chip uses one color", () => {
 });
 
 test("unknown keys and values fall back to the defaults; a bad value is not set", () => {
-  const settings = sanitizeSettings({ prompt: "pilot", gap: 9, divider: "short", extra: 1 });
+  const settings = sanitizeSettings({ prompt: "pilot", gap: 9, time: "right", divider: "short", extra: 1 });
   assert.equal(settings.prompt, "chevron");
   assert.equal(settings.gap, 1);
-  assert.equal(settings.divider, "short");
+  assert.equal(settings.time, "right");
   assert.equal("extra" in settings, false);
+  assert.equal("divider" in settings, false, "the divider is always a full rule: a saved short or centered one is dropped");
   assert.equal(setSetting({ settings, key: "reply", value: "pilot" }), settings);
   assert.equal(sanitizeSettings({ reply: "pilot" }).reply, "dot", "a saved Pilot marker falls back to the dot");
   assert.equal("corners" in sanitizeSettings({ corners: "rounded" }), false);
@@ -168,12 +169,12 @@ test("Session settings load the file, and each change is written whole, one save
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(getPresetId(view.settings), "quiet");
   view.save(getPresetSettings("clear"));
-  view.set({ key: "divider", value: "full" });
+  view.set({ key: "time", value: "inline" });
   view.set({ key: "reply", value: "pilot" });
   await view.saving;
   assert.equal(herdrStub.writes.length, 2, "the unknown marker is not saved");
   const saved = parseSettingsFile(herdrStub.files.get(FILE));
-  assert.equal(saved.divider, "full");
+  assert.equal(saved.time, "inline");
   assert.equal(saved.prompt, "block");
   assert.equal(getPresetId(saved), "custom");
 });

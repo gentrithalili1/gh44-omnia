@@ -12,7 +12,6 @@ export type AgentSessionSettings = {
   replyColor: ColorId
   tint: BackgroundId
   replyEdge: 'off' | 'on'
-  divider: 'full' | 'short' | 'center'
   time: 'inline' | 'right'
   chip: 'single' | 'status'
   chipColor: ColorId

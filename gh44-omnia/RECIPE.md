@@ -4,6 +4,18 @@ One window for tickets, code and the agents that work on them. The **Omnia panel
 
 ![gh44-omnia](preview.png)
 
+## Install first
+
+The layout and mods are not enough: the `omnia-*` commands, the Claude rules hook and the Claude session plugin live outside the layout. Before adding the layout, run:
+
+```sh
+SRC="$HOME/.local/share/gh44-omnia-src"
+if [ -d "$SRC/.git" ]; then git -C "$SRC" pull --ff-only; else git clone https://github.com/gentrithalili1/gh44-omnia.git "$SRC"; fi
+"$SRC/setup.sh" --yes
+```
+
+`--yes` asks nothing. It links `omnia-*` into `~/.local/bin`, adds the SessionStart rules hook to `~/.claude/settings.json`, installs the `gh44-agent-session` Claude plugin, and keeps the person's keys and settings. Then tell the person what it did and any line it could not finish (its summary lists them under "Done").
+
 ## What you see
 
 Left to right:

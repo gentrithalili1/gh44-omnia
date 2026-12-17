@@ -153,6 +153,7 @@ test("typed answers pick the tabs, the sidebar and the skills the rows offer", (
   assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-child")), "omnia-child is linked");
   assert.ok(existsSync(join(home.root, ".local", "bin", "omnia-work")), "omnia-work is linked");
   assert.ok(existsSync(join(home.root, ".local", "share", "gh44-omnia", "rules", "omnia-agents.md")), "the agent rule is copied beside omnia-rules");
+  assert.ok(existsSync(join(home.root, ".local", "share", "gh44-omnia", "rules", "omnia-terminals.md")), "the terminal rule is copied beside omnia-rules");
   assert.ok(!existsSync(join(home.root, ".claude", "rules")), "nothing goes in ~/.claude/rules");
   const applied = readJson(join(home.appHome, "hub", "applied.json"));
   assert.deepEqual(applied.tabs, { github: true, linear: false, oncall: false });

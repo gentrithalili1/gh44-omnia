@@ -66,16 +66,23 @@ const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
 // The line's colour: the parent's, mixed into the sidebar's (a solid colour, not opacity).
 const LINE_MIX = 0.55;
-// The tree grid, the same at every level: a header's chevron or a row's icon starts ROW_INSET into
-// its column; its children's column starts TREE_STEP further, so a child's icon or chevron sits
-// right under its header's mark, and their line runs TREE_GUIDE into that column, with an elbow
-// that ends ELBOW_GAP before the child.
-const TREE_STEP = 19;
-const TREE_GUIDE = 2;
+// The tree grid, the same as the agents list's: a header's chevron starts ROW_INSET into its column
+// and its mark CHEVRON_SLOT further, at ICON_LEFT; a row's icon starts ROW_INSET into its column. A
+// header's children hang off a line from the middle of its mark (TREE_GUIDE into their column, which
+// starts TREE_STEP further), with an elbow that ends ELBOW_GAP before the child's chevron or icon.
 const ROW_INSET = 16;
+const CHEVRON_SLOT = 12;
+const ICON_LEFT = ROW_INSET + CHEVRON_SLOT;
+const TREE_STEP = 32;
 const ELBOW_GAP = 5;
 // A row's icon box and its title, a space tag's text.
 const ROW_ICON = 16;
+// The line drops from the middle of a header's mark (ROW_ICON wide, at ICON_LEFT).
+const TREE_GUIDE = ICON_LEFT + ROW_ICON / 2 - LINE_W / 2 - TREE_STEP;
+// The chevron sits this much closer to its mark than the header's 7px gap, so the mark lands on ICON_LEFT.
+const HEADER_CHEVRON_PULL = 7;
+// The first child's elbow reaches up this far toward its header's mark, stopping 2px under it.
+const HEADER_REACH_UP = 2;
 const ROW_TEXT = 13;
 const ROW_LABEL_TEXT = 11;
 // The rename box: the agents list's (gh44-agents menus.js renderRename), title, name field, footer.
@@ -519,7 +526,8 @@ export default class Running extends View {
   // tag when it is out of its space's group (isCross: By status). Grey = the focused terminal.
   /** @param {any} t @param {import("./running.js").RunningRow} r @param {{ isCross: boolean }} params */
   row(t, r, { isCross }) {
-    return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4).pr(10).mr(6).gap(9).items_center().rounded(6)
+    // A row has no chevron: its icon starts half a slot in, centred over a sibling header's chevron.
+    return h_flex().id(`run-${r.pane}`).relative().h(26).my(ROW_GAP / 2).flex_none().ml(12).pl(4 + CHEVRON_SLOT / 2).pr(10).mr(6).gap(9).items_center().rounded(6)
       .when(!this.drag, (el) => el.cursor_pointer())
       // The selected row keeps its fill on hover, as in Spaces.
       .when(r.isFocused, (el) => el.bg(t.selected))
@@ -665,11 +673,12 @@ export default class Running extends View {
   // Indented under a header: a line in its colour runs down; each child branches off it with a
   // rounded elbow that ends ELBOW_GAP before the child's icon or chevron, and the line ends at the last child.
   /** @param {{ els: any[], mid: number }[]} nodes @param {{ color: string }} params */
+  // The first child's elbow reaches up toward the header's mark, stopping 2px under it.
   kids(nodes, { color }) {
     const line = mixHex(color, theme().chrome, LINE_MIX);
     return v_flex().ml(TREE_STEP).children(nodes.map((n, i) => v_flex().relative().children(n.els)
       .when(i < nodes.length - 1, (e) => e.child(div().absolute().left(TREE_GUIDE).top(4).bottom(0).w(LINE_W).bg(line)))
-      .child(div().absolute().left(TREE_GUIDE).top(0).w(ROW_INSET - ELBOW_GAP - TREE_GUIDE).h(n.mid)
+      .child(div().absolute().left(TREE_GUIDE).top(i === 0 ? -HEADER_REACH_UP : 0).w(ROW_INSET - ELBOW_GAP - TREE_GUIDE).h(n.mid + (i === 0 ? HEADER_REACH_UP : 0))
         .border_l(LINE_W).border_b(LINE_W).border_color(line).rounded_bl(ELBOW_RADIUS))));
   }
 
@@ -682,8 +691,9 @@ export default class Running extends View {
       // A drag shows nothing on a header: no drop lands there.
       .when(!this.drag, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => this.toggleFold({ id: g.id, cx }))
-      .child(svg(icon(this.folded.has(g.id) ? "chevron-right" : "chevron")).size(12).flex_none().text_color(t.unknown))
-      .child(mark)
+      .child(svg(icon(this.folded.has(g.id) ? "chevron-right" : "chevron")).size(12).flex_none().mr(-HEADER_CHEVRON_PULL).text_color(t.unknown))
+      // Its mark in an icon-wide box, so the line to its children drops from the mark's middle.
+      .child(h_flex().w(ROW_ICON).flex_none().justify_center().child(mark))
       .child(div().min_w(0).truncate().child(g.title))
       .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).font_normal().text_color(t.unknown).child(String(g.count)));
   }

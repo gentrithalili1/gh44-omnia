@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omnia · Direction B · Desk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="gh44.css">
+<link rel="stylesheet" href="shared/base.css">
+<style>
+  .win { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: 1fr auto; height: 100vh; min-width: 1100px; }
+
+  /* Space rail */
+  .rail {
+    grid-row: 1 / 3; display: flex; flex-direction: column; align-items: center; gap: var(--s3);
+    padding: 34px 0 var(--s5); background: var(--gh44-bg-subtle); border-right: 1px solid var(--gh44-border-subtle);
+  }
+  .rail .traffic { position: absolute; top: 12px; left: 0; padding: 0 0 0 12px; gap: 6px; }
+  .rail .traffic i { width: 10px; height: 10px; }
+  .space-tile {
+    position: relative; width: 36px; height: 36px; border-radius: var(--r-lg); display: grid; place-items: center;
+    font-family: var(--gh44-font-mono); font-size: var(--o-sm); font-weight: 600; text-transform: lowercase;
+    transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  }
+  .space-tile:hover { filter: brightness(1.12); }
+  .space-tile[aria-current="true"] { box-shadow: 0 0 0 2px var(--gh44-bg-subtle), 0 0 0 3.5px var(--gh44-fg-muted); }
+  .space-tile .badge { position: absolute; top: -3px; right: -3px; }
+  .space-tile .badge .glyph { width: 12px; height: 12px; }
+  .rail .sep { width: 24px; border-top: 1px solid var(--gh44-border); margin: var(--s3) 0; }
+  .rail .spacer { flex: 1; }
+  .rail-btn { width: 36px; height: 36px; border-radius: var(--r-lg); display: grid; place-items: center; color: var(--gh44-fg-subtle); }
+  .rail-btn:hover { background: var(--gh44-surface-hover); color: var(--gh44-fg); }
+  .rail-btn[aria-pressed="true"] { background: var(--gh44-surface-active); color: var(--gh44-fg); }
+  .rail-btn .ico { width: 18px; height: 18px; }
+
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+  /* Header: task line and team strip */
+  .head { background: var(--gh44-bg-subtle); border-bottom: 1px solid var(--gh44-border-subtle); flex: none; }
+  .task-line { display: flex; align-items: center; gap: var(--s4); height: 44px; padding: 0 var(--s4) 0 var(--s5); }
+  .space-name { display: flex; align-items: center; gap: var(--s3); font-size: var(--o-sm); color: var(--gh44-fg-subtle); white-space: nowrap; }
+  .space-name .mono { font-size: var(--o-xs); }
+  .task-pick {
+    display: inline-flex; align-items: center; gap: var(--s3); height: 30px; padding: 0 var(--s4); border-radius: var(--r-md);
+    font-size: var(--o-md); font-weight: 600; white-space: nowrap;
+  }
+  .task-pick:hover, .task-pick[aria-expanded="true"] { background: var(--gh44-surface-hover); }
+  .task-pick .ico { width: 14px; height: 14px; color: var(--gh44-fg-subtle); }
+  .task-pick kbd { font-weight: 400; }
+  .progress { display: flex; align-items: center; gap: var(--s4); min-width: 0; font-size: var(--o-sm); color: var(--gh44-fg-subtle); }
+  .pips { display: flex; gap: 3px; }
+  .pip { width: 14px; height: 4px; border-radius: 2px; background: var(--gh44-surface-active); }
+  .pip.done { background: var(--o-done); }
+  .pip.working { background: var(--o-working); }
+  .pip.needs { background: var(--o-needs); }
+  .pip.blocked { background: var(--o-blocked); }
+  .progress .objective { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--gh44-fg-muted); }
+  .spacer { flex: 1; }
+  .jump { display: inline-flex; align-items: center; gap: var(--s3); height: 28px; padding: 0 var(--s4); border-radius: var(--r-md); color: var(--gh44-fg-subtle); font-size: var(--o-sm); border: 1px solid var(--gh44-border-subtle); background: var(--gh44-bg); }
+  .jump:hover { color: var(--gh44-fg-muted); border-color: var(--gh44-border); }
+
+  .team { display: flex; align-items: stretch; gap: var(--s3); padding: 0 var(--s4) var(--s4) var(--s5); }
+  .team-scroll { display: flex; align-items: stretch; gap: var(--s3); overflow-x: auto; min-width: 0; flex: 1; padding: 2px; }
+  .member {
+    display: grid; grid-template-columns: 14px auto; column-gap: var(--s3); row-gap: 1px; align-items: center; text-align: left;
+    min-width: 150px; max-width: 220px; padding: 6px var(--s4) 6px var(--s4); border-radius: var(--r-md);
+    background: var(--gh44-bg); border: 1px solid var(--gh44-border-subtle); flex: none;
+    transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+  }
+  .member:hover { border-color: var(--gh44-border); }
+  .member[aria-current="true"] { background: var(--gh44-surface-active); border-color: var(--gh44-border); }
+  .member .nm { font-size: var(--o-base); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: var(--s3); align-items: baseline; }
+  .member .nm kbd { font-size: var(--o-xs); }
+  .member .nt { grid-column: 2; font-size: var(--o-xs); color: var(--gh44-fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .member.lead .nm { font-weight: 600; }
+  .member.needs { border-color: var(--o-needs); }
+  .member.blocked { border-color: var(--o-blocked); }
+  .link { align-self: center; width: 14px; border-top: 1px solid var(--gh44-border); flex: none; }
+  .team-tools { display: flex; align-items: center; gap: var(--s3); flex: none; }
+  .tool-btn { display: inline-flex; align-items: center; gap: var(--s3); height: 28px; padding: 0 var(--s4); border-radius: var(--r-md); font-size: var(--o-sm); color: var(--gh44-fg-muted); }
+  .tool-btn:hover { background: var(--gh44-surface-hover); color: var(--gh44-fg); }
+  .tool-btn[aria-pressed="true"] { background: var(--gh44-surface-active); color: var(--gh44-fg); }
+  .tool-btn .n { font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .solo-hint { align-self: center; font-size: var(--o-sm); color: var(--gh44-fg-subtle); padding-left: var(--s4); }
+
+  /* Stage: composer, terminal, drawer */
+  .stage { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .session { flex: 1; min-height: 120px; display: flex; flex-direction: column; }
+  .session > .term, .session > .clean { flex: 1; }
+  .session .term { padding-left: var(--s7); padding-right: var(--s7); }
+  .swap-enter { animation: swap var(--t-base) var(--ease); }
+  @keyframes swap { from { opacity: 0.4; } to { opacity: 1; } }
+  .who-line { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s7); font-size: var(--o-sm); color: var(--gh44-fg-subtle); border-bottom: 1px solid var(--gh44-border-subtle); flex: none; }
+  .who-line b { color: var(--gh44-fg); font-weight: 500; }
+  .who-line .chip { margin-left: var(--s2); }
+
+  .composer {
+    flex: none; background: var(--gh44-bg-subtle); border-bottom: 1px solid var(--gh44-border);
+    padding: var(--s5) var(--s7) var(--s5); display: none;
+  }
+  .composer.open { display: block; animation: drop var(--t-base) var(--ease); }
+  @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+  .composer .row1 { display: flex; align-items: flex-start; gap: var(--s4); }
+  .composer textarea { flex: 1; border: 0; background: transparent; resize: none; outline: none; font-size: var(--o-lg); line-height: 1.45; min-height: 30px; padding: 2px 0; }
+  .composer .row2 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s4); font-size: var(--o-sm); color: var(--gh44-fg-subtle); }
+  .composer select { height: 26px; border-radius: var(--r-md); border: 1px solid var(--gh44-border-subtle); background: var(--gh44-bg); padding: 0 var(--s3); font-size: var(--o-sm); }
+  .composer .hints { margin-left: auto; display: flex; gap: var(--s5); }
+  .composer .hints b { font-family: var(--gh44-font-mono); font-weight: 400; color: var(--gh44-fg-muted); }
+
+  .drawer {
+    flex: none; height: 0; overflow: hidden; background: var(--gh44-bg-subtle); border-top: 1px solid var(--gh44-border);
+    transition: height var(--t-slow) var(--ease); display: flex; flex-direction: column;
+  }
+  .drawer.open { height: 46%; }
+  .drawer-tabs { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4) var(--s3) var(--s6); border-bottom: 1px solid var(--gh44-border-subtle); flex: none; }
+  .tab { height: 26px; padding: 0 var(--s4); border-radius: var(--r-sm); font-size: var(--o-sm); font-weight: 500; color: var(--gh44-fg-subtle); display: inline-flex; align-items: center; gap: var(--s3); }
+  .tab:hover { color: var(--gh44-fg); background: var(--gh44-surface-hover); }
+  .tab[aria-selected="true"] { color: var(--gh44-fg); background: var(--gh44-surface-active); }
+  .tab kbd { font-size: var(--o-xs); }
+  .drawer-body { flex: 1; overflow: auto; min-height: 0; }
+
+  /* Overview: step track, then three columns */
+  .ov { padding: var(--s6) var(--s7) var(--s7); }
+  .ov-top { display: flex; align-items: baseline; gap: var(--s5); }
+  .ov-top h2 { margin: 0; font-size: var(--o-lg); font-weight: 600; }
+  .ov-top p { margin: 0; color: var(--gh44-fg-muted); font-size: var(--o-base); }
+  .ov-top .upd { margin-left: auto; font-size: var(--o-xs); color: var(--gh44-fg-subtle); white-space: nowrap; }
+  .track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(120px, 1fr); margin: var(--s6) 0 var(--s7); position: relative; }
+  .track::before { content: ""; position: absolute; left: 7px; right: 7px; top: 7px; border-top: 1px solid var(--gh44-border); }
+  .stop { position: relative; padding-right: var(--s5); }
+  .stop .glyph { background: var(--gh44-bg-subtle); position: relative; outline: 3px solid var(--gh44-bg-subtle); border-radius: 50%; }
+  .stop .t { margin-top: var(--s4); font-size: var(--o-sm); line-height: 1.35; color: var(--gh44-fg); }
+  .stop.done .t { color: var(--gh44-fg-muted); }
+  .stop .w { margin-top: 2px; font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .stop .w button { color: var(--gh44-fg-muted); }
+  .stop .w button:hover { color: var(--gh44-fg); text-decoration: underline; }
+  .cols { display: grid; grid-template-columns: 1.2fr 1fr 1fr 0.9fr; gap: var(--s7); }
+  .cols h3 { font-size: var(--o-sm); font-weight: 600; color: var(--gh44-fg-muted); margin: 0 0 var(--s4); display: flex; gap: var(--s3); align-items: baseline; }
+  .cols h3 .n { font-family: var(--gh44-font-mono); font-weight: 400; font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .item { padding: var(--s3) 0 var(--s4); font-size: var(--o-base); line-height: 1.45; }
+  .item .sub { font-size: var(--o-xs); color: var(--gh44-fg-subtle); margin-top: 2px; }
+  .item .btn { margin-top: var(--s3); }
+  .quiet-line { font-size: var(--o-sm); color: var(--gh44-fg-subtle); }
+  .act-list { list-style: none; padding: 0; margin: 0; font-size: var(--o-sm); color: var(--gh44-fg-muted); }
+  .act-list li { display: flex; justify-content: space-between; gap: var(--s4); padding: 3px 0; }
+  .act-list li span:last-child { font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .empty { padding: var(--s6) var(--s7); color: var(--gh44-fg-subtle); font-size: var(--o-sm); line-height: 1.5; max-width: 70ch; }
+  .empty b { color: var(--gh44-fg-muted); font-weight: 500; display: block; font-size: var(--o-base); margin-bottom: var(--s2); }
+  .empty code { font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-code); }
+
+  /* Changes: list left, diff right */
+  .chg { display: grid; grid-template-columns: minmax(300px, 38%) 1fr; height: 100%; }
+  .chg-list { overflow: auto; padding: var(--s5) var(--s4) var(--s5) var(--s6); border-right: 1px solid var(--gh44-border-subtle); }
+  .cg { margin-bottom: var(--s5); }
+  .cg-h { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); }
+  .cg-h .who { font-weight: 600; font-size: var(--o-base); }
+  .cg-h .st { margin-left: auto; font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .cg-h .st.ready { color: var(--o-action); font-weight: 500; }
+  .file { display: grid; grid-template-columns: 1fr auto; gap: var(--s4); width: 100%; text-align: left; padding: 3px var(--s3) 3px 22px; border-radius: var(--r-sm); font-family: var(--gh44-font-mono); font-size: var(--o-sm); color: var(--gh44-fg-code); }
+  .file:hover { background: var(--gh44-surface-hover); }
+  .file[aria-current="true"] { background: var(--gh44-surface-active); }
+  .file .dir { color: var(--gh44-fg-subtle); }
+  .cg .btn { margin: var(--s3) 0 0 22px; }
+  .chg-diff { display: flex; flex-direction: column; min-width: 0; }
+  .diff-h { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s5); border-bottom: 1px solid var(--gh44-border-subtle); font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-muted); flex: none; }
+  .diff { flex: 1; background: var(--gh44-bg); padding-bottom: var(--s4); }
+
+  /* Factory preview */
+  .fac { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s5); padding: var(--s6) var(--s7); }
+  .fac .stage-col h3 { font-size: var(--o-sm); font-weight: 600; color: var(--gh44-fg-muted); margin: 0 0 var(--s4); display: flex; gap: var(--s3); align-items: center; }
+  .fac .slot { height: 44px; border: 1px dashed var(--gh44-border); border-radius: var(--r-md); }
+
+  /* Settings in the drawer */
+  .set { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s7); padding: var(--s6) var(--s7); }
+  .set h3 { font-size: var(--o-sm); font-weight: 600; color: var(--gh44-fg-muted); margin: 0 0 var(--s3); }
+  .set-row { display: grid; grid-template-columns: 1fr auto; gap: var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--gh44-border-subtle); font-size: var(--o-base); }
+  .set-row select { height: 26px; border-radius: var(--r-md); border: 1px solid var(--gh44-border-subtle); background: var(--gh44-bg); padding: 0 var(--s3); font-size: var(--o-sm); }
+
+  /* Attention tray */
+  .tray { grid-column: 2; background: var(--gh44-bg-subtle); border-top: 1px solid var(--gh44-border); }
+  .tray-bar { display: flex; align-items: center; gap: var(--s4); height: 38px; padding: 0 var(--s4) 0 var(--s5); width: 100%; text-align: left; font-size: var(--o-sm); }
+  .tray-bar:hover { background: var(--gh44-surface-hover); }
+  .tray-bar .count { font-weight: 600; color: var(--o-needs); white-space: nowrap; }
+  .tray-bar .first { color: var(--gh44-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tray-bar .ico { width: 14px; height: 14px; color: var(--gh44-fg-subtle); transition: transform var(--t-fast); }
+  .tray.open .tray-bar .ico.chev { transform: rotate(180deg); }
+  .tray-bar .calm { color: var(--gh44-fg-subtle); }
+  .tray-list { display: none; padding: 0 var(--s4) var(--s4) var(--s5); }
+  .tray.open .tray-list { display: block; }
+  .ask-row { display: grid; grid-template-columns: 20px 14px minmax(160px, 220px) 1fr auto auto; gap: var(--s4); align-items: center; padding: 6px var(--s3); border-radius: var(--r-sm); }
+  .ask-row:hover, .ask-row:focus-within { background: var(--gh44-surface-hover); }
+  .ask-row .k { font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-subtle); text-align: center; border: 1px solid var(--gh44-border); border-radius: 4px; height: 18px; line-height: 16px; }
+  .ask-row .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ask-row .nm span { color: var(--gh44-fg-subtle); font-weight: 400; }
+  .ask-row .what { color: var(--gh44-fg-muted); font-size: var(--o-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: var(--s3); align-items: center; }
+  .ask-row .since { font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .ask-row .acts { display: flex; gap: var(--s3); }
+
+  /* Task switcher popover */
+  .pop {
+    position: fixed; z-index: 40; width: 420px; max-height: 70vh; overflow: auto; display: none;
+    background: var(--gh44-surface); border: 1px solid var(--gh44-border); border-radius: var(--r-lg); box-shadow: 0 18px 48px rgb(0 0 0 / 0.35);
+  }
+  .pop.open { display: block; animation: drop var(--t-base) var(--ease); }
+  .pop-tabs { display: flex; gap: var(--s2); padding: var(--s3); border-bottom: 1px solid var(--gh44-border-subtle); }
+  .pop-sec { padding: var(--s3); }
+  .pop-sec h4 { margin: var(--s3) var(--s3) var(--s2); font-size: var(--o-xs); font-weight: 600; color: var(--gh44-fg-subtle); }
+  .task-item { display: grid; grid-template-columns: 14px 1fr auto; gap: var(--s4); align-items: center; width: 100%; text-align: left; padding: 7px var(--s3); border-radius: var(--r-sm); }
+  .task-item:hover, .task-item:focus-visible { background: var(--gh44-surface-hover); }
+  .task-item[aria-current="true"] { background: var(--gh44-surface-active); }
+  .task-item .t { font-size: var(--o-base); font-weight: 500; }
+  .task-item .s { font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .task-item .r { font-size: var(--o-xs); color: var(--gh44-fg-subtle); font-family: var(--gh44-font-mono); }
+
+  dialog#jump { border: 1px solid var(--gh44-border); border-radius: var(--r-lg); padding: 0; color: var(--gh44-fg); background: var(--gh44-surface); box-shadow: 0 24px 64px rgb(0 0 0 / 0.4); width: 560px; margin-top: 12vh; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+  .jp-input { display: flex; align-items: center; gap: var(--s4); padding: var(--s5) var(--s6); border-bottom: 1px solid var(--gh44-border-subtle); }
+  .jp-input input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--o-md); }
+  .jp-list { max-height: 360px; overflow: auto; padding: var(--s3); }
+  .jp-item { display: grid; grid-template-columns: 14px 1fr auto; gap: var(--s4); align-items: center; width: 100%; padding: 7px var(--s4); border-radius: var(--r-sm); text-align: left; font-size: var(--o-base); }
+  .jp-item[aria-selected="true"] { background: var(--gh44-surface-active); }
+  .jp-item .k { font-size: var(--o-xs); color: var(--gh44-fg-subtle); }
+  .jp-item .ico { width: 14px; height: 14px; color: var(--gh44-fg-subtle); }
+</style>
+</head>
+<body>
+<div class="win">
+  <nav class="rail" aria-label="Spaces" id="rail"></nav>
+
+  <div class="main">
+    <header class="head">
+      <div class="task-line" id="taskLine"></div>
+      <div class="team" id="team"></div>
+    </header>
+    <div class="stage">
+      <section class="composer" id="composer" aria-label="New work"></section>
+      <main class="session" id="session" aria-label="Terminal"></main>
+      <section class="drawer" id="drawer" aria-label="Task details">
+        <div class="drawer-tabs" role="tablist" id="drawerTabs"></div>
+        <div class="drawer-body" id="drawerBody"></div>
+      </section>
+    </div>
+  </div>
+
+  <footer class="tray" id="tray" aria-label="Needs you"></footer>
+</div>
+
+<div class="pop" id="taskPop" role="dialog" aria-label="Tasks"></div>
+
+<dialog id="jump" aria-label="Jump">
+  <div class="jp-input">
+    <svg class="ico" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+    <input id="jpInput" placeholder="Agents, tasks, spaces, commands" aria-label="Search">
+  </div>
+  <div class="jp-list" id="jpList" role="listbox"></div>
+</dialog>
+
+<script src="shared/data.js"></script>
+<script src="shared/session.js"></script>
+<script>
+(function () {
+  const O = window.Omnia, D = O.data;
+  const $ = (id) => document.getElementById(id);
+  const st = {
+    space: "omnia",
+    sel: "t41",
+    lastBySpace: { omnia: "t41", theme: "t51", brain: "t61", mods: "t71" },
+    mode: "terminal",
+    drawer: null,        // overview | changes | factory | settings
+    tray: false,
+    composer: false,
+    popTab: "space",
+    file: "gh44-omnia/bin/omnia-task",
+  };
+
+  // ---------- Rail ----------
+  function renderRail() {
+    let h = '<div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>';
+    D.spaces.forEach((s, i) => {
+      const c = O.spaceCounts(s.id);
+      const badge = c.needs ? O.glyph("needs") : c.blocked ? O.glyph("blocked") : "";
+      h += '<button class="space-tile" data-space="' + s.id + '" aria-current="' + (st.space === s.id) + '" title="' + s.name + " · " + O.countsLine(c) + " · ⌥" + (i + 1) + '" style="background:var(--gh44-' + s.color + '-subtle);color:var(--gh44-' + s.color + ')">' +
+        s.name.replace("gh44-", "").slice(0, 2) + (badge ? '<span class="badge">' + badge + "</span>" : "") + '<span class="sr">' + s.name + "</span></button>";
+    });
+    h += '<button class="rail-btn" id="newSpaceBtn" title="New work in a new space ⌘⇧N" aria-label="New work">' + O.icon("plus") + "</button>";
+    h += '<div class="spacer"></div>';
+    h += '<button class="rail-btn" data-drawer="factory" aria-pressed="' + (st.drawer === "factory") + '" title="Factory (later)" aria-label="Factory">' + O.icon("factory") + "</button>";
+    h += '<button class="rail-btn" data-drawer="settings" aria-pressed="' + (st.drawer === "settings") + '" title="Settings ⌘," aria-label="Settings">' + O.icon("sliders") + "</button>";
+    $("rail").innerHTML = h;
+  }
+
+  // ---------- Task line ----------
+  function currentTask() {
+    const a = O.agent(st.sel);
+    return { a: a, lead: O.lead(a), t: D.tasks[O.lead(a).task] };
+  }
+
+  function renderTaskLine() {
+    const { lead, t } = currentTask();
+    const s = O.space(st.space);
+    let prog = "";
+    if (t) {
+      const done = t.steps.filter((x) => x.state === "done").length;
+      prog = '<div class="progress"><div class="pips" aria-hidden="true">' + t.steps.map((x) => '<span class="pip ' + x.state + '"></span>').join("") + '</div><span class="num">' + done + " of " + t.steps.length + '</span><span class="objective">' + O.esc(t.objective) + "</span></div>";
+    } else {
+      prog = '<div class="progress"><span class="objective">No plan · solo agent</span></div>';
+    }
+    $("taskLine").innerHTML =
+      '<span class="space-name"><span class="dot" style="background:var(--gh44-' + s.color + ')"></span>' + s.name + ' <span class="mono">' + s.branch + "</span></span>" +
+      '<button class="task-pick" id="taskPick" aria-haspopup="dialog" aria-expanded="false">' + O.esc(lead.name) + O.icon("down") + "<kbd>⌘O</kbd></button>" +
+      prog + '<span class="spacer"></span>' +
+      '<button class="jump" id="jumpBtn">' + O.icon("search") + "Jump <kbd>⌘K</kbd></button>" +
+      '<button class="btn primary" id="newBtn">New work <kbd>⌘⇧N</kbd></button>';
+  }
+
+  // ---------- Team strip ----------
+  function member(a, idx) {
+    const key = a.role === "lead" ? "⌘0" : idx ? "⌘" + idx : "";
+    const cls = ["member", a.role === "lead" ? "lead" : "", a.state === "needs" ? "needs" : "", a.state === "blocked" ? "blocked" : ""].join(" ");
+    return '<button class="' + cls + '" data-agent="' + a.id + '" aria-current="' + (st.sel === a.id) + '">' + O.glyphFor(a) +
+      '<span class="nm">' + O.esc(O.label(a)) + (key ? "<kbd>" + key + "</kbd>" : "") + '</span><span class="nt">' + O.esc(a.reason ? a.reason + " · " + a.note : a.note) + "</span></button>";
+  }
+
+  function renderTeam() {
+    const { lead, t } = currentTask();
+    const kids = O.children(lead.id);
+    let strip = member(lead);
+    if (kids.length) {
+      strip += '<span class="link" aria-hidden="true"></span>' + kids.map((k, i) => member(k, i + 1)).join("");
+    } else {
+      strip += '<span class="solo-hint">Solo agent · children appear here when it starts one</span>';
+    }
+    const ch = D.changes[lead.task] || [];
+    const nFiles = ch.reduce((n, g) => n + g.files.length, 0);
+    const open = t ? t.decisions.filter((d) => d.state === "open").length + t.blockers.length : 0;
+    $("team").innerHTML = '<div class="team-scroll" role="group" aria-label="Team">' + strip + "</div>" +
+      '<div class="team-tools">' +
+      '<div class="seg" role="group" aria-label="Presentation"><button aria-pressed="' + (st.mode === "terminal") + '" data-mode="terminal">' + O.icon("terminal") + 'Terminal</button><button aria-pressed="' + (st.mode === "clean") + '" data-mode="clean">' + O.icon("clean") + "Clean</button></div>" +
+      '<kbd>⌘\\</kbd>' +
+      '<button class="tool-btn" data-drawer="overview" aria-pressed="' + (st.drawer === "overview") + '">' + O.icon("overview") + "Overview" + (open ? ' <span class="n">' + open + "</span>" : "") + "</button>" +
+      '<button class="tool-btn" data-drawer="changes" aria-pressed="' + (st.drawer === "changes") + '">' + O.icon("changes") + 'Changes <span class="n">' + nFiles + "</span></button>" +
+      "</div>";
+  }
+
+  // ---------- Session ----------
+  function renderSession(animate) {
+    const a = O.agent(st.sel);
+    const s = O.space(a.space);
+    const el = $("session");
+    const who = '<div class="who-line">' + O.glyphFor(a) + "<b>" + O.esc(O.label(a)) + "</b>" + O.STATE_WORD[a.state] + " · " + a.since +
+      '<span class="chip mono">' + O.icon("branch") + s.branch + '</span><span class="chip mono">' + a.ctx + " ctx</span></div>";
+    if (st.mode === "terminal") {
+      el.innerHTML = who + '<div class="term" id="out"></div>' +
+        '<label class="term-input" style="margin-left:var(--s7);margin-right:var(--s7)"><span>&gt;</span><input id="termIn" aria-label="Type to ' + O.esc(O.label(a)) + '"></label>';
+      O.renderTerminal($("out"), a.id);
+    } else {
+      el.innerHTML = who + '<div class="clean" id="out"></div>' +
+        '<div class="clean-input"><div class="box"><textarea id="cleanIn" rows="1" placeholder="Message ' + O.esc(O.label(a)) + '" aria-label="Message"></textarea>' +
+        '<button class="btn icon primary" id="cleanSend" aria-label="Send">' + O.icon("send") + "</button></div>" +
+        '<div class="meta"><span>Same session as the terminal · sent with hc send</span><span>↵ send · ⇧↵ new line</span></div></div>';
+      O.renderClean($("out"), a.id);
+    }
+    if (animate) $("out").classList.add("swap-enter");
+  }
+
+  // ---------- Drawer ----------
+  function owner(id) {
+    if (!id) return "";
+    if (id === "you") return "you";
+    const o = O.agent(id);
+    return o ? '<button data-agent="' + id + '">' + O.esc(O.label(o)) + "</button>" : "";
+  }
+
+  function overviewHTML() {
+    const { a, lead, t } = currentTask();
+    if (!t) {
+      const first = (D.sessions[lead.id] || []).find((e) => e.k === "user");
+      return '<div class="empty"><b>No plan for ' + O.esc(lead.name) + "</b>Objective: " + O.esc(first ? first.text : "") + "<br>A lead keeps its plan in the task doc with <code>omnia-task</code>; steps, decisions and blockers show here.</div>";
+    }
+    const open = t.decisions.filter((d) => d.state === "open");
+    const answered = t.decisions.filter((d) => d.state === "answered");
+    let h = '<div class="ov"><div class="ov-top"><h2>' + O.esc(t.title) + "</h2><p>" + O.esc(t.objective) + '</p><span class="upd">Plan updated ' + t.updated + "</span></div>";
+    h += '<div class="track">' + t.steps.map((s) => '<div class="stop ' + s.state + '">' + O.glyph(s.state) + '<div class="t">' + O.esc(s.title) + '</div><div class="w">' + (s.at || owner(s.owner)) + "</div></div>").join("") + "</div>";
+    h += '<div class="cols">';
+    h += '<div><h3>Needs you <span class="n">' + open.length + "</span></h3>" + (open.length ? open.map((d) => '<div class="item">' + O.esc(d.q) + '<div><button class="btn primary" data-agent="' + d.from + '" data-focus="1">Answer in ' + O.esc(O.label(O.agent(d.from))) + "</button></div></div>").join("") : '<div class="quiet-line">Nothing waits on you here.</div>') + "</div>";
+    h += '<div><h3>Blockers <span class="n">' + t.blockers.length + "</span></h3>" + (t.blockers.length ? t.blockers.map((b) => '<div class="item">' + O.esc(b.what) + '<div class="sub">' + O.esc(O.label(O.agent(b.from))) + " · " + b.since + "</div></div>").join("") : '<div class="quiet-line">None.</div>') +
+      (answered.length ? '<h3 style="margin-top:var(--s6)">Decided <span class="n">' + answered.length + "</span></h3>" + answered.map((d) => '<div class="item">' + O.esc(d.q) + '<div class="sub">' + O.esc(d.answer) + " · " + d.by + "</div></div>").join("") : "") + "</div>";
+    h += '<div><h3>Next</h3><div class="item">' + O.esc(t.next) + "</div></div>";
+    h += '<div><h3>Recent <span class="n">' + t.activity.length + '</span></h3><ul class="act-list">' + t.activity.map((e) => "<li><span>" + O.esc(O.label(O.agent(e.who))) + " " + O.esc(e.what) + "</span><span>" + e.ago + "</span></li>").join("") + "</ul></div>";
+    h += "</div></div>";
+    return h;
+  }
+
+  const STATUS_WORD = { ready: "Ready for review", working: "In progress", committed: "Committed" };
+  function changesHTML() {
+    const { lead } = currentTask();
+    const groups = D.changes[lead.task] || [];
+    if (!groups.length) return '<div class="empty"><b>No changes yet</b>Changes show here per agent once its worktree differs from its base.</div>';
+    let list = "", file = null, fileOwner = null;
+    groups.forEach((g) => {
+      const ag = O.agent(g.agent);
+      list += '<div class="cg"><div class="cg-h">' + O.glyphFor(ag) + '<span class="who">' + O.esc(O.label(ag)) + '</span><span class="st ' + g.status + '">' + STATUS_WORD[g.status] + (g.commit ? ' <span class="mono">' + g.commit + "</span>" : "") + "</span></div>";
+      g.files.forEach((f) => {
+        const i = f.path.lastIndexOf("/");
+        if (st.file === f.path) { file = f; fileOwner = g.agent; }
+        list += '<button class="file" data-file="' + f.path + '" aria-current="' + (st.file === f.path) + '"><span><span class="dir">' + f.path.slice(0, i + 1) + "</span>" + f.path.slice(i + 1) + '</span><span><span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span></button>";
+      });
+      if (g.status === "ready") list += '<button class="btn primary" data-pr="' + g.agent + '">Ask for a PR</button>';
+      list += "</div>";
+    });
+    if (!file) { file = groups[0].files[0]; fileOwner = groups[0].agent; }
+    const lines = D.diffs[file.diff] || [["hunk", "@@ preview not in this comp @@"]];
+    const diff = '<div class="chg-diff"><div class="diff-h">' + file.path + '<span class="spacer"></span><button class="btn ghost" data-stage="1">Stage</button><button class="btn ghost" data-discard="1">Discard</button><button class="btn" data-comment="' + fileOwner + '" data-path="' + file.path + '">Comment to ' + O.esc(O.label(O.agent(fileOwner))) + "</button></div>" +
+      '<div class="diff">' + lines.map((l) => l[0] === "hunk" ? '<div class="hunk">' + O.esc(l[1]) + "</div>" : '<span class="ln ' + l[0] + '">' + O.esc(l[1]) + "</span>").join("") + "</div></div>";
+    return '<div class="chg"><div class="chg-list">' + list + "</div>" + diff + "</div>";
+  }
+
+  function factoryHTML() {
+    return '<div class="empty" style="padding-bottom:0"><b>Factory · later</b>Paste tickets; one pipeline doc (omnia.factory.&lt;id&gt;) runs gh44-brain skills per ticket and stops for you at each approval. A running ticket opens as a task on this desk, so the terminal stays central.</div>' +
+      '<div class="fac">' + ["Backlog", "Ready", "In progress", "Needs you", "Done"].map((s, i) => '<div class="stage-col"><h3>' + O.glyph(i === 3 ? "needs" : i === 4 ? "done" : "todo") + s + '</h3><div class="slot"></div></div>').join("") + "</div>";
+  }
+
+  function settingsHTML() {
+    const sec = (title, rows) => "<div><h3>" + title + "</h3>" + rows.map((r) => '<div class="set-row"><span>' + r[0] + '</span><select aria-label="' + r[0] + '">' + r[1].map((o) => "<option>" + o + "</option>").join("") + "</select></div>").join("") + "</div>";
+    return '<div class="set">' +
+      sec("Work", [["Open at start", ["Needs you first", "Last task"]], ["New work starts", ["In this space", "In a new space"]], ["Default type", ["Agent", "Lead"]]]) +
+      sec("Terminal and clean", [["Start in", ["Last used", "Terminal", "Clean"]], ["Child reports in clean", ["One line", "Hidden"]], ["Tray", ["Collapsed", "Open when something needs you"]]]) +
+      sec("Appearance", [["Theme", ["System", "Dark", "Light"]], ["Agent icons", ["Plain glyphs", "Astronauts"]], ["Drawer height", ["46%", "33%", "60%"]]]) +
+      "</div>";
+  }
+
+  function renderDrawer() {
+    const d = $("drawer");
+    d.classList.toggle("open", !!st.drawer);
+    if (!st.drawer) { $("drawerTabs").innerHTML = ""; $("drawerBody").innerHTML = ""; return; }
+    const tabs = [["overview", "Overview", "⌘⇧O"], ["changes", "Changes", "⌘⇧D"]];
+    if (st.drawer === "factory") tabs.push(["factory", "Factory", ""]);
+    if (st.drawer === "settings") tabs.push(["settings", "Settings", "⌘,"]);
+    $("drawerTabs").innerHTML = tabs.map((t) => '<button class="tab" role="tab" aria-selected="' + (st.drawer === t[0]) + '" data-drawer="' + t[0] + '">' + t[1] + (t[2] ? " <kbd>" + t[2] + "</kbd>" : "") + "</button>").join("") +
+      '<span class="spacer" style="flex:1"></span><button class="btn icon ghost" data-close-drawer="1" aria-label="Close drawer">' + O.icon("x") + "</button>";
+    const html = st.drawer === "overview" ? overviewHTML() : st.drawer === "changes" ? changesHTML() : st.drawer === "factory" ? factoryHTML() : settingsHTML();
+    $("drawerBody").innerHTML = html;
+  }
+
+  // ---------- Tray ----------
+  function renderTray() {
+    const needs = O.needs();
+    const tray = $("tray");
+    tray.classList.toggle("open", st.tray && needs.length > 0);
+    if (!needs.length) {
+      tray.innerHTML = '<div class="tray-bar"><span class="calm">' + O.glyph("done") + "</span><span class=\"calm\">Nothing needs you. " + D.agents.filter((a) => a.state === "working").length + " agents working.</span></div>";
+      return;
+    }
+    const f = needs[0];
+    let h = '<button class="tray-bar" id="trayBar" aria-expanded="' + st.tray + '">' + O.glyph("needs") + '<span class="count">' + needs.length + " need you</span>" +
+      '<span class="first">' + O.esc(O.label(f)) + " · " + O.space(f.space).name + " · " + f.reason + " · " + O.esc(f.note) + " · " + f.since + "</span>" +
+      '<span class="spacer" style="flex:1"></span><kbd>⌘⇧A</kbd>' + O.icon("up", "chev") + "</button>";
+    h += '<div class="tray-list" role="list">' + needs.map((a, i) => {
+      const ask = O.pendingAsk(a.id);
+      const acts = ask ? '<button class="btn primary" data-allow="' + a.id + '">Allow</button><button class="btn ghost" data-deny="' + a.id + '">Deny</button>' : "";
+      return '<div class="ask-row" role="listitem"><span class="k">' + (i + 1) + "</span>" + O.glyphFor(a) +
+        '<span class="nm">' + O.esc(O.label(a)) + " <span>" + O.space(a.space).name + "</span></span>" +
+        '<span class="what"><span class="reason ' + (a.state === "blocked" ? "blocked" : "needs") + '">' + a.reason + "</span>" + O.esc(a.note) + "</span>" +
+        '<span class="since">' + a.since + "</span>" +
+        '<span class="acts">' + acts + '<button class="btn" data-goto="' + a.id + '">Open</button></span></div>';
+    }).join("") + "</div>";
+    tray.innerHTML = h;
+  }
+
+  // ---------- Task popover ----------
+  function renderPop() {
+    const tabs = [["space", O.space(st.space).name], ["all", "All spaces"], ["review", "Review queue"]];
+    let h = '<div class="pop-tabs">' + tabs.map((t) => '<button class="tab" aria-selected="' + (st.popTab === t[0]) + '" data-poptab="' + t[0] + '">' + t[1] + "</button>").join("") + "</div>";
+    const item = (a) => {
+      const kids = O.children(a.id);
+      const c = { working: 0, needs: 0, blocked: 0, done: 0, idle: 0 };
+      [a].concat(kids).forEach((k) => { c[k.state] += 1; });
+      const t = D.tasks[a.task];
+      const done = t ? t.steps.filter((x) => x.state === "done").length + " of " + t.steps.length : "";
+      return '<button class="task-item" data-task="' + a.id + '" aria-current="' + (O.lead(O.agent(st.sel)).id === a.id) + '">' + O.glyphFor(a) +
+        '<span><span class="t">' + O.esc(a.name) + '</span><br><span class="s">' + (kids.length ? kids.length + " children · " : "") + O.countsLine(c) + "</span></span>" +
+        '<span class="r">' + done + "</span></button>";
+    };
+    if (st.popTab === "space") {
+      h += '<div class="pop-sec"><h4>Tasks</h4>' + O.roots(st.space).map(item).join("") + "</div>";
+      const terms = D.terminals.filter((t) => t.space === st.space);
+      if (terms.length) h += '<div class="pop-sec"><h4>Terminals</h4>' + terms.map((t) => '<button class="task-item" data-term="' + t.id + '">' + O.icon("terminal") + '<span class="t">' + t.name + '</span><span class="r">' + (t.port ? ":" + t.port : "") + "</span></button>").join("") + "</div>";
+      h += '<div class="pop-sec"><h4>Recently closed</h4>' + D.closed.filter((c) => c.space === st.space).map((c) => '<button class="task-item" data-reopen="' + c.id + '">' + O.glyph("idle") + '<span class="t" style="font-weight:400;color:var(--gh44-fg-muted)">' + c.name + '</span><span class="r">' + c.ago + "</span></button>").join("") + "</div>";
+    } else if (st.popTab === "all") {
+      D.spaces.forEach((s) => { h += '<div class="pop-sec"><h4>' + s.name + "</h4>" + O.roots(s.id).map(item).join("") + "</div>"; });
+    } else {
+      h += '<div class="pop-sec"><h4>Ready for review</h4>' + ["t44", "t62"].map((id) => item(O.lead(O.agent(id)))).join("") + "</div>" +
+        '<div class="pop-sec"><h4>Long runs</h4>' + item(O.agent("t71")) + "</div>";
+    }
+    $("taskPop").innerHTML = h;
+  }
+
+  function openPop() {
+    const b = $("taskPick");
+    const r = b.getBoundingClientRect();
+    const p = $("taskPop");
+    p.style.left = r.left + "px";
+    p.style.top = r.bottom + 6 + "px";
+    renderPop();
+    p.classList.add("open");
+    b.setAttribute("aria-expanded", "true");
+    const first = p.querySelector('.task-item[aria-current="true"]') || p.querySelector(".task-item");
+    if (first) first.focus();
+  }
+  function closePop() {
+    $("taskPop").classList.remove("open");
+    const b = $("taskPick");
+    if (b) b.setAttribute("aria-expanded", "false");
+  }
+
+  // ---------- Composer (inline New work) ----------
+  function renderComposer() {
+    const c = $("composer");
+    c.classList.toggle("open", st.composer);
+    if (!st.composer) { c.innerHTML = ""; return; }
+    const lead = currentTask().lead;
+    c.innerHTML = '<div class="row1"><textarea id="nwTask" rows="1" placeholder="What should the new work do? #171 and links pass as plain text." aria-label="New work"></textarea>' +
+      '<button class="btn primary" id="nwStart">Start <kbd>↵</kbd></button><button class="btn ghost" id="nwCancel">Cancel <kbd>esc</kbd></button></div>' +
+      '<div class="row2">in <select id="nwSpace" aria-label="Space">' + D.spaces.map((s) => '<option value="' + s.id + '"' + (s.id === st.space ? " selected" : "") + ">" + s.name + "</option>").join("") + '<option value="new">+ new space</option></select>' +
+      'on <select id="nwCheckout" aria-label="Checkout"><option>+ new worktree</option><option>' + O.space(st.space).branch + "</option></select>" +
+      'as <select id="nwType" aria-label="Type"><option value="task">New task (agent)</option><option value="lead">New task (lead)</option><option value="under">Child of ' + O.esc(lead.name) + "</option></select>" +
+      'on <select id="nwMachine" aria-label="Machine"><option>local</option><option>mini</option></select>' +
+      '<span class="hints"><span><b>/</b> skill</span><span><b>@</b> file</span><span><b>#</b> passed as text</span></span></div>';
+    $("nwTask").focus();
+  }
+
+  let nextId = 90;
+  function startWork() {
+    const text = $("nwTask").value.trim();
+    if (!text) { $("nwTask").focus(); return; }
+    let space = $("nwSpace").value;
+    const type = $("nwType").value;
+    const lead = currentTask().lead;
+    if (space === "new") space = st.space;
+    const words = text.replace(/[#/@]\S+/g, "").trim().split(/\s+/).slice(0, 3).join(" ").toLowerCase() || "new work";
+    const id = "t" + nextId++;
+    const a = { id: id, space: space, name: words, parent: null, state: "working", note: "Starting", since: "0m", task: null, ctx: "2k" };
+    if (type === "lead") { a.role = "lead"; a.name = words.charAt(0).toUpperCase() + words.slice(1); }
+    if (type === "under") { a.parent = lead.id; a.space = lead.space; a.n = O.children(lead.id).length + 1; a.task = lead.task; }
+    D.agents.push(a);
+    D.sessions[id] = [{ k: "user", text: text }, { k: "status", text: "Starting… (new worktree)" }];
+    st.composer = false;
+    go(id);
+    O.toast("Started " + O.label(a) + " in " + O.space(a.space).name);
+  }
+
+  // ---------- Render ----------
+  function render(animate) {
+    renderRail();
+    renderTaskLine();
+    renderTeam();
+    renderSession(animate);
+    renderDrawer();
+    renderTray();
+  }
+
+  function go(id, focusInput) {
+    const a = O.agent(id);
+    if (!a) return;
+    st.sel = id;
+    st.space = a.space;
+    st.lastBySpace[a.space] = id;
+    if (st.drawer === "factory" || st.drawer === "settings") st.drawer = null;
+    const ch = D.changes[O.lead(a).task];
+    st.file = ch && ch[0] ? ch[0].files[0].path : null;
+    closePop();
+    render();
+    renderComposer();
+    if (focusInput) { const el = $("termIn") || $("cleanIn"); if (el) el.focus(); }
+  }
+
+  function setMode(m) {
+    if (m === st.mode) return;
+    st.mode = m;
+    renderTeam();
+    renderSession(true);
+  }
+
+  function toggleDrawer(name) {
+    st.drawer = st.drawer === name ? null : name;
+    renderRail();
+    renderTeam();
+    renderDrawer();
+  }
+
+  O.on(function () {
+    const inp = $("termIn") || $("cleanIn");
+    const draft = inp ? inp.value : "";
+    const hadFocus = inp && document.activeElement === inp;
+    render();
+    const n = $("termIn") || $("cleanIn");
+    if (n) { n.value = draft; if (hadFocus) n.focus(); }
+  });
+
+  // ---------- Events ----------
+  document.addEventListener("click", function (e) {
+    const t = e.target.closest("button");
+    if (!$("taskPop").contains(e.target) && !(t && t.id === "taskPick")) closePop();
+    if (!t) return;
+    if (t.dataset.space) { go(st.lastBySpace[t.dataset.space] || O.roots(t.dataset.space)[0].id); return; }
+    if (t.dataset.agent) { go(t.dataset.agent, !!t.dataset.focus); return; }
+    if (t.dataset.task) { go(t.dataset.task); return; }
+    if (t.dataset.mode) { setMode(t.dataset.mode); return; }
+    if (t.dataset.drawer) { toggleDrawer(t.dataset.drawer); return; }
+    if (t.dataset.closeDrawer) { st.drawer = null; renderRail(); renderTeam(); renderDrawer(); return; }
+    if (t.dataset.poptab) { st.popTab = t.dataset.poptab; renderPop(); return; }
+    if (t.dataset.file) { st.file = t.dataset.file; renderDrawer(); return; }
+    if (t.dataset.comment) { go(t.dataset.comment); const el = $("termIn") || $("cleanIn"); el.value = "On " + t.dataset.path + ": "; el.focus(); return; }
+    if (t.dataset.pr) { O.send(t.dataset.pr, "/gh44-create-pr"); O.toast("Sent /gh44-create-pr to " + O.label(O.agent(t.dataset.pr))); return; }
+    if (t.dataset.stage) { O.toast("Hunk staged · ⌘Z to undo"); return; }
+    if (t.dataset.discard) { O.toast("Hunk discarded · ⌘Z to undo"); return; }
+    if (t.dataset.term) { closePop(); O.toast("Opens " + t.textContent.trim() + " in the center block"); return; }
+    if (t.dataset.reopen) { closePop(); O.toast("Reopens with claude --resume <revive.session>"); return; }
+    if (t.dataset.allow) { O.answer(t.dataset.allow, "allow"); O.toast("Allowed · sent key 1 to " + O.label(O.agent(t.dataset.allow))); return; }
+    if (t.dataset.deny) { O.answer(t.dataset.deny, "deny"); O.toast("Denied · sent esc"); return; }
+    if (t.dataset.goto) { st.tray = false; go(t.dataset.goto, true); return; }
+    if (t.dataset.answer) {
+      if (t.dataset.answer === "terminal") { setMode("terminal"); return; }
+      O.answer(st.sel, t.dataset.answer === "deny" ? "deny" : "allow");
+      O.toast(t.dataset.answer === "deny" ? "Denied · sent esc" : "Allowed · sent key " + (t.dataset.answer === "once" ? "1" : "2"));
+      return;
+    }
+    if (t.id === "trayBar") { st.tray = !st.tray; renderTray(); return; }
+    if (t.id === "taskPick") { $("taskPop").classList.contains("open") ? closePop() : openPop(); return; }
+    if (t.id === "newBtn" || t.id === "newSpaceBtn") { openComposer(); return; }
+    if (t.id === "nwStart") { startWork(); return; }
+    if (t.id === "nwCancel") { st.composer = false; renderComposer(); return; }
+    if (t.id === "cleanSend") { sendClean(); return; }
+    if (t.id === "jumpBtn") { openJump(); return; }
+  });
+
+  function openComposer() { st.composer = true; renderComposer(); }
+
+  function sendClean() {
+    const el = $("cleanIn");
+    const v = el.value.trim();
+    if (!v) return;
+    el.value = "";
+    O.send(st.sel, v);
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.id === "termIn" && e.key === "Enter") {
+      const v = e.target.value.trim();
+      if (v) { e.target.value = ""; O.send(st.sel, v); }
+      e.preventDefault();
+      return;
+    }
+    if (e.target.id === "cleanIn" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendClean(); return; }
+    if (e.target.id === "nwTask") {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); startWork(); return; }
+      if (e.key === "Escape") { st.composer = false; renderComposer(); return; }
+    }
+    if (e.key === "Escape") {
+      if ($("taskPop").classList.contains("open")) { closePop(); $("taskPick").focus(); return; }
+      if (st.composer) { st.composer = false; renderComposer(); return; }
+      if (st.tray) { st.tray = false; renderTray(); return; }
+      if (st.drawer) { st.drawer = null; renderRail(); renderTeam(); renderDrawer(); return; }
+    }
+
+    // Tray: digits pick an item while the tray list has focus
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".tray-list") && /^[1-9]$/.test(e.key)) {
+      const n = O.needs()[Number(e.key) - 1];
+      if (n) { st.tray = false; go(n.id, true); }
+      e.preventDefault();
+      return;
+    }
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".c-ask") && /^[123]$/.test(e.key)) {
+      const map = { 1: "once", 2: "session", 3: "deny" };
+      document.querySelector('[data-answer="' + map[e.key] + '"]').click();
+      e.preventDefault();
+      return;
+    }
+
+    if (O.match(e, "mod+shift+n")) { e.preventDefault(); openComposer(); return; }
+    if (O.match(e, "mod+k")) { e.preventDefault(); openJump(); return; }
+    if (O.match(e, "mod+o")) { e.preventDefault(); openPop(); return; }
+    if (O.match(e, "mod+\\")) { e.preventDefault(); setMode(st.mode === "terminal" ? "clean" : "terminal"); return; }
+    if (O.match(e, "mod+shift+o")) { e.preventDefault(); toggleDrawer("overview"); return; }
+    if (O.match(e, "mod+shift+d")) { e.preventDefault(); toggleDrawer("changes"); return; }
+    if (O.match(e, "mod+,")) { e.preventDefault(); toggleDrawer("settings"); return; }
+    if (O.match(e, "mod+shift+a")) {
+      e.preventDefault();
+      st.tray = true; renderTray();
+      const b = document.querySelector(".tray-list button");
+      if (b) b.focus();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
+      const lead = currentTask().lead;
+      const n = Number(e.code.slice(5));
+      const target = n === 0 ? lead : O.children(lead.id)[n - 1];
+      if (target) { e.preventDefault(); go(target.id); }
+      return;
+    }
+    if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code)) {
+      const s = D.spaces[Number(e.code.slice(5)) - 1];
+      if (s) { e.preventDefault(); go(st.lastBySpace[s.id] || O.roots(s.id)[0].id); }
+      return;
+    }
+    if (O.match(e, "alt+arrowright") || O.match(e, "alt+arrowleft")) {
+      e.preventDefault();
+      const lead = currentTask().lead;
+      const team = [lead].concat(O.children(lead.id));
+      const i = team.findIndex((a) => a.id === st.sel);
+      go(team[(i + (e.key === "ArrowRight" ? 1 : -1) + team.length) % team.length].id);
+      return;
+    }
+  });
+
+  $("taskPop").addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = Array.from($("taskPop").querySelectorAll(".task-item"));
+    const i = items.indexOf(document.activeElement);
+    const n = items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
+    if (n) n.focus();
+    e.preventDefault();
+  });
+
+  // ---------- Jump ----------
+  let jpItems = [], jpSel = 0;
+  function openJump() {
+    if (!$("jump").open) $("jump").showModal();
+    $("jpInput").value = "";
+    renderJump();
+    $("jpInput").focus();
+  }
+  function renderJump() {
+    const q = $("jpInput").value.toLowerCase();
+    const items = [];
+    D.agents.forEach((a) => items.push({ kind: "agent", id: a.id, label: O.label(a), sub: O.space(a.space).name + (a.parent ? " · " + O.agent(a.parent).name : ""), g: O.glyphFor(a) }));
+    D.spaces.forEach((s) => items.push({ kind: "space", id: s.id, label: s.name, sub: "space", g: '<span class="dot" style="background:var(--gh44-' + s.color + ')"></span>' }));
+    [["New work", "⌘⇧N", "new"], ["Toggle clean mode", "⌘\\", "mode"], ["Overview", "⌘⇧O", "ov"], ["Changes", "⌘⇧D", "ch"], ["Settings", "⌘,", "set"]].forEach((c) => items.push({ kind: "cmd", id: c[2], label: c[0], sub: c[1], g: O.icon("right") }));
+    jpItems = items.filter((i) => !q || (i.label + " " + i.sub).toLowerCase().includes(q));
+    jpSel = Math.min(jpSel, Math.max(0, jpItems.length - 1));
+    $("jpList").innerHTML = jpItems.map((i, n) => '<button class="jp-item" role="option" aria-selected="' + (n === jpSel) + '" data-jp="' + n + '">' + i.g + "<span>" + O.esc(i.label) + '</span><span class="k">' + O.esc(i.sub) + "</span></button>").join("");
+  }
+  function runJump(i) {
+    const it = jpItems[i];
+    if (!it) return;
+    $("jump").close();
+    if (it.kind === "agent") go(it.id, true);
+    else if (it.kind === "space") go(st.lastBySpace[it.id] || O.roots(it.id)[0].id);
+    else if (it.id === "new") openComposer();
+    else if (it.id === "mode") setMode(st.mode === "terminal" ? "clean" : "terminal");
+    else if (it.id === "ov") toggleDrawer("overview");
+    else if (it.id === "ch") toggleDrawer("changes");
+    else if (it.id === "set") toggleDrawer("settings");
+  }
+  $("jpInput").addEventListener("input", function () { jpSel = 0; renderJump(); });
+  $("jpInput").addEventListener("keydown", function (e) {
+    if (e.key === "ArrowDown") { jpSel = Math.min(jpSel + 1, jpItems.length - 1); renderJump(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { jpSel = Math.max(jpSel - 1, 0); renderJump(); e.preventDefault(); }
+    if (e.key === "Enter") { runJump(jpSel); e.preventDefault(); }
+  });
+  $("jpList").addEventListener("click", function (e) { e.stopPropagation(); const b = e.target.closest("[data-jp]"); if (b) runJump(Number(b.dataset.jp)); });
+  $("jump").addEventListener("click", function (e) { if (e.target === $("jump")) $("jump").close(); });
+
+  render();
+})();
+</script>
+</body>
+</html>

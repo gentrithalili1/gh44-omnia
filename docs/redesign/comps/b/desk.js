@@ -1,0 +1,1343 @@
+// Direction B · Desk. The sidebar holds everything (spaces › leads › children › terminals,
+// status, custom views). The desk holds one team per tab: the focused member's terminal
+// as the main island, the rest of the team as live tiles. Reads and writes the shared
+// store (shared/data.js, shared/session.js), so both modes stay one session.
+
+(function () {
+  const O = window.Omnia;
+  const D = O.data;
+  const B = window.B_DATA;
+  const esc = O.esc;
+  const glyph = O.glyph;
+  const $ = function (s, r) { return (r || document).querySelector(s); };
+  const $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  const EXTRA = {
+    stage: '<rect x="1.5" y="2.5" width="8.5" height="11" rx="1.5"/><rect x="11.5" y="2.5" width="3" height="5" rx="1"/><rect x="11.5" y="8.5" width="3" height="5" rx="1"/>',
+    grid: '<rect x="2" y="2.5" width="5.2" height="5" rx="1.2"/><rect x="8.8" y="2.5" width="5.2" height="5" rx="1.2"/><rect x="2" y="8.5" width="5.2" height="5" rx="1.2"/><rect x="8.8" y="8.5" width="5.2" height="5" rx="1.2"/>',
+    focus: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/>',
+    expand: '<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/>',
+    sidebar: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
+    indent: '<path d="M3 3.5h10M7 8h6M3 12.5h10M3 6.2 5 8l-2 1.8"/>',
+    outdent: '<path d="M3 3.5h10M7 8h6M3 12.5h10M5 6.2 3 8l2 1.8"/>',
+    trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
+    views: '<rect x="2" y="2.5" width="12" height="3.5" rx="1"/><rect x="2" y="7.5" width="5.5" height="6" rx="1"/><rect x="9" y="7.5" width="5" height="6" rx="1"/>',
+    restore: '<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.8v2.6h2.6"/>',
+  };
+  function ic(name, cls) {
+    if (EXTRA[name]) return '<svg class="ico ' + (cls || "") + '" viewBox="0 0 16 16" aria-hidden="true">' + EXTRA[name] + "</svg>";
+    return O.icon(name, cls);
+  }
+
+  const SECTION_COLORS = ["seafoam", "sky", "sage", "ochre", "clay", "rose"];
+  const RANK = { needs: 0, blocked: 1, working: 2, idle: 3, done: 4 };
+  const LAYOUTS = ["stage", "grid", "focus"];
+  const LAYOUT_NAME = { stage: "Stage", grid: "Grid", focus: "Focus" };
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  const S = {
+    tabs: [
+      { id: "k1", kind: "team", root: "t41", focus: "t41", layout: "stage", diff: null },
+      { id: "k2", kind: "team", root: "t51", focus: "t51", layout: "stage", diff: null },
+      { id: "k3", kind: "team", root: "t61", focus: "t61", layout: "stage", diff: null },
+    ],
+    active: "k1",
+    right: "overview",
+    collapsed: false,
+    lens: "spaces",
+    mode: {},
+    lastMode: "term",
+    fold: { "sp:mods": true },
+    query: "",
+    drafts: {},
+    views: B.views,
+    member: B.membership,
+    settings: { startMode: "last", layout: "stage", peek: true, reports: true },
+    closedOpen: false,
+    seq: 1,
+    drag: null,
+    nw: { space: "omnia", checkout: "new", type: "agent", machine: "local" },
+    nwDraft: "",
+    nwLead: null,
+    peekId: null,
+  };
+
+  // ---------- Model helpers ----------
+  const tab = function () { return S.tabs.find(function (t) { return t.id === S.active; }); };
+  const kids = function (id) { return O.children(id).slice().sort(function (a, b) { return (a.n || 0) - (b.n || 0); }); };
+  const team = function (root) { const r = O.agent(root); return r ? [r].concat(kids(root)) : []; };
+  const rootOf = function (a) { return a.parent ? (O.agent(a.parent) || a) : a; };
+  const worst = function (list) { return list.reduce(function (w, a) { return !w || RANK[a.state] < RANK[w.state] ? a : w; }, null); };
+  const spaceColor = function (c) { return "var(--gh44-" + c + ")"; };
+  const modeOf = function (id) { return S.mode[id] || "term"; };
+  const view = function (id) { return S.views.find(function (v) { return v.id === id; }); };
+  const onDesk = function (id) { const t = tab(); return !!t && t.kind === "team" && team(t.root).some(function (a) { return a.id === id; }); };
+  const nextN = function (leadId) { return kids(leadId).reduce(function (m, a) { return Math.max(m, a.n || 0); }, 0) + 1; };
+  const startMode = function () { return S.settings.startMode === "last" ? S.lastMode : S.settings.startMode; };
+  const plain = function (s) { return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/^- /gm, "").replace(/\*(.+?)\*/g, "$1"); };
+  const taskOf = function (root) { return root && root.task ? D.tasks[root.task] : null; };
+
+  // The last lines of a member's terminal, for tiles and peek
+  function lines(id, n) {
+    const out = [];
+    (D.sessions[id] || []).forEach(function (e) {
+      switch (e.k) {
+        case "user": case "report": out.push({ t: "> " + e.text }); break;
+        case "think": out.push({ t: "✻ " + e.text }); break;
+        case "say": plain(e.text).split(/\n+/).forEach(function (l) { if (l.trim()) out.push({ t: "⏺ " + l }); }); break;
+        case "tool":
+          out.push({ t: "⏺ " + e.name + "(" + e.arg + ")" });
+          (e.out || []).slice(0, 1).forEach(function (o) { out.push({ t: "  ⎿  " + o }); });
+          break;
+        case "ask": out.push({ t: "? " + e.tool + " command · waiting for you", w: false }); break;
+        case "status": out.push({ t: "✻ " + e.text, w: true }); break;
+        default: break;
+      }
+    });
+    return out.slice(-n);
+  }
+
+  // ---------- Motion ----------
+  function morph(fn) {
+    if (document.startViewTransition && !reduceMotion.matches) {
+      document.startViewTransition(function () { fn(); renderAll(); });
+    } else { fn(); renderAll(); }
+  }
+
+  // ---------- Toast with Undo ----------
+  let toastTimer;
+  function toast(text, undo) {
+    const el = $("#toast");
+    el.innerHTML = "<span>" + esc(text) + "</span>" + (undo ? '<button class="btn" id="undoBtn">Undo</button>' : "");
+    el.classList.add("show");
+    if (undo) $("#undoBtn").onclick = function () { undo(); el.classList.remove("show"); renderAll(); };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("show"); }, undo ? 5200 : 2600);
+  }
+
+  // ---------- Sidebar ----------
+  function buildSide() {
+    $("#side").innerHTML =
+      '<div class="side-top">' +
+      '<div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>' +
+      '<div class="brand"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="4.6" fill="var(--o-brand)"/><ellipse cx="9" cy="9" rx="8" ry="3.2" fill="none" stroke="var(--o-brand)" stroke-width="1.2" transform="rotate(-22 9 9)"/></svg><span>Omnia</span></div>' +
+      '<span class="spacer"></span>' +
+      '<button class="icon-btn" id="collapseBtn" aria-label="Collapse sidebar" title="Collapse sidebar  ⌘B">' + ic("sidebar") + "</button>" +
+      "</div>" +
+      '<div class="side-full">' +
+      '<label class="side-search">' + ic("search") + '<input id="search" type="text" placeholder="Search agents, spaces, terminals" aria-label="Search agents, spaces and terminals" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></label>' +
+      '<button class="side-new" id="newBtn">' + ic("plus") + "New work<kbd>⌘⇧N</kbd></button>" +
+      '<div class="lens"><button class="lens-btn" id="lensBtn" aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
+      '<span class="spacer"></span><button class="icon-btn" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
+      '<div class="tree" id="tree" role="tree" aria-label="Agents and terminals"></div>' +
+      '<div class="side-foot" id="sideFoot"></div>' +
+      "</div>" +
+      '<nav class="rail" id="rail" aria-label="Spaces"></nav>';
+  }
+
+  function lensName() {
+    if (S.lens === "spaces") return "Spaces";
+    if (S.lens === "status") return "Status";
+    const v = view(S.lens);
+    return v ? v.name : "Spaces";
+  }
+
+  function agentRow(a, o) {
+    o = o || {};
+    const n = O.children(a.id).length;
+    const t = tab();
+    const current = !!t && t.kind === "team" && t.focus === a.id && !t.diff;
+    const attention = a.state === "needs" || a.state === "blocked";
+    const sub = attention ? '<span class="sub"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span><span>" + esc(a.note) + "</span></span>" : "";
+    let meta = n && !o.flat ? '<span class="meta" title="' + n + ' children">' + n + "</span>" : '<span class="meta">' + esc(a.since) + "</span>";
+    if (o.space) {
+      const sp = O.space(a.space);
+      meta = '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(a.since) + "</span>";
+    }
+    const disc = n && o.disc ? '<button class="disc" data-fold="ld:' + a.id + '" aria-expanded="' + !S.fold["ld:" + a.id] + '" aria-label="Fold ' + esc(a.name) + '\'s team">' + ic("down") + "</button>" : "";
+    const lead = a.parent ? O.agent(a.parent) : null;
+    const title = (o.flat && lead ? lead.name + " › " : "") + O.label(a) + " · " + O.STATE_WORD[a.state] + " · " + a.note;
+    return '<div class="rw' + (o.child ? " c" : "") + '">' + disc +
+      '<button class="row' + (n ? " lead" : "") + (o.child ? " child" : "") + (onDesk(a.id) ? " on-desk" : "") + '" data-open="' + a.id + '" draggable="true" role="treeitem"' +
+      (current ? ' aria-current="true"' : "") + ' title="' + esc(title) + '">' +
+      O.glyphFor(a) + '<span class="name">' + esc(O.label(a)) + "</span>" + meta + sub + "</button></div>";
+  }
+
+  function teamBlock(root, o) {
+    o = o || {};
+    const ks = kids(root.id);
+    if (!ks.length) return agentRow(root, { space: o.space });
+    const folded = S.fold["ld:" + root.id];
+    return '<div class="team">' + agentRow(root, { disc: true }) +
+      (folded ? "" : ks.map(function (k) { return agentRow(k, { child: true }); }).join("")) + "</div>";
+  }
+
+  function termRow(tm) {
+    const t = tab();
+    const current = t && t.kind === "shell" && t.term === tm.id;
+    return '<div class="rw"><button class="row shell-row" data-term="' + tm.id + '"' + (current ? ' aria-current="true"' : "") + ' title="' + esc(tm.cmd) + '">' +
+      ic("terminal") + '<span class="name">' + esc(tm.name) + "</span>" + (tm.port ? '<span class="port">:' + tm.port + "</span>" : '<span class="meta"></span>') + "</button></div>";
+  }
+
+  function spaceTail(spaceId, total) {
+    const c = O.spaceCounts(spaceId);
+    return '<span class="tail">' +
+      (c.needs ? '<span class="n-needs" title="' + c.needs + ' need you">' + c.needs + " need you</span>" : "") +
+      (c.blocked ? '<span class="n-blocked" title="' + c.blocked + ' blocked">' + c.blocked + " blocked</span>" : "") +
+      '<span title="' + total + ' agents">' + total + "</span></span>";
+  }
+
+  function treeSpaces() {
+    return D.spaces.map(function (sp) {
+      const agents = D.agents.filter(function (a) { return a.space === sp.id; });
+      const terms = D.terminals.filter(function (t) { return t.space === sp.id; });
+      const folded = S.fold["sp:" + sp.id];
+      const head = '<button class="grp-h" data-fold="sp:' + sp.id + '" data-drop-space="' + sp.id + '" aria-expanded="' + !folded + '">' +
+        ic("down", "chev") + '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span><span>' + esc(sp.name) + "</span>" +
+        '<span class="branch">' + esc(sp.branch) + "</span>" + (sp.machine !== "local" ? '<span class="machine">on ' + esc(sp.machine) + "</span>" : "") +
+        spaceTail(sp.id, agents.length) + "</button>";
+      if (folded) return '<div class="grp" role="group">' + head + "</div>";
+      const body = O.roots(sp.id).map(function (r) { return teamBlock(r); }).join("") + terms.map(termRow).join("");
+      return '<div class="grp" role="group">' + head + (body || '<div class="tree-empty">No agents yet.</div>') + "</div>";
+    }).join("");
+  }
+
+  function treeStatus() {
+    const groups = [["needs", "Needs you"], ["blocked", "Blocked"], ["working", "Working"], ["idle", "Idle"], ["done", "Done"]];
+    return groups.map(function (g) {
+      const list = (g[0] === "needs" || g[0] === "blocked" ? O.needs() : D.agents).filter(function (a) { return a.state === g[0]; });
+      if (!list.length) return "";
+      const folded = S.fold["st:" + g[0]];
+      return '<div class="grp" role="group"><button class="grp-h state-h ' + g[0] + '" data-fold="st:' + g[0] + '" aria-expanded="' + !folded + '">' +
+        ic("down", "chev") + "<span>" + g[1] + '</span><span class="tail"><span>' + list.length + "</span></span></button>" +
+        (folded ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
+    }).join("");
+  }
+
+  function treeView(v) {
+    const mem = S.member[v.id] || (S.member[v.id] = {});
+    const roots = D.agents.filter(function (a) { return !a.parent; });
+    function sectionHTML(sec, depth) {
+      const mine = roots.filter(function (a) { return mem[a.id] === sec.id; });
+      const subs = v.sections.filter(function (s) { return s.parentId === sec.id; });
+      const folded = S.fold["sc:" + sec.id];
+      const count = mine.reduce(function (n, a) { return n + 1 + O.children(a.id).length; }, 0);
+      const head = '<button class="grp-h" data-fold="sc:' + sec.id + '" data-drop-section="' + sec.id + '" aria-expanded="' + !folded + '">' +
+        ic("down", "chev") + '<span class="sp-dot" style="background:' + spaceColor(sec.color) + '"></span><span>' + esc(sec.name || "Untitled") + "</span>" +
+        '<span class="tail"><span>' + count + "</span></span></button>";
+      let body = "";
+      if (!folded) {
+        body = mine.map(function (r) { return teamBlock(r, { space: true }); }).join("");
+        body += subs.map(function (s) { return sectionHTML(s, depth + 1); }).join("");
+        if (!mine.length && !subs.length) body = '<div class="tree-empty" data-drop-section="' + sec.id + '">Drag agents here.</div>';
+      }
+      return '<div class="grp' + (depth ? " sub" : "") + '" role="group">' + head + body + "</div>";
+    }
+    let html = v.sections.filter(function (s) { return !s.parentId; }).map(function (s) { return sectionHTML(s, 0); }).join("");
+    const known = v.sections.map(function (s) { return s.id; });
+    const loose = roots.filter(function (a) { return known.indexOf(mem[a.id]) < 0; });
+    if (loose.length) {
+      const folded = S.fold["sc:unsorted:" + v.id];
+      html += '<div class="grp" role="group"><button class="grp-h state-h" data-fold="sc:unsorted:' + v.id + '" aria-expanded="' + !folded + '">' + ic("down", "chev") +
+        '<span>Unsorted</span><span class="tail"><span>' + loose.length + "</span></span></button>" +
+        (folded ? "" : loose.map(function (r) { return teamBlock(r, { space: true }); }).join("")) + "</div>";
+    }
+    return html;
+  }
+
+  function treeSearch(q) {
+    const ql = q.toLowerCase();
+    const hit = function (s) { return String(s || "").toLowerCase().indexOf(ql) >= 0; };
+    const agents = D.agents.filter(function (a) {
+      const sp = O.space(a.space);
+      return hit(a.name) || hit(a.note) || hit(sp && sp.name) || hit(O.label(a));
+    });
+    const terms = D.terminals.filter(function (t) { return hit(t.name) || hit(t.cmd) || hit(t.port); });
+    let html = "";
+    if (agents.length) html += '<div class="grp" role="group"><div class="grp-h state-h"><span>Agents</span><span class="tail"><span>' + agents.length + "</span></span></div>" +
+      agents.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("") + "</div>";
+    if (terms.length) html += '<div class="grp" role="group"><div class="grp-h state-h"><span>Terminals</span></div>' + terms.map(termRow).join("") + "</div>";
+    html += '<button class="start-row" data-start-text="' + esc(q) + '">' + ic("plus") + "<span>Start “" + esc(q) + "” as new work</span></button>";
+    if (!agents.length && !terms.length) html = '<div class="tree-empty">Nothing matches <b>' + esc(q) + "</b>.</div>" + html;
+    return html;
+  }
+
+  function renderTree() {
+    const tree = $("#tree");
+    const scroll = tree.scrollTop;
+    let html;
+    if (S.query) html = treeSearch(S.query);
+    else if (S.lens === "status") html = treeStatus();
+    else if (S.lens !== "spaces" && view(S.lens)) html = treeView(view(S.lens));
+    else html = treeSpaces();
+    tree.innerHTML = html;
+    tree.scrollTop = scroll;
+  }
+
+  function renderFoot() {
+    $("#sideFoot").innerHTML = '<button class="grp-h" data-fold-closed aria-expanded="' + S.closedOpen + '">' + ic("down", "chev") +
+      '<span>Recently closed</span><span class="tail"><span>' + D.closed.length + "</span></span></button>" +
+      (S.closedOpen ? D.closed.map(function (c) {
+        return '<button class="closed-row" data-reopen="' + c.id + '" title="Reopen with claude --resume">' + ic("restore") + "<span>" + esc(c.name) + '</span><span class="meta">' + esc(c.ago) + "</span></button>";
+      }).join("") : "");
+  }
+
+  function renderRail() {
+    const t = tab();
+    const cur = t && t.kind === "team" ? (O.agent(t.root) || {}).space : null;
+    $("#rail").innerHTML =
+      '<button class="icon-btn" data-rail="search" aria-label="Search" title="Search  ⌘K">' + ic("search") + "</button>" +
+      '<button class="icon-btn" data-rail="new" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button><hr>" +
+      D.spaces.map(function (sp) {
+        const agents = D.agents.filter(function (a) { return a.space === sp.id; });
+        const w = worst(agents);
+        const badge = w && (w.state === "needs" || w.state === "blocked") ? glyph(w.state, O.STATE_WORD[w.state]) : "";
+        return '<button class="sp" data-rail-space="' + sp.id + '"' + (cur === sp.id ? ' aria-current="true"' : "") + ' title="' + esc(sp.name) + " · " + esc(O.countsLine(O.spaceCounts(sp.id))) + '" aria-label="' + esc(sp.name) + '">' +
+          '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(sp.name.replace(/^gh44-/, "").slice(0, 2)) + badge + "</button>";
+      }).join("");
+  }
+
+  function renderSide() {
+    $("#desk").classList.toggle("collapsed", S.collapsed);
+    $("#collapseBtn").setAttribute("aria-label", S.collapsed ? "Expand sidebar" : "Collapse sidebar");
+    $("#collapseBtn").title = (S.collapsed ? "Expand sidebar" : "Collapse sidebar") + "  ⌘B";
+    $("#lensLabel").textContent = lensName();
+    renderTree();
+    renderFoot();
+    renderRail();
+  }
+
+  // ---------- Tab row ----------
+  function tabInfo(t) {
+    if (t.kind === "new") return { g: ic("plus"), title: "New work", n: "" };
+    if (t.kind === "shell") { const tm = D.terminals.find(function (x) { return x.id === t.term; }); return { g: ic("terminal"), title: tm ? tm.name : "terminal", n: "" }; }
+    const tm = team(t.root);
+    const w = worst(tm);
+    return { g: w ? O.glyphFor(w) : "", title: tm[0] ? tm[0].name : "closed", n: tm.length > 1 ? String(tm.length) : "" };
+  }
+
+  function renderTabs() {
+    const t = tab();
+    const root = t && t.kind === "team" ? O.agent(t.root) : null;
+    const task = taskOf(root);
+    const open = task ? task.decisions.filter(function (d) { return d.state === "open"; }).length + task.blockers.length : 0;
+    const files = task && D.changes[root.task] ? D.changes[root.task].reduce(function (n, g) { return n + g.files.length; }, 0) : 0;
+    const layout = t && t.kind === "team" ? t.layout : null;
+    const tabs = S.tabs.map(function (x, i) {
+      const info = tabInfo(x);
+      const sel = x.id === S.active;
+      return '<div class="tab" role="tab" aria-selected="' + sel + '" data-tab="' + x.id + '" draggable="true" tabindex="' + (sel ? 0 : -1) + '" title="' + esc(info.title) + (i < 9 ? "  ⌘" + (i + 1) : "") + '">' +
+        info.g + '<span class="tt">' + esc(info.title) + "</span>" + (info.n ? '<span class="n">' + info.n + "</span>" : "") +
+        '<button class="x" data-close="' + x.id + '" aria-label="Close tab ' + esc(info.title) + '">' + ic("x") + "</button></div>";
+    }).join("");
+    const layoutBtns = LAYOUTS.map(function (l) {
+      return '<button class="icon-btn" data-layout-set="' + l + '" aria-pressed="' + (layout === l) + '"' + (layout ? "" : " disabled") + ' aria-label="' + LAYOUT_NAME[l] + ' layout" title="' + LAYOUT_NAME[l] + ' layout  ⌘⇧L cycles">' + ic(l) + "</button>";
+    }).join("");
+    $("#tabrow").innerHTML =
+      '<div class="tabs" role="tablist" aria-label="Open teams">' + tabs + "</div>" +
+      '<button class="icon-btn add" id="tabNew" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button>" +
+      '<span class="spacer"></span><div class="tools">' + layoutBtns + '<span class="sep"></span>' +
+      '<button class="icon-btn" data-right="overview" aria-pressed="' + (S.right === "overview") + '" aria-label="Overview' + (open ? ", " + open + " open" : "") + '" title="Overview  ⌘⇧O">' + ic("overview") + (open ? '<span class="badge">' + open + "</span>" : "") + "</button>" +
+      '<button class="icon-btn" data-right="changes" aria-pressed="' + (S.right === "changes") + '" aria-label="Changes' + (files ? ", " + files + " files" : "") + '" title="Changes  ⌘⇧D">' + ic("changes") + (files ? '<span class="badge plain">' + files + "</span>" : "") + "</button>" +
+      '<button class="icon-btn" data-right="factory" aria-pressed="' + (S.right === "factory") + '" aria-label="Factory, later" title="Factory · later">' + ic("factory") + "</button>" +
+      '<span class="sep"></span><button class="icon-btn" id="settingsBtn" aria-label="Settings" title="Settings  ⌘,">' + ic("sliders") + "</button></div>";
+  }
+
+  // ---------- Canvas ----------
+  function island(a, focus) {
+    const lead = a.parent ? O.agent(a.parent) : null;
+    const n = O.children(a.id).length;
+    const sp = O.space(a.space);
+    const m = modeOf(a.id);
+    const ask = O.pendingAsk(a.id);
+    const ctx = lead ? 'child of <button data-open="' + lead.id + '">' + esc(lead.name) + "</button>" : n ? "lead · " + n + " children" : "agent";
+    return '<section class="isl main-isl' + (focus ? " is-focus" : "") + '" data-member="' + a.id + '" style="view-transition-name:v-' + a.id + '" aria-label="' + esc(O.label(a)) + '">' +
+      '<header class="isl-head">' + O.glyphFor(a) + '<span class="title">' + esc(O.label(a)) + "</span>" +
+      '<span class="ctx">' + ctx + ' · <span class="mono">' + esc(sp.branch) + '</span> · <span class="mono">' + esc(a.ctx) + " ctx</span></span>" +
+      '<span class="spacer"></span>' +
+      '<div class="seg" role="group" aria-label="Presentation of ' + esc(O.label(a)) + '">' +
+      '<button data-mode="term" data-agent="' + a.id + '" aria-pressed="' + (m === "term") + '" title="Terminal  ⌘\\">' + ic("terminal") + '<span class="lbl">Terminal</span></button>' +
+      '<button data-mode="clean" data-agent="' + a.id + '" aria-pressed="' + (m === "clean") + '" title="Clean  ⌘\\">' + ic("clean") + '<span class="lbl">Clean</span></button></div>' +
+      '<button class="icon-btn" data-maximize="' + a.id + '" aria-label="Focus layout" title="Focus on this terminal  ⌘⇧L">' + ic("expand") + "</button>" +
+      "</header>" +
+      '<div class="isl-body"><div class="' + (m === "clean" ? "tclean" : "term") + '" data-session="' + a.id + '" tabindex="0" aria-label="' + esc(O.label(a)) + (m === "clean" ? " clean view" : " terminal") + '"></div>' +
+      '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-input="' + a.id + '" placeholder="' +
+      (ask ? "1 allow once · 2 allow for the session · 3 deny" : "Message " + esc(O.label(a))) + '" aria-label="Message ' + esc(O.label(a)) + '" autocomplete="off" spellcheck="false"></label>' +
+      '<div class="b-hint"><span class="mode">' + (m === "clean" ? "Clean" : "Terminal") + "</span><span>same session, " + (m === "clean" ? "tool output hidden" : "full output") + "</span><span>⌘\\ switches</span></div>" +
+      "</div></section>";
+  }
+
+  function tile(a) {
+    const ask = O.pendingAsk(a.id);
+    const st = a.state;
+    const attention = st === "needs" || st === "blocked";
+    return '<div class="tile' + (st === "needs" ? " needs" : "") + (st === "blocked" ? " blocked" : "") + '" role="listitem" data-tile="' + a.id + '" style="view-transition-name:v-' + a.id + '">' +
+      '<div class="t-h">' + O.glyphFor(a) + '<button class="name" data-tile-open="' + a.id + '" title="Show ' + esc(O.label(a)) + ' on the stage">' + esc(O.label(a)) + '</button><span class="meta">' + esc(a.since) + "</span></div>" +
+      '<div class="t-note">' + (attention ? '<span class="reason ' + st + '">' + esc(a.reason) + "</span> " : "") + esc(a.note) + "</div>" +
+      '<div class="t-lines" aria-hidden="true">' + lines(a.id, 10).map(function (l) { return '<div class="l' + (l.w ? " w" : "") + '">' + esc(l.t) + "</div>"; }).join("") + "</div>" +
+      (ask ? '<div class="t-act"><button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button></div>' : "") +
+      "</div>";
+  }
+
+  function findFile(t) {
+    const root = O.agent(t.root);
+    const groups = D.changes[root && root.task] || [];
+    for (let i = 0; i < groups.length; i += 1) {
+      const f = groups[i].files.find(function (x) { return x.path === t.diff.path; });
+      if (f) return { group: groups[i], file: f };
+    }
+    return null;
+  }
+
+  function diffIsland(t) {
+    const hit = findFile(t);
+    if (!hit) { t.diff = null; return ""; }
+    const a = O.agent(hit.group.agent);
+    const f = hit.file;
+    const rows = (f.diff && D.diffs[f.diff]) || B.genericDiff(f.path, f.add, f.del);
+    const body = rows.map(function (r) {
+      return r[0] === "hunk" ? '<div class="hunk">' + esc(r[1]) + "</div>" : '<span class="ln ' + r[0] + '">' + esc(r[1]) + "</span>";
+    }).join("");
+    return '<section class="isl main-isl is-focus diff-isl" style="view-transition-name:v-diff" aria-label="Diff of ' + esc(f.path) + '">' +
+      '<header class="isl-head">' + ic("changes") + '<span class="title">' + esc(f.path) + "</span>" +
+      '<span class="ctx">by <button data-open="' + a.id + '">' + esc(O.label(a)) + '</button> · <span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span>" +
+      '<span class="spacer"></span><button class="btn" data-stage-file>Stage</button><button class="btn ghost" data-discard-file>Discard</button>' +
+      '<button class="icon-btn" data-close-diff aria-label="Close diff" title="Close diff  esc">' + ic("x") + "</button></header>" +
+      '<div class="diff">' + body + "</div>" +
+      '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-comment="' + a.id + '" placeholder="Comment to ' + esc(O.label(a)) + ' on this file (hc send, queued while it works)" aria-label="Comment to ' + esc(O.label(a)) + '" autocomplete="off"></label>' +
+      '<div class="b-hint"><span class="mode">Diff</span><span>from ' + esc(O.label(a)) + "'s worktree</span><span>esc closes</span></div></section>";
+  }
+
+  function shellIsland(id) {
+    const tm = D.terminals.find(function (x) { return x.id === id; });
+    if (!tm) return "";
+    const out = (B.shells[id] || []).map(function (l, i) { return i === 0 ? '<span class="cmd">' + esc(l) + "</span>" : esc(l); }).join("\n");
+    const sp = O.space(tm.space);
+    return '<section class="isl main-isl is-focus" style="view-transition-name:v-' + id + '" aria-label="' + esc(tm.name) + '">' +
+      '<header class="isl-head">' + ic("terminal") + '<span class="title">' + esc(tm.name) + '</span><span class="ctx">terminal in ' + esc(sp.name) + " · <span class=\"mono\">" + esc(tm.cmd) + "</span></span>" +
+      '<span class="spacer"></span>' + (tm.port ? '<span class="chip mono">:' + tm.port + '</span><a class="btn ghost" href="http://localhost:' + tm.port + '/" target="_blank" rel="noopener">Open ' + ic("external") + "</a>" : "") + "</header>" +
+      '<div class="isl-body"><div class="shell" tabindex="0">' + out + "</div>" +
+      '<label class="b-input"><span class="caret" aria-hidden="true">$</span><input data-shell="' + id + '" placeholder="Type a command" aria-label="Command for ' + esc(tm.name) + '" autocomplete="off"></label>' +
+      '<div class="b-hint"><span class="mode">Shell</span><span>a plain terminal: no clean mode</span></div></div></section>';
+  }
+
+  function newWorkHTML() {
+    const lead = S.nwLead ? O.agent(S.nwLead) : null;
+    const opt = function (v, l, cur) { return '<option value="' + v + '"' + (v === cur ? " selected" : "") + ">" + esc(l) + "</option>"; };
+    const sp = D.spaces.map(function (s) { return opt(s.id, s.name, S.nw.space); }).join("");
+    const branch = (O.space(S.nw.space) || {}).branch;
+    return '<div class="nw-wrap"><section class="isl nw" aria-label="New work" style="view-transition-name:v-new">' +
+      '<div class="nw-head"><b>New work</b><span>Describe it, pick where, press ↵.</span></div>' +
+      '<textarea id="nwText" rows="3" placeholder="Fix the #171 review comments in the layout recipe" aria-label="Describe the work">' + esc(S.nwDraft) + "</textarea>" +
+      '<div class="nw-hints"><span><b>/</b> skill</span><span><b>@</b> file</span><span><b>#171</b> or a link stays text in the prompt</span></div>' +
+      '<div class="nw-sentence">Start in <select id="nwSpace" aria-label="Space">' + sp + "</select> on " +
+      '<select id="nwCheckout" aria-label="Checkout">' + opt("new", "+ new worktree", S.nw.checkout) + opt("current", branch + " (current)", S.nw.checkout) + "</select> as " +
+      '<select id="nwType" aria-label="Type">' + opt("agent", "an agent", S.nw.type) + opt("lead", "a lead", S.nw.type) + (lead ? opt("child", "a child of " + lead.name, S.nw.type) : "") + "</select> on " +
+      '<select id="nwMachine" aria-label="Machine">' + opt("local", "this computer", S.nw.machine) + opt("mini", "mini", S.nw.machine) + "</select></div>" +
+      '<div class="nw-foot"><div class="recent">Recent <button data-recent="/gh44-address-review #171">/gh44-address-review #171</button><button data-recent="/gh44-learn tidy">/gh44-learn tidy</button></div>' +
+      '<span class="spacer"></span><button class="btn ghost" id="nwCancel">Cancel <kbd>esc</kbd></button><button class="btn primary" id="nwStart">Start <kbd>↵</kbd></button></div>' +
+      "</section></div>";
+  }
+
+  function emptyDesk() {
+    return '<div class="nw-wrap"><div class="empty" style="max-width:420px"><b>No tabs open</b>Pick an agent or a terminal in the sidebar, or start new work with <kbd>⌘⇧N</kbd>. A tab holds one team: its lead, its children, their terminals.</div></div>';
+  }
+
+  function renderCanvas() {
+    const c = $("#canvas");
+    const t = tab();
+    const ae = document.activeElement;
+    const keep = ae && ae.closest && ae.closest("#canvas") ? (ae.dataset.input || ae.dataset.comment || ae.dataset.shell || ae.id || null) : null;
+    const keepSel = keep && typeof ae.selectionStart === "number" ? [ae.selectionStart, ae.selectionEnd] : null;
+    const scrolls = {};
+    $$("[data-session]", c).forEach(function (el) { scrolls[el.dataset.session] = el.scrollHeight - el.scrollTop - el.clientHeight; });
+
+    if (!t) { c.dataset.layout = "focus"; c.innerHTML = emptyDesk(); return; }
+    if (t.kind === "new") { c.dataset.layout = "focus"; c.innerHTML = newWorkHTML(); restore(); return; }
+    if (t.kind === "shell") { c.dataset.layout = "focus"; c.innerHTML = shellIsland(t.term); const sh = $(".shell", c); if (sh) sh.scrollTop = sh.scrollHeight; restore(); return; }
+
+    const members = team(t.root);
+    if (!members.length) { c.dataset.layout = "focus"; c.innerHTML = emptyDesk(); return; }
+    if (!members.some(function (m) { return m.id === t.focus; })) t.focus = t.root;
+    c.dataset.layout = t.layout;
+    let html = "";
+    const diff = t.diff ? diffIsland(t) : "";
+    if (t.layout === "grid") {
+      html = diff + members.map(function (m) { return island(m, !diff && m.id === t.focus); }).join("");
+    } else {
+      html = diff || island(O.agent(t.focus), true);
+      if (t.layout === "stage") {
+        const rest = members.filter(function (m) { return diff || m.id !== t.focus; });
+        if (rest.length) html += '<div class="tiles" role="list" aria-label="Rest of the team">' + rest.map(tile).join("") + "</div>";
+      }
+    }
+    c.innerHTML = html;
+    c.classList.toggle("no-reports", !S.settings.reports);
+    $$("[data-session]", c).forEach(function (el) {
+      const id = el.dataset.session;
+      if (modeOf(id) === "clean") O.renderClean(el, id);
+      else O.renderTerminal(el, id);
+      if (scrolls[id] > 40) el.scrollTop = el.scrollHeight - el.clientHeight - scrolls[id];
+    });
+    $$("[data-input]", c).forEach(function (el) { el.value = S.drafts[el.dataset.input] || ""; });
+    restore();
+
+    function restore() {
+      if (!keep) return;
+      const el = $('[data-input="' + keep + '"], [data-comment="' + keep + '"], [data-shell="' + keep + '"], #' + CSS.escape(keep), c);
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      if (keepSel && el.setSelectionRange) el.setSelectionRange(keepSel[0], keepSel[1]);
+    }
+  }
+
+  // ---------- Right island ----------
+  function stepGlyph(st) { return glyph(st === "todo" ? "todo" : st, st === "todo" ? "To do" : O.STATE_WORD[st]); }
+  function ownerChip(id) {
+    if (!id) return "";
+    if (id === "you") return '<span class="owner">you</span>';
+    const a = O.agent(id);
+    return a ? '<button class="owner" data-owner="' + id + '" title="Show ' + esc(O.label(a)) + '">' + esc(O.label(a)) + "</button>" : "";
+  }
+
+  function overviewHTML(root) {
+    if (!root) return '<div class="empty"><b>Nothing selected</b>Open an agent\'s tab to see its task here.</div>';
+    const task = taskOf(root);
+    if (!task) {
+      const first = (D.sessions[root.id] || []).find(function (e) { return e.k === "user"; });
+      return '<div class="ov"><h2>' + esc(root.name) + '</h2><p class="objective">' + (first ? "“" + esc(first.text) + "”" : "No prompt yet.") + '</p><div class="updated">Objective is the first prompt: a solo agent has no plan.</div>' +
+        "<h3>Now</h3>" + '<ul class="steps"><li>' + O.glyphFor(root) + '<div><div class="t">' + esc(root.note) + '</div><div class="who">' + O.STATE_WORD[root.state] + " · " + esc(root.since) + "</div></div></li></ul>" +
+        '<div class="empty" style="margin-top:24px"><b>Want a plan here?</b>Start the work as a lead (New work › as a lead). Leads keep their plan in the task doc with <code>omnia-task step &lt;n&gt; done</code>, and Overview shows it without following every tool call.</div></div>';
+    }
+    const done = task.steps.filter(function (s) { return s.state === "done"; }).length;
+    const openD = task.decisions.filter(function (d) { return d.state === "open"; });
+    const decided = task.decisions.filter(function (d) { return d.state !== "open"; });
+    let h = '<div class="ov"><h2>' + esc(task.title) + '</h2><p class="objective">' + esc(task.objective) + '</p><div class="updated">Plan updated ' + esc(task.updated) + " by the lead</div>" +
+      '<div class="pips" aria-hidden="true">' + task.steps.map(function (s) { return "<i class=\"" + s.state + "\"></i>"; }).join("") + "</div>" +
+      '<div class="updated">' + done + " of " + task.steps.length + " steps done</div>";
+    h += '<h3>Plan <span class="n">' + task.steps.length + '</span></h3><ul class="steps">' + task.steps.map(function (s) {
+      return '<li class="' + s.state + '">' + stepGlyph(s.state) + '<div><div class="t">' + esc(s.title) + '</div><div class="who">' + ownerChip(s.owner) + (s.at ? "<span>" + esc(s.at) + "</span>" : "") + "</div></div></li>";
+    }).join("") + "</ul>";
+    h += '<h3>Needs you <span class="n">' + openD.length + "</span></h3>";
+    h += openD.length ? openD.map(function (d) {
+      const a = O.agent(d.from);
+      const ask = a && O.pendingAsk(a.id);
+      return '<div class="decision"><div class="q">' + esc(d.q) + '</div><div class="act">' +
+        (ask ? '<button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button>' : "") +
+        (a ? '<button class="btn' + (ask ? " ghost" : "") + '" data-owner="' + a.id + '">Open ' + esc(O.label(a)) + "</button>" : "") + "</div></div>";
+    }).join("") : '<div class="quiet-line">Nothing waits on you in this task.</div>';
+    h += '<h3>Blockers <span class="n">' + task.blockers.length + "</span></h3>";
+    h += task.blockers.length ? task.blockers.map(function (b) {
+      const a = O.agent(b.from);
+      return '<div class="decision"><div class="q">' + esc(b.what) + '</div><div class="a">' + (a ? esc(O.label(a)) : "") + " · " + esc(b.since) + '</div><div class="act">' + (a ? '<button class="btn" data-owner="' + a.id + '">Open ' + esc(O.label(a)) + "</button>" : "") + "</div></div>";
+    }).join("") : '<div class="quiet-line">None.</div>';
+    h += '<h3>Next</h3><div class="next">' + esc(task.next) + "</div>";
+    if (decided.length) {
+      h += '<h3>Decided <span class="n">' + decided.length + "</span></h3>" + decided.map(function (d) {
+        return '<div class="decision"><div class="q">' + esc(d.q) + '</div><div class="a">' + esc(d.answer || "") + " · " + esc(d.by || "") + "</div></div>";
+      }).join("");
+    }
+    h += '<details class="activity"><summary>' + ic("right") + "Recent activity " + '<span class="n">' + task.activity.length + "</span></summary><ul>" +
+      task.activity.map(function (x) { const a = O.agent(x.who); return "<li><span>" + esc(a ? O.label(a) : x.who) + " " + esc(x.what) + "</span><span>" + esc(x.ago) + "</span></li>"; }).join("") + "</ul></details>";
+    return h + "</div>";
+  }
+
+  function changesHTML(root, t) {
+    if (!root) return '<div class="empty"><b>Nothing selected</b>Open an agent\'s tab to see what its team changed.</div>';
+    const groups = D.changes[root.task] || [];
+    if (!groups.length) return '<div class="empty"><b>No changes yet</b>' + esc(root.name) + " has not edited files in its worktree. Changes show here per agent, with a status per agent: In progress, Ready for review, Committed.</div>";
+    const files = groups.reduce(function (n, g) { return n + g.files.length; }, 0);
+    const ready = groups.filter(function (g) { return g.status === "ready"; }).length;
+    const ST = { ready: "Ready for review", working: "In progress", committed: "Committed" };
+    return '<p class="ch-sum">' + files + " files from " + groups.length + " agents" + (ready ? " · " + ready + " ready for review" : "") + ". Select a file to open its diff on the desk.</p>" +
+      groups.map(function (g) {
+        const a = O.agent(g.agent);
+        return '<div class="cg"><div class="cg-h">' + O.glyphFor(a) + '<button class="who" data-owner="' + a.id + '">' + esc(O.label(a)) + '</button><span class="st ' + g.status + '">' + ST[g.status] + (g.commit ? ' <span class="mono">' + esc(g.commit) + "</span>" : "") + "</span></div>" +
+          g.files.map(function (f) {
+            const cur = t && t.diff && t.diff.path === f.path;
+            const parts = f.path.split("/");
+            const name = parts.pop();
+            return '<button class="file" data-file="' + esc(f.path) + '"' + (cur ? ' aria-current="true"' : "") + "><span>" + (parts.length ? '<span class="dir">' + esc(parts.join("/")) + "/</span>" : "") + esc(name) + '</span><span class="nums"><span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span></button>";
+          }).join("") +
+          (g.status === "ready" ? '<div class="cg-act"><button class="btn primary" data-pr="' + a.id + '">Ask for a PR</button><button class="btn ghost" data-owner="' + a.id + '">Open agent</button></div>' : "") +
+          "</div>";
+      }).join("");
+  }
+
+  function factoryHTML() {
+    return '<div class="empty"><b>Factory · later</b>Paste a list of tickets and Omnia runs them as a pipeline: Backlog, Ready, In progress, Needs you, Done. ' +
+      "Each running ticket is a team like any other: it opens as a tab on the desk, its gates arrive in Needs you, and this island shows the pipeline. Nothing to run yet.</div>";
+  }
+
+  function renderRight() {
+    $("#work").classList.toggle("no-right", !S.right);
+    const r = $("#right");
+    if (!S.right) { r.innerHTML = ""; r.setAttribute("aria-hidden", "true"); return; }
+    r.removeAttribute("aria-hidden");
+    const t = tab();
+    const root = t && t.kind === "team" ? O.agent(t.root) : null;
+    const NAME = { overview: "Overview", changes: "Changes", factory: "Factory" };
+    const scroll = $(".right-body", r) ? $(".right-body", r).scrollTop : 0;
+    const body = S.right === "overview" ? overviewHTML(root) : S.right === "changes" ? changesHTML(root, t) : factoryHTML();
+    const detailsOpen = $("details.activity", r) && $("details.activity", r).open;
+    r.innerHTML = '<header class="isl-head"><span class="title">' + NAME[S.right] + "</span>" + (root ? '<span class="ctx">' + esc(root.name) + "</span>" : "") +
+      '<span class="spacer"></span><button class="icon-btn" data-right="' + S.right + '" aria-label="Close ' + NAME[S.right] + '" title="Close">' + ic("x") + "</button></header>" +
+      '<div class="right-body">' + body + "</div>";
+    if (detailsOpen && $("details.activity", r)) $("details.activity", r).open = true;
+    $(".right-body", r).scrollTop = scroll;
+  }
+
+  // ---------- Status bar ----------
+  function renderStatus() {
+    const t = tab();
+    const a = t && t.kind === "team" ? O.agent(t.focus) : null;
+    const sp = a ? O.space(a.space) : t && t.kind === "shell" ? O.space((D.terminals.find(function (x) { return x.id === t.term; }) || {}).space) : null;
+    const working = D.agents.filter(function (x) { return x.state === "working"; }).length;
+    const needs = O.needs();
+    $("#status").innerHTML =
+      '<span class="it"><span class="dot" style="background:var(--o-done)"></span>' + (sp && sp.machine !== "local" ? esc(sp.machine) : "This computer") + "</span>" +
+      (sp ? '<span class="it">' + ic("branch") + '<span class="mono">' + esc(sp.name) + " · " + esc(sp.branch) + "</span></span>" : "") +
+      '<span class="it">' + D.agents.length + " agents · " + working + " working</span>" +
+      '<button class="attn' + (needs.length ? "" : " calm") + '" id="attnBtn" aria-haspopup="dialog" aria-expanded="' + !$("#queue").hidden + '" title="Needs you  ⌘⇧A">' +
+      (needs.length ? glyph("needs") + needs.length + " need you" : "Nothing needs you") + " <kbd>⌘⇧A</kbd></button>" +
+      '<span class="spacer"></span><span class="it"><kbd>⌘K</kbd> search</span><span class="it"><kbd>⌘⇧N</kbd> new work</span><span class="it"><kbd>⌘\\</kbd> clean</span>' +
+      '<span class="it synthetic">Synthetic data</span>';
+  }
+
+  // ---------- Popovers ----------
+  function renderQueue() {
+    const q = $("#queue");
+    if (q.hidden) return;
+    const items = O.needs();
+    q.innerHTML = '<div class="queue-h">Needs you <span>' + (items.length ? "permission first, then errors, then questions; longest wait first" : "") + "</span></div>" +
+      (items.length ? items.map(function (a, i) {
+        const ask = O.pendingAsk(a.id);
+        const sp = O.space(a.space);
+        const lead = a.parent ? O.agent(a.parent) : null;
+        return '<div class="q-item"><span class="k">' + (i + 1) + "</span>" + O.glyphFor(a) +
+          '<div><div class="who">' + esc(O.label(a)) + '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span> ' + esc(sp.name) + (lead ? " · " + esc(lead.name) : "") + "</span></div>" +
+          '<div class="what"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span> " + esc(a.note) + "</div></div>" +
+          '<div class="act"><span class="since">' + esc(a.since) + "</span>" +
+          (ask ? '<button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button>' : "") +
+          '<button class="btn" data-open="' + a.id + '" data-q-item="' + (i + 1) + '">Open</button></div></div>';
+      }).join("") : '<div class="none">Nothing needs you. Permission prompts, errors and questions from any space show up here, oldest first.</div>');
+  }
+
+  function toggleQueue(force) {
+    const q = $("#queue");
+    const open = typeof force === "boolean" ? force : q.hidden;
+    q.hidden = !open;
+    if (open) {
+      closeMenu(); hidePeek();
+      renderQueue();
+      const b = $("#attnBtn").getBoundingClientRect();
+      q.style.left = Math.max(8, Math.min(b.left, window.innerWidth - q.offsetWidth - 8)) + "px";
+      q.style.bottom = (window.innerHeight - b.top + 6) + "px";
+      q.style.top = "auto";
+      const first = $("button", q);
+      if (first) first.focus();
+    }
+    renderStatus();
+  }
+
+  function openMenu() {
+    const m = $("#lensMenu");
+    const views = S.views.map(function (v, i) {
+      return '<button role="menuitemradio" aria-checked="' + (S.lens === v.id) + '" data-lens="' + v.id + '">' + ic("views") + esc(v.name) + "<kbd>⌥" + (i + 3) + "</kbd></button>";
+    }).join("");
+    const cur = view(S.lens);
+    m.innerHTML = '<div class="lbl">Group the sidebar by</div>' +
+      '<button role="menuitemradio" aria-checked="' + (S.lens === "spaces") + '" data-lens="spaces">' + ic("folder") + "Spaces<kbd>⌥1</kbd></button>" +
+      '<button role="menuitemradio" aria-checked="' + (S.lens === "status") + '" data-lens="status">' + ic("inbox") + "Status<kbd>⌥2</kbd></button>" +
+      (views ? '<hr><div class="lbl">Custom views</div>' + views : "") +
+      '<hr><button role="menuitem" data-view-new>' + ic("plus") + "New view…</button>" +
+      (cur ? '<button role="menuitem" data-view-edit="' + cur.id + '">' + ic("note") + "Edit “" + esc(cur.name) + "”…</button>" : "");
+    m.hidden = false;
+    const b = $("#lensBtn").getBoundingClientRect();
+    m.style.left = b.left + "px";
+    m.style.top = (b.bottom + 4) + "px";
+    $("#lensBtn").setAttribute("aria-expanded", "true");
+    const sel = $('[aria-checked="true"]', m) || $("button", m);
+    if (sel) sel.focus();
+  }
+  function closeMenu() { $("#lensMenu").hidden = true; const b = $("#lensBtn"); if (b) b.setAttribute("aria-expanded", "false"); }
+
+  let peekTimer = null;
+  let peekHide = null;
+  function showPeek(row) {
+    const a = O.agent(row.dataset.open);
+    if (!a || S.drag || onDesk(a.id)) return;
+    const p = $("#peek");
+    const sp = O.space(a.space);
+    const ask = O.pendingAsk(a.id);
+    const lead = a.parent ? O.agent(a.parent) : null;
+    p.innerHTML = '<div class="isl-head">' + O.glyphFor(a) + '<span class="title">' + esc(O.label(a)) + '</span><span class="ctx">' + (lead ? "in " + esc(lead.name) + " · " : "") + esc(sp.name) + "</span>" +
+      '<span class="spacer"></span><span class="mono" style="font-size:11px;color:var(--gh44-fg-subtle)">' + esc(a.since) + "</span></div>" +
+      '<div class="p-note">' + (a.state === "needs" || a.state === "blocked" ? '<span class="reason ' + a.state + '">' + esc(a.reason) + "</span> " : "") + esc(a.note) + "</div>" +
+      '<div class="p-body">' + lines(a.id, 6).map(function (l) { return '<div class="l">' + esc(l.t) + "</div>"; }).join("") + "</div>" +
+      '<div class="p-act">' + (ask ? '<button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button>' : "") +
+      '<span class="spacer"></span><span>Peek: nothing changes until you open it</span><button class="btn" data-open="' + a.id + '">Open</button></div>';
+    p.hidden = false;
+    S.peekId = a.id;
+    const r = row.getBoundingClientRect();
+    const side = $("#side").getBoundingClientRect();
+    p.style.left = (side.right + 8) + "px";
+    p.style.top = Math.max(8, Math.min(r.top - 10, window.innerHeight - p.offsetHeight - 36)) + "px";
+  }
+  function hidePeek() { clearTimeout(peekTimer); $("#peek").hidden = true; S.peekId = null; }
+
+  // ---------- Dialogs ----------
+  function openSettings() {
+    const d = $("#settings");
+    const sel = function (key, opts) {
+      return '<select data-set="' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (S.settings[key] === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select>";
+    };
+    const sw = function (key) { return '<button class="switch" role="switch" data-switch="' + key + '" aria-checked="' + !!S.settings[key] + '" aria-label="' + key + '"></button>'; };
+    const theme = document.documentElement.classList.contains("light") ? "light" : "dark";
+    const sections = {
+      general: '<h2>General</h2>' +
+        row("Open at start", "What the desk shows when Omnia opens", '<select><option>Tabs from last time</option><option>Needs you first</option></select>') +
+        row("Closing a lead's tab", "The team keeps running; the tab only leaves the desk", '<select><option>Keep agents running</option><option>Ask to stop the team</option></select>'),
+      desk: '<h2>Desk</h2>' +
+        row("Layout for new tabs", "Stage puts the focused member big and the rest of the team as live tiles", sel("layout", [["stage", "Stage"], ["grid", "Grid"], ["focus", "Focus"]])) +
+        row("Peek on hover", "Hover an agent in the sidebar to see its last lines without opening it", sw("peek")),
+      newwork: '<h2>New work</h2>' +
+        row("Default type", "What ↵ starts from New work", '<select><option>Agent</option><option>Lead</option></select>') +
+        row("Default checkout", "Where a new agent works", '<select><option>+ new worktree</option><option>Current checkout</option></select>') +
+        row("Rename with Haiku", "Names a new agent from its prompt a few seconds after start", '<button class="switch" role="switch" aria-checked="true" aria-label="Rename with Haiku"></button>'),
+      terminal: '<h2>Terminal and clean</h2>' +
+        row("Start mode", "For an agent you open for the first time", sel("startMode", [["last", "Last used"], ["term", "Terminal"], ["clean", "Clean"]])) +
+        row("Child reports in clean mode", "Show a lead's child reports as one line", sw("reports")),
+      keyboard: '<h2>Keyboard</h2>' + [["⌘K", "Search the sidebar"], ["⌘⇧N", "New work"], ["⌘\\", "Terminal / Clean for the focused member"], ["⌘1 – ⌘9", "Tab n"], ["⌥← ⌥→", "Previous / next team member"], ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"], ["⌘⇧L", "Cycle Stage, Grid, Focus"], ["⌘⇧O ⌘⇧D", "Overview / Changes"], ["⌘⇧A", "Needs you; then 1 – 9"], ["⌘B", "Collapse the sidebar"], ["⌥1 – ⌥9", "Spaces, Status, custom views"], ["esc", "Close one layer"]]
+        .map(function (k) { return row(k[1], "", "<kbd>" + k[0] + "</kbd>"); }).join(""),
+      appearance: '<h2>Appearance</h2>' +
+        row("Theme", "GH44 dark or light", '<select data-theme-set><option value="dark"' + (theme === "dark" ? " selected" : "") + '>Dark</option><option value="light"' + (theme === "light" ? " selected" : "") + ">Light</option></select>") +
+        row("Agent icons", "Plain glyphs, or the astronaut set", "<select><option>Plain glyphs</option><option>Astronauts</option></select>"),
+    };
+    function row(l, dsc, ctl) { return '<div class="set-row"><div><div class="l">' + l + "</div>" + (dsc ? '<div class="d">' + dsc + "</div>" : "") + "</div>" + ctl + "</div>"; }
+    const NAV = [["general", "General"], ["desk", "Desk"], ["newwork", "New work"], ["terminal", "Terminal and clean"], ["keyboard", "Keyboard"], ["appearance", "Appearance"]];
+    const cur = S.settingsTab || "desk";
+    d.innerHTML = '<div class="dlg-h"><b>Settings</b><span>Saved as you change them</span><span class="spacer"></span><button class="icon-btn" data-dlg-close aria-label="Close settings">' + ic("x") + "</button></div>" +
+      '<div class="set"><nav aria-label="Settings sections">' + NAV.map(function (n) { return '<button data-set-tab="' + n[0] + '" aria-current="' + (cur === n[0]) + '">' + n[1] + "</button>"; }).join("") +
+      "<button disabled>Factory · later</button></nav><section>" + sections[cur] + "</section></div>";
+    if (!d.open) d.showModal();
+  }
+
+  let editing = null;
+  function sectionOrder(v) {
+    const out = [];
+    function walk(pid, depth) { v.sections.filter(function (s) { return (s.parentId || null) === pid; }).forEach(function (s) { out.push({ s: s, depth: depth }); walk(s.id, depth + 1); }); }
+    walk(null, 0);
+    return out;
+  }
+  function openViewEditor(viewId) {
+    const src = viewId ? view(viewId) : null;
+    editing = src ? JSON.parse(JSON.stringify(src)) : { id: "v" + Date.now(), name: "", sections: [{ id: "s" + Date.now(), name: "", color: "sky", parentId: null }], isNew: true };
+    renderViewEditor();
+    const d = $("#viewDlg");
+    if (!d.open) d.showModal();
+    const first = $("#veName");
+    if (first) first.focus();
+  }
+  function renderViewEditor() {
+    const v = editing;
+    $("#viewDlg").innerHTML = '<div class="dlg-h"><b>' + (v.isNew ? "New view" : "Edit view") + '</b><span>Sections group agents your way. Leads bring their children.</span><span class="spacer"></span><button class="icon-btn" data-dlg-close aria-label="Close">' + ic("x") + "</button></div>" +
+      '<div class="ve"><div><label for="veName">Name</label><input type="text" id="veName" value="' + esc(v.name) + '" placeholder="Sprint 42"></div>' +
+      '<div><label>Sections</label><div class="ve-secs">' + sectionOrder(v).map(function (x) {
+        return '<div class="ve-sec" style="padding-left:' + (x.depth * 22) + 'px">' +
+          '<button class="color" data-ve-color="' + x.s.id + '" aria-label="Color: ' + x.s.color + '" title="Change color"><span class="sp-dot" style="background:' + spaceColor(x.s.color) + '"></span></button>' +
+          '<input type="text" data-ve-name="' + x.s.id + '" value="' + esc(x.s.name) + '" placeholder="Section name" aria-label="Section name">' +
+          '<button class="icon-btn" data-ve-indent="' + x.s.id + '" aria-label="Nest under the section above" title="Nest  ⌘]">' + ic("indent") + "</button>" +
+          '<button class="icon-btn" data-ve-outdent="' + x.s.id + '" aria-label="Move out a level" title="Move out  ⌘[">' + ic("outdent") + "</button>" +
+          '<button class="icon-btn" data-ve-del="' + x.s.id + '" aria-label="Delete section" title="Delete section">' + ic("trash") + "</button></div>";
+      }).join("") + '</div></div><button class="btn ve-add" data-ve-add>' + ic("plus") + " Add section</button>" +
+      '<div class="ve-note">Agents start in Unsorted. Drag them from the sidebar onto a section; drag a child onto a lead to re-parent it. Sections nest three levels deep.</div></div>' +
+      '<div class="dlg-f">' + (v.isNew ? "" : '<button class="btn ghost" data-ve-delete-view>Delete view</button>') + '<span class="spacer"></span><button class="btn ghost" data-dlg-close>Cancel</button><button class="btn primary" data-ve-save>' + (v.isNew ? "Create view" : "Save") + "</button></div>";
+  }
+  function depthOf(v, s) { let d = 0; let p = s.parentId; while (p) { d += 1; const ps = v.sections.find(function (x) { return x.id === p; }); p = ps ? ps.parentId : null; } return d; }
+
+  // ---------- Actions ----------
+  function openAgent(id) {
+    const a = O.agent(id);
+    if (!a) return;
+    hidePeek();
+    const root = rootOf(a);
+    morph(function () {
+      let t = S.tabs.find(function (x) { return x.kind === "team" && x.root === root.id; });
+      if (!t) {
+        t = { id: "k" + (S.seq++ + 10), kind: "team", root: root.id, focus: id, layout: S.settings.layout, diff: null };
+        const i = S.tabs.findIndex(function (x) { return x.id === S.active; });
+        S.tabs.splice(i + 1, 0, t);
+      }
+      t.focus = id; t.diff = null; S.active = t.id;
+      if (!S.mode[id]) S.mode[id] = startMode();
+    });
+  }
+
+  function openShell(termId) {
+    morph(function () {
+      let t = S.tabs.find(function (x) { return x.kind === "shell" && x.term === termId; });
+      if (!t) {
+        t = { id: "k" + (S.seq++ + 10), kind: "shell", term: termId };
+        const i = S.tabs.findIndex(function (x) { return x.id === S.active; });
+        S.tabs.splice(i + 1, 0, t);
+      }
+      S.active = t.id;
+    });
+  }
+
+  function focusMember(id) {
+    const t = tab();
+    if (!t || t.kind !== "team" || !team(t.root).some(function (m) { return m.id === id; })) { openAgent(id); return; }
+    if (t.focus === id && !t.diff) { const inp = $('[data-input="' + id + '"]'); if (inp) inp.focus(); return; }
+    morph(function () { t.focus = id; t.diff = null; if (!S.mode[id]) S.mode[id] = startMode(); });
+  }
+
+  function stepMember(dir) {
+    const t = tab();
+    if (!t || t.kind !== "team") return;
+    const m = team(t.root);
+    const i = m.findIndex(function (x) { return x.id === t.focus; });
+    const n = m[(i + dir + m.length) % m.length];
+    if (n) focusMember(n.id);
+  }
+
+  function stepRow(dir) {
+    const rows = $$("#tree .row[data-open]");
+    if (!rows.length) return;
+    const t = tab();
+    const cur = t && t.kind === "team" ? t.focus : null;
+    const i = rows.findIndex(function (r) { return r.dataset.open === cur; });
+    const next = rows[(i + dir + rows.length) % rows.length];
+    openAgent(next.dataset.open);
+    setTimeout(function () { const r = $('#tree .row[data-open="' + next.dataset.open + '"]'); if (r) r.scrollIntoView({ block: "nearest" }); }, 0);
+  }
+
+  function setMode(id, m) {
+    S.mode[id] = m; S.lastMode = m;
+    renderCanvas();
+    const inp = $('[data-input="' + id + '"]');
+    if (inp) inp.focus({ preventScroll: true });
+  }
+
+  function setLayout(l) {
+    const t = tab();
+    if (!t || t.kind !== "team") return;
+    morph(function () { t.prevLayout = t.layout; t.layout = l; });
+  }
+
+  function newWork(text) {
+    const cur = tab();
+    if (cur && cur.kind === "new") { if (text) S.nwDraft = text; renderCanvas(); const ta = $("#nwText"); if (ta) ta.focus(); return; }
+    S.nwLead = cur && cur.kind === "team" && O.children(cur.root).length ? cur.root : null;
+    if (cur && cur.kind === "team") { const r = O.agent(cur.root); if (r) S.nw.space = r.space; }
+    S.nwDraft = text || "";
+    S.nw.type = "agent";
+    morph(function () {
+      const t = { id: "k" + (S.seq++ + 10), kind: "new" };
+      S.tabs.push(t); S.active = t.id;
+      S.focusAfter = "#nwText";
+    });
+  }
+
+  function haikuName(text) {
+    const stop = ["the", "a", "an", "in", "on", "of", "to", "and", "for", "with", "fix", "add", "make", "please", "this", "that", "it", "is"];
+    const words = text.toLowerCase().replace(/[^a-z0-9#\s-]/g, " ").split(/\s+/).filter(function (w) { return w && stop.indexOf(w) < 0 && !/^#|^\d+$/.test(w); });
+    return words.slice(0, 3).join(" ") || "new work";
+  }
+
+  function startNew() {
+    const text = ($("#nwText") ? $("#nwText").value : S.nwDraft).trim();
+    if (!text) { toast("Describe the work first."); const ta = $("#nwText"); if (ta) ta.focus(); return; }
+    const nwTab = tab();
+    const id = "t9" + S.seq++;
+    const a = { id: id, space: S.nw.space, name: "new agent", parent: null, state: "working", note: "Starting", since: "0m", task: null, ctx: "2k" };
+    if (S.nw.type === "child" && S.nwLead) { const lead = O.agent(S.nwLead); a.parent = lead.id; a.space = lead.space; a.n = nextN(lead.id); a.task = lead.task; }
+    if (S.nw.type === "lead") a.role = "lead";
+    D.agents.push(a);
+    D.sessions[id] = [{ k: "user", text: text }, { k: "status", text: "Working… (0s · esc to interrupt)" }];
+    S.mode[id] = startMode();
+    S.nwDraft = "";
+    morph(function () {
+      if (a.parent) {
+        S.tabs = S.tabs.filter(function (x) { return x !== nwTab; });
+        let lt = S.tabs.find(function (x) { return x.kind === "team" && x.root === a.parent; });
+        if (!lt) { lt = { id: "k" + (S.seq++ + 10), kind: "team", root: a.parent, focus: id, layout: S.settings.layout, diff: null }; S.tabs.push(lt); }
+        lt.focus = id; S.active = lt.id;
+      } else {
+        nwTab.kind = "team"; nwTab.root = id; nwTab.focus = id; nwTab.layout = S.settings.layout; nwTab.diff = null;
+      }
+    });
+    const cmd = a.parent ? "omnia-child" : "omnia-work";
+    toast("Started with " + cmd + " in " + O.space(a.space).name + ". Haiku names it in a few seconds.");
+    setTimeout(function () { a.name = haikuName(text); O.emit(); }, 1800);
+    setTimeout(function () {
+      const s = D.sessions[id];
+      for (let i = s.length - 1; i >= 0; i -= 1) if (s[i].k === "status") s.splice(i, 1);
+      s.push({ k: "tool", name: "Read", arg: "CLAUDE.md", out: ["Read 163 lines"] });
+      s.push({ k: "say", text: "I'll start by reading the code around this, then propose the smallest change." });
+      s.push({ k: "status", text: "Working… (6s · esc to interrupt)" });
+      a.note = "Reading the code"; a.since = "1m";
+      O.emit();
+    }, 3400);
+  }
+
+  function closeTab(id) {
+    const i = S.tabs.findIndex(function (t) { return t.id === id; });
+    if (i < 0) return;
+    const gone = S.tabs[i];
+    morph(function () {
+      S.tabs.splice(i, 1);
+      if (S.active === id) { const n = S.tabs[i] || S.tabs[i - 1]; S.active = n ? n.id : null; }
+    });
+    if (gone.kind === "team") {
+      toast("Closed the tab. " + (O.agent(gone.root) || {}).name + " keeps running in the sidebar.", function () {
+        S.tabs.splice(i, 0, gone); S.active = gone.id;
+      });
+    }
+  }
+
+  function answer(id, choice) {
+    const a = O.agent(id);
+    if (!a) return;
+    if (choice === "terminal") { setMode(id, "term"); return; }
+    const key = choice === "deny" ? "3" : choice === "session" ? "2" : "1";
+    O.answer(id, choice === "deny" ? "deny" : "once");
+    toast("Sent " + key + " to " + O.label(a) + " (hc keys, same terminal).");
+  }
+
+  function sendInput(id, el) {
+    const text = el.value.trim();
+    if (!text) return;
+    const ask = O.pendingAsk(id);
+    if (ask && /^[123]$/.test(text)) { el.value = ""; S.drafts[id] = ""; answer(id, text === "3" ? "deny" : text === "2" ? "session" : "once"); return; }
+    el.value = ""; S.drafts[id] = "";
+    O.send(id, text);
+  }
+
+  // Re-parent, detach, file into a section
+  function reparent(a, L) {
+    const prev = { parent: a.parent, n: a.n, role: L.role };
+    const tabsBefore = S.tabs.slice();
+    const activeBefore = S.active;
+    a.parent = L.id; a.n = nextN(L.id); L.role = "lead";
+    S.tabs = S.tabs.filter(function (t) { return !(t.kind === "team" && t.root === a.id); });
+    if (!S.tabs.some(function (t) { return t.id === S.active; })) {
+      let lt = S.tabs.find(function (t) { return t.kind === "team" && t.root === L.id; });
+      if (!lt) { lt = { id: "k" + (S.seq++ + 10), kind: "team", root: L.id, focus: a.id, layout: S.settings.layout, diff: null }; S.tabs.push(lt); }
+      S.active = lt.id;
+    }
+    renderAll();
+    toast("Moved " + a.name + " under " + L.name + " as " + a.n + " · " + a.name + ". Notes sent to both.", function () {
+      a.parent = prev.parent; a.n = prev.n; L.role = prev.role; S.tabs = tabsBefore; S.active = activeBefore;
+    });
+  }
+  function detach(a) {
+    const lead = O.agent(a.parent);
+    const prev = { parent: a.parent, n: a.n };
+    a.parent = null; delete a.n;
+    S.tabs.forEach(function (t) { if (t.kind === "team" && t.focus === a.id) t.focus = t.root; });
+    renderAll();
+    toast("Took " + a.name + " out of " + lead.name + "'s team.", function () { a.parent = prev.parent; a.n = prev.n; });
+  }
+  function fileInto(a, viewId, secId) {
+    const mem = S.member[viewId] || (S.member[viewId] = {});
+    const prev = mem[a.id];
+    mem[a.id] = secId;
+    const sec = view(viewId).sections.find(function (s) { return s.id === secId; });
+    if (S.fold["sc:" + secId]) delete S.fold["sc:" + secId];
+    renderAll();
+    toast("Filed " + a.name + (O.children(a.id).length ? " and its team" : "") + " under " + sec.name + ".", function () { if (prev) mem[a.id] = prev; else delete mem[a.id]; });
+  }
+
+  function dropFor(dragId, el) {
+    const a = O.agent(dragId);
+    if (!a || !el || !el.closest) return null;
+    const leadRow = el.closest(".row[data-open]");
+    if (leadRow) {
+      const L = O.agent(leadRow.dataset.open);
+      if (!L || L.id === a.id) return null;
+      if (L.parent) return { ok: false, el: leadRow, hint: "Drop on a lead or a solo agent, not a child" };
+      if (O.children(a.id).length) return { ok: false, el: leadRow, hint: a.name + " leads its own team" };
+      if (L.space !== a.space) return { ok: false, el: leadRow, hint: "Different space: a child works in its lead's space" };
+      if (a.parent === L.id) return { ok: false, el: leadRow, hint: "Already under " + L.name };
+      return { ok: true, el: leadRow, hint: "Move under " + L.name, run: function () { reparent(a, L); } };
+    }
+    const spH = el.closest("[data-drop-space]");
+    if (spH) {
+      if (!a.parent) return { ok: false, el: spH, hint: "Already top level" };
+      if (spH.dataset.dropSpace !== a.space) return { ok: false, el: spH, hint: "Agents stay in their space" };
+      return { ok: true, el: spH, hint: "Take out of " + O.agent(a.parent).name + "'s team", run: function () { detach(a); } };
+    }
+    const secH = el.closest("[data-drop-section]");
+    if (secH) {
+      if (a.parent) return { ok: false, el: secH, hint: "Children stay with their lead: drag the lead" };
+      const v = view(S.lens);
+      if (!v) return null;
+      return { ok: true, el: secH, hint: "File under " + (v.sections.find(function (s) { return s.id === secH.dataset.dropSection; }) || {}).name, run: function () { fileInto(a, v.id, secH.dataset.dropSection); } };
+    }
+    const tr = el.closest("#tabrow");
+    if (tr) {
+      const root = rootOf(a);
+      const open = S.tabs.some(function (t) { return t.kind === "team" && t.root === root.id; });
+      return { ok: true, el: $(".tabs", tr), hint: open ? "Show its tab" : "Open " + root.name + "'s team in a tab", run: function () { openAgent(a.id); } };
+    }
+    return null;
+  }
+
+  // ---------- Render all ----------
+  function renderAll() {
+    renderSide();
+    renderTabs();
+    renderCanvas();
+    renderRight();
+    renderStatus();
+    renderQueue();
+    if (S.focusAfter) {
+      const el = $(S.focusAfter);
+      S.focusAfter = null;
+      if (el) { el.focus({ preventScroll: true }); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+    }
+  }
+
+  // ---------- Events ----------
+  function bind() {
+    document.addEventListener("click", function (e) {
+      const t = e.target;
+      const q = function (s) { return t.closest ? t.closest(s) : null; };
+      let el;
+
+      if (!q("#lensMenu") && !q("#lensBtn")) closeMenu();
+      if (!q("#queue") && !q("#attnBtn") && !$("#queue").hidden) toggleQueue(false);
+
+      if ((el = q("[data-dlg-close]"))) { el.closest("dialog").close(); return; }
+      if ((el = q("[data-answer]"))) { answer(el.dataset.agent || (el.closest("[data-member]") || {}).dataset.member, el.dataset.answer); return; }
+      if ((el = q("[data-close]"))) { e.stopPropagation(); closeTab(el.dataset.close); return; }
+      if ((el = q("[data-fold]"))) {
+        S.fold[el.dataset.fold] = !S.fold[el.dataset.fold];
+        hidePeek(); renderSide();
+        return;
+      }
+      if ((el = q("[data-fold-closed]"))) { S.closedOpen = !S.closedOpen; renderFoot(); return; }
+      if ((el = q("[data-reopen]"))) { toast("Reopening " + el.textContent.trim().replace(/\s+\S+$/, "") + " with claude --resume in its space."); return; }
+      if ((el = q("[data-open]"))) { $("#queue").hidden = true; openAgent(el.dataset.open); return; }
+      if ((el = q("[data-owner]"))) { focusMember(el.dataset.owner); return; }
+      if ((el = q("[data-term]"))) { openShell(el.dataset.term); return; }
+      if ((el = q("[data-start-text]"))) { const txt = el.dataset.startText; S.query = ""; $("#search").value = ""; newWork(txt); return; }
+      if ((el = q("[data-tab]"))) { if (S.active !== el.dataset.tab) morph(function () { S.active = el.dataset.tab; }); return; }
+      if ((el = q("[data-mode]"))) { setMode(el.dataset.agent, el.dataset.mode); return; }
+      if ((el = q("[data-maximize]"))) { const tb = tab(); setLayout(tb.layout === "focus" ? (tb.prevLayout && tb.prevLayout !== "focus" ? tb.prevLayout : "stage") : "focus"); return; }
+      if ((el = q("[data-layout-set]"))) { setLayout(el.dataset.layoutSet); return; }
+      if ((el = q("[data-right]"))) { const w = el.dataset.right; S.right = S.right === w ? null : w; renderTabs(); renderRight(); return; }
+      if ((el = q("[data-tile]"))) { if (!q(".t-act")) focusMember(el.dataset.tile); return; }
+      if ((el = q("[data-file]"))) { const tb = tab(); if (tb && tb.kind === "team") morph(function () { tb.diff = { path: el.dataset.file }; }); return; }
+      if ((el = q("[data-close-diff]"))) { const tb = tab(); morph(function () { tb.diff = null; }); return; }
+      if ((el = q("[data-stage-file]"))) { toast("Staged " + tab().diff.path + ".", function () {}); return; }
+      if ((el = q("[data-discard-file]"))) { const p = tab().diff.path; toast("Discarded changes in " + p + ".", function () {}); return; }
+      if ((el = q("[data-pr]"))) { O.send(el.dataset.pr, "/gh44-create-pr"); toast("Sent /gh44-create-pr to " + O.label(O.agent(el.dataset.pr)) + "."); return; }
+      if ((el = q("[data-rail]"))) { S.collapsed = false; renderSide(); if (el.dataset.rail === "search") $("#search").focus(); else newWork(); return; }
+      if ((el = q("[data-rail-space]"))) {
+        const sp = el.dataset.railSpace;
+        const rt = S.tabs.find(function (x) { return x.kind === "team" && (O.agent(x.root) || {}).space === sp; });
+        if (rt) morph(function () { S.active = rt.id; });
+        else { const r = O.roots(sp)[0]; if (r) openAgent(r.id); }
+        return;
+      }
+      if ((el = q("[data-lens]"))) { S.lens = el.dataset.lens; closeMenu(); renderSide(); return; }
+      if ((el = q("[data-view-new]"))) { closeMenu(); openViewEditor(null); return; }
+      if ((el = q("[data-view-edit]"))) { closeMenu(); openViewEditor(el.dataset.viewEdit); return; }
+      if ((el = q("[data-recent]"))) { const ta = $("#nwText"); ta.value = el.dataset.recent + " "; S.nwDraft = ta.value; ta.focus(); return; }
+      if ((el = q("[data-set-tab]"))) { S.settingsTab = el.dataset.setTab; openSettings(); return; }
+      if ((el = q("[data-switch]"))) { const k = el.dataset.switch; S.settings[k] = !S.settings[k]; el.setAttribute("aria-checked", S.settings[k]); renderCanvas(); return; }
+      if ((el = q(".switch"))) { el.setAttribute("aria-checked", el.getAttribute("aria-checked") !== "true"); return; }
+
+      // View editor
+      if (editing) {
+        if ((el = q("[data-ve-color]"))) { const s = editing.sections.find(function (x) { return x.id === el.dataset.veColor; }); s.color = SECTION_COLORS[(SECTION_COLORS.indexOf(s.color) + 1) % SECTION_COLORS.length]; syncNames(); renderViewEditor(); return; }
+        if ((el = q("[data-ve-add]"))) { syncNames(); editing.sections.push({ id: "s" + Date.now(), name: "", color: SECTION_COLORS[editing.sections.length % SECTION_COLORS.length], parentId: null }); renderViewEditor(); const ins = $$("[data-ve-name]"); ins[ins.length - 1].focus(); return; }
+        if ((el = q("[data-ve-del]"))) { syncNames(); const id = el.dataset.veDel; const gone = [id]; let grew = true; while (grew) { grew = false; editing.sections.forEach(function (s) { if (gone.indexOf(s.parentId) >= 0 && gone.indexOf(s.id) < 0) { gone.push(s.id); grew = true; } }); } editing.sections = editing.sections.filter(function (s) { return gone.indexOf(s.id) < 0; }); renderViewEditor(); return; }
+        if ((el = q("[data-ve-indent]"))) { syncNames(); indent(el.dataset.veIndent, 1); return; }
+        if ((el = q("[data-ve-outdent]"))) { syncNames(); indent(el.dataset.veOutdent, -1); return; }
+        if ((el = q("[data-ve-save]"))) { saveView(); return; }
+        if ((el = q("[data-ve-delete-view]"))) { deleteView(); return; }
+      }
+
+      if (q("#collapseBtn")) { S.collapsed = !S.collapsed; hidePeek(); renderSide(); return; }
+      if (q("#newBtn") || q("#tabNew")) { newWork(); return; }
+      if (q("#lensBtn")) { if ($("#lensMenu").hidden) openMenu(); else closeMenu(); return; }
+      if (q("#newViewBtn")) { openViewEditor(null); return; }
+      if (q("#attnBtn")) { toggleQueue(); return; }
+      if (q("#settingsBtn")) { openSettings(); return; }
+      if (q("#nwStart")) { startNew(); return; }
+      if (q("#nwCancel")) { closeTab(S.active); return; }
+    });
+
+    function syncNames() {
+      if (!editing) return;
+      const n = $("#veName"); if (n) editing.name = n.value;
+      $$("[data-ve-name]").forEach(function (i) { const s = editing.sections.find(function (x) { return x.id === i.dataset.veName; }); if (s) s.name = i.value; });
+    }
+    function indent(id, dir) {
+      const order = sectionOrder(editing);
+      const i = order.findIndex(function (x) { return x.s.id === id; });
+      const me = order[i];
+      if (dir > 0) {
+        if (me.depth >= 2) { toast("Sections nest three levels deep."); return; }
+        for (let j = i - 1; j >= 0; j -= 1) { if (order[j].depth === me.depth) { me.s.parentId = order[j].s.id; break; } if (order[j].depth < me.depth) break; }
+      } else if (me.s.parentId) {
+        const p = editing.sections.find(function (x) { return x.id === me.s.parentId; });
+        me.s.parentId = p ? p.parentId : null;
+      }
+      renderViewEditor();
+      const inp = $('[data-ve-name="' + id + '"]'); if (inp) inp.focus();
+    }
+    function saveView() {
+      syncNames();
+      const v = editing;
+      if (!v.name.trim()) { toast("Give the view a name."); $("#veName").focus(); return; }
+      v.sections.forEach(function (s) { if (!s.name.trim()) s.name = "Untitled"; });
+      const isNew = v.isNew;
+      delete v.isNew;
+      if (isNew) { S.views.push(v); S.member[v.id] = {}; }
+      else { const i = S.views.findIndex(function (x) { return x.id === v.id; }); S.views[i] = v; }
+      S.lens = v.id; editing = null;
+      $("#viewDlg").close();
+      renderSide();
+      toast(isNew ? "Created “" + v.name + "”. Drag agents from Unsorted into its sections." : "Saved “" + v.name + "”.");
+    }
+    function deleteView() {
+      const id = editing.id;
+      const i = S.views.findIndex(function (x) { return x.id === id; });
+      const gone = S.views[i];
+      S.views.splice(i, 1); S.lens = "spaces"; editing = null;
+      $("#viewDlg").close();
+      renderSide();
+      toast("Deleted “" + gone.name + "”. Agents keep running.", function () { S.views.splice(i, 0, gone); S.lens = gone.id; });
+    }
+    $("#viewDlg").addEventListener("close", function () { editing = null; });
+
+    document.addEventListener("change", function (e) {
+      const t = e.target;
+      if (t.dataset && t.dataset.set) { S.settings[t.dataset.set] = t.value; if (t.dataset.set === "startMode" && t.value !== "last") S.lastMode = t.value; return; }
+      if (t.matches && t.matches("[data-theme-set]")) {
+        document.documentElement.classList.remove("dark", "light");
+        document.documentElement.classList.add(t.value);
+        localStorage.setItem("omnia-decision.theme", t.value);
+        return;
+      }
+      if (t.id === "nwSpace") { S.nw.space = t.value; renderCanvas(); return; }
+      if (t.id === "nwCheckout") S.nw.checkout = t.value;
+      if (t.id === "nwType") S.nw.type = t.value;
+      if (t.id === "nwMachine") S.nw.machine = t.value;
+    });
+
+    document.addEventListener("input", function (e) {
+      const t = e.target;
+      if (t.id === "search") { S.query = t.value.trim(); hidePeek(); renderTree(); return; }
+      if (t.dataset && t.dataset.input) S.drafts[t.dataset.input] = t.value;
+      if (t.id === "nwText") S.nwDraft = t.value;
+    });
+
+    // Enter in inputs
+    document.addEventListener("keydown", function (e) {
+      const t = e.target;
+      if (e.key !== "Enter" || e.isComposing) return;
+      if (t.dataset && t.dataset.input) { e.preventDefault(); sendInput(t.dataset.input, t); return; }
+      if (t.dataset && t.dataset.comment) {
+        e.preventDefault();
+        const text = t.value.trim(); if (!text) return;
+        const a = O.agent(t.dataset.comment);
+        O.send(a.id, "Review comment on " + tab().diff.path + ": " + text);
+        t.value = "";
+        toast("Sent to " + O.label(a) + " (hc send). It shows in its terminal.");
+        return;
+      }
+      if (t.dataset && t.dataset.shell) { e.preventDefault(); t.value = ""; toast("Sent to the terminal."); return; }
+      if (t.id === "nwText" && !e.shiftKey) { e.preventDefault(); startNew(); return; }
+      if (t.id === "search") {
+        e.preventDefault();
+        const first = $("#tree .row[data-open], #tree .row[data-term]");
+        if (first) {
+          if (first.dataset.open) openAgent(first.dataset.open); else openShell(first.dataset.term);
+          S.query = ""; t.value = ""; renderTree(); t.blur();
+        } else if (S.query) { const q = S.query; S.query = ""; t.value = ""; renderTree(); newWork(q); }
+        return;
+      }
+      if (t.id === "veName" || (t.dataset && t.dataset.veName)) { e.preventDefault(); saveView(); }
+    });
+
+    // Global keys
+    document.addEventListener("keydown", function (e) {
+      const typing = O.isTyping(e);
+      const m = function (c) { return O.match(e, c); };
+      if (m("mod+k")) { e.preventDefault(); S.collapsed = false; renderSide(); $("#search").focus(); $("#search").select(); return; }
+      if (m("mod+shift+n")) { e.preventDefault(); newWork(); return; }
+      if (m("mod+\\")) {
+        e.preventDefault();
+        const t = tab();
+        if (t && t.kind === "team" && !t.diff) setMode(t.focus, modeOf(t.focus) === "clean" ? "term" : "clean");
+        return;
+      }
+      if (m("mod+b")) { e.preventDefault(); S.collapsed = !S.collapsed; hidePeek(); renderSide(); return; }
+      if (m("mod+shift+o")) { e.preventDefault(); S.right = S.right === "overview" ? null : "overview"; renderTabs(); renderRight(); return; }
+      if (m("mod+shift+d")) { e.preventDefault(); S.right = S.right === "changes" ? null : "changes"; renderTabs(); renderRight(); return; }
+      if (m("mod+shift+a")) { e.preventDefault(); toggleQueue(); return; }
+      if (m("mod+shift+l")) { e.preventDefault(); const t = tab(); if (t && t.kind === "team") setLayout(LAYOUTS[(LAYOUTS.indexOf(t.layout) + 1) % LAYOUTS.length]); return; }
+      if (m("mod+,")) { e.preventDefault(); openSettings(); return; }
+      for (let i = 1; i <= 9; i += 1) {
+        if (m("mod+" + i)) { e.preventDefault(); const t = S.tabs[i - 1]; if (t) morph(function () { S.active = t.id; }); return; }
+      }
+      if (!typing && m("alt+arrowleft")) { e.preventDefault(); stepMember(-1); return; }
+      if (!typing && m("alt+arrowright")) { e.preventDefault(); stepMember(1); return; }
+      if (!typing && m("alt+arrowup")) { e.preventDefault(); stepRow(-1); return; }
+      if (!typing && m("alt+arrowdown")) { e.preventDefault(); stepRow(1); return; }
+      if (!typing) {
+        for (let i = 1; i <= 9; i += 1) {
+          if (m("alt+" + i)) {
+            e.preventDefault();
+            const lenses = ["spaces", "status"].concat(S.views.map(function (v) { return v.id; }));
+            if (lenses[i - 1]) { S.lens = lenses[i - 1]; renderSide(); }
+            return;
+          }
+        }
+      }
+      // Digits in the attention queue or a clean-mode prompt
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        if (!$("#queue").hidden) {
+          const b = $('[data-q-item="' + e.key + '"]');
+          if (b) { e.preventDefault(); $("#queue").hidden = true; openAgent(b.dataset.open); }
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        if ($("dialog[open]")) return;
+        if (!$("#queue").hidden) { toggleQueue(false); $("#attnBtn").focus(); return; }
+        if (!$("#lensMenu").hidden) { closeMenu(); $("#lensBtn").focus(); return; }
+        if (!$("#peek").hidden) { hidePeek(); return; }
+        if (e.target.id === "search" && S.query) { S.query = ""; e.target.value = ""; renderTree(); return; }
+        const t = tab();
+        if (t && t.kind === "team" && t.diff) { morph(function () { t.diff = null; }); return; }
+        if (t && t.kind === "new") { closeTab(t.id); return; }
+        if (typing) e.target.blur();
+      }
+      if (!$("#lensMenu").hidden && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        const items = $$("#lensMenu button");
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+      }
+    });
+
+    // Hover: highlight a plan owner's island or tile
+    document.addEventListener("mouseover", function (e) {
+      const o = e.target.closest && e.target.closest("[data-owner]");
+      $$(".hl").forEach(function (x) { x.classList.remove("hl"); });
+      if (o) $$('[data-member="' + o.dataset.owner + '"], [data-tile="' + o.dataset.owner + '"]').forEach(function (x) { x.classList.add("hl"); });
+    });
+
+    // Peek
+    const tree = $("#tree");
+    tree.addEventListener("mouseover", function (e) {
+      const row = e.target.closest && e.target.closest(".row[data-open]");
+      if (!row || !S.settings.peek || S.drag) return;
+      clearTimeout(peekHide);
+      if (S.peekId === row.dataset.open) return;
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(function () { showPeek(row); }, 450);
+    });
+    tree.addEventListener("mouseout", function (e) {
+      const row = e.target.closest && e.target.closest(".row[data-open]");
+      if (!row || (e.relatedTarget && row.contains(e.relatedTarget))) return;
+      clearTimeout(peekTimer);
+      peekHide = setTimeout(hidePeek, 180);
+    });
+    tree.addEventListener("scroll", hidePeek);
+    $("#peek").addEventListener("mouseenter", function () { clearTimeout(peekHide); });
+    $("#peek").addEventListener("mouseleave", function () { peekHide = setTimeout(hidePeek, 180); });
+
+    // Drag and drop
+    const hint = $("#dragHint");
+    let lastEl = null;
+    let dropAt = null;
+    function clearDrop() { if (lastEl) lastEl.classList.remove("drop-ok"); lastEl = null; $$(".tab.drop-before").forEach(function (x) { x.classList.remove("drop-before"); }); }
+    document.addEventListener("dragstart", function (e) {
+      const row = e.target.closest && e.target.closest(".row[data-open]");
+      const tb = e.target.closest && e.target.closest(".tab[data-tab]");
+      if (row) {
+        S.drag = { kind: "agent", id: row.dataset.open };
+        e.dataTransfer.setData("text/plain", O.label(O.agent(row.dataset.open)));
+        e.dataTransfer.effectAllowed = "move";
+        row.classList.add("dragging");
+        hidePeek();
+      } else if (tb) {
+        S.drag = { kind: "tab", id: tb.dataset.tab };
+        e.dataTransfer.setData("text/plain", tb.textContent);
+        e.dataTransfer.effectAllowed = "move";
+        tb.classList.add("dragging");
+      }
+    });
+    document.addEventListener("dragover", function (e) {
+      if (!S.drag) return;
+      clearDrop();
+      if (S.drag.kind === "tab") {
+        const tb = e.target.closest && e.target.closest(".tab[data-tab]");
+        if (tb && tb.dataset.tab !== S.drag.id) { e.preventDefault(); tb.classList.add("drop-before"); dropAt = { tab: tb.dataset.tab }; }
+        else dropAt = null;
+        return;
+      }
+      const d = dropFor(S.drag.id, e.target);
+      dropAt = d;
+      if (d) {
+        hint.textContent = d.hint;
+        hint.classList.add("show");
+        hint.classList.toggle("no", !d.ok);
+        hint.style.left = (e.clientX + 14) + "px";
+        hint.style.top = (e.clientY + 14) + "px";
+        if (d.ok) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; lastEl = d.el; lastEl.classList.add("drop-ok"); }
+      } else hint.classList.remove("show");
+    });
+    document.addEventListener("drop", function (e) {
+      if (!S.drag) return;
+      e.preventDefault();
+      const d = dropAt;
+      const drag = S.drag;
+      endDrag();
+      if (drag.kind === "tab" && d && d.tab) {
+        const from = S.tabs.findIndex(function (t) { return t.id === drag.id; });
+        const moved = S.tabs.splice(from, 1)[0];
+        const to = S.tabs.findIndex(function (t) { return t.id === d.tab; });
+        S.tabs.splice(to, 0, moved);
+        renderTabs();
+        return;
+      }
+      if (d && d.ok && d.run) d.run();
+    });
+    function endDrag() {
+      S.drag = null; dropAt = null; clearDrop();
+      hint.classList.remove("show");
+      $$(".dragging").forEach(function (x) { x.classList.remove("dragging"); });
+    }
+    document.addEventListener("dragend", endDrag);
+  }
+
+  // Digits in a clean-mode permission prompt answer it. Capture phase on window, so the decision
+  // page's 1 / 2 direction switch (shared/session.js) never sees them.
+  window.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || !/^[123]$/.test(e.key)) return;
+    const ae = document.activeElement;
+    const box = ae && ae.closest && ae.closest(".tc-ask");
+    if (!box) return;
+    const member = box.closest("[data-member]");
+    if (!member) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    answer(member.dataset.member, e.key === "3" ? "deny" : e.key === "2" ? "session" : "once");
+  }, true);
+
+  // ---------- Boot ----------
+  buildSide();
+  bind();
+  O.on(renderAll);
+  renderAll();
+  window.addEventListener("resize", function () { hidePeek(); if (!$("#queue").hidden) toggleQueue(true); });
+  window.BDesk = { S: S, renderAll: renderAll, openAgent: openAgent, focusMember: focusMember, setLayout: setLayout, newWork: newWork, toggleQueue: toggleQueue, openViewEditor: openViewEditor, openSettings: openSettings, showPeek: showPeek };
+})();

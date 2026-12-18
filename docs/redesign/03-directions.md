@@ -3,7 +3,7 @@
 Phase 2 of the Omnia redesign: two product and UX directions that differ in structure, not in color. Both run on the same platform, data and tokens. This document does not pick a winner.
 
 - **A · Roster**: everything in view. A tree of spaces, leads and children on the left, the terminal in the center, the selected team's task on the right. Navigation is spatial: look, then click or step.
-- **B · Desk**: one task in view. Spaces on a thin rail, the selected task's team as a strip above a full-width terminal, attention collected in a tray at the bottom. Navigation is focus and jump: switch task, the whole desk changes.
+- **B · Desk**: one team in view, all of it live. The same sidebar map as A, but each tab holds a whole team: the member you talk to as the main terminal island, the rest of the team as live tiles beside it. Diffs open on the desk, attention collects in one queue in the status bar. Navigation is tabs and stage: switch team, then put a member on the stage. Reworked in round 1.
 
 Clickable comps: `docs/redesign/comps/` (see [Comps](#7-comps)). Sources: the brief (`gh44-omnia-redesign-prompt.md`, sections 3 to 11 and 14), [01-audit.md](01-audit.md), [02-design-foundation-input.md](02-design-foundation-input.md), daintree.org and orca.dev.
 
@@ -102,10 +102,12 @@ Shape carries the state; color repeats it. Only needs-you and blocked get a tint
 | | Default | Clean |
 |---|---|---|
 | Block | `{agent:"focused"}` (Herdr terminal) | `gh44-clean` mod pane |
-| Shows | Everything Claude Code prints | Your prompts, the agent's replies, child reports as one line, a working line |
-| Type | Lilex 13/1.5 | Plex Sans 15/1.6, 72ch measure; code stays Lilex |
-| Input | The terminal itself | A text field that runs `hc send <terminal> "<text>"` |
+| Shows | Everything Claude Code prints | Your prompts, the agent's replies, child reports as one line, a working line. Tool calls, thinking and timings are left out |
+| Look | Lilex 13/1.5 on `bg` | The same surface: Lilex 13/1.6 on `bg`, text up to about 110ch. Prompt: a `surface` band with a 2px lavender bar and a lavender `❯`, semibold. Reply: a clay dot, text in `fg`, inline code in sky |
+| Input | The terminal itself | The terminal's prompt line (`❯`), sent with `hc send <terminal> "<text>"` |
 | Toggle | `⌘\` or the Terminal / Clean control in the pane header | Same |
+
+Round 1 changed clean mode from a chat-like reading view (Plex Sans 15, prompt blocks, centered 72ch column) to a filter on the terminal look, per `feedback/round-1.md` and `ref-clean-mode.png`. No bubbles, no avatars; full chat may come later. Both comps render it with the same code: `shared/clean.js` and `shared/clean.css`.
 
 Rules:
 
@@ -375,208 +377,208 @@ The Factory icon tab (later) opens the pipeline doc in the side island: stages, 
 
 ## 4. Direction B · Desk
 
+Reworked in round 1. The first B (a rail, a team strip over a full-width terminal, a bottom drawer and tray) did not land. The new B keeps what worked in A (island layout, sidebar with search and New work, icon tabs top right, the terminal-look clean mode) and switches one thing: **the unit in the center is a whole team, live**, not one terminal.
+
 ### 4.1 Philosophy
 
-**One task at a time; attention comes to you.** The unit you work in is a task: a lead and its children, or a solo agent. The desk shows that task: its team across the top, the selected member's terminal across the full width, and the plan in a drawer under it when you want it. Everything that needs you, in any space, collects in one tray at the bottom with numbered answers. Switching task swaps the whole desk.
+**See the team work, talk to one member.** A lead and its children run in parallel; in A you watch one terminal at a time and learn about the others from glyphs. B puts the whole team on the desk: the member you talk to is the main island (the stage), every other member is a live tile beside it with its last lines scrolling. You see a child finish, stall or ask, without switching. Click a tile and it morphs onto the stage.
 
-It drops the persistent list on purpose. The brief asks for no overwhelming dashboard and for clarity at dozens of agents; B gets there by showing less, not by folding more.
+Three moves make it work:
+
+- **A tab is a team.** Tabs are not the tasks of one space (A); each tab holds one team you opened, from any space. Four tabs can be four teams in three repos.
+- **The desk is a canvas of islands.** Stage, Grid and Focus layouts (`⌘⇧L`) arrange the team. A diff picked in Changes opens as an island on the desk next to the agent that wrote it, not inside a side panel.
+- **Attention is one queue.** Everything that needs you, from any space, sits behind the "N need you" pill in the status bar (`⌘⇧A`), answerable in place.
+
+The sidebar stays the map (spaces, agents, terminals, views, drag and drop), one line per row like A. Daintree's multi-agent grid and Orca's "tint means look here" are the references; B takes the grid and keeps Omnia's hierarchy on it.
 
 ### 4.2 Layout: main desk
 
-1440 × 900. Rail 56px, header 96px (task line plus team strip), tray 38px collapsed. The terminal gets the full remaining width (~1384px, 96%) and about 75% of the height.
+1440 × 900. Sidebar 272px (collapses to a 56px rail), then a work column: tab row (40px), the desk with the right island (344px), status bar (28px). Gaps 8px. Default layout is Stage with Overview open: the canvas is about 800px wide, which is under the 900px container break, so the team tiles sit in a strip under the stage and the stage keeps the full canvas width (about 56% of the window).
 
 ```
-┌────┬─────────────────────────────────────────────────────────────────────────────────────────────────┐
-│●●● │ ● gh44-omnia omnia-v2  Omnia redesign ⌄ ⌘O  ▬▬▬▬▬▬▬  2 of 7  Decide Omnia's standalone…  [⌕ Jump ⌘K] [New work ⌘⇧N] │
-│[om]│ ┌──────────────────┐   ┌───────────────┐ ┌────────────────┐ ┌──────────────┐ ┌──────────────┐  [Terminal│Clean] ⌘\  │
-│ !  │ │◌ Omnia redesign ⌘0│ ─ │✓ 1 · audit ⌘1 │ │! 2 · clean-view│ │◌ 3 · task-doc│ │◌ 4·directions│  ☑ Overview 1  ± Changes 6 │
-│[th]│ │ Waiting on 3 child│   │ 01-audit.md…  │ │ Permission · …  │ │ Writing bin/…│ │ Drafting 03… │             │
-│ ⊠  │ └──────────────────┘   └───────────────┘ └────────────────┘ └──────────────┘ └──────────────┘             │
-│[br]├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ !  │ ◌ Omnia redesign  Working · 14m  ⎇ omnia-v2  61k ctx                                               │
-│[he]├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ +  │ > Lead the Omnia redesign phase 2. Children for the audit follow-ups: clean view spike, task doc…  │
-│    │ ✻ Thought for 6s                                                                                  │
-│    │ ⏺ I'll split this into three children and keep the plan in the task doc.                          │
-│    │ ⏺ Bash(omnia-child --name clean-view "Spike clean mode: render the transcript in a mod pane")      │
-│    │   ⎿  started 2 · clean-view (t43)                                                                 │
-│    │ …                                                                                                 │
-│    │ ✻ Waiting on children… (14m 02s · hc wait --children any)                                        │
-│ ≋  │ ┌──────────────────────────────────────────────────────────────────────────────────────────────┐ │
-│ ⚙  │ │ >                                                                                            │ │
-├────┼─┴──────────────────────────────────────────────────────────────────────────────────────────────┴─┤
-│    │ ! 3 need you  2 · clean-view · gh44-omnia · Permission · Bash python3 readview.py · 6m      ⌘⇧A ⌃ │
-└────┴──────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────┬──────────────────────────────────────────────────────────────────────────────────┐
+│ ● ● ●  Omnia           ◧ │ ! Omnia redesign 5 ×  ⊠ State tokens 3  ! learn tidy  +     ▣ ⊞ ▢ │ ☰¹ ±⁶ ≋ │ ⚙ │  tab row
+│ [⌕ Search agents…    ⌘K] │ ╭──────────────────────────────────────────────────╮ ╭──────────────────────╮ │
+│ + New work          ⌘⇧N  │ │ ! 2 · clean-view  child of Omnia…  [Term│Clean] ⤢ │ │ Overview           × │ │
+│                          │ ├──────────────────────────────────────────────────┤ ├──────────────────────┤ │
+│ Spaces ⌄              ⊟  │ │ ▌❯ Spike clean mode: render the transcript…      │ │ Omnia redesign       │ │
+│ ⌄ ● gh44-omnia  1 need 6 │ │  ● I'll read the session id from the revive…     │ │ Decide Omnia's…      │ │
+│ ⌄ ◌ Omnia redesign     4 │ │  ● The parser already splits prompt, reply…      │ │ ▬▬▬▬▬▬▬ 2 of 7 steps │ │
+│   ├ ✓ 1 · audit       1h │ │ ┌ ! 2 · clean-view wants to run Bash ─────────┐  │ │ Plan 7               │ │
+│   ├ ! 2 · clean-view  6m │ │ │ python3 …/readview.py --session 7f3e2c1a …  │  │ │ ✓ Audit the current… │ │
+│   │   Permission  Bash…  │ │ │ [1 Allow once] [2 Allow python3] [3 Deny]   │  │ │ ! Clean view   2·cv  │ │
+│   ├ ◌ 3 · task-doc    4m │ │ └─────────────────────────────────────────────┘  │ │ ◌ Task doc CLI 3·td  │ │
+│   └ ◌ 4 · directions  9m │ │ ❯ 1 allow once · 2 allow for the session · 3 deny│ │ ┄ Pick a direction   │ │
+│   ○ fix new-agent focus  │ ╰──────────────────────────────────────────────────╯ │ Needs you 1          │ │
+│   ▭ omnia-decision :4444 │ ╭───────────╮╭───────────╮╭───────────╮╭───────────╮ │ [Allow once] Deny    │ │
+│ ⌄ ● gh44-theme 1 blocked │ │◌ Omnia re…││✓ 1 · audit││◌ 3 · task…││◌ 4 · dir… │ │ Blockers 0           │ │  live tiles
+│ ⌄ ● gh44-brain  1 need 2 │ │ waiting…  ││ Committed…││ ✔ step up…││ Wrote 412…│ │ Next · Decided 3     │ │
+│ › ● herdr-mods   on mini │ ╰───────────╯╰───────────╯╰───────────╯╰───────────╯ ╰──────────────────────╯ │
+│ › Recently closed      2 │ ▭ This computer  ⎇ gh44-omnia · omnia-v2  12 agents  [! 3 need you ⌘⇧A]  ⌘K │  status bar
+└──────────────────────────┴──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Herdr layout (sketch):
+- **Chrome vs islands.** As in A: sidebar, tab row and status bar on `bg-subtle`; islands on `bg` with a subtle border, `r-lg` corners and 8px gaps. The stage island has the lavender focus line; tiles that need you get an ochre border, blocked tiles a red one.
+- **Tab row.** Left: one tab per open team (glyph is the team's worst state, then the lead's name and child count), `+` for New work. Right: the three layout buttons (Stage, Grid, Focus), a separator, the icon tabs Overview (badge: open decisions), Changes (badge: files), Factory (later), a separator, Settings.
+- **Sidebar toggle.** The panel icon in the sidebar head, or `⌘B`. Collapsed, the sidebar becomes a 56px rail: search, New work, one tile per space with its worst-state badge.
+- **Tiles are tails, not terminals.** A tile shows the member's header, a one-line note and its last ten lines, refreshed on hc events. Only the stage is a real terminal block, so B needs no more live terminal blocks than A.
+
+Herdr layout (sketch). The canvas is a nested layout the desk mod rewrites when the layout or the stage member changes:
 
 ```json
 { "titlebar": "none", "root": { "row": [
-  { "mod": "omnia-rail", "size": 56 },
+  { "mod": "omnia-sidebar", "size": 272, "toggle": "⌘B", "collapsed": { "mod": "omnia-rail", "size": 56 } },
   { "column": [
-    { "mod": "omnia-desk-head", "size": 96 },
-    { "mod": "omnia-composer", "size": 0, "toggle": "⌘⇧N" },
-    { "agent": "focused", "swap": "omnia-clean" },
-    { "mod": "omnia-drawer", "size": "46%", "toggle": "⌘⇧O" },
-    { "mod": "omnia-tray", "size": 38 }
+    { "mod": "omnia-tabrow", "size": 40 },
+    { "row": [
+      { "column": [
+        { "column": [ { "mod": "omnia-pane-head", "size": 38 }, { "agent": "t43", "swap": "omnia-clean" } ] },
+        { "mod": "omnia-tiles", "size": 112, "of": ["t41", "t42", "t44", "t45"] }
+      ], "gap": 8 },
+      { "mod": "omnia-side", "size": 344, "toggle": "⌘⇧O" }
+    ], "gap": 8, "island": true },
+    { "mod": "omnia-status", "size": 28 }
   ] }
 ] } }
 ```
 
+The stage names an agent directly (`"agent": "t43"`), not `focused`: each tab keeps its own stage member. Whether a layout can be rewritten live without restarting the stage terminal is part of C1 and C2; islands are C7.
+
 ### 4.3 Navigation
 
-Three levels, each one control, all on screen:
+Two levels, the sidebar for finding and the tabs for working:
 
 | Level | Control | Keys |
 |---|---|---|
-| Space | Rail tile (color, two letters, badge when something inside needs you or is blocked) | `⌥1` to `⌥9` |
-| Task | Task switcher on the task line (popover) | `⌘O`, arrows, `↵` |
-| Agent | Team strip member | `⌘0` lead, `⌘1` to `⌘9` children, `⌥←` / `⌥→` |
+| Team | Tab row: one tab per open team, from any space; drag to reorder, `×` closes with Undo | `⌘1` to `⌘9` |
+| Member | Click a tile (it morphs onto the stage), or a row in the sidebar | `⌥←` / `⌥→` along the team, `⌥↑` / `⌥↓` along the sidebar |
+| Anything | Search at the top of the sidebar | `⌘K` |
 
-- The task switcher popover has three tabs: **this space** (tasks, terminals, recently closed), **all spaces** (tasks grouped by space), and each **custom view** (sections from `omnia.views`). Custom views live here, as lenses over tasks.
-- Each space remembers its last task and agent (Orca's per-worktree memory), so `⌥2` returns you exactly where you were.
-- `⌘K` Jump covers agents, tasks, spaces and commands for anything the three controls do not reach.
+- Clicking an agent in the sidebar switches to its team's tab, or opens one next to the current tab, and puts that agent on the stage. A terminal row opens as a plain shell tab (no clean mode).
+- **Peek.** Hovering a sidebar row of an agent that is not on the desk shows its last lines in a popover, so a quick check costs no tab. A setting turns it off.
+- Search filters the sidebar in place across agents, spaces and terminals; a sentence with no match offers "Start … as new work".
+- The stage member's row is selected in the sidebar, so the tab and the map agree on where you are.
 
 ### 4.4 Agents and the leader/child hierarchy
 
-- The team strip draws the hierarchy left to right: the lead first, a connector, then its children in number order, each a two-line member (name with its key, then what it is doing). Needs-you and blocked members get an ochre or red outline.
-- A child's own children (grandchildren) show as a breadcrumb member at the end of the strip ("+2 under 3 · task-doc") that opens that sub-team in the strip.
-- A solo agent's strip holds one member and a hint that children appear there when it starts one.
-- Re-parent: drag a member onto another task in the switcher, or "Move to lead…" in Jump.
-- Dozens of agents: only the current team (usually 1 to 6) is drawn. The rest is one keystroke away and summarized by the rail badges and the tray.
+- **Sidebar.** The same tree as A: space, then leads with their numbered children on tree lines, then the space's terminals with their port. One line per row; a second line appears only for an agent that needs you or is blocked (a Permission, Question or Error tag and the request).
+- **Desk.** The hierarchy becomes the team on the canvas: lead and children in number order, the stage member big. Each tile has the glyph, `n · name` and wait time, a one-line note, then its last lines. A tile that waits on a permission carries Allow and Deny right on it.
+- **Owners light up.** Hovering a plan step or a change group in the right island outlines the tile of the agent that owns it.
+- A solo agent fills the desk; its first child appears as a tile when the lead starts one.
+- Sub-teams deeper than one level are not in the comp; the plan is a `+n` chip on the child's tile that opens its sub-team as a new tab.
 
-### 4.5 Spaces
+### 4.5 Spaces, custom views and drag and drop
 
-Spaces are rail tiles. A badge shows the worst state inside (needs you, then blocked). Hover shows name and counts. `+` on the rail opens New Work in a new space (`omnia-work`). Terminals with ports live in the task switcher under "Terminals" for that space.
+- **Lens menu** on the sidebar header (`Spaces ⌄`, or `⌥1` to `⌥9`): **Spaces** (default: space › teams › terminals), **Status** (Needs you, Blocked, Working, Idle, Done, flat with each row's lead), then each custom view with an edit button, then **New view…**.
+- **Space headers** show the color dot, name, branch, then only what matters: "1 need you" in ochre, "1 blocked" in red, the agent count, and the machine ("on mini") for remote spaces.
+- **Custom views.** The view editor sets a name and sections: color (click the dot to cycle), indent and outdent to nest (3 levels), delete (its agents go to Unsorted), add section. In the sidebar a view shows its sections with counts, each member as its full team, then Unsorted. Stored in the hc doc `omnia.views` (the comp keeps it in memory).
+- **Drag and drop** follows today's `drop.js`, plus the tab row:
+
+| Drag | Onto | Result |
+|---|---|---|
+| An agent row | A lead row in the same space | Becomes its child (re-parent), notes to it and both leads; toast with Undo |
+| A child row | Its space header | Becomes top level |
+| A top-level agent | A custom-view section header | Filed in that section |
+| Any agent row | The tab row | Opens its team as a tab (or shows it if open) with that agent on the stage |
+| A tab | Another place in the tab row | Reorders the tabs |
+| Anything | Another space, itself, its own child | Refused; the hint under the pointer says why |
 
 ### 4.6 Terminal placement and proportions
 
-Full width under the header: about 96% of the width and 75% of the height with drawer and composer closed. Opening the drawer takes 46% of the height under the terminal; the terminal never leaves the top-center. A who-line above the terminal names the agent, its state, wait time, branch and context size.
+The stage is the terminal. Its width depends on the layout and on what is open (1440 wide):
+
+| Layout | Right island open | Right island closed | Sidebar collapsed too |
+|---|---|---|---|
+| Stage | ~56%, tiles in a strip under it | ~60%, tiles in a 272px column beside it | ~76% |
+| Focus | ~56% | ~80% | ~95% |
+| Grid | every member ~380px, 2 columns | 3 columns | 3 columns |
+
+At 1280 the sidebar is 256px and the right island 320px; Stage keeps the strip. The stage head carries the glyph, `n · name`, "child of <lead>" as a link, the branch and context size, the Terminal / Clean control and a Focus button (`⤢`).
 
 ### 4.7 Default and clean modes in B
 
-The toggle sits at the right of the team strip, so it is next to the agent you picked. Clean mode uses the same full-width area with the 72ch column centered. The permission fallback is the same block as in A, and it is also reachable without switching agents from the tray (see 4.11).
+Clean mode is the shared one from 2.4 (`shared/clean.js`): same island, same Lilex, prompts in a lavender-barred band, replies with the clay dot. B adds:
 
-```
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ ! 2 · clean-view  Needs you · 6m  ⎇ omnia-v2  42k ctx                               │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│                ┌──────────────────────────────────────────────┐                    │
-│                │ Spike clean mode: render the transcript…     │                    │
-│                └──────────────────────────────────────────────┘                    │
-│                I'll read the session id from the revive.session label…            │
-│                ┌ ! 2 · clean-view wants to run Bash ──────────┐                    │
-│                │ python3 …/readview.py --session 7f3e…        │                    │
-│                │ [Allow once 1] [Allow python3 2] Deny 3  ▭ Open in terminal ⌘\    │
-│                └──────────────────────────────────────────────┘                    │
-│                ┌──────────────────────────────────────────┐                        │
-│                │ Message 2 · clean-view               [↑] │                        │
-```
+- The mode is per member and kept while you move around the team; tiles always show the terminal tail, so the canvas never mixes two looks for one agent.
+- A permission prompt can be answered in four places that all send the same `hc keys`: the clean-mode block (`1` `2` `3`), the tile's Allow and Deny, the attention queue, and Needs you in Overview.
+- A setting hides child reports in clean mode for leads with many children.
 
 ### 4.8 New Work in B
 
-An inline composer that drops in above the terminal, under the team strip; the terminal stays visible below it. The pickers read as a sentence. `↵` starts and the desk switches to the new task (or adds the new member to the strip for "Child of …").
+New work is a tab, not an overlay: `+` in the tab row, the New work row in the sidebar, or `⌘⇧N`. The composer is centered on the desk and the pickers read as a sentence:
 
 ```
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ Add a needs_you key to the Herdr theme schema_                  [Start ↵] Cancel esc│
-│ in [gh44-omnia ⌄] on [+ new worktree ⌄] as [New task (agent) ⌄] on [local ⌄]        │
-│                                                    / skill  @ file  # passed as text│
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ ◌ Omnia redesign  Working · 14m  (terminal continues below)                         │
+            ╭────────────────────────────────────────────────────────────────╮
+            │ New work  Describe it, pick where, press ↵.                    │
+            │                                                                │
+            │ Fix the #171 review comments in the layout recipe_             │
+            │                                                                │
+            │ / skill   @ file   #171 or a link stays text in the prompt     │
+            ├────────────────────────────────────────────────────────────────┤
+            │ Start in [gh44-omnia ⌄] on [+ new worktree ⌄] as [an agent ⌄]  │
+            │ on [this computer ⌄]                                           │
+            ├────────────────────────────────────────────────────────────────┤
+            │ Recent /gh44-address-review #171  /gh44-learn tidy             │
+            │                                       Cancel esc   [Start ↵]   │
+            ╰────────────────────────────────────────────────────────────────╯
 ```
+
+"as" offers an agent, a lead, or a child of the current tab's lead (`omnia-child`). `↵` turns the tab into the new agent's team tab, named from the prompt until the agent names itself. A draft is kept per tab when you switch away.
 
 ### 4.9 Overview in B
 
-A bottom drawer (`⌘⇧O`, or the Overview button on the strip with the count of open decisions and blockers). Its shape is a horizontal track: the plan reads left to right like the team strip above it, then four columns.
-
-```
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ (terminal, 54% height)                                                               │
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ [Overview ⌘⇧O] Changes ⌘⇧D                                                        ✕ │
-│ Omnia redesign  Decide Omnia's standalone direction…              Plan updated 9 min │
-│  ✓───────────✓───────────!───────────◌───────────◌───────────┄───────────┄          │
-│  Audit the   Design      Clean view  Task doc    Two         Pick a      Phase 3:   │
-│  current…    foundation  2·clean-view 3·task-doc  directions  direction   tokens PR  │
-│  Dec 17      Dec 17                               4·directions you                   │
-│                                                                                      │
-│  Needs you 1             Blockers 0         Next                    Recent 3         │
-│  Allow 2 · clean-view…   None.              Lead merges the         1 · audit… 1h    │
-│  [Answer in 2·clean-view] Decided 2         children's commits…     2 · clean… 6m    │
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ ! 3 need you …                                                                       │
-```
-
-Like A, it follows the task, not the focused member, so moving between children does not change it.
+The first icon tab opens the right island for the active **tab's** team, so moving the stage between members does not change it. Content as in A: title, objective, "Plan updated … by the lead", progress pips, Plan with owners, Needs you (answer in place: Allow once, Deny, Open), Blockers, Next, Decided, Recent activity folded. Hovering an owner outlines its tile on the desk.
 
 ### 4.10 Changes in B
 
-The same drawer, second tab: file list grouped by agent on the left, the diff on the right at full drawer width. The terminal stays above at about 54% height.
+The second icon tab lists the team's files grouped by agent, with a status per agent (In progress, Ready for review, Committed) and "Ask for a PR". Selecting a file puts its **diff on the stage** as an island: Stage, Discard, and a comment field that sends to the agent that wrote it. The whole team, the author included, moves to the tiles, so you review the diff while watching the author work. `esc` or clicking a tile returns the stage.
 
-```
-│ Overview  [Changes ⌘⇧D]                                                           ✕ │
-│ ◌ 3 · task-doc    Ready for review │ gh44-omnia/bin/omnia-task  Stage Discard [Comment to 3] │
-│   bin/omnia-task         +88 −0    │ @@ -0,0 +1,88 @@                                 │
-│   tests/omnia-task.test  +64 −0    │ + #!/usr/bin/env bash                            │
-│   [Ask for a PR]                   │ + # omnia-task: read and update the task doc…    │
-│ ◌ 2 · clean-view       In progress │ + doc="omnia.task.$(hc label get …)"             │
-│ ✓ 1 · audit     Committed 0c3d929  │ + hc doc set "$doc" --if-version "$version" …    │
-```
+### 4.11 Attention queue
 
-### 4.11 The tray: one attention surface
-
-Collapsed, it is one line: count, then the oldest item. `⌘⇧A` opens it and focuses the list; digits jump to an item. Permission items can be answered in place (Allow, Deny send `hc keys`), without leaving the current task. It replaces A's pinned group and Herdr's "needs you" space marker: one list, ordered Permission, Error, Question, longest wait first.
-
-```
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ ! 3 need you  2 · clean-view · gh44-omnia · Permission · Bash python3 readview.py  ⌘⇧A ⌄│
-│ [1] ! 2 · clean-view gh44-omnia  Permission  Bash · python3 readview.py  6m [Allow] Deny [Open] │
-│ [2] ⊠ 2 · herdr-theme gh44-theme Error  Herdr rejects theme key needs_you 11m      [Open] │
-│ [3] ! learn tidy gh44-brain      Question  Merge two sections of code.md?  2m      [Open] │
-└──────────────────────────────────────────────────────────────────────────────────────┘
-```
+The status bar pill "N need you" (`⌘⇧A`) opens one list for every space, ordered Permission, Error, Question, longest wait first. Each item names agent, space, kind and request; permissions answer in place, the rest open the agent's tab. `1` to `9` pick an item. The queue replaces a pinned group in the sidebar; the Status lens is the long form.
 
 ### 4.12 Settings in B
 
-The drawer again (`⌘,` or the rail's sliders button): three columns of settings under the terminal. Every secondary surface in B lives in the same drawer, so there is one place things open and one way to close them (`esc`).
+The icon at the far right, or `⌘,`, opens a sectioned overlay like A's: General (start mode), Desk (layout for new tabs, peek on hover), New work, Terminal and clean (child reports in clean mode), Keyboard, Appearance (theme), Factory (later).
 
 ### 4.13 Factory room in B
 
-The rail's factory button opens a pipeline as a drawer tab: stages as columns (Backlog, Ready, In progress, Needs you, Done) with tickets in them. A running ticket is a task like any other: selecting it puts its agent team on the strip and its terminal in the center, and its gates arrive in the tray. The factory reuses the desk instead of adding a screen.
+The Factory icon tab (later) opens the pipeline in the right island. A ticket that runs is a team like any other: it opens as a tab, its agents become tiles, and its gates land in the attention queue. A pipeline view could use the Grid layout to show one tile per running ticket.
 
 ### 4.14 Keyboard model in B
 
 | Key | Action |
 |---|---|
-| `⌘K` | Jump to agent, task, space or command |
-| `⌘⇧N` | New work (inline composer) |
-| `⌘\` | Terminal / Clean |
-| `⌘O` | Task switcher |
-| `⌘0` / `⌘1` to `⌘9` | Lead / child n in the team strip |
-| `⌥←` / `⌥→` | Previous / next team member |
-| `⌥1` to `⌥9` | Space (returns to its last task) |
-| `⌘⇧A` | Open the tray; then `1` to `9` jump to an item |
-| `⌘⇧O` / `⌘⇧D` | Drawer on Overview / Changes (press again to close) |
-| `⌘,` | Settings in the drawer |
-| `esc` | Closes one layer: popover, composer, tray, drawer |
+| `⌘K` | Search in the sidebar |
+| `⌘⇧N` | New work (a tab) |
+| `⌘\` | Terminal / Clean for the stage member |
+| `⌘B` | Collapse the sidebar to the rail, or show it |
+| `⌘1` to `⌘9` | Tab n |
+| `⌥←` / `⌥→` | Previous / next team member onto the stage |
+| `⌥↑` / `⌥↓` | Previous / next agent in the sidebar |
+| `⌥1` to `⌥9` | Sidebar lens (Spaces, Status, then custom views) |
+| `⌘⇧L` | Cycle layout: Stage, Grid, Focus |
+| `⌘⇧A` | Attention queue; then `1` to `9` |
+| `⌘⇧O` / `⌘⇧D` | Right island on Overview / Changes (press again to close) |
+| `⌘,` | Settings |
+| `1` `2` `3` | Answer a permission prompt in clean mode |
+| `esc` | Closes one layer: popover, menu, diff on stage, dialog |
 
 ### 4.15 Strengths
 
-- The terminal gets nearly the whole window; Claude Code's long lines and tables fit. It is the most literal reading of "the terminal is the heart".
-- Quiet at any scale: 5 agents or 50, the screen shows one team. Attention from everywhere still reaches you through the tray and rail badges.
-- One attention surface (the tray) and one place for secondary content (the drawer). No repeated rows.
-- The hierarchy reads as a team (lead, then numbered children) with direct keys, matching how leads and `omnia-child` already number children.
-- New Work and the factory reuse the desk instead of adding overlays or screens.
+- A team that works in parallel is seen in parallel: a child that finishes, stalls or asks is visible without a click. This is the closest match to "understand which agents belong together" while they work.
+- Teams from different spaces sit side by side as tabs, which matches how a day actually runs (a redesign here, a review there).
+- Review happens on the desk: the diff takes the stage while its author keeps working in a tile.
+- One attention surface, reachable from anywhere, answerable in place.
+- Keeps A's sidebar, views, drag and drop and clean mode, so most of `gh44-agents` and `gh44-spaces` carries over; the new parts are the desk and tiles.
 
 ### 4.16 Trade-offs
 
-- You cannot see every agent at once. "What is everything doing" takes the task switcher's All spaces tab or `⌘K`; the rail shows only the worst state per space.
-- More modes to learn: rail, task switcher, strip, drawer, tray. Each is simple; together they are less obvious than one list on day one.
-- Overview is one keystroke away instead of always visible; progress is summarized only by the pips and "2 of 7" on the task line.
-- The team strip runs out of width at about 7 children on a laptop and scrolls.
-- Further from today's code: rail, desk head, drawer and tray are new mods; less of `gh44-agents` carries over as is.
+- With Overview open, the stage gets about 56% and the tiles are short (112px strip). Seeing the team well means closing the right island or using Grid.
+- Live tiles are motion in the corner of your eye; a busy team can distract from the stage member. Tiles show tails only and do not animate beyond new lines.
+- Tabs are a second organizing axis next to the sidebar; a team can be open as a tab and folded in the sidebar at once. Users must close tabs; the comp keeps Undo for that.
+- A tile tail is not a terminal: scrolling back or typing needs the stage.
+- Rewriting the Herdr layout per tab and per stage change depends on C1, C2 and C7.
 
 ---
 
@@ -584,23 +586,25 @@ The rail's factory button opens a pipeline as a drawer tab: stages as columns (B
 
 | | A · Roster | B · Desk |
 |---|---|---|
-| Unit on screen | Everything you run | One task (a team) |
-| Navigation | Spatial: one tree, views over it | Focus: space › task › agent, one control each |
-| Hierarchy | Vertical tree with lines | Horizontal team strip, numbered keys |
-| Spaces | Roster sections | Rail tiles with a worst-state badge |
-| Custom views | Roster views (`⌃1`–`⌃9`) | Tabs in the task switcher |
-| Terminal width at 1440 | ~54% (79% with the task column closed) | ~96% |
-| Needs you | Group pinned on top of the roster | Tray at the bottom, answer in place |
-| Overview | Right column, always visible | Bottom drawer, horizontal track |
-| Changes | Right column, widens to 46% | Bottom drawer, list and diff side by side |
-| New Work | Centered overlay | Inline composer above the terminal |
-| Settings | Overlay | Drawer |
-| Factory | A roster group plus the task column | A drawer tab; tickets run as tasks on the desk |
-| Best at | Supervising many teams at a glance | Working deeply in one team while staying reachable |
-| Weakest at | Terminal room; density | Seeing everything at once |
-| Carries over from today | Most of `gh44-agents`, `gh44-spaces` | Pure logic and CLIs; most mods are new |
+| Center of the window | One terminal (the selected agent) | One team: the stage member's terminal plus live tiles of the rest |
+| Tabs | Top-level agents of the selected agent's space | One per open team, from any space; reorder by drag |
+| Sidebar | Spaces, Agents and Terminals as three sections, Agents with views | One tree: space › teams › terminals, with a lens menu (Spaces, Status, custom views) |
+| Hierarchy | Tree with lines in the sidebar | Tree in the sidebar, the team as tiles on the desk |
+| Custom views | Agents view menu (`⌃1`–`⌃9`), view sheet | Lens menu (`⌥1`–`⌥9`), view editor |
+| Drag and drop | Re-parent, detach, file into a section, rank slots | Re-parent, detach, file into a section, open as tab, reorder tabs |
+| Terminal width at 1440 | ~53% (79% side island closed, 99% sidebar collapsed too) | Stage ~56% (60% / 76%), Focus up to 95%, Grid ~380px per member |
+| Needs you | Wait time on rows, Needs you in Overview, `⌘⇧A` jumps | One queue behind the status bar pill, answer in place, also on tiles |
+| Overview | Side island, team of the selected agent | Right island, team of the active tab |
+| Changes | Side island; the diff opens in it and widens it to 46% | Right island lists files; the diff opens on the stage, author moves to a tile |
+| New Work | Centered overlay | A tab with a sentence composer |
+| Clean mode | Shared terminal look (2.4) | Same, plus answers from tile, queue and Overview |
+| Settings | Overlay | Overlay |
+| Factory | A sidebar group plus the side island | Right island; tickets run as team tabs |
+| Best at | Supervising many teams; calm, one terminal at a time | Watching one team work in parallel; reviewing while it works |
+| Weakest at | Seeing children work without switching | Terminal room with Overview open; visual motion |
+| Carries over from today | Most of `gh44-agents`, `gh44-spaces`, `gh44-running` | The same sidebar code; the desk and tiles are new mods |
 
-Both share: the task doc, the label contract, `omnia-work` / `omnia-child`, the clean-mode mod, the permission fallback, the state glyphs and tokens, Jump, and the New Work model.
+Both share: the island layout, search and New work in the sidebar, icon tabs top right, the sidebar toggle (`⌘B`), the task doc, the label contract, `omnia-work` / `omnia-child`, the terminal-look clean mode and its permission fallback, the state glyphs and tokens, custom views and the drag rules of `drop.js`.
 
 ---
 
@@ -639,11 +643,17 @@ Open http://localhost:4444/.
 | `direction-b.html` | B · Desk |
 | `shared/data.js` | Synthetic agents, sessions, tasks, changes |
 | `shared/session.js` | One store and one session per agent; default and clean modes render the same entries, and both inputs append to them |
-| `shared/base.css` | Type, space, radius and motion scales, state aliases (`--o-working: var(--gh44-sky)`), terminal and clean styles |
+| `shared/base.css` | Type, space, radius and motion scales, state aliases (`--o-working: var(--gh44-sky)`), terminal styles |
+| `shared/clean.js` | Terminal-look clean mode for both comps: prompt band, reply dot, child reports, permission block (overrides `Omnia.renderClean`) |
+| `shared/clean.css` | Styles for the clean mode above |
+| `shared/islands.css` | A's island shell: sidebar, tab row, islands, icon tabs, status bar |
+| `b/desk.css` | B's shell: sidebar and rail, tab row, canvas layouts (Stage, Grid, Focus), tiles, right island, queue, peek, dialogs |
+| `b/desk.js` | B's desk: tabs per team, stage and tiles, lens menu and view editor, drag and drop, New work tab, attention queue, settings |
+| `b/desk-data.js` | B-only synthetic data: the "This week" custom view, shell output for the two terminals |
 
-What works in both comps: select agents, fold leads (A) or move along the team (B), Terminal / Clean (`⌘\`), answer the clean-mode permission prompt, send a message in either mode and see it in the other, New Work (`⌘⇧N`), Overview (`⌘⇧O`), Changes with a diff (`⌘⇧D`), Jump (`⌘K`), next needs you (`⌘⇧A`), Settings. A browser may keep some `⌘` keys for itself (`⌘⇧N` opens a private window in most browsers); the comps accept `⌃` for every `⌘` binding.
+What works in both comps: select agents, fold leads, Terminal / Clean (`⌘\`), answer the clean-mode permission prompt, send a message in either mode and see it in the other, New Work (`⌘⇧N`), Overview (`⌘⇧O`), Changes with a diff (`⌘⇧D`), search (`⌘K`), needs you (`⌘⇧A`), custom views with an editor, drag and drop with Undo, sidebar collapse (`⌘B`), Settings. B also: a theme switch in Settings, tabs per team, Stage, Grid and Focus layouts (`⌘⇧L`), tile to stage morph (View Transitions, off under reduced motion), peek on hover. A browser may keep some `⌘` keys for itself (`⌘⇧N` opens a private window in most browsers); the comps accept `⌃` for every `⌘` binding.
 
-What the comps do not show: real hc data, drag to re-parent, the astronaut icon set, the factory beyond its placeholder, sub-teams deeper than one level.
+What the comps do not show: real hc data, the astronaut icon set, the factory beyond its placeholder, sub-teams deeper than one level.
 
 ---
 
@@ -652,4 +662,4 @@ What the comps do not show: real hc data, drag to re-parent, the astronaut icon 
 - Impeccable mode: **Operate**. The visual world is pinned (GH44 palette, Lilex and IBM Plex Sans, D1 to D5), so the exploration is structural: navigation model, how the work areas divide the window, what leads, and where attention lands.
 - `impeccable concept-seed` refused to deal structures without a `PRODUCT.md`. Per `02` section 4, `PRODUCT.md` is written in Phase 3 and this phase commits only `docs/redesign/`, so the two structures here come from the brief and the audit (seed: none, unavailable).
 - Contrast: all text uses `fg`, `fg-muted` or `fg-subtle` (4.2:1 or better on every surface in both variants, per `02` 1.6); `fg-faint` only draws the dashed "to do" glyph.
-- Daintree and Orca: taken from them are the attention order and Quiet state (Daintree), "tint means look here" and per-space layout memory (Orca). Not taken: their boards, multiple attention surfaces, and the separate chat surface (Omnia's clean mode is the same session).
+- Daintree and Orca: taken from them are the attention order and Quiet state (Daintree), "tint means look here" and per-space layout memory (Orca). B's round 1 rework also takes Daintree's grid of live agents, scoped to one team. Not taken: their boards, multiple attention surfaces, and the separate chat surface (Omnia's clean mode is the same session).

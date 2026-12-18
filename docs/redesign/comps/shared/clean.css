@@ -1,0 +1,73 @@
+/* Clean mode, round 1: the terminal's own surface and font, with only the prompt and the reply.
+ * Load after base.css. Pairs with shared/clean.js, which replaces Omnia.renderClean.
+ * Prompt: a band with a left accent and a chevron. Reply: a dot marker. Everything else is hidden.
+ * The left accent is pinned by Gentrit's ref-clean-mode.png; it sits on a square band, not a card. */
+
+.tclean {
+  flex: 1; overflow: auto; background: var(--gh44-bg);
+  font-family: var(--gh44-font-mono); font-size: 13px; line-height: 1.6; color: var(--gh44-fg);
+  padding: var(--s5) var(--s6) var(--s6);
+}
+.tclean .tc-col { max-width: 108ch; }
+
+.tc-prompt {
+  display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch;
+  margin: var(--s7) 0 var(--s5); padding: var(--s4) var(--s5) var(--s4) var(--s4);
+  background: var(--gh44-surface); box-shadow: inset 2px 0 0 var(--o-action);
+  font-weight: 600; color: var(--gh44-fg); white-space: pre-wrap; word-break: break-word;
+}
+.tc-col > .tc-prompt:first-child { margin-top: 0; }
+.tc-prompt .chev, .tc-input .chev { color: var(--o-action); font-weight: 600; }
+
+.tc-reply { display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch; margin: 0 0 var(--s5); padding-left: var(--s4); }
+.tc-reply .dot { color: var(--o-brand); }
+.tc-reply .body p { margin: 0 0 var(--s4); }
+.tc-reply .body p:last-child { margin-bottom: 0; }
+.tc-reply .body strong { font-weight: 600; color: var(--gh44-fg); }
+.tc-reply .body em { font-style: italic; color: var(--gh44-fg-muted); }
+.tc-reply .body code { color: var(--gh44-sky); }
+.tc-reply .body ul { list-style: none; margin: 0 0 var(--s4); padding: 0; }
+.tc-reply .body li { display: grid; grid-template-columns: 2ch 1fr; }
+.tc-reply .body li::before { content: "-"; color: var(--gh44-fg-subtle); }
+
+.tc-report {
+  display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch; align-items: start;
+  margin: var(--s4) 0; padding-left: var(--s4); color: var(--gh44-fg-muted);
+}
+.tc-report .glyph { margin-top: 4px; }
+.tc-report strong { color: var(--gh44-fg); font-weight: 600; }
+
+.tc-working { display: flex; align-items: center; gap: 1ch; margin-top: var(--s5); padding-left: var(--s4); color: var(--gh44-fg-subtle); }
+
+.tc-ask {
+  margin: var(--s6) 0; padding: var(--s4) var(--s5);
+  border: 1px solid var(--o-needs); border-radius: var(--r-sm);
+}
+.tc-ask .q { color: var(--o-needs); font-weight: 600; display: flex; align-items: center; gap: 1ch; }
+.tc-ask .cmd { color: var(--gh44-fg-code); margin: var(--s3) 0 var(--s4) 3ch; white-space: pre-wrap; word-break: break-all; }
+.tc-ask .keys { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.tc-key {
+  display: inline-flex; align-items: center; gap: 1ch; height: 26px; padding: 0 var(--s4);
+  border-radius: var(--r-sm); border: 1px solid var(--gh44-border); color: var(--gh44-fg);
+  font-family: var(--gh44-font-mono); font-size: 12px;
+}
+.tc-key b { color: var(--o-needs); font-weight: 600; }
+.tc-key:hover { background: var(--gh44-surface-hover); }
+.tc-key.primary { border-color: var(--o-action); }
+.tc-key.primary b { color: var(--o-action); }
+.tc-ask .why { margin-top: var(--s4); color: var(--gh44-fg-subtle); font-size: 12px; }
+
+/* Input: the terminal's prompt line, sent with hc send */
+.tc-input {
+  display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch; align-items: start;
+  margin: 0 var(--s6) var(--s3); padding: var(--s4) var(--s5) var(--s4) var(--s4);
+  border-top: 1px solid var(--gh44-border-subtle); border-bottom: 1px solid var(--gh44-border-subtle);
+  font-family: var(--gh44-font-mono); font-size: 13px; line-height: 1.6;
+}
+.tc-input:focus-within { border-color: var(--gh44-border); }
+.tc-input textarea {
+  border: 0; background: transparent; resize: none; outline: none; padding: 0;
+  font-family: inherit; font-size: inherit; line-height: inherit; color: var(--gh44-fg);
+  caret-color: var(--o-brand); min-height: 1.6em; max-height: 9.6em;
+}
+.tc-hint { display: flex; justify-content: space-between; margin: 0 var(--s6) var(--s4); font-family: var(--gh44-font-mono); font-size: var(--o-xs); color: var(--gh44-fg-subtle); }

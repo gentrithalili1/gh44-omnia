@@ -23,6 +23,14 @@
     trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
     views: '<rect x="2" y="2.5" width="12" height="3.5" rx="1"/><rect x="2" y="7.5" width="5.5" height="6" rx="1"/><rect x="9" y="7.5" width="5" height="6" rx="1"/>',
     restore: '<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.8v2.6h2.6"/>',
+    more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r=".9" fill="currentColor" stroke="none"/>',
+    lines: '<path d="M3 4.5h10M3 8h10M3 11.5h6"/>',
+    pin: '<path d="M6 2.5h4M6.8 2.5v4L4.5 9h7L9.2 6.5v-4M8 9v4.5"/>',
+    copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5"/>',
+    stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
+    pencil: '<path d="M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z"/>',
+    move: '<path d="M2.5 5h8M8 2.5 10.5 5 8 7.5M13.5 11h-8M8 8.5 5.5 11 8 13.5"/>',
+    machine: '<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5"/>',
   };
   function ic(name, cls) {
     if (EXTRA[name]) return '<svg class="ico ' + (cls || "") + '" viewBox="0 0 16 16" aria-hidden="true">' + EXTRA[name] + "</svg>";
@@ -44,16 +52,24 @@
     active: "k1",
     right: "overview",
     collapsed: false,
-    lens: "spaces",
+    // Sidebar: "sections" (Spaces, Agents · view, Terminals, from ref-sidebar-sections.png) or "tree" (round 1)
+    side: "sections",
+    lens: "week",
     mode: {},
     lastMode: "term",
-    fold: { "sp:mods": true },
+    fold: { "sp:mods": true, "sec:spaces": true, closed: true },
+    // Finished or replied since you last had it on the stage (04-sidebar-ideas ★3)
+    unseen: { t42: true, t46: true, t62: true },
+    pinned: {},
+    sel: {},
+    selAnchor: null,
+    attnOpen: false,
+    renaming: null,
     query: "",
     drafts: {},
     views: B.views,
     member: B.membership,
     settings: { startMode: "last", layout: "stage", peek: true, reports: true },
-    closedOpen: false,
     seq: 1,
     drag: null,
     nw: { space: "omnia", checkout: "new", type: "agent", machine: "local" },
@@ -76,6 +92,15 @@
   const startMode = function () { return S.settings.startMode === "last" ? S.lastMode : S.settings.startMode; };
   const plain = function (s) { return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/^- /gm, "").replace(/\*(.+?)\*/g, "$1"); };
   const taskOf = function (root) { return root && root.task ? D.tasks[root.task] : null; };
+  const isAttention = function (a) { return a.state === "needs" || a.state === "blocked"; };
+  const shortSpace = function (sp) { return sp.name.replace(/^gh44-/, ""); };
+  const minutes = function (s) { const m = /^(\d+)([mh])$/.exec(s || ""); return m ? Number(m[1]) * (m[2] === "h" ? 60 : 1) : 0; };
+  // Oldest wait first: the order of the attention line and ⌘⇧A
+  const attention = function () { return O.needs().slice().sort(function (a, b) { return minutes(b.since) - minutes(a.since); }); };
+  function spaceChip(spaceId) {
+    const sp = O.space(spaceId);
+    return sp ? '<span class="sp-chip" style="--c:var(--gh44-' + sp.color + ')">' + esc(shortSpace(sp)) + "</span>" : "";
+  }
 
   // The last lines of a member's terminal, for tiles and peek
   function lines(id, n) {
@@ -125,42 +150,62 @@
       '<button class="icon-btn" id="collapseBtn" aria-label="Collapse sidebar" title="Collapse sidebar  ⌘B">' + ic("sidebar") + "</button>" +
       "</div>" +
       '<div class="side-full">' +
-      '<label class="side-search">' + ic("search") + '<input id="search" type="text" placeholder="Search agents, spaces, terminals" aria-label="Search agents, spaces and terminals" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></label>' +
+      '<label class="side-search">' + ic("search") + '<input id="search" type="text" placeholder="Search" aria-label="Search agents, spaces and terminals" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></label>' +
       '<button class="side-new" id="newBtn">' + ic("plus") + "New work<kbd>⌘⇧N</kbd></button>" +
-      '<div class="lens"><button class="lens-btn" id="lensBtn" aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
-      '<span class="spacer"></span><button class="icon-btn" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
-      '<div class="tree" id="tree" role="tree" aria-label="Agents and terminals"></div>' +
+      '<div class="attn-line" id="attnLine"></div>' +
+      '<div class="lens"><button class="lens-btn" id="lensBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
+      '<span class="spacer"></span><button class="icon-btn sm" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
+      '<div class="tree" id="tree" role="tree" aria-label="Agents and terminals" aria-multiselectable="true"></div>' +
+      '<div class="selbar" id="selBar" hidden></div>' +
       '<div class="side-foot" id="sideFoot"></div>' +
       "</div>" +
       '<nav class="rail" id="rail" aria-label="Spaces"></nav>';
   }
 
   function lensName() {
-    if (S.lens === "spaces") return "Spaces";
-    if (S.lens === "status") return "Status";
+    const sec = S.side === "sections";
+    if (S.lens === "spaces") return sec ? "By space" : "Spaces";
+    if (S.lens === "status") return sec ? "By status" : "Status";
     const v = view(S.lens);
-    return v ? v.name : "Spaces";
+    return v ? v.name : sec ? "By space" : "Spaces";
   }
 
+  // One agent row. Children keep round 1's look: number, tree line, and the reason line when they wait.
   function agentRow(a, o) {
     o = o || {};
     const n = O.children(a.id).length;
     const t = tab();
     const current = !!t && t.kind === "team" && t.focus === a.id && !t.diff;
-    const attention = a.state === "needs" || a.state === "blocked";
-    const sub = attention ? '<span class="sub"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span><span>" + esc(a.note) + "</span></span>" : "";
-    let meta = n && !o.flat ? '<span class="meta" title="' + n + ' children">' + n + "</span>" : '<span class="meta">' + esc(a.since) + "</span>";
-    if (o.space) {
-      const sp = O.space(a.space);
-      meta = '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(a.since) + "</span>";
+    const attn = isAttention(a);
+    const sections = S.side === "sections";
+    const sub = attn ? '<span class="sub"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span><span>" + esc(a.note) + "</span></span>" : "";
+    let meta;
+    if (sections) {
+      // Reference: elapsed time only where something waits, a space chip where the view mixes spaces
+      meta = '<span class="tail">' + (attn ? '<span class="since ' + a.state + '">' + esc(a.since) + "</span>" : "") +
+        (o.space && !a.parent ? spaceChip(a.space) : "") + "</span>";
+    } else {
+      meta = n && !o.flat ? '<span class="meta" title="' + n + ' children">' + n + "</span>" : '<span class="meta">' + esc(a.since) + "</span>";
+      if (o.space) {
+        const sp = O.space(a.space);
+        meta = '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(a.since) + "</span>";
+      }
     }
-    const disc = n && o.disc ? '<button class="disc" data-fold="ld:' + a.id + '" aria-expanded="' + !S.fold["ld:" + a.id] + '" aria-label="Fold ' + esc(a.name) + '\'s team">' + ic("down") + "</button>" : "";
+    const disc = n && o.disc ? '<button class="disc" data-fold="ld:' + a.id + '" aria-expanded="' + !S.fold["ld:" + a.id] + '" aria-label="Fold ' + esc(a.name) + '\'s team" tabindex="-1">' + ic("down") + "</button>" : "";
     const lead = a.parent ? O.agent(a.parent) : null;
-    const title = (o.flat && lead ? lead.name + " › " : "") + O.label(a) + " · " + O.STATE_WORD[a.state] + " · " + a.note;
+    const title = (o.flat && lead ? lead.name + " › " : "") + O.label(a) + " · " + O.STATE_WORD[a.state] + " · " + a.note + (S.unseen[a.id] ? " · not seen yet" : "");
+    const cls = "row" + (n ? " lead" : "") + (o.child ? " child" : "") + (onDesk(a.id) ? " on-desk" : "") + (S.sel[a.id] ? " sel" : "");
+    const unseen = S.unseen[a.id] ? '<span class="unseen-dot" aria-label="Not seen yet"></span>' : "";
+    if (S.renaming === a.id) {
+      return '<div class="rw' + (o.child ? " c" : "") + '">' + disc + '<div class="' + cls + ' renaming">' + O.glyphFor(a) +
+        '<input class="rename" data-rename="' + a.id + '" value="' + esc(a.name) + '" aria-label="Rename ' + esc(a.name) + '" spellcheck="false"><span></span></div></div>';
+    }
     return '<div class="rw' + (o.child ? " c" : "") + '">' + disc +
-      '<button class="row' + (n ? " lead" : "") + (o.child ? " child" : "") + (onDesk(a.id) ? " on-desk" : "") + '" data-open="' + a.id + '" draggable="true" role="treeitem"' +
+      '<button class="' + cls + '" data-open="' + a.id + '" draggable="true" role="treeitem" aria-selected="' + !!S.sel[a.id] + '"' +
+      (n && o.disc ? ' aria-expanded="' + !S.fold["ld:" + a.id] + '"' : "") +
       (current ? ' aria-current="true"' : "") + ' title="' + esc(title) + '">' +
-      O.glyphFor(a) + '<span class="name">' + esc(O.label(a)) + "</span>" + meta + sub + "</button></div>";
+      O.glyphFor(a) + '<span class="name">' + esc(O.label(a)) + unseen + "</span>" + meta + sub + "</button>" +
+      '<button class="more" data-row-menu="' + a.id + '" aria-label="Actions for ' + esc(O.label(a)) + '" title="Actions  ⇧F10" tabindex="-1">' + ic("more") + "</button></div>";
   }
 
   function teamBlock(root, o) {
@@ -168,15 +213,102 @@
     const ks = kids(root.id);
     if (!ks.length) return agentRow(root, { space: o.space });
     const folded = S.fold["ld:" + root.id];
-    return '<div class="team">' + agentRow(root, { disc: true }) +
+    return '<div class="team">' + agentRow(root, { disc: true, space: S.side === "sections" && o.space }) +
       (folded ? "" : ks.map(function (k) { return agentRow(k, { child: true }); }).join("")) + "</div>";
   }
 
   function termRow(tm) {
     const t = tab();
     const current = t && t.kind === "shell" && t.term === tm.id;
-    return '<div class="rw"><button class="row shell-row" data-term="' + tm.id + '"' + (current ? ' aria-current="true"' : "") + ' title="' + esc(tm.cmd) + '">' +
-      ic("terminal") + '<span class="name">' + esc(tm.name) + "</span>" + (tm.port ? '<span class="port">:' + tm.port + "</span>" : '<span class="meta"></span>') + "</button></div>";
+    return '<div class="rw"><button class="row shell-row" data-term="' + tm.id + '" role="treeitem"' + (current ? ' aria-current="true"' : "") + ' title="' + esc(tm.cmd) + '">' +
+      ic("terminal") + '<span class="name">' + esc(tm.name) + "</span>" + (tm.port ? '<span class="port">:' + tm.port + "</span>" : '<span class="meta"></span>') + "</button>" +
+      '<button class="more" data-term-menu="' + tm.id + '" aria-label="Actions for ' + esc(tm.name) + '" title="Actions" tabindex="-1">' + ic("more") + "</button></div>";
+  }
+
+  // A group header (space, custom section, status group) with an optional ⋯ menu
+  function groupHead(o) {
+    return '<div class="gh"><button class="grp-h' + (o.cls ? " " + o.cls : "") + '" data-fold="' + o.fold + '" aria-expanded="' + !S.fold[o.fold] + '"' + (o.attrs || "") + ">" +
+      ic("down", "chev") + (o.color ? '<span class="sp-dot" style="background:' + spaceColor(o.color) + '"></span>' : "") +
+      '<span class="g-name">' + esc(o.name) + "</span>" + (o.after || "") + '<span class="tail">' + (o.tail || "") + "</span></button>" +
+      (o.menu ? '<button class="more" data-group-menu="' + o.menu + '" aria-label="Actions for ' + esc(o.name) + '" title="Actions" tabindex="-1">' + ic("more") + "</button>" : "") + "</div>";
+  }
+
+  // ---------- Sections sidebar (ref-sidebar-sections.png) ----------
+  function secHead(key, title, sub, extra) {
+    return '<div class="sec-h"><button class="sec-t" data-fold="' + key + '" aria-expanded="' + !S.fold[key] + '">' + ic("down", "chev") +
+      "<span>" + title + "</span>" + (sub ? '<span class="sec-sub">· ' + esc(sub) + "</span>" : "") + "</button>" + (extra || "") + "</div>";
+  }
+
+  function worstGlyph(list) {
+    const w = worst(list);
+    return w && isAttention(w) ? glyph(w.state, O.STATE_WORD[w.state]) : "";
+  }
+
+  function sectionSpaces() {
+    const machines = [];
+    D.spaces.forEach(function (sp) { if (machines.indexOf(sp.machine) < 0) machines.push(sp.machine); });
+    return machines.map(function (m) {
+      const spaces = D.spaces.filter(function (sp) { return sp.machine === m; });
+      const key = "mc:" + m;
+      const rows = spaces.map(function (sp) {
+        const agents = D.agents.filter(function (a) { return a.space === sp.id; });
+        const t = tab();
+        const cur = t && t.kind === "team" && (O.agent(t.root) || {}).space === sp.id;
+        return '<div class="rw"><button class="row space-row" data-space="' + sp.id + '" data-drop-space="' + sp.id + '" role="treeitem"' + (cur ? ' aria-current="true"' : "") + ' title="' + esc(sp.name + " · " + O.countsLine(O.spaceCounts(sp.id))) + '">' +
+          '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span><span class="name">' + esc(sp.name) + ' <span class="branch">' + esc(sp.branch) + "</span></span>" +
+          '<span class="tail">' + worstGlyph(agents) + '<span class="count">' + agents.length + "</span></span></button></div>";
+      }).join("");
+      return '<div class="grp" role="group">' + groupHead({ fold: key, name: m === "local" ? "This computer" : m, cls: "machine-h", after: m === "local" ? "" : '<span class="g-sub">ssh</span>', tail: '<span class="online" title="Connected"></span>' }) +
+        (S.fold[key] ? "" : rows) + "</div>";
+    }).join("");
+  }
+
+  function sectionAgents() {
+    let html = pinnedGroup();
+    if (S.lens === "status") html += treeStatus();
+    else if (S.lens !== "spaces" && view(S.lens)) html += treeView(view(S.lens));
+    else {
+      html += D.spaces.map(function (sp) {
+        const roots = O.roots(sp.id);
+        if (!roots.length) return "";
+        const all = D.agents.filter(function (a) { return a.space === sp.id; });
+        const key = "as:" + sp.id;
+        return '<div class="grp" role="group">' + groupHead({ fold: key, name: sp.name, color: sp.color, attrs: ' data-drop-space="' + sp.id + '"', tail: worstGlyph(all) + '<span class="count">' + all.length + "</span>", menu: "space:" + sp.id }) +
+          (S.fold[key] ? "" : roots.map(function (r) { return teamBlock(r); }).join("")) + "</div>";
+      }).join("");
+    }
+    return html + closedGroup();
+  }
+
+  function sectionTerminals() {
+    return D.spaces.map(function (sp) {
+      const terms = D.terminals.filter(function (t) { return t.space === sp.id; });
+      if (!terms.length) return "";
+      const key = "tm:" + sp.id;
+      return '<div class="grp" role="group">' + groupHead({ fold: key, name: sp.name, color: sp.color, tail: '<span class="count">' + terms.length + "</span>" }) +
+        (S.fold[key] ? "" : terms.map(termRow).join("")) + "</div>";
+    }).join("") || '<div class="tree-empty">No terminals. Programs started with <code>hc run --bg</code> show here with their ports.</div>';
+  }
+
+  function treeSections() {
+    const menuBtn = '<button class="icon-btn sm" id="viewMenuBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false" aria-label="Agents view: ' + esc(lensName()) + '" title="View  ⌥1 – ⌥9">' + ic("lines") + "</button>";
+    return '<section class="sec" aria-label="Spaces">' + secHead("sec:spaces", "Spaces") + (S.fold["sec:spaces"] ? "" : '<div class="sec-b">' + sectionSpaces() + "</div>") + "</section>" +
+      '<section class="sec" aria-label="Agents">' + secHead("sec:agents", "Agents", lensName(), menuBtn) + (S.fold["sec:agents"] ? "" : '<div class="sec-b">' + sectionAgents() + "</div>") + "</section>" +
+      '<section class="sec" aria-label="Terminals">' + secHead("sec:terms", "Terminals", "By space") + (S.fold["sec:terms"] ? "" : '<div class="sec-b">' + sectionTerminals() + "</div>") + "</section>";
+  }
+
+  function pinnedGroup() {
+    const list = D.agents.filter(function (a) { return S.pinned[a.id]; });
+    if (!list.length) return "";
+    return '<div class="grp" role="group">' + groupHead({ fold: "pn", name: "Pinned", cls: "state-h", tail: '<span class="count">' + list.length + "</span>" }) +
+      (S.fold.pn ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
+  }
+
+  function closedGroup() {
+    return '<div class="grp closed-grp" role="group">' + groupHead({ fold: "closed", name: "Recently closed", cls: "state-h", tail: '<span class="count">' + D.closed.length + "</span>" }) +
+      (S.fold.closed ? "" : D.closed.map(function (c) {
+        return '<div class="rw"><button class="closed-row" data-reopen="' + c.id + '" title="Reopen with claude --resume">' + ic("restore") + "<span>" + esc(c.name) + '</span><span class="meta">' + esc(c.ago) + "</span></button></div>";
+      }).join("")) + "</div>";
   }
 
   function spaceTail(spaceId, total) {
@@ -203,14 +335,15 @@
   }
 
   function treeStatus() {
-    const groups = [["needs", "Needs you"], ["blocked", "Blocked"], ["working", "Working"], ["idle", "Idle"], ["done", "Done"]];
+    const groups = [["needs", "Needs you"], ["blocked", "Blocked"], ["unseen", "Done, not seen"], ["working", "Working"], ["idle", "Idle"], ["done", "Done"]];
     return groups.map(function (g) {
-      const list = (g[0] === "needs" || g[0] === "blocked" ? O.needs() : D.agents).filter(function (a) { return a.state === g[0]; });
+      let list;
+      if (g[0] === "unseen") list = D.agents.filter(function (a) { return S.unseen[a.id] && !isAttention(a) && a.state !== "working"; });
+      else if (g[0] === "needs" || g[0] === "blocked") list = attention().filter(function (a) { return a.state === g[0]; });
+      else list = D.agents.filter(function (a) { return a.state === g[0] && !(S.unseen[a.id] && a.state !== "working"); });
       if (!list.length) return "";
-      const folded = S.fold["st:" + g[0]];
-      return '<div class="grp" role="group"><button class="grp-h state-h ' + g[0] + '" data-fold="st:' + g[0] + '" aria-expanded="' + !folded + '">' +
-        ic("down", "chev") + "<span>" + g[1] + '</span><span class="tail"><span>' + list.length + "</span></span></button>" +
-        (folded ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
+      return '<div class="grp" role="group">' + groupHead({ fold: "st:" + g[0], name: g[1], cls: "state-h " + g[0], tail: '<span class="count">' + list.length + "</span>", menu: "status:" + g[0] }) +
+        (S.fold["st:" + g[0]] ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
     }).join("");
   }
 
@@ -222,9 +355,7 @@
       const subs = v.sections.filter(function (s) { return s.parentId === sec.id; });
       const folded = S.fold["sc:" + sec.id];
       const count = mine.reduce(function (n, a) { return n + 1 + O.children(a.id).length; }, 0);
-      const head = '<button class="grp-h" data-fold="sc:' + sec.id + '" data-drop-section="' + sec.id + '" aria-expanded="' + !folded + '">' +
-        ic("down", "chev") + '<span class="sp-dot" style="background:' + spaceColor(sec.color) + '"></span><span>' + esc(sec.name || "Untitled") + "</span>" +
-        '<span class="tail"><span>' + count + "</span></span></button>";
+      const head = groupHead({ fold: "sc:" + sec.id, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"', tail: '<span class="count">' + count + "</span>", menu: "section:" + sec.id });
       let body = "";
       if (!folded) {
         body = mine.map(function (r) { return teamBlock(r, { space: true }); }).join("");
@@ -238,8 +369,7 @@
     const loose = roots.filter(function (a) { return known.indexOf(mem[a.id]) < 0; });
     if (loose.length) {
       const folded = S.fold["sc:unsorted:" + v.id];
-      html += '<div class="grp" role="group"><button class="grp-h state-h" data-fold="sc:unsorted:' + v.id + '" aria-expanded="' + !folded + '">' + ic("down", "chev") +
-        '<span>Unsorted</span><span class="tail"><span>' + loose.length + "</span></span></button>" +
+      html += '<div class="grp" role="group">' + groupHead({ fold: "sc:unsorted:" + v.id, name: "Unsorted", cls: "state-h", tail: '<span class="count">' + loose.length + "</span>", menu: "unsorted:" + v.id }) +
         (folded ? "" : loose.map(function (r) { return teamBlock(r, { space: true }); }).join("")) + "</div>";
     }
     return html;
@@ -265,29 +395,76 @@
   function renderTree() {
     const tree = $("#tree");
     const scroll = tree.scrollTop;
+    const focused = document.activeElement && tree.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     let html;
     if (S.query) html = treeSearch(S.query);
-    else if (S.lens === "status") html = treeStatus();
-    else if (S.lens !== "spaces" && view(S.lens)) html = treeView(view(S.lens));
-    else html = treeSpaces();
+    else if (S.side === "sections") html = treeSections();
+    else if (S.lens === "status") html = pinnedGroup() + treeStatus();
+    else if (S.lens !== "spaces" && view(S.lens)) html = pinnedGroup() + treeView(view(S.lens));
+    else html = pinnedGroup() + treeSpaces();
     tree.innerHTML = html;
     tree.scrollTop = scroll;
+    if (focused) { const el = $(focused, tree); if (el) el.focus({ preventScroll: true }); }
+    const r = $("#tree .rename");
+    if (r) { r.focus(); r.select(); }
+  }
+  // A selector that finds the same tree item after a re-render
+  function focusKey(el) {
+    const item = el.closest("[data-open], [data-term], [data-space], [data-fold], [data-reopen]");
+    if (!item) return null;
+    const attrs = ["data-open", "data-term", "data-space", "data-fold", "data-reopen"];
+    for (let i = 0; i < attrs.length; i += 1) if (item.hasAttribute(attrs[i])) return "[" + attrs[i] + '="' + CSS.escape(item.getAttribute(attrs[i])) + '"]';
+    return null;
   }
 
   function renderFoot() {
-    $("#sideFoot").innerHTML = '<button class="grp-h" data-fold-closed aria-expanded="' + S.closedOpen + '">' + ic("down", "chev") +
-      '<span>Recently closed</span><span class="tail"><span>' + D.closed.length + "</span></span></button>" +
-      (S.closedOpen ? D.closed.map(function (c) {
-        return '<button class="closed-row" data-reopen="' + c.id + '" title="Reopen with claude --resume">' + ic("restore") + "<span>" + esc(c.name) + '</span><span class="meta">' + esc(c.ago) + "</span></button>";
-      }).join("") : "");
+    $("#sideFoot").innerHTML = S.side === "sections" ? "" : closedGroup();
+  }
+
+  // ★1 in 04-sidebar-ideas: who waits on you, pinned under search in every view
+  function renderAttn() {
+    const list = attention();
+    const el = $("#attnLine");
+    if (!list.length) { el.innerHTML = ""; return; }
+    const oldest = list[0];
+    const head = '<div class="attn-h"><button class="attn-go" data-open="' + oldest.id + '" title="Open the oldest: ' + esc(O.label(oldest)) + '  ⌘⇧A">' + glyph("needs") +
+      "<span><b>" + list.length + " need you</b> · oldest " + esc(oldest.since) + "</span></button>" +
+      '<button class="icon-btn sm" data-attn-toggle aria-expanded="' + S.attnOpen + '" aria-label="' + (S.attnOpen ? "Hide" : "Show") + ' the list">' + ic("down", "chev") + "</button></div>";
+    const rows = S.attnOpen ? '<div class="attn-list">' + list.slice(0, 5).map(function (a) {
+      const ask = O.pendingAsk(a.id);
+      const lead = a.parent ? O.agent(a.parent) : null;
+      return '<div class="attn-item">' + O.glyphFor(a) +
+        '<button class="ai-main" data-open="' + a.id + '"><span class="ai-name">' + esc(O.label(a)) + (lead ? '<span class="ai-lead"> in ' + esc(lead.name) + "</span>" : "") + "</span>" +
+        '<span class="ai-what"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span>" + esc(a.note) + "</span></button>" +
+        '<span class="since ' + a.state + '">' + esc(a.since) + "</span>" +
+        (ask ? '<div class="ai-act"><button class="btn sm primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn sm ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button></div>' : "") +
+        "</div>";
+    }).join("") + "</div>" : "";
+    el.innerHTML = head + rows;
+  }
+
+  // Multi-select bar (★5)
+  function renderSelBar() {
+    const ids = Object.keys(S.sel).filter(function (id) { return S.sel[id] && O.agent(id); });
+    const bar = $("#selBar");
+    bar.hidden = ids.length < 2;
+    if (bar.hidden) return;
+    bar.innerHTML = '<span class="n">' + ids.length + " selected</span>" +
+      '<button class="btn sm ghost" data-sel-act="move">' + ic("move") + "Move</button>" +
+      '<button class="btn sm ghost" data-sel-act="pin">' + ic("pin") + "Pin</button>" +
+      '<button class="btn sm ghost" data-sel-act="close">' + ic("x") + "Close</button>" +
+      '<span class="spacer"></span><button class="icon-btn sm" data-sel-act="clear" aria-label="Clear selection" title="Clear  esc">' + ic("x") + "</button>";
   }
 
   function renderRail() {
     const t = tab();
     const cur = t && t.kind === "team" ? (O.agent(t.root) || {}).space : null;
+    const list = attention();
     $("#rail").innerHTML =
       '<button class="icon-btn" data-rail="search" aria-label="Search" title="Search  ⌘K">' + ic("search") + "</button>" +
-      '<button class="icon-btn" data-rail="new" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button><hr>" +
+      '<button class="icon-btn" data-rail="new" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button>" +
+      (list.length ? '<button class="rail-attn" data-open="' + list[0].id + '" aria-label="' + list.length + " need you, open the oldest" + '" title="' + list.length + ' need you · oldest ' + esc(list[0].since) + '  ⌘⇧A">' + glyph("needs") + "<span>" + list.length + "</span></button>" : "") +
+      "<hr>" +
       D.spaces.map(function (sp) {
         const agents = D.agents.filter(function (a) { return a.space === sp.id; });
         const w = worst(agents);
@@ -301,15 +478,17 @@
     $("#desk").classList.toggle("collapsed", S.collapsed);
     $("#collapseBtn").setAttribute("aria-label", S.collapsed ? "Expand sidebar" : "Collapse sidebar");
     $("#collapseBtn").title = (S.collapsed ? "Expand sidebar" : "Collapse sidebar") + "  ⌘B";
+    $("#side").classList.toggle("sections", S.side === "sections");
     $("#lensLabel").textContent = lensName();
+    renderAttn();
     renderTree();
     renderFoot();
+    renderSelBar();
     renderRail();
   }
 
   // ---------- Tab row ----------
   function tabInfo(t) {
-    if (t.kind === "new") return { g: ic("plus"), title: "New work", n: "" };
     if (t.kind === "shell") { const tm = D.terminals.find(function (x) { return x.id === t.term; }); return { g: ic("terminal"), title: tm ? tm.name : "terminal", n: "" }; }
     const tm = team(t.root);
     const w = worst(tm);
@@ -363,7 +542,6 @@
       '<div class="isl-body"><div class="' + (m === "clean" ? "tclean" : "term") + '" data-session="' + a.id + '" tabindex="0" aria-label="' + esc(O.label(a)) + (m === "clean" ? " clean view" : " terminal") + '"></div>' +
       '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-input="' + a.id + '" placeholder="' +
       (ask ? "1 allow once · 2 allow for the session · 3 deny" : "Message " + esc(O.label(a))) + '" aria-label="Message ' + esc(O.label(a)) + '" autocomplete="off" spellcheck="false"></label>' +
-      '<div class="b-hint"><span class="mode">' + (m === "clean" ? "Clean" : "Terminal") + "</span><span>same session, " + (m === "clean" ? "tool output hidden" : "full output") + "</span><span>⌘\\ switches</span></div>" +
       "</div></section>";
   }
 
@@ -404,8 +582,7 @@
       '<span class="spacer"></span><button class="btn" data-stage-file>Stage</button><button class="btn ghost" data-discard-file>Discard</button>' +
       '<button class="icon-btn" data-close-diff aria-label="Close diff" title="Close diff  esc">' + ic("x") + "</button></header>" +
       '<div class="diff">' + body + "</div>" +
-      '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-comment="' + a.id + '" placeholder="Comment to ' + esc(O.label(a)) + ' on this file (hc send, queued while it works)" aria-label="Comment to ' + esc(O.label(a)) + '" autocomplete="off"></label>' +
-      '<div class="b-hint"><span class="mode">Diff</span><span>from ' + esc(O.label(a)) + "'s worktree</span><span>esc closes</span></div></section>";
+      '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-comment="' + a.id + '" placeholder="Comment to ' + esc(O.label(a)) + ' on this file" aria-label="Comment to ' + esc(O.label(a)) + '" autocomplete="off"></label></section>';
   }
 
   function shellIsland(id) {
@@ -417,30 +594,29 @@
       '<header class="isl-head">' + ic("terminal") + '<span class="title">' + esc(tm.name) + '</span><span class="ctx">terminal in ' + esc(sp.name) + " · <span class=\"mono\">" + esc(tm.cmd) + "</span></span>" +
       '<span class="spacer"></span>' + (tm.port ? '<span class="chip mono">:' + tm.port + '</span><a class="btn ghost" href="http://localhost:' + tm.port + '/" target="_blank" rel="noopener">Open ' + ic("external") + "</a>" : "") + "</header>" +
       '<div class="isl-body"><div class="shell" tabindex="0">' + out + "</div>" +
-      '<label class="b-input"><span class="caret" aria-hidden="true">$</span><input data-shell="' + id + '" placeholder="Type a command" aria-label="Command for ' + esc(tm.name) + '" autocomplete="off"></label>' +
-      '<div class="b-hint"><span class="mode">Shell</span><span>a plain terminal: no clean mode</span></div></div></section>';
+      '<label class="b-input"><span class="caret" aria-hidden="true">$</span><input data-shell="' + id + '" placeholder="Type a command" aria-label="Command for ' + esc(tm.name) + '" autocomplete="off"></label></div></section>';
   }
 
-  function newWorkHTML() {
+  // New work: a dialog over the desk (round 2). Same composer as round 1's tab.
+  function renderNewWork() {
     const lead = S.nwLead ? O.agent(S.nwLead) : null;
     const opt = function (v, l, cur) { return '<option value="' + v + '"' + (v === cur ? " selected" : "") + ">" + esc(l) + "</option>"; };
     const sp = D.spaces.map(function (s) { return opt(s.id, s.name, S.nw.space); }).join("");
     const branch = (O.space(S.nw.space) || {}).branch;
-    return '<div class="nw-wrap"><section class="isl nw" aria-label="New work" style="view-transition-name:v-new">' +
-      '<div class="nw-head"><b>New work</b><span>Describe it, pick where, press ↵.</span></div>' +
+    $("#nwDlg").innerHTML =
+      '<div class="dlg-h"><b>New work</b><span>Describe it, pick where, press ↵.</span><span class="spacer"></span><button class="icon-btn sm" data-dlg-close aria-label="Close new work" title="Close  esc">' + ic("x") + "</button></div>" +
       '<textarea id="nwText" rows="3" placeholder="Fix the #171 review comments in the layout recipe" aria-label="Describe the work">' + esc(S.nwDraft) + "</textarea>" +
       '<div class="nw-hints"><span><b>/</b> skill</span><span><b>@</b> file</span><span><b>#171</b> or a link stays text in the prompt</span></div>' +
-      '<div class="nw-sentence">Start in <select id="nwSpace" aria-label="Space">' + sp + "</select> on " +
-      '<select id="nwCheckout" aria-label="Checkout">' + opt("new", "+ new worktree", S.nw.checkout) + opt("current", branch + " (current)", S.nw.checkout) + "</select> as " +
-      '<select id="nwType" aria-label="Type">' + opt("agent", "an agent", S.nw.type) + opt("lead", "a lead", S.nw.type) + (lead ? opt("child", "a child of " + lead.name, S.nw.type) : "") + "</select> on " +
-      '<select id="nwMachine" aria-label="Machine">' + opt("local", "this computer", S.nw.machine) + opt("mini", "mini", S.nw.machine) + "</select></div>" +
-      '<div class="nw-foot"><div class="recent">Recent <button data-recent="/gh44-address-review #171">/gh44-address-review #171</button><button data-recent="/gh44-learn tidy">/gh44-learn tidy</button></div>' +
-      '<span class="spacer"></span><button class="btn ghost" id="nwCancel">Cancel <kbd>esc</kbd></button><button class="btn primary" id="nwStart">Start <kbd>↵</kbd></button></div>' +
-      "</section></div>";
+      '<div class="nw-sentence">Start in <select class="field" id="nwSpace" aria-label="Space">' + sp + "</select> on " +
+      '<select class="field" id="nwCheckout" aria-label="Checkout">' + opt("new", "+ new worktree", S.nw.checkout) + opt("current", branch + " (current)", S.nw.checkout) + "</select> as " +
+      '<select class="field" id="nwType" aria-label="Type">' + opt("agent", "an agent", S.nw.type) + opt("lead", "a lead", S.nw.type) + (lead ? opt("child", "a child of " + lead.name, S.nw.type) : "") + "</select> on " +
+      '<select class="field" id="nwMachine" aria-label="Machine">' + opt("local", "this computer", S.nw.machine) + opt("mini", "mini", S.nw.machine) + "</select></div>" +
+      '<div class="dlg-f"><div class="recent">Recent <button data-recent="/gh44-address-review #171">/gh44-address-review #171</button><button data-recent="/gh44-learn tidy">/gh44-learn tidy</button></div>' +
+      '<span class="spacer"></span><button class="btn ghost" data-dlg-close>Cancel <kbd>esc</kbd></button><button class="btn primary" id="nwStart">Start <kbd>↵</kbd></button></div>';
   }
 
   function emptyDesk() {
-    return '<div class="nw-wrap"><div class="empty" style="max-width:420px"><b>No tabs open</b>Pick an agent or a terminal in the sidebar, or start new work with <kbd>⌘⇧N</kbd>. A tab holds one team: its lead, its children, their terminals.</div></div>';
+    return '<div class="empty-wrap"><div class="empty" style="max-width:420px"><b>No tabs open</b>Pick an agent or a terminal in the sidebar, or start new work with <kbd>⌘⇧N</kbd>. A tab holds one team: its lead, its children, their terminals.</div></div>';
   }
 
   function renderCanvas() {
@@ -453,7 +629,6 @@
     $$("[data-session]", c).forEach(function (el) { scrolls[el.dataset.session] = el.scrollHeight - el.scrollTop - el.clientHeight; });
 
     if (!t) { c.dataset.layout = "focus"; c.innerHTML = emptyDesk(); return; }
-    if (t.kind === "new") { c.dataset.layout = "focus"; c.innerHTML = newWorkHTML(); restore(); return; }
     if (t.kind === "shell") { c.dataset.layout = "focus"; c.innerHTML = shellIsland(t.term); const sh = $(".shell", c); if (sh) sh.scrollTop = sh.scrollHeight; restore(); return; }
 
     const members = team(t.root);
@@ -593,74 +768,126 @@
     const a = t && t.kind === "team" ? O.agent(t.focus) : null;
     const sp = a ? O.space(a.space) : t && t.kind === "shell" ? O.space((D.terminals.find(function (x) { return x.id === t.term; }) || {}).space) : null;
     const working = D.agents.filter(function (x) { return x.state === "working"; }).length;
-    const needs = O.needs();
     $("#status").innerHTML =
       '<span class="it"><span class="dot" style="background:var(--o-done)"></span>' + (sp && sp.machine !== "local" ? esc(sp.machine) : "This computer") + "</span>" +
       (sp ? '<span class="it">' + ic("branch") + '<span class="mono">' + esc(sp.name) + " · " + esc(sp.branch) + "</span></span>" : "") +
       '<span class="it">' + D.agents.length + " agents · " + working + " working</span>" +
-      '<button class="attn' + (needs.length ? "" : " calm") + '" id="attnBtn" aria-haspopup="dialog" aria-expanded="' + !$("#queue").hidden + '" title="Needs you  ⌘⇧A">' +
-      (needs.length ? glyph("needs") + needs.length + " need you" : "Nothing needs you") + " <kbd>⌘⇧A</kbd></button>" +
-      '<span class="spacer"></span><span class="it"><kbd>⌘K</kbd> search</span><span class="it"><kbd>⌘⇧N</kbd> new work</span><span class="it"><kbd>⌘\\</kbd> clean</span>' +
-      '<span class="it synthetic">Synthetic data</span>';
+      '<span class="spacer"></span><span class="it synthetic">Synthetic data</span>';
   }
 
-  // ---------- Popovers ----------
-  function renderQueue() {
-    const q = $("#queue");
-    if (q.hidden) return;
-    const items = O.needs();
-    q.innerHTML = '<div class="queue-h">Needs you <span>' + (items.length ? "permission first, then errors, then questions; longest wait first" : "") + "</span></div>" +
-      (items.length ? items.map(function (a, i) {
-        const ask = O.pendingAsk(a.id);
-        const sp = O.space(a.space);
-        const lead = a.parent ? O.agent(a.parent) : null;
-        return '<div class="q-item"><span class="k">' + (i + 1) + "</span>" + O.glyphFor(a) +
-          '<div><div class="who">' + esc(O.label(a)) + '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span> ' + esc(sp.name) + (lead ? " · " + esc(lead.name) : "") + "</span></div>" +
-          '<div class="what"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span> " + esc(a.note) + "</div></div>" +
-          '<div class="act"><span class="since">' + esc(a.since) + "</span>" +
-          (ask ? '<button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button>' : "") +
-          '<button class="btn" data-open="' + a.id + '" data-q-item="' + (i + 1) + '">Open</button></div></div>';
-      }).join("") : '<div class="none">Nothing needs you. Permission prompts, errors and questions from any space show up here, oldest first.</div>');
-  }
-
-  function toggleQueue(force) {
-    const q = $("#queue");
-    const open = typeof force === "boolean" ? force : q.hidden;
-    q.hidden = !open;
-    if (open) {
-      closeMenu(); hidePeek();
-      renderQueue();
-      const b = $("#attnBtn").getBoundingClientRect();
-      q.style.left = Math.max(8, Math.min(b.left, window.innerWidth - q.offsetWidth - 8)) + "px";
-      q.style.bottom = (window.innerHeight - b.top + 6) + "px";
-      q.style.top = "auto";
-      const first = $("button", q);
-      if (first) first.focus();
-    }
-    renderStatus();
-  }
-
-  function openMenu() {
-    const m = $("#lensMenu");
-    const views = S.views.map(function (v, i) {
-      return '<button role="menuitemradio" aria-checked="' + (S.lens === v.id) + '" data-lens="' + v.id + '">' + ic("views") + esc(v.name) + "<kbd>⌥" + (i + 3) + "</kbd></button>";
+  // ---------- Menus: one popover, keyboard friendly ----------
+  // items: [{ label, icon, kbd, act, checked, disabled, danger }] or "-" for a rule or { head: "Label" }
+  let menuAnchor = null;
+  function showMenu(items, anchor, opts) {
+    const m = $("#menu");
+    opts = opts || {};
+    m.innerHTML = items.map(function (it, i) {
+      if (it === "-") return "<hr>";
+      if (it.head) return '<div class="lbl">' + esc(it.head) + "</div>";
+      const role = typeof it.checked === "boolean" ? "menuitemradio" : "menuitem";
+      return '<button role="' + role + '"' + (role === "menuitemradio" ? ' aria-checked="' + it.checked + '"' : "") + (it.disabled ? " disabled" : "") +
+        (it.danger ? ' class="danger"' : "") + ' data-mi="' + i + '">' + ic(it.icon || "right") + "<span>" + esc(it.label) + "</span>" + (it.kbd ? "<kbd>" + it.kbd + "</kbd>" : "") + "</button>";
     }).join("");
-    const cur = view(S.lens);
-    m.innerHTML = '<div class="lbl">Group the sidebar by</div>' +
-      '<button role="menuitemradio" aria-checked="' + (S.lens === "spaces") + '" data-lens="spaces">' + ic("folder") + "Spaces<kbd>⌥1</kbd></button>" +
-      '<button role="menuitemradio" aria-checked="' + (S.lens === "status") + '" data-lens="status">' + ic("inbox") + "Status<kbd>⌥2</kbd></button>" +
-      (views ? '<hr><div class="lbl">Custom views</div>' + views : "") +
-      '<hr><button role="menuitem" data-view-new>' + ic("plus") + "New view…</button>" +
-      (cur ? '<button role="menuitem" data-view-edit="' + cur.id + '">' + ic("note") + "Edit “" + esc(cur.name) + "”…</button>" : "");
+    m._items = items;
     m.hidden = false;
-    const b = $("#lensBtn").getBoundingClientRect();
-    m.style.left = b.left + "px";
-    m.style.top = (b.bottom + 4) + "px";
-    $("#lensBtn").setAttribute("aria-expanded", "true");
-    const sel = $('[aria-checked="true"]', m) || $("button", m);
+    hidePeek();
+    menuAnchor = anchor;
+    if (anchor && anchor.setAttribute) anchor.setAttribute("aria-expanded", "true");
+    const r = opts.at || anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + "px";
+    m.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - m.offsetHeight - 8)) + "px";
+    const sel = $('[aria-checked="true"]', m) || $("button:not([disabled])", m);
     if (sel) sel.focus();
   }
-  function closeMenu() { $("#lensMenu").hidden = true; const b = $("#lensBtn"); if (b) b.setAttribute("aria-expanded", "false"); }
+  function closeMenu(refocus) {
+    const m = $("#menu");
+    if (m.hidden) return;
+    m.hidden = true;
+    if (menuAnchor && menuAnchor.setAttribute) menuAnchor.setAttribute("aria-expanded", "false");
+    if (refocus && menuAnchor && menuAnchor.focus && document.contains(menuAnchor)) menuAnchor.focus();
+    menuAnchor = null;
+  }
+
+  function openMenu(anchor) {
+    const sec = S.side === "sections";
+    const items = [{ head: sec ? "Show agents" : "Group the sidebar by" },
+      { label: sec ? "By space" : "Spaces", icon: "folder", kbd: "⌥1", checked: S.lens === "spaces", act: function () { setLens("spaces"); } },
+      { label: sec ? "By status" : "Status", icon: "inbox", kbd: "⌥2", checked: S.lens === "status", act: function () { setLens("status"); } }];
+    if (S.views.length) {
+      items.push("-", { head: "Custom views" });
+      S.views.forEach(function (v, i) { items.push({ label: v.name, icon: "views", kbd: "⌥" + (i + 3), checked: S.lens === v.id, act: function () { setLens(v.id); } }); });
+    }
+    const cur = view(S.lens);
+    items.push("-", { label: "New view…", icon: "plus", act: function () { openViewEditor(null); } });
+    if (cur) items.push({ label: "Edit “" + cur.name + "”…", icon: "note", act: function () { openViewEditor(cur.id); } });
+    items.push("-", { head: "Sidebar" },
+      { label: "Sections", icon: "lines", checked: sec, act: function () { S.side = "sections"; renderSide(); } },
+      { label: "One tree", icon: "tree", checked: !sec, act: function () { S.side = "tree"; if (S.lens === "spaces") S.fold["sec:agents"] = false; renderSide(); } });
+    showMenu(items, anchor);
+  }
+  function setLens(l) { S.lens = l; renderSide(); }
+
+  // ★2: row actions, from ⋯, right-click or ⇧F10
+  function rowMenu(id, anchor, at) {
+    const a = O.agent(id);
+    if (!a) return;
+    const n = O.children(a.id).length;
+    const v = view(S.lens) || S.views[0];
+    const items = [
+      { label: "Open", icon: "terminal", act: function () { openAgent(a.id); } },
+      { label: "Rename", icon: "pencil", kbd: "F2", act: function () { startRename(a.id); } },
+    ];
+    if (!a.parent && n) items.push({ label: "New child of " + a.name + "…", icon: "plus", act: function () { newWork("", a.id); } });
+    if (!a.parent && v) {
+      items.push("-", { head: "Move to section in " + v.name });
+      v.sections.forEach(function (s) {
+        items.push({ label: (s.parentId ? "  " : "") + s.name, icon: "move", checked: (S.member[v.id] || {})[a.id] === s.id, act: function () { fileInto(a, v.id, s.id); } });
+      });
+    }
+    items.push("-",
+      { label: S.pinned[a.id] ? "Unpin" : "Pin", icon: "pin", act: function () { togglePin([a.id]); } },
+      { label: "Copy session id", icon: "copy", act: function () { toast("Copied the session id of " + O.label(a) + " (revive.session)."); } },
+      "-",
+      { label: "Stop", icon: "stop", kbd: "ctrl+c", disabled: a.state === "done" || a.state === "idle", act: function () { stopAgent(a); } },
+      { label: n ? "Close the team" : "Close", icon: "x", danger: true, act: function () { closeAgents([a.id]); } });
+    showMenu(items, anchor, { at: at });
+  }
+
+  function termMenu(id, anchor, at) {
+    const tm = D.terminals.find(function (x) { return x.id === id; });
+    if (!tm) return;
+    showMenu([
+      { label: "Open", icon: "terminal", act: function () { openShell(tm.id); } },
+      { label: tm.port ? "Open localhost:" + tm.port : "No port", icon: "external", disabled: !tm.port, act: function () { window.open("http://localhost:" + tm.port + "/", "_blank", "noopener"); } },
+      "-",
+      { label: "Restart", icon: "restore", act: function () { toast("Restarted " + tm.name + " (ctrl+c, then the same command)."); } },
+      { label: "Stop", icon: "stop", kbd: "ctrl+c", danger: true, act: function () { toast("Sent ctrl+c to " + tm.name + "."); } },
+    ], anchor, { at: at });
+  }
+
+  // Group menus: fold everything, and ★5's "Close done (n)"
+  function groupMenu(key, anchor, at) {
+    const kind = key.split(":")[0];
+    const val = key.slice(kind.length + 1);
+    let members = [];
+    if (kind === "space") members = D.agents.filter(function (a) { return a.space === val; });
+    else if (kind === "status") members = D.agents.filter(function (a) { return val === "unseen" ? S.unseen[a.id] : a.state === val; });
+    else if (kind === "section" || kind === "unsorted") {
+      const v = view(S.lens);
+      const mem = v ? S.member[v.id] || {} : {};
+      const known = v ? v.sections.map(function (s) { return s.id; }) : [];
+      const roots = D.agents.filter(function (a) { return !a.parent && (kind === "section" ? mem[a.id] === val : known.indexOf(mem[a.id]) < 0); });
+      roots.forEach(function (r) { members.push(r); members = members.concat(O.children(r.id)); });
+    }
+    const done = members.filter(function (a) { return a.state === "done"; });
+    const items = [
+      { label: "Close done (" + done.length + ")", icon: "x", disabled: !done.length, act: function () { closeAgents(done.map(function (a) { return a.id; })); } },
+      { label: "Mark all seen", icon: "check", disabled: !members.some(function (a) { return S.unseen[a.id]; }), act: function () { members.forEach(function (a) { delete S.unseen[a.id]; }); renderSide(); } },
+    ];
+    if (kind === "section") items.push("-", { label: "Edit view…", icon: "note", act: function () { openViewEditor(S.lens); } });
+    if (kind === "space") items.push("-", { label: "New work in " + O.space(val).name + "…", icon: "plus", act: function () { S.nw.space = val; newWork("", null, val); } });
+    showMenu(items, anchor, { at: at });
+  }
 
   let peekTimer = null;
   let peekHide = null;
@@ -672,11 +899,11 @@
     const ask = O.pendingAsk(a.id);
     const lead = a.parent ? O.agent(a.parent) : null;
     p.innerHTML = '<div class="isl-head">' + O.glyphFor(a) + '<span class="title">' + esc(O.label(a)) + '</span><span class="ctx">' + (lead ? "in " + esc(lead.name) + " · " : "") + esc(sp.name) + "</span>" +
-      '<span class="spacer"></span><span class="mono" style="font-size:11px;color:var(--gh44-fg-subtle)">' + esc(a.since) + "</span></div>" +
+      '<span class="spacer"></span><span class="since' + (isAttention(a) ? " " + a.state : "") + '">' + esc(a.since) + "</span></div>" +
       '<div class="p-note">' + (a.state === "needs" || a.state === "blocked" ? '<span class="reason ' + a.state + '">' + esc(a.reason) + "</span> " : "") + esc(a.note) + "</div>" +
       '<div class="p-body">' + lines(a.id, 6).map(function (l) { return '<div class="l">' + esc(l.t) + "</div>"; }).join("") + "</div>" +
       '<div class="p-act">' + (ask ? '<button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button>' : "") +
-      '<span class="spacer"></span><span>Peek: nothing changes until you open it</span><button class="btn" data-open="' + a.id + '">Open</button></div>';
+      '<span class="spacer"></span><button class="btn" data-open="' + a.id + '">Open</button></div>';
     p.hidden = false;
     S.peekId = a.id;
     const r = row.getBoundingClientRect();
@@ -699,8 +926,11 @@
         row("Open at start", "What the desk shows when Omnia opens", '<select><option>Tabs from last time</option><option>Needs you first</option></select>') +
         row("Closing a lead's tab", "The team keeps running; the tab only leaves the desk", '<select><option>Keep agents running</option><option>Ask to stop the team</option></select>'),
       desk: '<h2>Desk</h2>' +
-        row("Layout for new tabs", "Stage puts the focused member big and the rest of the team as live tiles", sel("layout", [["stage", "Stage"], ["grid", "Grid"], ["focus", "Focus"]])) +
-        row("Peek on hover", "Hover an agent in the sidebar to see its last lines without opening it", sw("peek")),
+        row("Layout for new tabs", "Stage puts the focused member big and the rest of the team as live tiles", sel("layout", [["stage", "Stage"], ["grid", "Grid"], ["focus", "Focus"]])),
+      sidebar: '<h2>Sidebar</h2>' +
+        row("Layout", "Sections: Spaces, Agents and Terminals. One tree: spaces with their teams and terminals", '<select class="field" data-side-set><option value="sections"' + (S.side === "sections" ? " selected" : "") + '>Sections</option><option value="tree"' + (S.side === "tree" ? " selected" : "") + ">One tree</option></select>") +
+        row("Peek on hover", "Hover an agent to see its last lines without opening it", sw("peek")) +
+        row("Not seen dots", "Mark agents that finished or replied since you last had them on the stage", '<button class="switch" role="switch" aria-checked="true" aria-label="Not seen dots"></button>'),
       newwork: '<h2>New work</h2>' +
         row("Default type", "What ↵ starts from New work", '<select><option>Agent</option><option>Lead</option></select>') +
         row("Default checkout", "Where a new agent works", '<select><option>+ new worktree</option><option>Current checkout</option></select>') +
@@ -708,14 +938,14 @@
       terminal: '<h2>Terminal and clean</h2>' +
         row("Start mode", "For an agent you open for the first time", sel("startMode", [["last", "Last used"], ["term", "Terminal"], ["clean", "Clean"]])) +
         row("Child reports in clean mode", "Show a lead's child reports as one line", sw("reports")),
-      keyboard: '<h2>Keyboard</h2>' + [["⌘K", "Search the sidebar"], ["⌘⇧N", "New work"], ["⌘\\", "Terminal / Clean for the focused member"], ["⌘1 – ⌘9", "Tab n"], ["⌥← ⌥→", "Previous / next team member"], ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"], ["⌘⇧L", "Cycle Stage, Grid, Focus"], ["⌘⇧O ⌘⇧D", "Overview / Changes"], ["⌘⇧A", "Needs you; then 1 – 9"], ["⌘B", "Collapse the sidebar"], ["⌥1 – ⌥9", "Spaces, Status, custom views"], ["esc", "Close one layer"]]
+      keyboard: '<h2>Keyboard</h2>' + [["⌘K", "Search the sidebar"], ["⌘⇧N", "New work"], ["⌘\\", "Terminal / Clean for the focused member"], ["⌘1 – ⌘9", "Tab n"], ["⌥← ⌥→", "Previous / next team member"], ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"], ["⌘⇧L", "Cycle Stage, Grid, Focus"], ["⌘⇧O ⌘⇧D", "Overview / Changes"], ["⌘⇧A", "Open the oldest wait, then the next"], ["⌘B", "Collapse the sidebar"], ["⌥1 – ⌥9", "Agents view: by space, by status, custom views"], ["↑ ↓ ← →", "Move and fold in the sidebar"], ["F2", "Rename the agent"], ["⇧F10", "Row actions"], ["⌥↑ ⌥↓ on a row", "Move its team to the section above or below"], ["⌘-click ⇧-click", "Select several agents"], ["esc", "Close one layer"]]
         .map(function (k) { return row(k[1], "", "<kbd>" + k[0] + "</kbd>"); }).join(""),
       appearance: '<h2>Appearance</h2>' +
         row("Theme", "GH44 dark or light", '<select data-theme-set><option value="dark"' + (theme === "dark" ? " selected" : "") + '>Dark</option><option value="light"' + (theme === "light" ? " selected" : "") + ">Light</option></select>") +
         row("Agent icons", "Plain glyphs, or the astronaut set", "<select><option>Plain glyphs</option><option>Astronauts</option></select>"),
     };
     function row(l, dsc, ctl) { return '<div class="set-row"><div><div class="l">' + l + "</div>" + (dsc ? '<div class="d">' + dsc + "</div>" : "") + "</div>" + ctl + "</div>"; }
-    const NAV = [["general", "General"], ["desk", "Desk"], ["newwork", "New work"], ["terminal", "Terminal and clean"], ["keyboard", "Keyboard"], ["appearance", "Appearance"]];
+    const NAV = [["general", "General"], ["desk", "Desk"], ["sidebar", "Sidebar"], ["newwork", "New work"], ["terminal", "Terminal and clean"], ["keyboard", "Keyboard"], ["appearance", "Appearance"]];
     const cur = S.settingsTab || "desk";
     d.innerHTML = '<div class="dlg-h"><b>Settings</b><span>Saved as you change them</span><span class="spacer"></span><button class="icon-btn" data-dlg-close aria-label="Close settings">' + ic("x") + "</button></div>" +
       '<div class="set"><nav aria-label="Settings sections">' + NAV.map(function (n) { return '<button data-set-tab="' + n[0] + '" aria-current="' + (cur === n[0]) + '">' + n[1] + "</button>"; }).join("") +
@@ -786,6 +1016,13 @@
     });
   }
 
+  // A space opens its open tab, or its first team
+  function openSpace(sp) {
+    const rt = S.tabs.find(function (x) { return x.kind === "team" && (O.agent(x.root) || {}).space === sp; });
+    if (rt) morph(function () { S.active = rt.id; });
+    else { const r = O.roots(sp)[0]; if (r) openAgent(r.id); else newWork("", null, sp); }
+  }
+
   function focusMember(id) {
     const t = tab();
     if (!t || t.kind !== "team" || !team(t.root).some(function (m) { return m.id === id; })) { openAgent(id); return; }
@@ -826,18 +1063,126 @@
     morph(function () { t.prevLayout = t.layout; t.layout = l; });
   }
 
-  function newWork(text) {
+  // Opens the New work dialog. A lead id preselects "a child of <lead>"; the draft survives closing.
+  function newWork(text, leadId, spaceId) {
+    const d = $("#nwDlg");
     const cur = tab();
-    if (cur && cur.kind === "new") { if (text) S.nwDraft = text; renderCanvas(); const ta = $("#nwText"); if (ta) ta.focus(); return; }
-    S.nwLead = cur && cur.kind === "team" && O.children(cur.root).length ? cur.root : null;
-    if (cur && cur.kind === "team") { const r = O.agent(cur.root); if (r) S.nw.space = r.space; }
-    S.nwDraft = text || "";
-    S.nw.type = "agent";
-    morph(function () {
-      const t = { id: "k" + (S.seq++ + 10), kind: "new" };
-      S.tabs.push(t); S.active = t.id;
-      S.focusAfter = "#nwText";
+    if (!d.open) {
+      const leadFromTab = cur && cur.kind === "team" && O.children(cur.root).length ? cur.root : null;
+      S.nwLead = leadId || leadFromTab;
+      S.nw.type = leadId ? "child" : "agent";
+      const r = cur && cur.kind === "team" ? O.agent(cur.root) : null;
+      S.nw.space = spaceId || (leadId ? O.agent(leadId).space : r ? r.space : S.nw.space);
+    }
+    if (text) S.nwDraft = text;
+    closeMenu(); hidePeek();
+    renderNewWork();
+    if (!d.open) d.showModal();
+    const ta = $("#nwText");
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function startRename(id) {
+    S.renaming = id;
+    if (S.side === "sections") S.fold["sec:agents"] = false;
+    renderTree();
+  }
+  function finishRename(input, keep) {
+    const a = O.agent(input.dataset.rename);
+    const prev = a.name;
+    const next = input.value.trim();
+    S.renaming = null;
+    if (keep && next && next !== prev) {
+      a.name = next;
+      renderAll();
+      toast("Renamed to " + next + " (Herdr pane title, kept on resume).", function () { a.name = prev; });
+    } else renderTree();
+    const row = $('#tree [data-open="' + a.id + '"]');
+    if (row) row.focus();
+  }
+
+  function togglePin(ids) {
+    const on = ids.some(function (id) { return !S.pinned[id]; });
+    ids.forEach(function (id) { if (on) S.pinned[id] = true; else delete S.pinned[id]; });
+    renderSide();
+    toast((on ? "Pinned " : "Unpinned ") + (ids.length > 1 ? ids.length + " agents" : O.agent(ids[0]).name) + ".");
+  }
+
+  function stopAgent(a) {
+    const prev = { state: a.state, note: a.note, reason: a.reason };
+    a.state = "idle"; a.note = "Stopped by you"; delete a.reason;
+    O.emit();
+    toast("Sent ctrl+c to " + O.label(a) + ". It keeps its session.", function () { a.state = prev.state; a.note = prev.note; a.reason = prev.reason; });
+  }
+
+  // Close agents (a lead takes its team along). Undo puts them back.
+  function closeAgents(ids) {
+    const gone = [];
+    ids.forEach(function (id) {
+      const a = O.agent(id);
+      if (!a || gone.indexOf(a) >= 0) return;
+      gone.push(a);
+      O.children(a.id).forEach(function (k) { if (gone.indexOf(k) < 0) gone.push(k); });
     });
+    if (!gone.length) return;
+    const before = { agents: D.agents.slice(), closed: D.closed.slice(), tabs: S.tabs.slice(), active: S.active };
+    const goneIds = gone.map(function (a) { return a.id; });
+    for (let i = D.agents.length - 1; i >= 0; i -= 1) if (goneIds.indexOf(D.agents[i].id) >= 0) D.agents.splice(i, 1);
+    gone.filter(function (a) { return !a.parent || goneIds.indexOf(a.parent) < 0; }).forEach(function (a) { D.closed.unshift({ id: a.id, name: a.name, space: a.space, ago: "now" }); });
+    S.tabs = S.tabs.filter(function (t) { return !(t.kind === "team" && goneIds.indexOf(t.root) >= 0); });
+    if (!S.tabs.some(function (t) { return t.id === S.active; })) S.active = S.tabs[0] ? S.tabs[0].id : null;
+    goneIds.forEach(function (id) { delete S.sel[id]; delete S.pinned[id]; });
+    renderAll();
+    toast("Closed " + (gone.length > 1 ? gone.length + " agents" : gone[0].name) + ". Reopen from Recently closed.", function () {
+      D.agents.length = 0; Array.prototype.push.apply(D.agents, before.agents);
+      D.closed.length = 0; Array.prototype.push.apply(D.closed, before.closed);
+      S.tabs = before.tabs; S.active = before.active;
+    });
+  }
+
+  // ★1: ⌘⇧A opens the oldest wait, then the next one on each press
+  function jumpAttention() {
+    const list = attention();
+    if (!list.length) { toast("Nothing waits on you."); return; }
+    const t = tab();
+    const cur = t && t.kind === "team" ? t.focus : null;
+    const i = list.findIndex(function (a) { return a.id === cur; });
+    openAgent(list[(i + 1) % list.length].id);
+  }
+
+  // ★5: ⌘-click toggles, ⇧-click selects a range of visible agent rows
+  function selectRow(id, e) {
+    const rows = $$("#tree .row[data-open]").map(function (r) { return r.dataset.open; });
+    if (e.shiftKey && S.selAnchor && rows.indexOf(S.selAnchor) >= 0) {
+      const a = rows.indexOf(S.selAnchor);
+      const b = rows.indexOf(id);
+      rows.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(function (x) { S.sel[x] = true; });
+    } else {
+      if (S.sel[id]) delete S.sel[id]; else S.sel[id] = true;
+      S.selAnchor = id;
+    }
+    renderTree(); renderSelBar();
+  }
+  function clearSel() { S.sel = {}; S.selAnchor = null; renderTree(); renderSelBar(); }
+  function selAction(act, anchor) {
+    const ids = Object.keys(S.sel).filter(function (id) { return S.sel[id] && O.agent(id); });
+    if (act === "clear") { clearSel(); return; }
+    if (act === "pin") { togglePin(ids); return; }
+    if (act === "close") { clearSel(); closeAgents(ids); return; }
+    if (act === "move") {
+      const v = view(S.lens) || S.views[0];
+      const roots = ids.map(function (id) { return rootOf(O.agent(id)); }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+      if (!v) { toast("Make a custom view first."); return; }
+      showMenu([{ head: "Move " + roots.length + " teams to a section in " + v.name }].concat(v.sections.map(function (s) {
+        return { label: s.name, icon: "move", act: function () {
+          const mem = S.member[v.id] || (S.member[v.id] = {});
+          const prev = {}; roots.forEach(function (r) { prev[r.id] = mem[r.id]; mem[r.id] = s.id; });
+          S.lens = v.id; clearSel(); renderSide();
+          toast("Moved " + roots.length + " teams to " + s.name + ".", function () { roots.forEach(function (r) { if (prev[r.id]) mem[r.id] = prev[r.id]; else delete mem[r.id]; }); });
+        } };
+      })), anchor);
+    }
   }
 
   function haikuName(text) {
@@ -849,7 +1194,7 @@
   function startNew() {
     const text = ($("#nwText") ? $("#nwText").value : S.nwDraft).trim();
     if (!text) { toast("Describe the work first."); const ta = $("#nwText"); if (ta) ta.focus(); return; }
-    const nwTab = tab();
+    $("#nwDlg").close();
     const id = "t9" + S.seq++;
     const a = { id: id, space: S.nw.space, name: "new agent", parent: null, state: "working", note: "Starting", since: "0m", task: null, ctx: "2k" };
     if (S.nw.type === "child" && S.nwLead) { const lead = O.agent(S.nwLead); a.parent = lead.id; a.space = lead.space; a.n = nextN(lead.id); a.task = lead.task; }
@@ -859,14 +1204,13 @@
     S.mode[id] = startMode();
     S.nwDraft = "";
     morph(function () {
-      if (a.parent) {
-        S.tabs = S.tabs.filter(function (x) { return x !== nwTab; });
-        let lt = S.tabs.find(function (x) { return x.kind === "team" && x.root === a.parent; });
-        if (!lt) { lt = { id: "k" + (S.seq++ + 10), kind: "team", root: a.parent, focus: id, layout: S.settings.layout, diff: null }; S.tabs.push(lt); }
-        lt.focus = id; S.active = lt.id;
-      } else {
-        nwTab.kind = "team"; nwTab.root = id; nwTab.focus = id; nwTab.layout = S.settings.layout; nwTab.diff = null;
+      const root = a.parent || id;
+      let t = S.tabs.find(function (x) { return x.kind === "team" && x.root === root; });
+      if (!t) {
+        t = { id: "k" + (S.seq++ + 10), kind: "team", root: root, focus: id, layout: S.settings.layout, diff: null };
+        S.tabs.splice(S.tabs.findIndex(function (x) { return x.id === S.active; }) + 1, 0, t);
       }
+      t.focus = id; t.diff = null; S.active = t.id;
     });
     const cmd = a.parent ? "omnia-child" : "omnia-work";
     toast("Started with " + cmd + " in " + O.space(a.space).name + ". Haiku names it in a few seconds.");
@@ -878,6 +1222,8 @@
       s.push({ k: "say", text: "I'll start by reading the code around this, then propose the smallest change." });
       s.push({ k: "status", text: "Working… (6s · esc to interrupt)" });
       a.note = "Reading the code"; a.since = "1m";
+      const tt = tab();
+      if (!tt || tt.focus !== id) S.unseen[id] = true;
       O.emit();
     }, 3400);
   }
@@ -950,6 +1296,26 @@
     toast("Filed " + a.name + (O.children(a.id).length ? " and its team" : "") + " under " + sec.name + ".", function () { if (prev) mem[a.id] = prev; else delete mem[a.id]; });
   }
 
+  // ⌥↑ ⌥↓ on a row: the keyboard version of dragging a team to the section above or below
+  function moveBetweenSections(a, dir) {
+    const v = view(S.lens);
+    const root = rootOf(a);
+    if (!v) { toast("Teams move between sections in a custom view. Pick one with ⌥3."); return; }
+    const order = sectionOrder(v).map(function (x) { return x.s.id; });
+    const mem = S.member[v.id] || (S.member[v.id] = {});
+    const at = order.indexOf(mem[root.id]);
+    const next = at < 0 ? (dir > 0 ? null : order[order.length - 1]) : order[at + dir];
+    if (at < 0 && dir > 0) { toast(root.name + " is already in Unsorted."); return; }
+    const prev = mem[root.id];
+    if (next) mem[root.id] = next; else delete mem[root.id];
+    const name = next ? v.sections.find(function (s) { return s.id === next; }).name : "Unsorted";
+    if (next) delete S.fold["sc:" + next];
+    renderSide();
+    const row = $('#tree .row[data-open="' + a.id + '"]');
+    if (row) row.focus();
+    toast("Moved " + root.name + " to " + name + ".", function () { if (prev) mem[root.id] = prev; else delete mem[root.id]; });
+  }
+
   function dropFor(dragId, el) {
     const a = O.agent(dragId);
     if (!a || !el || !el.closest) return null;
@@ -987,17 +1353,13 @@
 
   // ---------- Render all ----------
   function renderAll() {
+    const t = tab();
+    if (t && t.kind === "team" && !t.diff) delete S.unseen[t.focus];
     renderSide();
     renderTabs();
     renderCanvas();
     renderRight();
     renderStatus();
-    renderQueue();
-    if (S.focusAfter) {
-      const el = $(S.focusAfter);
-      S.focusAfter = null;
-      if (el) { el.focus({ preventScroll: true }); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
-    }
   }
 
   // ---------- Events ----------
@@ -1007,20 +1369,36 @@
       const q = function (s) { return t.closest ? t.closest(s) : null; };
       let el;
 
-      if (!q("#lensMenu") && !q("#lensBtn")) closeMenu();
-      if (!q("#queue") && !q("#attnBtn") && !$("#queue").hidden) toggleQueue(false);
+      if ((el = q("#menu [data-mi]"))) {
+        const it = $("#menu")._items[Number(el.dataset.mi)];
+        closeMenu();
+        if (it && it.act && !it.disabled) it.act();
+        return;
+      }
+      if (!q("#menu")) {
+        const wasFor = menuAnchor;
+        closeMenu();
+        if (wasFor && (q("[data-lens-menu]") === wasFor || q("[data-row-menu], [data-term-menu], [data-group-menu]") === wasFor)) return;
+      }
 
       if ((el = q("[data-dlg-close]"))) { el.closest("dialog").close(); return; }
       if ((el = q("[data-answer]"))) { answer(el.dataset.agent || (el.closest("[data-member]") || {}).dataset.member, el.dataset.answer); return; }
       if ((el = q("[data-close]"))) { e.stopPropagation(); closeTab(el.dataset.close); return; }
+      if ((el = q("[data-row-menu]"))) { rowMenu(el.dataset.rowMenu, el); return; }
+      if ((el = q("[data-term-menu]"))) { termMenu(el.dataset.termMenu, el); return; }
+      if ((el = q("[data-group-menu]"))) { groupMenu(el.dataset.groupMenu, el); return; }
+      if ((el = q("[data-lens-menu]"))) { openMenu(el); return; }
+      if ((el = q("[data-sel-act]"))) { selAction(el.dataset.selAct, el); return; }
+      if ((el = q("[data-attn-toggle]"))) { S.attnOpen = !S.attnOpen; renderAttn(); $("[data-attn-toggle]").focus(); return; }
       if ((el = q("[data-fold]"))) {
         S.fold[el.dataset.fold] = !S.fold[el.dataset.fold];
         hidePeek(); renderSide();
         return;
       }
-      if ((el = q("[data-fold-closed]"))) { S.closedOpen = !S.closedOpen; renderFoot(); return; }
       if ((el = q("[data-reopen]"))) { toast("Reopening " + el.textContent.trim().replace(/\s+\S+$/, "") + " with claude --resume in its space."); return; }
-      if ((el = q("[data-open]"))) { $("#queue").hidden = true; openAgent(el.dataset.open); return; }
+      if ((el = q("#tree .row[data-open]")) && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); selectRow(el.dataset.open, e); return; }
+      if ((el = q("[data-open]"))) { if (Object.keys(S.sel).length) { S.sel = {}; renderSelBar(); } openAgent(el.dataset.open); return; }
+      if ((el = q("[data-space]"))) { openSpace(el.dataset.space); return; }
       if ((el = q("[data-owner]"))) { focusMember(el.dataset.owner); return; }
       if ((el = q("[data-term]"))) { openShell(el.dataset.term); return; }
       if ((el = q("[data-start-text]"))) { const txt = el.dataset.startText; S.query = ""; $("#search").value = ""; newWork(txt); return; }
@@ -1036,16 +1414,7 @@
       if ((el = q("[data-discard-file]"))) { const p = tab().diff.path; toast("Discarded changes in " + p + ".", function () {}); return; }
       if ((el = q("[data-pr]"))) { O.send(el.dataset.pr, "/gh44-create-pr"); toast("Sent /gh44-create-pr to " + O.label(O.agent(el.dataset.pr)) + "."); return; }
       if ((el = q("[data-rail]"))) { S.collapsed = false; renderSide(); if (el.dataset.rail === "search") $("#search").focus(); else newWork(); return; }
-      if ((el = q("[data-rail-space]"))) {
-        const sp = el.dataset.railSpace;
-        const rt = S.tabs.find(function (x) { return x.kind === "team" && (O.agent(x.root) || {}).space === sp; });
-        if (rt) morph(function () { S.active = rt.id; });
-        else { const r = O.roots(sp)[0]; if (r) openAgent(r.id); }
-        return;
-      }
-      if ((el = q("[data-lens]"))) { S.lens = el.dataset.lens; closeMenu(); renderSide(); return; }
-      if ((el = q("[data-view-new]"))) { closeMenu(); openViewEditor(null); return; }
-      if ((el = q("[data-view-edit]"))) { closeMenu(); openViewEditor(el.dataset.viewEdit); return; }
+      if ((el = q("[data-rail-space]"))) { openSpace(el.dataset.railSpace); return; }
       if ((el = q("[data-recent]"))) { const ta = $("#nwText"); ta.value = el.dataset.recent + " "; S.nwDraft = ta.value; ta.focus(); return; }
       if ((el = q("[data-set-tab]"))) { S.settingsTab = el.dataset.setTab; openSettings(); return; }
       if ((el = q("[data-switch]"))) { const k = el.dataset.switch; S.settings[k] = !S.settings[k]; el.setAttribute("aria-checked", S.settings[k]); renderCanvas(); return; }
@@ -1064,12 +1433,24 @@
 
       if (q("#collapseBtn")) { S.collapsed = !S.collapsed; hidePeek(); renderSide(); return; }
       if (q("#newBtn") || q("#tabNew")) { newWork(); return; }
-      if (q("#lensBtn")) { if ($("#lensMenu").hidden) openMenu(); else closeMenu(); return; }
       if (q("#newViewBtn")) { openViewEditor(null); return; }
-      if (q("#attnBtn")) { toggleQueue(); return; }
       if (q("#settingsBtn")) { openSettings(); return; }
       if (q("#nwStart")) { startNew(); return; }
-      if (q("#nwCancel")) { closeTab(S.active); return; }
+    });
+
+    // Right-click on a row opens its menu where the pointer is
+    document.addEventListener("contextmenu", function (e) {
+      const rw = e.target.closest && e.target.closest("#tree .rw, #tree .gh");
+      if (!rw) return;
+      const at = { left: e.clientX, bottom: e.clientY };
+      const row = $(".row[data-open]", rw);
+      const term = $("[data-term]", rw);
+      const grp = $("[data-group-menu]", rw);
+      if (!row && !term && !grp) return;
+      e.preventDefault();
+      if (row) rowMenu(row.dataset.open, row, at);
+      else if (term) termMenu(term.dataset.term, term, at);
+      else groupMenu(grp.dataset.groupMenu, $(".grp-h", rw), at);
     });
 
     function syncNames() {
@@ -1119,13 +1500,14 @@
     document.addEventListener("change", function (e) {
       const t = e.target;
       if (t.dataset && t.dataset.set) { S.settings[t.dataset.set] = t.value; if (t.dataset.set === "startMode" && t.value !== "last") S.lastMode = t.value; return; }
+      if (t.matches && t.matches("[data-side-set]")) { S.side = t.value; renderSide(); return; }
       if (t.matches && t.matches("[data-theme-set]")) {
         document.documentElement.classList.remove("dark", "light");
         document.documentElement.classList.add(t.value);
         localStorage.setItem("omnia-decision.theme", t.value);
         return;
       }
-      if (t.id === "nwSpace") { S.nw.space = t.value; renderCanvas(); return; }
+      if (t.id === "nwSpace") { S.nw.space = t.value; renderNewWork(); $("#nwSpace").focus(); return; }
       if (t.id === "nwCheckout") S.nw.checkout = t.value;
       if (t.id === "nwType") S.nw.type = t.value;
       if (t.id === "nwMachine") S.nw.machine = t.value;
@@ -1153,6 +1535,7 @@
         return;
       }
       if (t.dataset && t.dataset.shell) { e.preventDefault(); t.value = ""; toast("Sent to the terminal."); return; }
+      if (t.dataset && t.dataset.rename) { e.preventDefault(); finishRename(t, true); return; }
       if (t.id === "nwText" && !e.shiftKey) { e.preventDefault(); startNew(); return; }
       if (t.id === "search") {
         e.preventDefault();
@@ -1181,7 +1564,7 @@
       if (m("mod+b")) { e.preventDefault(); S.collapsed = !S.collapsed; hidePeek(); renderSide(); return; }
       if (m("mod+shift+o")) { e.preventDefault(); S.right = S.right === "overview" ? null : "overview"; renderTabs(); renderRight(); return; }
       if (m("mod+shift+d")) { e.preventDefault(); S.right = S.right === "changes" ? null : "changes"; renderTabs(); renderRight(); return; }
-      if (m("mod+shift+a")) { e.preventDefault(); toggleQueue(); return; }
+      if (m("mod+shift+a")) { e.preventDefault(); jumpAttention(); return; }
       if (m("mod+shift+l")) { e.preventDefault(); const t = tab(); if (t && t.kind === "team") setLayout(LAYOUTS[(LAYOUTS.indexOf(t.layout) + 1) % LAYOUTS.length]); return; }
       if (m("mod+,")) { e.preventDefault(); openSettings(); return; }
       for (let i = 1; i <= 9; i += 1) {
@@ -1189,44 +1572,106 @@
       }
       if (!typing && m("alt+arrowleft")) { e.preventDefault(); stepMember(-1); return; }
       if (!typing && m("alt+arrowright")) { e.preventDefault(); stepMember(1); return; }
-      if (!typing && m("alt+arrowup")) { e.preventDefault(); stepRow(-1); return; }
-      if (!typing && m("alt+arrowdown")) { e.preventDefault(); stepRow(1); return; }
+      const inTree = e.target.closest && e.target.closest("#tree");
+      if (!typing && !inTree && m("alt+arrowup")) { e.preventDefault(); stepRow(-1); return; }
+      if (!typing && !inTree && m("alt+arrowdown")) { e.preventDefault(); stepRow(1); return; }
       if (!typing) {
         for (let i = 1; i <= 9; i += 1) {
           if (m("alt+" + i)) {
             e.preventDefault();
             const lenses = ["spaces", "status"].concat(S.views.map(function (v) { return v.id; }));
-            if (lenses[i - 1]) { S.lens = lenses[i - 1]; renderSide(); }
+            if (lenses[i - 1]) setLens(lenses[i - 1]);
             return;
           }
         }
       }
-      // Digits in the attention queue or a clean-mode prompt
-      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-        if (!$("#queue").hidden) {
-          const b = $('[data-q-item="' + e.key + '"]');
-          if (b) { e.preventDefault(); $("#queue").hidden = true; openAgent(b.dataset.open); }
-          return;
-        }
-      }
       if (e.key === "Escape") {
         if ($("dialog[open]")) return;
-        if (!$("#queue").hidden) { toggleQueue(false); $("#attnBtn").focus(); return; }
-        if (!$("#lensMenu").hidden) { closeMenu(); $("#lensBtn").focus(); return; }
-        if (!$("#peek").hidden) { hidePeek(); return; }
+        if (!$("#menu").hidden) { closeMenu(true); return; }
+        if (!$("#peek").hidden) { hidePeek(); if (!Object.keys(S.sel).length) return; }
+        if (e.target.dataset && e.target.dataset.rename) { finishRename(e.target, false); return; }
         if (e.target.id === "search" && S.query) { S.query = ""; e.target.value = ""; renderTree(); return; }
+        if (Object.keys(S.sel).length) { clearSel(); return; }
         const t = tab();
         if (t && t.kind === "team" && t.diff) { morph(function () { t.diff = null; }); return; }
-        if (t && t.kind === "new") { closeTab(t.id); return; }
         if (typing) e.target.blur();
       }
-      if (!$("#lensMenu").hidden && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      // Menu: arrows move, Home and End jump
+      if (!$("#menu").hidden && ["ArrowDown", "ArrowUp", "Home", "End"].indexOf(e.key) >= 0) {
         e.preventDefault();
-        const items = $$("#lensMenu button");
+        const items = $$("#menu button:not([disabled])");
         const i = items.indexOf(document.activeElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+        const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
       }
     });
+
+    // ★4: the sidebar is a keyboard tree. ↑ ↓ move, ← → fold, ↵ opens, ⌥↑ ⌥↓ move a team between sections,
+    // F2 renames, ⇧F10 or the menu key opens row actions, letters jump by name.
+    let typeBuf = "";
+    let typeTimer = null;
+    $("#tree").addEventListener("keydown", treeKey);
+    function treeKey(e) {
+      const t = e.target;
+      if (t.matches("input")) return;
+      const items = $$("#tree .sec-t, #tree .grp-h, #tree .row, #tree .closed-row");
+      const i = items.indexOf(t.closest(".sec-t, .grp-h, .row, .closed-row"));
+      if (i < 0) return;
+      const cur = items[i];
+      const id = cur.dataset.open;
+      const go = function (el) { if (el) { el.focus(); el.scrollIntoView({ block: "nearest" }); } };
+      const foldKey = cur.dataset.fold || (id && O.children(id).length ? "ld:" + id : null);
+      if (e.key === "ArrowDown" && !e.altKey) { e.preventDefault(); go(items[i + 1]); return; }
+      if (e.key === "ArrowUp" && !e.altKey) { e.preventDefault(); go(items[i - 1]); return; }
+      if (e.key === "Home") { e.preventDefault(); go(items[0]); return; }
+      if (e.key === "End") { e.preventDefault(); go(items[items.length - 1]); return; }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        if (foldKey && S.fold[foldKey]) { S.fold[foldKey] = false; renderSide(); } else go(items[i + 1]);
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (foldKey && !S.fold[foldKey]) { S.fold[foldKey] = true; renderSide(); return; }
+        const a = id && O.agent(id);
+        if (a && a.parent) { go($('#tree .row[data-open="' + a.parent + '"]')); return; }
+        // To the group header above
+        for (let j = i - 1; j >= 0; j -= 1) if (items[j].matches(".grp-h, .sec-t")) { go(items[j]); return; }
+        return;
+      }
+      if (e.key === "F2" && id) { e.preventDefault(); startRename(id); return; }
+      if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+        e.preventDefault();
+        if (id) rowMenu(id, cur);
+        else if (cur.dataset.term) termMenu(cur.dataset.term, cur);
+        else { const g = cur.parentElement && $("[data-group-menu]", cur.parentElement); if (g) groupMenu(g.dataset.groupMenu, cur); }
+        return;
+      }
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && id) { e.preventDefault(); moveBetweenSections(O.agent(id), e.key === "ArrowUp" ? -1 : 1); return; }
+      if (e.key === " " && id) { e.preventDefault(); selectRow(id, { shiftKey: false }); go($('#tree .row[data-open="' + id + '"]')); return; }
+      // Type-ahead: letters and digits jump to the next row whose name starts with them
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && /\S/.test(e.key)) {
+        e.preventDefault(); e.stopPropagation();
+        clearTimeout(typeTimer);
+        typeBuf += e.key.toLowerCase();
+        typeTimer = setTimeout(function () { typeBuf = ""; }, 700);
+        const names = items.map(function (el) { const n = $(".name, .g-name, span", el); return n ? n.textContent.trim().toLowerCase() : ""; });
+        const start = typeBuf.length > 1 ? i : i + 1;
+        for (let k = 0; k < items.length; k += 1) {
+          const j = (start + k) % items.length;
+          if (names[j].indexOf(typeBuf) === 0) { go(items[j]); return; }
+        }
+      }
+    }
+    // The decision page's 1 / 2 direction keys must not fire while typing ahead in the tree
+    window.addEventListener("keydown", function (e) {
+      if (/^[0-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && e.target.closest && e.target.closest("#tree") && !e.target.matches("input")) {
+        e.stopImmediatePropagation();
+        treeKey(e);
+      }
+    }, true);
+    // Leaving a rename field keeps the new name
+    $("#tree").addEventListener("focusout", function (e) { if (e.target.dataset && e.target.dataset.rename && S.renaming) finishRename(e.target, true); });
 
     // Hover: highlight a plan owner's island or tile
     document.addEventListener("mouseover", function (e) {
@@ -1338,6 +1783,6 @@
   bind();
   O.on(renderAll);
   renderAll();
-  window.addEventListener("resize", function () { hidePeek(); if (!$("#queue").hidden) toggleQueue(true); });
-  window.BDesk = { S: S, renderAll: renderAll, openAgent: openAgent, focusMember: focusMember, setLayout: setLayout, newWork: newWork, toggleQueue: toggleQueue, openViewEditor: openViewEditor, openSettings: openSettings, showPeek: showPeek };
+  window.addEventListener("resize", function () { hidePeek(); closeMenu(); });
+  window.BDesk = { S: S, renderAll: renderAll, openAgent: openAgent, focusMember: focusMember, setLayout: setLayout, newWork: newWork, jumpAttention: jumpAttention, openViewEditor: openViewEditor, openSettings: openSettings, showPeek: showPeek, rowMenu: rowMenu };
 })();

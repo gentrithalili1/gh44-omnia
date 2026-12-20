@@ -18,7 +18,7 @@ import { openSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { setCollapsed, toggleSidebar } from "../io/side.js";
 import { focusSearch } from "../io/search.js";
-import { sideFade } from "./sideFade.js";
+import { sideSlide } from "./sideSlide.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 
@@ -74,7 +74,7 @@ export const render = ({ view, ui }) => {
     world: readWorld(), tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
   });
   const expand = getCollapseCopy(true);
-  return sideFade(v_flex().id("rail").size_full().bg(c.chrome).items_center().gap(tokens.space.s3).pt(tokens.space.s2).pb(tokens.space.s4).overflow_hidden()
+  return sideSlide(v_flex().id("rail").size_full().bg(c.chrome).items_center().gap(tokens.space.s3).pt(tokens.space.s2).pb(tokens.space.s4).overflow_hidden()
     .child(iconButton({ id: "rail-expand", ui, iconName: "sidebar", tooltip: expand.tooltip, onClick: () => actAndForgetHover({ ui, then: toggleSidebar }) }))
     .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: () => focusSearch() }) }))
     .child(iconButton({
@@ -87,5 +87,5 @@ export const render = ({ view, ui }) => {
     .child(div().flex_none().w(HAIRLINE_W).h(1).my(tokens.space.s2).bg(c.hairline))
     // Room for the badges that stick out 4px above and right of each tile.
     .child(v_flex().id("rail-spaces").w_full().flex_1().min_h(0).overflow_y_scroll().items_center().gap(tokens.space.s3).pt(-BADGE.out)
-      .children(tiles.map((tile) => spaceTile({ ui, tile })))), { view, motion: ui.motion, isShown: readStore("collapsed") === true });
+      .children(tiles.map((tile) => spaceTile({ ui, tile })))), { id: "rail", isRail: true });
 };

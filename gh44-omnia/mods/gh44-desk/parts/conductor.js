@@ -9,12 +9,15 @@
 // then blank shells, then the content again. The canvas now switches at once, as stock Herdr does.
 import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas } from "../io/canvas.js";
+import { followSlide } from "../io/slide.js";
 import { followFocus } from "../io/follow.js";
 
 /** @param {{ view: any }} params */
 export const followStore = ({ view }) => {
   const cx = view.asyncCx;
   if (checking() || !cx) return;
+  // Round 4: a collapse, an expand, or the right island opening or closing slides (io/slide.js).
+  followSlide({ view });
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
   const wish = readCanvasWish();

@@ -52,7 +52,6 @@ export const STORE = {
   // Working agents with no new output for 10 minutes (model/states.js quiet tracker, run by the tab row): [address]
   quiet: { key: "omnia.desk.quiet", initial: [] },
   // Counts the right island's openings, so its content fades in each time it opens (slice 1.3, A9)
-  rightOpened: { key: "omnia.desk.rightOpened", initial: 0 },
   // The agent the stage block showed when the empty desk hid it (io/canvas.js): a real address
   stageAgent: { key: "omnia.desk.stageAgent", initial: null },
   // Slice 3.3: a click on the member already on the stage asks its clean input for the keyboard
@@ -88,8 +87,6 @@ export const STORE = {
   diffInfo: { key: "omnia.desk.diffInfo", initial: null },
   // Slice 5.4: demo mode's Stage and Discard (model/diff.js DemoDiffState)
   diffDemo: { key: "omnia.desk.diffDemo", initial: {} },
-  // Slice 2.4: collapses and expands of the sidebar, counted so the side that shows fades in (a hidden copy may not render)
-  sideFlips: { key: "omnia.desk.sideFlips", initial: 0 },
   // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
   // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)
@@ -134,6 +131,8 @@ export const STORE = {
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
+  // Round 4: the side or right island slide the tab row runs (io/slide.js): { id, kind: "side" | "right", at } | null
+  slide: { key: "omnia.desk.slide", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

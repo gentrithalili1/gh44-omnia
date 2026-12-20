@@ -41,7 +41,7 @@ import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
-import { sideFade } from "./sideFade.js";
+import { sideSlide } from "./sideSlide.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, getRenameOutcome, withDemoClosed } from "../model/menus.js";
@@ -1479,7 +1479,7 @@ export const render = ({ view, ui }) => {
   }
   if (tree.scroll) list = list.track_scroll(tree.scroll);
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
-  return sideFade(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
+  return sideSlide(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
     .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
@@ -1497,5 +1497,5 @@ export const render = ({ view, ui }) => {
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, count: sel.ids.length, side, data });
       return bar ? el.child(bar) : el;
-    }), { view, motion: ui.motion, isShown: readStore("collapsed") !== true });
+    }), { id: "sidebar", isRail: false });
 };

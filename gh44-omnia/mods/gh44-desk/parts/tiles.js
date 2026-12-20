@@ -22,12 +22,12 @@ import { emptyState } from "./stub.js";
 import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines, getGuideSegments, GUIDE_BAND } from "../model/tiles.js";
 import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
 import { getActiveTab, getStageMember as getTabStageMember } from "../model/tabs.js";
-import { isRightOpen } from "../model/right.js";
 import { getWaitText, isAttention } from "../model/states.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
 import { getMember } from "../model/world.js";
 import { readWorld, isDemo } from "../io/live.js";
+import { readRightLaidOpen } from "../io/slide.js";
 import { readStore } from "../io/shared.js";
 import { readTabs } from "../io/tabs.js";
 import { focusMember } from "../io/nav.js";
@@ -62,7 +62,7 @@ const readTileTeam = ({ world }) => {
   const tab = getActiveTab(state);
   if (tab?.kind === "team" && tab.root) {
     const team = world.members.filter((m) => m.root === tab.root);
-    const { isLinked } = getCanvasShape({ tab, team, isRightOpen: isRightOpen(readStore("right")) });
+    const { isLinked } = getCanvasShape({ tab, team, isRightOpen: readRightLaidOpen() });
     return { root: tab.root, members: getTileMembers({ members: world.members, root: tab.root, focus: getStageMember(state) ?? tab.root }), isLinked };
   }
   if (!checking()) return null;
@@ -239,7 +239,8 @@ export const render = ({ view, ui }) => {
   if (view.asyncCx && !checking() && !isDemo() && view.tileMembers.some((m) => !(m.id in (view.tailStates ?? {})))) {
     view.asyncCx.timer.after(0, (cx) => void readTails({ view, cx, members: view.tileMembers }));
   }
-  const orientation = getTileOrientation({ isRightOpen: isRightOpen(readStore("right")) });
+  // The tiles follow the layout, which a right slide changes after the wish (io/slide.js).
+  const orientation = getTileOrientation({ isRightOpen: readRightLaidOpen() });
   const members = team?.members ?? [];
   const hl = readStore("hl");
   const shown = team ? readTask({ root: getMember({ world, id: team.root }) }) : { status: "none" };

@@ -11,7 +11,6 @@ import { checking, settings } from "herdr";
 import { islandHead, iconButton, button, chevron, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
 import { icon } from "../ui/icons.js";
-import { enter, fadeIn, isEntered } from "../ui/motion.js";
 import { RIGHT_TITLES, isRightOpen } from "../model/right.js";
 import { getMember } from "../model/world.js";
 import { getOverview, NOTHING_WAITS, NO_BLOCKERS, PLAN_TITLE } from "../model/overview.js";
@@ -37,7 +36,6 @@ import { emptyState } from "./stub.js";
 const EMPTY_TEXT = {
   overview: "Open an agent's tab to see its task here.",
 };
-const BODY_KEY = "right-body";
 // The lead's child reports are read again this often while Overview shows (Q20).
 const REPORTS_MS = 15_000;
 const READING_DOC = "Reading the task doc…";
@@ -62,17 +60,6 @@ const PATH_SLACK = 2;
  * @typedef {{ root: string | null, reports: import("../model/overview.js").ChildReport[], prompt: string | null,
  *   isActivityOpen: boolean, isReading: boolean, isAgain?: boolean }} OverviewView
  */
-
-// Fade the body in each time the island opens. A hidden copy may not render, so it counts the
-// openings (omnia.desk.rightOpened) rather than watching open and closed go by.
-/** @param {{ view: any, cx: any, motion: import("../model/motion.js").Motion }} params */
-const followOpen = ({ view, cx, motion }) => {
-  const opened = readStore("rightOpened");
-  if (view.rightOpened === undefined) view.rightOpened = opened;
-  if (opened === view.rightOpened || !cx || checking()) return;
-  view.rightOpened = opened;
-  enter({ stages: view.stages, key: BODY_KEY, cx, motion });
-};
 
 // The active tab's team root, or null (no tab, a shell tab).
 /** @param {{ world: import("../model/world.js").DeskWorld }} params */
@@ -472,13 +459,11 @@ const body = ({ view, ui, kind, root }) => {
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const right = readStore("right");
-  followOpen({ view, cx: view.asyncCx, motion: ui.motion });
   const kind = /** @type {keyof typeof RIGHT_TITLES} */ (isRightOpen(right) ? right : "overview");
   const world = readWorld();
   const root = readShownRoot({ world });
   if (!view.ov) view.ov = { root: null, reports: [], prompt: null, isActivityOpen: false, isReading: false };
   if (kind === "overview") followRoot({ view, root });
-  const isIn = checking() || !(BODY_KEY in view.stages) || isEntered({ stages: view.stages, key: BODY_KEY });
   return v_flex().id("right").size_full().bg(c.island)
     // The island's width in layout units (window points / zoom, spike 0.3), for Changes' paths.
     .on_size_change(({ width }, cx) => {
@@ -493,6 +478,7 @@ export const render = ({ view, ui }) => {
       div().flex_1().min_w(tokens.space.s3),
       iconButton({ id: "right-close", ui, iconName: "x", size: "sm", tooltip: "Close", onClick: () => toggleRight({ pick: kind }) }),
     ] }))
-    .child(fadeIn(v_flex().id(BODY_KEY).flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s6).pt(tokens.space.s6).pb(tokens.space.s7)
-      .children(body({ view, ui, kind, root })), { isIn, motion: ui.motion, ms: ui.motion.base }));
+    // Round 4: the island slides in whole (io/slide.js), so its body no longer fades.
+    .child(v_flex().id("right-body").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s6).pt(tokens.space.s6).pb(tokens.space.s7)
+      .children(body({ view, ui, kind, root })));
 };

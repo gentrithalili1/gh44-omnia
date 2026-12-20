@@ -208,3 +208,12 @@ test("blocks: another agent's message names its sender by pane title, never by a
   const unnamed = getCleanBlocks({ entries, state: "idle" })[0];
   assert.equal(unnamed.kind === "note" && unnamed.from, null);
 });
+
+// The brief is found by its text: editing lead-brief.md's first line must break this test, not the view.
+test("transcript entries: the lead brief as gh44-agents/lead-brief.md writes it is a note", () => {
+  const brief = readFileSync(new URL("../gh44-omnia/mods/gh44-agents/lead-brief.md", import.meta.url), "utf8").trim();
+  const entries = getTranscriptEntries([JSON.stringify({ type: "user", message: { role: "user", content: `${brief}\n\nYour topic: tell 4 jokes` } })]);
+  assert.deepEqual(entries.map((e) => e.k), ["note", "user"], `Clean no longer finds the lead brief: update LEAD_BRIEF in model/clean.js to match "${brief.split("\n")[0]}"`);
+  assert.equal(entries[0].note, "brief");
+  assert.equal(entries[1].text, "tell 4 jokes");
+});

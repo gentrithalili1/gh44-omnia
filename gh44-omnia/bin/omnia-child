@@ -76,7 +76,7 @@ is_first=true
 # No --outlive-parent: hc ends the child when its lead's program ends.
 read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
   'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
-# A lead shown in Clean has no terminal pane (omnia-pane clean parks its terminal, so herdr-app ls
+# A lead shown in Clean has no terminal pane (Desk's Clean parks its terminal, so herdr-app ls
 # leaves it out): its slot in hc core's herdr-app layout document names it (a gh44-desk block,
 # props.member, id adopt:p:<lead> or omnia-slot:<lead>), in the same space and tab.
 if [ -z "$space" ]; then

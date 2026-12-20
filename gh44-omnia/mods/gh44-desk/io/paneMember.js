@@ -1,5 +1,5 @@
 // The member a pane of the stage's tab block holds (round 6): a terminal pane's agent, or the member
-// a slot stands for (gh44-omnia's omnia-pane, model/paneHead.js). In demo mode the render probes
+// a slot stands for (model/cleanPane.js, model/paneHead.js). In demo mode the render probes
 // stand for the demo team (model/paneHead.js getDemoPaneMember), mapped by their terminal names.
 // Under `herdr-app check` a child of the comp, so check runs a full head. Thin.
 import { checking, terminals, panes } from "herdr";

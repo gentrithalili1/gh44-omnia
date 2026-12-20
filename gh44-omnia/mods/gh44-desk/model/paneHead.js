@@ -3,7 +3,7 @@
 // block, lead, child or a split the person made, as gh44-omnia's gh44-pane does. This file decides
 // what a header shows: which member its pane holds, its role in the team (the lead, a child linked
 // to a lead pane above it, a lone agent, or a plain pane), the quiet line after the name, and what
-// fits at its width. A slot (gh44-omnia's omnia-row --slots and omnia-pane clean, block id
+// fits at its width. A slot (gh44-omnia's omnia-row --slots and Desk's Clean, block id
 // omnia-slot:<member>) is a gh44-desk pane showing a member's clean view in place of its terminal.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
@@ -18,7 +18,6 @@ import { getWaitText, STATE_RANK } from "./states.js";
 // shown team's i-th child, the split for a pane the person made.
 export const DEMO_KID_PREFIX = "desk-shot-kid-";
 const DEMO_KID_NAME = /^desk-shot[\w-]*?-kid-(.*)$/;
-
 export const DEMO_SPLIT_NAME = "desk-shot-split";
 
 // Header widths (layout units) where pieces drop out, widest first: all but the quiet line's first
@@ -37,12 +36,12 @@ export const getHeadFit = (width) => {
 };
 
 export const SLOT_PREFIX = "omnia-slot:";
-// Herdr's id for the block of a terminal it adopted, adopt:p:<terminal>. omnia-pane clean keeps it
+// Herdr's id for the block of a terminal it adopted, adopt:p:<terminal>. Desk's Clean keeps it
 // for the slot, so the pane keeps the keyboard across Terminal / Clean (round 8).
 export const ADOPT_PREFIX = "adopt:p:";
 // The links band between a lead and its sub agents' row (omnia-row --links): omnia-links:<lead>.
 export const LINKS_PREFIX = "omnia-links:";
-// The mod a slot pane runs (gh44-omnia/bin/omnia-pane writes it).
+// The mod a slot pane runs (model/cleanPane.js writes it).
 const SLOT_MOD = "gh44-desk";
 
 // The ids a member's slot can have: omnia-slot:<member>, or its terminal's adopted block id.

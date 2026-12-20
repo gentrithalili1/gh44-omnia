@@ -30,9 +30,9 @@
 #   --fit-height <px>  with --links: the rows and their bands take at most this much (the rest of
 #                 the tab minus the lead's least height), so each row may get shorter.
 #   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
-#            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
+#            tab) gets a slot there: a gh44-desk pane showing its clean view (Desk's Terminal
 #            gives it its terminal).
-# A slot (a gh44-desk block with props.slot: omnia-slot:<address>, or what `omnia-pane clean` leaves
+# A slot (a gh44-desk block with props.slot: omnia-slot:<address>, or what Desk's Clean leaves
 # in the terminal's place, its block id kept) counts as that sub agent's pane; a slot whose sub
 # agent ended goes.
 set -euo pipefail

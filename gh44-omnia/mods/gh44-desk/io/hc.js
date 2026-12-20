@@ -14,7 +14,7 @@ const failed = (what, result) => new Error(`${what} failed (${result.code}): ${S
 // Several JSON-RPC calls in one `hc connect`: results in request order. A call that hc answers
 // with an error rejects the whole batch.
 /** @param {{ method: string, params?: Record<string, unknown> }[]} calls @returns {Promise<any[]>} */
-const rpcBatch = async (calls) => {
+export const rpcBatch = async (calls) => {
   if (checking() || calls.length === 0) return [];
   const requests = calls.map(({ method, params = {} }) => ({ jsonrpc: "2.0", id: nextId++, method, params }));
   const result = await timeAsync(`hc.connect ${calls[0].method}`, () => exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", requests.map((r) => JSON.stringify(r)).join("\n")]));

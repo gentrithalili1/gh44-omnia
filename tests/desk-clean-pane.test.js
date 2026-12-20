@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getPaneModeStep, getSwitchedPane, withSlotAgents } from "../gh44-omnia/mods/gh44-desk/model/cleanPane.js";
+import { getPaneModeStep, getSwitchedPane, withSlotAgents, getPaneModeWrite } from "../gh44-omnia/mods/gh44-desk/model/cleanPane.js";
 import { getPaneAddress, getPaneMember, getMemberPane } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getDeskWorld, getMember } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -79,4 +79,67 @@ test("round 8: Clean on and off never changes a lead's sidebar name, space, pin 
   // Without the last entry it reads as something else in no space: the bug.
   const bare = world([kid, other], cleanPanes);
   assert.notDeepEqual(seen(bare), seen(termWorld));
+});
+
+// ── The document write (round 8: Desk writes it, in place of omnia-pane clean / term) ──
+
+const termBlock = (t, extra = {}) => ({ id: `p-${t}`, type: "block", content: { terminal: t }, ...extra });
+const slotBlock = (member, extra = {}) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member, slot: true } }, ...extra });
+const docOf = (tabs) => ({ spaces: [{ id: "s1", tabs }] });
+const keep = (t, on) => ({ method: "terminal.keep", params: { terminal: t, keep: on } });
+const label = (t, space, tab) => ({ method: "terminal.label", params: { terminal: t, labels: { "herdr.space": space, "herdr.tab": tab } } });
+
+test("round 8: Clean writes the pane as its slot in place, after keep and the tab labels go", () => {
+  const value = docOf([{ id: "tb1", root: { id: "r", type: "row", children: [termBlock("t1"), termBlock("t2", { size: { weight: 2 }, border: { width: 1, color: "#00000000" } })] } }]);
+  const write = getPaneModeWrite({ value, kind: "clean", member: "t2" });
+  assert.equal(write.status, "write");
+  assert.deepEqual(write.value.spaces[0].tabs[0].root.children, [termBlock("t1"), slotBlock("t2", { size: { weight: 2 }, border: { width: 1, color: "#00000000" } })]);
+  assert.deepEqual(write.before, [keep("t2", false), label("t2", "", "")]);
+  assert.deepEqual(write.after, []);
+  // The value read is left as it was, and Clean again has nothing to do.
+  assert.deepEqual(value.spaces[0].tabs[0].root.children[1].content, { terminal: "t2" });
+  assert.deepEqual(getPaneModeWrite({ value: write.value, kind: "clean", member: "t2" }), { status: "same" });
+});
+
+test("round 8: Terminal writes the slot back as the terminal's block, labels and keep after it", () => {
+  const value = docOf([{ id: "tb1", root: { id: "r", type: "row", children: [termBlock("t1"), slotBlock("t2", { size: { weight: 2 } })] } }]);
+  const write = getPaneModeWrite({ value, kind: "term", member: "t2" });
+  assert.equal(write.status, "write");
+  assert.deepEqual(write.value.spaces[0].tabs[0].root.children[1], { id: "adopt:p:t2", type: "block", content: { terminal: "t2" }, size: { weight: 2 } });
+  assert.deepEqual(write.before, []);
+  assert.deepEqual(write.after, [label("t2", "s1", "tb1"), keep("t2", true)]);
+  assert.deepEqual(getPaneModeWrite({ value: write.value, kind: "term", member: "t2" }), { status: "same" });
+});
+
+test("round 8: Clean and Terminal keep an adopted pane's block id, so its pane keeps the keyboard", () => {
+  const adopted = { id: "adopt:p:t2", type: "block", content: { terminal: "t2" }, size: { weight: 2 } };
+  const clean = getPaneModeWrite({ value: docOf([{ id: "tb1", root: { id: "r", type: "row", children: [termBlock("t1"), adopted] } }]), kind: "clean", member: "t2" });
+  assert.deepEqual(clean.value.spaces[0].tabs[0].root.children[1], { ...slotBlock("t2", { size: { weight: 2 } }), id: "adopt:p:t2" });
+  // That slot is the member's: Clean again does nothing, Terminal brings the terminal back in it.
+  assert.deepEqual(getPaneModeWrite({ value: clean.value, kind: "clean", member: "t2" }), { status: "same" });
+  const term = getPaneModeWrite({ value: clean.value, kind: "term", member: "t2" });
+  assert.deepEqual(term.value.spaces[0].tabs[0].root.children[1], adopted);
+});
+
+test("round 8: Terminal moves a terminal with a pane in another tab into the slot, relabelled first", () => {
+  const value = docOf([
+    { id: "tb1", root: { id: "r", type: "row", children: [termBlock("t1"), slotBlock("t2")] } },
+    { id: "tb2", root: { id: "r2", type: "column", children: [termBlock("t9"), termBlock("t2")] } },
+    // A split left with one pane folds into it, which takes the split's size.
+    { id: "tb3", root: { id: "r3", type: "row", children: [termBlock("t8"), { id: "c", type: "column", size: { weight: 3 }, children: [termBlock("t2"), termBlock("t7", { size: { weight: 1 } })] }] } },
+  ]);
+  const write = getPaneModeWrite({ value, kind: "term", member: "t2" });
+  const [tb1, tb2, tb3] = write.value.spaces[0].tabs;
+  assert.deepEqual(tb1.root.children[1], { id: "adopt:p:t2", type: "block", content: { terminal: "t2" } });
+  assert.deepEqual(tb2.root.children, [termBlock("t9")]);
+  assert.deepEqual(tb3.root.children, [termBlock("t8"), termBlock("t7", { size: { weight: 3 } })]);
+  assert.deepEqual(write.before, [label("t2", "s1", "tb1")]);
+  assert.deepEqual(write.after, [keep("t2", true)]);
+});
+
+test("round 8: a terminal with no pane or slot writes nothing", () => {
+  const value = docOf([{ id: "tb1", root: { id: "r", type: "row", children: [termBlock("t1")] } }]);
+  assert.deepEqual(getPaneModeWrite({ value, kind: "clean", member: "t7" }), { status: "missing", reason: "t7 has no pane" });
+  assert.deepEqual(getPaneModeWrite({ value, kind: "term", member: "t7" }), { status: "missing", reason: "t7 has no slot" });
+  assert.deepEqual(getPaneModeWrite({ value: null, kind: "clean", member: "t7" }), { status: "missing", reason: "t7 has no pane" });
 });

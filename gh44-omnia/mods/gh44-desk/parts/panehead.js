@@ -126,7 +126,7 @@ const handleAnswer = ({ world, m, choice, cx }) => {
 };
 
 // Terminal / Clean on this pane, one write of the tab's document either way (io/cleanPane.js). A
-// slot's Terminal also brings a terminal here from another tab (gh44-omnia's omnia-pane term).
+// slot's Terminal also brings a terminal here from another tab.
 // Picking the mode the pane shows does nothing.
 /** @param {{ view: any, m: DeskMember, pane: HeadPane, mode: string, cx: any }} params */
 const handleMode = ({ view, m, pane, mode, cx }) => {
@@ -142,7 +142,7 @@ const handleMode = ({ view, m, pane, mode, cx }) => {
         showToast({ text: `Could not show ${m.label} as ${kind === "term" ? "Clean" : "Terminal"}: ${outcome.reason}` });
         return;
       default:
-        throw new Error(`unknown omnia-pane outcome: ${/** @type {any} */ (outcome).status}`);
+        throw new Error(`unknown pane mode outcome: ${/** @type {any} */ (outcome).status}`);
     }
   });
 };

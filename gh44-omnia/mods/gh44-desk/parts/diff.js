@@ -49,7 +49,6 @@ import { emptyState } from "./stub.js";
 // How often a shown diff is read again (the author may still be editing), and how often the part
 // looks for a new diff or an action between reads.
 const READ_EVERY_MS = 2_000;
-const TICK_MS = 250;
 // The gutter (desk.css --gut-w) and diff text (base.css .diff: mono sm, line-height 1.55).
 const GUTTER_W = 80;
 const LINE_HEIGHT = 1.55;
@@ -367,6 +366,7 @@ const note = ({ ui, title, text = null }) => v_flex().size_full().bg(ui.c.island
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
+  followDiff({ view });
   const diff = readDiffShown()?.diff ?? null;
   const got = readShown({ view, diff });
   switch (got.status) {
@@ -515,7 +515,66 @@ const refresh = async ({ view, cx, diff }) => {
   cx.notify();
 };
 
-// Read the shown diff when it changes, after an action (diffTick) and every 2 s while it shows.
+// One look at the shown diff: the composer closed from elsewhere (esc in the tab row, Submit,
+// Discard, another tab) gives the keyboard back to the lines; the diff is read when it is new, after
+// an action (diffTick), or 2 s after its last read. One round at a time; a round asked for meanwhile
+// runs after it.
+/** @param {{ view: any, cx: any }} params */
+const diffRound = async ({ view, cx }) => {
+  const watch = view.diffWatch;
+  if (watch.isReading) {
+    watch.isAgain = true;
+    return;
+  }
+  watch.isReading = true;
+  try {
+    if (view.rc.openKey && readComposerStore().open === null) {
+      view.rc.openKey = null;
+      view.rc.input.blur();
+      cx.notify();
+    }
+    const shown = isDemo() ? null : readShownDiff();
+    const tick = Number(readStore("diffTick"));
+    if (!shown?.diff.worktree) {
+      watch.readKey = null;
+      return;
+    }
+    const key = keyOf(shown.diff);
+    if (key === watch.readKey && tick === watch.readTick && Date.now() - watch.readAt < READ_EVERY_MS) return;
+    watch.readKey = key;
+    watch.readTick = tick;
+    watch.readAt = Date.now();
+    await refresh({ view, cx, diff: shown.diff });
+  } catch (error) {
+    console.log(`gh44-desk: diff watch: ${error}`);
+  } finally {
+    watch.isReading = false;
+    if (watch.isAgain) {
+      watch.isAgain = false;
+      void diffRound({ view, cx });
+    }
+  }
+};
+
+// From render (round 5): a new diff on the stage, an action (diffTick) or the composer closed
+// elsewhere asks for a round one tick later, so the diff reads at once instead of at the loop's next
+// wake. Renders follow every store change; nothing here writes.
+/** @param {{ view: any }} params */
+const followDiff = ({ view }) => {
+  const watch = view.diffWatch;
+  if (!watch || checking() || !view.asyncCx) return;
+  const shown = isDemo() ? null : readShownDiff();
+  const key = shown?.diff.worktree ? keyOf(shown.diff) : null;
+  const tick = Number(readStore("diffTick"));
+  const isComposerGone = Boolean(view.rc?.openKey) && readComposerStore().open === null;
+  if (key === watch.seenKey && tick === watch.seenTick && !isComposerGone) return;
+  watch.seenKey = key;
+  watch.seenTick = tick;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => void diffRound({ view, cx }));
+};
+
+// Read the shown diff when it changes (followDiff), after an action (diffTick) and every 2 s while
+// it shows. Round 5: the loop wakes every 2 s, not every 250 ms; renders bring the changes.
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
   if (checking() || view.part !== "diff") return;
@@ -524,39 +583,13 @@ export const init = ({ view, cx }) => {
   input.set_soft_wrap(true);
   input.set_auto_grow(FIELD_ROWS.min, FIELD_ROWS.max);
   view.rc = { input, focus: cx.focus_handle(), keyRow: null, openKey: null };
+  view.diffWatch = { seenKey: null, seenTick: -1, readKey: null, readTick: -1, readAt: 0, isReading: false, isAgain: false };
   cx.bind_keys(RC_KEYS);
   input.on("change", (_e, cx) => cx.notify());
   cx.spawn(async (cx) => {
-    /** @type {string | null} */
-    let lastKey = null;
-    let lastTick = -1;
-    let lastAt = 0;
     for (;;) {
-      try {
-        // The composer closed from elsewhere (esc in the tab row, Submit, Discard, another tab):
-        // the field gives the keyboard back to the lines.
-        if (view.rc.openKey && readComposerStore().open === null) {
-          view.rc.openKey = null;
-          view.rc.input.blur();
-          cx.notify();
-        }
-        const shown = isDemo() ? null : readShownDiff();
-        const tick = Number(readStore("diffTick"));
-        if (shown?.diff.worktree) {
-          const key = keyOf(shown.diff);
-          if (key !== lastKey || tick !== lastTick || Date.now() - lastAt >= READ_EVERY_MS) {
-            lastKey = key;
-            lastTick = tick;
-            lastAt = Date.now();
-            await refresh({ view, cx, diff: shown.diff });
-          }
-        } else {
-          lastKey = null;
-        }
-      } catch (error) {
-        console.log(`gh44-desk: diff watch: ${error}`);
-      }
-      await cx.sleep(TICK_MS);
+      await diffRound({ view, cx });
+      await cx.sleep(READ_EVERY_MS);
     }
   });
 };

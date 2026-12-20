@@ -48,28 +48,33 @@ export const trackHover = (el, { ui, id, onHover = null }) => /** @type {any} */
   cx.notify();
 });
 
-// A fill under an item's content whose opacity follows isOn (A2).
+// Round 5 (item 4): state layers switch at once, as Herdr's own lists do, and only a layer that is
+// on is built. They used to stay mounted with a 120 ms opacity fade, so every row of every part
+// built all of them on every render; dropping that cut Desk's script time per render by about a
+// third (docs/redesign/feedback/round-5-perf.md). An off layer is an empty absolute box: callers
+// keep their .child(), and it takes no room.
+const offLayer = () => div().absolute();
+
+// A fill under an item's content while isOn (A2).
 /** @param {{ id: string, ui: Ui, isOn: boolean, color: string, radius: number }} params */
-export const hoverLayer = ({ id, ui, isOn, color, radius }) => fadeIn(
-  div().id(id).absolute().top(0).left(0).size_full().rounded(radius).bg(color),
-  { isIn: isOn, motion: ui.motion },
-);
+export const hoverLayer = ({ id, isOn, color, radius }) => (isOn
+  ? div().id(id).absolute().top(0).left(0).size_full().rounded(radius).bg(color)
+  : offLayer());
 
 // The 2px keyboard-focus ring drawn inside the item, so scroll areas never clip it (A11 drop rings too).
 /** @param {{ id: string, ui: Ui, isOn: boolean, radius: number, color?: string, width?: number }} params */
-export const ringLayer = ({ id, ui, isOn, radius, color = ui.c.focus, width = ui.tokens.size.ring }) => fadeIn(
-  div().id(id).absolute().top(0).left(0).size_full().rounded(radius).border(width).border_color(color),
-  { isIn: isOn, motion: ui.motion },
-);
+export const ringLayer = ({ id, ui, isOn, radius, color = ui.c.focus, width = ui.tokens.size.ring }) => (isOn
+  ? div().id(id).absolute().top(0).left(0).size_full().rounded(radius).border(width).border_color(color)
+  : offLayer());
 
-// The state layers of a list item or control, bottom to top: selected, multi-selected, hover, ring.
+// The state layers of a list item or control that are on, bottom to top: selected, multi-selected, hover, ring.
 /** @param {{ id: string, ui: Ui, radius: number, isHover: boolean, isSelected?: boolean, isMulti?: boolean, isFocused?: boolean, hoverColor?: string }} params */
 const stateLayers = ({ id, ui, radius, isHover, isSelected = false, isMulti = false, isFocused = false, hoverColor = ui.c.hover }) => [
-  hoverLayer({ id: `${id}-sel`, ui, isOn: isSelected, color: ui.c.selected, radius }),
-  hoverLayer({ id: `${id}-multi`, ui, isOn: isMulti, color: ui.c.multiSelected, radius }),
-  hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isSelected, color: hoverColor, radius }),
-  ringLayer({ id: `${id}-ring`, ui, isOn: isFocused, radius }),
-];
+  isSelected ? hoverLayer({ id: `${id}-sel`, ui, isOn: true, color: ui.c.selected, radius }) : null,
+  isMulti ? hoverLayer({ id: `${id}-multi`, ui, isOn: true, color: ui.c.multiSelected, radius }) : null,
+  isHover && !isSelected ? hoverLayer({ id: `${id}-hover`, ui, isOn: true, color: hoverColor, radius }) : null,
+  isFocused ? ringLayer({ id: `${id}-ring`, ui, isOn: true, radius }) : null,
+].filter((layer) => layer !== null);
 
 // Wires a click (and the pointer cursor) on an interactive element, unless disabled.
 /** @template T @param {T} el @param {{ onClick?: Handler | null, isDisabled?: boolean }} params @returns {T} */

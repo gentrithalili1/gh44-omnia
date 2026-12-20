@@ -93,7 +93,7 @@ const memberHead = ({ view, ui, world, m, idPrefix, readMember }) => {
     view.contextFor = m.id;
     view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
   }
-  const { role } = getPaneRole({ members: world.members, member: m, tabMemberIds: [] });
+  const { role } = getPaneRole({ members: world.members, member: m });
   const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
   return teamHead({
     id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead",

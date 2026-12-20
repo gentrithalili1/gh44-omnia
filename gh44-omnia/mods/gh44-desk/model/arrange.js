@@ -20,6 +20,9 @@ import { SIZE } from "./tokens.js";
 export const DEFAULT_TEAM_GAP = 8;
 // As tall as a pane head: Herdr gives a pane no less (its head fills the band).
 export const LINKS_BAND_PX = SIZE.headH;
+// The sub agents' row keeps this height and the lead takes the rest of the window, so a small
+// window still shows the whole row (omnia-row keeps a height the person dragged the row to).
+export const ROW_HEIGHT_PX = 230;
 
 // The gap between the team's panes: the Pane gaps choice, else the default.
 /** @param {unknown} paneGaps @returns {number} */
@@ -73,7 +76,7 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null, cleanPanes =
   };
 };
 
-// omnia-row's flags for Desk's look: the gap around every pane, the links band (tools/desk-shot.sh
-// lays its probe team out with them too).
+// omnia-row's flags for Desk's look: the gap around every pane, the links band, the row's height
+// (tools/desk-shot.sh lays its probe team out with them too).
 /** @param {unknown} paneGaps @returns {string[]} */
-export const getArrangeFlags = (paneGaps) => ["--gap", String(getTeamGap(paneGaps)), "--links", String(LINKS_BAND_PX)];
+export const getArrangeFlags = (paneGaps) => ["--gap", String(getTeamGap(paneGaps)), "--links", String(LINKS_BAND_PX), "--row-height", String(ROW_HEIGHT_PX)];

@@ -2,9 +2,9 @@
 // and the clean or paneless card (parts/stagehead.js) draw the same 40px row, as gh44-omnia's pane header does: the status glyph, the name (a lead's with the
 // gold Lead pill, a child's as `n · name`), a quiet line (children · branch · ctx, or age · ctx),
 // then a permission's Allow once and Deny inline, Terminal / Clean, ⋯ (Herdr's pane menu), zoom
-// and close. A child under its lead's pane carries the link: a line from the header's top edge,
-// the lead pane's bottom edge right above it, down and into its glyph, as the sidebar tree draws
-// one. A pane that waits on you is outlined and washed in ochre. Narrow heads keep only the quiet
+// and close. The lines from a lead to its sub agents are the links band's (parts/panehead.js),
+// which drops into the middle of each sub agent's top edge. A pane that waits on you is outlined
+// and washed in ochre. Narrow heads keep only the quiet
 // line's first piece and drop the switch's labels, then that piece and ⋯ (model/paneHead.js
 // getHeadFit); the switch gives way to a permission's buttons on a tight head and goes on a mini
 // one, where the name may shrink to its glyph and a waiting pane's zoom gives way too; close stays.
@@ -24,12 +24,8 @@ const MODES = [
   { value: "term", label: "Terminal", iconName: "terminal", tooltip: "Terminal  ⌘\\" },
   { value: "clean", label: "Clean", iconName: "clean", tooltip: "Clean  ⌘\\" },
 ];
-// The link: its line 7px in from the header's left edge, the elbow's radius 5, so it meets the
-// glyph 3px short at the head's 20px inset (the sidebar tree's elbow, R5-T1). The links band above
-// (parts/links.js) draws the line down from the lead at the same x.
-export const LINK_X = 7;
-const LINK_RADIUS = 5;
-const LINKED_PAD = 20;
+// The links band's corner radius, the sidebar tree's elbow (R5-T1).
+export const LINK_RADIUS = 5;
 // A title gives way only on a mini head, past this (about "4 · dir…"): the quiet line and ⋯ go first.
 const TITLE_MIN_W = 56;
 // A plain pane's program mark.
@@ -38,7 +34,7 @@ const PLAIN_ICON = "terminal";
 /**
  * @typedef {{
  *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLeadPill?: boolean, meta?: string[],
- *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, link?: "line" | "lit" | "needs" | null, ask?: PendingAsk | null,
+ *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, ask?: PendingAsk | null,
  *   mode?: "term" | "clean" | null, onMode?: ((mode: string, cx: any) => void) | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
@@ -62,14 +58,6 @@ export const withHeadFit = ({ view, el }) => el.on_size_change(({ width }, cx) =
 /** @param {{ ui: Ui, tone: LinkTone }} params */
 export const getLinkColor = ({ ui, tone }) => (tone === "needs" ? ui.c.needs : tone === "lit" ? ui.c.focus : ui.c.textFaint);
 
-// The link from the lead pane above: down the left edge from the top, then an elbow into the glyph.
-/** @param {{ id: string, ui: Ui, tone: LinkTone }} params */
-const link = ({ id, ui, tone }) => {
-  const color = getLinkColor({ ui, tone });
-  return div().id(`${id}-link`).absolute().top(0).left(LINK_X).w(LINKED_PAD - LINK_X - 3).h(ui.tokens.size.headH / 2)
-    .border_l(1).border_b(1).rounded_bl(LINK_RADIUS).border_color(color);
-};
-
 // A permission waiting on this pane: what it asks (wide heads only), Allow once and Deny.
 /** @param {{ id: string, ui: Ui, ask: PendingAsk, fit: HeadFit, onAnswer: (choice: "once" | "deny", cx: any) => void }} params */
 const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
@@ -87,7 +75,7 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
 
 /** @param {TeamHeadParams} params */
 export const teamHead = ({
-  id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, link: linkTone = null, ask = null,
+  id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
   mode = null, onMode = null, onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
   onClose = null, closeTooltip = "Close",
 }) => {
@@ -98,12 +86,11 @@ export const teamHead = ({
     : glyph({ id: `${id}-glyph`, state, tokens, motion: ui.motion, isLabelled: true });
   const titleColor = isFocused ? c.text : c.textMuted;
   return h_flex().id(id).relative().size_full().min_w(0).overflow_hidden().items_center().gap(tokens.space.s4)
-    .pl(linkTone ? LINKED_PAD : tokens.space.s6).pr(tokens.space.s4)
+    .pl(tokens.space.s6).pr(tokens.space.s4)
     .bg(isNeeds ? c.needsSubtle : c.island).border_b(1).border_color(isNeeds ? c.needsLine : c.hairline)
     // The ochre outline of a card that waits on you (the clean card); a pane of the
     // tab block has its own, on its block in the layout document (io/outline.js).
     .when(isNeeds && !isPaneOutlined, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
-    .when(linkTone !== null, (el) => el.child(link({ id, ui, tone: linkTone ?? "line" })))
     .child(mark)
     .child(div().flex_shrink(1).min_w(fit === "mini" ? 0 : TITLE_MIN_W).truncate().text_size(tokens.type.base).font_weight(600).text_color(titleColor).child(title))
     .when(isLeadPill, (el) => el.child(tag({ ui, label: "Lead", tone: "crown" })))

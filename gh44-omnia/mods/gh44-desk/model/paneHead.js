@@ -89,14 +89,12 @@ export const getDemoPaneMember = ({ members, root, terminalName }) => {
   return team[0] ?? null;
 };
 
-// The pane's role: a child is linked when its lead's pane sits in the same tab (omnia-row puts the
-// lead on top and its children in the row under it), so its header draws the link up to the lead.
-// tabMemberIds: the member each pane of this pane's tab holds (null for a plain pane).
-/** @param {{ members: DeskMember[], member: DeskMember | null, tabMemberIds: (string | null)[] }} params @returns {{ role: PaneRole, isLinked: boolean }} */
-export const getPaneRole = ({ members, member, tabMemberIds }) => {
-  if (!member) return { role: "plain", isLinked: false };
-  if (member.lead) return { role: "child", isLinked: tabMemberIds.includes(member.lead) };
-  return { role: isLead({ members, id: member.id }) ? "lead" : "agent", isLinked: false };
+// The pane's role: a lead, a child, a lone agent, or a plain pane with no member.
+/** @param {{ members: DeskMember[], member: DeskMember | null }} params @returns {{ role: PaneRole }} */
+export const getPaneRole = ({ members, member }) => {
+  if (!member) return { role: "plain" };
+  if (member.lead) return { role: "child" };
+  return { role: isLead({ members, id: member.id }) ? "lead" : "agent" };
 };
 
 // The glyph's state: a lead's head shows its team's most urgent state, as the team's tab and its
@@ -149,12 +147,12 @@ export const getLinksLead = (pane) => (pane.terminal === null && pane.mod === SL
   ? pane.pane.slice(LINKS_PREFIX.length) || null
   : null);
 
-// Where each sub agent's line crosses the links band (round 8 item 1): the row under it splits the
-// band's width into `count` equal panes `gap` apart (omnia-row), and each line meets its pane's head
-// link `inset` in from that pane's left edge.
-/** @param {{ width: number, count: number, gap: number, inset: number }} params @returns {number[]} */
-export const getLinkXs = ({ width, count, gap, inset }) => {
+// Where each sub agent's line meets its pane (round 8 item 1): the row under the links band splits
+// the band's width into `count` equal panes `gap` apart (omnia-row), and each line drops into the
+// middle of its pane's top edge. Whole px, so a 1px line stays sharp.
+/** @param {{ width: number, count: number, gap: number }} params @returns {number[]} */
+export const getLinkXs = ({ width, count, gap }) => {
   if (count <= 0 || width <= 0) return [];
   const paneW = (width - (count - 1) * gap) / count;
-  return Array.from({ length: count }, (_, i) => i * (paneW + gap) + inset);
+  return Array.from({ length: count }, (_, i) => Math.round(i * (paneW + gap) + paneW / 2));
 };

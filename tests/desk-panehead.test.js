@@ -48,17 +48,15 @@ test("demo probes stand for the shown team: kid i is the i-th child in tree orde
   assert.equal(getDemoPaneMember({ members, root: "nope", terminalName: null }), null);
 });
 
-test("a child is linked when its lead's pane is in the same tab; leads, lone agents and splits never", () => {
-  const role = (id, tabMemberIds) => getPaneRole({ members, member: members.find((m) => m.id === id) ?? null, tabMemberIds });
-  assert.deepEqual(role("t2", ["t1", "t2", "t3"]), { role: "child", isLinked: true });
-  assert.deepEqual(role("t2", ["t2", null]), { role: "child", isLinked: false });
-  // A grandchild links to its own lead, the child above it.
-  assert.deepEqual(role("t4", ["t1", "t3", "t4"]), { role: "child", isLinked: true });
-  assert.deepEqual(role("t1", ["t1", "t2"]), { role: "lead", isLinked: false });
-  assert.deepEqual(role("t9", ["t9"]), { role: "agent", isLinked: false });
-  assert.deepEqual(role("nope", ["t1"]), { role: "plain", isLinked: false });
+test("a pane's role: a lead, a child (a grandchild too), a lone agent, or a plain pane", () => {
+  const role = (id) => getPaneRole({ members, member: members.find((m) => m.id === id) ?? null });
+  assert.deepEqual(role("t2"), { role: "child" });
+  assert.deepEqual(role("t4"), { role: "child" });
+  assert.deepEqual(role("t1"), { role: "lead" });
+  assert.deepEqual(role("t9"), { role: "agent" });
+  assert.deepEqual(role("nope"), { role: "plain" });
   // omnia.role=lead keeps the Lead pill with no child live.
-  assert.equal(getPaneRole({ members: [member("t8", null, { isLeadRole: true })], member: member("t8", null, { isLeadRole: true }), tabMemberIds: [] }).role, "lead");
+  assert.equal(getPaneRole({ members: [member("t8", null, { isLeadRole: true })], member: member("t8", null, { isLeadRole: true }) }).role, "lead");
 });
 
 test("the quiet line: a lead's children · branch · ctx, a child's age · ctx, a lone agent's branch · ctx, a split's folder", () => {
@@ -88,13 +86,13 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   const panes = [{ pane: "p1", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "p50", tab: "A" }];
   const ask = (extra = {}) => getArrangeAsk({ root: "t1", team: members, panes, ...extra });
   // t5 has no pane: omnia-row --slots gives it a slot, so it counts as away until it has one.
-  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|t2:here,t3:here,t5:away", args: ["--gap", "8", "--links", "40", "--slots", "t1"] });
+  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|t2:here,t3:here,t5:away", args: ["--gap", "8", "--links", "40", "--row-height", "230", "--slots", "t1"] });
   // A split the person made (p50) changes nothing; a child's pane leaving the tab or a slot coming does.
   assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
   assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);
   assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|8|t2:here,t3:here,t5:here");
   // The gaps follow Pane gaps, and Desk asks again when it changes.
-  assert.deepEqual(ask({ paneGaps: "12" })?.args, ["--gap", "12", "--links", "40", "--slots", "t1"]);
+  assert.deepEqual(ask({ paneGaps: "12" })?.args, ["--gap", "12", "--links", "40", "--row-height", "230", "--slots", "t1"]);
   assert.deepEqual(ask({ paneGaps: "4" })?.args, getArrangeFlags("4").concat(["--slots", "t1"]));
   assert.notEqual(ask({ paneGaps: "4" })?.key, ask()?.key);
   // A sub agent in Clean in place: its terminal is parked, its clean pane keeps it here.
@@ -170,10 +168,11 @@ test("round 8: the links band's lines: the lead's sub agents in its tab in pane 
   const cleanPanes = { c2: { member: "t2", pane: "p2", wasZoomed: false, isInPlace: true } };
   const inPlace = [{ pane: "c2", tab: "A" }, ...panes.filter((p) => p.pane !== "p2")];
   assert.deepEqual(getRowMembers({ lead: "t1", tab: "A", team: parked, panes: inPlace, cleanPanes }).map((m) => m.id), ["t2", "t3", "t5"]);
-  // Three panes of 100 with 8 between: lines 7px into each.
-  assert.deepEqual(getLinkXs({ width: 316, count: 3, gap: 8, inset: 7 }), [7, 115, 223]);
-  assert.deepEqual(getLinkXs({ width: 0, count: 3, gap: 8, inset: 7 }), []);
-  assert.deepEqual(getLinkXs({ width: 316, count: 0, gap: 8, inset: 7 }), []);
+  // Three 100px panes 8px apart: each line drops into its pane's middle.
+  assert.deepEqual(getLinkXs({ width: 316, count: 3, gap: 8 }), [50, 158, 266]);
+  assert.deepEqual(getLinkXs({ width: 316, count: 1, gap: 8 }), [158]);
+  assert.deepEqual(getLinkXs({ width: 0, count: 3, gap: 8 }), []);
+  assert.deepEqual(getLinkXs({ width: 316, count: 0, gap: 8 }), []);
   assert.equal(getLinksLead({ pane: "omnia-links:t1", terminal: null, tab: "A", mod: "gh44-desk" }), "t1");
   assert.equal(getLinksLead({ pane: "p1", terminal: "t1", tab: "A" }), null);
 });

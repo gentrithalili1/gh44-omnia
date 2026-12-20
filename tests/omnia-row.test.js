@@ -196,6 +196,27 @@ test("omnia-row --gap spaces the lead group, --links puts the links band between
   assert.notEqual(runRow({ home, args: ["--links", "wide", "t1"] }).status, 0);
 });
 
+test("omnia-row --row-height fixes the row's height and gives the lead the rest; a run without it, or a dragged height, keeps the row's", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "t1"] }).status, 0);
+  const group = () => readRoot(docFile).children[0];
+  assert.deepEqual(group().children[0].size, { weight: 1 });
+  // No min on the lead: a second window showing the tab drops a layout with one.
+  assert.equal(group().children[0].min, undefined);
+  assert.deepEqual(group().children[2].size, { px: 230 });
+  // The omnia-child watcher runs without it: the row keeps its height.
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  assert.deepEqual(group().children[2].size, { px: 230 });
+  // The person dragged the row to 300px: Desk's next run keeps it.
+  const dragged = readRoot(docFile);
+  dragged.children[0].children[2].size = { px: 300 };
+  const { home: home2, docFile: docFile2 } = setup({ root: dragged, terminals: KIDS.slice(0, 4) });
+  assert.equal(runRow({ home: home2, args: ["--links", "40", "--row-height", "230", "t1"] }).status, 0);
+  assert.deepEqual(readRoot(docFile2).children[0].children[2].size, { px: 300 });
+  assert.notEqual(runRow({ home, args: ["--row-height", "tall", "t1"] }).status, 0);
+});
+
 test("omnia-row drops the links band with the lead group when no sub agent is left", () => {
   const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" })] };
   const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 2) });

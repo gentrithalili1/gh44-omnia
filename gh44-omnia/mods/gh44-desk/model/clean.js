@@ -13,16 +13,19 @@
  * @typedef {"brief" | "message"} NoteKind
  * @typedef {"done" | "blocked" | "needs"} ReportState
  * @typedef {{ name: string, address: string, state: ReportState, word: string, result: string }} ChildReport
- * @typedef {{ kind: "prompt", id: string, lines: string[], command: string | null }
+ * @typedef {{ kind: "prompt", id: string, lines: string[], command: string | null, images: PromptImage[] }
  *   | { kind: "reply", id: string, text: string }
  *   | { kind: "report", id: string, state: ReportState, label: string, address: string, word: string, result: string }
  *   | { kind: "skill", id: string, name: string }
  *   | { kind: "note", id: string, note: NoteKind, from: string | null, text: string }
  *   | { kind: "working", id: string, state: "working" | "quiet", text: string }} CleanBlock
- * @typedef {"plain" | "strong" | "em" | "code" | "link"} RunStyle
- * @typedef {{ text: string, style: RunStyle, href?: string }} Run
+ * @typedef {"plain" | "strong" | "em" | "code" | "link" | "image"} RunStyle
+ * @typedef {{ text: string, style: RunStyle, href?: string, n?: number }} Run An image run is a prompt's [Image #n] chip.
  * @typedef {{ kind: "p", lines: Run[][] } | { kind: "list", items: Run[][] } | { kind: "code", lines: string[] }} ReplyPart
  */
+/** @typedef {{ n: number, file: string }} PromptImage A pasted image of a prompt: its [Image #n] and its file. */
+
+import { IMAGE_NOTE } from "../lib/agents/handover.js";
 
 // The newest blocks drawn: a long session keeps its end (clean mode sticks to the bottom).
 export const MAX_BLOCKS = 300;
@@ -188,7 +191,10 @@ export const getCleanBlocks = ({ entries, state, wait = "", showReports = true, 
     const text = e.text ?? "";
     switch (e.k) {
       case ENTRY.user:
-        if (text.trim()) blocks.push({ kind: "prompt", id, lines: text.split("\n"), command: e.command ?? null });
+        if (text.trim()) {
+          const prompt = getPromptImages(text);
+          blocks.push({ kind: "prompt", id, lines: prompt.text.split("\n"), command: e.command ?? null, images: prompt.images });
+        }
         return;
       case ENTRY.say:
         if (text.trim()) blocks.push({ kind: "reply", id, text });
@@ -220,8 +226,23 @@ export const getCleanBlocks = ({ entries, state, wait = "", showReports = true, 
 };
 
 // Inline marks the comp's markdown knows (session.js inline): **strong**, *em*, `code`, and
-// [text](url) links. Code inside strong stays code.
-const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|(^|[^*\w])\*(?![\s*])([^*\n]+?)\*(?!\*)|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
+// [text](url) links. Code inside strong stays code. A bare web address (https://…, or a local
+// server as localhost:4444) is a link too, and so is a code span that holds only one.
+const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|(^|[^*\w])\*(?![\s*])([^*\n]+?)\*(?!\*)|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)|(^|[^\w/.:@-])((?:https?:\/\/|(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d)[^\s<>"'`]*)/g;
+// A web address: http(s), or a local server with its port.
+const WEB_ADDRESS = /^(?:https?:\/\/\S+|(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d+(?:[/?#]\S*)?)$/;
+// What ends a sentence after an address is not part of it.
+const ADDRESS_TAIL = /[.,;:!?'")\]]+$/;
+
+// A bare address as its words and where it goes (a local server gets http://); the sentence's
+// closing punctuation after it stays text. A ")" stays when the address opened one.
+/** @param {string} raw @returns {{ text: string, href: string, rest: string }} */
+export const getAddressLink = (raw) => {
+  let text = raw.replace(ADDRESS_TAIL, "");
+  const opens = (text.match(/\(/g) ?? []).length;
+  if (opens > (text.match(/\)/g) ?? []).length && raw.slice(text.length).startsWith(")")) text += ")";
+  return { text, href: /^https?:\/\//.test(text) ? text : `http://${text}`, rest: raw.slice(text.length) };
+};
 
 /** @param {string} text @returns {Run[]} */
 export const getInlineRuns = (text) => {
@@ -240,13 +261,19 @@ export const getInlineRuns = (text) => {
     const start = m.index ?? 0;
     if (m[1] !== undefined) {
       push(text.slice(at, start), "plain");
-      for (const run of getInlineRuns(m[1])) push(run.text, run.style === "code" ? "code" : "strong");
+      for (const run of getInlineRuns(m[1])) push(run.text, run.href ? "link" : run.style === "code" ? "code" : "strong", run.href);
     } else if (m[2] !== undefined) {
       push(text.slice(at, start), "plain");
-      push(m[2], "code");
+      if (WEB_ADDRESS.test(m[2])) push(m[2], "link", getAddressLink(m[2]).href);
+      else push(m[2], "code");
     } else if (m[5] !== undefined) {
       push(text.slice(at, start), "plain");
       push(m[5], "link", m[6]);
+    } else if (m[8] !== undefined) {
+      const link = getAddressLink(m[8]);
+      push(text.slice(at, start) + (m[7] ?? ""), "plain");
+      push(link.text, "link", link.href);
+      push(link.rest, "plain");
     } else {
       push(text.slice(at, start) + (m[3] ?? ""), "plain");
       push(m[4] ?? "", "em");
@@ -255,6 +282,62 @@ export const getInlineRuns = (text) => {
   }
   push(text.slice(at), "plain");
   return runs;
+};
+
+// A pasted image in a prompt, with its file ([Image #2: /…/image-2.png], what New work and Clean's
+// input send) or without (an image pasted in the terminal: Claude Code keeps it in the transcript).
+const IMAGE_REF = /\[Image #(\d+)(?:: ([^\]\n]+))?\]/g;
+const IMAGE_CHIP = /\[Image #(\d+)\]/g;
+
+// A prompt as Clean shows it: each [Image #n: path] as [Image #n], the line that tells Claude to
+// open them gone, and the images that have a file, in order (one per number).
+/** @param {string} text @returns {{ text: string, images: PromptImage[] }} */
+export const getPromptImages = (text) => {
+  /** @type {PromptImage[]} */
+  const images = [];
+  const shown = text.replace(IMAGE_NOTE, "").replace(IMAGE_REF, (_m, n, file) => {
+    const number = Number(n);
+    if (file?.trim() && !images.some((x) => x.n === number)) images.push({ n: number, file: file.trim() });
+    return `[Image #${n}]`;
+  }).replace(/\s+$/, "");
+  return { text: shown, images };
+};
+
+// A prompt's line as runs: its words, its web addresses as links, each [Image #n] a chip. No
+// markdown: a prompt is what you typed.
+/** @param {string} line @returns {Run[]} */
+export const getPromptRuns = (line) => line.split(IMAGE_CHIP).flatMap((piece, i) => {
+  if (i % 2 === 1) return [{ text: `[Image #${piece}]`, style: /** @type {RunStyle} */ ("image"), n: Number(piece) }];
+  return getAddressRuns(piece);
+});
+
+// Plain text with its bare web addresses as links.
+const BARE_ADDRESS = /(^|[^\w/.:@-])((?:https?:\/\/|(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d)[^\s<>"'`]*)/g;
+/** @param {string} text @returns {Run[]} */
+const getAddressRuns = (text) => {
+  /** @type {Run[]} */
+  const runs = [];
+  let at = 0;
+  for (const m of text.matchAll(BARE_ADDRESS)) {
+    const start = (m.index ?? 0) + m[1].length;
+    const link = getAddressLink(m[2]);
+    if (start > at) runs.push({ text: text.slice(at, start), style: "plain" });
+    runs.push({ text: link.text, style: "link", href: link.href });
+    at = start + link.text.length;
+  }
+  if (at < text.length) runs.push({ text: text.slice(at), style: "plain" });
+  return runs;
+};
+
+// A thumbnail under a prompt: the image whole, at most THUMB.h high and THUMB.maxW wide; its box is
+// never narrower than THUMB.minW (a very tall image sits centered in it).
+export const THUMB = { h: 88, maxW: 264, minW: 24 };
+
+/** @param {{ width: number, height: number }} size @returns {{ width: number, height: number }} */
+export const getThumbSize = ({ width, height }) => {
+  if (!(width > 0 && height > 0)) return { width: THUMB.h, height: THUMB.h };
+  const scale = Math.min(THUMB.h / height, THUMB.maxW / width);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };
 
 const FENCE = /^\s*```/;
@@ -315,11 +398,17 @@ export const getReplyParts = (text) => {
 
 // Runs as words for a wrapping row: each word keeps its style (a link's words their href) and
 // whether a space follows it.
-/** @param {Run[]} runs @returns {{ text: string, style: RunStyle, isSpaced: boolean, href?: string }[]} */
+/** @typedef {{ text: string, style: RunStyle, isSpaced: boolean, href?: string, n?: number }} RunWord */
+/** @param {Run[]} runs @returns {RunWord[]} */
 export const getRunWords = (runs) => {
-  /** @type {{ text: string, style: RunStyle, isSpaced: boolean, href?: string }[]} */
+  /** @type {RunWord[]} */
   const words = [];
   for (const run of runs) {
+    // An image chip is one piece: its words never wrap apart.
+    if (run.style === "image") {
+      words.push({ text: run.text, style: run.style, isSpaced: false, ...(run.n !== undefined ? { n: run.n } : {}) });
+      continue;
+    }
     const pieces = run.text.split(/( +)/);
     for (const piece of pieces) {
       if (!piece) continue;
@@ -332,6 +421,15 @@ export const getRunWords = (runs) => {
     }
   }
   return words;
+};
+
+// The image viewer fits an image in its area, never past its actual size (its points: a Retina
+// screenshot shows at the size it was on screen). zoom is the share of the actual size, in percent.
+/** @param {{ points: { width: number, height: number }, area: { width: number, height: number } }} params @returns {{ width: number, height: number, zoom: number }} */
+export const getViewerFit = ({ points, area }) => {
+  if (!(points.width > 0 && points.height > 0)) return { width: 0, height: 0, zoom: 100 };
+  const scale = Math.min(1, Math.max(0, area.width) / points.width, Math.max(0, area.height) / points.height);
+  return { width: Math.round(points.width * scale), height: Math.round(points.height * scale), zoom: Math.round(scale * 100) };
 };
 
 // Reading the transcript (06 change 5, C6): the first read opens 2 MB before the end (its first,

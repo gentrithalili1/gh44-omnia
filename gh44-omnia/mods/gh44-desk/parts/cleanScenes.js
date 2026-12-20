@@ -3,6 +3,9 @@
 // clean view; the terminal stays behind it).
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
+import { appHome } from "herdr";
+import { getImageTask } from "../lib/agents/handover.js";
+import { openImageViewer } from "../io/imageView.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
@@ -20,6 +23,13 @@ const MULTI_SCREEN = [RULE_LINE, "  Ask · Checks", "", "  Which checks should I
 const SEVERAL_SCREEN = [RULE_LINE, "  Ask  Scope ✔   Branch   Submit", "", "  Which branch should the PR target?",
   "  ❯ 1. main", "       The default branch", "    2. omnia-v2", "       The redesign branch", "    3. Type something else", "",
   "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"].join("\n");
+
+// Round 8, images in Clean: a message with two pasted images and a local server's address. The
+// first image is a file in the scratch home (desk-shot copies one there; without it the thumbnail
+// says it is gone), the second one's folder was swept.
+const SCENE_IMAGE = "clean-images-scene.png";
+const getImagesText = () => getImageTask(`The frame loses its border when it wraps: compare [Image #1: ${appHome()}/${SCENE_IMAGE}] `
+  + "with [Image #2: /tmp/omnia-images.gone/image-2.png]. The preview runs on localhost:4444, see https://github.com/o/r/pull/12.");
 
 /**
  * @param {SceneTools & { focus: string, modes: Record<string, string>,
@@ -62,5 +72,11 @@ export const CLEAN_SCENES = {
   "clean-multi": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, screen: MULTI_SCREEN } } }),
   "clean-several": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, screen: SEVERAL_SCREEN } } }),
   "clean-sent": (tools) => showClean({ ...tools, focus: "t42", modes: { t42: "clean" }, sends: { t42: [{ text: "Add the 1280px sizes to the audit", at: Date.now() - SENT_AGO_MS, isReplied: true }] } }),
+  "clean-images": (tools) => showClean({ ...tools, focus: "t42", modes: { t42: "clean" }, sends: { t42: [{ text: getImagesText(), at: Date.now() - SENT_AGO_MS, isReplied: true }] } }),
+  // The viewer over the window on the first image.
+  "clean-images-viewer": (tools) => {
+    showClean({ ...tools, focus: "t42", modes: { t42: "clean" }, sends: { t42: [{ text: getImagesText(), at: Date.now() - SENT_AGO_MS, isReplied: true }] } });
+    openImageViewer({ files: [`${appHome()}/${SCENE_IMAGE}`, "/tmp/omnia-images.gone/image-2.png"], at: 0, from: "Your prompt to 1 · audit" });
+  },
   "clean-answered": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, answer: { key: "1", label: "hc doc", at: Date.now() - SENT_AGO_MS } } } }),
 };

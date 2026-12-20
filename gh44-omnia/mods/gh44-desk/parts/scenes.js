@@ -27,7 +27,7 @@ import { closePeek } from "../io/peek.js";
 // left open (a dialog, a menu, a peek, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
 // desk-shot's scratch window. Tabs and folds stay.
-const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
+const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay", "imageViewOverlay"];
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",
   "toasts", "modes", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",

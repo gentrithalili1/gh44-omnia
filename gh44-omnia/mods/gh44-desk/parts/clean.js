@@ -19,14 +19,19 @@
 // Skills, PRs and pasted or dropped images are New work's chips (parts/promptField.js); a + at the
 // end of the field adds an image or file (⌘O) or opens the # list. The input takes the keyboard
 // when omnia.desk.focusInput names this copy's member (a switch to Clean).
-import { div } from "gpui-kit";
+// Round 8 (docs/redesign/spikes/clean-images, variant A): a prompt's pasted images show as [Image #n]
+// chips in its words and as thumbnails under them (their paths and the "open it with Read" line
+// left out); a click on either, or on an image chip in the input, opens the full-window viewer
+// (parts/imageView.js). Web addresses in prompts and replies (https://…, localhost:4444) open in
+// the browser.
+import { div, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { props, checking } from "herdr";
 import { glyph } from "../ui/glyphs.js";
 import { hoverLayer, trackHover, isHovered, iconButton } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk, getAnswerSteps } from "../model/permission.js";
-import { getCleanBlocks, getReplyParts, getRunWords, getMemberMode, MODE } from "../model/clean.js";
+import { getCleanBlocks, getReplyParts, getRunWords, getPromptRuns, getThumbSize, getMemberMode, MODE, THUMB } from "../model/clean.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
 import { getWaitText } from "../model/states.js";
@@ -45,7 +50,7 @@ import { loadCleanList, readCleanList, readCleanLinksStatus, readMemberFolder } 
 import { getCleanQuery, getSkillMatches, isLocalAddress, getLinksRepo } from "../model/cleanInput.js";
 import { getLinkMatches } from "../model/newWork.js";
 import { sweepImageFolders } from "../io/newWork.js";
-import { getPathMatches, toToken } from "../lib/agents/triggers.js";
+import { getPathMatches, toToken, getTokenKind } from "../lib/agents/triggers.js";
 import { getImageTask } from "../lib/agents/handover.js";
 import {
   tokenChip, readLinkState, getLinkDotColor, readTokenRanges, insertPickedToken, insertPickedText, attachPastedImage, attachPaths, attachPickedFiles,
@@ -54,6 +59,7 @@ import {
 import { getAgentLinkAddress } from "../lib/agents/agentLink.js";
 import { putOnStage } from "../io/stage.js";
 import { openUrl } from "../io/shell.js";
+import { loadCleanImage, readCleanImage, openImageViewer } from "../io/imageView.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/clean.js").CleanBlock} CleanBlock */
@@ -201,7 +207,20 @@ const COPY = {
   linksLoading: "Reading this repo's PRs and issues…",
   linksFailed: "gh could not list this repo's PRs or issues",
   linksNone: "No open PRs or issues in this repo",
+  /** @param {number} n */
+  openImage: (n) => `Open image ${n}`,
+  /** @param {string} name */
+  imageGone: (name) => `${name} is gone`,
+  imageGoneTip: "Pasted images live a day; Desk keeps a copy only of the ones it showed",
+  /** @param {string} label */
+  promptImagesFrom: (label) => `Your prompt to ${label}`,
+  /** @param {string} label */
+  inputImagesFrom: (label) => `In your message to ${label}, not sent yet`,
 };
+// A thumbnail's number tag: 11px mono on the island, its corner inset.
+const THUMB_TAG_INSET = 4;
+// An [Image #n] chip in a prompt: New work's chip (parts/promptField.js tokenChip), 12px sans.
+const CHIP_TEXT = 12;
 
 // The member this copy shows: a Grid island's or a slot's (a pane of the team's tab, round 6; in demo
 // mode a render probe's address, io/paneMember.js), else the shown tab's stage member. Under
@@ -347,8 +366,8 @@ const handleLink = ({ href, text, cx }) => {
   });
 };
 
-/** @param {{ ui: Ui, runs: Run[], id: string }} params */
-const inline = ({ ui, runs, id }) => {
+/** @param {{ ui: Ui, runs: Run[], id: string, onImage?: ((n: number, cx: any) => void) | null }} params */
+const inline = ({ ui, runs, id, onImage = null }) => {
   const { c } = ui;
   if (runs.length === 1 && runs[0].style === "plain") return div().id(id).w_full().min_w(0).child(runs[0].text || " ");
   // A link's words are one link: hovering one underlines them all.
@@ -367,6 +386,8 @@ const inline = ({ ui, runs, id }) => {
             handleLink({ href, text: linkText(href), cx });
           }), { ui, id: linkId });
       }
+      case "image":
+        return imageChip({ ui, id: `${id}-w${i}`, text: w.text, isSpaced: w.isSpaced, onClick: onImage && w.n !== undefined ? (cx) => onImage(/** @type {number} */ (w.n), cx) : null });
       case "plain":
         return el;
       case "strong":
@@ -403,6 +424,63 @@ const replyBody = ({ ui, text, id }) => {
         throw new Error(`unknown reply part: ${/** @type {any} */ (part).kind}`);
     }
   }));
+};
+
+// A prompt's [Image #n]: New work's chip; with a file, a click opens the viewer on it.
+/** @param {{ ui: Ui, id: string, text: string, isSpaced: boolean, onClick: ((cx: any) => void) | null }} params */
+const imageChip = ({ ui, id, text, isSpaced, onClick }) => {
+  const { tokens, c } = ui;
+  const isHover = onClick !== null && isHovered({ ui, id });
+  const chip = h_flex().id(id).flex_none().h(tokens.size.chipH).px(tokens.space.s2).gap(tokens.space.s2).items_center().rounded(tokens.radius.sm)
+    .bg(c.selected).border(1).border_color(isHover ? c.action : c.selected).font_family(tokens.font.sans).font_weight(400).text_size(CHIP_TEXT).text_color(c.text)
+    .when(isSpaced, (x) => x.mr(CH))
+    .child(icon({ name: "image", size: tokens.size.iconSm, color: isHover ? c.action : c.textMuted }))
+    .child(text);
+  if (!onClick) return chip;
+  return trackHover(chip.cursor_pointer().on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+    cx.stop_propagation();
+    onClick(cx);
+  }), { ui, id });
+};
+
+// An image file this copy has not read yet is read (copied into the app's folder, its size taken)
+// once, and the view draws again when it is there.
+/** @param {{ view: any, file: string }} params */
+const requestImage = ({ view, file }) => {
+  if (checking() || !view.asyncCx || view.clean.imageWaits.has(file)) return;
+  view.clean.imageWaits.add(file);
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    void loadCleanImage(file).then(() => cx.notify());
+  });
+};
+
+// A prompt's images under its words: each whole in a box at most THUMB.h high, its number at the
+// corner; a click opens the viewer on it. One whose file is gone says so.
+/** @param {{ view: any, ui: Ui, block: Extract<CleanBlock, { kind: "prompt" }>, onOpen: (at: number, cx: any) => void }} params */
+const promptThumbs = ({ view, ui, block, onOpen }) => {
+  const { tokens, c } = ui;
+  return h_flex().id(`cl-${block.id}-imgs`).w_full().flex_wrap().items_start().gap(tokens.space.s4).mt(tokens.space.s4).font_weight(400)
+    .children(block.images.map((img, i) => {
+      const id = `cl-${block.id}-img${i}`;
+      const shown = readCleanImage(img.file);
+      if (!shown) requestImage({ view, file: img.file });
+      const box = div().id(id).relative().flex_none().overflow_hidden().rounded(tokens.radius.md).border(1);
+      if (shown?.status === "gone") {
+        return box.h(THUMB.h).px(tokens.space.s6).border_dashed().border_color(c.border).flex().flex_col().items_center().justify_center().gap(tokens.space.s2)
+          .text_size(tokens.type.xs).font_family(tokens.font.sans).text_color(c.textSubtle).tooltip(COPY.imageGoneTip)
+          .child(icon({ name: "image", size: tokens.size.icon, color: c.textFaint }))
+          .child(COPY.imageGone(img.file.split("/").pop() ?? img.file));
+      }
+      if (shown?.status !== "ready") return box.size(THUMB.h).bg(c.island).border_color(c.hairline);
+      const size = getThumbSize(shown);
+      const isHover = isHovered({ ui, id });
+      return trackHover(box.w(Math.max(THUMB.minW, size.width)).h(size.height).flex().items_center().justify_center().bg(c.island)
+        .border_color(isHover ? c.action : c.border).cursor_pointer().tooltip(COPY.openImage(img.n))
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onOpen(i, cx))
+        .child(image(shown.path).flex_none().w(size.width).h(size.height))
+        .child(div().absolute().left(THUMB_TAG_INSET).bottom(THUMB_TAG_INSET).px(tokens.space.s2).rounded(tokens.radius.sm).bg(c.island)
+          .text_size(tokens.type.xs).text_color(isHover ? c.action : c.text).child(`#${img.n}`)), { ui, id });
+    }));
 };
 
 // A skill or command by name (`/gh44-plan`): lavender mono on its tint, as a run skill stands out.
@@ -473,15 +551,30 @@ const blockView = ({ view, ui, block, isFirst, memberId }) => {
   switch (block.kind) {
     case "prompt": {
       // clean.css .tc-prompt: a surface band, the lavender bar on its left, ❯ and the text semibold.
-      // A slash command you typed shows as a skill chip (round 7 item 14).
+      // A slash command you typed shows as a skill chip (round 7 item 14); pasted images as chips
+      // in the words and thumbnails under them, web addresses as links (round 8).
       const command = block.command && block.lines[0]?.startsWith(block.command) ? block.command : null;
+      const files = block.images.map((x) => x.file);
+      const label = getMember({ world: readWorld(), id: memberId })?.label ?? memberId;
+      const handleOpen = (/** @type {number} */ at) => openImageViewer({ files, at, from: COPY.promptImagesFrom(label) });
+      const handleImage = (/** @type {number} */ n) => {
+        const at = block.images.findIndex((x) => x.n === n);
+        if (at >= 0) handleOpen(at);
+      };
+      const words = (/** @type {string} */ text, /** @type {string} */ wid) => {
+        const runs = getPromptRuns(text);
+        if (runs.every((r) => r.style === "plain")) return div().w_full().min_w(0).child(text || " ");
+        return inline({ ui, runs, id: wid, onImage: (n) => handleImage(n) });
+      };
       const lines = block.lines.map((line, j) => {
-        if (j > 0 || !command) return div().w_full().child(line || " ");
+        const wid = `cl-${block.id}-p${j}`;
+        if (j > 0 || !command) return words(line, wid);
         const rest = line.slice(command.length).trim();
         return h_flex().w_full().min_w(0).items_start().gap(CH)
           .child(skillChip({ ui, name: command }))
-          .when(rest !== "", (x) => x.child(div().flex_1().min_w(0).child(rest)));
+          .when(rest !== "", (x) => x.child(div().flex_1().min_w(0).child(words(rest, wid))));
       });
+      if (block.images.length > 0) lines.push(promptThumbs({ view, ui, block, onOpen: (at) => handleOpen(at) }));
       return h_flex().id(`cl-${block.id}`).relative().w_full().items_start().gap(CH)
         .mt(isFirst ? 0 : tokens.space.s7).mb(tokens.space.s5).pt(tokens.space.s4).pb(tokens.space.s4).pl(tokens.space.s4).pr(tokens.space.s5)
         .bg(c.prompt).font_weight(600).text_color(c.text)
@@ -1085,6 +1178,21 @@ const pickList = ({ view, ui, list }) => {
 // while it has the keyboard; the ❯ lavender while focused. / @ and # open their list over it, the +
 // at its end the + menu. While something waits it is the answer dock's field, under the ask in one
 // ochre frame (round 8).
+// A chip in the input: an image opens the viewer on the input's images; the rest as New work's.
+/** @param {{ view: any, m: DeskMember, token: any, root: string | null, cx: any }} params */
+const handleTokenClick = ({ view, m, token, root, cx }) => {
+  if (getTokenKind(token) !== "image") {
+    openToken({ token, root, cx });
+    return;
+  }
+  const fileOf = (/** @type {any} */ t) => /: ([^\]]+)\]$/.exec(String(t.text ?? ""))?.[1] ?? null;
+  const files = /** @type {import("gpui-base").InlineTokenSpan[]} */ (view.cleanIn?.input.tokens() ?? [])
+    .map((x) => x.token).filter((t) => getTokenKind(t) === "image").map(fileOf).filter((f) => f !== null);
+  const file = fileOf(token);
+  if (!file) return;
+  openImageViewer({ files: files.length ? files : [file], at: Math.max(0, files.indexOf(file)), from: COPY.inputImagesFrom(m.label) });
+};
+
 /** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk | null }} params */
 const inputRow = ({ view, ui, m, cleanAsk }) => {
   const { tokens, c } = ui;
@@ -1102,7 +1210,7 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
   const field = div().relative().flex_1().min_w(0)
     .when(box !== null, (x) => x.child(Textarea.new(box.input).w_full().text_size(TEXT).text_color(c.text)
       .token((/** @type {any} */ ctx) => tokenChip({ ui, ctx, state: links ? readLinkState({ lists: [{ status: "success", value: links }], url: ctx.token.text }) : null }))
-      .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => openToken({ token: e.token, root: folder || null, cx }))))
+      .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, m, token: e.token, root: folder || null, cx }))))
     // An input paints its own placeholder in the text color, so the row draws it (06 change 57).
     .when(isEmpty, (x) => x.child(div().absolute().top(0).left(0).right(0).truncate().text_color(c.textSubtle).child(placeholder)));
   const isDock = cleanAsk !== null;
@@ -1303,6 +1411,8 @@ export const init = ({ view, cx }) => {
     reads: LAST.reads, keys: {}, reading: new Set(), handles: [], handleOf: {}, order: [], counts: {}, screens: LAST.screens,
     // The notes (lead brief, agents' messages) opened by a click: `<member>:<block id>:<length>`.
     openNotes: new Set(),
+    // Prompt image files asked for (io/imageView.js loadCleanImage), so each is read once.
+    imageWaits: new Set(),
   };
   if (checking()) return;
   // ScrollHandles are made in init (gpui-base).

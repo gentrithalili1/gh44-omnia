@@ -57,6 +57,10 @@ pre_actions=()
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
 # The stage's {agent:"focused"} block must show a probe agent, never a real one (06 change 9).
 PROBE_NAME="desk-shot-probe"
+# Round 4: the stage is Herdr's tab block, which draws the window's selected tab. Desk scenes select
+# the probe space's tab (a space named desk-shot whose only pane runs the probe agent) before the
+# layout shows, and shoot only while the scratch window still shows that tab.
+PROBE_SPACE="desk-shot"
 PROBE_AGENT="$ROOT/docs/redesign/spikes/c4/probe-agent.sh"
 DESK_LAYOUT="$ROOT/gh44-omnia/layouts/gh44-desk.json"
 
@@ -108,6 +112,9 @@ ensure_probe() {
 }
 
 if [[ "${stop:-false}" == true ]]; then
+  if space="$(HERDR_APP_HOME="$SHOT_HOME" herdr-app ls 2>/dev/null | jq -r --arg n "$PROBE_SPACE" 'first(.spaces[] | select(.name == $n) | .id) // empty')" && [[ -n "$space" ]]; then
+    HERDR_APP_HOME="$SHOT_HOME" herdr-app do space.close "{\"id\":\"$space\",\"confirmed\":true}" >/dev/null && echo "desk-shot: closed probe space $space"
+  fi
   if pid="$(scratch_pid)"; then kill "$pid" && echo "desk-shot: closed scratch window $pid"; else echo "desk-shot: no scratch window"; fi
   if probe="$(probe_address)" && [[ -n "$probe" ]]; then hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe"; fi
   exit 0
@@ -116,12 +123,12 @@ fi
 [[ -n "$scene" ]] || die "give a scene name (see --help)"
 
 # A Desk scene: this checkout's mod and layout, the demo world, then the scene.
+desk_scene=false
 if [[ ${#mods[@]} -eq 0 && ${#layouts[@]} -eq 0 ]]; then
+  desk_scene=true
   mods=("$DESK_MOD")
   layouts=("$DESK_LAYOUT")
   actions=("gh44-desk.demo:on" "gh44-desk.scene:$scene" ${actions[@]+"${actions[@]}"})
-  probe="$(ensure_probe)"
-  pre_actions=("agent.focus {\"terminal\":\"$probe\"}")
 fi
 if [[ -z "$appearance" ]]; then
   if [[ "$scene" == *-light ]]; then appearance=light; else appearance=dark; fi
@@ -150,6 +157,26 @@ seed_home() {
 }
 
 app() { HERDR_APP_HOME="$home" herdr-app "$@"; }
+
+# The probe space's first terminal and its tab, as "<terminal> <tab>", if the space exists.
+probe_pane() {
+  app ls 2>/dev/null | jq -r --arg n "$PROBE_SPACE" \
+    'first(.spaces[] | select(.name == $n) | .tabs[0] | select(.terminals | length > 0) | "\(.terminals[0].terminal) \(.id)") // empty'
+}
+
+# The probe space for the stage's tab block: made once (it shows in every Herdr window's space
+# list as desk-shot; --stop closes it), its only pane the probe agent.
+ensure_probe_pane() {
+  local found
+  found="$(probe_pane)"
+  if [[ -z "$found" ]]; then
+    app do space.new "$(jq -cn --arg n "$PROBE_SPACE" --arg f "$ROOT" --arg a "$PROBE_AGENT" '{name: $n, folder: $f, argv: [$a, "desk-shot-pane"], focus: false}')" >/dev/null
+    sleep 1
+    found="$(probe_pane)"
+  fi
+  [[ -n "$found" ]] || die "could not start the probe space $PROBE_SPACE"
+  echo "$found"
+}
 
 start_scratch() {
   if scratch_pid >/dev/null; then return 0; fi
@@ -198,8 +225,16 @@ else
   trap 'app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true' EXIT
 fi
 
-# Before the layout shows, so its agent block never draws a real agent.
+if [[ "$desk_scene" == true ]]; then
+  read -r probe probe_tab <<<"$(ensure_probe_pane)"
+  pre_actions=("agent.focus {\"terminal\":\"$probe\"}")
+fi
+
+# Before the layout shows, so neither its agent block nor its tab block draws a real agent.
 for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
+if [[ "$desk_scene" == true && "$(app status | jq -r '.tab // empty')" != "$probe_tab" ]]; then
+  die "the scratch window did not select the probe's tab $probe_tab: Desk not shown"
+fi
 
 shown=""
 for l in ${layouts[@]+"${layouts[@]}"}; do
@@ -237,9 +272,15 @@ if [[ -n "${probe:-}" ]]; then
   if [[ -n "$stage_body" && "$stage_body" != term ]]; then stage_hidden=true; fi
   # And on a shell tab (slice 3.6): the term block shows a terminal or, in demo mode, a part, not
   # {agent:"focused"}, so no agent block is drawn.
-  term_agent="$(jq -r '[.. | objects | select(.id? == "term") | .content.agent // "none"][0] // empty' "$home/layouts/gh44-desk.json" 2>/dev/null || true)"
-  if [[ -n "$term_agent" && "$term_agent" != focused ]]; then stage_hidden=true; fi
-  if [[ "$shown_agent" != "$probe" && "$stage_hidden" != true ]]; then
+  term_kind="$(jq -r '[.. | objects | select(.id? == "term") | (if .content.tab then "tab" elif .content.agent then "agent" else "other" end)][0] // empty' "$home/layouts/gh44-desk.json" 2>/dev/null || true)"
+  if [[ -n "$term_kind" && "$term_kind" == other ]]; then stage_hidden=true; fi
+  # Round 4: a tab block draws the window's selected tab, which must be the probe space's.
+  shown_tab="$(app status | jq -r '.tab // empty')"
+  if [[ "$stage_hidden" != true && "$term_kind" == tab && "$shown_tab" != "$probe_tab" ]]; then
+    app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true
+    die "the stage's tab block shows tab $shown_tab, not the probe's $probe_tab: no shot taken"
+  fi
+  if [[ "$stage_hidden" != true && "$term_kind" == agent && "$shown_agent" != "$probe" ]]; then
     die "the stage shows $shown_agent, not the probe $probe: no shot taken"
   fi
 fi

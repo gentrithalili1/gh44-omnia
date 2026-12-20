@@ -2,12 +2,17 @@
 // start for the tab row, and run it there: omnia-work, omnia-child, or Herdr's tab.new and
 // space.new; find the new agent, label and name it, open its team's tab next to the current one
 // (a child joins its lead's tab), then let Haiku name it. Demo mode never runs a CLI: the started
-// agent joins the demo world (omnia.desk.nwDemo). Thin.
+// agent joins the demo world (omnia.desk.nwDemo). It also reads what the dialog's lists show: the
+// repos folder (omnia-work --list-repos), each open space's repo, a repo's worktrees and its open PRs
+// and issues (gh). Thin.
 import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, appHome, checking } from "herdr";
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getStartToast, findStarted, addRecent,
-  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL,
+  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
+  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER,
 } from "../model/newWork.js";
+import { readWorktreeList, readNewAgentSettings } from "../lib/agents/newAgent.js";
+import { readLinkList } from "../lib/agents/triggers.js";
 import { getNameArgs, readNameReply } from "../lib/agents/newAgent.js";
 import { getMember } from "../model/world.js";
 import { getActiveTab } from "../model/tabs.js";
@@ -19,7 +24,12 @@ import { showToast } from "./toasts.js";
 
 /** @typedef {import("../model/newWork.js").NwChoice} NwChoice */
 /** @typedef {import("../model/newWork.js").StartPlan} StartPlan */
-/** @typedef {{ id: string, at: number, text: string, choice: NwChoice, lead: string | null }} StartRequest */
+/** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
+/** @typedef {import("../model/newWork.js").NwWorktree} NwWorktree */
+/**
+ * @typedef {{ id: string, at: number, text: string, choice: NwChoice, lead: string | null, branch?: string | null,
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
+ */
 
 // The dialog: 760 wide (desk.css #nwDlg). Herdr centers a dialog, and the comp puts it 14vh from
 // the top of a 922px window, so the overlay is taller than the panel and the panel sits at its
@@ -34,6 +44,13 @@ const CLI_MS = { work: 180_000, child: 120_000, check: 10_000 };
 // Looking for the new agent: how often and how long; a new worktree may install first.
 const WAIT_EVERY_MS = 400;
 const WAIT_MS = 120_000;
+// The lists' reads: omnia-work --list-repos (a login shell, for its PATH), git, gh.
+const LIST_MS = { repos: 10_000, git: 10_000, links: 15_000 };
+const LIST_REPOS = 'exec omnia-work --list-repos';
+// One line per folder: its top level and git common dir, or an empty line where there is no repo.
+const READ_SPACE_REPOS = 'for f; do t=$(git -C "$f" rev-parse --show-toplevel 2>/dev/null) && c=$(git -C "$f" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf "%s\\t%s\\n" "$t" "$c" || echo; done';
+const LINK_LIMIT = "30";
+const LINK_FIELDS = "number,title,state,url";
 // Haiku's naming call, and the demo world's stand-in delay (desk.js: 1.8s).
 const NAME_MS = 60_000;
 const DEMO_NAME_MS = 1800;
@@ -71,6 +88,59 @@ export const openNewWork = ({ text = null, lead = null, space = null } = {}) => 
   writeStore({ name: "nwOverlay", value: id });
 };
 
+// ── The dialog's lists ──
+
+/** @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[] }} NwSources */
+/** @type {NwSources | null} */
+let sourcesSeen = null;
+// The New agent box's settings file: its repos folder (omnia-work reads the same one).
+const NEW_AGENT_FILE = "hub/new-agent.json";
+
+// What the [where] menu lists: the repos folder's repos and each local space's repo. The last read
+// answers at once (sourcesSeen); the dialog reads again on each open.
+export const readNwSourcesSeen = () => sourcesSeen;
+
+/** @returns {Promise<NwSources>} */
+export const loadNwSources = async () => {
+  if (isDemo()) {
+    sourcesSeen = { listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [] };
+    return sourcesSeen;
+  }
+  const local = /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine && typeof s.folder === "string" && s.folder)
+    .map((s) => ({ id: String(s.id), folder: String(s.folder) }));
+  const [repos, git, file] = await Promise.all([
+    exec("zsh", ["-lc", LIST_REPOS], { timeout: LIST_MS.repos }).catch(() => null),
+    local.length ? exec("sh", ["-c", READ_SPACE_REPOS, "sh", ...local.map((s) => s.folder)], { timeout: LIST_MS.git }).catch(() => null) : null,
+    readTextFile(`${appHome()}/${NEW_AGENT_FILE}`).catch(() => null),
+  ]);
+  const listed = repos?.code === 0 ? String(repos.stdout ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : sourcesSeen?.listed ?? [];
+  const spaceRepos = git?.code === 0 ? readSpaceRepos({ spaces: local, stdout: String(git.stdout ?? "") }) : sourcesSeen?.spaceRepos ?? [];
+  const settings = readNewAgentSettings(file);
+  sourcesSeen = { listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent };
+  return sourcesSeen;
+};
+
+// A repo's worktrees (git worktree list), each with its open space; [] when git can't list them.
+/** @param {{ repo: string, main: string | null, spaceRepos: SpaceRepo[] }} params @returns {Promise<NwWorktree[]>} */
+export const loadWorktrees = async ({ repo, main, spaceRepos }) => {
+  if (isDemo()) return getDemoWorktrees({ repo, spaceRepos });
+  if (!main) return [];
+  const r = await exec("git", ["worktree", "list", "--porcelain"], { cwd: main, timeout: LIST_MS.git }).catch(() => null);
+  if (r?.code !== 0) return [];
+  return withWorktreeSpaces({ worktrees: readWorktreeList(String(r.stdout ?? "")), spaces: /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine) });
+};
+
+// The # list: a repo's open PRs, then its issues (gh, in its folder); an error only when gh lists neither.
+/** @param {{ repo: string, folder: string }} params @returns {Promise<{ status: "error" } | { status: "success", items: import("../lib/agents/triggers.js").TriggerItem[] }>} */
+export const loadLinks = async ({ repo, folder }) => {
+  if (isDemo()) return { status: "success", items: getDemoLinks(repo) };
+  /** @param {"pr" | "issue"} kind */
+  const list = (kind) => exec("gh", [kind, "list", "--limit", LINK_LIMIT, "--json", LINK_FIELDS], { cwd: folder, timeout: LIST_MS.links }).catch(() => null);
+  const [prs, issues] = await Promise.all([list("pr"), list("issue")]);
+  if (prs?.code !== 0 && issues?.code !== 0) return { status: "error" };
+  return { status: "success", items: readLinkList({ prs: prs?.code === 0 ? String(prs.stdout ?? "") : "", issues: issues?.code === 0 ? String(issues.stdout ?? "") : "" }) };
+};
+
 // The dialog closed (Cancel, ×, esc or Start): forget its overlay id if it is still this one.
 /** @param {string | null} id */
 export const forgetNewWork = (id) => {
@@ -80,16 +150,19 @@ export const forgetNewWork = (id) => {
 // ── Starting ──
 
 // Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
-// it), keep the text in Recent, clear the draft.
-/** @param {{ text: string, choice: NwChoice, lead: string | null }} params */
-export const requestStart = ({ text, choice, lead }) => {
+// it), keep the text in Recent and the [where] pick in the menu's Recent, clear the draft.
+/**
+ * @param {{ text: string, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} params
+ */
+export const requestStart = ({ text, choice, lead, branch = null, spaceRepos = [], worktrees = [] }) => {
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), choice, lead };
+  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), choice, lead, branch, spaceRepos, worktrees };
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
   writeStore({ name: "nwRecent", value: addRecent({ recent: readStore("nwRecent"), text }) });
+  if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
   writeStore({ name: "nwDraft", value: "" });
   run("gh44-desk.startWork");
 };
@@ -124,7 +197,10 @@ const readPlan = async (request) => {
   const leadMember = request.choice.type === "child" ? getMember({ world, id: request.lead }) : null;
   const lead = leadMember ? { id: leadMember.id, name: leadMember.name, space: leadMember.space, cwd: readCwd(leadMember.id) } : null;
   const brief = request.choice.type === "lead" ? await readBrief() : null;
-  const plan = getStartPlan({ text: request.text, choice: request.choice, space, lead, nonce: request.id, brief });
+  const plan = getStartPlan({
+    text: request.text, choice: request.choice, space, lead, nonce: request.id, brief,
+    branch: request.branch ?? null, spaceRepos: request.spaceRepos ?? [], worktrees: request.worktrees ?? [],
+  });
   const spaceName = plan.kind === "child" ? world.spaces.find((s) => s.id === lead?.space)?.name ?? null : space?.name ?? null;
   return { plan, spaceName, folder: space?.folder ?? null };
 };

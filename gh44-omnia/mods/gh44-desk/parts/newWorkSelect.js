@@ -1,0 +1,112 @@
+// The New work dialog's select menu (round 6, the New agent box's repo and type menus in Desk's
+// look): an optional search field, then grouped rows (a title over each group), each with its icon,
+// label, a muted hint and a check on the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
+// closes; typing searches. The list scrolls past MENU_ROWS. Presentational: parts/newWork.js owns
+// the state (the highlight, the search and scroll handles) and passes the handlers.
+import { div } from "gpui-kit";
+import { v_flex, h_flex, Input } from "gpui-base";
+import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { icon } from "../ui/icons.js";
+
+/** @typedef {import("../ui/kit.js").Ui} Ui */
+/** @typedef {import("../model/newWork.js").NwGroup} NwGroup */
+/** @typedef {import("../model/newWork.js").NwOption} NwOption */
+
+export const MENU_CONTEXT = "DeskNwMenu";
+// Rows the list shows before it scrolls; a group title's height.
+const MENU_ROWS = 9;
+const TITLE_H = 24;
+
+const MENU_ACTIONS = [
+  { keystroke: "up", action: "nw-menu-prev" },
+  { keystroke: "down", action: "nw-menu-next" },
+  { keystroke: "enter", action: "nw-menu-pick" },
+  { keystroke: "tab", action: "nw-menu-pick" },
+  { keystroke: "escape", action: "nw-menu-close" },
+];
+// The menu's keys: on the list (space picks too), and in its search field, where space types.
+export const MENU_KEYS = [
+  ...[...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" }].map((k) => ({ ...k, context: MENU_CONTEXT })),
+  ...MENU_ACTIONS.map((k) => ({ ...k, context: `${MENU_CONTEXT} > Input` })),
+];
+
+/**
+ * The menu's children in order: a title per titled group, a row per option. n: the option's place
+ * among the options (the highlight's index); child: its place among the list's children (scrolling).
+ * @param {NwGroup[]} groups
+ * @returns {{ items: ({ kind: "title", title: string } | { kind: "option", option: NwOption, n: number })[], options: NwOption[] }}
+ */
+export const getMenuItems = (groups) => {
+  /** @type {({ kind: "title", title: string } | { kind: "option", option: NwOption, n: number })[]} */
+  const items = [];
+  /** @type {NwOption[]} */
+  const options = [];
+  for (const g of groups) {
+    if (g.title) items.push({ kind: "title", title: g.title });
+    for (const option of g.options) {
+      items.push({ kind: "option", option, n: options.length });
+      options.push(option);
+    }
+  }
+  return { items, options };
+};
+
+// The list child an option sits at, for scroll_to_item.
+/** @param {{ groups: NwGroup[], n: number }} params */
+export const getMenuChild = ({ groups, n }) => getMenuItems(groups).items.findIndex((i) => i.kind === "option" && i.n === n);
+
+/**
+ * @param {{ id: string, ui: Ui, groups: NwGroup[], value: string | null, index: number, search: any | null, searchPlaceholder?: string,
+ *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params
+ */
+export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut }) => {
+  const { tokens, c } = ui;
+  const { items, options } = getMenuItems(groups);
+  const lit = Math.min(index, options.length - 1);
+  const rows = items.map((item) => {
+    if (item.kind === "title") {
+      return div().flex_none().h(TITLE_H).pt(tokens.space.s3).px(tokens.space.s4).text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(item.title);
+    }
+    const { option, n } = item;
+    const rowId = `${id}-row-${n}`;
+    const isChosen = option.value === value;
+    const isLit = n === lit || isHovered({ ui, id: rowId });
+    return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+      .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
+      .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
+        .child(div().flex_none().size(tokens.size.icon)
+          .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: c.textMuted }))))
+        .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
+        .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
+        .child(div().flex_none().size(tokens.size.icon)
+          .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
+  });
+  const titles = items.length - options.length;
+  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, MENU_ROWS * tokens.size.rowH + 2 * TITLE_H);
+  const searchField = search
+    ? h_flex().id(`${id}-search`).relative().flex_none().h(tokens.size.ctlH).mb(tokens.space.s2).px(tokens.space.s4).gap(tokens.space.s3).items_center()
+      .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focusLine)
+      .child(icon({ name: "search", size: tokens.size.iconSm, color: c.textSubtle }))
+      .child(div().relative().flex_1().min_w(0)
+        .when(search.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(searchPlaceholder)))
+        .child(Input.new(search).w_full().text_size(tokens.type.sm).text_color(c.text)))
+    : null;
+  return v_flex().id(id).mt(tokens.space.s2).w(width).p(tokens.space.s2)
+    .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .key_context(MENU_CONTEXT).track_focus(focus)
+    .on_action("nw-menu-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => onMove(-1, cx))
+    .on_action("nw-menu-next", (/** @type {any} */ _e, /** @type {any} */ cx) => onMove(1, cx))
+    .on_action("nw-menu-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      const option = options[lit];
+      if (option) onPick(option.value, cx);
+      else onClose(cx);
+    })
+    .on_action("nw-menu-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onClose(cx))
+    .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => onMouseDownOut(cx))
+    .when(searchField !== null, (/** @type {any} */ el) => el.child(searchField))
+    .child(options.length === 0
+      ? div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
+      : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows));
+};

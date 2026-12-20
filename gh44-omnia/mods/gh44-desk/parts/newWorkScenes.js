@@ -49,14 +49,31 @@ const newWorkChild = (tools) => {
 /** @param {SceneTools} tools */
 const startedChild = (tools) => {
   base(tools);
-  requestStart({ text: COMP_TEXT, choice: { space: "omnia", checkout: "current", type: "child", machine: "local" }, lead: "t41" });
+  requestStart({ text: COMP_TEXT, choice: { space: "omnia", repo: null, checkout: "current", type: "child", machine: "local" }, lead: "t41" });
 };
 
 // Start as an agent in the theme space: its own tab opens next to the shown one.
 /** @param {SceneTools} tools */
 const startedAgent = (tools) => {
   base(tools);
-  requestStart({ text: "Tidy the state token names", choice: { space: "theme", checkout: "new", type: "agent", machine: "local" }, lead: null });
+  requestStart({ text: "Tidy the state token names", choice: { space: "theme", repo: null, checkout: "new", type: "agent", machine: "local" }, lead: null });
+};
+
+// Round 6: a repo of the repos folder with no open space, a ticket in the task: the new worktree's
+// branch field holds the ticket.
+/** @param {SceneTools} tools */
+const newWorkRepo = (tools) => {
+  base(tools);
+  openNewWork({ text: "Show who created a job, THU-5448" });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" } });
+};
+
+// Round 6: an open worktree space on its own checkout, as a lead, a # token in the task.
+/** @param {SceneTools} tools */
+const newWorkCurrent = (tools) => {
+  base(tools);
+  openNewWork({ text: "Address the review on #171 and ship it" });
+  tools.writeStore({ name: "nw", value: { space: "theme", repo: null, checkout: "current", type: "lead", machine: "local" } });
 };
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
@@ -67,4 +84,7 @@ export const NEW_WORK_SCENES = {
   "new-work-child-light": newWorkChild,
   "new-work-started-child": startedChild,
   "new-work-started-agent": startedAgent,
+  "new-work-repo": newWorkRepo,
+  "new-work-repo-light": newWorkRepo,
+  "new-work-current": newWorkCurrent,
 };

@@ -39,8 +39,10 @@ export const STORE = {
   reviewDemo: { key: "omnia.desk.reviewDemo", initial: {} },
   // Slice 5.5: the comment being written: { open: { author, path, label } | null, closedAt }
   reviewComposer: { key: "omnia.desk.reviewComposer", initial: { open: null, closedAt: 0 } },
-  // New work dialog choices: { space, checkout, type, machine }
-  nw: { key: "omnia.desk.nw", initial: { space: null, checkout: "new", type: "agent", machine: "local" } },
+  // New work dialog choices: { space, repo, checkout, type, machine } (repo: picked without a space)
+  nw: { key: "omnia.desk.nw", initial: { space: null, repo: null, checkout: "new", type: "agent", machine: "local" } },
+  // Round 6: the New work [where] menu's Recent group, newest first: ["space:<id>" | "repo:<name>" | "new:<machine>"]
+  nwWhere: { key: "omnia.desk.nwWhere", initial: [] },
   // New work text not yet started
   nwDraft: { key: "omnia.desk.nwDraft", initial: "" },
   // Recent New work sentences, newest first

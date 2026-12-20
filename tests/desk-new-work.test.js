@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getPreselection, pickSpace, getTabLead, getSpaceOptions, getCheckoutOptions, getTypeOptions, getMachineOptions, getOptionLabel,
+  getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeOptions, getMachineOptions, getOptionLabel,
   fitChoice, getStartName, getHcName, getBranchName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
   findStarted, addRecent, getShownRecent, getRecentText, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
   DEMO_RECENT, RECENT_MAX, START_LABEL, NAME_LABEL, NEW_WORK_COPY,
+  getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
+  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getSuggestedWorktree, getBranchPlaceholder, getLinkMatches,
+  readSpaceRepos, withWorktreeSpaces,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -32,7 +35,7 @@ const LEAD = { id: "t1", name: "Omnia redesign", cwd: "/w/omnia-v2", space: "sp1
 
 test("a lead's menu preselects a child of that lead, in the lead's space", () => {
   const { choice, lead } = getPreselection({ world, tab: team("t5"), last: { space: "sp2" }, lead: "t1" });
-  assert.deepEqual(choice, { space: "sp1", checkout: "new", type: "child", machine: "local" });
+  assert.deepEqual(choice, { space: "sp1", repo: null, checkout: "new", type: "child", machine: "local" });
   assert.equal(lead, "t1");
 });
 
@@ -55,7 +58,7 @@ test("no menu: the shown tab's space, else the last pick, else the first space; 
 test("the last checkout stays; Settings defaults fill what is not set; an unknown lead is ignored", () => {
   assert.equal(getPreselection({ world, tab: null, last: { checkout: "current" } }).choice.checkout, "current");
   const defaults = { type: "lead", checkout: "current" };
-  assert.deepEqual(getPreselection({ world, tab: null, last: null, defaults }).choice, { space: "sp1", checkout: "current", type: "lead", machine: "local" });
+  assert.deepEqual(getPreselection({ world, tab: null, last: null, defaults }).choice, { space: "sp1", repo: null, checkout: "current", type: "lead", machine: "local" });
   assert.equal(getPreselection({ world, tab: null, last: null, lead: "t99" }).choice.type, "agent");
   assert.equal(getPreselection({ world, tab: null, last: null, defaults: { type: "child" } }).choice.type, "agent");
 });
@@ -68,14 +71,147 @@ test("picking a space brings its machine; a child without a lead falls back to a
 });
 
 test("the sentence's options read as in the comp", () => {
-  assert.deepEqual(getSpaceOptions({ spaces: world.spaces }).map((o) => o.label), ["omnia", "theme", "web"]);
-  assert.deepEqual(getCheckoutOptions({ space: SP1 }), [{ value: "new", label: "+ new worktree" }, { value: "current", label: "main (current)" }]);
-  assert.equal(getCheckoutOptions({ space: { id: "x", name: "notes", branch: null } })[1].label, "notes (current)");
-  assert.deepEqual(getTypeOptions({ leadName: null }).map((o) => o.label), ["an agent", "a lead"]);
-  assert.deepEqual(getTypeOptions({ leadName: "Omnia redesign" }).map((o) => o.label), ["an agent", "a lead", "a child of Omnia redesign"]);
-  assert.deepEqual(getMachineOptions({ spaces: world.spaces }), [{ value: "local", label: "this computer" }, { value: "mini", label: "mini" }]);
+  const sp1 = world.spaces[0];
+  const choice = { space: "sp1", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const repos = [{ space: "sp1", repo: "omnia", main: "/c/omnia", isWorktree: false }];
+  assert.deepEqual(getCheckoutOptions({ choice, space: sp1, repo: "omnia", spaceRepos: repos }).map((o) => [o.value, o.label]), [["new", "+ new worktree"], ["current", "main (current)"]]);
+  assert.equal(getCheckoutOptions({ choice, space: { id: "x", name: "notes", branch: null }, repo: "auto", spaceRepos: [] })[1].label, "notes (current)");
+  assert.deepEqual(getTypeOptions({ leads: [] }).map((o) => o.label), ["an agent", "a lead"]);
+  assert.deepEqual(getTypeOptions({ leads: [{ id: "t1", name: "Omnia redesign" }] }).map((o) => [o.value, o.label]), [
+    ["agent", "an agent"], ["lead", "a lead"], ["child:t1", "a child of Omnia redesign"],
+  ]);
+  assert.deepEqual(getMachineOptions({ spaces: world.spaces }).map((o) => [o.value, o.label]), [["local", "this computer"], ["mini", "mini"]]);
   assert.equal(getOptionLabel({ options: getMachineOptions({ spaces: [] }), value: "local" }), NEW_WORK_COPY.thisComputer);
   assert.equal(getOptionLabel({ options: [], value: "x" }), "x");
+});
+
+// The v1 New agent box's repo menu, now [where]: a repo or an open space.
+const SPACE_REPOS = [
+  { space: "sp1", repo: "gh44-omnia", main: "/c/gh44-omnia", isWorktree: false },
+  { space: "sp2", repo: "gh44-theme", main: "/c/gh44-theme", isWorktree: true },
+];
+const LISTED = ["Gentrit/gh44-omnia", "Gentrit/gh44-theme", "Join/frontend", "Join/gateway"];
+
+test("[where] lists Auto, Recent, open spaces, each machine's spaces, then the repos folder without the open ones", () => {
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: ["repo:frontend", "space:gone", "auto"] });
+  assert.deepEqual(groups.map((g) => g.title), [null, "Recent", "Open spaces", "mini", "Gentrit", "Join"]);
+  assert.deepEqual(groups[0].options.map((o) => o.label), ["Auto"]);
+  assert.deepEqual(groups[1].options.map((o) => o.value), ["repo:frontend"]);
+  const seeded = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: ["repo:gh44-omnia", "space:sp1"] });
+  assert.deepEqual(seeded[1].options.map((o) => o.value), ["space:sp1"]);
+  assert.deepEqual(groups[2].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "folder"], ["space:sp2", "gh44-theme", "branch"]]);
+  assert.deepEqual(groups[3].options.map((o) => o.value), ["new:mini", "space:sp3"]);
+  // gh44-omnia's main checkout is the open space sp1: the folder group drops it; gh44-theme is open only as a worktree.
+  assert.deepEqual(groups[4].options.map((o) => o.label), ["gh44-theme"]);
+  assert.deepEqual(groups[5].options.map((o) => o.label), ["frontend", "gateway"]);
+  const found = filterGroups({ groups, query: "front" });
+  assert.deepEqual(found.flatMap((g) => g.options.map((o) => o.value)), ["repo:frontend"]);
+  assert.deepEqual(filterGroups({ groups, query: "join" }).flatMap((g) => g.options.map((o) => o.label)), ["frontend", "gateway"]);
+  assert.equal(filterGroups({ groups, query: "" }), groups);
+});
+
+test("a [where] pick: a space, a repo (its open main checkout is that space), a new space on a machine, Auto", () => {
+  const choice = { space: "sp2", repo: null, checkout: "new", type: "agent", machine: "local" };
+  assert.deepEqual(pickWhere({ world, choice, value: "repo:frontend", spaceRepos: SPACE_REPOS }), { ...choice, space: null, repo: "frontend" });
+  assert.deepEqual(pickWhere({ world, choice, value: "repo:gh44-omnia", spaceRepos: SPACE_REPOS }), { ...choice, space: "sp1" });
+  assert.deepEqual(pickWhere({ world, choice, value: "space:sp3", spaceRepos: SPACE_REPOS }), { ...choice, space: "sp3", machine: "mini" });
+  assert.deepEqual(pickWhere({ world, choice, value: "new:mini", spaceRepos: SPACE_REPOS }), { ...choice, space: null, machine: "mini" });
+  assert.deepEqual(pickWhere({ world, choice, value: "auto", spaceRepos: SPACE_REPOS }), { ...choice, space: null });
+  assert.equal(getWhereValue({ ...choice, space: null, repo: "frontend" }), "repo:frontend");
+  assert.equal(getWhereValue({ ...choice, space: null, machine: "mini" }), "new:mini");
+  assert.equal(getWhereValue({ ...choice, space: null }), "auto");
+  assert.equal(getWhereLabel({ choice, spaces: world.spaces }), "theme");
+  assert.equal(getWhereLabel({ choice: { ...choice, space: null, machine: "mini" }, spaces: world.spaces }), "a new space");
+  assert.equal(getWhereLabel({ choice: { ...choice, space: null }, spaces: world.spaces }), "Auto");
+  assert.deepEqual(addRecentWhere({ recent: ["repo:a", "space:b"], value: "space:b" }), ["space:b", "repo:a"]);
+  assert.deepEqual(addRecentWhere({ recent: ["repo:a"], value: "auto" }), ["repo:a"]);
+});
+
+test("the last repo picked without a space comes back when no tab or menu says where", () => {
+  const pre = getPreselection({ world, tab: null, last: { space: null, repo: "frontend", checkout: "new" } });
+  assert.deepEqual([pre.choice.space, pre.choice.repo], [null, "frontend"]);
+  assert.deepEqual([getPreselection({ world, tab: team("t5"), last: { space: null, repo: "frontend" } }).choice.space], ["sp2"]);
+});
+
+test("the repo a choice works in, and its main checkout", () => {
+  assert.equal(getChoiceRepo({ choice: { space: "sp2", repo: null, checkout: "new", type: "agent", machine: "local" }, spaceRepos: SPACE_REPOS }), "gh44-theme");
+  assert.equal(getChoiceRepo({ choice: { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" }, spaceRepos: [] }), "frontend");
+  assert.equal(getChoiceRepo({ choice: { space: "sp9", repo: null, checkout: "new", type: "agent", machine: "local" }, spaceRepos: [] }), "auto");
+  assert.equal(getRepoMain({ repo: "gh44-theme", spaceRepos: SPACE_REPOS }), "/c/gh44-theme");
+  assert.equal(getRepoMain({ repo: "frontend", spaceRepos: [], listed: LISTED, reposFolder: "~/Code", userHome: "/Users/g" }), "/Users/g/Code/Join/frontend");
+  assert.equal(getRepoMain({ repo: "auto", spaceRepos: SPACE_REPOS }), null);
+});
+
+test("checkout: new, the space's current one, the main checkout, the repo's other worktrees; a child's lead's", () => {
+  const sp2 = world.spaces[1];
+  const choice = { space: "sp2", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const worktrees = [
+    { folder: "/w/gh44-theme/round-3", branch: "round-3", space: "sp2" },
+    { folder: "/w/gh44-theme/fonts", branch: "fonts", space: null },
+    { folder: "/w/gh44-theme/icons", branch: "icons", space: "spX" },
+  ];
+  const options = getCheckoutOptions({ choice, space: sp2, repo: "gh44-theme", spaceRepos: SPACE_REPOS, worktrees });
+  assert.deepEqual(options.map((o) => [o.value, o.label, o.hint ?? ""]), [
+    ["new", "+ new worktree", ""], ["current", "round-3 (current)", ""], ["main", "main checkout", ""],
+    ["wt:/w/gh44-theme/fonts", "fonts", ""], ["wt:/w/gh44-theme/icons", "icons", "open"],
+  ]);
+  const child = getCheckoutOptions({ choice: { ...choice, type: "child" }, space: sp2, repo: "auto", spaceRepos: [], worktrees, isChild: true });
+  assert.deepEqual(child.map((o) => o.label), ["+ new worktree", "lead's checkout"]);
+  assert.equal(fitCheckout({ checkout: "wt:/gone", options }), "new");
+  assert.equal(fitCheckout({ checkout: "main", options }), "main");
+});
+
+test("type: a child of any lead on this computer, the offered one first", () => {
+  const leads = getLeadChoices({ world, offered: "t1" });
+  assert.deepEqual(leads, [{ id: "t1", name: "Omnia redesign" }]);
+  const choice = { space: "sp1", repo: null, checkout: "new", type: "child", machine: "local" };
+  assert.equal(getTypeValue({ choice, lead: "t1" }), "child:t1");
+  assert.equal(getTypeValue({ choice: { ...choice, type: "lead" }, lead: "t1" }), "lead");
+  assert.deepEqual(readTypeValue("child:t1"), { type: "child", lead: "t1" });
+  assert.deepEqual(readTypeValue("agent"), { type: "agent", lead: null });
+});
+
+test("a machine pick keeps a space there, else a new space; this computer keeps a local space", () => {
+  const choice = { space: "sp1", repo: null, checkout: "new", type: "agent", machine: "local" };
+  assert.deepEqual(pickMachine({ world, choice, machine: "mini" }), { ...choice, space: null, machine: "mini" });
+  assert.deepEqual(pickMachine({ world, choice, machine: "local" }), choice);
+  assert.deepEqual(pickMachine({ world, choice: { ...choice, space: "sp3", machine: "mini" }, machine: "mini" }).space, "sp3");
+});
+
+test("a new worktree's branch: typed and cleaned, a ticket's, a PR's, else named from the words", () => {
+  assert.equal(cleanBranch("  my new feature!! "), "my-new-feature");
+  assert.equal(cleanBranch("feat/THU-12 fix"), "feat/THU-12-fix");
+  assert.equal(cleanBranch("/-x-/"), "x");
+  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448 created by", isChild: false }), "THU-5448");
+  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448", isChild: true }), "thu-5448");
+  assert.equal(getSuggestedWorktree({ text: "Fix the login", isChild: false }), "");
+  assert.equal(getBranchPlaceholder({ text: "Fix the login redirect", repo: "auto", isChild: false }), "fix-the-login-redirect");
+  assert.equal(getBranchPlaceholder({ text: "https://github.com/o/web/pull/51", repo: "web", isChild: false }), "PR #51's branch");
+  assert.equal(getBranchPlaceholder({ text: "https://github.com/o/web/pull/51", repo: "api", isChild: false }), "branch (auto)");
+  assert.equal(getBranchPlaceholder({ text: "", repo: "auto", isChild: false }), "branch (auto)");
+});
+
+test("# lists the repo's PRs and issues by number or title, and a bare #number it does not have", () => {
+  const items = [
+    { kind: "pr", value: "https://github.com/o/web/pull/171", title: "Layout recipe", number: 171 },
+    { kind: "issue", value: "https://github.com/o/web/issues/52", title: "Lost the repo picker", number: 52 },
+  ];
+  assert.deepEqual(getLinkMatches({ items, typed: "171", limit: 6 }).map((i) => i.value), ["https://github.com/o/web/pull/171"]);
+  assert.deepEqual(getLinkMatches({ items, typed: "17", limit: 6 }).map((i) => i.value), ["https://github.com/o/web/pull/171", "17"]);
+  assert.deepEqual(getLinkMatches({ items, typed: "lost", limit: 6 }).map((i) => i.number), [52]);
+  assert.deepEqual(getLinkMatches({ items, typed: "9", limit: 6 }), [{ kind: "number", value: "9", title: "" }]);
+  assert.equal(getLinkMatches({ items, typed: "", limit: 6 }).length, 2);
+});
+
+test("each open space's repo from git, and a repo's worktrees with their spaces", () => {
+  const stdout = "/c/omnia\t/c/omnia/.git\n\n/w/omnia/v2\t/c/omnia/.git\n";
+  assert.deepEqual(readSpaceRepos({ spaces: [{ id: "a", folder: "/c/omnia" }, { id: "b", folder: "/tmp" }, { id: "c", folder: "/w/omnia/v2" }], stdout }), [
+    { space: "a", repo: "omnia", main: "/c/omnia", isWorktree: false },
+    { space: "c", repo: "omnia", main: "/c/omnia", isWorktree: true },
+  ]);
+  assert.deepEqual(withWorktreeSpaces({ worktrees: [{ folder: "/w/omnia/v2", branch: "v2" }], spaces: [{ id: "c", folder: "/w/omnia/v2/" }] }), [
+    { folder: "/w/omnia/v2", branch: "v2", space: "c" },
+  ]);
 });
 
 test("names: the prompt's first words, an hc name, a branch, a nonce", () => {
@@ -115,6 +251,37 @@ test("a child: omnia-child from its lead, in the lead's folder or a new worktree
   ]);
   const fresh = getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "new", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3" });
   assert.deepEqual(fresh.args.slice(0, 3), ["--worktree", "/w/omnia-v2", "fix-the-tests"]);
+});
+
+test("a repo start runs the New agent box's plan: main checkout, a worktree, a typed branch, a PR, a ticket on Auto", () => {
+  const agent = { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" };
+  const plan = (choice, extra = {}) => getStartPlan({ text: "Fix the login", choice, space: null, lead: null, nonce: "n1", ...extra });
+  assert.deepEqual(plan(agent).args, ["--repo", "frontend"]);
+  assert.deepEqual(plan(agent, { branch: "my login fix" }).args, ["--repo", "frontend", "--branch", "my-login-fix"]);
+  assert.deepEqual(plan({ ...agent, checkout: "main" }).args, ["--repo", "frontend", "--no-worktree"]);
+  // The main checkout open as a space: a tab there.
+  const open = plan({ ...agent, space: "sp1", repo: null, checkout: "main" }, { space: SP1, spaceRepos: SPACE_REPOS });
+  assert.deepEqual([open.kind, open.kind === "tab" ? open.space : null], ["tab", "sp1"]);
+  const worktrees = [{ folder: "/w/frontend/fonts", branch: "fonts", space: null }, { folder: "/w/frontend/v2", branch: "v2", space: "sp2" }];
+  assert.deepEqual(plan({ ...agent, checkout: "wt:/w/frontend/fonts" }, { worktrees }).args, ["--repo", "frontend", "--branch", "fonts"]);
+  const openWt = plan({ ...agent, checkout: "wt:/w/frontend/v2" }, { worktrees });
+  assert.deepEqual([openWt.kind, openWt.kind === "tab" ? openWt.space : null], ["tab", "sp2"]);
+  const pr = getStartPlan({ text: "Review https://github.com/o/frontend/pull/51", choice: agent, space: null, lead: null, nonce: "n1" });
+  assert.deepEqual(pr.kind === "work" ? pr.args : null, ["--repo", "frontend", "--pr", "51"]);
+  const ticket = getStartPlan({ text: "THU-12", choice: { ...agent, repo: null }, space: null, lead: null, nonce: "n1" });
+  assert.deepEqual(ticket.kind === "work" ? ticket.args : null, ["--repo", "auto", "--branch", "THU-12", "--linear", "THU-12"]);
+  const lead = plan({ ...agent, type: "lead" }, { brief: "B" });
+  assert.deepEqual(lead.kind === "work" ? lead.args : null, ["--repo", "frontend", "--lead"]);
+});
+
+test("a child: the repo's main checkout or worktree (--folder), a typed branch or the ticket's for a new worktree", () => {
+  const child = { space: "sp1", repo: null, checkout: "main", type: "child", machine: "local" };
+  const plan = (choice, extra = {}) => getStartPlan({ text: "Fix THU-9 now", choice, space: SP1, lead: LEAD, nonce: "n1", spaceRepos: SPACE_REPOS, ...extra });
+  assert.deepEqual(plan(child).args.slice(0, 2), ["--folder", "/c/gh44-omnia"]);
+  assert.deepEqual(plan({ ...child, checkout: "wt:/w/x" }).args.slice(0, 2), ["--folder", "/w/x"]);
+  assert.deepEqual(plan({ ...child, checkout: "new" }).args.slice(0, 3), ["--worktree", "/c/gh44-omnia", "thu-9"]);
+  assert.deepEqual(plan({ ...child, checkout: "new" }, { branch: "Own name" }).args.slice(0, 3), ["--worktree", "/c/gh44-omnia", "Own-name"]);
+  assert.equal(plan({ ...child, checkout: "current" }).args[0], "--name");
 });
 
 test("the current checkout opens a tab in that space; another machine a tab there or a new space", () => {
@@ -170,10 +337,11 @@ test("recents: the first line, newest first, no repeats, at most five; chips sho
   assert.equal(getRecentText("/gh44-learn tidy"), "/gh44-learn tidy ");
 });
 
-test("/ and @ open their pickers at the cursor; # stays text; a pick replaces the word", () => {
+test("/ @ and # open their pickers at the cursor; a pick replaces the word", () => {
   assert.deepEqual(getPickerQuery({ text: "run /gh44-le", cursor: 12 }), { trigger: "/", start: 4, typed: "gh44-le" });
   assert.deepEqual(getPickerQuery({ text: "see @src/ma", cursor: 11 }), { trigger: "@", start: 4, typed: "src/ma" });
-  assert.equal(getPickerQuery({ text: "fix #171", cursor: 8 }), null);
+  assert.deepEqual(getPickerQuery({ text: "fix #171", cursor: 8 }), { trigger: "#", start: 4, typed: "171" });
+  assert.equal(getPickerQuery({ text: "# heading", cursor: 9 }), null);
   assert.equal(getPickerQuery({ text: "a/b", cursor: 3 }), null);
   const picked = insertPick({ text: "run /gh44-le now", cursor: 12, query: { trigger: "/", start: 4 }, value: "gh44-learn" });
   assert.deepEqual(picked, { text: "run /gh44-learn now", cursor: 16 });

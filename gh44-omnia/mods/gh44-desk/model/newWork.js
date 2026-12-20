@@ -1,12 +1,20 @@
 // Pure, so tests/ can load it.
 // New work (03 §2.5 and §4.8, desk.js renderNewWork, newWork, startNew): one field, then a sentence
-// "Start in [space] on [checkout] as [type] on [machine]". This module picks what the dialog shows
+// "Start in [where] on [checkout] as [type] on [machine]". This module picks what the dialog shows
 // when it opens (preselection), the sentence's options, and what Start runs: omnia-work, omnia-child
 // (both tagged omnia.start=<nonce>, 05 Q25), or Herdr's tab.new and space.new where the CLIs do not
 // reach (a space's current checkout, another machine). It also finds the agent a start made.
-import { getQuickName, getWorkPromptArgs } from "../lib/agents/newAgent.js";
+// Round 6 brings back what the New agent box (gh44-agents) had: [where] is a repo or an open space,
+// searched (Auto, Recent, Open spaces, each machine's spaces, the repos folder); [checkout] lists
+// the repo's main checkout and existing worktrees, and a new worktree takes a branch name typed in
+// place (a ticket in the task fills it); # in the field lists the repo's open PRs and issues (gh).
+// What a repo start runs is the box's own plan (lib/agents/newAgent.js getStartPlan).
+import {
+  getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getSuggestedBranch, getRepoGroups, getRepoFolder,
+  AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, PR, toWorktreeValue, readWorktreeValue,
+} from "../lib/agents/newAgent.js";
 import { getLeadPrompt } from "../lib/agents/leads.js";
-import { getTriggerQuery } from "../lib/agents/triggers.js";
+import { getTriggerQuery, getTriggerMatches } from "../lib/agents/triggers.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
 
@@ -26,10 +34,35 @@ export const NEW_WORK_COPY = {
   thisComputer: "this computer",
   agent: "an agent",
   lead: "a lead",
+  auto: "Auto",
+  autoHint: "Claude picks",
+  newSpace: "a new space",
+  mainCheckout: "main checkout",
+  leadCheckout: "lead's checkout",
+  openSpaces: "Open spaces",
+  searchWhere: "Search repos and spaces",
+  searchType: "Search leads",
+  noMatch: "No match",
+  branchAuto: "branch (auto)",
+  branchTip: "The new worktree's branch: empty names it for you",
+  open: "open",
+  linksLoading: "Loading PRs and issues…",
+  linksFailed: "gh could not list them: type #number",
+  linksNone: "No open PRs or issues",
+  linksNoRepo: "Pick a repo for # PRs and issues",
 };
 
 const NW_TYPES = ["agent", "lead", "child"];
-const NW_CHECKOUTS = ["new", "current"];
+// The checkout picks: a new worktree, the picked space's own checkout (a child: its lead's), the
+// repo's main checkout, or one of its worktrees (wt:<folder>).
+export const CURRENT_CHECKOUT = "current";
+const NW_CHECKOUTS = [NEW_WORKTREE, CURRENT_CHECKOUT, MAIN_CHECKOUT];
+// The [where] values: Auto, an open space, a repo by name, a new space on another machine.
+const WHERE_SPACE = "space:";
+const WHERE_REPO = "repo:";
+const WHERE_NEW = "new:";
+// The type values that pick a lead: child:<address>.
+const TYPE_CHILD = "child:";
 // Labels Desk puts on an agent it starts: the start's nonce (how Desk finds it, Q25) and its name
 // (team.js reads omnia.name first, so the tab is named from the prompt at once).
 export const START_LABEL = "omnia.start";
@@ -41,6 +74,8 @@ export const RECENT_MAX = 5;
 const RECENT_SHOWN = 2;
 // A recent chip holds the first line, cut to this many characters.
 const RECENT_CHARS = 60;
+// [where] picks the menu's Recent group keeps.
+export const RECENT_WHERE_MAX = 4;
 // The comp's Recent chips, for the demo world.
 export const DEMO_RECENT = ["/gh44-address-review #171", "/gh44-learn tidy"];
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).
@@ -48,14 +83,19 @@ const HC_NAME_MAX = 32;
 // A branch named from the task's first words, as omnia-work's branch_from_task does.
 const BRANCH_WORDS = 5;
 const BRANCH_MAX = 40;
+// A typed branch name: git's forbidden characters and runs go to "-".
+const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
 const URL = /https?:\/\/\S+/g;
 
 /**
- * @typedef {{ space: string | null, checkout: string, type: string, machine: string }} NwChoice
- * @typedef {{ value: string, label: string }} NwOption
+ * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string }} NwChoice
+ * @typedef {{ value: string, label: string, hint?: string, icon?: string }} NwOption
+ * @typedef {{ title: string | null, options: NwOption[] }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
  * @typedef {{ id: string, name: string, folder?: string | null, branch?: string | null, machine?: string | null }} NwSpace
  * @typedef {{ id: string, name: string, cwd: string | null, space: string | null }} NwLead
+ * @typedef {import("../lib/agents/newAgent.js").SpaceRepo} SpaceRepo
+ * @typedef {{ folder: string, branch: string, space: string | null }} NwWorktree
  * @typedef {{ kind: "work", args: string[], tail: string[], labels: Record<string, string>, command: "omnia-work" }
  *   | { kind: "child", lead: string, cwd: string | null, args: string[], tail: string[], labels: Record<string, string>, command: "omnia-child" }
  *   | { kind: "tab", space: string, name: string, task: string, labels: Record<string, string> }
@@ -76,8 +116,8 @@ export const getTabLead = ({ world, tab }) => {
 
 // What the dialog shows when it opens (desk.js newWork). A lead from a lead's menu preselects "a
 // child of" it; a space from a space's menu preselects that space; else the shown tab's space, else
-// the last pick. The shown tab's lead is offered as the child option either way. Defaults from
-// Settings › New work (6.2) fill a type or checkout that is not set.
+// the last pick (a space, or a repo picked without one). The shown tab's lead is offered as the child
+// option either way. Defaults from Settings › New work (6.2) fill a type or checkout that is not set.
 /**
  * @param {{ world: DeskWorld, tab: { kind: string, root?: string | null } | null, last: Partial<NwChoice> | null,
  *   lead?: string | null, space?: string | null, defaults?: { type?: string | null, checkout?: string | null } }} params
@@ -89,47 +129,197 @@ export const getPreselection = ({ world, tab, last, lead = null, space = null, d
   const leadId = lead && world.members.some((m) => m.id === lead) ? lead : null;
   const offered = leadId ?? getTabLead({ world, tab });
   const tabRoot = tab?.kind === "team" ? tab.root ?? null : null;
-  const pickedSpace = known(space)
-    ?? (leadId ? known(memberSpace(leadId)) : null)
-    ?? known(memberSpace(tabRoot))
-    ?? known(last?.space)
-    ?? world.spaces[0]?.id ?? null;
+  const contextSpace = known(space) ?? (leadId ? known(memberSpace(leadId)) : null) ?? known(memberSpace(tabRoot));
+  // The last repo picked without a space comes back when nothing else says where.
+  const lastRepo = !contextSpace && !known(last?.space) && typeof last?.repo === "string" && last.repo ? last.repo : null;
+  const pickedSpace = contextSpace ?? known(last?.space) ?? (lastRepo ? null : world.spaces[0]?.id ?? null);
   const defaultType = defaults.type && isType(defaults.type) && defaults.type !== "child" ? defaults.type : "agent";
   const type = leadId ? "child" : defaultType;
   const lastCheckout = last?.checkout && isCheckout(last.checkout) ? last.checkout : null;
-  const defaultCheckout = defaults.checkout && isCheckout(defaults.checkout) ? defaults.checkout : "new";
+  const defaultCheckout = defaults.checkout && isCheckout(defaults.checkout) ? defaults.checkout : NEW_WORKTREE;
   const machine = world.spaces.find((s) => s.id === pickedSpace)?.machine ?? LOCAL_MACHINE;
-  return { choice: { space: pickedSpace, checkout: lastCheckout ?? defaultCheckout, type, machine }, lead: offered };
+  return { choice: { space: pickedSpace, repo: lastRepo, checkout: lastCheckout ?? defaultCheckout, type, machine }, lead: offered };
 };
 
 // A new space pick brings its machine along (a space lives on one machine).
 /** @param {{ world: DeskWorld, choice: NwChoice, space: string }} params @returns {NwChoice} */
 export const pickSpace = ({ world, choice, space }) => ({
-  ...choice, space, machine: world.spaces.find((s) => s.id === space)?.machine ?? choice.machine,
+  ...choice, space, repo: null, machine: world.spaces.find((s) => s.id === space)?.machine ?? choice.machine,
 });
 
-// The sentence's options (desk.js renderNewWork).
-/** @param {{ spaces: NwSpace[] }} params @returns {NwOption[]} */
-export const getSpaceOptions = ({ spaces }) => spaces.map((s) => ({ value: s.id, label: s.name }));
+// ── [where]: a repo or a space ──
 
-/** @param {{ space: NwSpace | null }} params @returns {NwOption[]} */
-export const getCheckoutOptions = ({ space }) => [
-  { value: "new", label: NEW_WORK_COPY.newWorktree },
-  { value: "current", label: `${space?.branch || space?.name || "this folder"} (current)` },
-];
+// The [where] value of a choice: its space, else its repo, else a new space on another machine, else Auto.
+/** @param {NwChoice} choice */
+export const getWhereValue = (choice) => {
+  if (choice.space) return `${WHERE_SPACE}${choice.space}`;
+  if (choice.machine !== LOCAL_MACHINE) return `${WHERE_NEW}${choice.machine}`;
+  return choice.repo ? `${WHERE_REPO}${choice.repo}` : AUTO_REPO;
+};
 
-/** @param {{ leadName: string | null }} params @returns {NwOption[]} */
-export const getTypeOptions = ({ leadName }) => [
+// A [where] pick. A repo whose main checkout is an open space picks that space (it is the same
+// place, and its current checkout is offered). A local pick brings this computer along.
+/** @param {{ world: DeskWorld, choice: NwChoice, value: string, spaceRepos: SpaceRepo[] }} params @returns {NwChoice} */
+export const pickWhere = ({ world, choice, value, spaceRepos }) => {
+  if (value.startsWith(WHERE_SPACE)) return pickSpace({ world, choice, space: value.slice(WHERE_SPACE.length) });
+  if (value.startsWith(WHERE_NEW)) return { ...choice, space: null, repo: null, machine: value.slice(WHERE_NEW.length) };
+  if (value.startsWith(WHERE_REPO)) {
+    const repo = value.slice(WHERE_REPO.length);
+    const main = spaceRepos.find((s) => s.repo === repo && !s.isWorktree && world.spaces.some((x) => x.id === s.space));
+    if (main) return pickSpace({ world, choice, space: main.space });
+    return { ...choice, space: null, repo, machine: LOCAL_MACHINE };
+  }
+  return { ...choice, space: null, repo: null, machine: LOCAL_MACHINE };
+};
+
+// The repo a choice works in: its space's (null when the space is no repo, or not read yet), else
+// the picked one, else Auto.
+/** @param {{ choice: NwChoice, spaceRepos: SpaceRepo[] }} params @returns {string} */
+export const getChoiceRepo = ({ choice, spaceRepos }) => {
+  if (choice.space) return spaceRepos.find((s) => s.space === choice.space)?.repo ?? AUTO_REPO;
+  return choice.repo || AUTO_REPO;
+};
+
+// A repo's main checkout folder: an open space's, else its folder in the repos folder; null on
+// Auto or when unknown (omnia-work and omnia-child find it by name then).
+/** @param {{ repo: string, spaceRepos: SpaceRepo[], listed?: string[], reposFolder?: string | null, userHome?: string }} params @returns {string | null} */
+export const getRepoMain = ({ repo, spaceRepos, listed = [], reposFolder = null, userHome = "" }) => (
+  repo === AUTO_REPO ? null : getRepoFolder({ repo, spaceRepos, listed, reposFolder, userHome }));
+
+// The [where] label: the space's name, the repo, "a new space" on another machine, else Auto.
+/** @param {{ choice: NwChoice, spaces: NwSpace[] }} params */
+export const getWhereLabel = ({ choice, spaces }) => {
+  if (choice.space) return spaces.find((s) => s.id === choice.space)?.name ?? choice.space;
+  if (choice.machine !== LOCAL_MACHINE) return NEW_WORK_COPY.newSpace;
+  return choice.repo || NEW_WORK_COPY.auto;
+};
+
+// The [where] menu (the New agent box's repo menu, with spaces): Auto; the recent picks; this
+// computer's open spaces (a worktree's with its branch); each other machine's spaces after "a new
+// space" there; then the repos folder by folder, without the repos an open space already shows.
+/**
+ * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown }} params
+ * @returns {NwGroup[]}
+ */
+export const getWhereGroups = ({ spaces, spaceRepos, listed, recent }) => {
+  const local = spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE);
+  const repoOf = (/** @type {string} */ id) => spaceRepos.find((s) => s.space === id) ?? null;
+  /** @param {NwSpace} s @returns {NwOption} */
+  const spaceOption = (s) => {
+    const repo = repoOf(s.id);
+    const hint = repo?.isWorktree ? repo.repo : s.branch ?? "";
+    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "branch" : "folder" };
+  };
+  const shown = new Set(spaceRepos.filter((s) => !s.isWorktree && local.some((x) => x.id === s.space)).map((s) => s.repo));
+  const folders = getRepoGroups({ listed, spaceRepos: spaceRepos.filter((s) => local.some((x) => x.id === s.space)) })
+    .map((g) => ({ title: g.title, options: g.repos.filter((r) => !shown.has(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder" })) }))
+    .filter((g) => g.options.length > 0 && g.title !== NEW_WORK_COPY.openSpaces);
+  const machines = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))];
+  const remote = machines.map((m) => ({
+    title: m,
+    options: [
+      { value: `${WHERE_NEW}${m}`, label: NEW_WORK_COPY.newSpace, icon: "plus" },
+      ...spaces.filter((s) => s.machine === m).map((s) => ({ value: `${WHERE_SPACE}${s.id}`, label: s.name, hint: s.branch ?? "", icon: "server" })),
+    ],
+  }));
+  /** @type {NwGroup[]} */
+  const all = [
+    { title: null, options: [{ value: AUTO_REPO, label: NEW_WORK_COPY.auto, hint: NEW_WORK_COPY.autoHint, icon: "search" }] },
+    { title: NEW_WORK_COPY.openSpaces, options: local.map(spaceOption) },
+    ...remote,
+    ...folders,
+  ];
+  const byValue = new Map(all.flatMap((g) => g.options).map((o) => [o.value, o]));
+  // A recent repo whose main checkout is open shows as that space.
+  const mainSpace = new Map(spaceRepos.filter((s) => !s.isWorktree && local.some((x) => x.id === s.space)).map((s) => [`${WHERE_REPO}${s.repo}`, `${WHERE_SPACE}${s.space}`]));
+  const recentValues = [...new Set((Array.isArray(recent) ? recent : []).flatMap((v) => (typeof v === "string" ? [mainSpace.get(v) ?? v] : [])))];
+  const recentOptions = recentValues.flatMap((v) => (v !== AUTO_REPO && byValue.has(v) ? [/** @type {NwOption} */ (byValue.get(v))] : []))
+    .slice(0, RECENT_WHERE_MAX);
+  return [all[0], ...(recentOptions.length ? [{ title: NEW_WORK_COPY.recent, options: recentOptions }] : []), ...all.slice(1)].filter((g) => g.options.length > 0);
+};
+
+// A [where] pick first in the Recent group, no repeats; Auto is never recent.
+/** @param {{ recent: unknown, value: string }} params @returns {string[]} */
+export const addRecentWhere = ({ recent, value }) => {
+  const list = Array.isArray(recent) ? recent.filter((r) => typeof r === "string" && r && r !== value) : [];
+  return (value === AUTO_REPO ? list : [value, ...list]).slice(0, RECENT_WHERE_MAX * 2);
+};
+
+// A search over grouped options: a label or hint holding the words, in order; Recent goes, since
+// its rows show in their own groups too.
+/** @param {{ groups: NwGroup[], query: string }} params @returns {NwGroup[]} */
+export const filterGroups = ({ groups, query }) => {
+  const q = query.trim().toLowerCase();
+  if (!q) return groups;
+  return groups.filter((g) => g.title !== NEW_WORK_COPY.recent)
+    .map((g) => ({ ...g, options: g.options.filter((o) => `${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) }))
+    .filter((g) => g.options.length > 0);
+};
+
+// ── [checkout] ──
+
+// The checkout options (the New agent box's checkout pick): a new worktree; the picked space's own
+// checkout, or a child's lead's; the repo's main checkout where it is not that already; the repo's
+// other worktrees (an open one says so). Another machine has none: its space decides.
+/**
+ * @param {{ choice: NwChoice, space: NwSpace | null, repo: string, spaceRepos: SpaceRepo[], worktrees?: NwWorktree[], isChild?: boolean }} params
+ * @returns {NwOption[]}
+ */
+export const getCheckoutOptions = ({ choice, space, repo, spaceRepos, worktrees = [], isChild = false }) => {
+  const own = choice.space ? spaceRepos.find((s) => s.space === choice.space) ?? null : null;
+  const current = isChild
+    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.leadCheckout, icon: "branch" }]
+    : space ? [{ value: CURRENT_CHECKOUT, label: `${space.branch || space.name || "this folder"} (current)`, icon: "branch" }] : [];
+  const isMainShown = !isChild && Boolean(own) && !own?.isWorktree;
+  const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder" }];
+  const others = repo === AUTO_REPO ? [] : worktrees.filter((w) => isChild || w.space !== choice.space).map((w) => ({
+    value: toWorktreeValue(w.folder), label: w.branch, icon: "branch", ...(w.space ? { hint: NEW_WORK_COPY.open } : {}),
+  }));
+  return [{ value: NEW_WORKTREE, label: NEW_WORK_COPY.newWorktree, icon: "plus" }, ...current, ...main, ...others];
+};
+
+// A checkout that still fits its options, else a new worktree.
+/** @param {{ checkout: string, options: NwOption[] }} params */
+export const fitCheckout = ({ checkout, options }) => (options.some((o) => o.value === checkout) ? checkout : NEW_WORKTREE);
+
+// ── [type] ──
+
+// The type options: an agent, a lead, then a child of each lead on this computer (the offered one first).
+/** @param {{ leads: { id: string, name: string }[] }} params @returns {NwOption[]} */
+export const getTypeOptions = ({ leads }) => [
   { value: "agent", label: NEW_WORK_COPY.agent },
-  { value: "lead", label: NEW_WORK_COPY.lead },
-  ...(leadName ? [{ value: "child", label: `a child of ${leadName}` }] : []),
+  { value: "lead", label: NEW_WORK_COPY.lead, icon: "crown" },
+  ...leads.map((l) => ({ value: `${TYPE_CHILD}${l.id}`, label: `a child of ${l.name}`, icon: "indent" })),
 ];
+
+// The leads a child can join: this computer's, the offered one first.
+/** @param {{ world: DeskWorld, offered: string | null }} params @returns {{ id: string, name: string }[]} */
+export const getLeadChoices = ({ world, offered }) => {
+  const local = new Set(world.spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE).map((s) => s.id));
+  const leads = world.members.filter((m) => isLead({ members: world.members, id: m.id }) && (!m.space || local.has(m.space)));
+  return [...leads.filter((m) => m.id === offered), ...leads.filter((m) => m.id !== offered)].map((m) => ({ id: m.id, name: m.name }));
+};
+
+// The type value a choice shows: child:<lead> for a child.
+/** @param {{ choice: NwChoice, lead: string | null }} params */
+export const getTypeValue = ({ choice, lead }) => (choice.type === "child" && lead ? `${TYPE_CHILD}${lead}` : choice.type);
+
+// A type pick: its type and, for a child, its lead.
+/** @param {string} value @returns {{ type: string, lead: string | null }} */
+export const readTypeValue = (value) => (value.startsWith(TYPE_CHILD) ? { type: "child", lead: value.slice(TYPE_CHILD.length) } : { type: value, lead: null });
 
 // This computer, then every other machine a space lives on.
 /** @param {{ spaces: { machine?: string | null }[] }} params @returns {NwOption[]} */
 export const getMachineOptions = ({ spaces }) => {
   const others = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))];
-  return [{ value: LOCAL_MACHINE, label: NEW_WORK_COPY.thisComputer }, ...others.map((m) => ({ value: m, label: m }))];
+  return [{ value: LOCAL_MACHINE, label: NEW_WORK_COPY.thisComputer, icon: "laptop" }, ...others.map((m) => ({ value: m, label: m, icon: "server" }))];
+};
+
+// A machine pick: another machine keeps a space there, else a new space; this computer keeps a local space.
+/** @param {{ world: DeskWorld, choice: NwChoice, machine: string }} params @returns {NwChoice} */
+export const pickMachine = ({ world, choice, machine }) => {
+  const spaceMachine = world.spaces.find((s) => s.id === choice.space)?.machine ?? LOCAL_MACHINE;
+  return { ...choice, machine, space: choice.space && spaceMachine === machine ? choice.space : null, repo: machine === LOCAL_MACHINE ? choice.repo ?? null : null };
 };
 
 // The label of a value among options, or the value itself.
@@ -156,6 +346,24 @@ export const getBranchName = ({ text, fallback }) => {
   return words.slice(0, BRANCH_MAX).replace(/-+$/, "") || fallback;
 };
 
+// A typed branch name git takes: spaces and other characters to "-", no "-" or "/" at the ends.
+/** @param {string} typed */
+export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").replace(/-{2,}/g, "-").replace(/^[-/.]+|[-/.]+$/g, "");
+
+// The branch a new worktree's field fills in until you type in it: a ticket's ID in the task (as
+// the New agent box did; lowercase under a lead, as omnia-child names it); "" for none.
+/** @param {{ text: string, isChild: boolean }} params */
+export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
+
+// What an empty branch field says it will get: a PR's own branch (a link in the task to the picked
+// repo), else the name omnia-work makes from the words, else "branch (auto)".
+/** @param {{ text: string, repo: string, isChild: boolean }} params */
+export const getBranchPlaceholder = ({ text, repo, isChild }) => {
+  const pr = text.match(PR);
+  if (pr && !isChild && (repo === AUTO_REPO || repo === pr[1])) return `PR #${pr[2]}'s branch`;
+  return getBranchName({ text, fallback: NEW_WORK_COPY.branchAuto });
+};
+
 // A nonce for omnia.start: short, unique enough within a session, a valid label value.
 /** @param {{ now: number, salt: number }} params */
 export const getStartNonce = ({ now, salt }) => `n${now.toString(36)}${Math.abs(Math.floor(salt)).toString(36)}`;
@@ -168,28 +376,48 @@ export const getLabelArgs = (labels) => Object.entries(labels).flatMap(([k, v]) 
 /** @param {{ plan: { args: string[], tail: string[], labels: Record<string, string> }, hasLabels: boolean }} params */
 export const getCliArgs = ({ plan, hasLabels }) => [...plan.args, ...(hasLabels ? getLabelArgs(plan.labels) : []), ...plan.tail];
 
+// The checkout as the box's plan takes it: the main checkout, an existing worktree (with its open
+// space) or a new one (branch null: the PR's, the ticket's, else omnia-work names it).
+/** @param {{ checkout: string, branch: string | null, worktrees: NwWorktree[] }} params @returns {import("../lib/agents/newAgent.js").StartCheckout} */
+const getRepoCheckout = ({ checkout, branch, worktrees }) => {
+  const folder = readWorktreeValue(checkout);
+  const worktree = folder ? worktrees.find((w) => w.folder === folder) ?? null : null;
+  if (worktree) return { kind: "existing", branch: worktree.branch, space: worktree.space };
+  if (checkout === NEW_WORKTREE) return { kind: "new", branch: branch || null };
+  return { kind: "main" };
+};
+
 // What Start runs (desk.js startNew, 03 §2.5):
-// - a child: omnia-child as if from the lead's terminal, in the lead's folder (current) or a new
-//   worktree of its repo (new); it joins its lead's space and tab.
+// - a child: omnia-child as if from the lead's terminal, in the lead's folder (current), the repo's
+//   main checkout or a worktree of it (--folder), or a new worktree (--worktree, its branch typed,
+//   else the ticket's, else named from the words); it joins its lead's space and tab.
 // - another machine: a tab in the picked space when it lives there, else a new space there.
 // - the space's current checkout: a tab in that space.
-// - a new worktree: omnia-work on the space's folder (it finds the main checkout), --lead for a lead.
+// - else the New agent box's plan on the repo: a tab in the open space of the main checkout or a
+//   worktree, else omnia-work (--no-worktree, --branch, --pr for a PR link, --linear for a ticket on
+//   Auto), --lead for a lead.
 // A lead's first message is the lead brief with its topic; its words still name the branch.
 /**
- * @param {{ text: string, choice: NwChoice, space: NwSpace | null, lead: NwLead | null, nonce: string, brief?: string | null }} params
+ * @param {{ text: string, choice: NwChoice, space: NwSpace | null, lead: NwLead | null, nonce: string, brief?: string | null,
+ *   branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} params
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ text, choice, space, lead, nonce, brief = null }) => {
+export const getStartPlan = ({ text, choice, space, lead, nonce, brief = null, branch = null, spaceRepos = [], worktrees = [] }) => {
   const task = text.trim();
   const name = getStartName(task);
   const isLeadType = choice.type === "lead";
   const labels = { [START_LABEL]: nonce, [NAME_LABEL]: name, ...(isLeadType ? { [ROLE_LABEL]: LEAD_ROLE } : {}) };
+  const repo = getChoiceRepo({ choice, spaceRepos });
+  const typed = branch ? cleanBranch(branch) : "";
   if (choice.type === "child" && lead) {
-    const worktree = choice.checkout === "new" && lead.cwd ? ["--worktree", lead.cwd, getBranchName({ text: task, fallback: `work-${nonce}` })] : [];
+    const main = getRepoMain({ repo, spaceRepos }) ?? (repo === AUTO_REPO ? lead.cwd : null);
+    const newBranch = typed || getSuggestedWorktree({ text: task, isChild: true }) || getBranchName({ text: task, fallback: `work-${nonce}` });
+    const checkout = choice.checkout === CURRENT_CHECKOUT ? "lead" : choice.checkout;
+    const where = getChildArgs({ checkout, repo: repo === AUTO_REPO ? lead.cwd ?? "" : repo, mainFolder: main, branch: newBranch }) ?? [];
     const hcName = getHcName(name);
     return {
       kind: "child", command: "omnia-child", lead: lead.id, cwd: lead.cwd,
-      args: [...worktree, ...(hcName ? ["--name", hcName] : [])], tail: ["--", task], labels: { [START_LABEL]: nonce, [NAME_LABEL]: name },
+      args: [...where, ...(hcName ? ["--name", hcName] : [])], tail: ["--", task], labels: { [START_LABEL]: nonce, [NAME_LABEL]: name },
     };
   }
   const first = isLeadType ? getLeadPrompt({ task, brief }) : task;
@@ -198,12 +426,24 @@ export const getStartPlan = ({ text, choice, space, lead, nonce, brief = null })
     if (space && spaceMachine === choice.machine) return { kind: "tab", space: space.id, name, task: first, labels };
     return { kind: "space", machine: choice.machine, name, task: first, labels };
   }
-  if (choice.checkout === "current" && space && spaceMachine === LOCAL_MACHINE) return { kind: "tab", space: space.id, name, task: first, labels };
-  const repo = space?.folder || "auto";
-  return {
-    kind: "work", command: "omnia-work",
-    args: ["--repo", repo, ...(isLeadType ? ["--lead"] : [])], tail: getWorkPromptArgs({ first, task }), labels,
-  };
+  if (choice.checkout === CURRENT_CHECKOUT && space && spaceMachine === LOCAL_MACHINE) return { kind: "tab", space: space.id, name, task: first, labels };
+  // A space whose repo is not read (no git, or not yet): omnia-work on its folder.
+  const repoArg = repo === AUTO_REPO && space?.folder ? space.folder : repo;
+  const known = repoArg === repo ? spaceRepos : [];
+  const plan = getRepoStartPlan({
+    task, repo: repoArg, checkout: getRepoCheckout({ checkout: choice.checkout, branch: typed, worktrees }), isLead: isLeadType,
+    spaceRepos: known, ownSpace: choice.space,
+  });
+  switch (plan.kind) {
+    case "tab": return { kind: "tab", space: plan.space, name, task: first, labels };
+    case "work": return { kind: "work", command: "omnia-work", args: [...plan.args, ...(isLeadType ? ["--lead"] : [])], tail: getWorkPromptArgs({ first, task }), labels };
+    case "machine": return { kind: "space", machine: plan.machine, name, task: first, labels };
+    default: {
+      /** @type {never} */
+      const unknownPlan = plan;
+      throw new Error(`unknown repo plan: ${JSON.stringify(unknownPlan)}`);
+    }
+  }
 };
 
 // The brief's own name for this: one function that turns the dialog's choice into a start.
@@ -283,12 +523,25 @@ export const getShownRecent = ({ recent, isDemo }) => (isDemo ? DEMO_RECENT : (A
 /** @param {string} recent */
 export const getRecentText = (recent) => `${recent} `;
 
-// The / or @ word being typed at the cursor; # stays text (03 §2.5, decision X).
-/** @param {{ text: string, cursor: number }} params @returns {{ trigger: "/" | "@", start: number, typed: string } | null} */
+// The / @ or # word being typed at the cursor: / a skill, @ a file, # a PR or issue of the repo
+// (the New agent box's # list; round 6 brings it back over decision X).
+/** @param {{ text: string, cursor: number }} params @returns {{ trigger: "/" | "@" | "#", start: number, typed: string } | null} */
 export const getPickerQuery = ({ text, cursor }) => {
   const query = getTriggerQuery({ text, cursor });
-  if (!query || query.trigger === "#") return null;
+  if (!query) return null;
   return { trigger: query.trigger, start: query.start, typed: query.typed };
+};
+
+// The # rows for what is typed: the repo's open PRs and issues that match (number or title), and a
+// bare #number row when the list has no such number (gh could not list it, or it is closed).
+/**
+ * @param {{ items: import("../lib/agents/triggers.js").TriggerItem[], typed: string, limit: number }} params
+ * @returns {import("../lib/agents/triggers.js").TriggerItem[]}
+ */
+export const getLinkMatches = ({ items, typed, limit }) => {
+  const found = getTriggerMatches({ items, typed, limit });
+  const hasNumber = /^\d+$/.test(typed) && !found.some((i) => String(i.number) === typed);
+  return hasNumber ? [...found.slice(0, limit - 1), { kind: "number", value: typed, title: "" }] : found;
 };
 
 // A pick replaces the typed word (and any word characters right after the cursor) with the trigger
@@ -343,3 +596,48 @@ const DEMO_NAME_WORDS = 3;
 /** @param {string} text */
 export const getDemoHaikuName = (text) => text.toLowerCase().replace(/[^a-z0-9#\s-]/g, " ").split(/\s+/)
   .filter((w) => w && !DEMO_STOP_WORDS.includes(w) && !/^#|^\d+$/.test(w)).slice(0, DEMO_NAME_WORDS).join(" ") || "new work";
+
+// ── Where the lists come from ──
+
+// Each local space's repo from one shell line per folder, "<top level>\t<git common dir>" (empty:
+// no repo there). A worktree's top level is not its repo's main checkout.
+/** @param {{ spaces: { id: string, folder: string }[], stdout: string }} params @returns {SpaceRepo[]} */
+export const readSpaceRepos = ({ spaces, stdout }) => {
+  const lines = stdout.split("\n");
+  return spaces.flatMap((s, i) => {
+    const [top, common] = (lines[i] ?? "").split("\t").map((x) => (x ?? "").trim().replace(/\/+$/, ""));
+    if (!top || !common) return [];
+    const main = common.replace(/\/(\.git|\.bare)$/, "");
+    const repo = (main.split("/").pop() ?? "").replace(/\.git$/, "");
+    return repo ? [{ space: s.id, repo, main, isWorktree: top !== main }] : [];
+  });
+};
+
+// A repo's worktrees (lib readWorktreeList), each with the open space on its folder.
+/**
+ * @param {{ worktrees: { folder: string, branch: string }[], spaces: { id: string, folder?: string | null }[] }} params
+ * @returns {NwWorktree[]}
+ */
+export const withWorktreeSpaces = ({ worktrees, spaces }) => worktrees.map((w) => ({
+  ...w, space: spaces.find((s) => (s.folder ?? "").replace(/\/+$/, "") === w.folder.replace(/\/+$/, ""))?.id ?? null,
+}));
+
+// The demo world's repos folder, space repos, worktrees and # list (demo mode runs no git or gh).
+const DEMO_HOME = "/Users/demo";
+export const DEMO_REPOS_FOLDER = `${DEMO_HOME}/Code`;
+export const DEMO_LISTED = ["gh44-omnia", "gh44-theme", "gh44-brain", "herdr-mods", "join/frontend", "join/gateway", "join/jobs", "join/design-system"];
+/** @param {{ spaces: NwSpace[] }} params @returns {SpaceRepo[]} */
+export const getDemoSpaceRepos = ({ spaces }) => spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE).map((s) => ({
+  space: s.id, repo: s.name, main: `${DEMO_HOME}/Code/${s.name}`, isWorktree: Boolean(s.branch) && s.branch !== "main",
+}));
+/** @param {{ repo: string, spaceRepos: SpaceRepo[] }} params @returns {NwWorktree[]} */
+export const getDemoWorktrees = ({ repo, spaceRepos }) => {
+  const open = spaceRepos.filter((s) => s.repo === repo && s.isWorktree).map((s) => ({ folder: `${DEMO_HOME}/worktrees/${repo}/${s.space}`, branch: s.space, space: s.space }));
+  return [...open, { folder: `${DEMO_HOME}/worktrees/${repo}/round-6-polish`, branch: "round-6-polish", space: null }];
+};
+/** @param {string} repo @returns {import("../lib/agents/triggers.js").TriggerItem[]} */
+export const getDemoLinks = (repo) => [
+  { kind: "pr", value: `https://github.com/demo/${repo}/pull/171`, title: "Layout recipe review comments", number: 171, state: "open" },
+  { kind: "pr", value: `https://github.com/demo/${repo}/pull/168`, title: "State tokens for the sidebar", number: 168, state: "open" },
+  { kind: "issue", value: `https://github.com/demo/${repo}/issues/52`, title: "New work lost the repo picker", number: 52, state: "open" },
+];

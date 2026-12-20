@@ -2,7 +2,8 @@
 // one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
 import { run, checking, terminals } from "herdr";
-import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout } from "../model/tabs.js";
+import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout, setFocus } from "../model/tabs.js";
+import { getNextLayout, getMaximizeLayout } from "../model/deskLayout.js";
 import { getNextRight, isRightOpen } from "../model/right.js";
 import { getClosedTabText } from "../model/toasts.js";
 import { readStore, writeStore } from "./shared.js";
@@ -76,6 +77,31 @@ export const setActiveLayout = ({ layout }) => {
   if (!tab || tab.kind !== "team") return;
   writeTabs({ tabs: setTabLayout({ tabs: state.tabs, id: tab.id, layout }), active: state.active });
   syncCanvas();
+};
+
+// ⌘⇧L: the shown team tab's next layout (desk.js: Stage, Grid, Focus, round).
+export const cycleActiveLayout = () => {
+  const { tabs, active } = readTabs();
+  const tab = tabs.find((t) => t.id === active);
+  if (!tab || tab.kind !== "team") return;
+  setActiveLayout({ layout: getNextLayout(tab.layout) });
+};
+
+// A grid island: a click on its head gives its member the tab's focus (the focus line moves to it,
+// a rewrite), ⤢ (isMaximize) also takes the tab to Focus with that member on the stage, or back
+// from Focus. Live, a click hands the keyboard to the member's terminal block (pane.focus by
+// terminal reaches layout terminal blocks, 06 change 28); the stage's agent.focus for Focus comes
+// from the conductor when the stage island shows again.
+/** @param {{ id: string, isMaximize?: boolean }} params */
+export const focusGridMember = ({ id, isMaximize = false }) => {
+  const state = readTabs();
+  const tab = state.tabs.find((t) => t.id === state.active);
+  if (!tab || tab.kind !== "team") return;
+  const focused = setFocus({ tabs: state.tabs, id: tab.id, focus: id });
+  const tabs = isMaximize ? setTabLayout({ tabs: focused, id: tab.id, layout: getMaximizeLayout(tab) }) : focused;
+  writeTabs({ tabs, active: state.active });
+  syncCanvas();
+  if (!isMaximize && !isDemo() && !checking()) run("pane.focus", { terminal: id });
 };
 
 // Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.

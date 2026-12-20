@@ -10,8 +10,11 @@
 // - The no-tab shape keeps the stage island in the tree, hidden, with the empty desk shown.
 // - The tree is the live layout() with only #canvas replaced and the right island set from the
 //   store, so the sidebar, its size and other clicks stay as they are.
-import { run, checking, layout, focused, settings, terminals } from "herdr";
-import { getCanvasTree, getShapeKey, getStageBodyChild, replaceCanvas, findNode, isRightShown, NODE } from "../model/deskLayout.js";
+import { run, checking, layout, focused, settings, terminals, shared, appHome, readTextFile, writeTextFile } from "herdr";
+import {
+  getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown, getNestingDepth,
+  HOST_ARG_MAX_DEPTH, NODE,
+} from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getAppearance } from "../model/tokens.js";
@@ -24,7 +27,10 @@ const PENDING_WRITE_MS = 1000;
 /** @type {{ key: string, at: number } | null} */
 let lastWrite = null;
 
-/** @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[], isRightOpen: boolean, appearance: string, stageBody: string }} CanvasWish */
+/**
+ * @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[], isRightOpen: boolean,
+ *   appearance: string, stageBody: string, modes: Record<string, string>, isDemo: boolean }} CanvasWish
+ */
 
 // What the canvas should show now, from the store and the world (io/tabs.js readTabs' rule: tabs
 // whose team is gone drop out). Not imported from io/tabs.js, which imports this file.
@@ -35,18 +41,70 @@ export const readCanvasWish = () => {
   const state = getLiveTabs({ tabs: readStore("tabs"), active: readStore("active"), members: world.members, terminalIds });
   const tab = getActiveTab(state);
   const team = tab?.kind === "team" ? world.members.filter((m) => m.root === tab.root) : [];
+  const modes = /** @type {Record<string, string>} */ (readStore("modes"));
   return {
     tab,
     team,
     isRightOpen: isRightOpen(readStore("right")),
     appearance: getAppearance(settings()),
-    stageBody: getStageBodyChild({ tab, modes: /** @type {Record<string, string>} */ (readStore("modes")) }),
+    stageBody: getStageBodyChild({ tab, modes }),
+    modes,
+    isDemo: isDemo(),
   };
 };
 
 // The wish as one string: the tab row re-syncs when it changes (parts/conductor.js).
 /** @param {CanvasWish} wish */
-export const getWishKey = (wish) => `${getShapeKey({ canvas: getCanvasTree(wish), isRightOpen: wish.isRightOpen })}|${wish.stageBody}`;
+export const getWishKey = (wish) => {
+  const canvas = getCanvasTree(wish);
+  return `${getShapeKey({ canvas, isRightOpen: wish.isRightOpen })}|${JSON.stringify(getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }))}`;
+};
+
+// The stage island shows again (Grid or the empty desk → Stage or Focus): put the tab's stage
+// member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
+// pane, io/stage.js); in demo mode, the real agent the stage showed before it hid (06 change 37).
+/** @param {{ wish: CanvasWish }} params */
+const refocusStage = ({ wish }) => {
+  if (isDemo()) {
+    const before = readStore("stageAgent");
+    if (typeof before === "string" && before) run("agent.focus", { terminal: before });
+    return;
+  }
+  const id = wish.tab?.focus ?? wish.tab?.root ?? null;
+  const member = wish.team.find((m) => m.id === id);
+  if (!member) return;
+  run("agent.focus", { terminal: member.id });
+  if (member.pane) run("pane.focus", { pane: member.pane });
+};
+
+// Write the layout: layout.set (about 30 ms) when the tree fits a host argument, else the shown
+// layout's file (Grid is 2 levels too deep for `run`; a file write applies in about 107 ms and keeps
+// terminals and mod copies too, spike C9). onDone runs once the write was sent or landed.
+/** @param {{ next: any, onDone: () => void }} params */
+const writeLayout = ({ next, onDone }) => {
+  if (getNestingDepth({ layout: next }) <= HOST_ARG_MAX_DEPTH) {
+    run("layout.set", { layout: next });
+    onDone();
+    return;
+  }
+  void writeLayoutFile({ next, onDone });
+};
+
+/** @param {{ next: any, onDone: () => void }} params */
+const writeLayoutFile = async ({ next, onDone }) => {
+  const name = shared("layout");
+  if (typeof name !== "string" || !name) return;
+  const path = `${appHome()}/layouts/${name}.json`;
+  try {
+    const before = await readTextFile(path);
+    await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, before);
+    onDone();
+  } catch (error) {
+    // A stale snapshot (someone wrote the file meanwhile): the next sync tries again.
+    lastWrite = null;
+    console.log(`gh44-desk: could not write the ${name} layout: ${error}`);
+  }
+};
 
 // Bring the canvas in line with the store. Callers that change tabs, the right island or the
 // stage body call it at once; the tab row follows the store as a fallback. Sends nothing when the
@@ -70,11 +128,16 @@ export const syncCanvas = (_params = {}) => {
     const next = replaceCanvas({ layout: current, canvas, isRightOpen: wish.isRightOpen });
     if (!next) return;
     lastWrite = { key, at: now };
-    run("layout.set", { layout: next });
-    const before = readStore("stageAgent");
-    if (!isStageShownNow && isStageShown && isDemo() && typeof before === "string" && before) run("agent.focus", { terminal: before });
+    writeLayout({ next, onDone: () => {
+      if (!isStageShownNow && isStageShown) refocusStage({ wish });
+    } });
     return;
   }
-  const stageBodyNow = findNode(current, NODE.stageBody)?.active ?? NODE.term;
-  if (stageBodyNow !== wish.stageBody) run("layout.select", { stack: NODE.stageBody, child: wish.stageBody });
+  // Same shape: only the stacks move (the stage body, Grid's terminal or clean per member).
+  for (const { stack, child } of getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes })) {
+    const node = findNode(current, stack);
+    // A stack read back without `active` shows its first child.
+    const activeNow = node?.active ?? node?.children?.[0]?.id ?? null;
+    if (activeNow !== child) run("layout.select", { stack, child });
+  }
 };

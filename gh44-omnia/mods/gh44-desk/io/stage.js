@@ -17,7 +17,9 @@ export const putOnStage = ({ id }) => {
   const world = readWorld();
   const member = getMember({ world, id });
   if (!member) return { status: "unknown" };
-  const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id });
+  // A new tab opens in Settings › Layout for new tabs (slice 3.2); an open one keeps its layout.
+  const layout = /** @type {{ layout?: string }} */ (readStore("settings"))?.layout;
+  const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id, layout });
   writeStore({ name: "tabs", value: next.tabs });
   writeStore({ name: "active", value: next.active });
   // Opening an agent clears its not-seen dot (slice 2.2).

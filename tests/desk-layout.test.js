@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
+  getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
   TILES_STRIP_PX, TILES_COLUMN_PX, NODE,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
@@ -124,4 +125,142 @@ test("replacing the canvas keeps the rest of the layout and sets the right islan
 test("the layout file's canvas holds the nodes the conductor writes", () => {
   const ids = new Set(findNode(LAYOUT, "canvas").children.map((c) => c.id));
   for (const id of [NODE.stageIsland, NODE.tiles, NODE.empty]) assert.ok(ids.has(id), id);
+});
+
+// Slice 3.2: Grid and Focus.
+const bigTeam = [{ id: "t1", lead: null }, { id: "t3", lead: "t1" }, { id: "t2", lead: "t1" }, { id: "t4", lead: "t2" }, { id: "t5", lead: "t1" }];
+/** @param {any} tree */
+const rows = (tree) => tree.children.filter((c) => !c.hidden && c.id.startsWith("grid-row-"));
+/** @param {any} row */
+const cells = (row) => row.children.map((c) => c.id);
+
+test("grid columns: 2 beside the right island, 3 without it", () => {
+  assert.equal(getGridColumns({ isRightOpen: true }), 2);
+  assert.equal(getGridColumns({ isRightOpen: false }), 3);
+  assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: true }).columns, 2);
+  assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: false }).columns, 3);
+  assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: false }).hasTiles, false);
+});
+
+test("grid rows: one row stretches, later rows keep the column width with fillers", () => {
+  assert.deepEqual(getGridRows({ cells: ["a", "b"], columns: 3 }), [{ cells: ["a", "b"], fillers: 0 }]);
+  assert.deepEqual(getGridRows({ cells: ["a", "b", "c", "d", "e"], columns: 2 }), [
+    { cells: ["a", "b"], fillers: 0 }, { cells: ["c", "d"], fillers: 0 }, { cells: ["e"], fillers: 1 },
+  ]);
+  assert.deepEqual(getGridRows({ cells: ["a", "b", "c", "d"], columns: 3 }), [{ cells: ["a", "b", "c"], fillers: 0 }, { cells: ["d"], fillers: 2 }]);
+  assert.deepEqual(getGridRows({ cells: [], columns: 2 }), []);
+});
+
+test("the team in tree order: the lead, then each child followed by its own children", () => {
+  assert.deepEqual(getTeamOrder({ team: bigTeam, root: "t1" }), ["t1", "t3", "t2", "t4", "t5"]);
+  assert.deepEqual(getTeamOrder({ team: [{ id: "t9" }, { id: "t1" }], root: "t1" }), ["t1", "t9"], "a member the tree misses comes last");
+});
+
+test("grid, right island open: every member an island in 2 columns, the stage island hidden", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid" }), team: bigTeam, isRightOpen: true, isDemo: false });
+  assert.equal(tree.type, "column");
+  assert.equal(tree.gap, 8);
+  assert.deepEqual(rows(tree).map(cells), [["grid-t1", "grid-t3"], ["grid-t2", "grid-t4"], ["grid-t5", "grid-fill-2-0"]]);
+  assert.equal(findNode(tree, "stage-isl").hidden, true);
+  assert.equal(findNode(tree, "tiles").hidden, true);
+  assert.equal(findNode(tree, "empty").hidden, true);
+});
+
+test("grid, right island closed: 3 columns", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid" }), team: bigTeam, isRightOpen: false });
+  assert.deepEqual(rows(tree).map(cells), [["grid-t1", "grid-t3", "grid-t2"], ["grid-t4", "grid-t5", "grid-fill-1-0"]]);
+});
+
+test("a grid island: head, then the member's terminal and clean view; the focused one has the focus line", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid", focus: "t2" }), team: bigTeam, isRightOpen: true, modes: { t3: "clean" } });
+  const isl = findNode(tree, getGridIslandId("t2"));
+  assert.equal(isl.radius, 8);
+  assert.equal(isl.border.color, getTokens({ appearance: "dark" }).color.focusLine);
+  assert.equal(findNode(tree, "grid-t1").border.color, getTokens({ appearance: "dark" }).color.islandBorder);
+  assert.deepEqual(findNode(isl, "grid-t2-head").content, { mod: "gh44-desk", props: { part: "gridhead", member: "t2" } });
+  assert.equal(findNode(isl, "grid-t2-head").size.px, 40);
+  assert.deepEqual(findNode(isl, "grid-t2-term").content, { terminal: "t2" });
+  assert.deepEqual(findNode(isl, "grid-t2-clean").content, { mod: "gh44-desk", props: { part: "clean", member: "t2" } });
+  assert.equal(findNode(isl, "grid-t2-body").active, "grid-t2-term");
+  assert.equal(findNode(tree, "grid-t3-body").active, "grid-t3-clean");
+});
+
+test("demo grid islands draw the comp's session, never a terminal block (demo ids can match real terminals)", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid" }), team: bigTeam, isRightOpen: true, isDemo: true });
+  assert.deepEqual(findNode(tree, "grid-t4-term").content, { mod: "gh44-desk", props: { part: "term", member: "t4" } });
+  assert.ok(!JSON.stringify(tree).includes('"terminal"'));
+});
+
+test("grid with a diff: the stage island (showing the diff) is the first cell and no member has the focus line", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid", diff: { path: "a.js" } }), team: bigTeam, isRightOpen: true, stageBody: "diff" });
+  assert.deepEqual(cells(rows(tree)[0]), ["stage-isl", "grid-t1"]);
+  assert.equal(findNode(tree, "stage-isl").hidden, false);
+  assert.equal(findNode(tree, "stage-body").active, "diff");
+  assert.equal(tree.children.filter((c) => c.id === "stage-isl").length, 0, "the stage island sits in a row, not twice");
+  const line = getTokens({ appearance: "dark" }).color.islandBorder;
+  for (const m of bigTeam) assert.equal(findNode(tree, getGridIslandId(m.id)).border.color, line);
+});
+
+test("grid: a lone member gets one island", () => {
+  const tree = getCanvasTree({ tab: tab({ layout: "grid" }), team: [{ id: "t1" }], isRightOpen: true });
+  assert.deepEqual(rows(tree).map(cells), [["grid-t1"]]);
+});
+
+test("the grid's shape key: the focus and the right island change it, modes and Herdr's read-back do not", () => {
+  const key = ({ focus = "t1", isRightOpen = true, modes = {} } = {}) => getShapeKey({
+    canvas: getCanvasTree({ tab: tab({ layout: "grid", focus }), team: bigTeam, isRightOpen, modes }), isRightOpen,
+  });
+  const base = key();
+  assert.notEqual(key({ focus: "t2" }), base, "the focus line moves, so Grid rewrites");
+  assert.notEqual(key({ isRightOpen: false }), base);
+  assert.equal(key({ modes: { t2: "clean" } }), base, "a mode is a layout.select, not a rewrite");
+  const canvas = getCanvasTree({ tab: tab({ layout: "grid" }), team: bigTeam, isRightOpen: true });
+  const readBack = JSON.parse(JSON.stringify(canvas));
+  findNode(readBack, "grid-row-0").gap = 4;
+  findNode(readBack, "grid-t1-body").active = "grid-t1-clean";
+  assert.equal(getShapeKey({ canvas: readBack, isRightOpen: true }), getShapeKey({ canvas, isRightOpen: true }));
+  assert.notEqual(key(), getShapeKey({ canvas: getCanvasTree({ tab: tab(), team: bigTeam, isRightOpen: true }), isRightOpen: true }), "Stage and Grid differ");
+});
+
+test("stack selections: the stage body, and each grid island's terminal or clean view", () => {
+  const canvas = getCanvasTree({ tab: tab({ layout: "grid" }), team: bigTeam.slice(0, 2), isRightOpen: true });
+  assert.deepEqual(getStackSelections({ canvas, stageBody: "term", modes: { t3: "clean" } }), [
+    { stack: "stage-body", child: "term" },
+    { stack: "grid-t1-body", child: "grid-t1-term" },
+    { stack: "grid-t3-body", child: "grid-t3-clean" },
+  ]);
+  assert.deepEqual(getStackSelections({ canvas: getCanvasTree({ tab: tab(), team, isRightOpen: true }), stageBody: "clean" }), [{ stack: "stage-body", child: "clean" }]);
+});
+
+test("Focus: the stage alone, whatever the right island", () => {
+  for (const isRightOpen of [true, false]) {
+    const tree = getCanvasTree({ tab: tab({ layout: "focus" }), team: bigTeam, isRightOpen });
+    assert.deepEqual(shown(tree), ["stage-isl"]);
+    assert.equal(tree.type, "column");
+  }
+});
+
+test("⌘⇧L cycles Stage, Grid, Focus, round", () => {
+  assert.equal(getNextLayout("stage"), "grid");
+  assert.equal(getNextLayout("grid"), "focus");
+  assert.equal(getNextLayout("focus"), "stage");
+  assert.equal(getNextLayout(undefined), "grid");
+});
+
+test("⤢ goes to Focus and back to the layout before it", () => {
+  assert.equal(getMaximizeLayout({ layout: "stage" }), "focus");
+  assert.equal(getMaximizeLayout({ layout: "grid", prevLayout: "stage" }), "focus");
+  assert.equal(getMaximizeLayout({ layout: "focus", prevLayout: "grid" }), "grid");
+  assert.equal(getMaximizeLayout({ layout: "focus", prevLayout: "focus" }), "stage");
+  assert.equal(getMaximizeLayout({ layout: "focus" }), "stage");
+});
+
+test("nesting depth: Stage and Focus fit a host argument, Grid needs the file write", () => {
+  assert.equal(getNestingDepth({ a: [{ b: 1 }] }), 3);
+  assert.equal(getNestingDepth("x"), 0);
+  const depth = (t) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true }), isRightOpen: true }) });
+  assert.ok(depth(tab()) <= HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(tab({ layout: "focus" })) <= HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(null) <= HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(tab({ layout: "grid" })) > HOST_ARG_MAX_DEPTH);
 });

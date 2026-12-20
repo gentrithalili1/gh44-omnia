@@ -23,7 +23,7 @@ import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch, readTask } from "../io/task.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
+import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
@@ -157,14 +157,6 @@ const handleScene = (value) => {
   syncCanvas();
 };
 
-// ⌘⇧L: the next layout of the shown team tab (desk.js: Stage, Grid, Focus, round).
-const cycleLayout = () => {
-  const { tabs, active } = readTabs();
-  const tab = tabs.find((t) => t.id === active);
-  if (!tab || tab.kind !== "team") return;
-  setActiveLayout({ layout: TAB_LAYOUTS[(TAB_LAYOUTS.indexOf(tab.layout) + 1) % TAB_LAYOUTS.length] });
-};
-
 // Commands this part owns (commands.js). Unbuilt ones are dropped until their slice lands.
 /** @param {{ view: any, name: string, value: string | null, cx: any }} params */
 export const handleCommand = ({ name, value, cx }) => {
@@ -189,7 +181,7 @@ export const handleCommand = ({ name, value, cx }) => {
       if (RIGHT_KINDS.includes(name)) toggleRight({ pick: name });
       return;
     case "cycleLayout":
-      cycleLayout();
+      cycleActiveLayout();
       return;
     case "new":
       openNewWork(parseNewWorkValue(value));

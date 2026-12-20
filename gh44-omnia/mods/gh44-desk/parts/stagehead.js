@@ -11,6 +11,7 @@ import { glyph } from "../ui/glyphs.js";
 import { isLead } from "../model/team.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
+import { getMaximizeLayout } from "../model/deskLayout.js";
 import { getStagePlace, getChildrenText, getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
@@ -47,11 +48,12 @@ const readContextText = ({ view, m }) => {
   return view.context?.id === m.id ? getContextText(view.context.tokens) : null;
 };
 
-// Read the stage member's context size now (on a member change, and every 10s).
-/** @param {{ view: any, cx: any }} params */
-const refreshContext = async ({ view, cx }) => {
+// Read the head member's context size now (on a member change, and every 10s). readMember: the
+// member this head shows (the stage member here, a grid island's member in parts/gridhead.js).
+/** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
+const refreshContext = async ({ view, cx, readMember }) => {
   if (checking() || isDemo() || view.isReadingContext) return;
-  const m = readStageMember({ world: readWorld() });
+  const m = readMember();
   if (!m) return;
   view.isReadingContext = true;
   try {
@@ -65,28 +67,30 @@ const refreshContext = async ({ view, cx }) => {
 };
 
 // "child of <lead>" with the lead as a link that puts it on the stage.
-/** @param {{ ui: Ui, lead: DeskMember }} params */
-const leadLink = ({ ui, lead }) => {
-  const id = "stagehead-lead";
+/** @param {{ ui: Ui, lead: DeskMember, idPrefix: string }} params */
+const leadLink = ({ ui, lead, idPrefix }) => {
+  const id = `${idPrefix}-lead`;
   const isHover = isHovered({ ui, id });
   return trackHover(div().id(id).flex_none().cursor_pointer().underline().text_color(isHover ? ui.c.text : ui.c.textMuted).child(lead.name)
     .tooltip(`Show ${lead.label} on the stage`)
     .on_click((_e, cx) => {
+      // A grid head under it takes clicks too (parts/gridhead.js).
+      cx.stop_propagation();
       putOnStage({ id: lead.id });
       cx.notify();
     }), { ui, id });
 };
 
 // The place line: "child of <lead>" or "n children" or "agent", then · branch · context.
-/** @param {{ ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, contextText: string | null }} params */
-const placeLine = ({ ui, world, m, contextText }) => {
+/** @param {{ ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, contextText: string | null, idPrefix: string }} params */
+const placeLine = ({ ui, world, m, contextText, idPrefix }) => {
   const { tokens, c } = ui;
   const place = getStagePlace({ members: world.members, id: m.id });
   const lead = place.kind === "child" ? getMember({ world, id: place.lead }) : null;
   const dot = () => div().flex_none().child("·");
   return h_flex().flex_shrink(1).min_w(0).items_center().gap(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle)
     .whitespace_nowrap().overflow_hidden()
-    .when(lead !== null, (el) => el.child(div().flex_none().child("child of")).child(leadLink({ ui, lead: /** @type {DeskMember} */ (lead) })))
+    .when(lead !== null, (el) => el.child(div().flex_none().child("child of")).child(leadLink({ ui, lead: /** @type {DeskMember} */ (lead), idPrefix })))
     .when(place.kind === "lead", (el) => el.child(div().flex_none().child(getChildrenText(place.kind === "lead" ? place.n : 0))))
     .when(place.kind === "agent", (el) => el.child(div().flex_none().child("agent")))
     .when(Boolean(m.branch), (el) => el.child(dot()).child(div().min_w(0).truncate().font_family(ui.mono).child(m.branch ?? "")))
@@ -106,8 +110,51 @@ const handleMaximize = () => {
   const { tabs, active } = readTabs();
   const tab = tabs.find((t) => t.id === active);
   if (!tab || tab.kind !== "team") return;
-  const back = tab.prevLayout && tab.prevLayout !== "focus" ? tab.prevLayout : "stage";
-  setActiveLayout({ layout: tab.layout === "focus" ? back : "focus" });
+  setActiveLayout({ layout: getMaximizeLayout(tab) });
+};
+
+// The head's root: island color, and it notes when its island is narrower than the comp's 560px.
+/** @param {{ view: any, ui: Ui, id: string }} params */
+export const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.island)
+  .on_size_change(({ width }, cx) => {
+    // Window points → layout units (spike 0.3).
+    const zoom = Number(settings()?.zoom ?? 1) || 1;
+    const isNarrow = width / zoom < NARROW_HEAD_W;
+    if (isNarrow === view.isNarrow) return;
+    view.isNarrow = isNarrow;
+    cx.notify();
+  });
+
+// A member's island head (desk.js island): glyph, `n · name`, Lead mark, place line, the Terminal /
+// Clean switch and ⤢. The stage head and every grid island head draw it; idPrefix keeps their ids
+// apart, onMaximize is ⤢.
+/**
+ * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
+ *   readMember: () => DeskMember | null, onMaximize: () => void }} params
+ */
+export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize }) => {
+  const { tokens, c } = ui;
+  if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
+    view.contextFor = m.id;
+    view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
+  }
+  const isNarrow = view.isNarrow === true;
+  const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
+  return islandHead({ id: idPrefix, ui, children: [
+    glyph({ id: `${idPrefix}-glyph`, state: m.state, tokens, motion: ui.motion, isLabelled: true }),
+    div().flex_shrink(1).min_w(0).max_w(tokens.size.tabMaxW * 2).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(m.label),
+    ...(isLead({ members: world.members, id: m.id }) ? [tag({ ui, label: "Lead", tone: "lead" })] : []),
+    ...(isNarrow ? [] : [placeLine({ ui, world, m, contextText: readContextText({ view, m }), idPrefix })]),
+    div().flex_1().min_w(tokens.space.s3),
+    seg({ id: `${idPrefix}-mode`, ui, options: MODES, value: mode, isLabelShown: !isNarrow, onChange: (value, cx) => {
+      cx.stop_propagation();
+      handleMode({ id: m.id, mode: value });
+    } }),
+    iconButton({ id: `${idPrefix}-max`, ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⇧L", onClick: (cx) => {
+      cx.stop_propagation();
+      onMaximize();
+    } }),
+  ] });
 };
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -115,40 +162,24 @@ export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const world = readWorld();
   const m = readStageMember({ world });
-  const root = v_flex().id("stagehead-root").size_full().bg(c.island)
-    .on_size_change(({ width }, cx) => {
-      // Window points → layout units (spike 0.3).
-      const zoom = Number(settings()?.zoom ?? 1) || 1;
-      const isNarrow = width / zoom < NARROW_HEAD_W;
-      if (isNarrow === view.isNarrow) return;
-      view.isNarrow = isNarrow;
-      cx.notify();
-    });
+  const root = headRoot({ view, ui, id: "stagehead-root" });
   if (!m) {
     return root.child(islandHead({ id: "stagehead", ui, children: [
       div().text_size(tokens.type.base).text_color(c.textSubtle).child("Pick an agent in the sidebar to put it on the stage."),
     ] }));
   }
-  if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
-    view.contextFor = m.id;
-    view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx }));
-  }
-  const isNarrow = view.isNarrow === true;
-  const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
-  return root.child(islandHead({ id: "stagehead", ui, children: [
-    glyph({ id: "stagehead-glyph", state: m.state, tokens, motion: ui.motion, isLabelled: true }),
-    div().flex_shrink(1).min_w(0).max_w(tokens.size.tabMaxW * 2).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(m.label),
-    ...(isLead({ members: world.members, id: m.id }) ? [tag({ ui, label: "Lead", tone: "lead" })] : []),
-    ...(isNarrow ? [] : [placeLine({ ui, world, m, contextText: readContextText({ view, m }) })]),
-    div().flex_1().min_w(tokens.space.s3),
-    seg({ id: "stagehead-mode", ui, options: MODES, value: mode, isLabelShown: !isNarrow, onChange: (value) => handleMode({ id: m.id, mode: value }) }),
-    iconButton({ id: "stagehead-max", ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⇧L", onClick: handleMaximize }),
-  ] }));
+  return root.child(memberHead({ view, ui, world, m, idPrefix: "stagehead", readMember: () => readStageMember({ world: readWorld() }), onMaximize: handleMaximize }));
 };
 
 // The head reads its member's context size every 10s (live only).
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
   if (checking()) return;
-  cx.timer.every(CONTEXT_MS, (cx) => void refreshContext({ view, cx }));
+  startContextReads({ view, cx, readMember: () => readStageMember({ world: readWorld() }) });
+};
+
+/** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
+export const startContextReads = ({ view, cx, readMember }) => {
+  if (checking()) return;
+  cx.timer.every(CONTEXT_MS, (cx) => void refreshContext({ view, cx, readMember }));
 };

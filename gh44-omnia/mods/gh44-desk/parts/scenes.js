@@ -105,6 +105,29 @@ const stageChild = (tools) => {
   tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t43" }).tabs });
 };
 
+// Slice 3.2: the same team in Grid, the right island open: 2 columns, every member an island, the
+// lead's island with the focus line.
+/** @param {SceneTools} tools */
+const grid2 = (tools) => {
+  stageStrip(tools);
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41", layout: "grid" }).tabs });
+};
+
+// Slice 3.2: Grid with the right island closed: 3 columns.
+/** @param {SceneTools} tools */
+const grid3 = (tools) => {
+  grid2(tools);
+  tools.writeStore({ name: "right", value: "closed" });
+  tools.run("layout.hide", { id: "right" });
+};
+
+// Slice 3.2: Focus, the stage alone (⤢ from Stage).
+/** @param {SceneTools} tools */
+const focusScene = (tools) => {
+  stageStrip(tools);
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41", layout: "focus" }).tabs });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SCENES = {
   frame,
@@ -123,6 +146,12 @@ export const SCENES = {
   "stage-column-light": stageColumn,
   "stage-child": stageChild,
   "stage-child-light": stageChild,
+  "grid-2": grid2,
+  "grid-2-light": grid2,
+  "grid-3": grid3,
+  "grid-3-light": grid3,
+  focus: focusScene,
+  "focus-light": focusScene,
   "sidebar-sections": sidebarSections,
   "sidebar-sections-light": sidebarSections,
   "sidebar-spaces-open": sidebarSpacesOpen,

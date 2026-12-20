@@ -19,8 +19,8 @@ export const TREE_GRID = {
   headMark: 22,
   headMarkSize: 14,
   sectionDot: 8,
-  // The box starts this far right of its parent's icon middle: the line (1px) clears it by 6.5px.
-  boxGap: 7,
+  // The box starts this far right of its parent's icon middle: the line (1px) clears it by 3.5px.
+  boxGap: 4,
   // An elbow ends this far before the child's first mark.
   elbowGap: 3,
   // The middle of a row's first line (its icon's), from the row's top: 28px rows, 4px padding.

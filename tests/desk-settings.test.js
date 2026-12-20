@@ -81,7 +81,8 @@ test("every select row has the options its value is checked against", () => {
 test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab"]);
   assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "peek", "unseenDots"]);
-  assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "renameWithHaiku"]);
+  assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
+  assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
   assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);

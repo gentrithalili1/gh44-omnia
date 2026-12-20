@@ -1,8 +1,10 @@
 // The New work dialog's select menu (round 6, the New agent box's repo and type menus in Desk's
 // look): an optional search field, then grouped rows (a title over each group), each with its icon,
 // label, a muted hint and a check on the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
-// closes; typing searches. The list scrolls past MENU_ROWS. Presentational: parts/newWork.js owns
-// the state (the highlight, the search and scroll handles) and passes the handlers.
+// closes; typing searches. The list scrolls past MENU_ROWS. A row with a repo to pin (option.pin)
+// shows a pin at its end: lit while pinned, else on hover; a click pins or unpins without picking.
+// Presentational: parts/newWork.js owns the state (the highlight, the search and scroll handles)
+// and passes the handlers.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
@@ -16,6 +18,8 @@ export const MENU_CONTEXT = "DeskNwMenu";
 // Rows the list shows before it scrolls; a group title's height.
 const MENU_ROWS = 9;
 const TITLE_H = 24;
+// The pin button: a square a little smaller than the row.
+const PIN_BOX = 22;
 
 const MENU_ACTIONS = [
   { keystroke: "up", action: "nw-menu-prev" },
@@ -55,12 +59,31 @@ export const getMenuItems = (groups) => {
 /** @param {{ groups: NwGroup[], n: number }} params */
 export const getMenuChild = ({ groups, n }) => getMenuItems(groups).items.findIndex((i) => i.kind === "option" && i.n === n);
 
+// A row's pin: the accent while pinned, else shown on the lit row only. No hover of its own: the
+// row keeps the one hover (ui.pointer), so the row stays lit under it.
+/** @param {{ id: string, ui: Ui, repo: string, isPinned: boolean, isRowLit: boolean, onPin: any, pinCopy: { pin: string, unpin: string } }} params */
+const pinButton = ({ id, ui, repo, isPinned, isRowLit, onPin, pinCopy }) => {
+  const { tokens, c } = ui;
+  const color = isPinned ? c.action : isRowLit ? c.textMuted : null;
+  return div().id(id).relative().flex_none().size(PIN_BOX).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
+    .tooltip(isPinned ? pinCopy.unpin : pinCopy.pin)
+    .when(color !== null, (/** @type {any} */ b) => b.child(icon({ name: "pin", size: tokens.size.iconSm, color: color ?? c.textMuted })))
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      onPin(repo, cx);
+    });
+};
+
 /**
  * @param {{ id: string, ui: Ui, groups: NwGroup[], value: string | null, index: number, search: any | null, searchPlaceholder?: string,
  *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
- *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string } }} params
  */
-export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut }) => {
+export const selectMenu = ({
+  id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
+  onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" },
+}) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
   const lit = Math.min(index, options.length - 1);
@@ -79,6 +102,7 @@ export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceho
           .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: c.textMuted }))))
         .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
         .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
+        .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
         .child(div().flex_none().size(tokens.size.icon)
           .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });

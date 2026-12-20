@@ -8,7 +8,7 @@
 // tab asks with Settings › Closing a lead's tab on "Ask to stop the team".
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
-import { props, closeOverlay, checking } from "herdr";
+import { props, closeOverlay, checking, pickFolder } from "herdr";
 import {
   SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, STOP_COPY, toSettingsTab, getRowValue,
 } from "../model/settings.js";
@@ -18,6 +18,8 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld } from "../io/live.js";
 import { readSettings, readAppearance, writeSetting, forgetSettings, stopTeam, SETTINGS_BOX } from "../io/settings.js";
+import { loadReposFolder, writeReposFolder } from "../io/newWork.js";
+import { NEW_WORK_COPY } from "../model/newWork.js";
 import { getMember } from "../model/world.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -34,8 +36,10 @@ const CONFIRM_W = 440;
 const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
 const REOPEN_GUARD_MS = 400;
-// Controls in one section, at most (Sidebar and New work have three).
-const MAX_CONTROLS = 3;
+// Controls in one section, at most (New work has four).
+const MAX_CONTROLS = 4;
+// The repos folder's path: at most this wide before it truncates.
+const FOLDER_W = 220;
 const STAGE_KEY = "panel";
 
 const DIALOG_CONTEXT = "DeskSet";
@@ -63,7 +67,8 @@ const KEYS = [
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ overlay: string | null, confirm: { lead: string, name: string } | null, handles: Record<string, any>,
- *   stages: Record<string, "from" | "to">, menu: string | null, menuIndex: number, closedMenu: string | null, closedAt: number }} SetState
+ *   stages: Record<string, "from" | "to">, menu: string | null, menuIndex: number, closedMenu: string | null, closedAt: number,
+ *   reposFolder: { status: "loading" } | { status: "success", value: string | null } }} SetState
  */
 
 /** @param {any} view @returns {SetState | null} */
@@ -79,9 +84,13 @@ export const init = ({ view, cx }) => {
   const set = {
     overlay: typeof p.overlay === "string" ? p.overlay : null, confirm,
     handles: Object.fromEntries(names.map((n) => [n, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, closedMenu: null, closedAt: 0,
+    stages: {}, menu: null, menuIndex: 0, closedMenu: null, closedAt: 0, reposFolder: { status: "loading" },
   };
   view.settingsUi = set;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    set.reposFolder = { status: "success", value: await loadReposFolder() };
+    cx.notify();
+  });
   cx.bind_keys(KEYS);
   const first = confirm ? set.handles.stop : set.handles[`nav-${readTab()}`];
   first?.focus();
@@ -243,6 +252,38 @@ const menu = ({ view, ui, key, options, value, stop }) => {
     }));
 };
 
+// The repos folder (hub/new-agent.json): its path in mono, and a button that picks another with the
+// system's folder picker (↵ or space on it too).
+/** @param {{ view: any, ui: Ui, stop: string }} params */
+const folderControl = ({ view, ui, stop }) => {
+  const { tokens, c } = ui;
+  const set = stateOf(view);
+  const handle = set?.handles[stop];
+  const folder = set?.reposFolder.status === "success" ? set.reposFolder.value : null;
+  const pick = (/** @type {any} */ cx) => {
+    cx.spawn(async (/** @type {any} */ cx) => {
+      const picked = await pickFolder({ prompt: "Use this repos folder" }).catch(() => null);
+      if (!picked || !set) return;
+      const result = await writeReposFolder(picked);
+      if (result.status === "success") set.reposFolder = { status: "success", value: result.folder };
+      cx.notify();
+    });
+  };
+  let el = button({ id: "set-reposFolder", ui, label: folder ? "Change…" : "Pick folder…", size: "sm", isFocused: Boolean(handle?.is_focused()), onClick: pick });
+  if (handle) {
+    el = el.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (e.key !== "enter" && e.key !== "space") return;
+      cx.stop_propagation();
+      pick(cx);
+    });
+  }
+  return h_flex().flex_none().items_center().gap(tokens.space.s4)
+    .child(div().max_w(FOLDER_W).truncate().text_size(tokens.type.xs).text_color(folder ? c.textMuted : c.textSubtle)
+      .when(Boolean(folder), (/** @type {any} */ b) => b.font_family(ui.mono))
+      .child(folder ?? (set?.reposFolder.status === "loading" ? "" : NEW_WORK_COPY.reposFolderUnset)))
+    .child(el);
+};
+
 // A switch (desk.css .switch, A7) that takes the keyboard: ↵ or space flips it.
 /** @param {{ view: any, ui: Ui, row: SettingRow, isOn: boolean, stop: string }} params */
 const switchRow = ({ view, ui, row, isOn, stop }) => {
@@ -314,6 +355,8 @@ const settingRow = ({ view, ui, row, stop }) => {
         return switchRow({ view, ui, row, isOn: value === true, stop: stop ?? "" });
       case "kbd":
         return kbd({ ui, text: row.control.keys, color: c.textMuted });
+      case "folder":
+        return folderControl({ view, ui, stop: stop ?? "" });
       default:
         throw new Error(`unknown settings control: ${JSON.stringify(row.control)}`);
     }

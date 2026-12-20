@@ -7,7 +7,7 @@ import {
   DEMO_RECENT, RECENT_MAX, START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getSuggestedWorktree, getBranchPlaceholder, getLinkMatches,
-  readSpaceRepos, withWorktreeSpaces,
+  readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -111,6 +111,55 @@ test("[where] lists Auto, Recent, open spaces, each machine's spaces, then the r
   assert.deepEqual(found.flatMap((g) => g.options.map((o) => o.value)), ["repo:frontend"]);
   assert.deepEqual(filterGroups({ groups, query: "join" }).flatMap((g) => g.options.map((o) => o.label)), ["frontend", "gateway"]);
   assert.equal(filterGroups({ groups, query: "" }), groups);
+});
+
+test("[where] pins: Pinned after Auto (an open main checkout as its space), out of its folder; repo rows carry their pin", () => {
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: [], pinned: ["frontend", "gh44-omnia", "gone"] });
+  assert.deepEqual(groups.map((g) => g.title), [null, "Pinned", "Open spaces", "mini", "Gentrit", "Join"]);
+  assert.deepEqual(groups[1].options.map((o) => [o.value, o.label, o.hint, o.pin, o.isPinned]), [
+    ["repo:frontend", "frontend", "", "frontend", true],
+    ["space:sp1", "omnia", "gh44-omnia", "gh44-omnia", true],
+  ]);
+  // The open main checkout pins its repo; a worktree's space has nothing to pin.
+  assert.deepEqual(groups[2].options.map((o) => [o.value, o.pin ?? null, o.isPinned ?? null]), [["space:sp1", "gh44-omnia", true], ["space:sp2", null, null]]);
+  assert.deepEqual(groups[5].options.map((o) => [o.label, o.pin, o.isPinned]), [["gateway", "gateway", false]]);
+  // A search shows a row once: the pinned open space is in Pinned, not again in Open spaces.
+  assert.deepEqual(filterGroups({ groups, query: "omnia" }).flatMap((g) => g.options.map((o) => `${g.title}:${o.value}`)), ["Pinned:space:sp1"]);
+});
+
+test("the repos folder's list: one repo path per line, trimmed, sorted, no repeats", () => {
+  assert.deepEqual(readRepoList("Join/gateway\nGentrit/gh44-omnia/\n\n Join/gateway \n"), ["Gentrit/gh44-omnia", "Join/gateway"]);
+  assert.deepEqual(readRepoList(""), []);
+});
+
+test("the + menu: files, folder and issue or PR on this computer, docs link and instructions, then the repo's recent tokens", () => {
+  const recent = [{ id: "file:src/a.js", text: "@src/a.js", label: "a.js" }, { id: "pr:https://github.com/o/r/pull/1", text: "https://github.com/o/r/pull/1", label: "#1" }];
+  const local = getPlusGroups({ isLocal: true, recent });
+  assert.deepEqual(local[0].options.map((o) => [o.value, o.label, o.hint ?? null]), [
+    ["files", "Files…", "⌘O"], ["folder", "Folder…", "⇧⌘O"], ["link", "Issue or PR…", "⌘I"], ["docs", "Docs link…", null], ["note", "Instructions…", null],
+  ]);
+  assert.deepEqual(local[1].options.map((o) => [o.value, o.label, o.icon]), [[`${PLUS_RECENT}0`, "a.js", "file"], [`${PLUS_RECENT}1`, "#1", "pr"]]);
+  const remote = getPlusGroups({ isLocal: false, recent: [] });
+  assert.deepEqual(remote.flatMap((g) => g.options.map((o) => o.value)), ["docs", "note"]);
+  assert.equal(getTokenIcon({ id: "note:hi" }), "note");
+  assert.equal(getTokenIcon({ id: "number:5" }), "hash");
+  assert.equal(getTokenIcon({ id: "odd" }), "file");
+});
+
+test("pasted images: the prompt names each file and says how to open it; the words name the agent without the paths", () => {
+  const value = "Fix this [Image #3: /tmp/omnia-images.x/image-3.png] and @src/a.js";
+  assert.ok(hasPastedImage(value));
+  assert.ok(!hasPastedImage("Fix [Image #1] by hand"));
+  const { text, prompt } = getStartTexts(value);
+  assert.equal(text, "Fix this [Image #3] and @src/a.js");
+  assert.match(prompt, /^Fix this \[Image #1: \/tmp\/omnia-images\.x\/image-3\.png\] and @src\/a\.js\n\nEach \[Image #n: path\]/);
+  const plan = getStartPlan({ text, prompt, choice: { space: "sp1", checkout: "new", type: "agent", machine: "local" }, space: SP1, lead: null, nonce: "n9" });
+  assert.equal(plan.labels["omnia.name"], getStartName(text));
+  assert.deepEqual(plan.tail, ["--prompt", prompt, "--", text]);
+  const child = getStartPlan({ text, prompt, choice: { space: "sp1", checkout: "current", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n9" });
+  assert.deepEqual(child.tail, ["--", prompt]);
+  const tab = getStartPlan({ text, prompt, choice: { space: "sp1", checkout: "current", type: "agent", machine: "local" }, space: SP1, lead: null, nonce: "n9" });
+  assert.equal(tab.kind === "tab" ? tab.task : null, prompt);
 });
 
 test("a [where] pick: a space, a repo (its open main checkout is that space), a new space on a machine, Auto", () => {

@@ -11,24 +11,33 @@
 // [checkout] lists the repo's main checkout and worktrees, and a new worktree's branch is typed in
 // place (a ticket in the task fills it; empty shows the name it will get). [type] offers "Under a
 // lead" for the leads on this computer in the picked repo. The menus are parts/newWorkSelect.js.
+// Round 9 brings back the rest of the box: the bar under the text (+ Add context ⌘K, / Skills), the
+// + menu (Files… ⌘O, Folder… ⇧⌘O, Issue or PR… ⌘I, Docs link…, Instructions…, the repo's recent
+// tokens), files and folders dropped on the field, a pasted image as an [Image #n] token (its PNG in
+// a folder of its own), a pasted PR or issue link as a token, each token with its kind's icon (a
+// PR's or issue's state dot); a click opens a link or shows a file in Finder. [where] pins repos.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
-import { props, closeOverlay, exec, spaces, checking, home } from "herdr";
+import { props, closeOverlay, exec, spaces, checking, home, pickFiles, pickFolder } from "herdr";
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getSuggestedWorktree, getBranchPlaceholder, getShownRecent, getRecentText, getPickerQuery, insertPick, getLinkMatches,
+  getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, PLUS_RECENT,
 } from "../model/newWork.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
-import { AUTO_REPO, NEW_WORKTREE } from "../lib/agents/newAgent.js";
-import { getTriggerMatches, readRepoPathSteps, getPathMatches, toToken } from "../lib/agents/triggers.js";
+import { AUTO_REPO, NEW_WORKTREE, isWebUrl } from "../lib/agents/newAgent.js";
+import { getTriggerMatches, readRepoPathSteps, getPathMatches, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber } from "../lib/agents/triggers.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { button, iconButton, hoverLayer, field, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
-import { requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks } from "../io/newWork.js";
+import {
+  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin,
+  makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds,
+} from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSelect.js";
 
@@ -40,10 +49,17 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 /** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
 /** @typedef {import("../lib/agents/triggers.js").TriggerItem} TriggerItem */
 /** @typedef {"where" | "checkout" | "type" | "machine"} PickerKey */
+/** @typedef {"list" | "docs" | "note"} PlusMode */
 
-// desk.css #nwDlg: 760 wide, the field at least 112 tall, 15px text.
+// desk.css #nwDlg: 760 wide, the field at least 112 tall, 15px text; the bar under it (+ and /).
 const PANEL_W = 760;
 const TEXT_H = 112;
+const BAR_H = 30;
+// The + menu: its width, the Instructions field's height.
+const PLUS_W = 280;
+const NOTE_H = 64;
+// A token's PR or issue dot.
+const TOKEN_DOT = 5;
 // The / @ # list: rows shown, and where it sits (over the sentence, under the field's text).
 const PICK_ROWS = 6;
 const PICK_OVERLAP = 8;
@@ -60,13 +76,24 @@ const DRAFT_PAUSE_MS = 400;
 const PATHS_MS = 15_000;
 const SKILLS_MS = 10_000;
 const STAGE_KEY = "panel";
-// Tab order: the field, the four pickers (a new worktree's branch field stands for the checkout), Cancel, Start.
-const STOPS = ["text", "machine", "where", "checkout", "type", "cancel", "start"];
+// Tab order: the field, + (Add context), the four pickers (a new worktree's branch field stands for
+// the checkout), Cancel, Start.
+const STOPS = ["text", "plus", "machine", "where", "checkout", "type", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
+const PLUS_FIELD_CONTEXT = "DeskNwPlusField";
+const PLUS_NOTE_CONTEXT = "DeskNwPlusNote";
+// ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR (the box's keys): in the dialog and its
+// field, over Desk's own ⌘K search and ⇧⌘O Overview while the dialog has the keyboard.
+const ATTACH_KEYS = [
+  { keystroke: "cmd-k", action: "nw-attach-menu" },
+  { keystroke: "cmd-o", action: "nw-attach-files" },
+  { keystroke: "cmd-shift-o", action: "nw-attach-folder" },
+  { keystroke: "cmd-i", action: "nw-attach-link" },
+].flatMap((k) => [DIALOG_CONTEXT, `${TASK_CONTEXT} > Input`, `${PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
 // esc closes the dialog from its fields (an Input would keep it from Herdr's own esc). The / @ #
 // list and a select's menu bind their own esc, deeper, so it closes only them.
 const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, BRANCH_CONTEXT]
@@ -92,8 +119,18 @@ const KEYS = [
     { keystroke: "tab", action: "nw-next" },
     { keystroke: "shift-tab", action: "nw-prev" },
   ].map((k) => ({ ...k, context: `${BRANCH_CONTEXT} > Input` })),
+  ...[
+    { keystroke: "enter", action: "nw-plus-add" },
+    { keystroke: "escape", action: "nw-plus-back" },
+  ].map((k) => ({ ...k, context: `${PLUS_FIELD_CONTEXT} > Input` })),
+  ...[
+    { keystroke: "enter", action: "nw-plus-add" },
+    { keystroke: "shift-enter", action: "nw-plus-newline" },
+    { keystroke: "escape", action: "nw-plus-back" },
+  ].map((k) => ({ ...k, context: `${PLUS_NOTE_CONTEXT} > Input` })),
   ...MENU_KEYS,
   ...ESCAPE_KEYS,
+  ...ATTACH_KEYS,
   { keystroke: "tab", action: "nw-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "nw-prev", context: DIALOG_CONTEXT },
 ];
@@ -106,11 +143,12 @@ const KEYS = [
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
- *   menu: PickerKey | null, menuIndex: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
+ *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
- *   draftAt: number, isStarted: boolean, closedMenu: PickerKey | null, closedAt: number }} NwState
+ *   draftAt: number, isStarted: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -126,6 +164,9 @@ export const init = ({ view, cx }) => {
   input.set_soft_wrap(true);
   const search = InputState.new({ value: "" });
   const branch = InputState.new({ value: "" });
+  const docs = InputState.new({ value: "" });
+  const note = TextareaState.new({ value: "" });
+  note.set_soft_wrap(true);
   /** @type {NwState} */
   const nw = {
     input, overlay: props()?.overlay ?? null,
@@ -133,10 +174,16 @@ export const init = ({ view, cx }) => {
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, isStarted: false, closedMenu: null, closedAt: 0,
+    plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
+  sweepImageFolders();
   input.on("change", (_e, cx) => handleChange({ view, cx }));
+  // A paste with no text: the clipboard's image, on this computer.
+  input.on("paste_other", (_e, cx) => {
+    if (readWhere(nw).isLocal) handlePasteImage({ view, cx });
+  });
   input.on("submit", (e, cx) => {
     if (e.secondary) handleStart({ view, cx });
   });
@@ -162,6 +209,12 @@ export const init = ({ view, cx }) => {
   const len = input.value().length;
   input.set_selected_range({ start: len, end: len });
   enter({ stages: nw.stages, key: STAGE_KEY, cx, motion: view.motion });
+  // A render-check scene opens a menu at once (io/newWork.js openNewWork menu).
+  const sceneMenu = props()?.menu;
+  if (sceneMenu === "plus" || sceneMenu === "where") {
+    nw.menu = sceneMenu;
+    nw.search.focus();
+  }
   cx.spawn(async (/** @type {any} */ cx) => {
     nw.sources = await loadNwSources();
     cx.notify();
@@ -176,6 +229,10 @@ export const close = ({ view }) => {
   if (!nw) return;
   const current = readStore("nwOverlay");
   if (!nw.isStarted && (current === null || current === nw.overlay)) writeStore({ name: "nwDraft", value: readDraft(nw) });
+  // A draft that keeps an image keeps its folder (the day-old sweep clears it); else it goes now.
+  if (!nw.isStarted && nw.imageDir && !hasPastedImage(nw.input.value())) {
+    void nw.imageDir.then((dir) => (dir ? removeImageFolder(dir) : null));
+  }
   forgetNewWork(nw.overlay);
 };
 
@@ -260,6 +317,7 @@ const readWorktreesSeen = ({ nw, repo }) => {
 const handleChange = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
+  attachPastedLink({ nw });
   const query = readQuery(nw);
   const key = query ? `${query.trigger}${query.start}` : null;
   if (key !== nw.lastQuery) {
@@ -294,7 +352,8 @@ const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.in
 const handleStart = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  const text = nw.input.value().trim();
+  const value = nw.input.value();
+  const { text, prompt } = getStartTexts(value);
   if (!text) {
     showToast({ text: NEW_WORK_COPY.empty });
     nw.input.focus();
@@ -302,12 +361,21 @@ const handleStart = ({ view, cx }) => {
     return;
   }
   const lead = readLeadId();
-  const { choice, spaceRepos, repo, isChild } = readWhere(nw);
+  const { choice, spaceRepos, repo, isChild, isLocal } = readWhere(nw);
+  // Pasted images are this computer's files: another machine's agent can't read them.
+  if (!isLocal && hasPastedImage(value)) {
+    showToast({ text: NEW_WORK_COPY.imagesRemote });
+    nw.input.focus();
+    cx.notify();
+    return;
+  }
   const worktrees = readWorktreesSeen({ nw, repo });
   const checkout = fitCheckout({ checkout: choice.checkout, options: readCheckoutOptions({ nw, choice, repo, isChild, worktrees }) });
+  const tokens = /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.token).filter((t) => getTokenKind(t) !== "image")
+    .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
   nw.isStarted = true;
   requestStart({
-    text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees,
+    text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
     branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null,
   });
   closeDialog(nw);
@@ -352,6 +420,7 @@ const handleTab = ({ view, step, cx }) => {
   const at = nw.isBranchFocused ? stops.indexOf("checkout") : stops.findIndex((s) => (s === "text" ? false : nw.handles[s]?.is_focused()));
   const next = stops[((at < 0 ? 0 : at) + step + stops.length) % stops.length];
   nw.menu = null;
+  nw.plusMode = "list";
   if (next === "text") nw.input.focus();
   else if (next === "checkout" && hasBranch) nw.branch.focus();
   else nw.handles[next].focus();
@@ -477,6 +546,270 @@ const handlePick = ({ view, item, cx }) => {
   }
   nw.input.focus();
   syncBranch(nw);
+  cx.notify();
+};
+
+// ── Attachments (the New agent box's + menu, paste and drop) ──
+
+// Puts a token in the field: over range (a trigger word, a pasted link), else at the cursor; with a
+// space around it where text touches it. The field gets the keyboard back.
+/** @param {{ nw: NwState, token: import("gpui-base").InlineToken, range?: import("gpui-base").InputRange | null }} params */
+const insertToken = ({ nw, token, range = null }) => {
+  const input = nw.input;
+  if (range) input.replace_range_with_token(range, token);
+  else {
+    const before = input.value().slice(0, input.selected_range().start);
+    if (before && !/\s$/.test(before)) input.replace(" ");
+    input.replace_with_token(token);
+  }
+  if (!/^\s/.test(input.value().slice(input.selected_range().end))) input.replace(" ");
+  nw.lastValue = input.value();
+  input.focus();
+  syncBranch(nw);
+};
+
+// Types a trigger at the cursor (after a space where text touches it), so its list opens.
+/** @param {{ view: any, trigger: "/" | "#", cx: any }} params */
+const insertTrigger = ({ view, trigger, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  const input = nw.input;
+  const before = input.value().slice(0, input.selected_range().start);
+  input.replace(before && !/\s$/.test(before) ? ` ${trigger}` : trigger);
+  nw.dismissed = null;
+  input.focus();
+  loadPickerSource({ view, trigger, cx });
+  cx.notify();
+};
+
+// A file or folder token's root: where / @ and # look, so a repo file reads as its repo path.
+/** @param {NwState} nw */
+const readTokenRoot = (nw) => readFolder(nw);
+
+// ⌘O, + › Files…: the system's file picker; each file a token.
+/** @param {{ view: any, cx: any }} params */
+const attachFiles = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw || !readWhere(nw).isLocal) return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const paths = await pickFiles({ multiple: true }).catch(() => null);
+    const root = readTokenRoot(nw);
+    for (const path of paths ?? []) insertToken({ nw, token: toToken({ kind: "file", value: path, root }) });
+    cx.notify();
+  });
+};
+
+// ⇧⌘O, + › Folder…: the system's folder picker; the folder a token.
+/** @param {{ view: any, cx: any }} params */
+const attachFolder = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw || !readWhere(nw).isLocal) return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const path = await pickFolder().catch(() => null);
+    if (path) insertToken({ nw, token: toToken({ kind: "folder", value: path, root: readTokenRoot(nw) }) });
+    cx.notify();
+  });
+};
+
+// Files and folders dropped on the field: each a token (a folder's from a look at the disk).
+/** @param {{ view: any, paths: string[], cx: any }} params */
+const handleDrop = ({ view, paths, cx }) => {
+  const nw = stateOf(view);
+  if (!nw || paths.length === 0) return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const kinds = await readPathKinds(paths);
+    const root = readTokenRoot(nw);
+    paths.forEach((path, i) => insertToken({ nw, token: toToken({ kind: kinds[i], value: path, root }) }));
+    cx.notify();
+  });
+};
+
+// A paste with no text: the clipboard's image written to this dialog's image folder at once, and an
+// [Image #n] token naming the file at the cursor. No image pastes nothing; a failure says why.
+/** @param {{ view: any, cx: any }} params */
+const handlePasteImage = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  // Taken before the wait, past the last one taken: two quick pastes get a number each.
+  const number = Math.max(getNextImageNumber(nw.input.value()), nw.lastImageNumber + 1);
+  nw.lastImageNumber = number;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const dir = await ensureImageFolder(nw);
+    if (!dir) return;
+    const file = `${dir}/image-${number}.png`;
+    const written = await writeClipboardImage(file);
+    if (written.status === "none") return;
+    if (written.status === "error") {
+      showToast({ text: `${NEW_WORK_COPY.imageFailed}: ${written.reason}` });
+      return;
+    }
+    insertToken({ nw, token: toToken({ kind: "image", value: file, number }) });
+    cx.notify();
+  });
+};
+
+// This dialog's image folder, made once at its first paste; null (and a toast) when it can't be.
+/** @param {NwState} nw @returns {Promise<string | null>} */
+const ensureImageFolder = (nw) => {
+  nw.imageDir ??= makeImageFolder().then((made) => {
+    if (made.status === "success") return made.dir;
+    nw.imageDir = null;
+    showToast({ text: `${NEW_WORK_COPY.imageFailed}: ${made.reason}` });
+    return null;
+  });
+  return nw.imageDir;
+};
+
+// A GitHub PR or issue link just pasted becomes a token (#171 shown, its link sent).
+/** @param {{ nw: NwState }} params */
+const attachPastedLink = ({ nw }) => {
+  const before = nw.lastValue;
+  const after = nw.input.value();
+  nw.lastValue = after;
+  const link = findPastedGithubLink({ before, after, cursor: nw.input.selected_range().end, taken: /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.range) });
+  if (!link) return;
+  insertToken({ nw, token: toToken({ kind: link.kind, value: link.url, repo: readWhere(nw).repo }), range: link.range });
+};
+
+// A file or folder token's path on this computer: a repo path under the root.
+/** @param {{ nw: NwState, token: import("gpui-base").InlineToken }} params */
+const readTokenPath = ({ nw, token }) => {
+  const path = token.text.replace(/^@/, "");
+  if (path.startsWith("/")) return path;
+  const root = readTokenRoot(nw);
+  return root ? `${root.replace(/\/+$/, "")}/${path}` : path;
+};
+
+// A click on a token: a PR, issue or docs link opens in the browser (http(s) only: a Recent token
+// comes from a file anyone could edit); a file, folder or pasted image shows in Finder.
+/** @param {{ view: any, token: import("gpui-base").InlineToken, cx: any }} params */
+const handleTokenClick = ({ view, token, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  const kind = getTokenKind(token);
+  switch (kind) {
+    case "pr":
+    case "issue":
+    case "docs":
+      if (isWebUrl(token.text)) cx.open_url(token.text);
+      return;
+    case "file":
+    case "folder":
+      void exec("open", ["-R", readTokenPath({ nw, token })]).catch(() => null);
+      return;
+    case "image": {
+      const file = /: ([^\]]+)\]$/.exec(token.text)?.[1];
+      if (file) void exec("open", ["-R", file]).catch(() => null);
+      return;
+    }
+    case "skill":
+    case "number":
+    case "note":
+    case null:
+      return;
+    default: {
+      /** @type {never} */
+      const unknownKind = kind;
+      throw new Error(`unknown token kind: ${unknownKind}`);
+    }
+  }
+};
+
+// ⌘K or +: the + menu, its search focused.
+/** @param {{ view: any, cx: any }} params */
+const openPlus = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.menu = "plus";
+  nw.plusMode = "list";
+  nw.menuIndex = 0;
+  nw.search.set_value("");
+  nw.scroll.scroll_to_item(0);
+  nw.search.focus();
+  cx.notify();
+};
+
+// Back to the field, at its cursor.
+/** @param {{ view: any, cx: any }} params */
+const closePlus = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.menu = null;
+  nw.plusMode = "list";
+  nw.input.focus();
+  cx.notify();
+};
+
+// The repo's recent tokens (hub/new-agent.json), the + menu's Recent.
+/** @param {NwState} nw */
+const readRecentTokens = (nw) => {
+  const { repo, isLocal } = readWhere(nw);
+  return isLocal && repo !== AUTO_REPO ? nw.sources?.recentTokens?.[repo] ?? [] : [];
+};
+
+// A + menu row picked: a picker, a trigger, a field (the menu becomes it), or a recent token.
+/** @param {{ view: any, value: string, cx: any }} params */
+const handlePlusPick = ({ view, value, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  if (value.startsWith(PLUS_RECENT)) {
+    const token = readRecentTokens(nw)[Number(value.slice(PLUS_RECENT.length))];
+    closePlus({ view, cx });
+    if (token) insertToken({ nw, token });
+    cx.notify();
+    return;
+  }
+  /** @type {import("../model/newWork.js").PlusAction} */
+  const action = /** @type {any} */ (value);
+  switch (action) {
+    case "docs":
+    case "note":
+      nw.plusMode = action;
+      if (action === "docs") {
+        nw.docs.set_value("");
+        nw.docs.focus();
+      } else {
+        nw.note.set_value("");
+        nw.note.focus();
+      }
+      cx.notify();
+      return;
+    case "files":
+      closePlus({ view, cx });
+      attachFiles({ view, cx });
+      return;
+    case "folder":
+      closePlus({ view, cx });
+      attachFolder({ view, cx });
+      return;
+    case "link":
+      closePlus({ view, cx });
+      insertTrigger({ view, trigger: "#", cx });
+      return;
+    default: {
+      /** @type {never} */
+      const unknownAction = action;
+      throw new Error(`unknown + menu row: ${unknownAction}`);
+    }
+  }
+};
+
+// ↵ in the Docs link or Instructions field: its link or note as a token (a link must be http(s)).
+/** @param {{ view: any, cx: any }} params */
+const handlePlusAdd = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  if (nw.plusMode === "docs") {
+    const url = nw.docs.value().trim();
+    if (!/^https?:\/\/\S+$/.test(url)) return;
+    closePlus({ view, cx });
+    insertToken({ nw, token: toToken({ kind: "docs", value: url }) });
+  } else if (nw.plusMode === "note") {
+    const words = nw.note.value().trim();
+    if (!words) return;
+    closePlus({ view, cx });
+    insertToken({ nw, token: toToken({ kind: "note", value: words }) });
+  }
   cx.notify();
 };
 
@@ -609,6 +942,8 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
     },
     onPick: (picked, cx) => closeMenu({ view, key, value: picked, cx }),
     onClose: (cx) => closeMenu({ view, key, value: null, cx }),
+    onPin: key === "where" ? (repo, cx) => handlePin({ view, repo, cx }) : null,
+    pinCopy: { pin: NEW_WORK_COPY.pin, unpin: NEW_WORK_COPY.unpin },
     onMouseDownOut: (cx) => {
       nw.menu = null;
       nw.closedMenu = key;
@@ -616,6 +951,117 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
       cx.notify();
     },
   });
+};
+
+// A pin on a [where] row: the repo pinned or unpinned in hub/new-agent.json; the menu stays open.
+/** @param {{ view: any, repo: string, cx: any }} params */
+const handlePin = ({ view, repo, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const sources = await togglePin({ repo });
+    if (sources) nw.sources = sources;
+    nw.search.focus();
+    cx.notify();
+  });
+};
+
+// The + button and its menu (the New agent box's Add context): the select menu with a search, or the
+// Docs link or Instructions field it turns into.
+/** @param {{ view: any, ui: Ui }} params */
+const plusMenu = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const nw = stateOf(view);
+  const isOpen = nw?.menu === "plus";
+  const id = "nw-plus";
+  const handle = nw?.handles.plus;
+  const isHover = isHovered({ ui, id });
+  /** @param {any} cx */
+  const toggle = (cx) => {
+    if (nw?.closedMenu === "plus" && Date.now() - nw.closedAt < REOPEN_GUARD_MS) return;
+    if (isOpen) closePlus({ view, cx });
+    else openPlus({ view, cx });
+  };
+  let button = trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center()
+    .rounded(tokens.radius.sm).border(1).border_color(handle?.is_focused() ? c.focus : isOpen ? c.focusLine : c.border).cursor_pointer()
+    .tooltip(NEW_WORK_COPY.addContext)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover || isOpen, color: c.hover, radius: tokens.radius.sm }))
+    .child(icon({ name: "plus", size: tokens.size.iconSm, color: isHover || isOpen ? c.text : c.textMuted }))
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggle(cx)), { ui, id });
+  if (handle) {
+    button = button.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (!["enter", "space", "down"].includes(e.key)) return;
+      cx.stop_propagation();
+      openPlus({ view, cx });
+    });
+  }
+  const popup = Popup.new("nw-plus-popup", button).anchor("top_left");
+  if (!isOpen || !nw) return popup;
+  if (nw.plusMode === "list") {
+    const groups = filterGroups({ groups: getPlusGroups({ isLocal: readWhere(nw).isLocal, recent: readRecentTokens(nw) }), query: nw.search.value() });
+    const count = getMenuItems(groups).options.length;
+    return popup.content(selectMenu({
+      id: "nw-menu-plus", ui, groups, value: null, index: nw.menuIndex, search: nw.search, searchPlaceholder: NEW_WORK_COPY.searchContext,
+      emptyText: NEW_WORK_COPY.noMatch, focus: nw.handles.menu, scroll: nw.scroll, width: PLUS_W,
+      onMove: (step, cx) => {
+        if (count === 0) return;
+        nw.menuIndex = (Math.min(nw.menuIndex, count - 1) + step + count) % count;
+        nw.scroll.scroll_to_item(Math.max(0, getMenuChild({ groups, n: nw.menuIndex })));
+        cx.notify();
+      },
+      onPick: (value, cx) => handlePlusPick({ view, value, cx }),
+      onClose: (cx) => closePlus({ view, cx }),
+      onMouseDownOut: (cx) => {
+        nw.menu = null;
+        nw.closedMenu = "plus";
+        nw.closedAt = Date.now();
+        cx.notify();
+      },
+    }));
+  }
+  const isDocs = nw.plusMode === "docs";
+  const input = isDocs
+    ? h_flex().h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focusLine)
+      .child(div().flex_1().min_w(0).key_context(PLUS_FIELD_CONTEXT).child(Input.new(nw.docs).w_full().text_size(tokens.type.sm).text_color(c.text)))
+    : div().h(NOTE_H).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focusLine)
+      .child(div().size_full().key_context(PLUS_NOTE_CONTEXT).child(Textarea.new(nw.note).size_full().text_size(tokens.type.sm).text_color(c.text)));
+  return popup.content(v_flex().id("nw-plus-field").mt(tokens.space.s2).w(PLUS_W).p(tokens.space.s2).gap(tokens.space.s2)
+    .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .on_action("nw-plus-add", (/** @type {any} */ _e, /** @type {any} */ cx) => handlePlusAdd({ view, cx }))
+    .on_action("nw-plus-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      nw.note.replace("\n");
+      cx.notify();
+    })
+    .on_action("nw-plus-back", (/** @type {any} */ _e, /** @type {any} */ cx) => closePlus({ view, cx }))
+    .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      nw.menu = null;
+      nw.plusMode = "list";
+      nw.closedMenu = "plus";
+      nw.closedAt = Date.now();
+      cx.notify();
+    })
+    .child(div().px(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle).child(isDocs ? NEW_WORK_COPY.docsTitle : NEW_WORK_COPY.instructionsTitle))
+    .child(input)
+    .child(div().px(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle).child(isDocs ? NEW_WORK_COPY.docsHint : NEW_WORK_COPY.instructionsHint)));
+};
+
+// The bar under the text: + (Add context) and / (Skills), and at the right the keys.
+/** @param {{ view: any, ui: Ui }} params */
+const bar = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const slashId = "nw-slash";
+  const isSlashHover = isHovered({ ui, id: slashId });
+  return h_flex().id("nw-bar").flex_none().h(BAR_H).w_full().items_center().gap(tokens.space.s3).px(tokens.space.s6)
+    .child(plusMenu({ view, ui }))
+    .child(trackHover(div().id(slashId).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center()
+      .rounded(tokens.radius.sm).border(1).border_color(c.border).cursor_pointer().tooltip(NEW_WORK_COPY.skills)
+      .child(hoverLayer({ id: `${slashId}-hover`, ui, isOn: isSlashHover, color: c.hover, radius: tokens.radius.sm }))
+      .child(div().relative().font_family(ui.mono).text_size(tokens.type.sm).text_color(isSlashHover ? c.text : c.textMuted).child("/"))
+      .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => insertTrigger({ view, trigger: "/", cx })), { ui, id: slashId }))
+    .child(div().flex_1())
+    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint));
 };
 
 // A new worktree's checkout: its branch typed in place (the New agent box's checkout part), the
@@ -670,13 +1116,34 @@ const pickList = ({ view, ui, list }) => {
   }));
 };
 
-// A # token in the field: the link's #number in mono on a quiet chip; a ring while it is selected.
-/** @param {{ ui: Ui, ctx: import("gpui-base").InlineTokenContext }} params */
-const tokenChip = ({ ui, ctx }) => {
+// Kinds whose label is a path or a #number: drawn in mono.
+const MONO_TOKENS = ["file", "folder", "pr", "issue", "number"];
+
+// A PR's or issue's state, from the # list read for the repo: open, merged or closed; null unknown.
+/** @param {{ nw: NwState | null, url: string }} params */
+const readLinkState = ({ nw, url }) => {
+  for (const list of Object.values(nw?.links ?? {})) {
+    if (list.status !== "success") continue;
+    const item = list.value.find((i) => i.value === url);
+    if (item) return item.state ?? null;
+  }
+  return null;
+};
+
+// A token in the field: its kind's icon and its label on a quiet chip (a path or #number in mono), a
+// PR's or issue's state dot once the # list knows it; a ring while it is selected.
+/** @param {{ ui: Ui, nw: NwState | null, ctx: import("gpui-base").InlineTokenContext }} params */
+const tokenChip = ({ ui, nw, ctx }) => {
   const { tokens, c } = ui;
-  return h_flex().h(Math.min(tokens.size.chipH, ctx.line_height)).px(tokens.space.s2).items_center().rounded(tokens.radius.sm).bg(c.selected)
+  const kind = getTokenKind(ctx.token);
+  const state = kind === "pr" || kind === "issue" ? readLinkState({ nw, url: ctx.token.text }) : null;
+  const dot = state === "open" ? c.done : state === "merged" ? c.action : state === "closed" ? c.textSubtle : null;
+  return h_flex().h(Math.min(tokens.size.chipH, ctx.line_height)).px(tokens.space.s2).gap(tokens.space.s2).items_center().rounded(tokens.radius.sm).bg(c.selected)
     .border(1).border_color(ctx.selected ? c.focus : c.selected)
-    .child(div().font_family(ui.mono).text_size(tokens.type.sm).text_color(c.text).child(ctx.token.label ?? ctx.token.text));
+    .when(Boolean(kind), (/** @type {any} */ el) => el.child(icon({ name: getTokenIcon(ctx.token), size: tokens.size.iconSm, color: c.textMuted })))
+    .child(div().when(MONO_TOKENS.includes(kind ?? ""), (/** @type {any} */ el) => el.font_family(ui.mono)).text_size(tokens.type.sm).text_color(c.text)
+      .child(ctx.token.label ?? ctx.token.text))
+    .when(dot !== null, (/** @type {any} */ el) => el.child(div().flex_none().size(TOKEN_DOT).rounded(TOKEN_DOT).bg(dot ?? c.textSubtle)));
 };
 
 // The field: the textarea, its keys bound to ↵ Start and ⇧↵ newline, or to the picker while it shows.
@@ -684,10 +1151,11 @@ const tokenChip = ({ ui, ctx }) => {
 const body = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
-  const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s6).py(tokens.space.s5);
+  const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s6).pt(tokens.space.s5);
   if (!nw) {
     return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
   }
+  box.on_drop((/** @type {{ paths: string[] }} */ { paths }, /** @type {any} */ cx) => handleDrop({ view, paths, cx }));
   /** @param {number} step @param {any} cx */
   const move = (step, cx) => {
     if (!list || list.items.length === 0) return;
@@ -695,7 +1163,8 @@ const body = ({ view, ui, list }) => {
     cx.notify();
   };
   const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).text_color(c.text)
-    .token((/** @type {any} */ ctx) => tokenChip({ ui, ctx }));
+    .token((/** @type {any} */ ctx) => tokenChip({ ui, nw, ctx }))
+    .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, token: e.token, cx }));
   const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).text_color(c.textMuted)
     .child(NEW_WORK_COPY.placeholder);
   if (nw.input.value() === "") box.child(placeholder);
@@ -741,7 +1210,7 @@ const sentence = ({ view, ui }) => {
   const typeValue = getTypeValue({ choice, lead: readLeadId() });
   const recent = /** @type {unknown[]} */ (readStore("nwWhere") ?? []);
   const seeded = recent.length ? recent : (nw?.sources?.recentRepos ?? []).map((r) => `repo:${r}`);
-  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded });
+  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded, pinned: nw?.sources?.pinned ?? [] });
   const whereValue = getWhereValue(choice);
   const whereIcon = !isLocal ? "server" : whereValue === AUTO_REPO ? "search" : "folder";
   const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
@@ -830,6 +1299,7 @@ export const render = ({ view, ui }) => {
       .child(div().flex_1())
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
     .child(body({ view, ui, list }))
+    .child(bar({ view, ui }))
     .child(sentence({ view, ui }))
     .child(footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list) })));
@@ -837,5 +1307,13 @@ export const render = ({ view, ui }) => {
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
     .on_action("nw-close", () => handleCancel({ view }))
+    .on_action("nw-attach-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => (nw?.menu === "plus" ? closePlus({ view, cx }) : openPlus({ view, cx })))
+    .on_action("nw-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFiles({ view, cx }))
+    .on_action("nw-attach-folder", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFolder({ view, cx }))
+    .on_action("nw-attach-link", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (!nw || !readWhere(nw).isLocal) return;
+      nw.menu = null;
+      insertTrigger({ view, trigger: "#", cx });
+    })
     .child(pop(div().id("nw-pop").relative().w(PANEL_W).child(panel), { isIn, motion: ui.motion }));
 };

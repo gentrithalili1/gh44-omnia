@@ -18,7 +18,7 @@ const ENTRY_DIR = fileURLToPath(new URL("../gh44-omnia/", import.meta.url));
 // edit a copy: change the master, run this script, run the master's tests. Each master's own
 // relative imports are copied too, keeping the folder shape.
 export const DESK_COPIES = [
-  ...["leads", "closed", "ranks", "names", "newAgent", "triggers", "skills", "views", "stores", "requests", "agentLink", "crew"]
+  ...["leads", "closed", "ranks", "names", "newAgent", "triggers", "skills", "views", "stores", "requests", "agentLink", "crew", "handover"]
     .map((name) => [`gh44-agents/${name}.js`, `gh44-desk/lib/agents/${name}.js`]),
   ["gh44-running/running.js", "gh44-desk/lib/running/running.js"],
   ...["spaceColors", "worktreeList", "machineNames", "spaceGit"].map((name) => [`gh44-spaces/${name}.js`, `gh44-desk/lib/spaces/${name}.js`]),
@@ -28,6 +28,7 @@ export const DESK_COPIES = [
   ...["diff", "blocks", "comments", "feedback", "agent"].map((name) => [`gh44-omnia/review/${name}.js`, `gh44-desk/lib/review/${name}.js`]),
   ["gh44-omnia/context/transcript-read.js", "gh44-desk/lib/context/transcript-read.js"],
   ["gh44-omnia/guards.js", "gh44-desk/lib/omnia/guards.js"],
+  ["gh44-omnia/repos-folder.js", "gh44-desk/lib/omnia/repos-folder.js"],
   ["gh44-omnia/time.js", "gh44-desk/lib/omnia/time.js"],
 ];
 

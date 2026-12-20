@@ -124,7 +124,7 @@ export const KEYBOARD_ROWS = [
 /**
  * A row of a section: a label, a description (may be empty) and its control.
  * @typedef {{ key: string, label: string, description: string,
- *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } }} SettingRow
+ *   control: { kind: "select", options: SettingOption[] } | { kind: "switch" } | { kind: "kbd", keys: string } | { kind: "folder" } }} SettingRow
  */
 
 /** @param {string} key @param {string} label @param {string} description @returns {SettingRow} */
@@ -155,6 +155,8 @@ export const SETTINGS_SECTIONS = {
     rows: [
       selectRow("defaultType", "Default type", "What ↵ starts from New work"),
       selectRow("defaultCheckout", "Default checkout", "Where a new agent works"),
+      // Lives in hub/new-agent.json (the New agent box and omnia-work read it), not in Desk's settings.
+      { key: "reposFolder", label: "Repos folder", description: "Where New work lists repos, and Auto picks one", control: { kind: "folder" } },
       switchRow("renameWithHaiku", "Rename with Haiku", "Names a new agent from its prompt a few seconds after start"),
     ],
   },

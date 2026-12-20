@@ -9,12 +9,16 @@
 // the repo's main checkout and existing worktrees, and a new worktree takes a branch name typed in
 // place (a ticket in the task fills it); # in the field lists the repo's open PRs and issues (gh).
 // What a repo start runs is the box's own plan (lib/agents/newAgent.js getStartPlan).
+// Round 9 brings back the rest of the box: the + menu (files, a folder, an issue or PR, a docs link,
+// instructions, the repo's recent tokens), pasted images (each a file, named by path in the prompt:
+// lib/agents/handover.js), and pinned repos in [where] (hub/new-agent.json, shared with the box).
 import {
   getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getSuggestedBranch, getRepoGroups, getRepoFolder,
   AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, PR, toWorktreeValue, readWorktreeValue,
 } from "../lib/agents/newAgent.js";
 import { getLeadPrompt } from "../lib/agents/leads.js";
 import { getTriggerQuery, getTriggerMatches } from "../lib/agents/triggers.js";
+import { getImageTask, withoutImagePaths } from "../lib/agents/handover.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
 
@@ -49,6 +53,26 @@ export const NEW_WORK_COPY = {
   linksFailed: "gh could not list them: type #number",
   linksNone: "No open PRs or issues",
   linksNoRepo: "Pick a repo for # PRs and issues",
+  pinned: "Pinned",
+  pin: "Pin",
+  unpin: "Unpin",
+  addContext: "Add context  ⌘K",
+  skills: "Skills  /",
+  barHint: "↵ start · ⇧↵ new line",
+  files: "Files…",
+  folder: "Folder…",
+  issueOrPr: "Issue or PR…",
+  docsLink: "Docs link…",
+  instructions: "Instructions…",
+  docsTitle: "Docs link",
+  instructionsTitle: "Instructions",
+  docsHint: "↵ add · esc back",
+  instructionsHint: "↵ add · ⇧↵ new line · esc back",
+  searchContext: "Search",
+  imagesRemote: "Pasted images can't go to another machine: remove them",
+  imageFailed: "Could not read the pasted image",
+  pastedImage: "Pasted image",
+  reposFolderUnset: "Not set: Auto cannot pick a repo, [where] lists open spaces only",
 };
 
 const NW_TYPES = ["agent", "lead", "child"];
@@ -88,7 +112,7 @@ const URL = /https?:\/\/\S+/g;
 
 /**
  * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string }} NwChoice
- * @typedef {{ value: string, label: string, hint?: string, icon?: string }} NwOption
+ * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean }} NwOption
  * @typedef {{ title: string | null, options: NwOption[] }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
  * @typedef {{ id: string, name: string, folder?: string | null, branch?: string | null, machine?: string | null }} NwSpace
@@ -193,26 +217,39 @@ export const getWhereLabel = ({ choice, spaces }) => {
   return choice.repo || NEW_WORK_COPY.auto;
 };
 
-// The [where] menu (the New agent box's repo menu, with spaces): Auto; the recent picks; this
-// computer's open spaces (a worktree's with its branch); each other machine's spaces after "a new
-// space" there; then the repos folder by folder, without the repos an open space already shows.
+// The [where] menu (the New agent box's repo menu, with spaces): Auto; the pinned repos (an open
+// main checkout as its space); the recent picks; this computer's open spaces (a worktree's with its
+// branch); each other machine's spaces after "a new space" there; then the repos folder by folder,
+// without the repos an open space already shows or Pinned holds. A repo row and an open main
+// checkout's row carry the repo to pin (pin).
 /**
- * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown }} params
+ * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown, pinned?: string[] }} params
  * @returns {NwGroup[]}
  */
-export const getWhereGroups = ({ spaces, spaceRepos, listed, recent }) => {
+export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = [] }) => {
   const local = spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE);
   const repoOf = (/** @type {string} */ id) => spaceRepos.find((s) => s.space === id) ?? null;
+  const localRepos = spaceRepos.filter((s) => local.some((x) => x.id === s.space));
+  const known = new Set([...getRepoGroups({ listed, spaceRepos: localRepos }).flatMap((g) => g.repos)]);
+  const pins = [...new Set(pinned)].filter((r) => known.has(r));
+  /** @param {string} repo @returns {Pick<NwOption, "pin" | "isPinned">} */
+  const pinOf = (repo) => ({ pin: repo, isPinned: pins.includes(repo) });
   /** @param {NwSpace} s @returns {NwOption} */
   const spaceOption = (s) => {
     const repo = repoOf(s.id);
     const hint = repo?.isWorktree ? repo.repo : s.branch ?? "";
-    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "branch" : "folder" };
+    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "branch" : "folder", ...(repo && !repo.isWorktree ? pinOf(repo.repo) : {}) };
   };
-  const shown = new Set(spaceRepos.filter((s) => !s.isWorktree && local.some((x) => x.id === s.space)).map((s) => s.repo));
-  const folders = getRepoGroups({ listed, spaceRepos: spaceRepos.filter((s) => local.some((x) => x.id === s.space)) })
-    .map((g) => ({ title: g.title, options: g.repos.filter((r) => !shown.has(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder" })) }))
+  const mainOf = new Map(localRepos.filter((s) => !s.isWorktree).map((s) => [s.repo, s.space]));
+  const shown = new Set(mainOf.keys());
+  const folders = getRepoGroups({ listed, spaceRepos: localRepos })
+    .map((g) => ({ title: g.title, options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder", ...pinOf(r) })) }))
     .filter((g) => g.options.length > 0 && g.title !== NEW_WORK_COPY.openSpaces);
+  const pinnedOptions = pins.map((r) => {
+    const space = mainOf.get(r);
+    const name = space ? local.find((x) => x.id === space)?.name ?? r : r;
+    return { value: space ? `${WHERE_SPACE}${space}` : `${WHERE_REPO}${r}`, label: name, hint: name === r ? "" : r, icon: "folder", ...pinOf(r) };
+  });
   const machines = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))];
   const remote = machines.map((m) => ({
     title: m,
@@ -234,7 +271,12 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, recent }) => {
   const recentValues = [...new Set((Array.isArray(recent) ? recent : []).flatMap((v) => (typeof v === "string" ? [mainSpace.get(v) ?? v] : [])))];
   const recentOptions = recentValues.flatMap((v) => (v !== AUTO_REPO && byValue.has(v) ? [/** @type {NwOption} */ (byValue.get(v))] : []))
     .slice(0, RECENT_WHERE_MAX);
-  return [all[0], ...(recentOptions.length ? [{ title: NEW_WORK_COPY.recent, options: recentOptions }] : []), ...all.slice(1)].filter((g) => g.options.length > 0);
+  return [
+    all[0],
+    ...(pinnedOptions.length ? [{ title: NEW_WORK_COPY.pinned, options: pinnedOptions }] : []),
+    ...(recentOptions.length ? [{ title: NEW_WORK_COPY.recent, options: recentOptions }] : []),
+    ...all.slice(1),
+  ].filter((g) => g.options.length > 0);
 };
 
 // A [where] pick first in the Recent group, no repeats; Auto is never recent.
@@ -245,15 +287,67 @@ export const addRecentWhere = ({ recent, value }) => {
 };
 
 // A search over grouped options: a label or hint holding the words, in order; Recent goes, since
-// its rows show in their own groups too.
+// its rows show in their own groups too, and a row shows once (a pinned open space is in Pinned).
 /** @param {{ groups: NwGroup[], query: string }} params @returns {NwGroup[]} */
 export const filterGroups = ({ groups, query }) => {
   const q = query.trim().toLowerCase();
   if (!q) return groups;
+  const seen = new Set();
   return groups.filter((g) => g.title !== NEW_WORK_COPY.recent)
-    .map((g) => ({ ...g, options: g.options.filter((o) => `${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) }))
+    .map((g) => ({
+      ...g,
+      options: g.options.filter((o) => {
+        if (seen.has(o.value) || !`${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) return false;
+        seen.add(o.value);
+        return true;
+      }),
+    }))
     .filter((g) => g.options.length > 0);
 };
+
+// ── The + menu (the New agent box's Add context) ──
+
+/** @typedef {"files" | "folder" | "link" | "docs" | "note"} PlusAction */
+// Its values: an action, or recent:<n> for the repo's n-th recent token.
+export const PLUS_RECENT = "recent:";
+// A saved token's icon, by the kind its id starts with.
+const TOKEN_ICONS = { skill: "skill", file: "file", folder: "folder", pr: "pr", issue: "issue", number: "hash", docs: "book", note: "note", image: "image" };
+
+// A token's icon from its id (<kind>:<value>); a file's for one Desk did not make.
+/** @param {{ id: string }} token */
+export const getTokenIcon = (token) => /** @type {Record<string, string>} */ (TOKEN_ICONS)[token.id.split(":")[0]] ?? "file";
+
+// The + menu: Files…, Folder…, Issue or PR… (this computer's only: the pickers and gh run here),
+// Docs link…, Instructions…, then the repo's recent tokens. Shortcuts as hints.
+/** @param {{ isLocal: boolean, recent: { id: string, text: string, label?: string }[] }} params @returns {NwGroup[]} */
+export const getPlusGroups = ({ isLocal, recent }) => [
+  {
+    title: null,
+    options: [
+      ...(isLocal ? [
+        { value: "files", label: NEW_WORK_COPY.files, icon: "file", hint: "⌘O" },
+        { value: "folder", label: NEW_WORK_COPY.folder, icon: "folder", hint: "⇧⌘O" },
+        { value: "link", label: NEW_WORK_COPY.issueOrPr, icon: "pr", hint: "⌘I" },
+      ] : []),
+      { value: "docs", label: NEW_WORK_COPY.docsLink, icon: "book" },
+      { value: "note", label: NEW_WORK_COPY.instructions, icon: "note" },
+    ],
+  },
+  ...(recent.length ? [{ title: NEW_WORK_COPY.recent, options: recent.map((t, i) => ({ value: `${PLUS_RECENT}${i}`, label: t.label ?? t.text, icon: getTokenIcon(t) })) }] : []),
+];
+
+// What Start sends: your words (they name the agent, its branch and Recent) and the prompt Claude
+// gets, each pasted image named by its file (lib/agents/handover.js).
+/** @param {string} value @returns {{ text: string, prompt: string }} */
+export const getStartTexts = (value) => ({ text: withoutImagePaths(value).trim(), prompt: getImageTask(value) });
+
+// Does the task hold a pasted image (an [Image #n: path] a token wrote)?
+/** @param {string} value */
+export const hasPastedImage = (value) => /\[Image #\d+: [^\]\n]+\]/.test(value);
+
+// The repos folder's repos, one path per line relative to it (omnia-lib.sh list_repo_paths).
+/** @param {string} stdout @returns {string[]} */
+export const readRepoList = (stdout) => [...new Set(stdout.split("\n").map((l) => l.trim().replace(/\/+$/, "")).filter(Boolean))].sort();
 
 // ── [checkout] ──
 
@@ -406,12 +500,14 @@ const getRepoCheckout = ({ checkout, branch, worktrees }) => {
 //   Auto), --lead for a lead.
 // A lead's first message is the lead brief with its topic; its words still name the branch.
 /**
- * @param {{ text: string, choice: NwChoice, space: NwSpace | null, lead: NwLead | null, nonce: string, brief?: string | null,
+ * @param {{ text: string, prompt?: string | null, choice: NwChoice, space: NwSpace | null, lead: NwLead | null, nonce: string, brief?: string | null,
  *   branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} params
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ text, choice, space, lead, nonce, brief = null, branch = null, spaceRepos = [], worktrees = [] }) => {
+export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, brief = null, branch = null, spaceRepos = [], worktrees = [] }) => {
   const task = text.trim();
+  // What Claude gets: the prompt (pasted images named by path), else the words.
+  const said = prompt?.trim() || task;
   const name = getStartName(task);
   const isLeadType = choice.type === "lead";
   const labels = { [START_LABEL]: nonce, [NAME_LABEL]: name, ...(isLeadType ? { [ROLE_LABEL]: LEAD_ROLE } : {}) };
@@ -425,10 +521,10 @@ export const getStartPlan = ({ text, choice, space, lead, nonce, brief = null, b
     const hcName = getHcName(name);
     return {
       kind: "child", command: "omnia-child", lead: lead.id, cwd: lead.cwd,
-      args: [...where, ...(hcName ? ["--name", hcName] : [])], tail: ["--", task], labels: { [START_LABEL]: nonce, [NAME_LABEL]: name },
+      args: [...where, ...(hcName ? ["--name", hcName] : [])], tail: ["--", said], labels: { [START_LABEL]: nonce, [NAME_LABEL]: name },
     };
   }
-  const first = isLeadType ? getLeadPrompt({ task, brief }) : task;
+  const first = isLeadType ? getLeadPrompt({ task: said, brief }) : said;
   const spaceMachine = space?.machine ?? LOCAL_MACHINE;
   if (choice.machine !== LOCAL_MACHINE) {
     if (space && spaceMachine === choice.machine) return { kind: "tab", space: space.id, name, task: first, labels };

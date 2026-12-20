@@ -76,8 +76,25 @@ const newWorkCurrent = (tools) => {
   tools.writeStore({ name: "nw", value: { space: "theme", repo: null, checkout: "current", type: "lead", machine: "local" } });
 };
 
+// Round 9: the + menu open on gh44-omnia (Files…, Folder…, Issue or PR…, Docs link…, Instructions…, Recent).
+/** @param {SceneTools} tools */
+const newWorkPlus = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the layout recipe", menu: "plus" });
+  tools.writeStore({ name: "nw", value: { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" } });
+};
+
+// Round 9: [where] open, a repo pinned (frontend) first after Auto, pins on the repo rows.
+/** @param {SceneTools} tools */
+const newWorkPinned = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the layout recipe", menu: "where" });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const NEW_WORK_SCENES = {
+  "new-work-plus": newWorkPlus,
+  "new-work-pinned": newWorkPinned,
   "new-work": newWork,
   "new-work-light": newWork,
   "new-work-child": newWorkChild,

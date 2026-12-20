@@ -3,15 +3,18 @@
 // space.new; find the new agent, label and name it, open its team's tab next to the current one
 // (a child joins its lead's tab), then let Haiku name it. Demo mode never runs a CLI: the started
 // agent joins the demo world (omnia.desk.nwDemo). It also reads what the dialog's lists show: the
-// repos folder (omnia-work --list-repos), each open space's repo, a repo's worktrees and its open PRs
-// and issues (gh). Thin.
-import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, appHome, checking } from "herdr";
+// repos in the repos folder Settings › New work names (hub/new-agent.json, the New agent box's and
+// omnia-work's too), the pinned repos and recent tokens there, each open space's repo, a repo's
+// worktrees and its open PRs and issues (gh); and keeps pasted images in a folder of their own. Thin.
+import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getStartToast, findStarted, addRecent,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
   getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER,
 } from "../model/newWork.js";
-import { readWorktreeList, readNewAgentSettings } from "../lib/agents/newAgent.js";
+import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
+import { readRepoList } from "../model/newWork.js";
+import { setReposFolder } from "../lib/omnia/repos-folder.js";
 import { readLinkList } from "../lib/agents/triggers.js";
 import { getNameArgs, readNameReply } from "../lib/agents/newAgent.js";
 import { getMember } from "../model/world.js";
@@ -27,14 +30,14 @@ import { showToast } from "./toasts.js";
 /** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
 /** @typedef {import("../model/newWork.js").NwWorktree} NwWorktree */
 /**
- * @typedef {{ id: string, at: number, text: string, choice: NwChoice, lead: string | null, branch?: string | null,
+ * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null,
  *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
  */
 
 // The dialog: 760 wide (desk.css #nwDlg). Herdr centers a dialog, and the comp puts it 14vh from
 // the top of a 922px window, so the overlay is taller than the panel and the panel sits at its
 // top; the room below holds the / and @ picker. Its own frame, so the whole panel pops (A5).
-const DIALOG_BOX = { width: 760, height: 664 };
+const DIALOG_BOX = { width: 760, height: 694 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';
@@ -44,9 +47,11 @@ const CLI_MS = { work: 180_000, child: 120_000, check: 10_000 };
 // Looking for the new agent: how often and how long; a new worktree may install first.
 const WAIT_EVERY_MS = 400;
 const WAIT_MS = 120_000;
-// The lists' reads: omnia-work --list-repos (a login shell, for its PATH), git, gh.
+// The lists' reads: the repos folder (find), git, gh.
 const LIST_MS = { repos: 10_000, git: 10_000, links: 15_000 };
-const LIST_REPOS = 'exec omnia-work --list-repos';
+// The repos in the folder $1, one path per line relative to it: its folders with a .git, 1 to 3
+// deep (omnia-lib.sh list_repo_paths, so [where] lists what omnia-work --repo takes).
+const LIST_REPOS = 'root=${1%/}; [ -d "$root" ] || exit 0; find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2>/dev/null | while IFS= read -r p; do p=${p%/.git}; printf "%s\\n" "${p#"$root"/}"; done';
 // One line per folder: its top level and git common dir, or an empty line where there is no repo.
 const READ_SPACE_REPOS = 'for f; do t=$(git -C "$f" rev-parse --show-toplevel 2>/dev/null) && c=$(git -C "$f" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf "%s\\t%s\\n" "$t" "$c" || echo; done';
 const LINK_LIMIT = "30";
@@ -58,6 +63,10 @@ const LEAD_BRIEF = "mods/gh44-agents/lead-brief.md";
 // Demo addresses for started agents: t9<n>, as the comp numbers them.
 const DEMO_ADDRESS_PREFIX = "t9";
 
+// The demo world's pinned repo and recent tokens (the + menu's Recent).
+const DEMO_PINNED = ["frontend"];
+const DEMO_RECENT_TOKENS = { "gh44-omnia": [{ id: "skill:gh44-address-review", text: "/gh44-address-review", label: "/gh44-address-review" }] };
+
 /** @type {Record<string, boolean>} */
 const labelSupport = {};
 let salt = 0;
@@ -65,10 +74,11 @@ let salt = 0;
 // ── Opening ──
 
 // Opens the dialog (desk.js newWork). lead: from a lead's menu (a child of it); space: from a
-// space's menu; text: from a search without results. A dialog already open is replaced in place,
-// keeping its choices: the draft and picks live in the store.
-/** @param {{ text?: string | null, lead?: string | null, space?: string | null }} [params] */
-export const openNewWork = ({ text = null, lead = null, space = null } = {}) => {
+// space's menu; text: from a search without results; menu: a menu open at once (render-check
+// scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
+// picks live in the store.
+/** @param {{ text?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null }} [params] */
+export const openNewWork = ({ text = null, lead = null, space = null, menu = null } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -84,40 +94,171 @@ export const openNewWork = ({ text = null, lead = null, space = null } = {}) => 
   }
   if (text) writeStore({ name: "nwDraft", value: text });
   if (open) closeOverlay(String(open));
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork" } });
+  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}) } });
   writeStore({ name: "nwOverlay", value: id });
 };
 
 // ── The dialog's lists ──
 
-/** @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[] }} NwSources */
+/**
+ * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[], pinned: string[],
+ *   recentTokens: Record<string, import("../lib/agents/newAgent.js").SavedToken[]> }} NwSources
+ */
 /** @type {NwSources | null} */
 let sourcesSeen = null;
-// The New agent box's settings file: its repos folder (omnia-work reads the same one).
-const NEW_AGENT_FILE = "hub/new-agent.json";
+// The New agent box's settings file: its repos folder (omnia-work reads the same one), its pinned
+// repos and each repo's recent tokens.
+export const NEW_AGENT_FILE = "hub/new-agent.json";
+const getNewAgentPath = () => `${appHome()}/${NEW_AGENT_FILE}`;
 
 // What the [where] menu lists: the repos folder's repos and each local space's repo. The last read
 // answers at once (sourcesSeen); the dialog reads again on each open.
 export const readNwSourcesSeen = () => sourcesSeen;
 
+// A folder as the shell takes it: a leading ~ is the home folder.
+/** @param {string} folder */
+const expandHome = (folder) => folder.replace(/^~(?=\/|$)/, home());
+
 /** @returns {Promise<NwSources>} */
 export const loadNwSources = async () => {
   if (isDemo()) {
-    sourcesSeen = { listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [] };
+    sourcesSeen = {
+      listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [],
+      pinned: sourcesSeen?.pinned ?? DEMO_PINNED, recentTokens: sourcesSeen?.recentTokens ?? DEMO_RECENT_TOKENS,
+    };
     return sourcesSeen;
   }
   const local = /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine && typeof s.folder === "string" && s.folder)
     .map((s) => ({ id: String(s.id), folder: String(s.folder) }));
-  const [repos, git, file] = await Promise.all([
-    exec("zsh", ["-lc", LIST_REPOS], { timeout: LIST_MS.repos }).catch(() => null),
+  const [git, file] = await Promise.all([
     local.length ? exec("sh", ["-c", READ_SPACE_REPOS, "sh", ...local.map((s) => s.folder)], { timeout: LIST_MS.git }).catch(() => null) : null,
-    readTextFile(`${appHome()}/${NEW_AGENT_FILE}`).catch(() => null),
+    readTextFile(getNewAgentPath()).catch(() => null),
   ]);
-  const listed = repos?.code === 0 ? String(repos.stdout ?? "").split("\n").map((l) => l.trim()).filter(Boolean) : sourcesSeen?.listed ?? [];
-  const spaceRepos = git?.code === 0 ? readSpaceRepos({ spaces: local, stdout: String(git.stdout ?? "") }) : sourcesSeen?.spaceRepos ?? [];
   const settings = readNewAgentSettings(file);
-  sourcesSeen = { listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent };
+  const repos = settings.reposFolder
+    ? await exec("sh", ["-c", LIST_REPOS, "sh", expandHome(settings.reposFolder)], { timeout: LIST_MS.repos }).catch(() => null)
+    : null;
+  const listed = !settings.reposFolder ? [] : repos?.code === 0 ? readRepoList(String(repos.stdout ?? "")) : sourcesSeen?.listed ?? [];
+  const spaceRepos = git?.code === 0 ? readSpaceRepos({ spaces: local, stdout: String(git.stdout ?? "") }) : sourcesSeen?.spaceRepos ?? [];
+  sourcesSeen = { listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent, pinned: settings.pinned, recentTokens: settings.recentTokens };
   return sourcesSeen;
+};
+
+// hub/new-agent.json after a change (the box's changeNewAgentSettings), its other keys kept. Demo
+// mode changes only what the dialog has seen. Resolves with the sources as they are now.
+/** @param {import("../lib/agents/newAgent.js").SettingsChange} change @returns {Promise<NwSources | null>} */
+const changeNewAgentFile = async (change) => {
+  if (isDemo()) {
+    const now = readNewAgentSettings(changeNewAgentSettings({ text: JSON.stringify({ pinnedRepos: sourcesSeen?.pinned ?? [], recentTokens: sourcesSeen?.recentTokens ?? {} }), change }));
+    if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, recentTokens: now.recentTokens };
+    return sourcesSeen;
+  }
+  const path = getNewAgentPath();
+  const text = await readTextFile(path).catch(() => null);
+  const next = changeNewAgentSettings({ text, change });
+  // Written only over the text just read: a box that wrote between makes it fail, not lose its change.
+  await writeTextFile(path, next, text);
+  const now = readNewAgentSettings(next);
+  if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, recentTokens: now.recentTokens, recentRepos: now.recent };
+  return sourcesSeen;
+};
+
+// A repo pinned in [where], or unpinned: the New agent box's Pinned group too.
+/** @param {{ repo: string }} params */
+export const togglePin = async ({ repo }) => {
+  try {
+    return await changeNewAgentFile({ kind: "togglePin", repo });
+  } catch (error) {
+    showToast({ text: `Could not pin ${repo}: ${firstLine(error)}` });
+    return sourcesSeen;
+  }
+};
+
+// A start's tokens first in its repo's recent tokens (the + menu's Recent, the box's too). Pasted
+// images never: the dialog alone holds them.
+/** @param {{ repo: string, tokens: import("../lib/agents/newAgent.js").SavedToken[] }} params */
+const rememberTokens = async ({ repo, tokens }) => {
+  if (repo === AUTO_REPO || tokens.length === 0) return;
+  await changeNewAgentFile({ kind: "useRepo", repo, tokens }).catch((error) => console.log(`gh44-desk: recent tokens of ${repo}: ${error}`));
+};
+
+// The repos folder Settings › New work shows: hub/new-agent.json's, as written (~ kept).
+/** @returns {Promise<string | null>} */
+export const loadReposFolder = async () => {
+  if (isDemo()) return DEMO_REPOS_FOLDER;
+  return readNewAgentSettings(await readTextFile(getNewAgentPath()).catch(() => null)).reposFolder;
+};
+
+// Settings › New work › Repos folder: written to hub/new-agent.json (under ~ in the home folder), so
+// the New agent box and omnia-work use it too. Resolves with the folder as written.
+/** @param {string} folder @returns {Promise<{ status: "success", folder: string } | { status: "error" }>} */
+export const writeReposFolder = async (folder) => {
+  if (isDemo()) return { status: "success", folder };
+  const path = getNewAgentPath();
+  try {
+    const text = await readTextFile(path).catch(() => null);
+    const next = setReposFolder({ text, folder, userHome: home() });
+    await writeTextFile(path, next, text);
+    sourcesSeen = null;
+    return { status: "success", folder: readNewAgentSettings(next).reposFolder ?? folder };
+  } catch (error) {
+    showToast({ text: `Could not save the repos folder: ${firstLine(error)}` });
+    return { status: "error" };
+  }
+};
+
+// ── Pasted images ──
+
+// A pasted image: the clipboard written as a PNG to $1, only its owner can read it; exit
+// NO_CLIPBOARD_IMAGE (and no file) when the clipboard holds no image (the box's WRITE_CLIPBOARD_IMAGE).
+const WRITE_CLIPBOARD_IMAGE = "osascript -e 'on run argv' -e 'set f to open for access POSIX file (item 1 of argv) with write permission' "
+  + "-e 'write (the clipboard as «class PNGf») to f' -e 'close access f' -e 'end run' \"$1\" >/dev/null 2>&1 "
+  + '&& [ -s "$1" ] && chmod 600 "$1" && exit 0; rm -f "$1"; exit 1';
+const NO_CLIPBOARD_IMAGE = 1;
+const READ_IMAGE_MS = 10_000;
+// Each dialog's images wait in a folder of their own (mktemp -d, its owner's only), the New agent
+// box's prefix, so either sweep clears them: a dialog closed without a start removes its folder,
+// a started one stays a day for the new agent (and a lead's children) to read.
+const IMAGE_FOLDER_PREFIX = "omnia-images";
+const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null; exit 0`;
+
+// A new folder for a dialog's images, or why mktemp could not make one.
+/** @returns {Promise<{ status: "success", dir: string } | { status: "error", reason: string }>} */
+export const makeImageFolder = async () => {
+  const made = await exec("mktemp", ["-d", "-t", IMAGE_FOLDER_PREFIX]).catch(() => null);
+  const dir = made?.code === 0 ? String(made.stdout ?? "").trim() : "";
+  return dir ? { status: "success", dir } : { status: "error", reason: String(made?.stderr ?? "").trim() || "mktemp failed" };
+};
+
+// The clipboard's image as a PNG at file: written, no image there, or failed (with the reason).
+/** @param {string} file @returns {Promise<{ status: "success" } | { status: "none" } | { status: "error", reason: string }>} */
+export const writeClipboardImage = async (file) => {
+  const r = await exec("sh", ["-c", WRITE_CLIPBOARD_IMAGE, "sh", file], { timeout: READ_IMAGE_MS }).catch(() => null);
+  if (r?.code === 0) return { status: "success" };
+  if (r?.code === NO_CLIPBOARD_IMAGE) return { status: "none" };
+  return { status: "error", reason: String(r?.stderr ?? "").trim() || "Reading the clipboard failed or timed out." };
+};
+
+// Removes a dialog's image folder: only one mktemp made with this prefix.
+/** @param {string} dir */
+export const removeImageFolder = async (dir) => {
+  if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;
+  await exec("rm", ["-rf", dir]).catch(() => null);
+};
+
+// Image folders older than a day go (the box's sweep does the same where gh44-agents runs).
+export const sweepImageFolders = () => {
+  if (isDemo() || checking()) return;
+  void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS]).catch(() => null);
+};
+
+// Which dropped paths are folders: "folder" or "file" for each, in order.
+const CLASSIFY_PATHS = 'for p in "$@"; do if [ -d "$p" ]; then echo d; else echo f; fi; done';
+/** @param {string[]} paths @returns {Promise<("file" | "folder")[]>} */
+export const readPathKinds = async (paths) => {
+  const r = await exec("sh", ["-c", CLASSIFY_PATHS, "sh", ...paths]).catch(() => null);
+  const kinds = r?.code === 0 ? String(r.stdout ?? "").split("\n") : [];
+  return paths.map((_, i) => (kinds[i] === "d" ? "folder" : "file"));
 };
 
 // A repo's worktrees (git worktree list), each with its open space; [] when git can't list them.
@@ -152,13 +293,15 @@ export const forgetNewWork = (id) => {
 // Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
 // it), keep the text in Recent and the [where] pick in the menu's Recent, clear the draft.
 /**
- * @param {{ text: string, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} params
+ * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[],
+ *   worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[] }} params
  */
-export const requestStart = ({ text, choice, lead, branch = null, spaceRepos = [], worktrees = [] }) => {
+export const requestStart = ({ text, prompt = null, choice, lead, branch = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [] }) => {
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), choice, lead, branch, spaceRepos, worktrees };
+  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, spaceRepos, worktrees };
+  void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
   writeStore({ name: "nwRecent", value: addRecent({ recent: readStore("nwRecent"), text }) });
@@ -198,7 +341,7 @@ const readPlan = async (request) => {
   const lead = leadMember ? { id: leadMember.id, name: leadMember.name, space: leadMember.space, cwd: readCwd(leadMember.id) } : null;
   const brief = request.choice.type === "lead" ? await readBrief() : null;
   const plan = getStartPlan({
-    text: request.text, choice: request.choice, space, lead, nonce: request.id, brief,
+    text: request.text, prompt: request.prompt ?? null, choice: request.choice, space, lead, nonce: request.id, brief,
     branch: request.branch ?? null, spaceRepos: request.spaceRepos ?? [], worktrees: request.worktrees ?? [],
   });
   const spaceName = plan.kind === "child" ? world.spaces.find((s) => s.id === lead?.space)?.name ?? null : space?.name ?? null;

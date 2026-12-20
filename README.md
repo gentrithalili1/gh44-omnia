@@ -33,7 +33,7 @@ Claude Code keeps its stock look in the terminal. The optional Agent session mod
 
 ## Omnia Desk
 
-A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Each team gets a tab: its lead on the stage and its agents as tiles under it, in Stage, Grid or Focus. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
+A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on the stage and its sub agents as tiles under it, in Stage, Grid or Focus. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
 
 `./setup.sh` installs Desk with the rest (its mod, the `gh44-desk` layout, its key sections and `omnia-task`) and keeps the window on `gh44-omnia`. Switch to Desk and back:
 
@@ -46,7 +46,7 @@ If the window looks wrong, `ctrl-alt-shift-escape` resets it to Herdr's `main` l
 
 ### Try Desk from a checkout
 
-`desk-try.sh` adds only what is new, from this checkout or a worktree, and never touches the `gh44-*` mod links, the other `omnia-*` commands, `settings.json`, themes, the rules hook or the Claude plugin. Never run `install.sh` or `setup.sh` from a worktree: they point the whole install at it.
+`desk-try.sh` adds only what is new, from this checkout or a worktree, and never touches the `gh44-*` mod links, the other `omnia-*` commands, `settings.json`, themes, the rules hook or the Claude plugin. So the agent rules, the lead brief and `omnia-child` still come from the main checkout: a change to them reaches new sessions only once it is merged and pulled there. Never run `install.sh` or `setup.sh` from a worktree: they point the whole install at it.
 
 One command to try it, one to undo it:
 
@@ -82,23 +82,23 @@ Install and window:
 
 Sidebar:
 
-- [ ] Click a paneless child's row and type: the keys reach that child; if not, take the Q4 fallback (28).
+- [ ] Click a paneless sub agent's row and type: the keys reach that sub agent; if not, take the Q4 fallback (28).
 - [ ] Click a terminal row and type in it, click Open on one with a port, then a team tab brings its agent back on the stage (118).
-- [ ] Right-click a row: Rename (the pane title changes), Pin, Stop a working child and Undo, Close a lone agent and Undo, Restart a dev server (124).
+- [ ] Right-click a row: Rename (the pane title changes), Pin, Stop a working sub agent and Undo, Close a lone agent and Undo, Restart a dev server (124).
 - [ ] ⇧F10 on a row, pick Open, type: the keys reach the stage agent (135).
 - [ ] Tab or a click on a group head puts the keyboard in the tree; ↑↓←→, Home, End, letters, ↵, Space, F2, ⇧F10 and esc work; ⌘-click two agents, Close, Undo (138).
 - [ ] ⌘K, type `is:needs ` (a chip) and `theme`, ⌫ twice, click a chip to flip it, the funnel's Status › Blocked, ↵ opens the first agent, esc clears (151).
 - [ ] Make a view with a rule in the editor, restart Herdr, see it come back and fill itself (160).
 - [ ] Drag a solo agent onto a lead and out again, file one into a view section, drop one on the tab row, reorder two tabs, Undo each (169).
 - [ ] Filter `is:needs`, Save as view, name it; Quick view of a team, Keep, ⌥4; drag a row onto the Agents header and name it (175).
-- [ ] Hover a child of another tab's team for half a second, move onto the peek, leave; Allow once on a waiting one from the peek (180).
+- [ ] Hover a sub agent of another tab's team for half a second, move onto the peek, leave; Allow once on a waiting one from the peek (180).
 
 Canvas:
 
 - [ ] A real team's tiles show its last lines (54).
 - [ ] ⌘⇧L cycles Stage, Grid and Focus with live terminals in every island; typing after a grid head click reaches that member (75).
 - [ ] ⌥←→, ⌥↑↓ and ⌘⇧A from a focused terminal and from the sidebar; typing after a refocus reaches the stage member (83).
-- [ ] Allow once on a real child's tile: its prompt goes (67, 108).
+- [ ] Allow once on a real sub agent's tile: its prompt goes (67, 108).
 - [ ] Hover a plan step or a change group: the tile or island lights at once and clears, with no terminal flicker (97).
 - [ ] Click a tile, ⌘1 and ⌘2, ⌘⇧L, open and close a diff: each flies or crossfades once with no flicker left (186).
 
@@ -109,10 +109,10 @@ Clean mode:
 
 Right island:
 
-- [ ] Ask for a PR on a real ready child reaches its terminal (80).
+- [ ] Ask for a PR on a real ready sub agent reaches its terminal (80).
 - [ ] Pick a real file in Changes, Stage and Discard a hunk and the file, Undo each (104).
 - [ ] Click a diff line, type, ⇧↵, ↵ adds, esc cancels, a second esc closes the diff (110).
-- [ ] Submit a review on a real ready child: one message lands (112).
+- [ ] Submit a review on a real ready sub agent: one message lands (112).
 
 ## Develop
 

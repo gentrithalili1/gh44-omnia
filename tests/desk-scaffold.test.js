@@ -110,7 +110,8 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId.sidehead.window_drag, true);
   assert.equal(byId.stagehead.size.px, 40);
   assert.equal(byId["stage-body"].type, "stack");
-  assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "clean", "diff"]);
+  // "solo": a paneless agent or shell; "term" stays the tab block the Pane gaps option patches.
+  assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "solo", "clean", "diff"]);
   assert.equal(byId.term.content.tab, "active");
   // Round 6: every pane draws its own Desk head (main.js: a copy with a { pane } prop is panehead).
   assert.deepEqual(byId.term.content.pane.header, { content: { mod: "gh44-desk" }, height: 40 });

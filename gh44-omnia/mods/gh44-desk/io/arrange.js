@@ -1,17 +1,18 @@
 // The lead on top and its children in one row under it (round 6, item 1; model/arrange.js): run by
-// the conductor on each tab row render, it runs gh44-omnia's omnia-row for the shown team's lead
-// when the set of its children's panes in the lead's tab changed since the last ask. omnia-row
+// the conductor on each tab row render, it runs gh44-omnia's `omnia-row --joined --slots` for the
+// shown team's lead when its children or their places in the lead's tab changed since the last
+// ask: no gap between the lead and the row, so the heads' links reach the lead whole, and a slot
+// for each child without a pane there (its clean view; Terminal gives it the pane). omnia-row
 // writes the tab only when its layout differs, retries when Herdr writes in between, and keeps a
 // height the person dragged the lead to. One run at a time; a change during a run asks again
 // after it. Off the UI thread. Live only (demo addresses are the comp's ids). Thin.
-import { checking, panes, exec } from "herdr";
+import { checking, panes } from "herdr";
 import { getArrangeAsk } from "../model/arrange.js";
 import { isDemo } from "./live.js";
-import { timeAsync } from "./perf.js";
+import { runOmnia } from "./omnia.js";
 
 // omnia-row lays out a tab in a few hc calls; its own waits only run with a child's address.
 const ARRANGE_TIMEOUT_MS = 15_000;
-const ARRANGE = 'exec omnia-row "$1"';
 
 /** @type {string | null} */
 let lastKey = null;
@@ -28,8 +29,8 @@ export const followArrange = ({ view, wish }) => {
   isRunning = true;
   view.asyncCx.spawn(async () => {
     try {
-      const r = await timeAsync("arrange.omnia-row", () => exec("zsh", ["-lc", ARRANGE, "omnia-row", ask.lead], { timeout: ARRANGE_TIMEOUT_MS }));
-      if (r.code !== 0) console.log(`gh44-desk: omnia-row ${ask.lead} failed: ${String(r.stderr ?? "").trim()}`);
+      const outcome = await runOmnia({ tool: "omnia-row", args: ["--joined", "--slots", ask.lead], timeoutMs: ARRANGE_TIMEOUT_MS });
+      if (outcome.status === "failed") console.log(`gh44-desk: omnia-row ${ask.lead} failed: ${outcome.reason}`);
     } catch (error) {
       console.log(`gh44-desk: omnia-row ${ask.lead} did not run: ${error}`);
     } finally {

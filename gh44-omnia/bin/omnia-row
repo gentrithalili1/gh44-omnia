@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-row [--watch] <lead> [<child>]
+# omnia-row [--watch] [--joined] [--slots] <lead> [<child>]
 #
 # Lays out a lead's tab: the lead on top at full width, and its children in one row below it, each
 # child the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4) and
@@ -12,6 +12,12 @@
 #   <child>  a child just opened: wait until its pane is in the document first.
 #   --watch  lay out the tab again each time a child of <lead> opens or ends, until <lead> ends.
 #            One watcher per lead; omnia-child starts it.
+#   --joined no gap between the lead and its children's row, so Desk's links from the lead's bottom
+#            edge reach each child's header whole (any gap the lead group has is kept by later runs).
+#   --slots  a child with no pane in the lead's tab (a sub-agent, or one in another tab) gets a slot
+#            there: a gh44-desk pane showing its clean view (`omnia-pane term` gives it its terminal).
+# A slot (block id omnia-slot:<child>, also what `omnia-pane clean` leaves) counts as that child's
+# pane; a slot whose child ended goes.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -26,7 +32,11 @@ LEAD_HEIGHT=0.5
 # The lead's tab, rebuilt: the lead group is a column with ids from the lead, so a second run finds
 # it and gives the same document. Herdr counts a missing weight as 1.
 LAYOUT_JQ='
-def term: .content.terminal? // null;
+def slot_prefix: "omnia-slot:";
+def is_slot: (.id? // "") | type == "string" and startswith(slot_prefix);
+# The terminal a block shows: its own, or the child a slot stands for.
+def term: .content.terminal? // (if is_slot then .content.props.member? // null else null end);
+def is_kid: term as $t | $t != null and ($kids | index($t)) != null;
 def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";
 def row_id: "omnia-kids:\($lead)";
@@ -36,15 +46,21 @@ def has_lead: any(.. | objects; term == $lead);
 def lay_out:
   # The row: children of the lead in this tab, in the order their panes appear, and any other pane
   # already in the lead group (rebuilding the group must not drop a pane).
-  ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead) | .id]) as $in_group
+  ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead and (is_slot | not)) | .id]) as $in_group
   | ([.. | objects | select(term != null and term != $lead and
-     ((term as $t | $kids | index($t)) != null or (.id as $i | $in_group | index($i)) != null))]) as $kid_panes
+     (is_kid or (.id as $i | $in_group | index($i)) != null))]) as $found
+  # --slots: a slot for each child with no pane in this tab, after the ones that have one.
+  | ([$found[] | term]) as $shown
+  | ($found + (if $slots then [$kids[] | select(. as $k | $shown | index($k) | not)
+      | {id: "\(slot_prefix)\(.)", type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: .}}}] else [] end)) as $kid_panes
   | (first(.. | objects | select(term == $lead))) as $lead_pane
   # Keep a height the user dragged to in the lead group, else the default.
   | (first(.. | objects | select(.id? == group_id) | .children | map(.size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
+  | (first(.. | objects | select(.id? == group_id) | .gap) // null) as $kept_gap
+  | (if $joined then 0 else $kept_gap end) as $gap
   | ($lead_pane | del(.size)) as $bare_lead
   | (if ($kid_panes | length) == 0 then $bare_lead
-     else {id: group_id, type: "column", children: [
+     else {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: [
        ($bare_lead | .size = {weight: $heights[0]}),
        {id: row_id, type: "row", size: {weight: $heights[1]},
         children: ($kid_panes | map(.size = {weight: 1}))}]}
@@ -53,7 +69,8 @@ def lay_out:
   | def place($is_root):
       if .id? == group_id or term == $lead then .size as $s | $group | with_size($s)
       else . end
-      | if term != null and (term as $t | $kids | index($t)) != null then null
+      | if is_kid then null
+        elif is_slot then null
         elif .id? == group_id then .
         elif is_split then
           (.children | map(place(false))) as $c
@@ -98,6 +115,7 @@ lay_out() {
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     version=$(jq .version <<< "$doc")
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
+      --argjson joined "$IS_JOINED" --argjson slots "$IS_SLOTS" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
     core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
@@ -146,10 +164,17 @@ watch_row() {
 }
 
 is_watch=0
-case ${1:-} in
-  --watch) is_watch=1; shift ;;
-  -h | --help) print_help; exit 0 ;;
-esac
+IS_JOINED=false
+IS_SLOTS=false
+while [ $# -gt 0 ]; do
+  case $1 in
+    --watch) is_watch=1; shift ;;
+    --joined) IS_JOINED=true; shift ;;
+    --slots) IS_SLOTS=true; shift ;;
+    -h | --help) print_help; exit 0 ;;
+    *) break ;;
+  esac
+done
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "give a lead, like t7 (see --help)"
 if [ "$is_watch" = 1 ]; then watch_row "$1"
 elif [ $# -eq 2 ]; then lay_out "$1" "$2" opened

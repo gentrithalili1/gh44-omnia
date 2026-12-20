@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText,
+  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getArrangeAsk } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
+import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
 
 const NOW = 1_000_000_000;
 const MINUTE = 60_000;
@@ -85,12 +86,34 @@ test("a split's name: its given name, its program's title, its mod, else Termina
 test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a child's pane, not for splits", () => {
   const panes = [{ pane: "p1", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "p50", tab: "A" }];
   const ask = (extra = {}) => getArrangeAsk({ root: "t1", team: members, panes, ...extra });
-  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|p2,p3" });
-  // A split the person made (p50) changes nothing; a child's pane in another tab does not count.
+  // t5 has no pane: omnia-row --slots gives it a slot, so it counts as away until it has one.
+  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|t2:here,t3:here,t5:away" });
+  // A split the person made (p50) changes nothing; a child's pane leaving the tab or a slot coming does.
   assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
   assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);
-  // No child pane in the tab, a paneless lead, no root: nothing to lay out.
-  assert.equal(ask({ panes: [{ pane: "p1", tab: "A" }] }), null);
+  assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|t2:here,t3:here,t5:here");
+  // A paneless lead, no root, a lead with no children: nothing to lay out.
+  assert.equal(ask({ team: members.filter((m) => m.lead !== "t1") }), null);
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);
   assert.equal(ask({ root: null }), null);
+});
+
+test("round 6: a slot pane stands for its member; any other mod pane for no one", () => {
+  const slotPane = { pane: "omnia-slot:t2", terminal: null, tab: "A", mod: "gh44-desk" };
+  assert.equal(getSlotMember(slotPane), "t2");
+  assert.equal(getPaneAddress(slotPane), "t2");
+  assert.equal(getPaneMember({ members, pane: slotPane })?.id, "t2");
+  assert.equal(getSlotMember({ pane: "omnia-slot:t2", terminal: null, tab: "A", mod: "files" }), null);
+  assert.equal(getSlotMember({ pane: "p2", terminal: "t2", tab: "A" }), null);
+  assert.equal(getPaneAddress({ pane: "p2", terminal: "t2", tab: "A" }), "t2");
+  assert.equal(getPaneMember({ members, pane: { pane: "omnia-slot:t77", terminal: null, tab: "A", mod: "gh44-desk" } }), null);
+});
+
+test("round 6: the needs outline asks for the waiting agents in this appearance's ochre and clears the other's", () => {
+  const dark = getOutlineAsk({ members, appearance: "dark" });
+  const light = getOutlineAsk({ members, appearance: "light" });
+  assert.deepEqual(dark.args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark"), "t3"]);
+  assert.deepEqual(light.args, ["outline", "--clear", getOutlineColor("dark"), getOutlineColor("light"), "t3"]);
+  assert.notEqual(dark.key, light.key);
+  assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark" }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
 });

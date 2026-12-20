@@ -13,6 +13,7 @@ import { followFocus } from "../io/follow.js";
 import { followZoom } from "../io/zoom.js";
 import { followArrange } from "../io/arrange.js";
 import { followOutline } from "../io/outline.js";
+import { followInPlace } from "../io/cleanPane.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -28,6 +29,8 @@ export const followStore = ({ view }) => {
   followArrange({ view, wish });
   // The ochre outline around every pane that waits on you (round 6).
   followOutline({ view });
+  // A sub agent's in-place clean pane closes once Terminal gave its terminal a pane back (round 7).
+  followInPlace();
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land, and
   // once: Herdr drops a write now and then, but one it refuses would fail again, a toast each second.

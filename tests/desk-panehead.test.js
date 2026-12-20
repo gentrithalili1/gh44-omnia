@@ -96,6 +96,11 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   // Round 7: the row follows Pane gaps, and asks again when it changes.
   assert.deepEqual(ask({ paneGaps: "4" })?.args, ["--joined", "--row-gap", "4", "--slots", "t1"]);
   assert.notEqual(ask({ paneGaps: "4" })?.key, ask()?.key);
+  // A sub agent in Clean in place: its terminal is parked, its clean pane keeps it here.
+  const parked = members.map((m) => (m.id === "t3" ? { ...m, pane: null } : m));
+  const cleanPanes = { c3: { member: "t3", pane: "p3", wasZoomed: false, isInPlace: true } };
+  const inPlace = [...panes.filter((p) => p.pane !== "p3"), { pane: "c3", tab: "A" }];
+  assert.equal(ask({ team: parked, panes: inPlace, cleanPanes })?.key, ask()?.key);
   // A paneless lead, no root, a lead with no children: nothing to lay out.
   assert.equal(ask({ team: members.filter((m) => m.lead !== "t1") }), null);
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);

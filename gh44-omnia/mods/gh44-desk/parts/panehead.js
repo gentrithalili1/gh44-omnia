@@ -5,8 +5,9 @@
 // ⋯ (Herdr's pane menu), zoom (pane.zoom) and close. A child under its lead's pane draws the link
 // to it (parts/head.js). Terminal / Clean switches only this pane, as herdr-over9k's chat view
 // (io/cleanPane.js): Clean splits a clean pane beside it and zooms that one, so the member's clean
-// view fills the tab; the clean pane gets this same head with Clean selected, and its Terminal closes
-// it, so the terminal's pane is there as it was. A slot stands for a child with no pane in the lead's
+// view fills the tab (a sub agent's pane among others switches in place instead, round 7); the clean
+// pane gets this same head with Clean selected, and its Terminal closes it, so the terminal's pane is
+// there as it was. A slot stands for a child with no pane in the lead's
 // tab (omnia-row --slots): its Terminal brings the terminal here (gh44-omnia's omnia-pane). Demo mode
 // maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane commands.
 import { div } from "gpui-kit";

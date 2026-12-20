@@ -7,6 +7,7 @@
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
 // the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
 import { SLOT_PREFIX } from "./paneHead.js";
+import { getCleanPaneOf } from "./cleanPane.js";
 import { SIZE } from "./tokens.js";
 
 // The layout's Pane gaps choice that draws 1px lines (gh44-desk.json options.pane_gaps): the
@@ -29,10 +30,10 @@ export const getRowGap = (paneGaps) => {
 // slot there, round 6), or the Pane gaps choice changes. --joined: no gap between the lead and the
 // row, so each child head's link reaches the lead pane (round 7 item 10).
 /**
- * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown }} params
+ * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown, cleanPanes?: import("./cleanPane.js").CleanPanes | null }} params
  * @returns {{ lead: string, key: string, args: string[] } | null}
  */
-export const getArrangeAsk = ({ root, team, panes, paneGaps = null }) => {
+export const getArrangeAsk = ({ root, team, panes, paneGaps = null, cleanPanes = null }) => {
   const lead = team.find((m) => m.id === root);
   const leadPane = lead?.pane ? panes.find((p) => p.pane === lead.pane) : null;
   if (!lead || !leadPane) return null;
@@ -40,7 +41,9 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null }) => {
   const kids = team.filter((m) => m.lead === lead.id);
   if (kids.length === 0) return null;
   const places = kids.map((m) => {
-    const isHere = (m.pane !== null && inTab.has(m.pane)) || inTab.has(`${SLOT_PREFIX}${m.id}`);
+    // A sub agent in Clean in place is here through its clean pane (its terminal is parked).
+    const clean = getCleanPaneOf({ cleanPanes, panes: /** @type {any[]} */ (panes), member: m.id });
+    const isHere = (m.pane !== null && inTab.has(m.pane)) || inTab.has(`${SLOT_PREFIX}${m.id}`) || (clean !== null && inTab.has(clean));
     return `${m.id}:${isHere ? "here" : "away"}`;
   }).sort();
   const rowGap = getRowGap(paneGaps);

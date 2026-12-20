@@ -2,10 +2,17 @@
 // split a gh44-desk clean pane beside the member's pane, claim it, zoom and focus it, in the same
 // tick when Herdr already lists it (as over9k), else on the next frames. Terminal: close the clean
 // pane (its zoom ends with it), focus the member's pane, put back a zoom the person had. Whoever sees the new
-// pane first claims it: the head that asked or the clean copy itself (parts/clean.js). No layout
-// write, no omnia-pane: Pane gaps never enters, and the terminal never leaves its pane.
+// pane first claims it: the head that asked or the clean copy itself (parts/clean.js). Round 7: a sub
+// agent's pane in a team tab switches in place: the claim parks its terminal (terminal.park) instead
+// of zooming, so the clean pane takes its place; Terminal gives the terminal a pane beside it again
+// (terminal.keep) and the conductor closes the clean pane once that pane is there (followInPlace).
+// No layout write, no omnia-pane: Pane gaps never enters.
 import { run, panes, focused } from "herdr";
-import { getEnterStep, getClaimedPane, getCleanEntry, getCleanPaneOf, getCleanPaneProps, getLeaveFollowUp, withCleanPane, CLEAN_PANE_MOD } from "../model/cleanPane.js";
+import {
+  getEnterStep, getClaimedPane, getCleanEntry, getCleanPaneOf, getCleanPaneProps, getLeaveFollowUp, getInPlaceReturns, withCleanPane, withLeaving, CLEAN_PANE_MOD,
+} from "../model/cleanPane.js";
+import { getMember } from "../model/world.js";
+import { readWorld } from "./live.js";
 import { MODE } from "../model/clean.js";
 import { readStore, writeStore } from "./shared.js";
 import { isDeskZoomTab } from "./zoom.js";
@@ -32,7 +39,8 @@ const zoomInTab = (pane) => {
   if (own && own.zoomed !== true && all.filter((p) => p.tab === own.tab).length >= 2) run("pane.zoom", { pane });
 };
 
-// The split's pane, once it is there: recorded, zoomed and focused. Returns the pane, or null.
+// The split's pane, once it is there: recorded, then zoomed (or, in place, the member's terminal
+// parked so the clean pane takes its place) and focused. Returns the pane, or null.
 /** @param {{ member: string, pane: string }} params @returns {string | null} */
 export const claimCleanPane = ({ member, pane }) => {
   const all = readPanes();
@@ -40,10 +48,13 @@ export const claimCleanPane = ({ member, pane }) => {
   const pending = readStore("cleanPending");
   const made = getClaimedPane({ cleanPanes, pending, panes: all, member, pane, now: Date.now() });
   if (!made) return null;
-  const wasZoomed = pending?.member === member ? pending.wasZoomed : false;
-  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all, pane: made, entry: { member, pane, wasZoomed } }) });
-  if (pending?.member === member) writeStore({ name: "cleanPending", value: null });
-  zoomInTab(made);
+  const isOwn = pending?.member === member;
+  const wasZoomed = isOwn ? pending.wasZoomed : false;
+  const isInPlace = isOwn && pending.isInPlace === true;
+  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all, pane: made, entry: { member, pane, wasZoomed, ...(isInPlace ? { isInPlace } : {}) } }) });
+  if (isOwn) writeStore({ name: "cleanPending", value: null });
+  if (isInPlace) run("terminal.park", { terminal: member });
+  else zoomInTab(made);
   run("pane.focus", { pane: made });
   return made;
 };
@@ -52,7 +63,8 @@ export const claimCleanPane = ({ member, pane }) => {
 /** @param {{ member: string, pane: string, cx: any }} params */
 export const enterCleanPane = ({ member, pane, cx }) => {
   const all = readPanes();
-  const step = getEnterStep({ cleanPanes: readStore("cleanPanes"), panes: all, member, pane });
+  const isSubAgent = Boolean(getMember({ world: readWorld(), id: member })?.lead);
+  const step = getEnterStep({ cleanPanes: readStore("cleanPanes"), panes: all, member, pane, isSubAgent });
   if (!step) return;
   askInput(member);
   switch (step.kind) {
@@ -61,8 +73,8 @@ export const enterCleanPane = ({ member, pane, cx }) => {
       run("pane.focus", { pane: step.pane });
       return;
     case "split": {
-      writeStore({ name: "cleanPending", value: { member, pane, before: all.map((p) => p.pane), wasZoomed: step.wasZoomed, at: Date.now() } });
-      run("pane.split", { direction: "right", pane, mod: CLEAN_PANE_MOD, props: getCleanPaneProps({ member, pane }) });
+      writeStore({ name: "cleanPending", value: { member, pane, before: all.map((p) => p.pane), wasZoomed: step.wasZoomed, isInPlace: step.isInPlace, at: Date.now() } });
+      run("pane.split", { direction: "right", pane, mod: CLEAN_PANE_MOD, props: getCleanPaneProps({ member, pane, isInPlace: step.isInPlace }) });
       if (claimCleanPane({ member, pane })) return;
       let tries = 0;
       /** @param {any} cx */
@@ -87,6 +99,15 @@ export const leaveCleanPane = ({ cleanPane }) => {
   const cleanPanes = readStore("cleanPanes");
   const entry = getCleanEntry({ cleanPanes, panes: all, pane: cleanPane });
   writeStore({ name: "lastMode", value: MODE.term });
+  // In place: the parked terminal gets a pane right of the clean pane (the focused one), and
+  // followInPlace closes the clean pane once it is there.
+  const leaving = entry ? withLeaving({ cleanPanes, cleanPane }) : null;
+  if (entry && leaving) {
+    writeStore({ name: "cleanPanes", value: leaving });
+    run("pane.focus", { pane: cleanPane });
+    run("terminal.keep", { terminal: entry.member, place: "right" });
+    return;
+  }
   run("pane.close", { pane: cleanPane });
   const rest = all.filter((p) => p.pane !== cleanPane);
   writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: rest }) });
@@ -96,6 +117,21 @@ export const leaveCleanPane = ({ cleanPane }) => {
   if (!next) return;
   if (next.rezoom) run("pane.zoom", { pane: next.rezoom });
   run("pane.focus", { pane: next.focus });
+};
+
+// The conductor, on each tab row render: an in-place clean pane whose terminal has its pane back
+// closes, and the terminal's pane takes the keyboard (Herdr gives the closed pane's share to it).
+export const followInPlace = () => {
+  const all = readPanes();
+  const cleanPanes = readStore("cleanPanes");
+  const returns = getInPlaceReturns({ cleanPanes, panes: all });
+  if (returns.length === 0) return;
+  const closed = new Set(returns.map((r) => r.cleanPane));
+  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all.filter((p) => !closed.has(p.pane)) }) });
+  for (const { cleanPane, pane } of returns) {
+    run("pane.close", { pane: cleanPane });
+    run("pane.focus", { pane });
+  }
 };
 
 // ⌘\ on the focused pane: a clean pane goes back to Terminal, a member's terminal pane to Clean.

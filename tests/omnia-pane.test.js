@@ -99,3 +99,11 @@ test("omnia-pane outline: the waiting panes and slots get the border, other outl
   h.run(["outline", "--clear", "#916913", "#d4b25e", "t2", "t3"]);
   assert.deepEqual(h.calls(), ["doc.set"]);
 });
+
+test("omnia-pane outline: Desk's in-place clean pane of a waiting sub agent gets the border", () => {
+  const inPlace = { id: "p-clean", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t2", slot: true, isInPlace: true } } };
+  const h = setup({ tabs: [{ id: "tb1", root: { id: "r", type: "row", children: [term("t1"), inPlace] } }] });
+  const r = h.run(["outline", "#d4b25e", "t2"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(h.tabs()[0].root.children.map((k) => k.border ?? null), [null, { width: 1, color: "#d4b25e" }]);
+});

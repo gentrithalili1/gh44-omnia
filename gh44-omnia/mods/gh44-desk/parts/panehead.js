@@ -3,25 +3,25 @@
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
 // pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, Terminal / Clean,
 // ⋯ (Herdr's pane menu), zoom (pane.zoom) and close. A child under its lead's pane draws the link
-// to it (parts/head.js). Clean shows that member's clean view on the stage until Terminal brings
-// the panes back (06 R6-H2). Demo mode maps the render probes' panes to the demo team
-// (model/paneHead.js getDemoPaneMember) and sends no pane commands.
+// to it (parts/head.js). Terminal / Clean switches only this pane: Clean turns it into a slot
+// showing the member's clean view in the same place, Terminal gives it its terminal back
+// (gh44-omnia's omnia-pane). A slot also stands for a child with no pane in the lead's tab
+// (omnia-row --slots), and Terminal brings its terminal here. Demo mode maps the render probes'
+// panes to the demo team (io/paneMember.js) and sends no pane commands.
 import { div } from "gpui-kit";
-import { props, checking, panes, terminals, run, openOverlay, home } from "herdr";
+import { props, checking, panes, run, openOverlay, home } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
-import { getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText } from "../model/paneHead.js";
+import { getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember } from "../model/paneHead.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
-import { getActiveTab } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { MENU_COPY } from "../model/menus.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
-import { readTabs } from "../io/tabs.js";
-import { putOnStage } from "../io/stage.js";
-import { setMemberMode } from "../io/mode.js";
+import { readPaneMember } from "../io/paneMember.js";
+import { runOmnia } from "../io/omnia.js";
 import { queueRowAction } from "../io/rowActions.js";
 import { readContextTokens } from "../io/context.js";
 import { readDemoSession } from "../io/ask.js";
@@ -40,6 +40,8 @@ const CONTEXT_MS = 10_000;
 const ASK_LINES = 40;
 // Herdr's pane menu (gh44-pane's width).
 const MENU_WIDTH = 200;
+// omnia-pane changes one block of the layout document in a few hc calls.
+const PANE_MODE_TIMEOUT_MS = 15_000;
 
 // The pane this copy heads. Under `herdr-app check` (no pane) a stand-in, so check runs the head.
 /** @returns {HeadPane | null} */
@@ -49,17 +51,6 @@ const readPane = () => {
   const own = all.find((p) => p.pane === id) ?? null;
   if (own || !checking()) return own;
   return { pane: "check", terminal: null, tab: "check", focused: true, zoomed: false };
-};
-
-// The member a pane holds: the demo team's stand-in for a render probe, else the live member.
-/** @param {{ world: import("../model/world.js").DeskWorld, pane: HeadPane }} params @returns {DeskMember | null} */
-const readPaneMember = ({ world, pane }) => {
-  if (checking()) return world.members.find((m) => m.lead !== null) ?? null;
-  if (!isDemo()) return getPaneMember({ members: world.members, pane });
-  const tab = getActiveTab(readTabs({ world }));
-  if (tab?.kind !== "team" || !tab.root) return null;
-  const name = /** @type {any[]} */ (terminals() ?? []).find((t) => t.address === pane.terminal)?.name ?? null;
-  return getDemoPaneMember({ members: world.members, root: tab.root, terminalName: name });
 };
 
 // The member ids of the panes in this pane's tab: a child is linked when its lead is among them.
@@ -140,12 +131,23 @@ const handleAnswer = ({ world, m, choice, cx }) => {
   });
 };
 
-// Clean puts this member on the stage and shows its clean view there (06 R6-H2); Terminal brings
-// the panes back.
-/** @param {{ m: DeskMember, mode: string }} params */
-const handleMode = ({ m, mode }) => {
-  putOnStage({ id: m.id });
-  setMemberMode({ id: m.id, mode });
+// Clean shows this pane's member as its clean view in the same place; Terminal gives the pane its
+// terminal back, moving it here from another tab (gh44-omnia's omnia-pane).
+/** @param {{ m: DeskMember, mode: string, cx: any }} params */
+const handleMode = ({ m, mode, cx }) => {
+  const step = mode === "clean" ? "clean" : "term";
+  cx.spawn(async () => {
+    const outcome = await runOmnia({ tool: "omnia-pane", args: [step, m.id], timeoutMs: PANE_MODE_TIMEOUT_MS });
+    switch (outcome.status) {
+      case "done":
+        return;
+      case "failed":
+        showToast({ text: `Could not show ${m.label} as ${step === "clean" ? "Clean" : "Terminal"}: ${outcome.reason}` });
+        return;
+      default:
+        throw new Error(`unknown omnia-pane outcome: ${/** @type {any} */ (outcome).status}`);
+    }
+  });
 };
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -179,13 +181,14 @@ export const render = ({ view, ui }) => {
   const { role, isLinked } = getPaneRole({ members: world.members, member: m, tabMemberIds: readTabMemberIds({ world, pane }) });
   const ask = readAsk({ view, m });
   const isNeeds = ask !== null || m.state === "needs";
+  const isSlot = getSlotMember(pane) !== null;
   return root.child(teamHead({
-    id, ui, fit, state: m.state, title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true,
+    id, ui, fit, state: m.state, title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     link: isLinked ? (isNeeds ? "needs" : isFocused ? "lit" : "line") : null,
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
-    // The panes show terminals: the switch reads Terminal until Clean takes the stage.
-    mode: "term", onMode: (mode) => handleMode({ m, mode }),
+    mode: isSlot ? "clean" : "term",
+    onMode: isLive ? (mode, cx) => handleMode({ m, mode, cx }) : () => {},
     onMenu, onZoom,
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,

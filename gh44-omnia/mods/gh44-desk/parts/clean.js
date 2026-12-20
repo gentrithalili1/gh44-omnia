@@ -31,6 +31,7 @@ import { readMany } from "../io/hc.js";
 import { showToast } from "../io/toasts.js";
 import { setMemberMode } from "../io/mode.js";
 import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, readFocusAsk } from "../io/cleanAsk.js";
+import { readAddressMember } from "../io/paneMember.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/clean.js").CleanBlock} CleanBlock */
@@ -105,12 +106,14 @@ const COPY = {
   inputLabel: (label) => `Message ${label}`,
 };
 
-// The member this copy shows: a Grid island's, else the shown tab's stage member. Under `herdr-app
-// check` the comp's lead, so check runs reports, lists and the working line.
+// The member this copy shows: a Grid island's or a slot's (a pane of the team's tab, round 6; in demo
+// mode a render probe's address, io/paneMember.js), else the shown tab's stage member. Under
+// `herdr-app check` the comp's lead, so check runs reports, lists and the working line.
 /** @param {{ world: import("../model/world.js").DeskWorld }} params @returns {DeskMember | null} */
 const readShownMember = ({ world }) => {
   const own = props()?.member;
-  const id = typeof own === "string" && own ? own : getStageMember({ tabs: readStore("tabs"), active: readStore("active") });
+  if (typeof own === "string" && own) return readAddressMember({ world, address: own });
+  const id = getStageMember({ tabs: readStore("tabs"), active: readStore("active") });
   if (!id && checking()) return world.members.find((m) => m.lead === null && world.members.some((c) => c.lead === m.id)) ?? null;
   return getMember({ world, id });
 };

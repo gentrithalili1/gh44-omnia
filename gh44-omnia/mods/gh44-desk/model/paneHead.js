@@ -3,7 +3,8 @@
 // block, lead, child or a split the person made, as gh44-omnia's gh44-pane does. This file decides
 // what a header shows: which member its pane holds, its role in the team (the lead, a child linked
 // to a lead pane above it, a lone agent, or a plain pane), the quiet line after the name, and what
-// fits at its width.
+// fits at its width. A slot (gh44-omnia's omnia-row --slots and omnia-pane clean, block id
+// omnia-slot:<member>) is a gh44-desk pane showing a member's clean view in place of its terminal.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
 import { getWaitText } from "./states.js";
@@ -32,10 +33,28 @@ export const getHeadFit = (width) => {
   return width >= HEAD_TIGHT_W ? "tight" : "mini";
 };
 
-// The member a live pane holds: by its pane id, else by its terminal (a sub-agent given a pane).
+export const SLOT_PREFIX = "omnia-slot:";
+// The mod a slot pane runs (gh44-omnia/bin/omnia-pane writes it).
+const SLOT_MOD = "gh44-desk";
+
+// The member a slot stands for, or null for any other pane.
+/** @param {HeadPane} pane @returns {string | null} */
+export const getSlotMember = (pane) => (pane.terminal === null && pane.mod === SLOT_MOD && pane.pane.startsWith(SLOT_PREFIX)
+  ? pane.pane.slice(SLOT_PREFIX.length) || null
+  : null);
+
+// The terminal a pane shows or stands for: its own, or its slot's member.
+/** @param {HeadPane} pane @returns {string | null} */
+export const getPaneAddress = (pane) => pane.terminal ?? getSlotMember(pane);
+
+// The member a live pane holds: its slot's, by its pane id, else by its terminal (a sub-agent
+// given a pane).
 /** @param {{ members: DeskMember[], pane: HeadPane }} params @returns {DeskMember | null} */
-export const getPaneMember = ({ members, pane }) => members.find((m) => m.pane === pane.pane)
-  ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
+export const getPaneMember = ({ members, pane }) => {
+  const slot = getSlotMember(pane);
+  if (slot) return members.find((m) => m.id === slot) ?? null;
+  return members.find((m) => m.pane === pane.pane) ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
+};
 
 // The member a demo probe pane stands for: kid i is the team's i-th child in tree order, the split
 // probe none (a plain pane), any other probe the team's root (the probe space's first pane).

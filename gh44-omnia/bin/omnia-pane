@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# omnia-pane clean <terminal> | term <terminal> | outline [--clear <color>]... <color> [<terminal>...]
+#
+# One pane of a team, changed in place in hc core's herdr-app document (Omnia Desk, round 6):
+#   clean    its pane shows its clean view: the terminal block becomes a slot (block id
+#            omnia-slot:<terminal>, a gh44-desk pane drawing that member's clean view) at the same
+#            place and size. The terminal keeps running without a pane: core keep off and its
+#            herdr.space and herdr.tab labels off first, so Herdr does not give it a new pane.
+#   term     the slot (one omnia-row --slots made, or clean left) shows the terminal again. A
+#            terminal with a pane in another tab moves here: its labels name this tab first, then
+#            one write drops its old pane and fills the slot. Core keep goes back on.
+#   outline  the panes of these terminals (or their slots) get a 1 px border in <color>, the
+#            ochre of a pane that waits on you; borders in <color> or a --clear color on any other
+#            pane go. Writes only when something changes.
+# Each write is compare-and-set on the document's version and retries when Herdr writes between.
+set -euo pipefail
+source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
+
+DOC=herdr-app
+TRIES=25 STEP=0.2
+OUTLINE_WIDTH=1
+
+TREE_JQ='
+def slot_id($t): "omnia-slot:\($t)";
+def is_term($t): .content.terminal? == $t;
+def is_slot($t): .id? == slot_id($t);
+def blocks: .. | objects | select(.type? == "block");
+# The tree without the blocks of $t, splits left with one child folded into it, empty ones gone.
+def drop($t; $is_root):
+  if is_term($t) then null
+  elif (.children? // null) != null then
+    ([.children[] | drop($t; false)] | map(select(. != null))) as $kept
+    | if ($kept | length) == 0 and ($is_root | not) then null
+      elif ($kept | length) == 1 and ($is_root | not) then .size as $s | $kept[0] | (if $s == null then del(.size) else .size = $s end)
+      else .children = $kept end
+  else . end;
+'
+
+core() {
+  local reply
+  reply=$(jq -nc --arg m "$1" --argjson p "$2" '{jsonrpc: "2.0", id: 1, method: $m, params: $p}' | hc connect | head -1)
+  jq -e 'has("result")' <<< "$reply" > /dev/null || { printf '%s\n' "$reply" >&2; return 1; }
+  jq -c .result <<< "$reply"
+}
+
+# write_doc <jq program over .value> [jq args...]: applies it, compare-and-set; nothing when unchanged.
+write_doc() {
+  local program=$1 doc version value i
+  shift
+  for ((i = 0; i < TRIES; i++)); do
+    doc=$(core doc.get "{\"name\":\"$DOC\"}")
+    version=$(jq .version <<< "$doc")
+    value=$(jq -c "$@" "$TREE_JQ .value | $program" <<< "$doc")
+    [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
+    core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
+      '{name: $n, version: $v, value: $value}')" > /dev/null 2>&1 && return 0
+    sleep "$STEP"
+  done
+  fail "the layout kept changing"
+}
+
+read_doc() { core doc.get "{\"name\":\"$DOC\"}" | jq -c .value; }
+
+# where <doc value> <jq select on a block>: "<space> <tab>" of the first block it selects.
+where() {
+  jq -r "$TREE_JQ"' first(.spaces[] as $s | $s.tabs[] as $tb | $tb.root | blocks | select('"$2"') | "\($s.id) \($tb.id)") // empty' <<< "$1"
+}
+
+clean() {
+  local t=$1 value
+  value=$(read_doc)
+  [ -n "$(where "$value" "is_term(\"$t\")")" ] || {
+    [ -n "$(where "$value" "is_slot(\"$t\")")" ] && return 0
+    fail "$t has no pane"
+  }
+  hc keep "$t" --off > /dev/null
+  hc label "$t" herdr.space= herdr.tab= > /dev/null
+  write_doc '.spaces[].tabs[].root |= walk(if type == "object" and is_term($t)
+    then {id: slot_id($t), type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: $t}}}
+      + (if .size == null then {} else {size} end) + (if .border == null then {} else {border} end)
+    else . end)' --arg t "$t"
+}
+
+term() {
+  local t=$1 value space tab old
+  value=$(read_doc)
+  read -r space tab <<< "$(where "$value" "is_slot(\"$t\")")"
+  if [ -z "${tab:-}" ]; then
+    [ -n "$(where "$value" "is_term(\"$t\")")" ] && return 0
+    fail "$t has no slot"
+  fi
+  old=$(where "$value" "is_term(\"$t\")")
+  # A pane elsewhere moves: its labels name this tab before its old pane goes, or Herdr would
+  # give it one back there.
+  [ -n "$old" ] && hc label "$t" "herdr.space=$space" "herdr.tab=$tab" > /dev/null
+  write_doc '.spaces[].tabs[].root |= drop($t; true)
+    | .spaces[].tabs[].root |= walk(if type == "object" and is_slot($t)
+        then {id: "adopt:p:\($t)", type: "block", content: {terminal: $t}}
+          + (if .size == null then {} else {size} end) + (if .border == null then {} else {border} end)
+        else . end)' --arg t "$t"
+  [ -z "$old" ] && hc label "$t" "herdr.space=$space" "herdr.tab=$tab" > /dev/null
+  hc keep "$t" > /dev/null
+}
+
+outline() {
+  local clears=() color terms
+  while [ $# -gt 0 ] && [ "$1" = --clear ]; do
+    need_value "$@"
+    clears+=("$2")
+    shift 2
+  done
+  [ $# -ge 1 ] || fail "give the outline color, like #d4a23a (see --help)"
+  color=$1
+  shift
+  terms=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))')
+  write_doc '.spaces[].tabs[].root |= walk(
+      if type == "object" and .type? == "block" then
+        ((.content.terminal? // (if (.id? // "" | startswith("omnia-slot:")) then .content.props.member? else null end)) as $who
+        | if $who != null and ($terms | index($who)) != null then .border = {width: $width, color: $color}
+          elif (.border.color? // null) as $c | $c != null and ($clears + [$color] | index($c)) != null then del(.border)
+          else . end)
+      else . end)' \
+    --arg color "$color" --argjson terms "$terms" --argjson width "$OUTLINE_WIDTH" \
+    --argjson clears "$(printf '%s\n' ${clears[@]+"${clears[@]}"} | jq -Rsc 'split("\n") | map(select(length > 0))')"
+}
+
+case ${1:-} in
+  clean) [ $# -eq 2 ] || fail "give a terminal, like t7"; clean "$2" ;;
+  term) [ $# -eq 2 ] || fail "give a terminal, like t7"; term "$2" ;;
+  outline) shift; outline "$@" ;;
+  *) fail "give clean, term or outline (see --help)" ;;
+esac

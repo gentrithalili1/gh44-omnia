@@ -1,8 +1,8 @@
 // The lead on top and its children in one row under it (round 6, item 1; model/arrange.js): run by
-// the conductor on each tab row render, it runs gh44-omnia's `omnia-row --joined --slots` for the
-// shown team's lead when its children or their places in the lead's tab changed since the last
-// ask: no gap between the lead and the row, so the heads' links reach the lead whole, and a slot
-// for each child without a pane there (its clean view; Terminal gives it the pane). omnia-row
+// the conductor on each tab row render, it runs gh44-omnia's `omnia-row --slots` for the shown
+// team's lead when its children or their places in the lead's tab changed since the last ask: a
+// slot for each child without a pane there (its clean view; Terminal gives it the pane). The gaps
+// between the lead and the row follow Pane gaps, as stock Herdr's. omnia-row
 // writes the tab only when its layout differs, retries when Herdr writes in between, and keeps a
 // height the person dragged the lead to. One run at a time; a change during a run asks again
 // after it. Off the UI thread. Live only (demo addresses are the comp's ids). Thin.
@@ -29,7 +29,7 @@ export const followArrange = ({ view, wish }) => {
   isRunning = true;
   view.asyncCx.spawn(async () => {
     try {
-      const outcome = await runOmnia({ tool: "omnia-row", args: ["--joined", "--slots", ask.lead], timeoutMs: ARRANGE_TIMEOUT_MS });
+      const outcome = await runOmnia({ tool: "omnia-row", args: ["--slots", ask.lead], timeoutMs: ARRANGE_TIMEOUT_MS });
       if (outcome.status === "failed") console.log(`gh44-desk: omnia-row ${ask.lead} failed: ${outcome.reason}`);
     } catch (error) {
       console.log(`gh44-desk: omnia-row ${ask.lead} did not run: ${error}`);

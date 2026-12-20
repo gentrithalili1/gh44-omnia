@@ -76,7 +76,7 @@ const shape = (node) => {
 };
 
 /** @param {string} member */
-const slot = (member) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member } } });
+const slot = (member) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member, slot: true } } });
 
 test("omnia-row puts the lead on top and its children in one even row below it", () => {
   // Herdr's halving: each child takes half of the last pane; t9 is no child of t1.
@@ -171,18 +171,13 @@ test("omnia-row keeps a live child's slot where it is, without --slots, and drop
   assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
 });
 
-test("omnia-row --joined lays the lead group out with no gap, and later runs keep it", () => {
+test("omnia-row --joined lays the lead group out with no gap; a run without it gives the gap back to Pane gaps", () => {
   const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" })] };
   const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 2) });
   assert.equal(runRow({ home, args: ["--joined", "t1"] }).status, 0);
   assert.equal(readRoot(docFile).children[0].gap, 0);
-  // The watcher's run (no flag) after a child opens keeps it.
-  writeFileSync(join(home, ".local", "bin", "terminals.json"), JSON.stringify({ terminals: KIDS.slice(0, 3).map((t) => ({ state: "live", ...t })) }));
-  const doc = JSON.parse(readFileSync(docFile, "utf8"));
-  doc.value.spaces[0].tabs[0].root.children.push(block({ terminal: "t3" }));
-  writeFileSync(docFile, JSON.stringify(doc));
   assert.equal(runRow({ home, args: ["t1"] }).status, 0);
   const group = readRoot(docFile).children[0];
-  assert.equal(group.gap, 0);
-  assert.deepEqual(shape(group), { "column:1": ["t1:0.5", { "row:0.5": ["t2:1", "t3:1"] }] });
+  assert.equal("gap" in group, false);
+  assert.deepEqual(shape(group), { "column:1": ["t1:0.5", { "row:0.5": ["t2:1"] }] });
 });

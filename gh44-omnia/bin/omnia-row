@@ -12,8 +12,8 @@
 #   <child>  a child just opened: wait until its pane is in the document first.
 #   --watch  lay out the tab again each time a child of <lead> opens or ends, until <lead> ends.
 #            One watcher per lead; omnia-child starts it.
-#   --joined no gap between the lead and its children's row, so Desk's links from the lead's bottom
-#            edge reach each child's header whole (any gap the lead group has is kept by later runs).
+#   --joined no gap between the lead and its children's row (a run without it gives the gap back
+#            to the layout's Pane gaps).
 #   --slots  a child with no pane in the lead's tab (a sub-agent, or one in another tab) gets a slot
 #            there: a gh44-desk pane showing its clean view (`omnia-pane term` gives it its terminal).
 # A slot (block id omnia-slot:<child>, also what `omnia-pane clean` leaves) counts as that child's
@@ -52,12 +52,11 @@ def lay_out:
   # --slots: a slot for each child with no pane in this tab, after the ones that have one.
   | ([$found[] | term]) as $shown
   | ($found + (if $slots then [$kids[] | select(. as $k | $shown | index($k) | not)
-      | {id: "\(slot_prefix)\(.)", type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: .}}}] else [] end)) as $kid_panes
+      | {id: "\(slot_prefix)\(.)", type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: ., slot: true}}}] else [] end)) as $kid_panes
   | (first(.. | objects | select(term == $lead))) as $lead_pane
   # Keep a height the user dragged to in the lead group, else the default.
   | (first(.. | objects | select(.id? == group_id) | .children | map(.size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
-  | (first(.. | objects | select(.id? == group_id) | .gap) // null) as $kept_gap
-  | (if $joined then 0 else $kept_gap end) as $gap
+  | (if $joined then 0 else null end) as $gap
   | ($lead_pane | del(.size)) as $bare_lead
   | (if ($kid_panes | length) == 0 then $bare_lead
      else {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: [

@@ -5,6 +5,10 @@ import {
   getPendingAsk, getScreenAsk, getTranscriptAsk, getAnswerKey, parseApproveMsg, isPermissionWait,
   getDemoAsk, getDemoSession, withDemoAnswers, DEFAULT_OPTIONS, DEFAULT_KEYS,
 } from "../gh44-omnia/mods/gh44-desk/model/permission.js";
+import {
+  getCleanAsk, getScreenQuestion, parseAnswerMsg, isQuestionWait, getDigitAnswer, getInputPlaceholder, getSessionLabel,
+  withDemoAsks, withDemoAskSession, getDemoScreen, getDemoReply, DEMO_QUESTION, DEMO_REPLY_MS,
+} from "../gh44-omnia/mods/gh44-desk/model/permission.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { DEMO_SHARED } from "../gh44-omnia/mods/gh44-desk/model/demoData.js";
 
@@ -181,4 +185,153 @@ test("withDemoAnswers: an allowed demo agent works again, a denied one waits for
   // An answer for an agent that waits on no permission changes nothing.
   const t61 = withDemoAnswers({ input, answers: { t61: { choice: "once", at: 1 } } }).terminals.find((t) => t.address === "t61");
   assert.equal(t61.status, "blocked");
+});
+
+// ---------- Clean mode's ask (slice 4.2) ----------
+
+const QUESTION_STATUS = { app: "claude-code", state: "blocked", kind: "question", msg: "answer: Which color do you prefer? (Red · Blue)" };
+
+test("parseAnswerMsg: hc's question msg gives the question and the options in order", () => {
+  assert.deepEqual(parseAnswerMsg(QUESTION_STATUS.msg), { question: "Which color do you prefer?", labels: ["Red", "Blue"] });
+  assert.deepEqual(parseAnswerMsg("answer: Go on?"), { question: "Go on?", labels: [] });
+  assert.equal(parseAnswerMsg("approve Bash: ls"), null);
+  assert.equal(parseAnswerMsg(null), null);
+});
+
+test("isQuestionWait: hc's question record or a member that needs you for a Question", () => {
+  assert.equal(isQuestionWait(QUESTION_STATUS), true);
+  assert.equal(isQuestionWait({ state: "needs", reason: "Question" }), true);
+  // A child's blocked report to its lead is red with reason Question: no menu waits there.
+  assert.equal(isQuestionWait({ state: "blocked", reason: "Question" }), false);
+  assert.equal(isQuestionWait(BASH.status), false);
+  assert.equal(isQuestionWait(null), false);
+});
+
+test("getScreenQuestion: the AskUserQuestion menu with descriptions, free text left out", () => {
+  const q = getScreenQuestion(evidence("c10-screen-question.txt"));
+  assert.deepEqual(q, {
+    status: "ok",
+    title: "Ask · Color",
+    question: "Which color do you prefer?",
+    options: [{ key: "1", label: "Red", description: "Choose red" }, { key: "2", label: "Blue", description: "Choose blue" }],
+    hasOther: true,
+  });
+  assert.equal(getScreenQuestion("no menu here"), null);
+  assert.equal(getScreenQuestion(""), null);
+});
+
+test("getScreenQuestion: a multi-select or multi-question menu is left to the terminal", () => {
+  const multi = ["────", "  Pick some", "  Which ones?", "  ❯ 1. [ ] Red", "    2. [ ] Blue", "    3. Submit"].join("\n");
+  assert.deepEqual(getScreenQuestion(multi), { status: "menu", question: "Which ones?" });
+  const tabs = ["────", "  ←  ☐ Color  ☐ Size  ✔ Submit  →", "  Which color?", "  ❯ 1. Red", "    2. Blue"].join("\n");
+  assert.deepEqual(getScreenQuestion(tabs), { status: "menu", question: "Which color?" });
+});
+
+test("getCleanAsk: a permission carries the screen's ask", () => {
+  const ask = getCleanAsk({ status: BASH.status, screen: BASH.screen });
+  assert.equal(ask?.kind, "permission");
+  assert.equal(ask?.kind === "permission" && ask.ask.tool, "Bash");
+  assert.deepEqual(ask?.kind === "permission" && ask.ask.options.map((o) => o.key), ["1", "2", "3"]);
+});
+
+test("getCleanAsk: a question from the screen, else from hc's msg", () => {
+  const fromScreen = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
+  assert.equal(fromScreen?.kind, "question");
+  assert.equal(fromScreen?.kind === "question" && fromScreen.options[0].description, "Choose red");
+  const fromMsg = getCleanAsk({ status: { state: "needs", reason: "Question", msg: QUESTION_STATUS.msg } });
+  assert.deepEqual(fromMsg, {
+    kind: "question", title: null, question: "Which color do you prefer?", hasOther: false,
+    options: [{ key: "1", label: "Red", description: null }, { key: "2", label: "Blue", description: null }],
+  });
+  // No options anywhere: only the terminal can answer.
+  assert.deepEqual(getCleanAsk({ status: { state: "blocked", kind: "question", msg: "answer: Go on?" } }), { kind: "terminal", reason: "menu", question: "Go on?" });
+});
+
+test("getCleanAsk: auth and an unnamed wait go to the terminal; other states draw nothing", () => {
+  assert.deepEqual(getCleanAsk({ status: { state: "blocked", kind: "auth", msg: "sign in" } }), { kind: "terminal", reason: "auth", question: "sign in" });
+  assert.deepEqual(getCleanAsk({ status: { state: "needs", reason: "Sign in", msg: null } }), { kind: "terminal", reason: "auth", question: null });
+  assert.deepEqual(getCleanAsk({ status: { state: "needs", reason: null, msg: null } }), { kind: "terminal", reason: "menu", question: null });
+  assert.equal(getCleanAsk({ status: { state: "working", reason: null } }), null);
+  assert.equal(getCleanAsk({ status: { state: "blocked", reason: "Error" } }), null);
+  assert.equal(getCleanAsk({ status: null }), null);
+});
+
+test("getDigitAnswer: a digit answers the option it names on the menu shown", () => {
+  const bash = getCleanAsk({ status: BASH.status, screen: BASH.screen });
+  assert.deepEqual(getDigitAnswer({ text: "1", cleanAsk: bash }), { kind: "permission", choice: "once", key: "1" });
+  assert.deepEqual(getDigitAnswer({ text: " 2 ", cleanAsk: bash }), { kind: "permission", choice: "session", key: "2" });
+  assert.deepEqual(getDigitAnswer({ text: "3", cleanAsk: bash }), { kind: "permission", choice: "deny", key: "3" });
+  assert.equal(getDigitAnswer({ text: "4", cleanAsk: bash }), null);
+  assert.equal(getDigitAnswer({ text: "12", cleanAsk: bash }), null);
+  assert.equal(getDigitAnswer({ text: "yes", cleanAsk: bash }), null);
+  // A two-option menu denies with 2.
+  const two = getCleanAsk({ status: BASH.status, screen: ["────", " Bash command", " ls", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"].join("\n") });
+  assert.deepEqual(getDigitAnswer({ text: "2", cleanAsk: two }), { kind: "permission", choice: "deny", key: "2" });
+  const question = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
+  assert.deepEqual(getDigitAnswer({ text: "2", cleanAsk: question }), { kind: "question", key: "2", label: "Blue" });
+  // 3 is "Type something else": not an answer a key gives here.
+  assert.equal(getDigitAnswer({ text: "3", cleanAsk: question }), null);
+  assert.equal(getDigitAnswer({ text: "1", cleanAsk: { kind: "terminal", reason: "auth", question: null } }), null);
+  assert.equal(getDigitAnswer({ text: "1", cleanAsk: null }), null);
+});
+
+test("getInputPlaceholder: the comp's keys while a permission waits, the options for a question", () => {
+  const demo = getCleanAsk({ status: { state: "needs", reason: "Permission", msg: "approve Bash: python3 x" } });
+  assert.equal(getInputPlaceholder({ label: "2 · clean-view", cleanAsk: demo }), "1 allow once · 2 allow for the session · 3 deny");
+  const question = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
+  assert.equal(getInputPlaceholder({ label: "x", cleanAsk: question }), "1 Red · 2 Blue");
+  assert.equal(getInputPlaceholder({ label: "2 · clean-view", cleanAsk: null }), "Message 2 · clean-view");
+  assert.equal(getInputPlaceholder({ label: "lead", cleanAsk: { kind: "terminal", reason: "menu", question: null } }), "Message lead");
+});
+
+test("getSessionLabel: the second key's label from the menu's words", () => {
+  const ask = (label, extra = {}) => ({ tool: "Bash", command: "python3 readview.py --x", why: null, question: null, options: [
+    { key: "1", label: "Yes", choice: "once" }, { key: "2", label, choice: "session" }, { key: "3", label: "No", choice: "deny" }], ...extra });
+  assert.equal(getSessionLabel(ask("Yes, for this session")), "Allow python3 this session");
+  assert.equal(getSessionLabel(ask("Yes, and don't ask again for python3 commands in /Users/x/omnia-v2")), "Allow python3 this session");
+  assert.equal(getSessionLabel(ask("Yes, and don't ask again for example.com")), "Allow example.com this session");
+  assert.equal(getSessionLabel(ask("Yes, and switch to auto mode · auto mode handles these prompts for you")), "Switch to auto mode");
+  assert.equal(getSessionLabel(ask("Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)")), "Switch to accept edits");
+  assert.equal(getSessionLabel(ask("Yes, for this session", { tool: "Edit", command: "/a/b.txt" })), "Allow this session");
+  assert.equal(getSessionLabel({ ...ask("x"), options: [{ key: "1", label: "Yes", choice: "once" }, { key: "2", label: "No", choice: "deny" }] }), null);
+  // Real screens.
+  assert.equal(getSessionLabel(getPendingAsk({ status: FETCH.status, screen: FETCH.screen })), "Allow example.com this session");
+  assert.equal(getSessionLabel(getPendingAsk({ status: EDIT.status, screen: EDIT.screen })), "Switch to accept edits");
+});
+
+test("demo question: withDemoAsks makes the member wait, its screen parses, an answer works on", () => {
+  const input = getDemoInput({ now: 1_000_000 });
+  assert.equal(withDemoAsks({ input, questions: {}, sends: {}, now: 1_000_000 }), input);
+  const asked = withDemoAsks({ input, questions: { t44: { at: 990_000 } }, now: 1_000_000 }).terminals.find((t) => t.address === "t44");
+  assert.equal(asked.status, "blocked");
+  assert.equal(asked.report.kind, "question");
+  assert.equal(asked.status_ms, 990_000);
+  const ask = getCleanAsk({ status: asked.report, screen: getDemoScreen({ question: { at: 990_000 } }) });
+  assert.equal(ask?.kind, "question");
+  assert.equal(ask?.kind === "question" && ask.question, "Where should omnia-task keep the task doc?");
+  assert.deepEqual(ask?.kind === "question" && ask.options.map((o) => [o.key, o.label]), [["1", "hc doc"], ["2", "JSON file"]]);
+  const answer = { key: "1", label: "hc doc", at: 995_000 };
+  const answered = withDemoAsks({ input, questions: { t44: { at: 990_000, answer } }, now: 1_000_000 }).terminals.find((t) => t.address === "t44");
+  assert.equal(answered.status, "working");
+  assert.equal(answered.report.msg, DEMO_QUESTION.note);
+  assert.equal(getDemoScreen({ question: { at: 990_000, answer } }), null);
+  const session = withDemoAskSession({ entries: DEMO_SHARED.sessions.t44, question: { at: 990_000, answer }, now: 1_000_000 });
+  assert.deepEqual(session.at(-1), { k: "say", text: "Going with **hc doc**. Writing the helpers in `bin/omnia-task` next." });
+});
+
+test("demo send: the member works for 1.4 s, then the comp's reply lands and it is idle", () => {
+  const input = getDemoInput({ now: 1_000_000 });
+  const sends = { t42: [{ text: "Add the 1280px sizes\nand more", at: 1_000_000 - 500 }] };
+  const working = withDemoAsks({ input, sends, now: 1_000_000 }).terminals.find((t) => t.address === "t42");
+  assert.equal(working.status, "working");
+  assert.equal(working.report.msg, "Working on your message");
+  const mid = withDemoAskSession({ entries: DEMO_SHARED.sessions.t42, sends: sends.t42, now: 1_000_000 });
+  assert.deepEqual(mid.at(-1), { k: "user", text: "Add the 1280px sizes\nand more" });
+  const later = 1_000_000 - 500 + DEMO_REPLY_MS;
+  const idle = withDemoAsks({ input, sends, now: later }).terminals.find((t) => t.address === "t42");
+  assert.equal(idle.status, "idle");
+  assert.equal(idle.status_ms, later);
+  const done = withDemoAskSession({ entries: DEMO_SHARED.sessions.t42, sends: sends.t42, now: later });
+  assert.deepEqual(done.at(-1), { k: "say", text: "Got it. Continuing with that: **Add the 1280px sizes**" });
+  assert.equal(getDemoReply("x".repeat(70)), `Got it. Continuing with that: **${"x".repeat(60)}…**`);
 });

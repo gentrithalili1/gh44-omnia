@@ -48,8 +48,16 @@ const runHc = async (args) => {
 /** @param {{ terminal: string, labels: Record<string, string> }} params */
 export const setLabels = ({ terminal, labels }) => runHc(["label", terminal, ...Object.entries(labels).map(([k, v]) => `${k}=${v}`)]);
 
+// hc send wraps the text in <hc from="tN …"> when the sender runs inside an hc terminal
+// (HC_TERMINAL_ID), and a Herdr window started from an agent's shell carries that variable. Desk
+// sends what the person typed, so the agent receives it plainly (slice 4.2, 06 change 139).
 /** @param {{ terminal: string, text: string }} params */
-export const send = ({ terminal, text }) => runHc(["send", terminal, text]);
+export const send = async ({ terminal, text }) => {
+  if (checking()) return null;
+  const result = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", terminal, text]);
+  if ((result.code ?? 0) !== 0) throw failed("hc send", result);
+  return result;
+};
 
 /** @param {{ terminal: string, keys: string[] }} params */
 export const keys = ({ terminal, keys: names }) => runHc(["keys", terminal, ...names]);

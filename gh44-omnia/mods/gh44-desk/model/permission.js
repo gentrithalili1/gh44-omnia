@@ -239,3 +239,290 @@ export const withDemoAnswers = ({ input, answers }) => {
     }),
   };
 };
+
+// ---------- Clean mode's ask (slice 4.2; comps/shared/clean.js askBlock, desk.js sendInput) ----------
+
+/**
+ * @typedef {{ key: string, label: string, description: string | null }} QuestionOption
+ * @typedef {{ kind: "permission", ask: PendingAsk }
+ *   | { kind: "question", title: string | null, question: string, options: QuestionOption[], hasOther: boolean }
+ *   | { kind: "terminal", reason: "auth" | "menu", question: string | null }} CleanAsk
+ * @typedef {{ kind: "permission", choice: AnswerChoice, key: string } | { kind: "question", key: string, label: string }} DigitAnswer
+ */
+
+// hc's report msg for a question: "answer: Which color do you prefer? (Red · Blue)" (spike 0.2).
+const ANSWER_MSG = /^answer:\s*([\s\S]*?)(?:\s*\(([^()]*)\))?\s*$/;
+const MSG_OPTION_GAP = /\s+·\s+/;
+// A question menu's option: "❯ 1. Red", "  2. Blue" (c10-screen-question.txt).
+const MENU_OPTION = /^(\s*(?:❯\s*)?)(\d)\.\s+(.+?)\s*$/;
+// Options that open Claude Code's own text field, not an answer a key gives.
+const FREE_TEXT = /^(type something|chat about this)/i;
+// A multi-select option (a checkbox) or a multi-question header (tabs, Submit): clean mode leaves
+// those menus to the terminal.
+const CHECKBOX = /^(\[[ x✔✓]?\]|[☐☒☑◻◼✔✓])\s/;
+const TABS = /(←|→|\bSubmit\b)/;
+// Claude Code's key hint under a menu ("↑/↓ to navigate · enter to select · esc to cancel").
+const MENU_HINT = /^\s*(↑|enter to|esc to)/;
+
+// The member or hc status waits on an AskUserQuestion menu: hc's record (blocked, kind question)
+// or a Desk member (needs, reason Question). A child's "blocked" report to its lead is no menu.
+/** @param {{ state?: string | null, kind?: string | null, reason?: string | null } | null | undefined} status */
+export const isQuestionWait = (status) => Boolean(status)
+  && ((status?.state === "blocked" && status?.kind === "question") || (status?.state === "needs" && status?.reason === REASONS.question));
+
+// The member or hc status waits on something only the terminal can answer: a sign-in, or a wait
+// hc names no kind for.
+/** @param {{ state?: string | null, kind?: string | null, reason?: string | null } | null | undefined} status @returns {"auth" | "menu" | null} */
+const getTerminalWait = (status) => {
+  if (!status) return null;
+  if ((status.state === "blocked" && status.kind === "auth") || (status.state === "needs" && status.reason === REASONS.auth)) return "auth";
+  // hc's record has no reason; a Desk member's blocked is red (an error, a child's question), not a wait.
+  if ((status.state === "blocked" && status.reason === undefined && !status.kind) || (status.state === "needs" && !status.reason)) return "menu";
+  return null;
+};
+
+// "answer: Which color do you prefer? (Red · Blue)" → { question, labels: ["Red", "Blue"] }.
+/** @param {string | null | undefined} msg @returns {{ question: string, labels: string[] } | null} */
+export const parseAnswerMsg = (msg) => {
+  const m = ANSWER_MSG.exec(text(msg));
+  if (!m || !m[1].trim()) return null;
+  return { question: m[1].trim(), labels: (m[2] ?? "").split(MSG_OPTION_GAP).map((l) => l.trim()).filter(Boolean) };
+};
+
+/**
+ * A question menu on a terminal's screen (Claude Code's AskUserQuestion, under the last rule), or
+ * null. status "menu" when the menu is one clean mode cannot answer with a key (multi-select or
+ * several questions). Options that open a text field are left out, and counted in hasOther.
+ * @param {string | null | undefined} screen
+ * @returns {{ status: "ok", title: string | null, question: string | null, options: QuestionOption[], hasOther: boolean } | { status: "menu", question: string | null } | null}
+ */
+export const getScreenQuestion = (screen) => {
+  const lines = String(screen ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => !HC_NOTE.test(l));
+  let top = -1;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (RULE.test(lines[i])) {
+      top = i;
+      break;
+    }
+  }
+  if (top < 0) return null;
+  const dialog = lines.slice(top + 1);
+  const first = dialog.findIndex((l) => MENU_OPTION.test(l));
+  if (first < 0) return null;
+  const head = dialog.slice(0, first).map((l) => l.trim()).filter(Boolean);
+  const question = head.length > 0 ? head[head.length - 1] : null;
+  const title = head.length > 1 ? head[0] : null;
+  /** @type {(QuestionOption & { indent: number })[]} */
+  const all = [];
+  for (const line of dialog.slice(first)) {
+    const m = MENU_OPTION.exec(line);
+    if (m) {
+      all.push({ key: m[2], label: m[3], description: null, indent: m[1].length });
+      continue;
+    }
+    const last = all[all.length - 1];
+    const indent = line.length - line.trimStart().length;
+    if (!line.trim()) continue;
+    // A description sits deeper than its option's number; the key hint ends the menu.
+    if (!last || MENU_HINT.test(line) || indent <= last.indent) break;
+    last.description = last.description ? `${last.description} ${line.trim()}` : line.trim();
+  }
+  if (head.some((l) => TABS.test(l)) || all.some((o) => CHECKBOX.test(o.label))) return { status: "menu", question };
+  const options = all.filter((o) => !FREE_TEXT.test(o.label)).map(({ key, label, description }) => ({ key, label, description }));
+  return { status: "ok", title, question, options, hasOther: options.length < all.length };
+};
+
+/**
+ * What clean mode draws under a member's session while it waits (03 §2.4): a permission (with its
+ * menu), a question menu (its options become buttons), a wait only the terminal can answer, or null.
+ * status: the Desk member or hc's report; screen: its `hc read` text; transcriptTail: the end of its
+ * transcript (the permission's why).
+ * @param {{ status?: { state?: string | null, kind?: string | null, reason?: string | null, msg?: string | null } | null, screen?: string | null, transcriptTail?: unknown }} params
+ * @returns {CleanAsk | null}
+ */
+export const getCleanAsk = ({ status = null, screen = null, transcriptTail = null }) => {
+  if (!status) return null;
+  if (isPermissionWait(status)) {
+    const ask = getPendingAsk({ status, screen, transcriptTail });
+    return ask ? { kind: "permission", ask } : null;
+  }
+  if (isQuestionWait(status)) {
+    const fromMsg = parseAnswerMsg(status.msg);
+    const onScreen = screen ? getScreenQuestion(screen) : null;
+    const question = onScreen?.question || fromMsg?.question || "";
+    if (onScreen?.status === "menu") return { kind: "terminal", reason: "menu", question: question || null };
+    if (onScreen?.status === "ok" && onScreen.options.length > 0) {
+      return { kind: "question", title: onScreen.title, question, options: onScreen.options, hasOther: onScreen.hasOther };
+    }
+    // No menu on the screen (not read yet, or scrolled): the msg names the options in order.
+    if (fromMsg && fromMsg.labels.length > 0) {
+      return {
+        kind: "question", title: null, question, hasOther: false,
+        options: fromMsg.labels.map((label, i) => ({ key: String(i + 1), label, description: null })),
+      };
+    }
+    return { kind: "terminal", reason: "menu", question: question || null };
+  }
+  const wait = getTerminalWait(status);
+  return wait ? { kind: "terminal", reason: wait, question: text(status.msg) || null } : null;
+};
+
+// A text typed in the clean input that answers the ask instead of going to the agent: one digit
+// that is a key of the menu shown (desk.js sendInput: 1, 2 or 3 while a permission waits). The
+// digit names the option on the screen, so a two-option menu's 2 denies.
+/** @param {{ text: string, cleanAsk: CleanAsk | null }} params @returns {DigitAnswer | null} */
+export const getDigitAnswer = ({ text: typed, cleanAsk }) => {
+  const digit = String(typed ?? "").trim();
+  if (!/^\d$/.test(digit) || !cleanAsk) return null;
+  switch (cleanAsk.kind) {
+    case "permission": {
+      const option = cleanAsk.ask.options.find((o) => o.key === digit && o.choice !== null);
+      return option?.choice ? { kind: "permission", choice: option.choice, key: digit } : null;
+    }
+    case "question": {
+      const option = cleanAsk.options.find((o) => o.key === digit);
+      return option ? { kind: "question", key: digit, label: option.label } : null;
+    }
+    case "terminal":
+      return null;
+    default:
+      throw new Error(`unknown clean ask: ${/** @type {any} */ (cleanAsk).kind}`);
+  }
+};
+
+// The words each answer has in the input's placeholder (desk.js island: "1 allow once · 2 allow for
+// the session · 3 deny").
+const PLACEHOLDER_WORDS = { once: "allow once", session: "allow for the session", deny: "deny" };
+
+// The clean input's placeholder: the keys that answer while something waits, else "Message <name>".
+/** @param {{ label: string, cleanAsk: CleanAsk | null }} params */
+export const getInputPlaceholder = ({ label, cleanAsk }) => {
+  switch (cleanAsk?.kind) {
+    case "permission":
+      return cleanAsk.ask.options.filter((o) => o.choice !== null).map((o) => `${o.key} ${PLACEHOLDER_WORDS[/** @type {AnswerChoice} */ (o.choice)]}`).join(" · ");
+    case "question":
+      return cleanAsk.options.map((o) => `${o.key} ${o.label}`).join(" · ");
+    case "terminal":
+    case undefined:
+      return `Message ${label}`;
+    default:
+      throw new Error(`unknown clean ask: ${/** @type {any} */ (cleanAsk).kind}`);
+  }
+};
+
+const DONT_ASK_COMMANDS = /don't ask again for\s+(.+?)\s+commands\b/i;
+const DONT_ASK = /don't ask again for\s+(.+?)\s*$/i;
+const GENERIC_SESSION = /^yes,? for this session$/i;
+const YES_AND = /^yes,?\s+(and\s+)?/i;
+const AFTER_HINT = /\s+(·|\().*$/;
+
+// The second key's label in the permission block: "Allow <x> this session" from the menu's own
+// words (03 §4.7), or null when the menu offers no session answer. "Yes, and don't ask again for
+// python3 commands in …" → "Allow python3 this session"; "Yes, and switch to auto mode · …" →
+// "Switch to auto mode". Claude Code's usual menu (no screen) names a Bash command's program.
+/** @param {PendingAsk} ask @returns {string | null} */
+export const getSessionLabel = (ask) => {
+  const option = ask.options.find((o) => o.choice === "session");
+  if (!option) return null;
+  const label = option.label.trim();
+  const commands = DONT_ASK_COMMANDS.exec(label);
+  if (commands) return `Allow ${commands[1]} this session`;
+  const what = DONT_ASK.exec(label);
+  if (what) return `Allow ${what[1].replace(AFTER_HINT, "")} this session`;
+  if (GENERIC_SESSION.test(label)) {
+    const program = ask.tool === "Bash" ? ask.command.trim().split(/\s+/)[0] ?? "" : "";
+    return program ? `Allow ${program} this session` : "Allow this session";
+  }
+  const rest = label.replace(YES_AND, "").replace(AFTER_HINT, "").trim();
+  return rest ? `${rest[0].toUpperCase()}${rest.slice(1)}` : "Allow this session";
+};
+
+// ---------- Demo questions and sends (slice 4.2) ----------
+
+/** @typedef {Record<string, { at: number, answer?: { key: string, label: string, at: number } | null }>} DemoQuestions */
+/** @typedef {Record<string, { text: string, at: number }[]>} DemoSends */
+
+// The comp has no question menu: this one stands in for the clean-question scene, drawn as Claude
+// Code draws AskUserQuestion (c10-screen-question.txt), so demo mode parses a screen too.
+export const DEMO_QUESTION = {
+  msg: "answer: Where should omnia-task keep the task doc? (hc doc · JSON file)",
+  screen: [
+    "────────────────────────────────────────",
+    "  Ask · Task doc",
+    "  Where should omnia-task keep the task doc?",
+    "  ❯ 1. hc doc",
+    "       omnia.task.<id>, read live by Desk",
+    "    2. JSON file",
+    "       In the worktree, next to the code",
+    "    3. Type something else",
+    "  ↑/↓ to navigate · enter to select · esc to cancel",
+  ].join("\n"),
+  note: "Writing the hc doc helpers",
+  /** @param {string} label */
+  say: (label) => `Going with **${label}**. Writing the helpers in \`bin/omnia-task\` next.`,
+};
+
+// How long a demo agent works on a message before it replies (session.js send: 1400 ms).
+export const DEMO_REPLY_MS = 1_400;
+
+// The comp's reply to a message (session.js send, verbatim): the first line quoted, up to 60 chars.
+/** @param {string} sent */
+export const getDemoReply = (sent) => {
+  const first = sent.split("\n")[0].replace(/[:\s]+$/, "");
+  return `Got it. Continuing with that: **${first.slice(0, 60)}${first.length > 60 ? "…" : ""}**`;
+};
+
+// The demo world's terminals after the questions asked and the messages sent in demo mode: a member
+// with an open question waits on it, an answered one works on; a message makes its member work for
+// DEMO_REPLY_MS, then idle (session.js send).
+/**
+ * @template {{ terminals: any[] }} I
+ * @param {{ input: I, questions?: DemoQuestions | null, sends?: DemoSends | null, now: number }} params @returns {I}
+ */
+export const withDemoAsks = ({ input, questions = null, sends = null, now }) => {
+  const asked = questions && typeof questions === "object" ? questions : {};
+  const sent = sends && typeof sends === "object" ? sends : {};
+  if (Object.keys(asked).length === 0 && Object.keys(sent).length === 0) return input;
+  return {
+    ...input,
+    terminals: input.terminals.map((t) => {
+      const q = asked[t.address];
+      const last = (sent[t.address] ?? []).at(-1) ?? null;
+      const qAt = q ? (q.answer?.at ?? q.at) : -Infinity;
+      if (last && last.at >= qAt) {
+        const isWorking = now - last.at < DEMO_REPLY_MS;
+        const state = isWorking ? "working" : "idle";
+        const at = isWorking ? last.at : last.at + DEMO_REPLY_MS;
+        return { ...t, status: state, status_ms: at, report: { ...(t.report ?? {}), state, kind: null, msg: isWorking ? "Working on your message" : "Turn ended" } };
+      }
+      if (!q) return t;
+      if (q.answer) {
+        return { ...t, status: "working", status_ms: q.answer.at, report: { ...(t.report ?? {}), state: "working", kind: null, msg: DEMO_QUESTION.note } };
+      }
+      return { ...t, status: "blocked", status_ms: q.at, report: { ...(t.report ?? {}), state: "blocked", kind: "question", msg: DEMO_QUESTION.msg } };
+    }),
+  };
+};
+
+// A demo session with its answered question and its messages: an answer adds the comp-style reply,
+// a message adds the prompt and, after DEMO_REPLY_MS, the comp's reply (session.js send).
+/**
+ * @param {{ entries: DemoEntry[], question?: DemoQuestions[string] | null, sends?: { text: string, at: number }[] | null, now: number }} params
+ * @returns {DemoEntry[]}
+ */
+export const withDemoAskSession = ({ entries, question = null, sends = null, now }) => {
+  /** @type {{ at: number, add: DemoEntry[] }[]} */
+  const events = [];
+  if (question?.answer) events.push({ at: question.answer.at, add: [{ k: "say", text: DEMO_QUESTION.say(question.answer.label) }] });
+  for (const s of sends ?? []) {
+    events.push({ at: s.at, add: now - s.at < DEMO_REPLY_MS ? [{ k: "user", text: s.text }] : [{ k: "user", text: s.text }, { k: "say", text: getDemoReply(s.text) }] });
+  }
+  if (events.length === 0) return entries;
+  // The comp's status line ("Working…") goes once the member moves on.
+  const kept = entries.filter((e) => e.k !== "status");
+  return [...kept, ...events.sort((a, b) => a.at - b.at).flatMap((e) => e.add)];
+};
+
+// The screen a demo member shows: the stand-in question while it waits on one, else nothing.
+/** @param {{ question?: DemoQuestions[string] | null }} params @returns {string | null} */
+export const getDemoScreen = ({ question = null }) => (question && !question.answer ? DEMO_QUESTION.screen : null);

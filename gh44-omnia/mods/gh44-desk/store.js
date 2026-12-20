@@ -60,6 +60,10 @@ export const STORE = {
   // Slice 3.3: a click on the member already on the stage asks its clean input for the keyboard
   // (parts/clean.js focuses it when this changes, slice 4.2): { id, at } | null
   focusInput: { key: "omnia.desk.focusInput", initial: null },
+  // Slice 4.2: questions asked and answered in demo mode, { address: { at, answer?: { key, label, at } } } (model/permission.js withDemoAsks)
+  questionDemo: { key: "omnia.desk.questionDemo", initial: {} },
+  // Slice 4.2: messages sent from clean mode in demo mode, { address: [{ text, at }] } (model/permission.js withDemoAsks)
+  sendDemo: { key: "omnia.desk.sendDemo", initial: {} },
   // New work (slice 6.1): the lead the open dialog offers "a child of" for: address | null
   nwLead: { key: "omnia.desk.nwLead", initial: null },
   // The open New work dialog's overlay id, so a second open replaces it: string | null

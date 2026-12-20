@@ -5,7 +5,7 @@ import { terminals, agents, spaces, panes, shared, checking } from "herdr";
 import { getDeskWorld } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
-import { withDemoAnswers } from "../model/permission.js";
+import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
 import { withDemoMenu } from "../model/menus.js";
 import { readStore } from "./shared.js";
 
@@ -24,7 +24,9 @@ export const readInput = () => {
   // Renames, pins, stops and closes from the menus show there too (slice 2.5).
   if (isDemo()) {
     const input = withDemoAnswers({ input: withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") }), answers: /** @type {any} */ (readStore("answerDemo")) });
-    return withDemoMenu({ input, menu: readStore("menuDemo") });
+    // Questions and messages from clean mode play out there too (slice 4.2).
+    const asked = withDemoAsks({ input, questions: /** @type {any} */ (readStore("questionDemo")), sends: /** @type {any} */ (readStore("sendDemo")), now });
+    return withDemoMenu({ input: asked, menu: readStore("menuDemo") });
   }
   return {
     terminals: /** @type {any} */ (terminals() ?? []),

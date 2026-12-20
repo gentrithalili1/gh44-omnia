@@ -6,8 +6,9 @@
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
 // polled from init; demo mode takes them from the comp's world. New work opens the dialog.
-// Slice 2.5: ⋯ and a right-click open the row, terminal and group menus (io/rowActions.js), and
-// Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps.
+// Slice 2.5: a right-click opens the row, terminal, space and group menus (io/rowActions.js), and
+// Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps. Round 6 item 6:
+// no ⋯ on any row, as in gh44-omnia; ⇧F10 or the menu key opens the keyboard's row's menu.
 // Slice 2.6: the tree is one Tab stop with the keyboard on a row (04 ★4, desk.js treeKey; rules in
 // model/treeNav.js), and ⌘-click, ⇧-click and Space select agents for the bar under it (★5).
 // Slice 2.7: the search field finds agents and terminals in place of the tree, and turns finished
@@ -47,7 +48,7 @@ import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
-import { getMenuSpot, getRenameOutcome, withDemoClosed } from "../model/menus.js";
+import { getMenuSpot, getRenameOutcome, withDemoClosed, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
   getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar,
   TYPE_AHEAD_MS, TREE_COPY,
@@ -70,8 +71,7 @@ import { closePeek } from "../io/peek.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
- *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
- *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi,
+ *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
  *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportH: number }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
@@ -88,12 +88,12 @@ import { closePeek } from "../io/peek.js";
  *   buffer: string, bufferGen: number, heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number,
  *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[] }} TreeState
  */
-/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
+/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>,
+ *   git: Record<string, import("../model/sidebar.js").SpaceGit>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
-// desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down, ⋯ sits 2px in
-// from the right and 2px down; a group head's state steps 22px left for it. Round 5 item 5: where a
-// row starts and its tree lines come from model/treeGuides.js (row.guide).
+// desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down. Round 5 item 5:
+// where a row starts and its tree lines come from model/treeGuides.js (row.guide).
 const ROW_PAD = { y: 4, lead: 20 };
 // A tree line's elbow: its rounded corner, and the line's width.
 const ELBOW_RADIUS = 6;
@@ -101,10 +101,6 @@ const LINE_W = 1;
 // A lead's crown over its glyph (original Omnia): 10px, its base 1px into the glyph's top.
 const CROWN = { size: 10, top: -8 };
 const TWISTY = { x: 2, y: 6, size: 16 };
-const MORE = { right: 2, top: 2, stepLeft: 22 };
-// The tail's stand-in while ⋯ shows: ⋯ takes 26px from the row's right edge (24px, 2px in); the
-// row's 6px padding and the 8px gap before the tail come off, 2px of air go on.
-const MORE_ROOM = 14;
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
@@ -120,8 +116,6 @@ const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
   /** @param {string} lens */
   viewLabel: (lens) => `Agents view: ${lens}`,
-  moreTip: "Actions  ⇧F10",
-  termMoreTip: "Actions",
   /** @param {number} n */
   behindTip: (n) => `${n} commits behind its base`,
   /** @param {string} name */
@@ -135,8 +129,8 @@ const COPY = {
 };
 
 /** @returns {SideData} */
-const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null,
-  menuBox: null, rename: { input: null, id: null, at: 0 },
+const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(),
+  rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
@@ -214,9 +208,16 @@ const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
     }), { ui, id });
 };
 
-// A menu key's port chips, for a terminal's "Open localhost:<port>".
+// What a menu needs from the sidebar's polls: a terminal's port chips (its Open localhost:<port>
+// items), a space's repo and worktree (its worktree items; round 6 item 6).
 /** @param {{ ctx: Ctx, menuKey: string }} params */
-const portsOf = ({ ctx, menuKey }) => (menuKey.startsWith("term:") ? ctx.ports[menuKey.slice("term:".length)] ?? [] : []);
+const menuArgsOf = ({ ctx, menuKey }) => {
+  const { kind, value } = parseMenuKey(menuKey);
+  return {
+    ports: kind === "term" ? ctx.ports[value] ?? [] : [],
+    facts: kind === "space" ? getSpaceFacts(ctx.git[value]) : null,
+  };
+};
 
 // The window box of the element a mouse event hit, for a menu that opens under it.
 /** @param {any} e */
@@ -230,40 +231,9 @@ const withContextMenu = (el, { ctx, menuKey }) => (menuKey
   ? /** @type {any} */ (el).on_mouse_down("right", (/** @type {any} */ e, /** @type {any} */ cx) => {
     cx.stop_propagation();
     ctx.data.tree.pointerMenuAt = Date.now();
-    openRowMenu({ menuKey, spot: getMenuSpot({ box: null, pointer: e.position }), ports: portsOf({ ctx, menuKey }) });
+    openRowMenu({ menuKey, spot: getMenuSpot({ box: null, pointer: e.position }), ...menuArgsOf({ ctx, menuKey }) });
   })
   : el);
-
-// ⋯ on a row or group head (A4): fades in while the row is pointed at; a click opens its menu
-// under it (slice 2.5), left edges lined up, 4px down.
-/** @param {{ ctx: Ctx, id: string, isShown: boolean, tooltip: string, menuKey: string | null }} params */
-const moreButton = ({ ctx, id, isShown, tooltip, menuKey }) => {
-  const { ui, data } = ctx;
-  const { tokens, c } = ui;
-  const isHot = data.moreHot === id;
-  const radius = tokens.radius.sm;
-  return fadeIn(div().id(id).absolute().right(MORE.right).top(MORE.top).size(tokens.size.ctlHSm).rounded(radius).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot, color: c.selected, radius }))
-    .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
-      .child(icon({ name: "more", size: tokens.size.icon, color: isHot ? c.text : c.textSubtle })))
-    .tooltip(tooltip)
-    .on_hover((isOn, cx) => {
-      const next = isOn ? id : data.moreHot === id ? null : data.moreHot;
-      if (next === data.moreHot) return;
-      data.moreHot = next;
-      cx.notify();
-    })
-    .on_mouse_down("left", (/** @type {any} */ e) => {
-      data.menuBox = boxOf(e);
-    })
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      if (!menuKey) return;
-      data.tree.pointerMenuAt = Date.now();
-      openRowMenu({ menuKey, spot: getMenuSpot({ box: data.menuBox, pointer: null }), ports: portsOf({ ctx, menuKey }) });
-      data.menuBox = null;
-    }), { isIn: isShown || isHot, motion: ui.motion });
-};
 
 // A row's tree lines (round 5 item 5, model/treeGuides.js), over the row so no fill covers them:
 // ancestor lines running past it, its elbow off its parent's line (the line runs on below unless
@@ -303,19 +273,18 @@ const agentGlyph = ({ ui, r }) => {
 };
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
-// a right tail; an optional second line; the twisty, tree lines and ⋯ over it.
+// a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
+// its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
- *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null,
+ *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
  *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null }} params
  */
-const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
-  const moreId = `${id}-more`;
-  const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
-  const hasMore = menuTip !== null;
+  const isHot = isHovered({ ui, id });
   // desk.css: a selected row (.row.sel) keeps its lavender fill under the pointer; the keyboard's
   // row gets the 2px ring inside it (§4.17, so the scroll area never clips it).
   // Slice 2.9: an agent row's press may become a drag; while one is on, a row a drop moves into
@@ -337,20 +306,16 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
       .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s4)
         .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
-        // Round 4 item 6: while ⋯ shows, the tail gives its place to ⋯'s, so the name truncates
-        // before ⋯ instead of running under it.
-        .when(hasMore && isHot, (el) => el.child(div().flex_none().w(MORE_ROOM)))
-        .when(tail.length > 0 && !(hasMore && isHot), (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail))))
+        .when(tail.length > 0, (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail))))
       .when(sub !== null, (el) => el.child(sub)));
   const tracked = withContextMenu(trackHover(tooltip ? box.tooltip(tooltip) : box, { ui, id }), { ctx, menuKey });
   // Round 4 item 6: the depth is padding on the outer box, so a row never grows past the tree's
-  // width (a margin plus w_full did, by one indent a level: the ⋯ sat outside the row's fill and
-  // the tree scrolled sideways). The twisty and ⋯ sit on the inner box; tree lines on the cell.
+  // width (a margin plus w_full did, by one indent a level, and the tree scrolled sideways). The
+  // twisty sits on the inner box; tree lines on the cell.
   return div().id(`${id}-rw`).w_full().flex_none().pl(insetOf({ ui, guide, depth }))
     .child(div().id(`${id}-in`).relative().w_full()
       .child(tracked)
-      .when(twistyEl !== null, (el) => el.child(twistyEl))
-      .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey }))));
+      .when(twistyEl !== null, (el) => el.child(twistyEl)));
 };
 
 // Secondary text steps up on raised rows (desk.css:33-34, light contrast): fg-subtle reads as
@@ -359,16 +324,15 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
 const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : isHovered({ ui, id }) ? ui.c.textMuted : ui.c.textSubtle);
 
 // A group header (desk.css .grp-h): chevron, a lead (tile, icon), the name, extras, the count, a tail
-// on the right. Pointing at one with ⋯ steps the tail left (round 3).
+// on the right. A right-click opens its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, lead?: any, name: string, after?: any, count?: number | null, tail?: any,
  *   tone?: "text" | "muted" | "needs" | "blocked", textSize?: number, menuKey?: string | null, tooltip?: string | null, mt?: number }} params
  */
 const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", textSize, menuKey = null, tooltip = null, mt = 0 }) => {
-  const { ui, data, fold } = ctx;
+  const { ui, fold } = ctx;
   const { tokens, c } = ui;
-  const moreId = `${id}-more`;
-  const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
+  const isHot = isHovered({ ui, id });
   const color = { text: c.text, muted: c.textMuted, needs: c.needsText, blocked: c.blockedText }[tone];
   const shown = getShownCount({ count, isOpen });
   const head = row({
@@ -384,14 +348,13 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       ...(after ? [after] : []),
       ...(shown !== null ? [badge({ ui, n: shown, color: isHot ? c.textMuted : c.textSubtle })] : []),
       div().flex_1(),
-      h_flex().flex_none().items_center().gap(tokens.space.s3).mr(menuKey && isHot ? MORE.stepLeft : 0).children(tail ? [tail] : []),
+      h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail ? [tail] : []),
     ],
   });
   return div().id(`${id}-gh`).relative().w_full().flex_none().mt(mt)
     .child(withContextMenu(head, { ctx, menuKey }))
     // Slice 2.9: a space group or section a drop moves into gets the ring over its head.
-    .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: `${id}-gh`, isLit: isDropLit({ held: ctx.held, key: id }), radius: tokens.radius.sm })))
-    .when(menuKey !== null, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: COPY.termMoreTip, menuKey })));
+    .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: `${id}-gh`, isLit: isDropLit({ held: ctx.held, key: id }), radius: tokens.radius.sm })));
 };
 
 /** @param {{ ui: Ui, state: string | null, id: string }} params */
@@ -954,13 +917,13 @@ const handleAgentClick = ({ ctx, r, cx, e }) => {
   activateRow({ ctx, r, cx });
 };
 
-// The menu of the keyboard's row (⇧F10), under the row as the ⋯ opens it (06 change 123).
+// The menu of the keyboard's row (⇧F10, the menu key), under the row, left edges lined up (06 change 123).
 /** @param {{ ctx: Ctx, r: SidebarRow }} params */
 const openKeyMenu = ({ ctx, r }) => {
   const menuKey = "menuKey" in r && typeof r.menuKey === "string" ? r.menuKey : null;
   if (!menuKey) return;
   ctx.data.tree.pointerMenuAt = 0;
-  openRowMenu({ menuKey, spot: getMenuSpot({ box: rowBoxOf({ ctx, key: r.key }), pointer: null }), ports: portsOf({ ctx, menuKey }) });
+  openRowMenu({ menuKey, spot: getMenuSpot({ box: rowBoxOf({ ctx, key: r.key }), pointer: null }), ...menuArgsOf({ ctx, menuKey }) });
 };
 
 // A pane's scroll handle (round 6 item 5), made in init (model/sidebar.js PANE_KEYS); null under check.
@@ -1221,7 +1184,7 @@ const drawRow = ({ ctx, r }) => {
       });
     case "space":
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuKey: r.menuKey,
         lead: tileOf({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
@@ -1235,7 +1198,7 @@ const drawRow = ({ ctx, r }) => {
       });
     case "worktree":
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, tooltip: r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, tooltip: r.tooltip, menuKey: r.menuKey,
         lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
         onClick: (cx) => activateRow({ ctx, r, cx }),
@@ -1293,10 +1256,10 @@ const drawRow = ({ ctx, r }) => {
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
-      // Slice 2.11: the whole row, its ⋯ and twisty too, is the peek's hover target (desk.js .row[data-open]).
+      // Slice 2.11: the whole row, its twisty too, is the peek's hover target (desk.js .row[data-open]).
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
-        menuTip: isRenaming ? null : COPY.moreTip, menuKey: isRenaming ? null : r.menuKey,
+        menuKey: isRenaming ? null : r.menuKey,
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
@@ -1313,7 +1276,7 @@ const drawRow = ({ ctx, r }) => {
     }
     case "terminal":
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
@@ -1667,7 +1630,7 @@ export const render = ({ view, ui }) => {
     } };
   const held = getHeld({ drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
   // Round 5: the tree redraws only when what it draws changed (TreeBox; model/sidebar.js getTreeBoxKey).
-  const base = { ui, view, data, fold, ports: extras.ports, sel: new Set(sel.ids), rows };
+  const base = { ui, view, data, fold, ports: extras.ports, git: extras.git ?? {}, sel: new Set(sel.ids), rows };
   /** @type {Ctx} */
   const ctx = withTreeLocal({ base, isKeyOn, held });
   syncTreeAsks({ view, ctx });

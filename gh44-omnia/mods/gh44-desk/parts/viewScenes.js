@@ -88,8 +88,8 @@ const viewEditorNameRule = (tools) => {
 };
 
 // Round 4 items 6 and 7 (r4-icons-off.png, r4-sidebar-broken.png): pane header context and Omnia
-// redesign pinned, the pointer on the long-named pinned row (its ⋯ inside the row's fill, the name
-// cut before it), Chores emptied (one quiet "Drag agents here." line), counts only on folded groups.
+// redesign pinned, the pointer on the long-named pinned row (the name cut inside the row's fill;
+// round 6 item 6 took its ⋯ away), Chores emptied (one quiet "Drag agents here." line), counts only on folded groups.
 /** @param {SceneTools} tools */
 const sidebarRound4 = (tools) => {
   base(tools, { member: { week: { t61: "s-omnia", t71: "s-omnia" } } });

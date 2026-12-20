@@ -39,11 +39,14 @@ The mod does not draw on mobile. Every `ui.render` hook returns `next(e)` unchan
 - omnia-v2: `git diff main...HEAD` touches no `claude-mods/` or agent-session file. `setup/files.sh` changes only add the desk layout and keys.
 - Desk's layout uses `gh44-dark`/`gh44-light` and `terminal_padding [6, 18]`, as gh44-omnia does. That sets the terminal's palette and padding, not edges or bands. A fresh Herdr uses its default theme; see the open question below.
 
-## Proposed revert (not applied: outside this repo, sent to the lead)
+## Revert: applied Dec 20
 
-1. `claude plugin disable gh44-agent-session@gh44-omnia --scope user`. This flips `~/.claude/settings.json:119` to `false`. Every Claude Code terminal goes stock, including gh44-omnia's layout. Running sessions pick it up after `/reload-plugins` or a restart.
-2. It stays off: `setup/files.sh:304` skips a mod that `claude plugin list` already lists, and a disabled plugin is still listed, so `sync.sh` does not turn it back on.
-3. Desk's Clean mode is untouched: it draws the transcript itself (`io/transcript.js`, `model/clean.js`) and never uses this mod.
-4. Undo: `claude plugin enable gh44-agent-session@gh44-omnia`.
+Gentrit's rule: Terminal mode is stock, with no changes at all. The lead approved the revert.
+
+1. Ran `claude plugin disable gh44-agent-session@gh44-omnia --scope user`. `~/.claude/settings.json:119` now reads `"gh44-agent-session@gh44-omnia": false`. Every new Claude Code session draws stock, including in gh44-omnia's layout.
+2. **Claude Code sessions that are already open keep the bands until they restart.** `/reload-plugins` in a session also drops them.
+3. It stays off: `setup/files.sh:304` skips a mod that `claude plugin list` already lists, and a disabled plugin is still listed, so `sync.sh` does not turn it back on. A fresh install on another machine still installs it enabled (`install_claude_mods`); changing that is a gh44-omnia setup decision, left open.
+4. Desk's Clean mode is untouched: it draws the transcript itself (`io/transcript.js`, `model/clean.js`) and never uses this mod.
+5. Undo: `claude plugin enable gh44-agent-session@gh44-omnia --scope user`.
 
 Open question for Gentrit: should "stock" also mean Herdr's default terminal palette (not `gh44-dark`) in Desk's Terminal mode? Today Desk's theme sets the window and the terminal colors together.

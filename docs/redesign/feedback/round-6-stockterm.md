@@ -45,7 +45,7 @@ Gentrit's rule: Terminal mode is stock, with no changes at all. The lead approve
 
 1. Ran `claude plugin disable gh44-agent-session@gh44-omnia --scope user`. `~/.claude/settings.json:119` now reads `"gh44-agent-session@gh44-omnia": false`. Every new Claude Code session draws stock, including in gh44-omnia's layout.
 2. **Claude Code sessions that are already open keep the bands until they restart.** `/reload-plugins` in a session also drops them.
-3. It stays off: `setup/files.sh:304` skips a mod that `claude plugin list` already lists, and a disabled plugin is still listed, so `sync.sh` does not turn it back on. A fresh install on another machine still installs it enabled (`install_claude_mods`); changing that is a gh44-omnia setup decision, left open.
+3. It stays off: `setup/files.sh:304` skips a mod that `claude plugin list` already lists, and a disabled plugin is still listed, so `sync.sh` does not turn it back on. Since 016315c a fresh install no longer installs it either: `install_claude_mods` adds the marketplace only, and the README says how to turn the mod on by hand.
 4. Desk's Clean mode is untouched: it draws the transcript itself (`io/transcript.js`, `model/clean.js`) and never uses this mod.
 5. Undo: `claude plugin enable gh44-agent-session@gh44-omnia --scope user`.
 

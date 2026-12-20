@@ -209,7 +209,7 @@ export const handleListUp = ({ drag, cx }) => {
       console.log(`gh44-desk: drop ${action.kind} failed: ${error}`);
       return;
     }
-    if (action.kind === "reparent" || action.kind === "detach" || action.kind === "fileInto") await settleRow({ drag, id, cx });
+    if (action.kind === "reparent" || action.kind === "fileInto") await settleRow({ drag, id, cx });
   });
 };
 

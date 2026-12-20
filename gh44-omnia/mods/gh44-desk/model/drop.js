@@ -1,5 +1,5 @@
 // Pure, so tests/ can load it.
-// Drag and drop (slice 2.9, 03 §4.5, F48; desk.js dropFor, reparent, detach, fileInto and the drag
+// Drag and drop (slice 2.9, 03 §4.5, F48; desk.js dropFor, reparent, fileInto and the drag
 // handlers): what a drop of an agent row does on each target, or why it can't, in the comp's words;
 // the labels a move writes and the labels its Undo writes back; demo mode's labels; the list's edge
 // scroll and where the hint sits. parts/sidebar.js and parts/tabrow.js track the pointer, io/drop.js
@@ -38,23 +38,18 @@ export const IS_TABROW_DROP = true;
 const RANK_LABEL = SHARED_KEYS.rankLabel;
 const REMOTE_MARK = "/";
 
-// Copy from comps/b/desk.js dropFor, reparent, detach, verbatim; alreadyIn, remote and allThree are Desk's.
+// Copy from comps/b/desk.js dropFor and reparent; staysUnder and cycle are gh44-agents' (drag.js),
+// alreadyIn, remote and allThree are Desk's.
 export const DROP_COPY = {
   /** @param {{ name: string, hasTeam: boolean }} p */
   newView: ({ name, hasTeam }) => `New view with ${name}${hasTeam ? "'s team" : ""}`,
-  notChild: "Drop on a lead or a solo agent, not a child",
-  /** @param {string} name */
-  leadsOwn: (name) => `${name} leads its own team`,
-  otherSpace: "Different space: a child works in its lead's space",
-  /** @param {string} name */
-  alreadyUnder: (name) => `Already under ${name}`,
   /** @param {string} name */
   moveUnder: (name) => `Move under ${name}`,
   topLevel: "Already top level",
   staySpace: "Agents stay in their space",
   /** @param {string} lead */
-  takeOut: (lead) => `Take out of ${lead}'s team`,
-  childStays: "Children stay with their lead: drag the lead",
+  staysUnder: (lead) => `Stays under ${lead}`,
+  cycle: "Can't go under its own agent",
   /** @param {string} section */
   fileUnder: (section) => `File under ${section}`,
   /** @param {string} section */
@@ -68,8 +63,6 @@ export const DROP_COPY = {
   // desk.js says "both"; a child moved from another lead tells three agents (F48).
   /** @param {boolean} hasFrom */
   notes: (hasFrom) => (hasFrom ? "Notes sent to all three." : "Notes sent to both."),
-  /** @param {{ name: string, lead: string }} p */
-  tookOut: ({ name, lead }) => `Took ${name} out of ${lead}'s team.`,
   /** @param {{ name: string, reason: string }} p */
   failed: ({ name, reason }) => `Could not move ${name}: ${reason}`,
   /** @param {string} who */
@@ -81,7 +74,7 @@ export const DROP_COPY = {
  * @typedef {{ kind: "agent", id: string } | { kind: "space", space: string } | { kind: "section", viewId: string, sectionId: string }
  *   | { kind: "newView" } | { kind: "tabrow" }} DropTarget
  * What a release there runs (io/drop.js runDrop):
- * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "detach", id: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
+ * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
  *   | { kind: "openTab", id: string } | { kind: "newView", id: string }} DropAction
  * @typedef {{ isOk: boolean, hint: string, action: DropAction | null }} Drop
  * @typedef {{ id: string, name: string, lead: string | null, root: string, space: string | null, labels?: Record<string, string> }} DropMember
@@ -95,9 +88,24 @@ const allow = (hint, action) => ({ isOk: true, hint, action });
 /** @param {string} id */
 const isRemote = (id) => id.includes(REMOTE_MARK);
 
+// Whether `id` is `lead` or anywhere under it (a loop of leads ends the walk).
+/** @param {{ members: DropMember[], lead: string, id: string }} params */
+const isInTeam = ({ members, lead, id }) => {
+  const byId = new Map(members.map((m) => [m.id, m]));
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (let at = /** @type {string | null} */ (id); at && !seen.has(at); at = byId.get(at)?.lead ?? null) {
+    if (at === lead) return true;
+    seen.add(at);
+  }
+  return false;
+};
+
 /**
- * What a drop of agent `drag.id` on `target` does (desk.js dropFor): the move with its hint, a
- * refusal in words, or null where nothing happens (no agent, the row itself, a section of no view).
+ * What a drop of agent `drag.id` on `target` does: the move with its hint, a refusal in words, or
+ * null where nothing happens (no agent, the row itself, a section of no view). Round 7 item 4:
+ * gh44-omnia's rules (gh44-agents/drop.js). An agent never leaves its space; a sub agent stays
+ * under its lead; a top agent goes under any agent of its space, never under its own team.
  * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words.
  * @param {{ drag: { id: string }, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
  *   tabs?: { kind: string, root?: string | null }[] }} params
@@ -109,27 +117,25 @@ export const getDeskDrop = ({ drag, target, members, views = [], tabs = [] }) =>
   if (!a || !target) return null;
   const root = byId.get(a.root) ?? a;
   const hasTeam = (/** @type {string} */ id) => members.some((m) => m.lead === id);
+  // A sub agent moves only with its lead (gh44-agents getStaysUnderHint).
+  const stays = a.lead ? refuse(DROP_COPY.staysUnder(byId.get(a.lead)?.name ?? a.lead)) : null;
   switch (target.kind) {
     case "newView":
       return allow(DROP_COPY.newView({ name: root.name, hasTeam: hasTeam(root.id) }), { kind: "newView", id: a.id });
     case "agent": {
-      const lead = byId.get(target.id);
-      if (!lead || lead.id === a.id) return null;
-      if (lead.lead) return refuse(DROP_COPY.notChild);
-      if (hasTeam(a.id)) return refuse(DROP_COPY.leadsOwn(a.name));
-      if (lead.space !== a.space) return refuse(DROP_COPY.otherSpace);
-      if (a.lead === lead.id) return refuse(DROP_COPY.alreadyUnder(lead.name));
-      if (isRemote(a.id) || isRemote(lead.id)) return refuse(DROP_COPY.remote);
-      return allow(DROP_COPY.moveUnder(lead.name), { kind: "reparent", id: a.id, to: lead.id });
+      const to = byId.get(target.id);
+      if (!to || to.id === a.id) return null;
+      if (to.space !== a.space) return refuse(DROP_COPY.staySpace);
+      if (stays) return stays;
+      if (isRemote(a.id) || isRemote(to.id)) return refuse(DROP_COPY.remote);
+      if (isInTeam({ members, lead: a.id, id: to.id })) return refuse(DROP_COPY.cycle);
+      return allow(DROP_COPY.moveUnder(to.name), { kind: "reparent", id: a.id, to: to.id });
     }
-    case "space": {
-      if (!a.lead) return refuse(DROP_COPY.topLevel);
+    case "space":
       if (target.space !== a.space) return refuse(DROP_COPY.staySpace);
-      if (isRemote(a.id)) return refuse(DROP_COPY.remote);
-      return allow(DROP_COPY.takeOut(byId.get(a.lead)?.name ?? a.lead), { kind: "detach", id: a.id });
-    }
+      return stays ?? refuse(DROP_COPY.topLevel);
     case "section": {
-      if (a.lead) return refuse(DROP_COPY.childStays);
+      if (stays) return stays;
       const view = getView({ views, id: target.viewId });
       const section = view?.sections.find((s) => s.id === target.sectionId) ?? null;
       if (!view || !section) return null;

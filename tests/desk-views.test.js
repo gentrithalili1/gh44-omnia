@@ -140,15 +140,13 @@ test("lens menu: By space, By status, the views with ⌥3, New view…, Edit “
   assert.ok(!getLensMenu({ lens: "spaces", views: [demoWeek] }).some((e) => e.kind === "item" && e.key === "editView"));
 });
 
-test("row menu: Move to section in the view, the team's section checked, none in Merged", () => {
+test("row menu: no Move to section (round 7 item 4): a drag files a team into a section", () => {
   const world = demoWorld();
   const member = world.members.find((m) => m.id === "t41");
-  const moveView = { view: demoWeek, claims: { t41: "s-omnia" } };
-  const items = getRowMenu({ member, members: world.members, side: "sections", moveView });
-  const moves = items.filter((e) => e.kind === "item" && e.key.startsWith("move-"));
-  assert.deepEqual(moves.map((e) => e.kind === "item" ? [e.label, e.isChecked] : []), [["Omnia v2", true], ["  Reviews", false], ["Theme", false], ["Chores", false]]);
-  assert.ok(items.some((e) => e.kind === "head" && e.label === "Move to section in This week"));
-  assert.ok(!getRowMenu({ member, members: world.members, side: "merged", moveView }).some((e) => e.kind === "head" && e.key === "moveHead"));
+  for (const side of ["sections", "merged"]) {
+    const items = getRowMenu({ member, members: world.members, side, canQuickView: true });
+    assert.ok(!items.some((e) => (e.kind === "item" && e.key.startsWith("move-")) || (e.kind === "head" && e.key === "moveHead")));
+  }
 });
 
 test("section menu: Add a rule…, Remove its rules when it has some, Edit view…; Unsorted hides", () => {

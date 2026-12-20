@@ -113,18 +113,13 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && GUIDE_KINDS.includes(rows[p].kind);
-  // A level of a section reserves the twisty slot when one of its rows has a twisty or a chevron, so
-  // every icon of that level lines up, across spaces too. A group's rows and a lead's children are
-  // apart: a worktree's lead (a group's row two deep) leaves the children of other leads compact.
-  /** @type {Set<string>} */
+  // Siblings reserve the twisty slot when one of them has a twisty or a chevron, so their icons line
+  // up. Round 7 item 1: only siblings, as original Omnia: opening or folding another space never
+  // moves a row.
+  /** @type {Set<number>} */
   const slots = new Set();
-  let section = 0;
-  const slotKeys = rows.map((r, i) => {
-    if (levels[i] < 0) section += 1;
-    const under = parentOf[i] >= 0 && rows[parentOf[i]].kind === "agent" ? "lead" : "group";
-    const key = `${section}:${levels[i]}:${under}`;
-    if (hasChevron(r)) slots.add(key);
-    return key;
+  rows.forEach((r, i) => {
+    if (hasChevron(r)) slots.add(parentOf[i]);
   });
 
   /** @type {TreeGuide[]} */
@@ -144,7 +139,7 @@ export const withTreeGuides = (rows) => {
     const pg = isUnder ? guides[p] : null;
     const lineX = pg ? markMidOf({ r: rows[p], inset: pg.inset, iconPad: pg.iconPad }) : null;
     const inset = lineX !== null ? lineX + TREE_GRID.boxGap : r.depth * TREE_GRID.indent;
-    const iconPad = !isUnder || slots.has(slotKeys[i]) ? TREE_GRID.slotIcon : TREE_GRID.mark;
+    const iconPad = !isUnder || slots.has(p) ? TREE_GRID.slotIcon : TREE_GRID.mark;
     open = open.slice(0, Math.max(level - 1, 0));
     const rails = open.filter((x) => typeof x === "number");
     const hasElbow = lineX !== null && r.kind !== "empty";

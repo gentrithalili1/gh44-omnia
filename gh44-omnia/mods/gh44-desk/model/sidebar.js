@@ -57,7 +57,7 @@ export const FOLD = {
 
 // The sidebar's layout (omnia.desk.side, round 3 item 3): Sections (Spaces, Agents, Terminals) or
 // Merged (one tree of spaces, each with its teams then its terminals). Merged has no lens: the view
-// menu, ⌥n and everything view-related (Move to section, Save as view, quick views) ask isMerged.
+// menu, ⌥n and everything view-related (filing into sections, Save as view, quick views) ask isMerged.
 export const SIDE = { sections: "sections", merged: "merged" };
 
 /** @param {unknown} side */
@@ -143,6 +143,11 @@ export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) =
     + ` · ${reason}${getNoteText(member.msg) ?? ""}${isUnseen ? " · not seen yet" : ""}`;
 };
 
+// Round 7 item 3: Omnia's background services, hc terminals with no pane and no space (the
+// On-call service, gh44-omnia/oncall/config.js SERVICE_NAME). gh44-omnia lists only paned
+// terminals, so it never shows them; Desk hides them by name.
+const SERVICE_NAMES = ["gh44-oncall"];
+
 // Every plain terminal (not an agent): a pane's terminal takes its space from its tab and its name
 // from lib/running (the pane's name, a telling title, its folder); a paneless one (hc run --bg) its
 // herdr.space label and hc name. Space order, then input order.
@@ -151,7 +156,7 @@ export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) =
  * @returns {DeskTerminal[]}
  */
 export const getDeskTerminals = ({ terminals, panes = [], spaces }) => {
-  const plain = terminals.filter((t) => (t.state ?? "live") === "live" && !isAgentTerminal(t));
+  const plain = terminals.filter((t) => (t.state ?? "live") === "live" && !isAgentTerminal(t) && !SERVICE_NAMES.includes(t.name));
   const spaceById = new Map(spaces.map((s) => [s.id, s]));
   const paned = new Map(getTerminalRows({ panes, spaces: spaces.map((s) => ({ ...s, machine: s.machine ?? null, tabs: s.tabs ?? [] })) })
     .map((r) => [r.terminal, r]));
@@ -333,6 +338,27 @@ export const getSpaceParents = ({ spaces, git = {} }) => {
     const main = g?.repo && g.isLinked ? mainOf.get(g.repo) : undefined;
     return main && main !== s.id ? [[s.id, main]] : [];
   }));
+};
+
+// Round 7 item 5: the main checkout folder of each linked worktree whose repo has no space for its
+// main checkout, so Desk opens it and the worktree nests under it, as gh44-spaces does
+// (spaceOrder.js getMissingMains). A bare repo has no .git folder to name a checkout: skipped.
+/**
+ * @param {{ spaces: { id: string, machine?: string | null }[], git?: Record<string, SpaceGit> }} params
+ * @returns {{ key: string, folder: string, machine: string | null }[]}
+ */
+export const getMissingMains = ({ spaces, git = {} }) => {
+  const withMain = new Set(spaces.map((s) => git[s.id]).filter((g) => g?.repo && !g.isLinked).map((g) => g?.repo));
+  /** @type {Map<string, { key: string, folder: string, machine: string | null }>} */
+  const missing = new Map();
+  for (const s of spaces) {
+    const repo = git[s.id]?.repo;
+    if (!repo || !git[s.id]?.isLinked || withMain.has(repo) || missing.has(repo)) continue;
+    const common = String(JSON.parse(repo)[1] ?? "");
+    if (!common.endsWith("/.git")) continue;
+    missing.set(repo, { key: repo, folder: common.slice(0, -"/.git".length), machine: s.machine ?? null });
+  }
+  return [...missing.values()];
 };
 
 // The window's spaces as the tree lists them: each top space with the worktree spaces under it, in

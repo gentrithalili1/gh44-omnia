@@ -25,27 +25,28 @@ const views = [{
 /** @param {string} id @param {any} target @param {any} [extra] */
 const drop = (id, target, extra = {}) => getDeskDrop({ drag: { id }, target, members, views, ...extra });
 
-test("on a lead or a solo agent: move under it", () => {
+test("round 7 item 4, gh44-omnia's rules: a top agent goes under any agent of its space", () => {
   assert.deepEqual(drop("t46", { kind: "agent", id: "t41" }), { isOk: true, hint: "Move under Omnia redesign", action: { kind: "reparent", id: "t46", to: "t41" } });
-  // A child of one lead onto another lead of its space moves too.
-  const other = [...members, { id: "t47", name: "spare", lead: null, root: "t47", space: "omnia", n: null, labels: {} }];
-  assert.equal(getDeskDrop({ drag: { id: "t42" }, target: { kind: "agent", id: "t47" }, members: other }).hint, "Move under spare");
+  // Under a sub agent too, and a lead with its team under another lead.
+  assert.deepEqual(drop("t46", { kind: "agent", id: "t43" }).action, { kind: "reparent", id: "t46", to: "t43" });
+  const lead = [...members, { id: "t44", name: "other lead", lead: null, root: "t44", space: "omnia", n: null, labels: {} }];
+  assert.equal(getDeskDrop({ drag: { id: "t41" }, target: { kind: "agent", id: "t44" }, members: lead }).hint, "Move under other lead");
 });
 
-test("on a lead row: every refusal in the comp's words", () => {
-  assert.deepEqual(drop("t46", { kind: "agent", id: "t43" }), { isOk: false, hint: DROP_COPY.notChild, action: null });
-  assert.equal(drop("t46", { kind: "agent", id: "t43" }).hint, "Drop on a lead or a solo agent, not a child");
-  assert.equal(drop("t51", { kind: "agent", id: "t41" }).hint, "State tokens leads its own team");
-  assert.equal(drop("t61", { kind: "agent", id: "t41" }).hint, "Different space: a child works in its lead's space");
-  assert.equal(drop("t42", { kind: "agent", id: "t41" }).hint, "Already under Omnia redesign");
+test("refusals: other space, its own team, a sub agent stays under its lead", () => {
+  assert.equal(drop("t61", { kind: "agent", id: "t41" }).hint, DROP_COPY.staySpace);
+  assert.equal(drop("t41", { kind: "agent", id: "t43" }).hint, "Can't go under its own agent");
+  // A sub agent moves only with its lead: onto another lead, a space or a section.
+  const other = [...members, { id: "t47", name: "spare", lead: null, root: "t47", space: "omnia", n: null, labels: {} }];
+  assert.equal(getDeskDrop({ drag: { id: "t42" }, target: { kind: "agent", id: "t47" }, members: other }).hint, "Stays under Omnia redesign");
+  assert.equal(drop("t42", { kind: "agent", id: "t41" }).hint, "Stays under Omnia redesign");
+  assert.deepEqual(drop("t43", { kind: "space", space: "omnia" }), { isOk: false, hint: "Stays under Omnia redesign", action: null });
+  assert.equal(drop("t46", { kind: "space", space: "omnia" }).hint, "Already top level");
+  assert.equal(drop("t43", { kind: "space", space: "theme" }).hint, "Agents stay in their space");
   // Its own row, or an agent that is gone: nothing.
   assert.equal(drop("t46", { kind: "agent", id: "t46" }), null);
   assert.equal(drop("t99", { kind: "agent", id: "t41" }), null);
   assert.equal(drop("t46", null), null);
-});
-
-test("refusal order follows the comp: a child target wins over a lead dragged", () => {
-  assert.equal(drop("t51", { kind: "agent", id: "t43" }).hint, DROP_COPY.notChild);
 });
 
 test("remote agents stay on this computer", () => {
@@ -53,16 +54,10 @@ test("remote agents stay on this computer", () => {
   assert.equal(getDeskDrop({ drag: { id: "box/t1" }, target: { kind: "agent", id: "t41" }, members: remote }).hint, "Moves stay on this computer");
 });
 
-test("on a space header: take out of its lead's team, or why not", () => {
-  assert.deepEqual(drop("t43", { kind: "space", space: "omnia" }), { isOk: true, hint: "Take out of Omnia redesign's team", action: { kind: "detach", id: "t43" } });
-  assert.equal(drop("t46", { kind: "space", space: "omnia" }).hint, "Already top level");
-  assert.equal(drop("t43", { kind: "space", space: "theme" }).hint, "Agents stay in their space");
-});
-
-test("on a section of a custom view: file the team, children refused, already there refused", () => {
+test("on a section of a custom view: file the team, sub agents refused, already there refused", () => {
   assert.deepEqual(drop("t46", { kind: "section", viewId: "week", sectionId: "s-omnia" }),
     { isOk: true, hint: "File under Omnia v2", action: { kind: "fileInto", id: "t46", viewId: "week", sectionId: "s-omnia" } });
-  assert.equal(drop("t43", { kind: "section", viewId: "week", sectionId: "s-omnia" }).hint, "Children stay with their lead: drag the lead");
+  assert.equal(drop("t43", { kind: "section", viewId: "week", sectionId: "s-omnia" }).hint, "Stays under Omnia redesign");
   assert.equal(drop("t61", { kind: "section", viewId: "week", sectionId: "s-chores" }).hint, "Already in Chores");
   assert.equal(drop("t46", { kind: "section", viewId: "gone", sectionId: "s-omnia" }), null);
   assert.equal(drop("t46", { kind: "section", viewId: "week", sectionId: "gone" }), null);

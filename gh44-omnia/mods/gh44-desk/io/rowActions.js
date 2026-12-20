@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -26,8 +26,8 @@ import { readClosed, reopenClosed } from "./closed.js";
 import * as tabsIo from "./tabs.js";
 import { addFilter } from "./search.js";
 import {
-  readViewList, readView, readMoveView, withClaims, setLens, openViewEditor, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
-  fileIntoWithUndo, moveTeamsWithUndo, openQuickView,
+  readViewList, readView, withClaims, setLens, openViewEditor, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
+  moveTeamsWithUndo, openQuickView,
 } from "./views.js";
 import { getSelectedRoots, getMoveView } from "../model/views.js";
 
@@ -38,6 +38,8 @@ const RESUME_TEXT = "Continue where you left off.";
 const RESTART_PAUSE_MS = 600;
 // A close's Undo waits for hc to list the closed agents as finished: this often, this many times.
 const REOPEN_WAIT = { everyMs: 500, tries: 12 };
+// Close space waits this long for Herdr's ask to be answered (2 minutes).
+const SPACE_CLOSE_WAIT = { everyMs: 500, tries: 240 };
 
 /** @typedef {import("../model/menus.js").MenuAction} MenuAction */
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
@@ -74,7 +76,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
   switch (kind) {
     case "agent": {
       const member = getMember({ world, id: value });
-      return member ? getRowMenu({ member, members: world.members, side, canQuickView: true, moveView: readMoveView() }) : [];
+      return member ? getRowMenu({ member, members: world.members, side, canQuickView: true }) : [];
     }
     case "term": {
       const terminal = getDeskTerminals(readInput()).find((t) => t.id === value);
@@ -252,7 +254,7 @@ const runRowAction = async ({ action, cx }) => {
       if (!isDemo()) run("space.rename", { id: String(action.space) });
       return;
     case "closeSpace":
-      if (!isDemo()) run("space.close", { id: String(action.space) });
+      await closeSpace({ space: String(action.space), cx });
       return;
     case "worktree":
       openWorktreeDialog({ space: String(action.space), step: String(action.step) });
@@ -312,9 +314,6 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "setRest":
       setRest({ viewId: String(action.viewId), rest: action.rest === "hide" ? "hide" : "show" });
-      return;
-    case "fileInto":
-      await fileIntoWithUndo({ id: String(action.id), viewId: String(action.viewId), sectionId: String(action.sectionId) });
       return;
     case "moveTeams":
       await moveTeamsWithUndo({ ids: /** @type {string[]} */ (action.ids ?? []), viewId: String(action.viewId), sectionId: String(action.sectionId) });
@@ -464,6 +463,24 @@ const closeAgents = (ids) => {
     else run("terminal.kill", { terminal: id });
   }
   showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
+};
+
+// Round 7 item 2: Close space ends all of its agents. Herdr asks first and ends the space's panes;
+// once the space is gone, the agents it did not end (paneless sub agents, a team member paned
+// elsewhere) end too, sub agents first. Cancelled, the space stays and nothing ends.
+/** @param {{ space: string, cx: any }} params */
+const closeSpace = async ({ space, cx }) => {
+  if (isDemo()) return;
+  const order = getSpaceCloseOrder({ members: readWorld().members, space });
+  run("space.close", { id: space });
+  if (order.length === 0) return;
+  for (let i = 0; i < SPACE_CLOSE_WAIT.tries; i += 1) {
+    await cx.sleep(SPACE_CLOSE_WAIT.everyMs);
+    if (readInput().spaces.some((s) => s.id === space)) continue;
+    const live = new Set(/** @type {any[]} */ (terminals() ?? []).filter((t) => (t.state ?? "live") === "live").map((t) => t.address));
+    for (const id of order) if (live.has(id)) run("terminal.kill", { terminal: id });
+    return;
+  }
 };
 
 // Reopen closed agents (a close's Undo): each with its team, once hc lists it finished.

@@ -32,7 +32,7 @@ const DOC_WRITE_TRIES = 4;
 export const VIEW_COPY = {
   newTitle: "New view",
   editTitle: "Edit view",
-  sub: "Sections group agents your way. Leads bring their children.",
+  sub: "Sections group agents your way. Leads bring their sub agents.",
   name: "Name",
   namePlaceholder: "Sprint 42",
   sections: "Sections",
@@ -216,7 +216,7 @@ export const seedViews = (shared) => readViews(readAgentViews(shared).map((v) =>
 /** @param {{ views: DeskView[], id: string | null | undefined }} params */
 export const getView = ({ views, id }) => (id ? views.find((v) => v.id === id) ?? null : null);
 
-// The view the row menu's Move to section and the selection bar's Move use: the shown one, else the first.
+// The view the selection bar's Move uses: the shown one, else the first.
 /** @param {{ views: DeskView[], lens: string }} params */
 export const getMoveView = ({ views, lens }) => getView({ views, id: lens }) ?? views[0] ?? null;
 

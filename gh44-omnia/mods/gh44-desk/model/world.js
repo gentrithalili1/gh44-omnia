@@ -24,8 +24,8 @@ export const LOCAL_MACHINE = "local";
  *   report?: import("./states.js").Report | null, status_ms?: number | null, labels?: Record<string, string> | null,
  *   argv?: string[] | null, cwd?: string | null, program?: { agent?: boolean } | null }} LiveTerminal
  * @typedef {{ address: string, pane?: string | null, space: string, tab?: string | null, title?: string | null,
- *   pane_name?: string | null, pinned?: boolean }} LiveAgent
- * @typedef {{ id: string, name: string, branch?: string | null, machine?: string | null }} LiveSpace
+ *   pane_name?: string | null, pinned?: boolean, program?: { name?: string | null } | null }} LiveAgent
+ * @typedef {{ id: string, name: string, branch?: string | null, machine?: string | null, tabs?: { id: string, name: string }[] }} LiveSpace
  * @typedef {{ pane: string, branch?: string | null }} LivePane
  * @typedef {{ terminals: LiveTerminal[], agents: LiveAgent[], spaces: LiveSpace[], panes?: LivePane[],
  *   spaceColors?: Record<string, string> | null, quiet?: string[] | null, now: number }} LiveInput
@@ -71,10 +71,18 @@ export const getDeskWorld = ({ terminals, agents, spaces, panes = [], spaceColor
   }));
   const spaceById = new Map(deskSpaces.map((s) => [s.id, s]));
   const live = terminals.filter((t) => (t.state ?? "live") === "live" && isAgentTerminal(t));
-  // A paned agent's title or pane name stands in when its terminal has no name.
+  // A paned agent's title or pane name stands in when its terminal has no name. Round 7 item 1:
+  // before its session has a title, its tab's name, unless Herdr numbered the tab, then its
+  // program's, as gh44-agents names a row; its bare address only when it has none of these.
+  const tabName = new Map(spaces.flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab.name]));
+  /** @param {LiveAgent | undefined} a */
+  const wordsOf = (a) => {
+    const tab = a?.tab ? tabName.get(a.tab) ?? "" : "";
+    return (/^\d*$/.test(tab) ? a?.program?.name : tab) || null;
+  };
   const named = live.map((t) => {
     const a = agentOf.get(t.address);
-    return { ...t, name: t.name || a?.pane_name || a?.title || t.address };
+    return { ...t, name: t.name || a?.pane_name || a?.title || wordsOf(a) || t.address };
   });
   const team = getTeamMembers({ terminals: named });
   const teamOf = new Map(team.map((m) => [m.id, m]));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSidebarTree, getDeskTerminals, getSpaceParents, getRepoPlace, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getSpaceParents, getRepoPlace, getMissingMains, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { withDemoStarts } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { withTreeGuides, TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -55,8 +55,12 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
   const lone = byKey(rows, "ag-t46").guide;
   assert.equal(lone.iconPad, TREE_GRID.slotIcon);
   assert.equal(lone.elbow.toX, lone.inset + TREE_GRID.slotIcon - TREE_GRID.elbowGap);
-  // Every level lines its icons up across spaces: gh44-brain has no lead, gh44-omnia does.
-  assert.equal(byKey(rows, "ag-t61").guide.inset + byKey(rows, "ag-t61").guide.iconPad, lone.inset + lone.iconPad);
+  // Round 7 item 1: only siblings share the slot. gh44-brain has no lead, so its rows stay compact,
+  // and folding gh44-omnia does not move them.
+  const brain = byKey(rows, "ag-t61").guide;
+  assert.equal(brain.iconPad, TREE_GRID.mark);
+  const folded = tree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace("omnia")]: true } });
+  assert.deepEqual(byKey(folded, "ag-t61").guide, brain);
   assert.equal(byKey(rows, "sp-omnia").guide.stub.x, headMid);
 });
 
@@ -189,4 +193,18 @@ test("worktree spaces nest: space > worktree (branch, count) > lead > children, 
   const folded = wtTree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace(WT.id)]: true } });
   assert.equal(byKey(folded, "ag-t90"), undefined);
   assert.ok(byKey(folded, "ag-t41"));
+});
+
+test("round 7 item 5: a worktree whose main checkout has no space asks for it, once a repo; a bare repo's does not", () => {
+  const repo = (common) => JSON.stringify([null, common]);
+  const spaces = [{ id: "wt1", machine: null }, { id: "wt2", machine: null }, { id: "bare", machine: "mini" }, { id: "web", machine: null }, { id: "wt3", machine: null }];
+  const git = {
+    wt1: { repo: repo("/c/gh44-omnia/.git"), isLinked: true },
+    wt2: { repo: repo("/c/gh44-omnia/.git"), isLinked: true },
+    bare: { repo: repo("/c/tools.git"), isLinked: true },
+    web: { repo: repo("/c/web/.git"), isLinked: false },
+    wt3: { repo: repo("/c/web/.git"), isLinked: true },
+  };
+  assert.deepEqual(getMissingMains({ spaces, git }), [{ key: repo("/c/gh44-omnia/.git"), folder: "/c/gh44-omnia", machine: null }]);
+  assert.deepEqual(getMissingMains({ spaces, git: {} }), []);
 });

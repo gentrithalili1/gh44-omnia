@@ -45,13 +45,10 @@ const base = ({ run, writeStore }, { lens = "spaces", drag = null } = {}) => {
 /** @param {SceneTools} tools */
 const dragReparent = (tools) => base(tools, { drag: { id: "t46", over: "ag-t41", x: 120, y: 112 } });
 
-// The same agent over a child: no ring, the hint in fg-subtle says why.
+// Round 7 item 4: 2 · clean-view onto fix new-agent focus: no ring, the hint in fg-subtle says
+// "Stays under Omnia redesign" (a sub agent moves only with its lead, as in gh44-omnia).
 /** @param {SceneTools} tools */
-const dragRefused = (tools) => base(tools, { drag: { id: "t46", over: "ag-t43", x: 120, y: 168 } });
-
-// 2 · clean-view onto its space's header: "Take out of Omnia redesign's team".
-/** @param {SceneTools} tools */
-const dragDetach = (tools) => base(tools, { drag: { id: "t43", over: "as-omnia", x: 120, y: 84 } });
+const dragRefused = (tools) => base(tools, { drag: { id: "t43", over: "ag-t46", x: 120, y: 280 } });
 
 // The comp's This week: pane header context (in Chores) onto Omnia v2, "File under Omnia v2".
 /** @param {SceneTools} tools */
@@ -76,7 +73,6 @@ export const DRAG_SCENES = {
   "drag-reparent": dragReparent,
   "drag-reparent-light": dragReparent,
   "drag-refused": dragRefused,
-  "drag-detach": dragDetach,
   "drag-section": dragSection,
   "drag-tabrow": dragTabrow,
   "drag-tab": dragTab,

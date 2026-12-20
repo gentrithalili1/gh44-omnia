@@ -6,7 +6,7 @@
 // sections in omnia.desk.viewsDemo and never reaches hc. Thin: the rules are model/views.js.
 import { shared, openOverlay, closeOverlay, checking } from "herdr";
 import {
-  readViews, readViewsDemo, seedViews, toViewsDoc, getView, getMoveView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
+  readViews, readViewsDemo, seedViews, toViewsDoc, getView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
   putView, removeView, restoreView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS,
   getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView,
 } from "../model/views.js";
@@ -60,9 +60,6 @@ export const readView = (id) => getView({ views: readViewList(), id });
 // A view with the section each team shows in, as the menus need it.
 /** @param {DeskView | null} view @returns {import("../model/menus.js").MenuView | null} */
 export const withClaims = (view) => (view ? { view, claims: getViewClaims({ view, world: readWorld(), unseen: readUnseen() }) } : null);
-
-// Move to section's view: the shown one, else the first; none in Merged.
-export const readMoveView = () => (isMerged(readStore("side")) ? null : withClaims(getMoveView({ views: readViewList(), lens: String(readStore("lens")) })));
 
 // ── Writing ──
 

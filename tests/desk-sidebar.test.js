@@ -185,6 +185,8 @@ test("terminals: paned ones take their tab's space and pane name, paneless ones 
     { address: "t3", state: "live", report: { state: "working" }, labels: {} },
     { address: "t4", state: "finished", labels: {} },
     { address: "t5", state: "live", name: "lost", labels: { "herdr.space": "gone" } },
+    // Round 7 item 3: the On-call service stays out, as gh44-omnia never lists it.
+    { address: "t6", state: "live", name: "gh44-oncall", argv: ["node", "service.js"], labels: {} },
   ];
   const panes = [{ pane: "p1", terminal: "t1", tab: "tab1", title: "pnpm dev", name: "dev server", cwd: "/x", status: null, program: { shell: false } }];
   const out = getDeskTerminals({ terminals, panes, spaces });

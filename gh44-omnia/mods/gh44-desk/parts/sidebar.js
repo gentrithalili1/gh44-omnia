@@ -38,7 +38,7 @@ import { readWorld, readInput, isDemo } from "../io/live.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { putOnStage } from "../io/stage.js";
 import { openShellTab } from "../io/tabs.js";
-import { openSpace } from "../io/spaces.js";
+import { openSpace, openMissingMains } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
@@ -98,8 +98,9 @@ const ROW_PAD = { y: 4, lead: 20 };
 // A tree line's elbow: its rounded corner, and the line's width.
 const ELBOW_RADIUS = 6;
 const LINE_W = 1;
-// A lead's crown over its glyph (original Omnia): 10px, its base 1px into the glyph's top.
-const CROWN = { size: 10, top: -8 };
+// A lead's crown on its glyph's head (original Omnia): 10px, its base 4px into the glyph's top, so
+// it reads as the lead's and never as a line of its own (round 7 item 1).
+const CROWN = { size: 10, top: -6 };
 const TWISTY = { x: 2, y: 6, size: 16 };
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
@@ -181,7 +182,9 @@ export const init = ({ view, cx }) => {
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
     const input = readInput();
-    return { git: await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [] }) };
+    const git = await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [] });
+    openMissingMains({ spaces: input.spaces, git });
+    return { git };
   } });
   poll({ view, cx, every: CLOSED_EVERY_MS, read: async (d) => {
     const { model, rows } = await readClosed({ records: d.records });

@@ -66,8 +66,6 @@ export const MENU_COPY = {
   newViewFromFilter: "New view from a filter",
   /** @param {string} name */
   editView: (name) => `Edit “${name}”…`,
-  /** @param {string} view */
-  moveTo: (view) => `Move to section in ${view}`,
   /** @param {{ n: number, view: string }} p */
   moveTeamsTo: ({ n, view }) => `Move ${n} teams to a section in ${view}`,
   addRule: "Add a rule…",
@@ -133,11 +131,11 @@ const countBelow = ({ members, id }) => getTeamIds({ members, id }).length - 1;
  * The row menu of one agent (desk.js rowMenu), in gh44-omnia's order (round 6 item 6): a lead's
  * New agent… (a child under it) first, then the row's own items, then Close. canQuickView: quick
  * views exist (slice 2.10); they live in the Sections layout only, as everything view-related does.
- * moveView: the view Move to section files into (the shown one, else the first; slice 2.8).
- * @param {{ member: MenuMember, members: MenuMember[], side: string, canQuickView?: boolean, moveView?: MenuView | null }} params
+ * Round 7 item 4: no Move to section; a drag files a team into a section, as gh44-omnia does.
+ * @param {{ member: MenuMember, members: MenuMember[], side: string, canQuickView?: boolean }} params
  * @returns {MenuEntry[]}
  */
-export const getRowMenu = ({ member, members, side, canQuickView = false, moveView = null }) => {
+export const getRowMenu = ({ member, members, side, canQuickView = false }) => {
   const n = countBelow({ members, id: member.id });
   const isTop = !member.lead;
   const isLeadRow = n > 0 || (isTop && Boolean(member.isLeadRole));
@@ -150,17 +148,6 @@ export const getRowMenu = ({ member, members, side, canQuickView = false, moveVi
   );
   if (isTop && n > 0 && canQuickView && !isMerged(side)) {
     items.push(item({ key: "quickTeam", label: MENU_COPY.quickTeam, icon: "views", action: { kind: "quickView", scope: "team", id } }));
-  }
-  // Slice 2.8 (desk.js rowMenu): a top agent files its team into a section of the view; views live in Sections only.
-  if (isTop && moveView && !isMerged(side)) {
-    const { view, claims } = moveView;
-    items.push(rule("rm"), { kind: "head", key: "moveHead", label: MENU_COPY.moveTo(view.name) });
-    for (const s of view.sections.length ? getSectionOrder(view).map((x) => x.section) : []) {
-      items.push(item({
-        key: `move-${s.id}`, label: `${s.parentId ? "  " : ""}${s.name}`, icon: "move", isChecked: claims[id] === s.id,
-        action: { kind: "fileInto", viewId: view.id, sectionId: s.id, id },
-      }));
-    }
   }
   const session = member.labels?.[SESSION_LABEL] ?? "";
   items.push(
@@ -476,6 +463,15 @@ export const getCloseOrder = ({ members, gone }) => {
     return d;
   };
   return gone.map((id, i) => ({ id, i, d: depth(id) })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);
+};
+
+// Round 7 item 2: what Close space ends besides the space's panes, in close order: every agent of
+// the space with its whole team (a paneless sub agent, or one paned in another space, outlives
+// space.close otherwise).
+/** @param {{ members: (MenuMember & { space: string | null })[], space: string }} params */
+export const getSpaceCloseOrder = ({ members, space }) => {
+  const { gone } = getCloseSet({ members, ids: members.filter((m) => m.space === space).map((m) => m.id) });
+  return getCloseOrder({ members, gone });
 };
 
 // ── Drawing sizes (desk.css .menu) ──

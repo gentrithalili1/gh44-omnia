@@ -1,4 +1,4 @@
-// Running a drop (slice 2.9; desk.js reparent, detach, fileInto, openAgent): the labels, the
+// Running a drop (slice 2.9; desk.js reparent, fileInto, openAgent): the labels, the
 // notes to the agents, the tabs, the toast with Undo. A drag in progress is published in
 // omnia.desk.drag at its start and end only (C12: every setShared re-renders every mod), so the tab
 // row can show its drop state. Demo mode never reaches hc (06 change 30): its labels land in
@@ -7,7 +7,7 @@
 import { run, checking } from "herdr";
 import { getLeadMovePlan, addDropDemo, DROP_COPY } from "../model/drop.js";
 import { getMoveNotes } from "../lib/agents/leads.js";
-import { openTeam, setFocus } from "../model/tabs.js";
+import { openTeam } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
@@ -123,32 +123,6 @@ const moveUnderLead = async ({ id, to }) => {
   showToast({ text: `${DROP_COPY.moved({ name: agent.name, lead: lead.name, n: plan.n })} ${notes}`, undo: { kind: "drop", op } });
 };
 
-// Take out of its lead's team (desk.js detach): labels; a tab showing it shows its old team's root.
-/** @param {{ id: string }} params */
-const takeOutOfTeam = async ({ id }) => {
-  const world = readWorld();
-  const agent = getMember({ world, id });
-  if (!agent?.lead) return;
-  const lead = getMember({ world, id: agent.lead });
-  const plan = getLeadMovePlan({ terminals: readInput().terminals, members: world.members, agent: id, to: null });
-  if (plan.status !== "move") return;
-  const isDemoMode = isDemo();
-  try {
-    await writeLabels({ labels: plan.labels, isDemoMode });
-  } catch (error) {
-    showToast({ text: DROP_COPY.failed({ name: agent.name, reason: firstLine(error) }) });
-    return;
-  }
-  const tabs = /** @type {any[]} */ (readStore("tabs"));
-  const shown = tabs.filter((t) => t.kind === "team" && t.focus === id);
-  if (shown.length > 0) writeStore({ name: "tabs", value: shown.reduce((all, t) => setFocus({ tabs: all, id: t.id, focus: t.root }), tabs) });
-  const unsent = await sendNotes({ world, agent: id, to: null, from: plan.from, isDemoMode });
-  /** @type {DropUndo} */
-  const op = { labels: plan.undo, isDemo: isDemoMode, notes: { agent: id, to: plan.from, from: null } };
-  const text = DROP_COPY.tookOut({ name: agent.name, lead: lead?.name ?? agent.lead });
-  showToast({ text: unsent.length > 0 ? `${text} ${DROP_COPY.unsent(unsent.join(", "))}` : text, undo: { kind: "drop", op } });
-};
-
 /**
  * What a release runs (model/drop.js getDeskDrop's action).
  * @param {{ action: DropAction }} params
@@ -157,9 +131,6 @@ export const runDrop = async ({ action }) => {
   switch (action.kind) {
     case "reparent":
       await moveUnderLead({ id: action.id, to: action.to });
-      return;
-    case "detach":
-      await takeOutOfTeam({ id: action.id });
       return;
     case "fileInto":
       await fileIntoWithUndo({ id: action.id, viewId: action.viewId, sectionId: action.sectionId });

@@ -179,14 +179,6 @@
               ]
             },
             {
-              "id": "right-slide",
-              "type": "column",
-              "hidden": true,
-              "resizable": false,
-              "size": { "px": 0 },
-              "children": []
-            },
-            {
               "id": "right",
               "type": "block",
               "size": { "px": 344 },

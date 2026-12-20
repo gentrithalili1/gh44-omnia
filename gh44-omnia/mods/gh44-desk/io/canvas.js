@@ -19,7 +19,6 @@ import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getAppearance } from "../model/tokens.js";
 import { withSideWish } from "../model/sidebar.js";
-import { isSlideActive, withSlideRest } from "../model/slide.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { timeAsync, countCall } from "./perf.js";
@@ -133,12 +132,8 @@ const writeLayoutFile = async ({ next, onDone }) => {
 // Bring the canvas in line with the store. Callers that change tabs, the right island or the
 // stage body call it at once; the tab row follows the store as a fallback. Sends nothing when the
 // layout already matches. Its old argument ({ hasTab }) is ignored: the store says it all.
-// Round 4: while a side or right island slide runs (io/slide.js) it sends nothing; the slide's end
-// syncs again. isSlide: the slide's own write, which `decorate` turns into its first frame.
-/** @param {{ isSlide?: boolean, decorate?: ((tree: any) => any) | null }} [params] */
-export const syncCanvas = ({ isSlide = false, decorate = null } = {}) => {
+export const syncCanvas = () => {
   if (checking()) return;
-  if (!isSlide && isSlideActive({ slide: readStore("slide"), now: Date.now() })) return;
   const current = layout();
   const canvasNow = findNode(current, NODE.canvas);
   // Not the Desk layout.
@@ -162,9 +157,7 @@ export const syncCanvas = ({ isSlide = false, decorate = null } = {}) => {
     const replaced = replaceCanvas({ layout: current, canvas, isRightOpen: wish.isRightOpen });
     if (!replaced) return;
     // The side stack as omnia.desk.collapsed wishes it (slice 2.4): layout() may lag a ⌘B just sent.
-    // The slide's spacer hidden: every write is a rest state, unless it is a slide's first frame.
-    const wished = withSlideRest(withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) }));
-    const next = decorate ? decorate(wished) : wished;
+    const next = withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
     lastWrite = { key, at: now };
     writeLayout({ next, onDone: () => {
       if (!isAgentShownNow && isAgentShown) refocusStage({ wish });

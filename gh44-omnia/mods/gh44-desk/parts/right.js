@@ -478,7 +478,7 @@ export const render = ({ view, ui }) => {
       div().flex_1().min_w(tokens.space.s3),
       iconButton({ id: "right-close", ui, iconName: "x", size: "sm", tooltip: "Close", onClick: () => toggleRight({ pick: kind }) }),
     ] }))
-    // Round 4: the island slides in whole (io/slide.js), so its body no longer fades.
+    // The island opens and closes at once, as Herdr panes do (round 5), its body with it.
     .child(v_flex().id("right-body").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s6).pt(tokens.space.s6).pb(tokens.space.s7)
       .children(body({ view, ui, kind, root })));
 };

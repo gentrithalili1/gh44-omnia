@@ -17,7 +17,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, checking } from "herdr";
 import { tag, trackHover, isHovered, ringLayer, button } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
-import { fadeIn, enter, isEntered } from "../ui/motion.js";
+import { fadeIn } from "../ui/motion.js";
 import { emptyState } from "./stub.js";
 import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines, getGuideSegments, GUIDE_BAND } from "../model/tiles.js";
 import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
@@ -27,7 +27,7 @@ import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
 import { getMember } from "../model/world.js";
 import { readWorld, isDemo } from "../io/live.js";
-import { readRightLaidOpen } from "../io/slide.js";
+import { isRightOpen } from "../model/right.js";
 import { readStore } from "../io/shared.js";
 import { readTabs } from "../io/tabs.js";
 import { focusMember } from "../io/nav.js";
@@ -62,7 +62,7 @@ const readTileTeam = ({ world }) => {
   const tab = getActiveTab(state);
   if (tab?.kind === "team" && tab.root) {
     const team = world.members.filter((m) => m.root === tab.root);
-    const { isLinked } = getCanvasShape({ tab, team, isRightOpen: readRightLaidOpen() });
+    const { isLinked } = getCanvasShape({ tab, team, isRightOpen: isRightOpen(readStore("right")) });
     return { root: tab.root, members: getTileMembers({ members: world.members, root: tab.root, focus: getStageMember(state) ?? tab.root }), isLinked };
   }
   if (!checking()) return null;
@@ -239,8 +239,7 @@ export const render = ({ view, ui }) => {
   if (view.asyncCx && !checking() && !isDemo() && view.tileMembers.some((m) => !(m.id in (view.tailStates ?? {})))) {
     view.asyncCx.timer.after(0, (cx) => void readTails({ view, cx, members: view.tileMembers }));
   }
-  // The tiles follow the layout, which a right slide changes after the wish (io/slide.js).
-  const orientation = getTileOrientation({ isRightOpen: readRightLaidOpen() });
+  const orientation = getTileOrientation({ isRightOpen: isRightOpen(readStore("right")) });
   const members = team?.members ?? [];
   const hl = readStore("hl");
   const shown = team ? readTask({ root: getMember({ world, id: team.root }) }) : { status: "none" };
@@ -253,29 +252,14 @@ export const render = ({ view, ui }) => {
   const band = team?.isLinked && members.length > 0
     ? guideBand({ ui, count: members.length, orientation, hlIndex: members.findIndex((m) => m.id === hl) })
     : null;
-  const isIn = followOrientation({ view, ui, orientation });
   if (orientation === "strip") {
     return v_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pt(tokens.size.gap))
       .when(band !== null, (el) => el.child(band))
-      .child(fadeIn(div().id("tiles-strip").flex().flex_row().flex_1().min_h(0).w_full().gap(tokens.size.gap).children(tiles), { isIn, motion: ui.motion, ms: ui.motion.base }));
+      .child(div().id("tiles-strip").flex().flex_row().flex_1().min_h(0).w_full().gap(tokens.size.gap).children(tiles));
   }
   return h_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pl(tokens.size.gap))
     .when(band !== null, (el) => el.child(band))
-    .child(fadeIn(div().id("tiles-column").flex().flex_col().flex_1().min_w(0).h_full().gap(tokens.size.gap).children(tiles), { isIn, motion: ui.motion, ms: ui.motion.base }));
-};
-
-// Slice 7.1 (A9 fallback, 06 change 11): the right island opens and closes at once, so the tiles
-// that move between the strip and the column fade in over motion.base, as the comp's grid columns
-// settle in 180ms. Returns whether the tiles show at full opacity.
-const ORIENT_KEY = "tiles-orientation";
-/** @param {{ view: any, ui: Ui, orientation: "strip" | "column" }} params */
-const followOrientation = ({ view, ui, orientation }) => {
-  if (checking()) return true;
-  if (view.tilesOrientation !== undefined && view.tilesOrientation !== orientation && view.asyncCx) {
-    enter({ stages: view.stages, key: ORIENT_KEY, cx: view.asyncCx, motion: ui.motion });
-  }
-  view.tilesOrientation = orientation;
-  return !(ORIENT_KEY in view.stages) || isEntered({ stages: view.stages, key: ORIENT_KEY });
+    .child(div().id("tiles-column").flex().flex_col().flex_1().min_w(0).h_full().gap(tokens.size.gap).children(tiles));
 };
 
 // Live tiles read their members' screens now and every 2s (io/tails.js).

@@ -131,8 +131,6 @@ export const STORE = {
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
-  // Round 4: the side or right island slide the tab row runs (io/slide.js): { id, kind: "side" | "right", at } | null
-  slide: { key: "omnia.desk.slide", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

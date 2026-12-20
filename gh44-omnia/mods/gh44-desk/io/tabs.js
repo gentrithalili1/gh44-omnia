@@ -11,7 +11,6 @@ import { readWorld, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { showToast } from "./toasts.js";
 import { syncCanvas } from "./canvas.js";
-import { isSlideOn, requestSlide } from "./slide.js";
 import { shouldAskToStop } from "../model/settings.js";
 import { askToStopTeam } from "./settings.js";
 
@@ -140,21 +139,14 @@ export const focusGridMember = ({ id, isMaximize = false }) => {
 /** @param {{ pick: string }} params */
 export const toggleRight = ({ pick }) => {
   const right = getNextRight({ right: readStore("right"), pick });
-  // Opening and closing slide (io/slide.js, round 4), which writes the canvas itself. The request
-  // goes first: the tab row's render that sees the new wish runs it.
-  if (isRightOpen(right) !== isRightOpen(readStore("right")) && isSlideOn()) {
-    requestSlide({ kind: "right", isLaidOpen: isRightOpen(readStore("right")) });
-    writeStore({ name: "right", value: right });
-    return;
-  }
+  // Round 5: it opens and closes at once, as Herdr's panes do (the round 4 slide is gone).
   writeStore({ name: "right", value: right });
   syncRight({ right });
   // The tiles move with the right island: under the stage while it is open, beside it when closed.
   syncCanvas();
 };
 
-// The right island block follows omnia.desk.right at once (show and hide do not animate, spike C2):
-// a scene, a start, reduced motion. A person's open or close slides (toggleRight).
+// The right island block follows omnia.desk.right at once (show and hide do not animate, spike C2).
 /** @param {{ right: string }} params */
 export const syncRight = ({ right }) => {
   if (checking()) return;

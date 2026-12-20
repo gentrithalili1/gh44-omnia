@@ -9,8 +9,8 @@ import { getStoreDefault } from "../store.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
-/** @param {SceneTools & { isRightOpen: boolean, hl?: string | null, answers?: Record<string, unknown> }} params */
-const showLead = ({ run, writeStore, isRightOpen, hl = null, answers = {} }) => {
+/** @param {SceneTools & { isRightOpen: boolean, hl?: string | null, answers?: Record<string, unknown>, focus?: string }} params */
+const showLead = ({ run, writeStore, isRightOpen, hl = null, answers = {}, focus = "t41" }) => {
   writeStore({ name: "collapsed", value: false });
   writeStore({ name: "right", value: isRightOpen ? "overview" : "closed" });
   run("layout.select", { stack: "side", child: "sidebar" });
@@ -18,7 +18,7 @@ const showLead = ({ run, writeStore, isRightOpen, hl = null, answers = {} }) => 
   run(isRightOpen ? "layout.show" : "layout.hide", { id: "right" });
   run("layout.select", { stack: "stage-body", child: "term" });
   writeStore({ name: "fold", value: getStoreDefault("fold") });
-  writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs });
+  writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus }).tabs });
   writeStore({ name: "active", value: "team:t41" });
   writeStore({ name: "toasts", value: [] });
   writeStore({ name: "hl", value: hl });
@@ -32,6 +32,11 @@ const guidesStrip = (tools) => showLead({ ...tools, isRightOpen: true });
 // Beside the stage (right island closed): the lines run down the gap like the sidebar tree.
 /** @param {SceneTools} tools */
 const guidesColumn = (tools) => showLead({ ...tools, isRightOpen: false });
+
+// Round 5: a child on the stage, "child of Omnia redesign" in its one header; the lead's card heads
+// the column with the other children, no lines (they tie the lead on the stage to its children).
+/** @param {SceneTools} tools */
+const stageChild = (tools) => showLead({ ...tools, isRightOpen: false, focus: "t44" });
 
 // Hovering 2 · clean-view's plan step in Overview: its tile ringed, its guide lines lavender.
 /** @param {SceneTools} tools */
@@ -82,6 +87,8 @@ export const CANVAS_SCENES = {
   "guides-strip-light": guidesStrip,
   "guides-column": guidesColumn,
   "guides-column-light": guidesColumn,
+  "stage-child": stageChild,
+  "stage-child-light": stageChild,
   "owner-hl": ownerHl,
   "owner-hl-light": ownerHl,
   "owner-hl-column": ownerHlColumn,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getTailLines, getSessionLines, getTileNote, getTileMembers, getTileLineLimit, getTailReads, TILE_LINES, STRIP_LINES,
-  getGuideSegments, GUIDE_BAND, GUIDE_BUS, GUIDE_TICK,
+  getGuideSlots, GUIDE_BAND, GUIDE_BUS,
 } from "../gh44-omnia/mods/gh44-desk/model/tiles.js";
 import { getStagePlace, getChildrenText, getContextText, getDemoContextText } from "../gh44-omnia/mods/gh44-desk/model/stage.js";
 import { DEMO_SHARED } from "../gh44-omnia/mods/gh44-desk/model/demoData.js";
@@ -140,57 +140,55 @@ test("context size reads as the comp's '83k ctx'", () => {
   assert.equal(getDemoContextText(undefined), null);
 });
 
-// Guide lines (slice 3.4, desk.css .tiles.linked). Positions in band px: the band is 20px (8px gap
-// plus the 12px link margin), the bus 10px from the stage, the tick at the stage head's glyph.
-// Lay the band's slots out as the tiles row does, for tiles `size` px long, and return each line in
-// band px: an across line at main-axis `at` from depth `from` to `to`; an along line at depth `at`
-// from main-axis `from` to `to`.
-const layoutGuides = ({ count, orientation, size }) => getGuideSegments({ count, orientation }).map((s) => {
-  const slotStart = s.index * (size + 8) + (s.slot === "gap" ? size : 0);
-  const slotLen = s.slot === "gap" ? 8 : size;
-  if (s.dir === "across") return { dir: s.dir, at: slotStart + s.at, from: s.start, to: s.end ?? GUIDE_BAND, owner: s.owner };
-  return { dir: s.dir, at: s.at, from: slotStart + s.start, to: slotStart + (s.end ?? slotLen), owner: s.owner };
-});
+// Guide lines (round 5, item 3): a stub from the middle of the stage's side, a trunk 10px out from
+// the first card's middle to the last one's, and a tick into the middle of each card. Lay the slots
+// out as the cards do (each card `size` px, 8px gaps; a card slot is two equal halves around its
+// 1px tick) and return the trunk's pieces and the ticks' positions along the band.
+const layoutGuides = ({ count, size }) => {
+  let at = 0;
+  const trunk = [];
+  const ticks = [];
+  for (const slot of getGuideSlots({ count })) {
+    if (slot.kind === "gap") {
+      trunk.push([at, at + 8]);
+      at += 8;
+      continue;
+    }
+    const half = (size - 1) / 2;
+    if (slot.isTrunkBefore) trunk.push([at, at + half]);
+    ticks.push(at + half);
+    if (slot.isTrunkAfter) trunk.push([at + half + 1, at + size]);
+    at += size;
+  }
+  return { trunk, ticks, length: at };
+};
 
-test("guide band geometry: 20px band, bus at 10, ticks at the glyph (23 under the stage, 15 beside it)", () => {
+test("guide band geometry: 20px band, the trunk 10px from the stage", () => {
   assert.equal(GUIDE_BAND, 20);
   assert.equal(GUIDE_BUS, 10);
-  assert.deepEqual(GUIDE_TICK, { strip: 23, column: 15 });
 });
 
-test("one linked tile: a single line from the stage's edge to its glyph, no bus", () => {
-  assert.deepEqual(getGuideSegments({ count: 1, orientation: "strip" }), [
-    { slot: "tile", index: 0, dir: "across", at: 23, start: 0, end: 20, owner: 0 },
-  ]);
-  assert.deepEqual(getGuideSegments({ count: 0, orientation: "column" }), []);
+test("one card: its tick alone, at its middle, which is the stage's middle too; none for none", () => {
+  assert.deepEqual(getGuideSlots({ count: 1 }), [{ kind: "tile", index: 0, isTrunkBefore: false, isTrunkAfter: false }]);
+  const { ticks, trunk, length } = layoutGuides({ count: 1, size: 401 });
+  assert.deepEqual(ticks, [200]);
+  assert.equal(ticks[0], (length - 1) / 2);
+  assert.deepEqual(trunk, []);
+  assert.deepEqual(getGuideSlots({ count: 0 }), []);
 });
 
-for (const orientation of /** @type {const} */ (["strip", "column"])) {
-  test(`${orientation}: four tiles, the first tick from the stage, the others from the bus, one bus from tick to tick`, () => {
-    const size = 200;
-    const tick = GUIDE_TICK[orientation];
-    const lines = layoutGuides({ count: 4, orientation, size });
-    const across = lines.filter((l) => l.dir === "across");
-    assert.deepEqual(across.map((l) => [l.at, l.from, l.to]), [0, 1, 2, 3].map((i) => [i * (size + 8) + tick, i === 0 ? 0 : 10, 20]));
-    // The bus covers [tick of tile 0, tick of tile 3] with no hole, all at the bus line.
-    const along = lines.filter((l) => l.dir === "along").sort((a, b) => a.from - b.from);
-    assert.ok(along.every((l) => l.at === GUIDE_BUS));
-    assert.equal(along[0].from, tick);
-    assert.equal(Math.max(...along.map((l) => l.to)), 3 * (size + 8) + tick + 1);
-    for (let i = 1; i < along.length; i += 1) assert.ok(along[i].from <= along[i - 1].to, `gap in the bus at ${along[i].from}`);
+for (const count of [2, 3, 4]) {
+  test(`${count} cards: a tick at each card's middle, one trunk from the first tick to the last through the stage's middle`, () => {
+    const size = 201;
+    const { trunk, ticks, length } = layoutGuides({ count, size });
+    assert.deepEqual(ticks, Array.from({ length: count }, (_, i) => i * (size + 8) + 100));
+    // The trunk has no hole between the first and the last tick (a tick's own pixel joins it).
+    const pieces = [...trunk, ...ticks.map((t) => [t, t + 1])].sort((a, b) => a[0] - b[0]);
+    assert.equal(pieces[0][0], ticks[0]);
+    assert.equal(Math.max(...pieces.map((p) => p[1])), ticks[count - 1] + 1);
+    for (let i = 1; i < pieces.length; i += 1) assert.ok(pieces[i][0] <= pieces[i - 1][1], `hole in the trunk at ${pieces[i][0]}`);
+    // The stub leaves the stage at the band's middle, which the trunk covers.
+    const mid = length / 2;
+    assert.ok(ticks[0] <= mid && mid <= ticks[count - 1] + 1);
   });
 }
-
-test("a lit tile owns its tick and the bus from the tick before (desk.css .tile.hl::before, ::after)", () => {
-  const size = 100;
-  const lines = layoutGuides({ count: 3, orientation: "strip", size });
-  const lit = lines.filter((l) => l.owner === 1);
-  const tick = GUIDE_TICK.strip;
-  // Its own tick from the bus, and the bus from tile 0's tick to its own.
-  assert.ok(lit.some((l) => l.dir === "across" && l.at === size + 8 + tick && l.from === 10 && l.to === 20));
-  const bus = lit.filter((l) => l.dir === "along");
-  assert.equal(Math.min(...bus.map((l) => l.from)), tick);
-  assert.equal(Math.max(...bus.map((l) => l.to)), size + 8 + tick + 1);
-  // The first tile owns only the line from the stage.
-  assert.deepEqual(lines.filter((l) => l.owner === 0).map((l) => [l.dir, l.at, l.from, l.to]), [["across", tick, 0, 20]]);
-});

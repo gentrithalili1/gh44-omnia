@@ -153,44 +153,35 @@ export const getTailReads = ({ members, lastStates }) => members
   .filter((m) => !(m.id in lastStates) || m.state === "working" || m.state === "quiet" || lastStates[m.id] !== m.state)
   .map((m) => m.id);
 
-// Guide lines (round 3, desk.css .tiles.linked; 03 §4.4). With the lead on the stage, lines in the
-// tree-line color tie its children's tiles to it, in the 20px band between the stage and the tiles
-// (the 8px gap plus the 12px link margin). Under the stage (strip) a line drops from the lead's
-// glyph to the first tile's glyph and a bus 10px above the tiles branches to each tile's glyph;
-// beside it (column) a line runs from the stage's edge to the first tile's head and a bus down the
-// gap ticks into each tile. The tick sits on the glyphs: desk.css puts it 23px (x, strip) or 15px
-// (y, column) inside the tile's 1px border; a Desk tile draws its border as a layer, so its content
-// and glyph start at 0 and the tick at 23 or 15 hits the glyph's middle (16px padding + 7, 8 + 7),
-// within a pixel of the stage head's glyph (checked in the guides-strip shot).
+// Guide lines (round 5, item 3; was round 3's glyph ticks, desk.css .tiles.linked). With the lead
+// on the stage, lines in the tree-line color tie its children's cards to it in the 20px band
+// between the stage and the cards (the 8px gap plus the 12px link margin), as a tree reads: a stub
+// leaves the middle of the stage's side, a trunk 10px out runs from the first card's middle to the
+// last one's, and a tick branches into the middle of each card. Beside the stage (column) the side
+// is its right edge and the middles are vertical; under it (strip) the bottom edge and horizontal.
+// The stage spans the band's whole length, so its middle is the band's middle, always within the
+// trunk. The band lays its slots out as the cards do (equal cards, 8px gaps), so a card's middle is
+// its slot's middle at any size: the part splits each card slot into two equal halves around a 1px
+// tick, and needs no card size.
 export const GUIDE_BAND = 20;
 export const GUIDE_BUS = 10;
-export const GUIDE_TICK = { strip: 23, column: 15 };
 
 /**
- * One 1px line in the band. slot: in the band's part over tile `index` ("tile") or over the gap
- * after it ("gap"). dir: "across" runs from the stage toward the tiles, "along" runs the way the
- * tiles run. at: its position on the other axis. start, end: from and to along its own run, end
- * null for "to the slot's end". owner: the tile whose line it is (lit when that tile is lit).
- * @typedef {{ slot: "tile" | "gap", index: number, dir: "across" | "along", at: number, start: number, end: number | null, owner: number }} GuideSegment
+ * One slot of the band, in the cards' order. tile: over card `index`; the trunk runs through its
+ * first half (isTrunkBefore: a card before it) and its second half (isTrunkAfter: a card after it);
+ * its tick runs from the trunk to the card. gap: over the 8px gap after card `index`, the trunk
+ * through all of it.
+ * @typedef {{ kind: "tile", index: number, isTrunkBefore: boolean, isTrunkAfter: boolean } | { kind: "gap", index: number }} GuideSlot
  */
 
-// The band's lines for `count` linked tiles, measured from each slot's start, so the band can lay
-// its slots out as the tiles row does (equal tiles, 8px gaps) without knowing their size.
-/** @param {{ count: number, orientation: "strip" | "column" }} params @returns {GuideSegment[]} */
-export const getGuideSegments = ({ count, orientation }) => {
-  const tick = GUIDE_TICK[orientation];
-  /** @type {GuideSegment[]} */
+// The band's slots for `count` linked cards; none for none.
+/** @param {{ count: number }} params @returns {GuideSlot[]} */
+export const getGuideSlots = ({ count }) => {
+  /** @type {GuideSlot[]} */
   const out = [];
   for (let i = 0; i < count; i += 1) {
-    // The tile's own tick: the first one from the stage's edge, the others from the bus.
-    out.push({ slot: "tile", index: i, dir: "across", at: tick, start: i === 0 ? 0 : GUIDE_BUS, end: GUIDE_BAND, owner: i });
-    // The bus from the tick before to this tick: its end in this slot belongs to this tile...
-    if (i > 0) out.push({ slot: "tile", index: i, dir: "along", at: GUIDE_BUS, start: 0, end: tick + 1, owner: i });
-    // ...its start in this slot and over the gap after it to the next tile.
-    if (i < count - 1) {
-      out.push({ slot: "tile", index: i, dir: "along", at: GUIDE_BUS, start: tick, end: null, owner: i + 1 });
-      out.push({ slot: "gap", index: i, dir: "along", at: GUIDE_BUS, start: 0, end: null, owner: i + 1 });
-    }
+    out.push({ kind: "tile", index: i, isTrunkBefore: i > 0, isTrunkAfter: i < count - 1 });
+    if (i < count - 1) out.push({ kind: "gap", index: i });
   }
   return out;
 };

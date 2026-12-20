@@ -1,6 +1,5 @@
-// Settings › Terminal and clean › Default view (round 8; model/defaultView.js): an agent pane that
-// opens while Desk runs starts in Clean when the setting says Clean, or Last used and the last
-// switch went to Clean. Run by the conductor on each
+// Settings › General › Terminal view (round 8; model/defaultView.js): an agent pane that opens
+// while Desk runs starts in Clean when the setting says Clean. Run by the conductor on each
 // tab row render; it switches through io/cleanPane.js switchPaneMode without taking the focus (a
 // sub agent opening must not pull the keyboard from where you type). One run at a time: a pass
 // during a run is skipped, and the next pass sees the panes still new. Live only. Thin.
@@ -20,7 +19,7 @@ export const followDefaultView = ({ view }) => {
   if (checking() || isDemo() || !view.asyncCx || isRunning) return;
   const next = getNewAgentPanes({ panes: /** @type {any[]} */ (panes() ?? []), members: readWorld().members, seen });
   seen = next.seen;
-  if (next.fresh.length === 0 || getDefaultView({ settings: readStore("settings"), lastMode: readStore("lastMode") }) !== "clean") return;
+  if (next.fresh.length === 0 || getDefaultView(readStore("settings")) !== "clean") return;
   isRunning = true;
   view.asyncCx.spawn(async (/** @type {any} */ cx) => {
     try {

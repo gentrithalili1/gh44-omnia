@@ -33,19 +33,17 @@ export const SETTING_OPTIONS = {
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
-  defaultView: [{ value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }, { value: "last", label: "Last used" }],
+  defaultView: [{ value: "term", label: "Default" }, { value: "clean", label: "Clean" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
   icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
 const SWITCH_KEYS = /** @type {const} */ (["peek", "unseenDots", "renameWithHaiku", "reports"]);
 
-// Round 8: Start mode became Default view. A saved Terminal or Clean carries over; its "Last used"
-// was the default every store held, so it does not (Default view starts on Terminal).
+// Round 8: Start mode became Terminal view (stored as defaultView). A saved Clean carries over;
+// Terminal or Last used is Default. A saved Default view "Last used" is no option now: Default too.
 /** @param {Record<string, unknown>} raw @returns {Record<string, unknown>} */
-const withDefaultView = (raw) => (raw.defaultView === undefined && (raw.startMode === "term" || raw.startMode === "clean")
-  ? { ...raw, defaultView: raw.startMode }
-  : raw);
+const withDefaultView = (raw) => (raw.defaultView === undefined && raw.startMode === "clean" ? { ...raw, defaultView: "clean" } : raw);
 
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
@@ -147,6 +145,7 @@ export const SETTINGS_SECTIONS = {
     rows: [
       selectRow("openAtStart", "Open at start", "What the desk shows when Omnia opens"),
       selectRow("closeLeadTab", "Closing a lead's tab", "The team keeps running; the tab only leaves the desk"),
+      selectRow("defaultView", "Terminal view", "How every agent pane opens: top agent, lead or sub agent. Its own switch still flips it"),
     ],
   },
   sidebar: {
@@ -170,7 +169,6 @@ export const SETTINGS_SECTIONS = {
   terminal: {
     title: "Terminal and clean",
     rows: [
-      selectRow("defaultView", "Default view", "How a new agent pane opens: top agent, lead or sub agent"),
       switchRow("reports", "Child reports in clean mode", "Show a lead's child reports as one line"),
     ],
   },
@@ -197,14 +195,10 @@ export const getRowValue = ({ key, settings, side, appearance }) => {
 
 // ── Choices the desk makes from settings ──
 
-// The view a new agent pane opens in (Settings › Default view, round 8): Terminal, Clean, or
-// with Last used the view last picked with a pane's switch or ⌘\.
-/** @param {{ settings: unknown, lastMode: unknown }} params @returns {"term" | "clean"} */
-export const getDefaultView = ({ settings, lastMode }) => {
-  const { defaultView } = sanitizeSettings(settings);
-  if (defaultView === "term" || defaultView === "clean") return defaultView;
-  return lastMode === "clean" ? "clean" : "term";
-};
+// The view an agent pane opens in (Settings › General › Terminal view, round 8): the terminal
+// (Default) or Clean.
+/** @param {unknown} settings @returns {"term" | "clean"} */
+export const getDefaultView = (settings) => (sanitizeSettings(settings).defaultView === "clean" ? "clean" : "term");
 
 /** @typedef {{ kind: "restore" } | { kind: "attention", id: string }} StartPlan */
 

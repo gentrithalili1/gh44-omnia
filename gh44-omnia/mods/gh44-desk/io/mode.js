@@ -1,6 +1,5 @@
 // Terminal or Clean per member (slice 4.1, desk.js setMode): the stage head's switch and ⌘\ go
-// through setMemberMode. The mode lives in omnia.desk.modes, the last one
-// picked in omnia.desk.lastMode (Settings › Default view "Last used"), and the conductor shows it
+// through setMemberMode. The mode lives in omnia.desk.modes, and the conductor shows it
 // with a layout.select of the stage body: the terminal keeps running
 // behind the clean view, nothing restarts. Switching to Clean asks the clean input for the
 // keyboard (omnia.desk.focusInput, slice 4.2); back to Terminal, the conductor gives the stage its
@@ -20,7 +19,6 @@ import { terminals, checking } from "herdr";
 export const setMemberMode = ({ id, mode }) => {
   const next = mode === MODE.clean ? MODE.clean : MODE.term;
   writeStore({ name: "modes", value: { ...readStore("modes"), [id]: next } });
-  writeStore({ name: "lastMode", value: next });
   if (next === MODE.clean) writeStore({ name: "focusInput", value: { id, at: Date.now() } });
   syncCanvas();
 };

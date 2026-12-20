@@ -40,7 +40,6 @@ const showClean = ({ run, writeStore, focus, modes, questions = {}, sends = {} }
   writeStore({ name: "questionDemo", value: questions });
   writeStore({ name: "sendDemo", value: sends });
   writeStore({ name: "modes", value: modes });
-  writeStore({ name: "lastMode", value: "clean" });
 };
 
 /** @type {Record<string, (tools: SceneTools) => void>} */

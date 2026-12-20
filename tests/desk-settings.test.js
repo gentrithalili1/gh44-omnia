@@ -16,7 +16,7 @@ test("sanitizeSettings fills every default from nothing", () => {
 test("sanitizeSettings keeps the store's first shape (the comp's four keys and icons)", () => {
   const stored = getStoreDefault("settings");
   const out = sanitizeSettings(stored);
-  // Its Start mode "Last used" was every store's default: Default view starts on Terminal.
+  // Its Start mode "Last used" was every store's default: Terminal view starts on Default.
   assert.equal("startMode" in out, false);
   assert.equal(out.defaultView, "term");
   assert.equal(out.peek, true);
@@ -82,11 +82,11 @@ test("every select row has the options its value is checked against", () => {
 });
 
 test("each section has the comp's rows and copy", () => {
-  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab"]);
+  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab", "Terminal view"]);
   assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "peek", "unseenDots"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
-  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["defaultView", "reports"]);
+  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
 });
@@ -107,16 +107,16 @@ test("getRowValue reads the sidebar layout and theme from where they live", () =
   assert.equal(getRowValue({ key: "peek", settings, side: null, appearance: "light" }), true);
 });
 
-test("getDefaultView: Terminal by default, a fixed view wins, Last used follows the last switch", () => {
-  assert.equal(getDefaultView({ settings: {}, lastMode: "clean" }), "term");
-  assert.equal(getDefaultView({ settings: { defaultView: "clean" }, lastMode: "term" }), "clean");
-  assert.equal(getDefaultView({ settings: { defaultView: "term" }, lastMode: "clean" }), "term");
-  assert.equal(getDefaultView({ settings: { defaultView: "last" }, lastMode: "clean" }), "clean");
-  assert.equal(getDefaultView({ settings: { defaultView: "last" }, lastMode: "term" }), "term");
-  assert.equal(getDefaultView({ settings: { defaultView: "last" }, lastMode: null }), "term");
+test("getDefaultView: the terminal (Default) unless Terminal view says Clean", () => {
+  assert.equal(getDefaultView({}), "term");
+  assert.equal(getDefaultView(null), "term");
+  assert.equal(getDefaultView({ defaultView: "clean" }), "clean");
+  assert.equal(getDefaultView({ defaultView: "term" }), "term");
+  // A saved Default view "Last used" is Default now.
+  assert.equal(getDefaultView({ defaultView: "last" }), "term");
 });
 
-test("a saved Start mode carries over to Default view; a saved Default view wins", () => {
+test("a saved Start mode carries over to Terminal view (Clean stays Clean, the rest is Default); a saved value wins", () => {
   assert.equal(sanitizeSettings({ startMode: "clean" }).defaultView, "clean");
   assert.equal(sanitizeSettings({ startMode: "term" }).defaultView, "term");
   assert.equal(sanitizeSettings({ startMode: "last" }).defaultView, "term");
@@ -175,10 +175,12 @@ test("isAstronauts follows Agent icons", () => {
   assert.equal(isAstronauts({ icons: "astronauts" }), true);
 });
 
-test("Default view: Terminal, Clean or Last used, Terminal by default, anything else falls back", () => {
+test("Terminal view: Default or Clean, Default first, anything else falls back", () => {
   assert.equal(SETTINGS_DEFAULTS.defaultView, "term");
+  assert.deepEqual(SETTING_OPTIONS.defaultView.map((o) => o.label), ["Default", "Clean"]);
   assert.equal(setSetting({ settings: {}, key: "defaultView", value: "clean" })?.defaultView, "clean");
-  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "last" })?.defaultView, "last");
+  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "last" }), null);
+  assert.equal(sanitizeSettings({ defaultView: "last" }).defaultView, "term");
   assert.equal(setSetting({ settings: {}, key: "defaultView", value: "focus" }), null);
   assert.equal(sanitizeSettings({ defaultView: "focus" }).defaultView, "term");
 });

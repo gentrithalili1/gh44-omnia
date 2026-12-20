@@ -10,7 +10,6 @@
 import { run, panes, focused } from "herdr";
 import { getPaneModeStep, getSwitchedPane, getPaneModeWrite } from "../model/cleanPane.js";
 import { getSlotMember } from "../model/paneHead.js";
-import { MODE } from "../model/clean.js";
 import { rpcBatch } from "./hc.js";
 import { writeStore } from "./shared.js";
 import { timeAsync } from "./perf.js";
@@ -30,10 +29,9 @@ const SWITCH_TRIES = 90;
 
 const readPanes = () => /** @type {CleanPanePane[]} */ (panes() ?? []);
 
-// Clean's input takes the keyboard (parts/clean.js), and Default view "Last used" follows.
+// Clean's input takes the keyboard (parts/clean.js).
 /** @param {{ member: string, kind: "clean" | "term" }} params */
 const rememberMode = ({ member, kind }) => {
-  writeStore({ name: "lastMode", value: kind === "clean" ? MODE.clean : MODE.term });
   if (kind === "clean") writeStore({ name: "focusInput", value: { id: member, at: Date.now() } });
 };
 

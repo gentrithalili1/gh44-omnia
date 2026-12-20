@@ -30,7 +30,7 @@ import { closePeek } from "../io/peek.js";
 const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",
-  "toasts", "modes", "lastMode", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",
+  "toasts", "modes", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",
   "dropDemo", "viewsDemo", "reviewDemo", "diffDemo", "nwDemo", "seenDemo", "settings", "hoverDemo",
 ];
 

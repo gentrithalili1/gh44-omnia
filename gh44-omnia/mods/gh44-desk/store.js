@@ -21,8 +21,6 @@ export const STORE = {
   lens: { key: "omnia.desk.lens", initial: "spaces" },
   // Terminal or Clean per agent address: { [address]: "term" | "clean" }
   modes: { key: "omnia.desk.modes", initial: {} },
-  // The mode last picked, for Settings › Start in "last"
-  lastMode: { key: "omnia.desk.lastMode", initial: "term" },
   // Folded groups by key ("sp:<space>", "sec:<section>", "closed")
   fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true, closed: true } },
   // Agents opened since their last finish or reply: { [address]: turn }
@@ -51,7 +49,7 @@ export const STORE = {
   // The New work prompt column's width, dragged from its sides (null: 760)
   nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)
-  settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
+  settings: { key: "omnia.desk.settings", initial: { layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
   demo: { key: "omnia.desk.demo", initial: false },
   // Round 5: bumped by gh44-desk.perf:poke, a shared write that re-renders every copy as an hc

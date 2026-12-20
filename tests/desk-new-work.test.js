@@ -8,6 +8,7 @@ import {
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
+  getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -473,15 +474,31 @@ test("drafts: saved newest first in place of their older copy, titled by name or
 });
 
 test("a prompt is changed once it has words that differ from what it opened with", () => {
-  const opened = { name: "", text: "", branch: "" };
-  assert.equal(isPromptChanged({ name: "", text: "  ", branch: "", opened }), false);
-  assert.equal(isPromptChanged({ name: "x", text: "", branch: "x", opened }), false);
-  assert.equal(isPromptChanged({ name: "", text: "Fix it", branch: "", opened }), true);
-  const draft = { name: "Flaky CI", text: "Fix it", branch: "ci" };
-  assert.equal(isPromptChanged({ name: "Flaky CI ", text: "Fix it", branch: "ci", opened: draft }), false);
-  assert.equal(isPromptChanged({ name: "CI", text: "Fix it", branch: "ci", opened: draft }), true);
-  assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it now", branch: "ci", opened: draft }), true);
-  assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it", branch: "flaky-ci", opened: draft }), true);
+  const opened = { name: "", text: "", branch: "", picks: "" };
+  assert.equal(isPromptChanged({ name: "", text: "  ", branch: "", picks: "p", opened }), false);
+  assert.equal(isPromptChanged({ name: "x", text: "", branch: "x", picks: "p", opened }), false);
+  assert.equal(isPromptChanged({ name: "", text: "Fix it", branch: "", picks: "p", opened }), true);
+  const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const draft = getDraftPrompt({ name: "Flaky CI", text: "Fix it", branch: "ci", choice, lead: null });
+  const same = { name: "Flaky CI ", text: "Fix it", branch: "ci", picks: getPicksKey({ choice: { ...choice }, lead: null }) };
+  assert.equal(isPromptChanged({ ...same, opened: draft }), false);
+  assert.equal(isPromptChanged({ ...same, name: "CI", opened: draft }), true);
+  assert.equal(isPromptChanged({ ...same, text: "Fix it now", opened: draft }), true);
+  assert.equal(isPromptChanged({ ...same, branch: "flaky-ci", opened: draft }), true);
+  // Another pick or lead is a change too.
+  assert.equal(isPromptChanged({ ...same, picks: getPicksKey({ choice: { ...choice, checkout: "main" }, lead: null }), opened: draft }), true);
+  assert.equal(isPromptChanged({ ...same, picks: getPicksKey({ choice, lead: "t41" }), opened: draft }), true);
+});
+
+test("the image folders a draft's words point at", () => {
+  const text = (dir) => `See [Image #1: ${dir}/image-1.png] and [Image #2: ${dir}/image-2.png]`;
+  const drafts = [
+    { text: text("/tmp/omnia-images.ab12"), content: null },
+    { text: "no image", content: null },
+    { text: text("/tmp/omnia-images.cd34"), content: null },
+  ];
+  assert.deepEqual(getDraftImageFolders(drafts), ["/tmp/omnia-images.ab12", "/tmp/omnia-images.cd34"]);
+  assert.deepEqual(getDraftImageFolders([]), []);
 });
 
 test("the dialog's width: 760 by default, dragged from either side, held between 600 and 1400 and inside the window", () => {
@@ -491,9 +508,26 @@ test("the dialog's width: 760 by default, dragged from either side, held between
   assert.equal(getDialogWidth({ width: 2000, viewport: null, railW: 0 }), 1400);
   // The window and the rail cap it.
   assert.equal(getDialogWidth({ width: 2000, viewport: 1440, railW: 220 }), 1172);
-  // Near 760 it snaps back.
+  // Near 760 it snaps back, unless the window is too narrow for 760.
   assert.equal(getDialogWidth({ width: 770, viewport: 1600, railW: 0 }), 760);
+  assert.equal(getDialogWidth({ width: 770, viewport: 1020, railW: 220 }), 752);
   // The right edge dragged 50 right, the left edge 50 left: both grow it by 100.
   assert.equal(getDraggedWidth({ startW: 760, startX: 1000, x: 1050, side: 1 }), 860);
   assert.equal(getDraggedWidth({ startW: 760, startX: 400, x: 350, side: -1 }), 860);
+});
+
+test("New work opens blank after a saved draft, a discard, a start or a close; only full screen carries the prompt", () => {
+  const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const saved = { id: "da", name: "Flaky CI", text: "Fix it", content: "Fix it", choice, lead: null, branch: "ci", at: NOW };
+  const prompt = { content: "Fix it", name: "Flaky CI", branch: "ci", draftId: "da" };
+  const blank = { content: "", name: "", branch: "", draft: null };
+  for (const reason of /** @type {const} */ (["saved", "discarded", "started", "closed"])) {
+    assert.equal(getHandoff({ reason, prompt }), null, reason);
+    assert.deepEqual(getOpeningPrompt({ handoff: getHandoff({ reason, prompt }), drafts: [saved] }), blank, reason);
+  }
+  // Into or out of full screen: the same words, name, branch and open draft.
+  assert.deepEqual(getOpeningPrompt({ handoff: getHandoff({ reason: "full", prompt }), drafts: [saved] }), { content: "Fix it", name: "Flaky CI", branch: "ci", draft: saved });
+  // A search's words, no draft; a handed draft that was deleted meanwhile opens as plain words.
+  assert.deepEqual(getOpeningPrompt({ handoff: { content: "THU-5448", name: "", branch: "", draftId: null }, drafts: [saved] }), { content: "THU-5448", name: "", branch: "", draft: null });
+  assert.equal(getOpeningPrompt({ handoff: prompt, drafts: [] }).draft, null);
 });

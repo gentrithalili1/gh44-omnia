@@ -27,11 +27,8 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "active", value: "team:t41" });
   writeStore({ name: "toasts", value: [] });
   writeStore({ name: "nwDemo", value: [] });
-  writeStore({ name: "nwDraft", value: "" });
-  writeStore({ name: "nwName", value: "" });
-  writeStore({ name: "nwBranch", value: "" });
+  writeStore({ name: "nwOpen", value: null });
   writeStore({ name: "nwDrafts", value: [] });
-  writeStore({ name: "nwDraftId", value: null });
   writeStore({ name: "nwWidth", value: null });
   writeStore({ name: "nw", value: getStoreDefault("nw") });
 };
@@ -87,20 +84,20 @@ const newWorkNamed = (tools) => {
 const newWorkDrafts = (tools, { isFull = false } = {}) => {
   base(tools);
   const now = Date.now();
-  const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const none = /** @type {string | null} */ (null);
+  const choice = { space: "omnia", repo: none, checkout: "new", type: "agent", machine: "local" };
   const theme = {
-    id: "dscene1", name: "Theme tokens migration", choice, lead: null, branch: "theme-tokens", at: now - 3 * 3_600_000,
+    id: "dscene1", name: "Theme tokens migration", choice, lead: none, branch: "theme-tokens", at: now - 3 * 3_600_000,
     text: "Move every color in the desk to the gh44 tokens.\n\nSteps:\n1. List each raw value and its token\n2. Replace them one part at a time\n3. Light and dark shots",
   };
   const audit = {
-    id: "dscene2", name: "", choice: { ...choice, space: "theme" }, lead: null, branch: "", at: now - 26 * 3_600_000,
+    id: "dscene2", name: "", choice: { ...choice, space: "theme" }, lead: none, branch: "", at: now - 26 * 3_600_000,
     text: "Audit the sidebar drag code for the dropped-row flicker",
   };
   tools.writeStore({ name: "nwDrafts", value: [{ ...theme, content: theme.text }, { ...audit, content: audit.text }] });
-  tools.writeStore({ name: "nwDraftId", value: theme.id });
-  tools.writeStore({ name: "nwBranch", value: theme.branch });
   tools.writeStore({ name: "nw", value: choice });
-  openNewWork({ text: theme.text, name: theme.name, isFull });
+  // As a click on its rail row, then full screen, hand it over.
+  openNewWork({ isFull, prompt: { content: theme.text, name: theme.name, branch: theme.branch, draftId: theme.id } });
 };
 
 // The same draft in full screen: the dialog fills the window 24px in, the rail beside it, the field

@@ -4,12 +4,13 @@
 // Opened with io/newWork.js openNewWork as a dialog overlay of gh44-desk ({ part: "newWork" }); the
 // panel pops in (A5). ↵ starts, ⇧↵ adds a line, ⌘↵ starts too; / picks a skill, @ a file and # a
 // PR or issue of the repo (a token: #171 shown, its link sent). Tab walks field, pickers and buttons.
+// Full screen (⇧⌘F) swaps the keys: ↵ adds a line, ⌘↵ starts. ⌘S saves a draft.
 // esc closes the innermost open thing: an open select's menu or the / @ # list, else the dialog
-// (from any field in it). esc or Cancel keeps the draft (omnia.desk.nwDraft); the picks live in
-// omnia.desk.nw.
+// (from any field in it). It always opens blank; a draft loads only from the drafts rail, and the
+// picks live in omnia.desk.nw.
 // Round 6 brings back the New agent box's picks: [where] searches repos and spaces (Recent first),
 // [checkout] lists the repo's main checkout and worktrees, and a new worktree's branch is typed in
-// place (a ticket in the task fills it; empty shows the name it will get). [type] offers "Under a
+// place (required for a new worktree, never filled from the task). [type] offers "Under a
 // lead" for the leads on this computer in the picked repo. The menus are parts/newWorkSelect.js.
 // Round 9 brings back the rest of the box: the bar under the text (+ Add context ⌘K, / Skills), the
 // + menu (Files… ⌘O, Folder… ⇧⌘O, Issue or PR… ⌘I, Docs link…, Instructions…, the repo's recent
@@ -24,7 +25,8 @@ import {
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getStartProblem, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
-  getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH,
+  getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
+  getHandoff, getOpeningPrompt,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -38,8 +40,8 @@ import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
-  removeImageFolder, sweepImageFolders, DIALOG_BOX,
-  readNwDrafts, writeNwDraft, deleteNwDraft, writeOpenPrompt, discardOpenPrompt, openNewWork,
+  removeImageFolder, sweepImageFolders, isDraftImageFolder, DIALOG_BOX,
+  readNwDrafts, writeNwDraft, deleteNwDraft, openNewWork,
 } from "../io/newWork.js";
 import { draftRail, RAIL_W } from "./newWorkDrafts.js";
 import {
@@ -97,7 +99,9 @@ const PATHS_MS = 15_000;
 const SKILLS_MS = 10_000;
 const STAGE_KEY = "panel";
 // What a blank prompt opens with.
-const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "" });
+const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "", picks: "" });
+// A draft saved less than this long ago says "saved just now".
+const JUST_NOW_MS = 60_000;
 // Tab order: the Name row, the field, + (Add context), the four pickers (a new worktree's branch field stands for
 // the checkout), Cancel, Start.
 const STOPS = ["name", "text", "plus", "machine", "where", "checkout", "type", "save", "cancel", "start"];
@@ -197,7 +201,7 @@ const KEYS = [
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
- *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, isFull: boolean,
+ *   draftAt: number, settled: "started" | "saved" | "discarded" | "full" | null, isConfirm: boolean, isFull: boolean,
  *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
@@ -211,30 +215,31 @@ export const init = ({ view, cx }) => {
   if (checking() || view.part !== "newWork") return;
   // No placeholder of its own: Textarea draws it in the text color; body() draws it in fg-subtle.
   const input = TextareaState.new({ value: "" });
-  const draft = readStore("nwDraft");
-  input.set_value(draft && typeof draft === "object" ? /** @type {any} */ (draft) : String(draft ?? ""));
+  // Blank, unless it was handed words (a search) or the prompt from full screen; read once.
+  const opening = getOpeningPrompt({ handoff: readStore("nwOpen"), drafts: readNwDrafts() });
+  writeStore({ name: "nwOpen", value: null });
+  const { content, draft: openDraft } = opening;
+  input.set_value(content && typeof content === "object" ? /** @type {any} */ (content) : String(content ?? ""));
   input.set_soft_wrap(true);
-  const openId = /** @type {string | null} */ (readStore("nwDraftId"));
-  const openDraft = openId ? readNwDrafts().find((d) => d.id === openId) ?? null : null;
   // The Name row: empty unless typed (never filled from the prompt).
-  const name = InputState.new({ value: String(readStore("nwName") ?? "") });
+  const name = InputState.new({ value: opening.name });
   const search = InputState.new({ value: "" });
-  const branch = InputState.new({ value: String(readStore("nwBranch") ?? "") });
+  const branch = InputState.new({ value: opening.branch });
   const docs = InputState.new({ value: "" });
   const note = TextareaState.new({ value: "" });
   note.set_soft_wrap(true);
   /** @type {NwState} */
   const nw = {
     input, overlay: props()?.overlay ?? null,
-    handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
+    handles: Object.fromEntries([...STOPS.filter((s) => s !== "text" && s !== "name"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
-    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, isFull: props()?.full === true,
+    draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false, isTextFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
-    draftId: openDraft?.id ?? null, opened: openDraft ? { name: openDraft.name, text: openDraft.text, branch: openDraft.branch } : EMPTY_PROMPT,
+    draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : EMPTY_PROMPT,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
@@ -264,7 +269,7 @@ export const init = ({ view, cx }) => {
     if (nw.problem === "branch" && branch.value().trim()) nw.problem = null;
     nw.draftAt = Date.now();
     cx.timer.after(DRAFT_PAUSE_MS, () => {
-      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
+      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
       keepOpenDraft(nw);
     });
     cx.notify();
@@ -272,8 +277,7 @@ export const init = ({ view, cx }) => {
   name.on("change", (_e, cx) => {
     nw.draftAt = Date.now();
     cx.timer.after(DRAFT_PAUSE_MS, () => {
-      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
-      writeStore({ name: "nwName", value: name.value() });
+      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
       keepOpenDraft(nw);
     });
     cx.notify();
@@ -315,34 +319,33 @@ export const init = ({ view, cx }) => {
   });
 };
 
-// The dialog went (Cancel, esc, Start, the close bar): keep what was typed, unless it was started,
-// saved or discarded (settled), or another dialog replaced it (that one already read the draft, and a lead's menu may have set it).
+// The dialog went (Cancel, esc, Start, the close bar, full screen): nothing is kept for the next
+// open, which starts blank. Its image folder goes unless a start, full screen's carried prompt or a
+// saved draft still points at it.
 /** @param {{ view: any }} params */
 export const close = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  const current = readStore("nwOverlay");
-  if (!nw.isSettled && (current === null || current === nw.overlay)) {
-    writePrompt(nw);
-  }
-  // A draft that keeps an image keeps its folder (the day-old sweep clears it); else it goes now.
-  if (!nw.isStarted && nw.imageDir && !hasPastedImage(nw.input.value())) {
-    void nw.imageDir.then((dir) => (dir ? removeImageFolder(dir) : null));
+  const isKept = nw.settled === "started" || (nw.settled === "full" && hasPastedImage(nw.input.value()));
+  if (!isKept && nw.imageDir) {
+    void nw.imageDir.then((dir) => (dir && !isDraftImageFolder(dir) ? removeImageFolder(dir) : null));
   }
   forgetNewWork(nw.overlay);
+};
+
+// The dialog is done with its prompt: the autosave stops, and close() knows why.
+/** @param {{ nw: NwState, reason: NonNullable<NwState["settled"]> }} params */
+const settle = ({ nw, reason }) => {
+  nw.settled = reason;
 };
 
 // The draft: the text, or with its # tokens a snapshot that restores them.
 /** @param {NwState} nw */
 const readDraft = (nw) => (nw.input.tokens().length ? nw.input.content() : nw.input.value());
 
-// The open prompt kept for the next open: its words, name and branch.
-/** @param {NwState} nw */
-const writePrompt = (nw) => {
-  writeStore({ name: "nwDraft", value: readDraft(nw) });
-  writeStore({ name: "nwName", value: nw.name.value() });
-  writeStore({ name: "nwBranch", value: nw.branch.value() });
-};
+// The open prompt as full screen hands it over: its words (with tokens), name, branch and open draft.
+/** @param {NwState} nw @returns {import("../model/newWork.js").NwHandoff} */
+const readHandoff = (nw) => ({ content: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId });
 
 // ── What the dialog reads ──
 
@@ -424,7 +427,9 @@ const readPromptDraft = ({ nw, id }) => ({
 });
 
 /** @param {NwState} nw */
-const isOpenPromptChanged = (nw) => isPromptChanged({ name: nw.name.value(), text: nw.input.value(), branch: nw.branch.value(), opened: nw.opened });
+const isOpenPromptChanged = (nw) => isPromptChanged({
+  name: nw.name.value(), text: nw.input.value(), branch: nw.branch.value(), picks: getPicksKey({ choice: readChoice(), lead: readLeadId() }), opened: nw.opened,
+});
 
 // Saves the open prompt as a draft (over the open draft, else a new one) and makes it the open one.
 /** @param {NwState} nw */
@@ -432,7 +437,7 @@ const saveOpenPrompt = (nw) => {
   const draft = readPromptDraft({ nw, id: nw.draftId ?? getDraftId({ now: Date.now(), salt: Math.random() * 1e6 }) });
   writeNwDraft(draft);
   nw.draftId = draft.id;
-  nw.opened = { name: draft.name, text: draft.text, branch: draft.branch };
+  nw.opened = getDraftPrompt(draft);
 };
 
 // Typing into an open draft saves into it, once it differs from what was saved.
@@ -468,11 +473,9 @@ const loadPrompt = ({ nw, draft }) => {
     writeStore({ name: "nwLead", value: draft.lead });
   }
   nw.draftId = draft?.id ?? null;
-  nw.opened = draft ? { name: draft.name, text: draft.text, branch: draft.branch } : EMPTY_PROMPT;
+  nw.opened = draft ? getDraftPrompt(draft) : EMPTY_PROMPT;
   nw.problem = null;
   nw.lastValue = nw.input.value();
-  writeStore({ name: "nwDraftId", value: nw.draftId });
-  writePrompt(nw);
   nw.input.focus();
   const end = nw.input.value().length;
   nw.input.set_selected_range({ start: end, end });
@@ -535,8 +538,7 @@ const handleChange = ({ view, cx }) => {
   if (query) loadPickerSource({ view, trigger: query.trigger, cx });
   nw.draftAt = Date.now();
   cx.timer.after(DRAFT_PAUSE_MS, () => {
-    if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
-    writeStore({ name: "nwDraft", value: readDraft(nw) });
+    if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
     keepOpenDraft(nw);
   });
   cx.notify();
@@ -579,8 +581,7 @@ const handleStart = ({ view, cx }) => {
   }
   const tokens = /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.token).filter((t) => getTokenKind(t) !== "image")
     .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
-  nw.isStarted = true;
-  nw.isSettled = true;
+  settle({ nw, reason: "started" });
   requestStart({
     text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
     branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null, name: nw.name.value().trim() || null,
@@ -589,8 +590,8 @@ const handleStart = ({ view, cx }) => {
   closeDialog(nw);
 };
 
-// esc, × or Cancel: closes, keeping the prompt for the next open; with unsaved words the footer
-// asks first (the close bar). esc again keeps writing.
+// esc, × or Cancel: closes (the next open starts blank); with unsaved words the footer asks first
+// (the close bar: Save draft, Discard, Keep writing). esc again keeps writing.
 /** @param {{ view: any, cx?: any }} params */
 const handleCancel = ({ view, cx = null }) => {
   const nw = stateOf(view);
@@ -606,7 +607,6 @@ const handleCancel = ({ view, cx = null }) => {
     cx?.notify();
     return;
   }
-  writePrompt(nw);
   closeDialog(nw);
 };
 
@@ -620,14 +620,13 @@ const handleEscape = ({ view, cx }) => {
 };
 
 // Full screen ⇧⌘F, or back: the dialog opens again at the other size with the same prompt (its
-// words, name, branch, picks and open draft are in the store).
+// words, name, branch and open draft handed over; the picks stay in the store).
 /** @param {{ view: any }} params */
 const handleFull = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  writePrompt(nw);
-  nw.isSettled = true;
-  openNewWork({ isFull: !nw.isFull });
+  settle({ nw, reason: "full" });
+  openNewWork({ isFull: !nw.isFull, prompt: getHandoff({ reason: "full", prompt: readHandoff(nw) }) });
 };
 
 /** @param {{ view: any, cx: any }} params */
@@ -646,18 +645,16 @@ const handleSaveAndClose = ({ view }) => {
   if (!nw) return;
   saveOpenPrompt(nw);
   showToast({ text: NEW_WORK_COPY.draftSaved });
-  nw.isSettled = true;
-  writeOpenPrompt({ draft: "", name: "", branch: "", draftId: null });
+  settle({ nw, reason: "saved" });
   closeDialog(nw);
 };
 
-// Discard in the close bar: the prompt's changes go (an open draft keeps what it last saved), with an Undo.
+// Discard in the close bar: the prompt's changes go (an open draft keeps what it last saved).
 /** @param {{ view: any }} params */
 const handleDiscard = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  nw.isSettled = true;
-  discardOpenPrompt({ draft: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId });
+  settle({ nw, reason: "discarded" });
   closeDialog(nw);
 };
 
@@ -1019,7 +1016,10 @@ const openMenu = ({ view, key, groups, value, isSearchable, cx }) => {
 const closeMenu = ({ view, key, value, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  if (value !== null) writeChoice({ key, value, nw });
+  if (value !== null) {
+    writeChoice({ key, value, nw });
+    keepOpenDraft(nw);
+  }
   nw.menu = null;
   if (key === "checkout" && value === NEW_WORKTREE) nw.branch.focus();
   else nw.handles[key]?.focus();
@@ -1429,6 +1429,13 @@ const focusable = ({ view, el, stop, onPress }) => {
   });
 };
 
+// The width drag ends: its width is kept for the next open (760 is no width of its own).
+/** @param {NwState} nw */
+const endWidthDrag = (nw) => {
+  nw.widthDrag = null;
+  writeStore({ name: "nwWidth", value: nw.dragW === NW_WIDTH.base ? null : nw.dragW });
+};
+
 // A side grip: drag it to widen or narrow the dialog from the center; a line shows on hover and
 // while dragging.
 /** @param {{ view: any, ui: Ui, side: -1 | 1, width: number }} params */
@@ -1517,7 +1524,7 @@ export const render = ({ view, ui }) => {
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(NEW_WORK_COPY.title))
       .when(openDraft !== null, (/** @type {any} */ el) => el.child(h_flex().items_center().gap(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle)
         .child(icon({ name: "check", size: tokens.size.iconSm, color: c.done }))
-        .child(NEW_WORK_COPY.draftStatus(getWaitText({ since: openDraft?.at ?? now, now })))))
+        .child(now - (openDraft?.at ?? now) < JUST_NOW_MS ? NEW_WORK_COPY.draftSavedNow : NEW_WORK_COPY.draftStatus(getWaitText({ since: openDraft?.at ?? now, now })))))
       .child(div().flex_1())
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
@@ -1547,14 +1554,18 @@ export const render = ({ view, ui }) => {
     .when(isFull, (/** @type {any} */ el) => el.p(FULL_INSET))
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (!nw?.widthDrag) return;
+      // Released outside the window: the drag ends where it is.
+      if (e.pressed_button !== "left") {
+        endWidthDrag(nw);
+        cx.notify();
+        return;
+      }
       nw.dragW = getDialogWidth({ width: getDraggedWidth({ ...nw.widthDrag, x: e.position.x }), viewport: size?.width ?? null, railW });
       cx.notify();
     })
     .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       if (!nw?.widthDrag) return;
-      nw.widthDrag = null;
-      // Kept for the next open; 760 is no width of its own.
-      writeStore({ name: "nwWidth", value: nw.dragW === NW_WIDTH.base ? null : nw.dragW });
+      endWidthDrag(nw);
       cx.notify();
     })
     .on_action("nw-save-draft", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSaveDraft({ view, cx }))

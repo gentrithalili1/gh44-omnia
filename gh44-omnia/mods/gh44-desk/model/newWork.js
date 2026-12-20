@@ -58,10 +58,10 @@ export const NEW_WORK_COPY = {
   draftDeleted: "Draft deleted",
   deleteDraft: "Delete draft",
   draftStatus: (/** @type {string} */ age) => `Draft · saved ${age}`,
+  draftSavedNow: "Draft · saved just now",
   closeConfirm: "Close with an unsaved prompt?",
   discard: "Discard",
   keepWriting: "Keep writing",
-  promptDiscarded: "Prompt discarded",
   branchPlaceholder: "branch name",
   branchTip: "The new worktree's branch",
   branchMissing: "Name the new worktree's branch to start.",
@@ -771,11 +771,59 @@ export const getDraftRows = ({ drafts, spaces, now }) => [...drafts].sort((a, b)
   id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces }), age: getWaitText({ since: d.at, now }),
 }));
 
+// A prompt's picks as one value, to compare: where it runs, its checkout, type and lead.
+/** @param {{ choice: NwChoice, lead: string | null }} params */
+export const getPicksKey = ({ choice, lead }) => [choice.machine, choice.space, choice.repo ?? "", choice.checkout, choice.type, lead ?? ""].join("|");
+
+// What a draft opens the dialog with, to tell later whether the prompt changed.
+/** @typedef {{ name: string, text: string, branch: string, picks: string }} NwPrompt */
+/** @param {Pick<NwDraft, "name" | "text" | "branch" | "choice" | "lead">} draft @returns {NwPrompt} */
+export const getDraftPrompt = (draft) => ({ name: draft.name, text: draft.text, branch: draft.branch, picks: getPicksKey(draft) });
+
 // The open prompt differs from what it was opened with (an open draft, or an empty field).
-/** @typedef {{ name: string, text: string, branch: string }} NwPrompt */
 /** @param {NwPrompt & { opened: NwPrompt }} params */
-export const isPromptChanged = ({ name, text, branch, opened }) => text.trim() !== ""
-  && (text !== opened.text || name.trim() !== opened.name.trim() || branch.trim() !== opened.branch.trim());
+export const isPromptChanged = ({ name, text, branch, picks, opened }) => text.trim() !== ""
+  && (text !== opened.text || name.trim() !== opened.name.trim() || branch.trim() !== opened.branch.trim() || picks !== opened.picks);
+
+// The folders of the pasted images the drafts point at ([Image #n: <folder>/<file>]), so neither
+// closing the dialog nor the day-old sweep removes them.
+/** @param {Pick<NwDraft, "text">[]} drafts @returns {string[]} */
+export const getDraftImageFolders = (drafts) => [...new Set(drafts.flatMap((d) => [...d.text.matchAll(/\[Image #\d+: ([^\]\n]+)\]/g)]
+  .map((m) => m[1].trim().split("/").slice(0, -1).join("/")).filter(Boolean)))];
+
+// ── Opening ──
+
+// What the next dialog opens with, once: a search's words, or the prompt carried into or out of
+// full screen. Anything else opens blank; a draft loads only from the rail.
+/** @typedef {{ content: unknown, name: string, branch: string, draftId: string | null }} NwHandoff */
+
+// Why a dialog goes, and the hand-off it leaves: only the switch to or from full screen carries the
+// prompt; a start, a saved draft, a discard or a plain close leave none.
+/** @param {{ reason: "full" | "started" | "saved" | "discarded" | "closed", prompt: NwHandoff }} params @returns {NwHandoff | null} */
+export const getHandoff = ({ reason, prompt }) => {
+  switch (reason) {
+    case "full":
+      return prompt;
+    case "started":
+    case "saved":
+    case "discarded":
+    case "closed":
+      return null;
+    default: {
+      /** @type {never} */
+      const unknownReason = reason;
+      throw new Error(`Unknown reason: ${unknownReason}`);
+    }
+  }
+};
+
+// The prompt a dialog opens with: the hand-off's words, name, branch and its draft (if still saved), else blank.
+/** @param {{ handoff: unknown, drafts: NwDraft[] }} params */
+export const getOpeningPrompt = ({ handoff, drafts }) => {
+  const given = handoff && typeof handoff === "object" ? /** @type {Partial<NwHandoff>} */ (handoff) : null;
+  const draft = given?.draftId ? drafts.find((d) => d.id === given.draftId) ?? null : null;
+  return { content: given?.content ?? "", name: String(given?.name ?? ""), branch: String(given?.branch ?? ""), draft };
+};
 
 // ── The dialog's width ──
 
@@ -789,7 +837,7 @@ export const getDialogWidth = ({ width, viewport, railW }) => {
   const max = viewport === null ? NW_WIDTH.max : Math.min(NW_WIDTH.max, viewport - 2 * NW_WIDTH.margin - railW);
   const wanted = typeof width === "number" && Number.isFinite(width) ? width : NW_WIDTH.base;
   const held = Math.round(Math.max(NW_WIDTH.min, Math.min(Math.max(NW_WIDTH.min, max), wanted)));
-  return Math.abs(held - NW_WIDTH.base) <= NW_WIDTH.snap ? NW_WIDTH.base : held;
+  return Math.abs(held - NW_WIDTH.base) <= NW_WIDTH.snap && NW_WIDTH.base <= max ? NW_WIDTH.base : held;
 };
 
 // A drag on either side: the dialog stays centered, so it grows by twice the pointer's move.

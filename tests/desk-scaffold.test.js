@@ -61,7 +61,7 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
 test("every store key lives under omnia.desk.* and reads its default when unset", () => {
   for (const name of STORE_NAMES) assert.ok(STORE[name].key.startsWith(SHARED_PREFIX), name);
   for (const name of ["tabs", "active", "right", "collapsed", "side", "lens", "modes", "lastMode", "fold", "seen", "sel", "toasts", "drag", "hl",
-    "review", "nw", "nwDraft", "settings", "demo"]) {
+    "review", "nw", "nwOpen", "settings", "demo"]) {
     assert.ok(STORE_NAMES.includes(name), name);
   }
   assert.equal(withStoreDefault({ name: "right", value: undefined }), "overview");

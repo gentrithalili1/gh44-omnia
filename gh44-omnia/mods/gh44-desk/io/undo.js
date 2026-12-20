@@ -10,7 +10,7 @@ import { queueRowAction } from "./rowActions.js";
 import { restoreReviewComments } from "./review.js";
 import { runViewUndo } from "./views.js";
 import { runDropUndo } from "./drop.js";
-import { restoreNwDraft, writeOpenPrompt } from "./newWork.js";
+import { restoreNwDraft } from "./newWork.js";
 
 // Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
 /** @param {any} comments */
@@ -57,10 +57,6 @@ const runUndo = (action) => {
     // A deleted New work draft comes back to the rail (io/newWork.js deleteNwDraft).
     case "draftRestore":
       restoreNwDraft(/** @type {any} */ (action.draft));
-      return;
-    // A discarded New work prompt is back for the next open (io/newWork.js discardOpenPrompt).
-    case "promptRestore":
-      writeOpenPrompt(/** @type {any} */ (action.prompt));
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

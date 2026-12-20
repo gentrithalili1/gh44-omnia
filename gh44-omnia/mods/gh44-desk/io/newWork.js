@@ -10,7 +10,7 @@ import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes,
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
-  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, removeDraft, NEW_WORK_COPY,
+  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -84,9 +84,9 @@ let salt = 0;
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 /**
  * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null,
- *   press?: "start" | "close" | null, isFull?: boolean }} [params]
+ *   press?: "start" | "close" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null }} [params]
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null, isFull = false } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null, isFull = false, prompt = null } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -100,8 +100,10 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
     writeStore({ name: "nw", value: pre.choice });
     writeStore({ name: "nwLead", value: pre.lead });
   }
-  if (text) writeStore({ name: "nwDraft", value: text });
-  if (name) writeStore({ name: "nwName", value: name });
+  // It opens blank, or with what it is handed: words from outside (a search with no results, a
+  // command) or the prompt carried into or out of full screen.
+  const given = prompt ?? (text || name ? { content: text ?? "", name: name ?? "", branch: "", draftId: null } : null);
+  writeStore({ name: "nwOpen", value: given });
   if (open) closeOverlay(String(open));
   // Modal: a click beside it does nothing; esc, × and Cancel close it, and ask first with unsaved words.
   const id = openOverlay({
@@ -248,7 +250,9 @@ const READ_IMAGE_MS = 10_000;
 // box's prefix, so either sweep clears them: a dialog closed without a start removes its folder,
 // a started one stays a day for the new agent (and a lead's children) to read.
 const IMAGE_FOLDER_PREFIX = "omnia-images";
-const SWEEP_IMAGE_FOLDERS = `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null; exit 0`;
+// The folders a saved draft points at ($@) are touched first, so the sweep keeps them.
+const SWEEP_IMAGE_FOLDERS = `for d in "$@"; do [ -d "$d" ] && touch "$d"; done; `
+  + `find "\${TMPDIR:-/tmp}" -maxdepth 1 -type d -name '${IMAGE_FOLDER_PREFIX}.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null; exit 0`;
 
 // A new folder for a dialog's images, or why mktemp could not make one.
 /** @returns {Promise<{ status: "success", dir: string } | { status: "error", reason: string }>} */
@@ -270,15 +274,25 @@ export const writeClipboardImage = async (file) => {
 // Removes a dialog's image folder: only one mktemp made with this prefix.
 /** @param {string} dir */
 export const removeImageFolder = async (dir) => {
-  if (!(dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`)) return;
+  if (!isImageFolder(dir)) return;
   await exec("rm", ["-rf", dir]).catch(() => null);
 };
 
-// Image folders older than a day go (the box's sweep does the same where gh44-agents runs).
+// Image folders older than a day go (the box's sweep does the same where gh44-agents runs), but
+// not the ones a saved draft points at.
 export const sweepImageFolders = () => {
   if (isDemo() || checking()) return;
-  void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS]).catch(() => null);
+  const kept = getDraftImageFolders(readNwDrafts()).filter(isImageFolder);
+  void exec("sh", ["-c", SWEEP_IMAGE_FOLDERS, "sh", ...kept]).catch(() => null);
 };
+
+// A folder this prefix made: the only kind removed or touched here.
+/** @param {string} dir */
+const isImageFolder = (dir) => (dir.split("/").pop() ?? "").startsWith(`${IMAGE_FOLDER_PREFIX}.`);
+
+// Whether a saved draft points at a pasted image in the folder.
+/** @param {string} dir */
+export const isDraftImageFolder = (dir) => getDraftImageFolders(readNwDrafts()).includes(dir);
 
 // Which dropped paths are folders: "folder" or "file" for each, in order.
 const CLASSIFY_PATHS = 'for p in "$@"; do if [ -d "$p" ]; then echo d; else echo f; fi; done';
@@ -333,12 +347,8 @@ export const requestStart = ({ text, prompt = null, choice, lead, branch = null,
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
   if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
-  writeStore({ name: "nwDraft", value: "" });
-  writeStore({ name: "nwName", value: "" });
-  writeStore({ name: "nwBranch", value: "" });
   // A started draft leaves the rail.
   if (draftId) writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id: draftId }) });
-  writeStore({ name: "nwDraftId", value: null });
   run("gh44-desk.startWork");
 };
 
@@ -347,11 +357,10 @@ export const requestStart = ({ text, prompt = null, choice, lead, branch = null,
 /** @returns {import("../model/newWork.js").NwDraft[]} */
 export const readNwDrafts = () => /** @type {any[]} */ (readStore("nwDrafts") ?? []);
 
-// Saves a draft (new, or over its older copy) and makes it the open one.
+// Saves a draft (new, or over its older copy).
 /** @param {import("../model/newWork.js").NwDraft} draft */
 export const writeNwDraft = (draft) => {
   writeStore({ name: "nwDrafts", value: saveDraft({ drafts: readNwDrafts(), draft }) });
-  writeStore({ name: "nwDraftId", value: draft.id });
 };
 
 // Deletes a draft, with an Undo that puts it back.
@@ -360,24 +369,7 @@ export const deleteNwDraft = (id) => {
   const draft = readNwDrafts().find((d) => d.id === id);
   if (!draft) return;
   writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id }) });
-  if (readStore("nwDraftId") === id) writeStore({ name: "nwDraftId", value: null });
   showToast({ text: NEW_WORK_COPY.draftDeleted, undo: { kind: "draftRestore", draft } });
-};
-
-// The prompt kept for the next open (words, name, branch, the open draft): empty clears it.
-/** @param {{ draft: unknown, name: string, branch: string, draftId: string | null }} prompt */
-export const writeOpenPrompt = ({ draft, name, branch, draftId }) => {
-  writeStore({ name: "nwDraft", value: draft });
-  writeStore({ name: "nwName", value: name });
-  writeStore({ name: "nwBranch", value: branch });
-  writeStore({ name: "nwDraftId", value: draftId });
-};
-
-// Discard in New work's close bar: the prompt goes, with an Undo that brings it back on the next open.
-/** @param {{ draft: unknown, name: string, branch: string, draftId: string | null }} prompt */
-export const discardOpenPrompt = (prompt) => {
-  writeOpenPrompt({ draft: "", name: "", branch: "", draftId: null });
-  showToast({ text: NEW_WORK_COPY.promptDiscarded, undo: { kind: "promptRestore", prompt } });
 };
 
 /** @param {import("../model/newWork.js").NwDraft} draft */

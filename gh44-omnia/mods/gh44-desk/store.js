@@ -43,17 +43,13 @@ export const STORE = {
   nw: { key: "omnia.desk.nw", initial: { space: null, repo: null, checkout: "new", type: "agent", machine: "local" } },
   // Round 6: the New work [where] menu's Recent group, newest first: ["space:<id>" | "repo:<name>" | "new:<machine>"]
   nwWhere: { key: "omnia.desk.nwWhere", initial: [] },
-  // New work text not yet started
-  nwDraft: { key: "omnia.desk.nwDraft", initial: "" },
-  // The New work Name row's text not yet started (empty: named from the prompt)
-  nwName: { key: "omnia.desk.nwName", initial: "" },
-  // The new worktree's branch typed in New work, not yet started
-  nwBranch: { key: "omnia.desk.nwBranch", initial: "" },
-  // New work's saved prompts, newest first (model/newWork.js NwDraft), and the one open in the dialog
-  nwDrafts: { key: "omnia.desk.nwDrafts", initial: [] },
-  nwDraftId: { key: "omnia.desk.nwDraftId", initial: null },
+  // What the next New work opens with, read once (model/newWork.js NwHandoff): a search's words or
+  // full screen's carried prompt; null opens it blank
+  nwOpen: { key: "omnia.desk.nwOpen", initial: /** @type {unknown} */ (null) },
+  // New work's saved prompts, newest first (model/newWork.js NwDraft)
+  nwDrafts: { key: "omnia.desk.nwDrafts", initial: /** @type {unknown[]} */ ([]) },
   // The New work prompt column's width, dragged from its sides (null: 760)
-  nwWidth: { key: "omnia.desk.nwWidth", initial: null },
+  nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)

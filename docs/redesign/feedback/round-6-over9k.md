@@ -49,7 +49,7 @@ Clean rewrites hc core's `herdr-app` document by hand: `hc keep --off`, clear th
 | over9k | Desk |
 | --- | --- |
 | `over9k-chat` mod pane, props `{terminal}` | a `gh44-desk` mod pane, props `{part: "clean", member, slot: true}`: today's clean view, unchanged (mono, highlighted prompt and reply, input, ask block) |
-| `pane.zoom` the terminal, `pane.split` right, claim, `pane.zoom` + `pane.focus` the new pane | the same, from the pane head's Clean (and ⌘\ on the focused pane) |
+| `pane.zoom` the terminal, `pane.split` right, claim, `pane.zoom` + `pane.focus` the new pane | the same without the first zoom, from the pane head's Clean (and ⌘\ on the focused pane): spiked, a split ends the tab's zoom (06 R6-O2) |
 | `shared("over9k-chat.panes")` {chat pane: terminal}, `.pending` | store `cleanPanes` {clean pane: {member, pane, wasZoomed}} and `cleanPending` |
 | header shows the agent on the chat pane | `model/paneHead.js getPaneMember` reads `cleanPanes`: the clean pane's head is the member's head (name, Lead pill, link, Allow once / Deny) with Clean selected |
 | CLI: `pane.close`, `pane.focus {terminal}` | Terminal: `pane.close` the clean pane, `pane.focus` the member's own pane, and end the zoom if Desk made it (`wasZoomed` false) |

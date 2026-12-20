@@ -374,15 +374,15 @@ test("region boxes lay the Desk layout out over the window: side, tab row, canva
   assert.equal(boxes.rail, undefined);
   // 1px divider after the side; the desk row pads 8px left and right.
   assert.deepEqual(boxes.tabrow, { x: 273, y: 0, width: 1167, height: 40 });
-  assert.deepEqual(boxes.status, { x: 273, y: 894, width: 1167, height: 28 });
-  assert.deepEqual(boxes.desk, { x: 273, y: 40, width: 1167, height: 854 });
+  assert.deepEqual(boxes.status, { x: 273, y: 890, width: 1167, height: 32 });
+  assert.deepEqual(boxes.desk, { x: 273, y: 40, width: 1167, height: 850 });
   assert.equal(boxes.canvas.x, 281);
   assert.equal(boxes.right.width, 344);
   // Canvas, gap 8 plus the row's 1px divider, right island, 8px padding.
   assert.equal(boxes.canvas.width + 9 + boxes.right.width, 1167 - 16);
   // The stage over the 120px tiles strip; the hidden empty desk has no box.
   assert.equal(boxes.tiles.height, TILES_STRIP_PX);
-  assert.equal(boxes["stage-isl"].height + TILES_STRIP_PX, 854);
+  assert.equal(boxes["stage-isl"].height + TILES_STRIP_PX, 850);
   assert.equal(boxes.empty, undefined);
   // Inside the stage island's 1px border: the head, then the body showing the terminal.
   assert.deepEqual(boxes.stagehead, { x: 282, y: 41, width: boxes.canvas.width - 2, height: 40 });

@@ -146,7 +146,7 @@ export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximiz
       // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
       setMemberMode({ id: m.id, mode: value });
     } }),
-    iconButton({ id: `${idPrefix}-max`, ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⇧L", onClick: (cx) => {
+    iconButton({ id: `${idPrefix}-max`, ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⌥L", onClick: (cx) => {
       cx.stop_propagation();
       onMaximize();
     } }),

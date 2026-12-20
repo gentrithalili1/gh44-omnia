@@ -13,11 +13,11 @@
     "cmd-7": "gh44-desk.tab7",
     "cmd-8": "gh44-desk.tab8",
     "cmd-9": "gh44-desk.tab9",
-    "cmd-shift-l": "gh44-desk.cycleLayout",
+    "cmd-alt-l": "gh44-desk.cycleLayout",
     "cmd-shift-a": "gh44-desk.attention",
     "cmd-shift-o": "gh44-desk.overview",
-    "cmd-shift-d": "gh44-desk.changes",
-    "cmd-,": "gh44-desk.settings",
+    "cmd-shift-g": "gh44-desk.changes",
+    "cmd-alt-,": "gh44-desk.settings",
     "cmd-z": "gh44-desk.undo"
   },
   "mod:gh44-desk": {

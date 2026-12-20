@@ -40,6 +40,12 @@
               "id": "sidebar-list",
               "type": "block",
               "content": { "mod": "gh44-desk", "props": { "part": "sidebar" } }
+            },
+            {
+              "id": "sidefoot",
+              "type": "block",
+              "size": { "px": 32 },
+              "content": { "mod": "sheet-side", "props": { "part": "foot" } }
             }
           ]
         },
@@ -58,6 +64,12 @@
               "id": "rail-list",
               "type": "block",
               "content": { "mod": "gh44-desk", "props": { "part": "rail" } }
+            },
+            {
+              "id": "railfoot",
+              "type": "block",
+              "size": { "px": 32 },
+              "content": { "mod": "sheet-side", "props": { "part": "foot" } }
             }
           ]
         }
@@ -167,6 +179,14 @@
               ]
             },
             {
+              "id": "right-slide",
+              "type": "column",
+              "hidden": true,
+              "resizable": false,
+              "size": { "px": 0 },
+              "children": []
+            },
+            {
               "id": "right",
               "type": "block",
               "size": { "px": 344 },
@@ -181,10 +201,42 @@
         {
           "id": "status",
           "type": "block",
-          "size": { "px": 28 },
+          "size": { "px": 32 },
           "content": { "mod": "gh44-desk", "props": { "part": "status" } }
         }
       ]
     }
-  ]
+  ],
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split terminal panes on the stage.",
+      "default": "off",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "4", "label": "4" },
+        { "value": "8", "label": "8" }
+      ],
+      "set": {
+        "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" } } } } },
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "border": { "width": 1, "color": "border" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "border": { "width": 1, "color": "border" } } } } }
+      }
+    },
+    "pane_headers": {
+      "kind": "choice",
+      "label": "Pane headers",
+      "description": "When terminal panes show their header with split, zoom and close.",
+      "default": "hover",
+      "choices": [
+        { "value": "hover", "label": "On hover" },
+        { "value": "always", "label": "Always" }
+      ],
+      "set": {
+        "hover": { "term": { "content": { "pane": { "header": { "reveal": "hover" } } } } },
+        "always": { "term": { "content": { "pane": { "header": { "reveal": "always" } } } } }
+      }
+    }
+  }
 }

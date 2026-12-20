@@ -86,8 +86,8 @@ test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Plain glyphs", "Astronauts"]);
 });
 
-test("Keyboard is the comp's read-only list of 17 keys", () => {
-  assert.equal(KEYBOARD_ROWS.length, 17);
+test("Keyboard is the comp's read-only list of 17 keys plus Herdr's split and settings keys (round 4)", () => {
+  assert.equal(KEYBOARD_ROWS.length, 19);
   assert.deepEqual(KEYBOARD_ROWS[0], { keys: "⌘K", label: "Search the sidebar" });
   assert.deepEqual(KEYBOARD_ROWS.at(-1), { keys: "esc", label: "Close one layer" });
   assert.ok(SETTINGS_SECTIONS.keyboard.rows.every((r) => r.control.kind === "kbd" && r.description === ""));

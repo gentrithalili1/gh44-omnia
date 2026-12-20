@@ -48,9 +48,11 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   }
   // Keys a focused terminal needs stay in the mod section (Q19)
   for (const key of ["alt-left", "alt-right", "alt-up", "alt-down", "alt-1", "escape"]) assert.ok(key in KEYS["mod:gh44-desk"], key);
-  for (const key of ["cmd-1", "cmd-9", "cmd-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-shift-l", "cmd-shift-a", "cmd-shift-o", "cmd-shift-d", "cmd-shift-n"]) {
+  for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-alt-l", "cmd-shift-a", "cmd-shift-o", "cmd-shift-g", "cmd-shift-n"]) {
     assert.ok(key in KEYS["layout:gh44-desk"], key);
   }
+  // Round 4: Herdr's own keys stay Herdr's (split down, switch layout, settings).
+  for (const key of ["cmd-shift-d", "cmd-shift-l", "cmd-,", "cmd-d", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
 });
 
 test("every store key lives under omnia.desk.* and reads its default when unset", () => {
@@ -112,14 +114,18 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId.term.content.tab, "active");
   assert.equal(byId.term.content.pane.header.content.mod, "sheet-pane");
   assert.deepEqual(LAYOUT.terminal_padding, [6, 18]);
+  assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps", "pane_headers"]);
+  assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
+  assert.deepEqual(byId.railfoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.equal(byId.tiles.size.px, 120);
   assert.equal(byId.right.size.px, 344);
-  assert.equal(byId.status.size.px, 28);
+  assert.equal(byId.status.size.px, 32);
   assert.equal(byId.desk.gap, 8);
   assert.equal(byId["stage-isl"].radius, 8);
   for (const node of nodes) {
     const mod = node.content?.mod;
-    if (!mod) continue;
+    // Herdr's shipped sidebar footer sits under the sidebar and the rail (round 4).
+    if (!mod || mod === "sheet-side") continue;
     assert.equal(mod, "gh44-desk", node.id);
     assert.ok(existsSync(new URL(`parts/${node.content.props.part}.js`, DESK)), `${node.id} → part ${node.content.props.part}`);
   }

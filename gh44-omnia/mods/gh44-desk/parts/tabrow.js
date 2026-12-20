@@ -152,7 +152,7 @@ export const render = ({ view, ui }) => {
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
       .children(TAB_LAYOUTS.map((name) => iconButton({
         id: `layout-${name}`, ui, iconName: name, isPressed: layout === name, isDisabled: layout === null,
-        tooltip: `${LAYOUT_NAMES[/** @type {keyof typeof LAYOUT_NAMES} */ (name)]} layout  ⌘⇧L cycles`,
+        tooltip: `${LAYOUT_NAMES[/** @type {keyof typeof LAYOUT_NAMES} */ (name)]} layout  ⌘⌥L cycles`,
         onClick: () => setActiveLayout({ layout: name }),
       })))
       .child(separator({ ui }))
@@ -162,10 +162,10 @@ export const render = ({ view, ui }) => {
       }))
       .child(iconButton({
         id: "right-changes", ui, iconName: "changes", isPressed: right === "changes", badge: changes.badge,
-        tooltip: "Changes  ⌘⇧D", onClick: () => toggleRight({ pick: "changes" }),
+        tooltip: "Changes  ⌘⇧G", onClick: () => toggleRight({ pick: "changes" }),
       }))
       .child(separator({ ui }))
-      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘,", onClick: () => openSettings() })))
+      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Desk settings  ⌘⌥,", onClick: () => openSettings() })))
     .when(held.agent !== null, (el) => el.child(tabRowHint({ ui, agent: /** @type {any} */ (held.agent) })));
 };
 

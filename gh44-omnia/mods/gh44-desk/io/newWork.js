@@ -39,6 +39,8 @@ import { showToast } from "./toasts.js";
 // and the panel sits at its top, centered across the box; the room below holds the / and @ picker.
 // Its own frame, so the whole panel pops (A5).
 export const DIALOG_BOX = { width: 980, height: 694 };
+// Full screen: the whole window (a share of 1); the dialog draws its own inset.
+export const FULL_BOX = { width: 1, height: 1 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';
@@ -80,9 +82,10 @@ let salt = 0;
 // picks live in the store.
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | "close" | null }} [params]
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null,
+ *   press?: "start" | "close" | null, isFull?: boolean }} [params]
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null, isFull = false } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -100,7 +103,10 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
   if (name) writeStore({ name: "nwName", value: name });
   if (open) closeOverlay(String(open));
   // Modal: a click beside it does nothing; esc, × and Cancel close it, and ask first with unsaved words.
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", modal: true, frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}) } });
+  const id = openOverlay({
+    mod: "gh44-desk", kind: "dialog", modal: true, frame: "none", ...(isFull ? FULL_BOX : DIALOG_BOX),
+    props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}), ...(isFull ? { full: true } : {}) },
+  });
   writeStore({ name: "nwOverlay", value: id });
 };
 

@@ -82,8 +82,8 @@ const newWorkNamed = (tools) => {
 
 // Two saved drafts in the rail, the named one open: its words, name and branch back in the dialog,
 // "Draft · saved 3h" in the head.
-/** @param {SceneTools} tools */
-const newWorkDrafts = (tools) => {
+/** @param {SceneTools} tools @param {{ isFull?: boolean }} [options] */
+const newWorkDrafts = (tools, { isFull = false } = {}) => {
   base(tools);
   const now = Date.now();
   const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
@@ -99,8 +99,13 @@ const newWorkDrafts = (tools) => {
   tools.writeStore({ name: "nwDraftId", value: theme.id });
   tools.writeStore({ name: "nwBranch", value: theme.branch });
   tools.writeStore({ name: "nw", value: choice });
-  openNewWork({ text: theme.text, name: theme.name });
+  openNewWork({ text: theme.text, name: theme.name, isFull });
 };
+
+// The same draft in full screen: the dialog fills the window 24px in, the rail beside it, the field
+// taking what the window leaves; the bar says ⌘↵ start · ↵ new line.
+/** @param {SceneTools} tools */
+const newWorkFull = (tools) => newWorkDrafts(tools, { isFull: true });
 
 // esc with an unsaved prompt: the footer asks "Close with an unsaved prompt?" (Discard, Keep
 // writing, Save draft).
@@ -179,6 +184,8 @@ export const NEW_WORK_SCENES = {
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
   "new-work-close": newWorkClose,
+  "new-work-full": newWorkFull,
+  "new-work-full-light": newWorkFull,
   "new-work-close-light": newWorkClose,
   "new-work-drafts-light": newWorkDrafts,
   "new-work-named-light": newWorkNamed,

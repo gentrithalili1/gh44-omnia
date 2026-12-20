@@ -39,7 +39,7 @@ import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
   makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds, DIALOG_BOX,
-  readNwDrafts, writeNwDraft, deleteNwDraft, writeOpenPrompt, discardOpenPrompt,
+  readNwDrafts, writeNwDraft, deleteNwDraft, writeOpenPrompt, discardOpenPrompt, openNewWork,
 } from "../io/newWork.js";
 import { draftRail, RAIL_W } from "./newWorkDrafts.js";
 import { showToast } from "../io/toasts.js";
@@ -63,6 +63,10 @@ const PANEL_W = 760;
 const TEXT_H = 200;
 const NAME_ROW_H = 36;
 const NAME_LABEL_W = 40;
+// Full screen: the dialog's inset from the window's edges, and about how much of its height is not
+// the field (head, Name row, bar, the line of picks, footer), for where the / @ # list goes.
+const FULL_INSET = 24;
+const FULL_CHROME_H = 300;
 // The + menu: its width, the Instructions field's height.
 const PLUS_W = 280;
 const NOTE_H = 64;
@@ -95,6 +99,8 @@ const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "" });
 const STOPS = ["name", "text", "plus", "machine", "where", "checkout", "type", "save", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
+// The field in full screen: ↵ writes a line, ⌘↵ starts.
+const TASK_FULL_CONTEXT = "DeskNwTaskFull";
 const NAME_CONTEXT = "DeskNwName";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
@@ -105,17 +111,21 @@ const PLUS_NOTE_CONTEXT = "DeskNwPlusNote";
 // ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR (the box's keys): in the dialog and its
 // field, over Desk's own ⌘K search and ⇧⌘O Overview while the dialog has the keyboard.
 // ⌘S saves the prompt as a draft, from the dialog and each of its fields.
-const SAVE_KEYS = [DIALOG_CONTEXT, `${TASK_CONTEXT} > Input`, `${PICK_CONTEXT} > Input`, `${NAME_CONTEXT} > Input`, `${BRANCH_CONTEXT} > Input`]
-  .map((context) => ({ keystroke: "cmd-s", action: "nw-save-draft", context }));
+// ⇧⌘F full screen or back, from the same places.
+const FIELD_CONTEXTS = [TASK_CONTEXT, TASK_FULL_CONTEXT, PICK_CONTEXT, NAME_CONTEXT, BRANCH_CONTEXT].map((context) => `${context} > Input`);
+const SAVE_KEYS = [DIALOG_CONTEXT, ...FIELD_CONTEXTS].flatMap((context) => [
+  { keystroke: "cmd-s", action: "nw-save-draft", context },
+  { keystroke: "cmd-shift-f", action: "nw-full", context },
+]);
 const ATTACH_KEYS = [
   { keystroke: "cmd-k", action: "nw-attach-menu" },
   { keystroke: "cmd-o", action: "nw-attach-files" },
   { keystroke: "cmd-shift-o", action: "nw-attach-folder" },
   { keystroke: "cmd-i", action: "nw-attach-link" },
-].flatMap((k) => [DIALOG_CONTEXT, `${TASK_CONTEXT} > Input`, `${PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
+].flatMap((k) => [DIALOG_CONTEXT, `${TASK_CONTEXT} > Input`, `${TASK_FULL_CONTEXT} > Input`, `${PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
 // esc closes the dialog from its fields (an Input would keep it from Herdr's own esc). The / @ #
 // list and a select's menu bind their own esc, deeper, so it closes only them.
-const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, BRANCH_CONTEXT, NAME_CONTEXT]
+const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, TASK_FULL_CONTEXT, BRANCH_CONTEXT, NAME_CONTEXT]
   .flatMap((context) => [context, `${context} > Input`])
   .map((context) => ({ keystroke: "escape", action: "nw-close", context }));
 const KEYS = [
@@ -125,6 +135,13 @@ const KEYS = [
     { keystroke: "tab", action: "nw-next" },
     { keystroke: "shift-tab", action: "nw-prev" },
   ].map((k) => ({ ...k, context: `${TASK_CONTEXT} > Input` })),
+  ...[
+    { keystroke: "enter", action: "nw-newline" },
+    { keystroke: "shift-enter", action: "nw-newline" },
+    { keystroke: "cmd-enter", action: "nw-start" },
+    { keystroke: "tab", action: "nw-next" },
+    { keystroke: "shift-tab", action: "nw-prev" },
+  ].map((k) => ({ ...k, context: `${TASK_FULL_CONTEXT} > Input` })),
   ...[
     { keystroke: "up", action: "nw-pick-prev" },
     { keystroke: "down", action: "nw-pick-next" },
@@ -176,7 +193,7 @@ const KEYS = [
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
- *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, isFull: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
@@ -207,7 +224,7 @@ export const init = ({ view, cx }) => {
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
-    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, closedMenu: null, closedAt: 0,
+    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, isFull: props()?.full === true, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false, isTextFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
@@ -589,6 +606,26 @@ const handleCancel = ({ view, cx = null }) => {
   }
   writePrompt(nw);
   closeDialog(nw);
+};
+
+// esc: keeps writing from the close bar, leaves full screen, else closes as Cancel does.
+/** @param {{ view: any, cx: any }} params */
+const handleEscape = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  if (!nw.isConfirm && nw.isFull) handleFull({ view });
+  else handleCancel({ view, cx });
+};
+
+// Full screen ⇧⌘F, or back: the dialog opens again at the other size with the same prompt (its
+// words, name, branch, picks and open draft are in the store).
+/** @param {{ view: any }} params */
+const handleFull = ({ view }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  writePrompt(nw);
+  nw.isSettled = true;
+  openNewWork({ isFull: !nw.isFull });
 };
 
 /** @param {{ view: any, cx: any }} params */
@@ -1287,6 +1324,7 @@ const bar = ({ view, ui }) => {
   const { tokens, c } = ui;
   const slashId = "nw-slash";
   const isSlashHover = isHovered({ ui, id: slashId });
+  const isFull = Boolean(stateOf(view)?.isFull);
   return h_flex().id("nw-bar").flex_none().w_full().items_center().gap(tokens.space.s3).px(tokens.space.s4).pb(tokens.space.s4)
     .child(plusMenu({ view, ui }))
     .child(trackHover(div().id(slashId).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center()
@@ -1296,7 +1334,11 @@ const bar = ({ view, ui }) => {
       .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => insertTrigger({ view, trigger: "/", cx })), { ui, id: slashId }))
     .child(div().flex_1())
-    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint));
+    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(isFull ? NEW_WORK_COPY.barHintFull : NEW_WORK_COPY.barHint))
+    .child(iconButton({
+      id: "nw-full", ui, iconName: isFull ? "collapse" : "expand", size: "sm", idleColor: c.textMuted,
+      tooltip: isFull ? NEW_WORK_COPY.exitFullScreen : NEW_WORK_COPY.fullScreen, onClick: () => handleFull({ view }),
+    }));
 };
 
 // A new worktree's checkout: its branch typed in place (the New agent box's checkout part), required
@@ -1329,8 +1371,8 @@ const branchChildren = ({ view, ui, groups }) => {
 };
 
 // The / @ # list under the field's text: mono values, a skill's description or a link's title after it.
-/** @param {{ view: any, ui: Ui, list: NonNullable<ReturnType<typeof readPicker>> }} params */
-const pickList = ({ view, ui, list }) => {
+/** @param {{ view: any, ui: Ui, list: NonNullable<ReturnType<typeof readPicker>>, area: { width: number, height: number } }} params */
+const pickList = ({ view, ui, list, area }) => {
   const { tokens, c } = ui;
   const nw = /** @type {NwState} */ (stateOf(view));
   const picked = Math.min(nw.pickIndex, list.items.length - 1);
@@ -1339,8 +1381,9 @@ const pickList = ({ view, ui, list }) => {
   // The text's box: under the head, the well's padding and border, and the body's own padding.
   const { top } = getPickPlace({
     text: nw.input.value(), spans: nw.input.tokens(), cursor: nw.input.selected_range().end,
-    textTop: tokens.size.headH + 1 + tokens.space.s5 + 1 + NAME_ROW_H + 1 + tokens.space.s4, textW: PANEL_W - 4 * tokens.space.s5 - 2, textH: TEXT_H - tokens.space.s4,
-    lineH: TEXT_LINE_H, charW: TEXT_CHAR_W, listH, roomH: DIALOG_BOX.height, gap: PICK_GAP,
+    textTop: tokens.size.headH + 1 + tokens.space.s5 + 1 + NAME_ROW_H + 1 + tokens.space.s4, textW: area.width - 4 * tokens.space.s5 - 2,
+    textH: (nw.isFull ? area.height - FULL_CHROME_H : TEXT_H) - tokens.space.s4,
+    lineH: TEXT_LINE_H, charW: TEXT_CHAR_W, listH, roomH: area.height, gap: PICK_GAP,
   });
   const box = v_flex().id("nw-pick").absolute().top(top).left(tokens.space.s5).right(tokens.space.s5)
     .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg();
@@ -1394,7 +1437,10 @@ const tokenChip = ({ ui, nw, ctx }) => {
 const body = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
-  const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s5).pt(tokens.space.s4);
+  const isFull = Boolean(nw?.isFull);
+  const box = div().id("nw-body").relative().w_full().px(tokens.space.s5).pt(tokens.space.s4)
+    .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
+    .when(!isFull, (/** @type {any} */ el) => el.h(TEXT_H));
   if (!nw) {
     return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
   }
@@ -1429,7 +1475,7 @@ const body = ({ view, ui, list }) => {
       })
       .child(textarea);
   }
-  return box.key_context(TASK_CONTEXT)
+  return box.key_context(nw.isFull ? TASK_FULL_CONTEXT : TASK_CONTEXT)
     .on_action("nw-start", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStart({ view, cx }))
     .on_action("nw-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       nw.input.replace("\n");
@@ -1555,7 +1601,7 @@ const footer = ({ view, ui }) => {
     }))
     .child(focusable({
       view, stop: "start", onPress: (cx) => handleStart({ view, cx }),
-      el: button({ id: "nw-start", ui, label: NEW_WORK_COPY.startButton, variant: "primary", kbdText: "↵", isFocused: isFocused("start"), onClick: (cx) => handleStart({ view, cx }) }),
+      el: button({ id: "nw-start", ui, label: NEW_WORK_COPY.startButton, variant: "primary", kbdText: nw?.isFull ? "⌘↵" : "↵", isFocused: isFocused("start"), onClick: (cx) => handleStart({ view, cx }) }),
     }));
 };
 
@@ -1570,7 +1616,15 @@ export const render = ({ view, ui }) => {
   const rows = getDraftRows({ drafts, spaces: readWorld().spaces, now });
   const openDraft = nw?.draftId ? drafts.find((d) => d.id === nw.draftId) ?? null : null;
   const hasRail = rows.length > 0;
-  const main = v_flex().id("nw-main").relative().flex_none().w(PANEL_W)
+  const isFull = Boolean(nw?.isFull);
+  // The main column's box: 760 by the overlay's height, or in full screen what the window leaves.
+  const size = isFull && !checking() && typeof window !== "undefined" ? window.viewport_size() : null;
+  const area = size
+    ? { width: size.width - 2 * FULL_INSET - (hasRail ? RAIL_W : 0), height: size.height - 2 * FULL_INSET }
+    : { width: PANEL_W, height: DIALOG_BOX.height };
+  const main = v_flex().id("nw-main").relative()
+    .when(isFull, (/** @type {any} */ el) => el.flex_1().min_w(0).h_full())
+    .when(!isFull, (/** @type {any} */ el) => el.flex_none().w(PANEL_W))
     .child(h_flex().id("nw-head").h(tokens.size.headH).w_full().items_center().gap(tokens.space.s4).pl(tokens.space.s6).pr(tokens.space.s5)
       .border_b(1).border_color(c.hairline)
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(NEW_WORK_COPY.title))
@@ -1579,8 +1633,9 @@ export const render = ({ view, ui }) => {
         .child(NEW_WORK_COPY.draftStatus(getWaitText({ since: openDraft?.at ?? now, now })))))
       .child(div().flex_1())
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
-    .child(div().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
-      .child(v_flex().id("nw-well").w_full().rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
+    .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
+      .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
+      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
         .child(nameRow({ view, ui }))
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))
@@ -1588,10 +1643,12 @@ export const render = ({ view, ui }) => {
     .when(nw?.problem === "branch", (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
       .text_size(tokens.type.sm).text_color(c.blockedText).child(NEW_WORK_COPY.branchMissing)))
     .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
-    .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list) })));
+    .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list), area })));
   // The rail of drafts on the left while there is one; the dialog grows by its width.
   const panelW = PANEL_W + (hasRail ? RAIL_W : 0);
-  const panel = h_flex().id("nw-panel").relative().w(panelW).items_start().bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_2xl()
+  const panel = h_flex().id("nw-panel").relative().items_start().bg(c.surface)
+    .when(isFull, (/** @type {any} */ el) => el.size_full())
+    .when(!isFull, (/** @type {any} */ el) => el.w(panelW)).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_2xl()
     .when(hasRail, (/** @type {any} */ el) => el.child(draftRail({
       ui, rows, openId: nw?.draftId ?? null,
       onOpen: (id, cx) => handleOpenDraft({ view, id, cx }),
@@ -1600,10 +1657,12 @@ export const render = ({ view, ui }) => {
     })))
     .child(main);
   return h_flex().id("nw-root").size_full().items_start().justify_center().key_context(DIALOG_CONTEXT)
+    .when(isFull, (/** @type {any} */ el) => el.p(FULL_INSET))
     .on_action("nw-save-draft", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSaveDraft({ view, cx }))
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
-    .on_action("nw-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleCancel({ view, cx }))
+    .on_action("nw-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ view, cx }))
+    .on_action("nw-full", () => handleFull({ view }))
     .on_action("nw-attach-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => (nw?.menu === "plus" ? closePlus({ view, cx }) : openPlus({ view, cx })))
     .on_action("nw-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFiles({ view, cx }))
     .on_action("nw-attach-folder", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFolder({ view, cx }))
@@ -1612,5 +1671,6 @@ export const render = ({ view, ui }) => {
       nw.menu = null;
       insertTrigger({ view, trigger: "#", cx });
     })
-    .child(pop(div().id("nw-pop").relative().w(panelW).child(panel), { isIn, motion: ui.motion }));
+    .child(pop(div().id("nw-pop").relative().when(isFull, (/** @type {any} */ el) => el.size_full()).when(!isFull, (/** @type {any} */ el) => el.w(panelW))
+      .child(panel), { isIn, motion: ui.motion }));
 };

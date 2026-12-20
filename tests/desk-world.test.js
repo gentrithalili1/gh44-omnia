@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getDeskWorld, getMember, getSpaceRoots, getLooseRoots, getWorst, getSpaceHue, isAgentTerminal, getStateCounts, getCountsLine } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoAge, DEMO_SHARED, DEMO_ADDRESSES } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
-import { getLabel } from "../gh44-omnia/mods/gh44-desk/model/team.js";
+import { getLabel, isLead } from "../gh44-omnia/mods/gh44-desk/model/team.js";
 
 const NOW = 1_800_000_000_000;
 const demo = () => getDeskWorld(getDemoInput({ now: NOW }));
@@ -79,6 +79,27 @@ test("live input: agents() joins pane, space and title; a paneless child takes i
   assert.equal(world.spaces[0].hue, "sky");
   assert.deepEqual(getLooseRoots({ world }).map((m) => m.id), ["t5"]);
   assert.equal(getLabel({ n: null, name: "x" }), "x");
+});
+
+test("a lead needs an agent under it: a terminal an agent started never makes it one; a sub agent's own sub agent does", () => {
+  const agent = (address, parent) => ({ address, name: address, parent, state: "live", status: "working", report: { state: "working" }, labels: {} });
+  const world = getDeskWorld({
+    terminals: [
+      agent("t1", null),
+      agent("t2", "t1"),
+      { address: "t3", name: "variants", parent: "t2", state: "live", status: null, report: null, labels: {} },
+      agent("t4", null),
+      { address: "t5", name: "server", parent: "t4", state: "live", status: null, report: null, labels: {} },
+      agent("t6", "t2"),
+    ],
+    agents: [], spaces: [], now: NOW,
+  });
+  const members = world.members;
+  assert.equal(getMember({ world, id: "t3" }), null);
+  assert.equal(isLead({ members, id: "t4" }), false);
+  assert.equal(isLead({ members, id: "t1" }), true);
+  assert.equal(isLead({ members, id: "t2" }), true);
+  assert.equal(getMember({ world, id: "t6" })?.lead, "t2");
 });
 
 test("space hues: hue names as is, Herdr colors mapped, the rest in turn", () => {

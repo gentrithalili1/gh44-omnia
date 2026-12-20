@@ -21,21 +21,25 @@ import { readStore, writeStore } from "../io/shared.js";
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {import("../model/drop.js").Drop} Drop */
 /**
- * What the drop rules read, from the sidebar's last render (gh44-agents' this.model).
+ * What the drop rules read, from the sidebar's last render (gh44-agents' this.model). Round 6 item 5:
+ * paneAt gives the tree's pane under a point (window px down the tree), for the edge scroll.
  * @typedef {{ rows: SidebarRow[], lens: string, world: import("../model/world.js").DeskWorld, views: import("../model/views.js").DeskView[],
- *   tabs: { kind: string, root?: string | null }[], scroll: any, heights: Record<string, number> }} DragEnv
+ *   tabs: { kind: string, root?: string | null }[], heights: Record<string, number>, paneAt: (y: number) => EdgePane | null }} DragEnv
+ * A pane's scroll area: its handle, its rows, and where it starts and ends down the tree (window px).
+ * @typedef {{ scroll: any, rows: SidebarRow[], bodyTop: number, bottom: number }} EdgePane
  * @typedef {{ key: string, row: SidebarRow, drop: Drop }} DropAt
  * The drag of one sidebar copy. press: the row pressed (window px); id: the agent dragged; x, y,
  * width, height: the pointer and the list in layout px; at: the target under the pointer; isJust:
- * a release just ended a drag, so the row's click that follows is no click; dir: edge scroll.
+ * a release just ended a drag, so the row's click that follows is no click; dir: edge scroll, of the
+ * pane under the pointer (edge).
  * @typedef {{ press: { id: string, x: number, y: number } | null, id: string | null, x: number, y: number, width: number, height: number,
- *   at: DropAt | null, isJust: boolean, dir: -1 | 0 | 1, settle: { id: string, isFading: boolean } | null, env: DragEnv | null }} DragData
+ *   at: DropAt | null, isJust: boolean, dir: -1 | 0 | 1, edge: EdgePane | null, settle: { id: string, isFading: boolean } | null, env: DragEnv | null }} DragData
  * A drag to draw: this copy's, or a scene's held one (omnia.desk.drag with isScene).
  * @typedef {{ id: string, x: number, y: number, width: number, at: DropAt | null }} HeldDrag
  */
 
 /** @returns {DragData} */
-export const emptyDrag = () => ({ press: null, id: null, x: 0, y: 0, width: 0, height: 0, at: null, isJust: false, dir: 0, settle: null, env: null });
+export const emptyDrag = () => ({ press: null, id: null, x: 0, y: 0, width: 0, height: 0, at: null, isJust: false, dir: 0, edge: null, settle: null, env: null });
 
 const zoomOf = () => Number(settings()?.zoom ?? 1) || 1;
 // The sidebar's list is 272px less its 8px gutters: a scene's hint keeps inside it.
@@ -101,15 +105,16 @@ const startEdgeScroll = ({ drag, cx }) => {
   cx.spawn(async (/** @type {any} */ cx) => {
     while (drag.id === id) {
       const env = drag.env;
-      if (drag.dir !== 0 && env?.scroll) {
+      const edge = drag.edge;
+      if (drag.dir !== 0 && env && edge?.scroll) {
         const step = getEdgeStep({
-          heights: env.rows.map((r) => env.heights[r.key] ?? 0),
-          offset: env.scroll.offset().y,
-          viewport: env.scroll.viewport_size().height,
+          heights: edge.rows.map((r) => env.heights[r.key] ?? 0),
+          offset: edge.scroll.offset().y,
+          viewport: edge.scroll.viewport_size().height,
           dir: drag.dir,
         });
         if (step !== null) {
-          env.scroll.scroll_to_item(step);
+          edge.scroll.scroll_to_item(step);
           cx.notify();
         }
       }
@@ -148,7 +153,12 @@ export const handleListMove = ({ drag, e, cx }) => {
   drag.width = at.width;
   drag.height = at.height;
   if (!isInside(at)) drag.at = null;
-  drag.dir = at.x >= 0 && at.x <= at.width ? getEdgeDir({ y: at.y, height: at.height }) : 0;
+  // Round 6 item 5: each open section scrolls on its own, so the edges are the pane's under the pointer.
+  const edge = drag.env?.paneAt(e.local_position.y) ?? null;
+  drag.edge = edge;
+  drag.dir = edge && at.x >= 0 && at.x <= at.width
+    ? getEdgeDir({ y: at.y - edge.bodyTop / zoom, height: (edge.bottom - edge.bodyTop) / zoom })
+    : 0;
   cx.notify();
 };
 
@@ -158,6 +168,7 @@ const endDrag = ({ drag, cx }) => {
   drag.id = null;
   drag.at = null;
   drag.dir = 0;
+  drag.edge = null;
   drag.isJust = true;
   publishDrag(null);
   cx.notify();

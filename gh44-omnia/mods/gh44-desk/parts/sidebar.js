@@ -27,7 +27,7 @@ import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
 import { isAstronauts } from "../model/settings.js";
@@ -81,10 +81,12 @@ import { closePeek } from "../io/peek.js";
  * The keyboard tree (slice 2.6). stop: the keyboard row's key (one Tab stop, kept across renders);
  * isKeyboard: the ring shows only after a key, as :focus-visible; heights: each cell's height in
  * window px (on_size_change), origin: the tree's window point once the pointer crossed it, for the
- * box of a menu ⇧F10 opens; ask and reveal: the last store requests handled.
- * @typedef {{ handle: any, scroll: any, stop: string | null, isKeyboard: boolean, buffer: string, bufferGen: number,
- *   heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number, ask: number, reveal: number,
- *   pointerMenuAt: number, rows: SidebarRow[] }} TreeState
+ * box of a menu ⇧F10 opens; ask and reveal: the last store requests handled. Round 6 item 5:
+ * scrolls, one ScrollHandle per pane (null under check), paneH each pane's height and height the
+ * tree's, in window px.
+ * @typedef {{ handle: any, scrolls: Record<string, any> | null, paneH: Record<string, number>, height: number, stop: string | null, isKeyboard: boolean,
+ *   buffer: string, bufferGen: number, heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number,
+ *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[] }} TreeState
  */
 /** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
@@ -135,7 +137,7 @@ const COPY = {
 /** @returns {SideData} */
 const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null,
   menuBox: null, rename: { input: null, id: null, at: 0 },
-  tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
+  tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
   viewName: { input: null, id: null, at: 0 }, peekHover: emptyPeekHover(), viewportH: 0 });
@@ -177,7 +179,7 @@ export const init = ({ view, cx }) => {
   if (checking()) return;
   cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS, ...VIEW_NAME_KEYS]);
   data.tree.handle = cx.focus_handle();
-  data.tree.scroll = ScrollHandle.new();
+  data.tree.scrolls = Object.fromEntries(PANE_KEYS.map((key) => [key, ScrollHandle.new()]));
   // Round 5: the tree in a retained view of its own (TreeBox), made here: cx.new is refused in render.
   const holder = { draw: /** @type {(() => any) | null} */ (null) };
   data.treeBox = { holder, entity: cx.new(TreeBox, { holder }), key: "" };
@@ -961,16 +963,33 @@ const openKeyMenu = ({ ctx, r }) => {
   openRowMenu({ menuKey, spot: getMenuSpot({ box: rowBoxOf({ ctx, key: r.key }), pointer: null }), ports: portsOf({ ctx, menuKey }) });
 };
 
-// A row's box in window points, from the cells' measured heights (06 change 136).
+// A pane's scroll handle (round 6 item 5), made in init (model/sidebar.js PANE_KEYS); null under check.
+/** @param {{ tree: TreeState, key: string }} params */
+const scrollOf = ({ tree, key }) => tree.scrolls?.[key] ?? null;
+
+// Each pane's box down the tree, in window px (model/sidebar.js getPaneBoxes).
+/** @param {{ ctx: Ctx, panes: import("../model/sidebar.js").TreePane[] }} params */
+const paneBoxesOf = ({ ctx, panes }) => getPaneBoxes({
+  panes, paneH: ctx.data.tree.paneH, heights: ctx.data.tree.heights, padTop: treePadTop({ ctx }) * zoomOf(),
+});
+
+// A row's box in window points, from the cells' measured heights (06 change 136): its pane's place
+// down the tree, then the rows above it in the pane, less the pane's scroll (round 6 item 5).
 /** @param {{ ctx: Ctx, key: string }} params */
 const rowBoxOf = ({ ctx, key }) => {
   const tree = ctx.data.tree;
   const zoom = zoomOf();
   const { tokens } = ctx.ui;
   const origin = tree.origin ?? { x: 0, y: SIDEHEAD_PX * zoom + tree.topH };
+  const panes = getTreePanes(tree.rows);
+  const spot = getPaneSpot({ panes, key });
+  if (!spot) return null;
+  const box = paneBoxesOf({ ctx, panes }).find((b) => b.key === spot.pane.key);
+  const isHead = spot.at < 0;
   return getRowBox({
-    rows: tree.rows, key, heights: tree.heights, origin, padTop: treePadTop({ ctx }), padX: tokens.space.s4, indent: tokens.size.indent,
-    width: tree.width, scrollY: tree.scroll?.offset().y ?? 0, zoom,
+    rows: isHead ? [/** @type {SidebarRow} */ (spot.pane.head)] : spot.pane.rows, key, heights: tree.heights, origin,
+    padTop: isHead ? 0 : bodyPadTop({ pane: spot.pane, ui: ctx.ui }), padX: tokens.space.s4, indent: tokens.size.indent, width: tree.width,
+    scrollY: isHead ? 0 : scrollOf({ tree, key: spot.pane.key })?.offset().y ?? 0, zoom, before: isHead ? box?.top ?? 0 : box?.bodyTop ?? 0,
   });
 };
 
@@ -984,19 +1003,29 @@ const peekPlaceOf = ({ ctx, key }) => {
   return { rowTop: box.top, sideRight: tree.origin.x + tree.width, viewportH: ctx.data.viewportH || Number.POSITIVE_INFINITY, zoom: zoomOf() };
 };
 
-// The tree's top padding: Merged has no section heads, so its tree starts 12px down (desk.css
-// .side:not(.sections) .tree).
+// The tree's top padding, above its panes: the sections' (desk.css .tree s2). Round 6 item 5:
+// Merged's 12px (desk.css .side:not(.sections) .tree) sits inside its pane, so it scrolls with it.
 /** @param {{ ctx: Ctx }} params */
-const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens.space.s2 : ctx.ui.tokens.space.s5);
+const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens.space.s2 : 0);
 
-// Move the keyboard to a row and scroll it into view (desk.js go: scrollIntoView nearest). The
-// tree's direct children are its rows, one each, so the row's index is the child's.
+// A pane's scroll area's top padding: Merged's and a search's 12px; none under a section head.
+/** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
+const bodyPadTop = ({ pane, ui }) => (pane.head ? 0 : ui.tokens.space.s5);
+
+// Show a row: scroll its pane to it (desk.js scrollIntoView nearest). A pane's scroll area's
+// children are its rows, one each, so the row's index there is the child's. A head does not scroll.
+/** @param {{ ctx: Ctx, key: string }} params */
+const revealRow = ({ ctx, key }) => {
+  const spot = getPaneSpot({ panes: getTreePanes(ctx.rows), key });
+  if (spot && spot.at >= 0) scrollOf({ tree: ctx.data.tree, key: spot.pane.key })?.scroll_to_item(spot.at);
+};
+
+// Move the keyboard to a row and scroll it into view.
 /** @param {{ ctx: Ctx, key: string | null }} params */
 const goTo = ({ ctx, key }) => {
   if (!key) return;
   ctx.data.tree.stop = key;
-  const at = ctx.rows.findIndex((r) => r.key === key);
-  if (at >= 0) ctx.data.tree.scroll?.scroll_to_item(at);
+  revealRow({ ctx, key });
 };
 
 // One key on the tree (desk.js treeKey). Returns whether the tree used it.
@@ -1131,7 +1160,7 @@ const syncTreeAsks = ({ view, ctx }) => {
     const at = ctx.rows.findIndex((r) => r.kind === "agent" && r.id === reveal?.id);
     if (now - revealAt < ASK_FRESH_MS && at >= 0) {
       tree.stop = ctx.rows[at].key;
-      tree.scroll?.scroll_to_item(at);
+      revealRow({ ctx, key: tree.stop });
     }
   }
   const ask = /** @type {{ key?: string | null, at?: number, isMenu?: boolean } | null} */ (readStore("treeAsk"));
@@ -1394,8 +1423,17 @@ const sectionHead = ({ ctx, r }) => {
       }).accessibility_label(COPY.viewLabel(r.sub ?? "")))));
 };
 
-// Rows into cells, one per row, so the keyboard's row is the scroll area's child of the same index
-// (ScrollHandle.scroll_to_item). A section head's cell carries its section's top padding and the
+// A cell's measured height: kept, and a change of a pixel or more draws the tree again, so the
+// sections' split (drawPanes) uses it (round 6 item 5).
+/** @param {{ heights: Record<string, number>, key: string, height: number, cx: any }} params */
+const cellHeightOn = ({ heights, key, height, cx }) => {
+  const was = heights[key];
+  heights[key] = height;
+  if (was === undefined || Math.abs(was - height) >= 1) cx?.notify();
+};
+
+// Rows into cells, one per row, so the keyboard's row is its pane's scroll area's child of the same
+// index there (ScrollHandle.scroll_to_item; drawPanes). A section head's cell carries its section's top padding and the
 // hairline above it, the section's last cell its bottom padding (desk.css .sec: s3 each way, the
 // body s1 under the head); a group starts 2px below the group before it (desk.css .grp
 // margin-bottom). Merged has no section rows: its groups stand in the tree as they are. Each cell
@@ -1417,12 +1455,59 @@ const drawTree = ({ ctx, rows }) => {
         .when(!isSectionEnd, (x) => x.pb(tokens.space.s1)))
       .when(isGroupStart, (el) => el.pt(tokens.space.s1))
       .when(isSectionEnd, (el) => el.pb(tokens.space.s3))
-      .on_size_change((/** @type {{ height: number }} */ size) => {
-        heights[r.key] = size.height;
-      })
+      .on_size_change((/** @type {{ height: number }} */ size, /** @type {any} */ cx) => cellHeightOn({ heights, key: r.key, height: size.height, cx }))
       .child(drawn)
       .children(treeLines({ ui: ctx.ui, guide: r.guide, padTop }));
     return withDropTarget(cell, { drag: ctx.data.drag, held: ctx.held, row: r });
+  });
+};
+
+// Round 6 item 5 (r6-sections-dock.png, as gh44-omnia's sidebar lists): the cells in panes
+// (model/sidebar.js getTreePanes). A section's head stays put and an open section's rows scroll
+// inside it. The last open section takes the free height, so the folded sections after it dock at
+// the bottom, right above the footer; an open section before it gets its fair part of the room
+// from its rows' measured heights (model/sidebar.js getPaneHeights): all of its rows when they fit,
+// else an even share, and it scrolls past that. Until the tree is measured (the first draw) it
+// takes its rows' height up to a half (two open) or a third (three). A folded section is its head.
+// Merged and a search are one pane that fills the tree. A cell or the tree changing height draws
+// the tree again (cellHeightOn), so the split follows rows that come, go or wrap.
+/** @param {{ ctx: Ctx, rows: SidebarRow[] }} params */
+const drawPanes = ({ ctx, rows }) => {
+  const { tokens } = ctx.ui;
+  const tree = ctx.data.tree;
+  const cells = drawTree({ ctx, rows });
+  const cellOf = new Map(rows.map((r, i) => [r.key, cells[i]]));
+  const panes = getTreePanes(rows);
+  const openCount = panes.filter((p) => p.isOpen).length;
+  const zoom = zoomOf();
+  const padOf = (/** @type {import("../model/sidebar.js").TreePane} */ p, /** @type {number} */ i) => bodyPadTop({ pane: p, ui: ctx.ui }) + (i === panes.length - 1 ? tokens.space.s6 : 0);
+  const sized = getPaneHeights({
+    panes, heights: tree.heights, pads: Object.fromEntries(panes.map((p, i) => [p.key, padOf(p, i) * zoom])),
+    avail: tree.height > 0 ? tree.height - treePadTop({ ctx }) * zoom : 0, rowH: tokens.size.rowH * zoom,
+  });
+  return panes.map((pane, i) => {
+    const fixed = sized[pane.key];
+    const scroll = scrollOf({ tree, key: pane.key });
+    let body = v_flex().id(`body-${pane.key}`).w_full().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4)
+      .pt(bodyPadTop({ pane, ui: ctx.ui }))
+      .when(!pane.head, (el) => el.flex_1())
+      .when(Boolean(pane.head), (el) => el.flex_auto())
+      .when(i === panes.length - 1, (el) => el.pb(tokens.space.s6))
+      .on_scroll_wheel(() => handlePeekScroll())
+      .children(pane.rows.map((r) => cellOf.get(r.key)));
+    if (scroll) body = body.track_scroll(scroll);
+    const head = pane.head ? div().id(`head-${pane.key}`).w_full().flex_none().px(tokens.space.s4).child(cellOf.get(pane.head.key)) : null;
+    return v_flex().id(`pane-${pane.key}`).w_full()
+      .on_size_change((/** @type {{ height: number }} */ size) => {
+        tree.paneH[pane.key] = size.height;
+      })
+      .when(!pane.head, (el) => el.flex_1().min_h(0))
+      .when(Boolean(pane.head) && pane.isLastOpen, (el) => el.flex_1().min_h(0))
+      .when(Boolean(pane.head) && pane.isOpen && !pane.isLastOpen && fixed !== undefined, (el) => el.h(fixed / zoom).flex_none())
+      .when(Boolean(pane.head) && pane.isOpen && !pane.isLastOpen && fixed === undefined, (el) => (openCount > 2 ? el.max_h_1_3() : el.max_h_1_2()).flex_none())
+      .when(!pane.isOpen, (el) => el.flex_none())
+      .when(head !== null, (el) => el.child(head))
+      .when(pane.isOpen, (el) => el.child(body));
   });
 };
 
@@ -1454,7 +1539,6 @@ const withTreeLocal = ({ base, isKeyOn, held }) => {
 /** @param {{ ctx: Ctx }} params */
 const treeBox = ({ ctx }) => {
   const { ui, data, rows, held } = ctx;
-  const { tokens } = ui;
   const tree = data.tree;
   const drag = data.drag;
   /** @param {string} keystroke @param {any} cx */
@@ -1462,18 +1546,21 @@ const treeBox = ({ ctx }) => {
     if (handleTreeKey({ ctx, keystroke, cx })) cx.stop_propagation();
   };
   // role tree, one Tab stop (desk.js renderTree): the keyboard's row is kept in tree.stop.
-  // Round 4 item 7: the sidebar's one scroll area, vertical only, with the stock scrollbar.
-  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
+  // Round 4 item 7: vertical scroll only, with the stock scrollbar; round 6 item 5: one scroll
+  // area per open section (drawPanes), none around them.
+  let list = v_flex().id("tree").flex_1().min_h(0).overflow_hidden().pt(treePadTop({ ctx }))
     .role("tree").accessibility_label(TREE_COPY.treeLabel)
-    .on_size_change((/** @type {{ width: number }} */ size) => {
+    .on_size_change((/** @type {{ width: number, height: number }} */ size, /** @type {any} */ cx) => {
       tree.width = size.width;
+      if (Math.abs(size.height - tree.height) < 1) return;
+      tree.height = size.height;
+      cx?.notify();
     })
     .on_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (e?.local_position) tree.origin = { x: e.position.x - e.local_position.x, y: e.position.y - e.local_position.y };
       // A drag over no target: nothing lit (target rows stop this move).
       handleListAway({ drag, cx });
     })
-    .on_scroll_wheel(() => handlePeekScroll())
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
     .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
     // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
@@ -1482,7 +1569,7 @@ const treeBox = ({ ctx }) => {
       leaveTree({ ctx });
       cx.notify();
     })
-    .children(drawTree({ ctx, rows }));
+    .children(drawPanes({ ctx, rows }));
   if (tree.handle) {
     list = list.key_context(TREE_CONTEXT).track_focus(tree.handle).tab_index(0)
       .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
@@ -1491,7 +1578,6 @@ const treeBox = ({ ctx }) => {
       .on_action("desk-tree-move-up", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-up", cx))
       .on_action("desk-tree-move-down", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-down", cx));
   }
-  if (tree.scroll) list = list.track_scroll(tree.scroll);
   // The list in a box of its own, so the drag hint draws over it near the pointer (slice 2.9).
   return v_flex().id("tree-box").relative().flex_1().min_h(0)
     .child(list)
@@ -1572,7 +1658,13 @@ export const render = ({ view, ui }) => {
   // Slice 2.9: what a drag's rules read at its next event, and the drag to draw (a scene's held one
   // too; under check one held over Omnia redesign, so check builds the ring, the dim and the hint).
   const drag = data.drag;
-  drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), scroll: tree.scroll, heights: tree.heights };
+  drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), heights: tree.heights,
+    paneAt: (/** @type {number} */ y) => {
+      const panes = getTreePanes(tree.rows);
+      const box = getPaneAt({ boxes: paneBoxesOf({ ctx, panes }), y });
+      const pane = panes.find((p) => p.key === box?.key);
+      return box && pane?.isOpen ? { scroll: scrollOf({ tree, key: pane.key }), rows: pane.rows, bodyTop: box.bodyTop, bottom: box.bottom } : null;
+    } };
   const held = getHeld({ drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
   // Round 5: the tree redraws only when what it draws changed (TreeBox; model/sidebar.js getTreeBoxKey).
   const base = { ui, view, data, fold, ports: extras.ports, sel: new Set(sel.ids), rows };

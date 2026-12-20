@@ -245,13 +245,14 @@ export const getSelMove = ({ viewIds = [] }) => (viewIds.length === 0 ? { kind: 
 
 // A row's window box from the tree's origin, the cells' heights (window px, from on_size_change),
 // the scroll offset and zoom: the menu opens under it (model/menus.js getMenuSpot). Null when the
-// row is not in the list.
+// row is not in the list. Round 6 item 5: rows are one pane's (model/sidebar.js getTreePanes) and
+// before is where that pane's scroll area starts down the tree, in window px.
 /**
  * @param {{ rows: SidebarRow[], key: string, heights: Record<string, number>, origin: { x: number, y: number }, padTop: number,
- *   padX: number, indent: number, width: number, scrollY: number, zoom: number }} params
+ *   padX: number, indent: number, width: number, scrollY: number, zoom: number, before?: number }} params
  * @returns {{ left: number, top: number, width: number, height: number } | null}
  */
-export const getRowBox = ({ rows, key, heights, origin, padTop, padX, indent, width, scrollY, zoom }) => {
+export const getRowBox = ({ rows, key, heights, origin, padTop, padX, indent, width, scrollY, zoom, before = 0 }) => {
   const at = rows.findIndex((r) => r.key === key);
   if (at < 0) return null;
   const above = rows.slice(0, at).reduce((sum, r) => sum + (heights[r.key] ?? 0), 0);
@@ -260,7 +261,7 @@ export const getRowBox = ({ rows, key, heights, origin, padTop, padX, indent, wi
   const left = origin.x + (padX + (row.guide?.inset ?? row.depth * indent)) * zoom;
   return {
     left,
-    top: origin.y + (padTop - scrollY) * zoom + above,
+    top: origin.y + (padTop - scrollY) * zoom + before + above,
     width: Math.max(0, width - (left - origin.x) - padX * zoom),
     height: heights[key] ?? 0,
   };

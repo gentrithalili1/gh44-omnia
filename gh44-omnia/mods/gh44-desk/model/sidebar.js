@@ -847,3 +847,104 @@ export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, he
   held ? [held.id, held.x, held.y, held.width, held.at?.key ?? null, held.at?.drop?.isOk ?? null] : null,
   settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look,
 ]);
+
+// The one pane of Merged and a search (getTreePanes).
+export const TREE_PANE = "tree";
+
+// Every pane's key: the sections' (getSectionsTree) and Merged's, so their scroll handles can be
+// made up front (GPUI refuses a ScrollHandle made during render).
+export const PANE_KEYS = ["sec-spaces", "sec-agents", "sec-terms", TREE_PANE];
+
+// Round 6 item 5: the tree in panes, as gh44-omnia's sidebar lists (one layout block each). In
+// Sections a pane per section: its head stays put and an open section's rows scroll inside it;
+// the last open section takes the free height, so every folded section after it docks at the
+// bottom, right above the footer, and those before it stay on top. Merged and a search are one
+// pane without a head. A pane's rows are its scroll area's children, in order. Pure.
+/**
+ * @typedef {{ key: string, head: SectionRow | null, rows: SidebarRow[], isOpen: boolean, isLastOpen: boolean }} TreePane
+ * @param {SidebarRow[]} rows @returns {TreePane[]}
+ */
+export const getTreePanes = (rows) => {
+  if (rows[0]?.kind !== "section") return [{ key: TREE_PANE, head: null, rows, isOpen: true, isLastOpen: true }];
+  /** @type {TreePane[]} */
+  const panes = [];
+  for (const r of rows) {
+    if (r.kind === "section") panes.push({ key: r.key, head: r, rows: [], isOpen: r.isOpen, isLastOpen: false });
+    else panes[panes.length - 1].rows.push(r);
+  }
+  const last = panes.map((p) => p.isOpen).lastIndexOf(true);
+  return panes.map((p, i) => ({ ...p, isLastOpen: i === last }));
+};
+
+// Where a row sits in the panes: its pane and its index among the pane's scroll children, or -1
+// for a section head (it does not scroll). Null when no pane has it.
+/** @param {{ panes: TreePane[], key: string }} params @returns {{ pane: TreePane, at: number } | null} */
+export const getPaneSpot = ({ panes, key }) => {
+  for (const pane of panes) {
+    if (pane.head?.key === key) return { pane, at: -1 };
+    const at = pane.rows.findIndex((r) => r.key === key);
+    if (at >= 0) return { pane, at };
+  }
+  return null;
+};
+
+// Each pane's box down the tree (window px, from on_size_change): where it starts, where its
+// scroll area starts (under the head) and where it ends. padTop: the tree's own top padding.
+/**
+ * @param {{ panes: TreePane[], paneH: Record<string, number>, heights: Record<string, number>, padTop: number }} params
+ * @returns {{ key: string, top: number, bodyTop: number, bottom: number }[]}
+ */
+export const getPaneBoxes = ({ panes, paneH, heights, padTop }) => {
+  let top = padTop;
+  return panes.map((p) => {
+    const box = { key: p.key, top, bodyTop: top + (p.head ? heights[p.head.key] ?? 0 : 0), bottom: top + (paneH[p.key] ?? 0) };
+    top = box.bottom;
+    return box;
+  });
+};
+
+// The pane under a point of the tree (window px down from its top): the one it falls in, else the
+// nearest (the point sits above the first or below the last). Null with no panes.
+/** @param {{ boxes: { key: string, top: number, bodyTop: number, bottom: number }[], y: number }} params */
+export const getPaneAt = ({ boxes, y }) => boxes.find((b) => y >= b.top && y < b.bottom) ?? (y < (boxes[0]?.top ?? 0) ? boxes[0] : boxes[boxes.length - 1]) ?? null;
+
+// Round 6 item 5: the height of each open section above the last open one, from the rows'
+// measured heights (window px, on_size_change; an unmeasured row counts rowH). The room under the
+// heads is shared fairly: a section whose rows fit its share takes just their height, and the rest
+// share what is left evenly, so a short section never scrolls while a long one has room, and no
+// section sits half empty. The last open section takes what is left (flex), so it is not in the
+// result; a folded section is its head. pads: each pane's scroll padding (top plus bottom).
+// avail: the tree's height under its top padding; 0 when not measured yet (the result is empty).
+/**
+ * @param {{ panes: TreePane[], heights: Record<string, number>, pads: Record<string, number>, avail: number, rowH: number }} params
+ * @returns {Record<string, number>}
+ */
+export const getPaneHeights = ({ panes, heights, pads, avail, rowH }) => {
+  if (avail <= 0) return {};
+  const headOf = (/** @type {TreePane} */ p) => (p.head ? heights[p.head.key] ?? rowH : 0);
+  const open = panes.filter((p) => p.isOpen);
+  const want = new Map(open.map((p) => [p.key, p.rows.reduce((sum, r) => sum + (heights[r.key] ?? rowH), 0) + (pads[p.key] ?? 0)]));
+  let room = avail - panes.reduce((sum, p) => sum + headOf(p), 0);
+  /** @type {Map<string, number>} */
+  const given = new Map();
+  let left = [...open].sort((a, b) => /** @type {number} */ (want.get(a.key)) - /** @type {number} */ (want.get(b.key)));
+  while (left.length > 0) {
+    const share = Math.max(0, room) / left.length;
+    const fits = left.filter((p) => /** @type {number} */ (want.get(p.key)) <= share);
+    if (fits.length === 0) {
+      for (const p of left) given.set(p.key, share);
+      break;
+    }
+    for (const p of fits) {
+      given.set(p.key, /** @type {number} */ (want.get(p.key)));
+      room -= /** @type {number} */ (want.get(p.key));
+    }
+    left = left.filter((p) => !fits.includes(p));
+  }
+  /** @type {Record<string, number>} */
+  const out = {};
+  for (const p of open) {
+    if (!p.isLastOpen) out[p.key] = Math.ceil(headOf(p) + /** @type {number} */ (given.get(p.key)));
+  }
+  return out;
+};

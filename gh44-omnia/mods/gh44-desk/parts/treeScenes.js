@@ -100,8 +100,24 @@ const treeLines = (tools, { side = "merged" } = {}) => {
   if (side === "sections") tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "sec:spaces": false } });
 };
 
+// Round 8 (the mark is the team): the worktree's lead idle, one sub agent needs you, one done. Folded,
+// the lead's ring shows needs you under its crown and Omnia redesign's its team's; each space's
+// square holds the white mark of the most urgent state under it. isWorktreeFolded: the worktree's
+// row folds too and shows needs you in a ring at its end.
+/** @param {SceneTools} tools @param {{ isWorktreeFolded?: boolean }} [opts] */
+const treeRollup = (tools, { isWorktreeFolded = false } = {}) => {
+  treeLines(tools);
+  const statuses = { t90: "idle", t91: "blocked", t92: "done" };
+  tools.writeStore({ name: "nwDemo", value: [GRANDCHILD, ...WORKTREE_TEAM.map((a) => ({ ...a, status: statuses[/** @type {keyof typeof statuses} */ (a.address)] }))] });
+  tools.writeStore({ name: "hoverDemo", value: null });
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, ...(isWorktreeFolded ? { [`sp:${WORKTREE.id}`]: true } : {}) } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const TREE_SCENES = {
+  "tree-rollup": treeRollup,
+  "tree-rollup-light": treeRollup,
+  "tree-rollup-worktree": (tools) => treeRollup(tools, { isWorktreeFolded: true }),
   "tree-lines": treeLines,
   "tree-lines-light": treeLines,
   "tree-lines-sections": (tools) => treeLines(tools, { side: "sections" }),

@@ -5,7 +5,7 @@
 // carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
 // parts/sidebar.js only draws, and the keyboard tree (2.6, model/treeNav.js) walks the same list.
 import { getTeam } from "./team.js";
-import { getUrgentState } from "./urgent.js";
+import { getUrgentState, getTeamState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
 import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
 import { getAttention } from "./attention.js";
@@ -101,19 +101,22 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "section", key: string, depth: 0, title: string, sub: string | null, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
  * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean,
  *   menuKey: string }} MachineRow
- * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
+ * mark: the most urgent state under a space, drawn in its square (getTeamState); null without agents.
+ * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, mark: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
  *   menuKey: string }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
- * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, urgent: string | null,
+ * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end.
+ * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
  *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
- * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, isLead: boolean, isChild: boolean,
+ * mark: the state its icon shows: folded, its team's most urgent (itself and everyone under it); else its own.
+ * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isLead: boolean, isChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
@@ -193,9 +196,9 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
  */
 
 // Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
-// count, ↓behind and urgent state; a space with more than one checkout lists them on tree lines.
+// count, ↓behind and the most urgent state in its square; a space with more than one checkout lists them on tree lines.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineNames = null, offline = [] }) => {
+const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, offline = [] }) => {
   const deskRoot = getDeskRoot({ world, tab });
   const deskSpace = deskRoot ? world.members.find((m) => m.id === deskRoot)?.space ?? null : null;
   const machines = [...new Set(world.spaces.map((s) => s.machine))];
@@ -221,7 +224,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
       const wtKey = FOLD.worktrees(sp.id);
       rows.push({
         kind: "space", key: `sp-${sp.id}`, depth: 1, space: sp.id, name: sp.name, hue: sp.hue, count: all.length,
-        behind: git[sp.id]?.behind ?? 0, urgent: getUrgentState({ members: all, isOpen: false, unseen }),
+        behind: git[sp.id]?.behind ?? 0, mark: getTeamState({ members: all }),
         isCurrent: deskSpace === sp.id, hasTwisty: hasTree, foldKey: hasTree ? wtKey : null, isOpen: hasTree && !fold[wtKey],
         tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: `space:${sp.id}`,
       });
@@ -255,8 +258,10 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
   const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
   const isAttn = isAttention(m.state);
   const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
+  const isFolded = foldKey !== null && Boolean(fold[foldKey]);
   return {
     kind: "agent", key: `${keyPrefix}-${m.id}`, depth, nest, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
+    mark: isFolded ? getTeamState({ members: getTeam({ members: world.members, root: m.id }) }) ?? m.state : m.state,
     isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
@@ -308,9 +313,11 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) =>
  *   isWorktree?: boolean }} params
  * @returns {GroupRow}
  */
-const groupRow = ({ space, name, hue, members, count, foldKey, fold, unseen, hasUrgent, menuKey, keyPrefix, tooltip, isWorktree = false }) => ({
+const groupRow = ({ space, name, hue, members, count, foldKey, fold, hasUrgent, menuKey, keyPrefix, tooltip, isWorktree = false }) => ({
   kind: "group", key: `${keyPrefix}-${space}`, depth: isWorktree ? 1 : 0, space, name, hue, count,
-  urgent: hasUrgent ? getUrgentState({ members, isOpen: !fold[foldKey], unseen }) : null,
+  // Round 8: a space's square always shows the most urgent state under it; a worktree only folded.
+  mark: hasUrgent && !isWorktree ? getTeamState({ members }) : null,
+  urgent: hasUrgent && isWorktree && fold[foldKey] ? getTeamState({ members }) : null,
   foldKey, isOpen: !fold[foldKey], tooltip, menuKey, isWorktree,
 });
 

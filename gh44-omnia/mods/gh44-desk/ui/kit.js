@@ -292,14 +292,6 @@ const DOT_PX = 8;
 /** @param {{ color: string, size?: number }} params */
 export const dot = ({ color, size = DOT_PX }) => div().flex_none().size(size).rounded(size / 2).bg(color);
 
-// A's space tile: a 14px rounded square in the space's subtle color holding its 6px dot.
-/** @param {{ ui: Ui, color: string, subtle: string }} params */
-export const spaceTile = ({ ui, color, subtle }) => {
-  const { spaceTile: box, spaceTileDot: inner } = ui.tokens.size;
-  return div().flex_none().size(box).rounded(ui.tokens.radius.sm).bg(subtle).flex().items_center().justify_center()
-    .child(div().size(inner).rounded(inner / 2).bg(color));
-};
-
 // A 12px chevron that crossfades right ↔ down (A3; the comp rotates it, GPUI cannot).
 /** @param {{ id: string, ui: Ui, isOpen: boolean, color?: string, size?: number }} params */
 export const chevron = ({ id, ui, isOpen, color = ui.c.textSubtle, size = ui.tokens.size.iconSm }) => crossfade({

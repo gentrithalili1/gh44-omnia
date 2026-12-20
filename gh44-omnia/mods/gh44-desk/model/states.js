@@ -19,8 +19,9 @@ const REPORT_BLOCKED = "blocked";
 // The reason tag of an agent that waits (desk.js reason spans; comp data Permission, Question, Error).
 export const REASONS = { permission: "Permission", question: "Question", auth: "Sign in", error: "Error" };
 
-// Desk's order of urgency, most urgent first (blocked, then needs you, then the rest).
-export const STATE_RANK = { blocked: 0, needs: 1, working: 2, quiet: 3, done: 4, idle: 5 };
+// Desk's order of urgency, most urgent first, as gh44-omnia's (round 8): needs you, then blocked
+// (an error), then working, done and idle.
+export const STATE_RANK = { needs: 0, blocked: 1, working: 2, quiet: 3, done: 4, idle: 5 };
 
 /**
  * @typedef {{ app?: string, state?: string, kind?: string | null, msg?: string | null }} Report

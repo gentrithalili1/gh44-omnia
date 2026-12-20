@@ -1,11 +1,14 @@
-// Astronaut agent icons (Settings › Appearance › Agent icons, Q24, A18): lib/agents/crew.js's Pilot
-// layers drawn from the art that ships with gh44-desk (ui/icons/crew/, a copy of gh44-agents'
-// icons/omnia Pilot and badge files), so Desk needs no other mod installed. Needs you bobs, blocked
-// shakes, working spins its badge and the lead's glint pulses: crew.js PILOT_MOTION through Herdr's
+// gh44-omnia's agent icons (lib/agents/crew.js) in Desk: an agent's ring (Minimalist, Settings ›
+// Appearance › Agent icons on plain) or Pilot (Astronauts, Q24, A18), and a space's square with the
+// white mark of the most urgent state under it. Drawn from the art that ships with gh44-desk
+// (ui/icons/crew/, a copy of gh44-agents' whole icons/omnia), so Desk needs no other mod installed.
+// The working arc spins, needs you pulses or bobs, an error shakes: crew.js's loops through Herdr's
 // loop and spin. Under reduced motion every layer holds still. Same drawing as gh44-agents/crewIcon.js.
 import { div, svg } from "gpui-kit";
 import { theme } from "herdr";
-import { getCrewIcon, getCrewColors, getLayerFile } from "../lib/agents/crew.js";
+import { getCrewIcon, getCrewColors, getLayerFile, getFamilyIcon, getFamilyTones } from "../lib/agents/crew.js";
+import { getCrewState, isAstronauts } from "../model/settings.js";
+import { readStore } from "../io/shared.js";
 import { ICON_DIR } from "./icons.js";
 
 /** @typedef {import("../lib/agents/crew.js").CrewLayer} CrewLayer */
@@ -59,17 +62,22 @@ const drawLayer = ({ id, layer: l, px, color, isStill }) => {
   return move(div().id(`${id}-w`).absolute().size(box).left(at.left).top(at.top).child(inner), second, at);
 };
 
-// One agent as a Pilot at `size` px. state: crew.js's (model/settings.js getCrewState maps Desk's);
-// role: "lead" wears the gold suit and crown, "child" only the head, "agent" the plain suit.
+/** @returns {import("../lib/agents/crew.js").CrewStyle} */
+const getStyle = () => (isAstronauts(readStore("settings")) ? "astronaut" : "minimal");
+
+// One agent at `size` px in the picked style: a ring, or a Pilot. state: crew.js's (model/settings.js
+// getCrewState maps Desk's); role: "lead" wears the crown (and the Pilot's gold suit), "child" only
+// the Pilot's head, "agent" the plain one.
 /**
  * @param {{ id: string, state: import("../model/settings.js").CrewState, role?: "agent" | "lead" | "child", size: number, motion: Motion }} params
  */
-export const pilot = ({ id, state, role = "agent", size, motion }) => {
+export const crewMark = ({ id, state, role = "agent", size, motion }) => {
   const t = /** @type {Record<string, string>} */ (theme() ?? {});
   const isStill = motion.isReduced;
   const unit = size / UNITS;
-  const look = getCrewIcon({ state, role, style: "astronaut" });
-  const colors = getCrewColors(t, { state, style: "astronaut" });
+  const style = getStyle();
+  const look = getCrewIcon({ state, role, style });
+  const colors = getCrewColors(t, { state, style });
   /** @param {CrewLayer[]} layers @param {string} part */
   const draw = (layers, part) => layers
     .filter((l) => colors[l.tone] !== HIDDEN)
@@ -80,4 +88,18 @@ export const pilot = ({ id, state, role = "agent", size, motion }) => {
       ? e.loop(m.prop, { from: m.from * unit, to: m.to * unit, period: m.period })
       : e));
   return div().id(id).relative().size(size).flex_none().children([body, ...draw(look.front, "f"), ...draw(look.badge, "g")]);
+};
+
+// A space's square in its `color` with the white space-ring of `state`, the most urgent Desk state
+// under it (null: no agents, the faint dashed ring), as gh44-spaces and gh44-agents draw it.
+/** @param {{ id: string, color: string, state: string | null, size: number, motion: Motion }} params */
+export const spaceMark = ({ id, color, state, size, motion }) => {
+  const t = /** @type {Record<string, string>} */ (theme() ?? {});
+  const crewState = state ? getCrewState(state) : null;
+  const spaceState = !crewState || crewState === "closed" ? "none" : crewState;
+  /** @type {Record<string, string>} */
+  const colors = { main: color, ...getFamilyTones(t) };
+  const layers = getFamilyIcon({ kind: "space", style: getStyle(), spaceState })
+    .map((l, i) => drawLayer({ id: `${id}-${i}`, layer: l, px: size, color: colors[l.tone], isStill: motion.isReduced }));
+  return div().id(id).relative().size(size).flex_none().children(layers);
 };

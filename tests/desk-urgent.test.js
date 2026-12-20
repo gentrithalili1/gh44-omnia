@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getUrgentState } from "../gh44-omnia/mods/gh44-desk/model/urgent.js";
+import { getUrgentState, getTeamState } from "../gh44-omnia/mods/gh44-desk/model/urgent.js";
 
 const m = (id, state) => ({ id, state });
 
-test("an error beats needs you, which beats working, which beats done not yet opened", () => {
-  assert.equal(getUrgentState({ members: [m("a", "needs"), m("b", "blocked")], isOpen: false }), "blocked");
+test("needs you beats an error, which beats working, which beats done not yet opened (round 8)", () => {
+  assert.equal(getUrgentState({ members: [m("a", "needs"), m("b", "blocked")], isOpen: false }), "needs");
   assert.equal(getUrgentState({ members: [m("a", "working"), m("b", "needs")], isOpen: false }), "needs");
   assert.equal(getUrgentState({ members: [m("a", "done"), m("b", "working")], isOpen: false, unseen: new Set(["a"]) }), "working");
   assert.equal(getUrgentState({ members: [m("a", "done")], isOpen: false, unseen: new Set(["a"]) }), "done");
@@ -33,7 +33,17 @@ test("folded, a group shows all four; done only until that agent has been opened
 
 test("open or folded, an error and needs you always show; idle and empty groups show nothing", () => {
   assert.equal(getUrgentState({ members: [m("a", "blocked")], isOpen: true }), "blocked");
-  assert.equal(getUrgentState({ members: [m("a", "blocked"), m("b", "needs")], isOpen: true }), "blocked");
+  assert.equal(getUrgentState({ members: [m("a", "blocked"), m("b", "needs")], isOpen: true }), "needs");
   assert.equal(getUrgentState({ members: [m("a", "idle")], isOpen: false }), null);
   assert.equal(getUrgentState({ members: [], isOpen: false }), null);
+});
+
+test("a team's state (round 8, the mark is the team): needs you, then an error, then working, done, idle; none without agents", () => {
+  assert.equal(getTeamState({ members: [m("a", "blocked"), m("b", "needs"), m("c", "working")] }), "needs");
+  assert.equal(getTeamState({ members: [m("a", "working"), m("b", "blocked")] }), "blocked");
+  assert.equal(getTeamState({ members: [m("a", "quiet"), m("b", "working"), m("c", "done")] }), "working");
+  assert.equal(getTeamState({ members: [m("a", "quiet"), m("b", "done")] }), "quiet");
+  assert.equal(getTeamState({ members: [m("a", "idle"), m("b", "done")] }), "done", "done shows, seen or not");
+  assert.equal(getTeamState({ members: [m("a", "idle")] }), "idle");
+  assert.equal(getTeamState({ members: [] }), null);
 });

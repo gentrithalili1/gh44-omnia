@@ -36,7 +36,7 @@ const line = (r) => {
     case "machine": return `[${r.name}]`;
     case "space": return `space ${r.name} ${r.count}`;
     case "worktree": return `wt ${r.branch}`;
-    case "group": return `${r.name} ${r.count}${r.urgent ? ` !${r.urgent}` : ""}`;
+    case "group": return `${r.name} ${r.count}${r.mark ? ` ■${r.mark}` : ""}${r.urgent ? ` !${r.urgent}` : ""}`;
     case "stateGroup": return `${r.name} ${r.count}`;
     case "agent": return `${"  ".repeat(r.depth)}${r.isChild ? "└ " : ""}${r.label}`;
     case "terminal": return `${"  ".repeat(r.depth)}$ ${r.name}${r.ports.length ? ` :${r.ports.join(",")}` : ""}`;
@@ -50,21 +50,21 @@ test("the Sections tree on the demo world matches the comp's sidebar, row for ro
   assert.deepEqual(demoTree().map(line), [
     "Spaces (folded)",
     "Agents · By space",
-    "gh44-omnia 6 !needs",
+    "gh44-omnia 6 ■needs",
     "  Omnia redesign",
     "  └ 1 · audit",
     "  └ 2 · clean-view",
     "  └ 3 · task-doc",
     "  └ 4 · directions",
     "  fix new-agent focus",
-    "gh44-theme 3 !blocked",
+    "gh44-theme 3 ■blocked",
     "  State tokens",
     "  └ 1 · build-states",
     "  └ 2 · herdr-theme",
-    "gh44-brain 2 !needs",
+    "gh44-brain 2 ■needs",
     "  learn tidy",
     "  address-review #171",
-    "herdr-mods 1",
+    "herdr-mods 1 ■quiet",
     "  pane header context",
     "Recently closed 2",
     "Terminals",
@@ -94,10 +94,10 @@ test("Spaces open: machines with laptop or server and ssh, tiles with count, ↓
   assert.equal(mini.icon, "server");
   assert.equal(mini.sub, "ssh");
   assert.equal(theme.behind, 3);
-  assert.equal(theme.urgent, "blocked");
-  assert.equal(brain.urgent, "needs");
-  // Closed space rows show working and done-not-seen too.
-  assert.equal(mods.urgent, "quiet");
+  // Round 8: the square holds the most urgent state under the space: needs you, an error, working, done, idle.
+  assert.equal(theme.mark, "blocked");
+  assert.equal(brain.mark, "needs");
+  assert.equal(mods.mark, "quiet");
   const omnia = spaces[1];
   assert.equal(omnia.hasTwisty, true);
   assert.equal(omnia.isCurrent, true);
@@ -149,14 +149,18 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   const leadFolded = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true } });
   assert.equal(leadFolded.some((r) => r.key === "ag-t42"), false);
   assert.equal(leadFolded.find((r) => r.key === "ag-t41").isOpen, false);
+  // Round 8: folded, a lead's icon shows its team's most urgent state; open, its own.
+  assert.equal(leadFolded.find((r) => r.key === "ag-t41").mark, "needs");
+  assert.equal(demoTree({ fold: getStoreDefault("fold") }).find((r) => r.key === "ag-t41").mark, "working");
   const spaceFolded = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.agentSpace("omnia")]: true } });
   const head = spaceFolded.find((r) => r.key === "as-omnia");
   assert.equal(head.isOpen, false);
-  // A folded group shows working and done-not-seen too.
-  assert.equal(head.urgent, "needs");
+  // A space group's square shows its most urgent state, folded or open; no ring at its end.
+  assert.equal(head.mark, "needs");
+  assert.equal(head.urgent, null);
   assert.equal(spaceFolded.some((r) => r.key === "ag-t41"), false);
   const mods = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.agentSpace("mods")]: true } }).find((r) => r.key === "as-mods");
-  assert.equal(mods.urgent, "quiet");
+  assert.equal(mods.mark, "quiet");
   const sections = demoTree({ fold: { [FOLD.spaces]: true, [FOLD.agents]: true, [FOLD.terms]: true } });
   assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
 });
@@ -343,7 +347,7 @@ const demoMerged = ({ fold = { ...getStoreDefault("fold"), [FOLD.mergedSpace("mo
 
 test("the Merged tree on the demo world matches the comp: each space with its teams then its terminals, Recently closed last", () => {
   assert.deepEqual(demoMerged().map(line), [
-    "gh44-omnia 6 !needs",
+    "gh44-omnia 6 ■needs",
     "  Omnia redesign",
     "  └ 1 · audit",
     "  └ 2 · clean-view",
@@ -351,15 +355,15 @@ test("the Merged tree on the demo world matches the comp: each space with its te
     "  └ 4 · directions",
     "  fix new-agent focus",
     "  $ omnia-decision :4444",
-    "gh44-theme 3 !blocked",
+    "gh44-theme 3 ■blocked",
     "  State tokens",
     "  └ 1 · build-states",
     "  └ 2 · herdr-theme",
     "  $ theme-watch",
-    "gh44-brain 2 !needs",
+    "gh44-brain 2 ■needs",
     "  learn tidy",
     "  address-review #171",
-    "herdr-mods 1 !quiet",
+    "herdr-mods 1 ■quiet",
     "Recently closed 2",
   ]);
 });
@@ -381,7 +385,7 @@ test("Merged: no section rows and no lens; space heads keep the space menu, tile
   assert.equal(rows.find((r) => r.key === "ag-t41").isCurrent, true);
   const open = demoMerged({ fold: {} });
   assert.deepEqual(open.slice(open.findIndex((r) => r.key === "sp-mods")).map(line), [
-    "herdr-mods 1", "  pane header context", "Recently closed 2", "  ↺ spike read-view 3h", "  ↺ oncall triage 6h",
+    "herdr-mods 1 ■quiet", "  pane header context", "Recently closed 2", "  ↺ spike read-view 3h", "  ↺ oncall triage 6h",
   ]);
 });
 
@@ -396,7 +400,7 @@ test("Merged: Pinned on top without space chips; an empty space says No agents y
   assert.deepEqual(rows.filter((r) => r.key.startsWith("pin-")).map((r) => r.chip), [null, null]);
   assert.match(rows[2].tooltip, /^Omnia redesign › 2 · clean-view/);
   const emptyAt = rows.findIndex((r) => r.key === "sp-empty");
-  assert.deepEqual(rows.slice(emptyAt, emptyAt + 4).map(line), ["gh44-empty 0", "(No agents yet.)", "Other spaces 1", "  fix new-agent focus"]);
+  assert.deepEqual(rows.slice(emptyAt, emptyAt + 4).map(line), ["gh44-empty 0", "(No agents yet.)", "Other spaces 1 ■idle", "  fix new-agent focus"]);
   assert.equal(rows[emptyAt + 1].depth, 1);
   const none = getMergedTree({ world: { ...world, spaces: [], members: [] }, fold: {} });
   assert.deepEqual(none.map(line), ["(No agents yet.)"]);

@@ -43,7 +43,7 @@ test("working, quiet, done and idle map through; shells-only working is idle; un
 
 test("every state has a rank; needs and blocked are attention", () => {
   for (const s of DESK_STATES) assert.equal(typeof STATE_RANK[s], "number", s);
-  assert.ok(STATE_RANK.blocked < STATE_RANK.needs && STATE_RANK.needs < STATE_RANK.working);
+  assert.ok(STATE_RANK.needs < STATE_RANK.blocked && STATE_RANK.blocked < STATE_RANK.working, "round 8: needs you, then an error");
   assert.equal(isAttention("needs"), true);
   assert.equal(isAttention("blocked"), true);
   assert.equal(isAttention("working"), false);

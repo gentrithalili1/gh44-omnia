@@ -25,13 +25,13 @@ import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
+import { crewMark, spaceMark } from "../ui/crew.js";
 import { fadeIn } from "../ui/motion.js";
-import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
+import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
-import { isAstronauts } from "../model/settings.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -98,9 +98,6 @@ const ROW_PAD = { y: 4, lead: 20 };
 // A tree line's elbow: its rounded corner, and the line's width.
 const ELBOW_RADIUS = 6;
 const LINE_W = 1;
-// A lead's crown on its glyph's head (original Omnia): 10px, its base 4px into the glyph's top, so
-// it reads as the lead's and never as a line of its own (round 7 item 1).
-const CROWN = { size: 10, top: -6 };
 const TWISTY = { x: 2, y: 6, size: 16 };
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
@@ -272,17 +269,10 @@ const treeLines = ({ ui, guide, padTop }) => {
 /** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number }} params */
 const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size.indent;
 
-// An agent's glyph; a lead's wears a gold crown on top (original Omnia). The astronauts' lead suit
-// has its own crown.
+// An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
+// its team's most urgent state (round 8, r.mark).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => {
-  const { tokens } = ui;
-  const mark = glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" });
-  if (!r.isLead || isAstronauts(readStore("settings"))) return mark;
-  return div().relative().size(tokens.size.glyph).flex_none().child(mark)
-    .child(div().absolute().top(CROWN.top).left((tokens.size.glyph - CROWN.size) / 2)
-      .child(icon({ name: "crown", size: CROWN.size, color: ui.c.crown })));
-};
+const agentGlyph = ({ ui, r }) => glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" });
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
@@ -374,11 +364,13 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
 /** @param {{ ui: Ui, state: string | null, id: string }} params */
 const urgentGlyph = ({ ui, state, id }) => (state ? glyph({ id, state, tokens: ui.tokens, motion: ui.motion, isLabelled: true }) : null);
 
-/** @param {{ ui: Ui, hue: string | null }} params */
-const tileOf = ({ ui, hue }) => {
+// A space's square in its colour with the white mark of the most urgent state under it (round 8,
+// gh44-omnia's space icon); the other-agents group a server.
+/** @param {{ ui: Ui, id: string, hue: string | null, state: string | null }} params */
+const tileOf = ({ ui, id, hue, state }) => {
   if (!hue) return icon({ name: "server", size: ui.tokens.size.icon, color: ui.c.textSubtle });
-  const colors = getSpaceColors({ hue, appearance: ui.tokens.appearance });
-  return spaceTile({ ui, color: colors.color, subtle: colors.subtle });
+  const { color } = getSpaceColors({ hue, appearance: ui.tokens.appearance });
+  return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion });
 };
 
 /** @param {{ ui: Ui, text: string, color: string }} params */
@@ -1199,13 +1191,12 @@ const drawRow = ({ ctx, r }) => {
     case "space":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: tileOf({ ui, hue: r.hue }),
+        lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
           .when(r.count > 0, (el) => el.child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }))),
         tail: [
           ...(r.behind > 0 ? [mono({ ui, text: `↓${r.behind}`, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }).id(`${r.key}-behind`).tooltip(COPY.behindTip(r.behind))] : []),
-          ...(r.urgent ? [urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldWorktrees(r.name) }) : null,
         // Round 8 item 8: the release of a drag of its space is no click.
@@ -1226,7 +1217,7 @@ const drawRow = ({ ctx, r }) => {
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           lead: r.isWorktree
             ? icon({ name: "branch", size: tokens.size.icon, color: r.hue ? getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color : c.textSubtle })
-            : tileOf({ ui, hue: r.hue }),
+            : tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }),
           tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":
@@ -1307,7 +1298,7 @@ const drawRow = ({ ctx, r }) => {
           id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
           onClick: (cx) => activateRow({ ctx, r, cx }),
           children: [
-            icon({ name: "restore", size: tokens.size.icon, color }),
+            crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion }),
             div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(r.name),
             mono({ ui, text: r.ago, color }),
           ],

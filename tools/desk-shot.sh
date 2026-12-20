@@ -27,7 +27,12 @@
 #                       a scene ending in -light means light)
 #   --live              fallback (C8 b): use the person's window, switch to the
 #                       layout, shoot and switch back on exit (trap)
-#   --stop              close the scratch window and exit
+#   --stop              close the probe space and the scratch window, and exit
+#
+# Every run ends by closing its probe space (it shows in every Herdr window's
+# space list while it lives), and every capture first passes
+# tools/desk-shot-guard.sh: each terminal the shown layout can draw must be a
+# probe, and gh44-desk must run its demo world, or no shot is taken.
 #
 # Examples:
 #   tools/desk-shot.sh frame                 Desk frame, dark
@@ -55,12 +60,15 @@ scene=""
 appearance=""
 pre_actions=()
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
-# The stage's {agent:"focused"} block must show a probe agent, never a real one (06 change 9).
+# The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
 PROBE_NAME="desk-shot-probe"
 # Round 4: the stage is Herdr's tab block, which draws the window's selected tab. Desk scenes select
 # the probe space's tab (a space named desk-shot whose only pane runs the probe agent) before the
 # layout shows, and shoot only while the scratch window still shows that tab.
-PROBE_SPACE="desk-shot"
+# One probe space per scratch home (desk-shot, desk-shot-r4side, ...), so parallel runs in other
+# homes never close each other's.
+PROBE_SPACE="desk-shot$(basename "$SHOT_HOME" | sed -n 's/^herdr-app-desk-shot//p')"
+GUARD="$ROOT/tools/desk-shot-guard.sh"
 PROBE_AGENT="$ROOT/docs/redesign/spikes/c4/probe-agent.sh"
 DESK_LAYOUT="$ROOT/gh44-omnia/layouts/gh44-desk.json"
 
@@ -98,25 +106,25 @@ probe_address() {
   hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" '[.terminals[] | select(.name == $n and .state == "live")][0].address // empty'
 }
 
-# A probe agent for the stage block: reports working and prints a line a second.
-ensure_probe() {
-  local address
-  address="$(probe_address)"
-  if [[ -z "$address" ]]; then
-    hc run --bg --no-notify --outlive-parent --name "$PROBE_NAME" -- "$PROBE_AGENT" "$PROBE_NAME" >/dev/null
-    sleep 0.5
-    address="$(probe_address)"
-  fi
-  [[ -n "$address" ]] || die "could not start the probe agent $PROBE_NAME"
-  echo "$address"
+# Close this home's probe spaces (their probe terminals end with them) and end a leftover hc run
+# probe. Spaces live in herdr-core, so any window's home can close them.
+cleanup_probe() {
+  local h="$1" space probe
+  for space in $(HERDR_APP_HOME="$h" herdr-app ls 2>/dev/null | jq -r --arg n "$PROBE_SPACE" '.spaces[] | select(.name == $n) | .id'); do
+    HERDR_APP_HOME="$h" herdr-app do space.close "{\"id\":\"$space\",\"confirmed\":true}" >/dev/null && echo "desk-shot: closed probe space $space" >&2
+  done
+  # Without that window (--stop after it closed) the space's probes end through hc, which takes
+  # the emptied space with them; only terminals that report agent "probe" are ever ended.
+  for probe in $(hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " \
+    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.where // "") | startswith($s)))) | .address'); do
+    hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe" >&2
+  done
+  return 0
 }
 
 if [[ "${stop:-false}" == true ]]; then
-  if space="$(HERDR_APP_HOME="$SHOT_HOME" herdr-app ls 2>/dev/null | jq -r --arg n "$PROBE_SPACE" 'first(.spaces[] | select(.name == $n) | .id) // empty')" && [[ -n "$space" ]]; then
-    HERDR_APP_HOME="$SHOT_HOME" herdr-app do space.close "{\"id\":\"$space\",\"confirmed\":true}" >/dev/null && echo "desk-shot: closed probe space $space"
-  fi
+  cleanup_probe "$SHOT_HOME"
   if pid="$(scratch_pid)"; then kill "$pid" && echo "desk-shot: closed scratch window $pid"; else echo "desk-shot: no scratch window"; fi
-  if probe="$(probe_address)" && [[ -n "$probe" ]]; then hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe"; fi
   exit 0
 fi
 
@@ -214,7 +222,7 @@ if [[ "$live" == true ]]; then
     if [[ -e "$target" && "$(readlink "$target")" != "$src" ]]; then die "$target exists and is not this worktree's"; fi
     ln -sfn "$src" "$target"
   done
-  trap 'app do layout.switch "{\"name\":\"${before:-$RESTORE_LAYOUT}\"}" >/dev/null || true' EXIT
+  trap 'app do layout.switch "{\"name\":\"${before:-$RESTORE_LAYOUT}\"}" >/dev/null || true; cleanup_probe "$home"' EXIT
 else
   home="$SHOT_HOME"
   seed_home
@@ -222,7 +230,7 @@ else
   jq --arg a "$appearance" '.appearance = $a' "$home/settings.json" >"$home/settings.json.tmp" && mv "$home/settings.json.tmp" "$home/settings.json"
   for m in ${mods[@]+"${mods[@]}"}; do rsync -a --delete "$m/" "$home/mods/$(basename "$m")/"; done
   start_scratch
-  trap 'app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true' EXIT
+  trap 'app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true; cleanup_probe "$home"' EXIT
 fi
 
 if [[ "$desk_scene" == true ]]; then
@@ -287,6 +295,12 @@ fi
 
 errors="$(app status | jq -c '.errors')"
 [[ "$errors" == "[]" ]] || echo "desk-shot: window errors: $errors" >&2
+
+# The last word: nothing but probes and the demo world on screen, or no shot.
+if ! HERDR_APP_HOME="$home" "$GUARD"; then
+  [[ "$live" == true ]] || app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true
+  die "the window shows more than probes and the demo world: no shot taken"
+fi
 
 mkdir -p "$ROOT/.shots"
 app shot "$ROOT/.shots/$scene.png"

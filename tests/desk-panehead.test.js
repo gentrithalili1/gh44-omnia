@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress,
+  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress, getMemberPane,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getArrangeAsk } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
 import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
+import { isProbeTerminal } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
 const NOW = 1_000_000_000;
 const MINUTE = 60_000;
@@ -116,4 +117,21 @@ test("round 6: the needs outline asks for the waiting agents in this appearance'
   assert.deepEqual(light.args, ["outline", "--clear", getOutlineColor("dark"), getOutlineColor("light"), "t3"]);
   assert.notEqual(dark.key, light.key);
   assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark" }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
+});
+
+test("round 6: a member's pane is its own while Herdr has it, else its slot, else none", () => {
+  const panes = [{ pane: "p1" }, { pane: "omnia-slot:t2" }];
+  assert.equal(getMemberPane({ panes, member: { id: "t1", pane: "p1" } }), "p1");
+  // Clean took t2's pane: the agent list still names it.
+  assert.equal(getMemberPane({ panes, member: { id: "t2", pane: "p2" } }), "omnia-slot:t2");
+  assert.equal(getMemberPane({ panes, member: { id: "t3", pane: "p3" } }), null);
+  assert.equal(getMemberPane({ panes, member: { id: "t3", pane: null } }), null);
+});
+
+test("round 6: the render checks' probe agents are known by the app they report", () => {
+  assert.equal(isProbeTerminal({ agent: "probe" }), true);
+  assert.equal(isProbeTerminal({ app: "probe" }), true);
+  assert.equal(isProbeTerminal({ report: { app: "probe" } }), true);
+  assert.equal(isProbeTerminal({ agent: "claude-code", report: { app: "claude-code" } }), false);
+  assert.equal(isProbeTerminal(null), false);
 });

@@ -2,7 +2,7 @@
 // (omnia.desk.demo). Every part reads it here; mods re-render when terminals, agents, spaces or
 // shared() change, so nothing polls. Thin: the model is in model/world.js.
 import { terminals, agents, spaces, panes, shared, checking } from "herdr";
-import { getDeskWorld } from "../model/world.js";
+import { getDeskWorld, isProbeTerminal } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
@@ -41,8 +41,9 @@ const buildInput = () => {
     return withDemoDrop({ input: viewed, demo: readStore("dropDemo") });
   }
   return {
-    terminals: /** @type {any} */ (terminals() ?? []),
-    agents: /** @type {any} */ (agents() ?? []),
+    // Probe agents of the render checks stay out of the live sidebar (round 6).
+    terminals: /** @type {any} */ ((terminals() ?? []).filter((t) => !isProbeTerminal(t))),
+    agents: /** @type {any} */ ((agents() ?? []).filter((a) => !isProbeTerminal(a))),
     spaces: /** @type {any} */ (spaces() ?? []),
     panes: /** @type {any} */ (panes() ?? []),
     spaceColors: /** @type {Record<string, string> | null} */ (shared(SPACE_COLORS_KEY) ?? null),

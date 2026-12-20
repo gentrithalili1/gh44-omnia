@@ -36,6 +36,13 @@ export const LOCAL_MACHINE = "local";
  * @typedef {{ spaces: DeskSpace[], members: DeskMember[], now: number }} DeskWorld
  */
 
+// The render checks' probe agents (tools/desk-shot.sh, docs/redesign/spikes/c4/probe-agent.sh
+// reports app "probe"): live Desk never lists them; demo mode maps them to the comp's team.
+const PROBE_APP = "probe";
+/** @param {any} t A terminal of terminals() or an agent of agents(). */
+export const isProbeTerminal = (t) => t?.app === PROBE_APP || t?.agent === PROBE_APP
+  || t?.report?.app === PROBE_APP || t?.report?.agent === PROBE_APP || t?.program?.agent === PROBE_APP;
+
 // An agent: its program reports a status to hc, or Herdr knows it as one, or Omnia started it.
 /** @param {LiveTerminal} t */
 export const isAgentTerminal = (t) => Boolean(t.report) || Boolean(t.program?.agent) || Boolean(t.labels?.[REVIVE_AGENT_LABEL]);

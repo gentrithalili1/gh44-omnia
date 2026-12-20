@@ -367,10 +367,10 @@ test("the repo hint says what opened the box: the focused space, a space's menu 
   assert.equal(getDefaultRepo({ space: "api", spaceRepos: SPACE_REPOS, trigger: "lead" }).why, "lead's space");
 });
 
-test("a start records its tokens per repo too: the newest first, without repeats or pasted images, capped", () => {
+test("a start records its tokens per repo too: the newest first, without repeats, pasted images or skills, capped", () => {
   const PR_URL = "https://github.com/o/web/pull/1";
   const token = (/** @type {string} */ id) => ({ id, text: id.startsWith("pr:") ? PR_URL : id, label: id });
-  let text = changeNewAgentSettings({ text: null, change: { kind: "useRepo", repo: "web", tokens: [token("file:a"), token("image:1"), token("pr:x")] } });
+  let text = changeNewAgentSettings({ text: null, change: { kind: "useRepo", repo: "web", tokens: [token("file:a"), token("image:1"), token("skill:gh44-plan"), token("pr:x")] } });
   assert.deepEqual(readNewAgentSettings(text).recent, ["web"]);
   assert.deepEqual(readNewAgentSettings(text).recentTokens, { web: [token("file:a"), token("pr:x")] });
   text = changeNewAgentSettings({ text, change: { kind: "useRepo", repo: "web", tokens: ["b", "c", "d", "e", "pr:x"].map(token) } });

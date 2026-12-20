@@ -92,13 +92,18 @@ import { closePeek } from "../io/peek.js";
  *   git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[], keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
-// desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down. Round 5 item 5:
-// where a row starts and its tree lines come from model/treeGuides.js (row.guide).
+// desk.css: rows start their glyph 20px in. Round 5 item 5: where a row starts and its tree lines
+// come from model/treeGuides.js (row.guide). The twisty's hover fill is the grid's chevron slot, so
+// it never covers the elbow before it or the icon after it; its click area pads it to 16px.
 const ROW_PAD = { y: 4, lead: 20 };
 // A tree line's elbow: its rounded corner, and the line's width (gh44-omnia's).
 const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
-const TWISTY = { x: 2, y: 6, size: 16 };
+const TWISTY_HIT = 16;
+const TWISTY = {
+  x: TREE_GRID.mark - (TWISTY_HIT - TREE_GRID.chevronSlot) / 2, y: TREE_GRID.midY - TWISTY_HIT / 2, size: TWISTY_HIT,
+  fill: TREE_GRID.chevronSlot, pad: (TWISTY_HIT - TREE_GRID.chevronSlot) / 2,
+};
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
@@ -204,8 +209,9 @@ const toggleFold = ({ fold, key }) => writeStore({ name: "fold", value: { ...fol
 const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
   const { ui, fold } = ctx;
   const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).absolute().left(TWISTY.x).top(TWISTY.y).size(TWISTY.size).rounded(ui.tokens.radius.sm).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: ui.c.selected, radius: ui.tokens.radius.sm }))
+  return trackHover(div().id(id).absolute().left(TWISTY.x).top(TWISTY.y).size(TWISTY.size).cursor_pointer()
+    .child(div().absolute().top(TWISTY.pad).left(TWISTY.pad).size(TWISTY.fill)
+      .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: ui.c.selected, radius: ui.tokens.radius.sm })))
     .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
       .child(chevron({ id: `${id}-chev`, ui, isOpen, color: isHover ? ui.c.text : ui.c.textSubtle })))
     .tooltip(tooltip)

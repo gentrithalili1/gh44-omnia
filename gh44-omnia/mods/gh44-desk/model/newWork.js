@@ -17,10 +17,9 @@ import {
   AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, PR, toWorktreeValue, readWorktreeValue,
 } from "../lib/agents/newAgent.js";
 import { getLeadPrompt } from "../lib/agents/leads.js";
-import { getTriggerQuery, getTriggerMatches } from "../lib/agents/triggers.js";
+import { getTriggerQuery, getTriggerMatches, overlaps, getShownText } from "../lib/agents/triggers.js";
 import { getImageTask, withoutImagePaths } from "../lib/agents/handover.js";
 import { getCaretLine } from "../lib/agents/skills.js";
-import { getShownText } from "../lib/agents/triggers.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
 
@@ -610,11 +609,15 @@ export const findStarted = ({ match, terminals, agents = [], spaces = [] }) => {
 };
 
 // The / @ or # word being typed at the cursor: / a skill, @ a file, # a PR or issue of the repo
-// (the New agent box's # list; round 6 brings it back over decision X).
-/** @param {{ text: string, cursor: number }} params @returns {{ trigger: "/" | "@" | "#", start: number, typed: string } | null} */
-export const getPickerQuery = ({ text, cursor }) => {
+// (the New agent box's # list; round 6 brings it back over decision X). A token's own text (a
+// skill's /name, a file's @path, a #51) is no word to pick for: taken holds the tokens' ranges.
+/**
+ * @param {{ text: string, cursor: number, taken?: import("gpui-base").InputRange[] }} params
+ * @returns {{ trigger: "/" | "@" | "#", start: number, typed: string } | null}
+ */
+export const getPickerQuery = ({ text, cursor, taken = [] }) => {
   const query = getTriggerQuery({ text, cursor });
-  if (!query) return null;
+  if (!query || taken.some((t) => overlaps({ a: { start: query.start, end: cursor }, b: t }))) return null;
   return { trigger: query.trigger, start: query.start, typed: query.typed };
 };
 

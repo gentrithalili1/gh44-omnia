@@ -40,6 +40,8 @@ export const isWebUrl = (text) => {
 export const AUTO_REPO = "auto";
 // A pasted image's token id (triggers.js makes it): its number.
 export const IMAGE_ID = /^image:(\d+)$/;
+// A skill token's id: skill:<name>.
+const SKILL_PREFIX = "skill:";
 // A GitHub PR or issue link: its repo and number.
 export const PR = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/;
 export const ISSUE = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/issues\/(\d+)/;
@@ -267,12 +269,13 @@ export const readNewAgentSettings = (text) => {
  *   | { kind: "removeStart", key: string } | { kind: "clearRecent" }
  *   | { kind: "togglePin", repo: string } | { kind: "toggleFolder", folder: string }} SettingsChange */
 
-// A start's tokens before the repo's earlier ones, each once, capped. A pasted image is no recent: the box alone holds it.
+// A start's tokens before the repo's earlier ones, each once, capped. A pasted image is no recent
+// (the box alone holds it), nor a skill (the / list has them all): Recent keeps PRs, issues and files.
 /** @param {{ used: SavedToken[], before: SavedToken[] }} params */
 const getRecentTokens = ({ used, before }) => {
   /** @type {Map<string, SavedToken>} */
   const byId = new Map();
-  for (const t of [...used, ...before]) if (!byId.has(t.id) && !IMAGE_ID.test(t.id)) byId.set(t.id, t);
+  for (const t of [...used, ...before]) if (!byId.has(t.id) && !IMAGE_ID.test(t.id) && !t.id.startsWith(SKILL_PREFIX)) byId.set(t.id, t);
   return [...byId.values()].slice(0, RECENT_MAX);
 };
 

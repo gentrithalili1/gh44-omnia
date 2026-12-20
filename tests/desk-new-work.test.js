@@ -409,6 +409,9 @@ test("/ @ and # open their pickers at the cursor; a pick replaces the word", () 
   assert.deepEqual(getPickerQuery({ text: "fix #171", cursor: 8 }), { trigger: "#", start: 4, typed: "171" });
   assert.equal(getPickerQuery({ text: "# heading", cursor: 9 }), null);
   assert.equal(getPickerQuery({ text: "a/b", cursor: 3 }), null);
+  // A picked skill is a token: the caret right after its /name opens no list over it.
+  assert.equal(getPickerQuery({ text: "/gh44-learn", cursor: 11, taken: [{ start: 0, end: 11 }] }), null);
+  assert.deepEqual(getPickerQuery({ text: "/gh44-learn /pl", cursor: 15, taken: [{ start: 0, end: 11 }] }), { trigger: "/", start: 12, typed: "pl" });
   const picked = insertPick({ text: "run /gh44-le now", cursor: 12, query: { trigger: "/", start: 4 }, value: "gh44-learn" });
   assert.deepEqual(picked, { text: "run /gh44-learn now", cursor: 16 });
   const file = insertPick({ text: "@ma", cursor: 3, query: { trigger: "@", start: 0 }, value: "src/main.js" });

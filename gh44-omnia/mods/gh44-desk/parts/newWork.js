@@ -362,8 +362,12 @@ const syncBranch = (nw) => {
   nw.branch.set_value(suggested);
 };
 
+// Where the field's tokens sit in its text.
 /** @param {NwState} nw */
-const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end });
+const readTokenRanges = (nw) => /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.range);
+
+/** @param {NwState} nw */
+const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end, taken: readTokenRanges(nw) });
 
 // Start ↵ (desk.js startNew): an empty field only says so; else the start is queued for the tab
 // row and the dialog closes.
@@ -531,8 +535,8 @@ const readPicker = (nw) => {
   return items.length ? { query, items: items.map((i) => ({ kind: i.kind, value: i.value, label: `@${i.value}`, title: "" })), note: null } : null;
 };
 
-// A pick: a skill or path as text; a PR or issue as a token over the # word (#171 shown, its link
-// sent, as the New agent box did), with a space after it.
+// A pick: a path as text; a skill, PR or issue as a token over the trigger word (/gh44-learn, or
+// #171 shown and its link sent, as the New agent box did), with a space after it.
 /** @param {{ view: any, item: { kind: string, value: string }, cx: any }} params */
 const handlePick = ({ view, item, cx }) => {
   const nw = stateOf(view);
@@ -540,7 +544,7 @@ const handlePick = ({ view, item, cx }) => {
   if (!nw || !query) return;
   const text = nw.input.value();
   const cursor = nw.input.selected_range().end;
-  if (item.kind === "pr" || item.kind === "issue") {
+  if (item.kind === "skill" || item.kind === "pr" || item.kind === "issue") {
     const rest = /^\S*/.exec(text.slice(cursor))?.[0].length ?? 0;
     nw.input.replace_range_with_token({ start: query.start, end: cursor + rest }, toToken({ kind: item.kind, value: item.value, repo: readWhere(nw).repo }));
     if (!/^\s/.test(nw.input.value().slice(nw.input.selected_range().end))) nw.input.replace(" ");
@@ -671,7 +675,7 @@ const attachPastedLink = ({ nw }) => {
   const before = nw.lastValue;
   const after = nw.input.value();
   nw.lastValue = after;
-  const link = findPastedGithubLink({ before, after, cursor: nw.input.selected_range().end, taken: /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.range) });
+  const link = findPastedGithubLink({ before, after, cursor: nw.input.selected_range().end, taken: readTokenRanges(nw) });
   if (!link) return;
   insertToken({ nw, token: toToken({ kind: link.kind, value: link.url, repo: readWhere(nw).repo }), range: link.range });
 };

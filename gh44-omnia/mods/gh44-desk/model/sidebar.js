@@ -521,7 +521,8 @@ export const getSectionsTree = (input) => {
     ...(fold[FOLD.spaces] ? [] : spacesRows(full)),
     section({ key: "sec-agents", title: SIDEBAR_COPY.agents, sub: getLensName(input.lens, input.views ?? []), foldKey: FOLD.agents, isFirst: false, hasViewMenu: true }),
     ...(fold[FOLD.agents] ? [] : agentRows(full)),
-    section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, sub: SIDEBAR_COPY.bySpace, foldKey: FOLD.terms, isFirst: false }),
+    // Distill (round 4): Terminals has one way to group, so its head names no lens.
+    section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, sub: null, foldKey: FOLD.terms, isFirst: false }),
     ...(fold[FOLD.terms] ? [] : terminalRows(full)),
   ];
 };

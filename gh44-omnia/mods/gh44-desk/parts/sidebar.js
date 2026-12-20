@@ -97,6 +97,8 @@ const MORE = { right: 2, top: 2, stepLeft: 22 };
 // row's 6px padding and the 8px gap before the tail come off, 2px of air go on.
 const MORE_ROOM = 14;
 const PORT_CHIP = { px: 5, py: 1 };
+// An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
+const CHIP_MAX_W = 72;
 // desk.css .sp-dot (8px) on a section head, .g-rule .ico (12px) for its funnel.
 const SECTION_DOT = 8;
 const RULE_ICON = 12;
@@ -1226,7 +1228,8 @@ const drawRow = ({ ctx, r }) => {
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
-          ...(r.chip ? [tag({ ui, label: r.chip, color: r.isCurrent || isSel ? c.onActive : null })] : []),
+          // Distill (round 4): the space name as quiet text, no pill, capped so the title keeps the room.
+          ...(r.chip ? [div().flex_none().max_w(CHIP_MAX_W).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.chip)] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),

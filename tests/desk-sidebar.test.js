@@ -66,7 +66,7 @@ test("the Sections tree on the demo world matches the comp's sidebar, row for ro
     "herdr-mods 1",
     "  pane header context",
     "Recently closed 2",
-    "Terminals · By space",
+    "Terminals",
     "gh44-omnia 1",
     "  $ omnia-decision :4444",
     "gh44-theme 1",
@@ -157,7 +157,7 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   const mods = demoTree({ fold: { ...getStoreDefault("fold"), [FOLD.agentSpace("mods")]: true } }).find((r) => r.key === "as-mods");
   assert.equal(mods.urgent, "quiet");
   const sections = demoTree({ fold: { [FOLD.spaces]: true, [FOLD.agents]: true, [FOLD.terms]: true } });
-  assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals · By space (folded)"]);
+  assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
 });
 
 test("Recently closed opens to its rows; Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {
@@ -192,7 +192,7 @@ test("terminals: paned ones take their tab's space and pane name, paneless ones 
   const world = getDeskWorld({ terminals: [], agents: [], spaces, now: NOW });
   const rows = getSectionsTree({ world, terminals: out, ports: { t1: [3000, 5173] }, fold: {} });
   const termsAt = rows.findIndex((r) => r.key === "sec-terms");
-  assert.deepEqual(rows.slice(termsAt).map(line), ["Terminals · By space", "web 1", "  $ dev server :3000,5173", "api 1", "  $ watch", "Other spaces 1", "  $ lost"]);
+  assert.deepEqual(rows.slice(termsAt).map(line), ["Terminals", "web 1", "  $ dev server :3000,5173", "api 1", "  $ watch", "Other spaces 1", "  $ lost"]);
   const empty = getSectionsTree({ world, terminals: [], fold: {} });
   assert.equal(empty.at(-1).text, "No terminals yet.");
   assert.equal(empty.at(-1).tooltip, SIDEBAR_COPY.noTerminalsTip);

@@ -164,7 +164,8 @@ const stageChild = (tools) => {
 // Round 8 (spike clean-back): a sub agent opened from its lead: its head's back names the lead.
 /** @param {SceneTools} tools */
 const stageChildBack = (tools) => {
-  stageChild(tools);
+  stageStrip(tools);
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t44" }).tabs });
   tools.writeStore({ name: "history", value: { back: [{ id: "t41", isZoomed: false }], fwd: [] } });
 };
 

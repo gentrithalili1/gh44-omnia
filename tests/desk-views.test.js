@@ -306,3 +306,127 @@ test("doc write: compare-and-set retries on a conflict with the new value, other
   await assert.rejects(updateDoc({ name: "x", call: async (m) => { if (m === "doc.get") return { value: null, version: 0 }; throw new Error("socket closed"); }, change: (v) => v }), /socket closed/);
   await assert.rejects(updateDoc({ name: "x", tries: 2, call: async (m) => { if (m === "doc.get") return { value: null, version: 0 }; throw new Error("conflict"); }, change: (v) => v }), /conflict/);
 });
+
+// ── Faster views (slice 2.10) ──
+import {
+  getFilterView, getFilterViewName, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView, QUICK_COPY,
+} from "../gh44-omnia/mods/gh44-desk/model/views.js";
+import { getSidebarTree } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getRowTarget, getDeskDrop } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
+
+test("view from filter: one section with the tokens and a name rule, named from the rules, rest hidden", () => {
+  const w = demoWorld();
+  const tokens = [{ field: "status", op: "is", value: "needs" }, { field: "space", op: "not", value: "theme" }];
+  const v = getFilterView({ tokens, query: " clean ", world: w, viewId: "v1", sectionId: "s1", viewCount: 1 });
+  assert.equal(v.name, "Needs you · not gh44-theme · “clean”");
+  assert.equal(v.rest, "hide");
+  assert.equal(v.temp, undefined);
+  assert.deepEqual(v.sections, [{ id: "s1", name: v.name, color: "sky", parentId: null, rules: [...tokens, { field: "name", op: "is", value: "clean" }] }]);
+  // A space rule colors it; not seen and status words title-cased.
+  const sp = getFilterView({ tokens: [{ field: "space", op: "is", value: "omnia" }, { field: "status", op: "is", value: "unseen" }], query: "", world: w, viewId: "v", sectionId: "s", viewCount: 0 });
+  assert.equal(sp.sections[0].color, "seafoam");
+  assert.equal(sp.name, "gh44-omnia · Not seen");
+  assert.equal(getFilterView({ tokens: [], query: "  ", world: w, viewId: "v", sectionId: "s", viewCount: 0 }), null);
+  assert.equal(getFilterViewName({ rules: [{ field: "lead", op: "is", value: "t41" }], world: w }), "Omnia redesign");
+});
+
+test("a saved filter view fills itself like an editor view", () => {
+  const w = demoWorld();
+  const v = getFilterView({ tokens: [{ field: "status", op: "is", value: "needs" }], query: "", world: w, viewId: "v1", sectionId: "s1", viewCount: 0 });
+  const rows = getViewTree({ view: v, world: w, fold: {}, tab: null, unseen: null });
+  assert.equal(rows[0].kind, "viewSection");
+  const roots = rows.filter((r) => r.kind === "agent" && r.depth === 1 && !r.lead).map((r) => r.id);
+  // Teams with an agent that needs you: Omnia redesign (clean-view) and learn tidy.
+  assert.deepEqual(roots, ["t41", "t61"]);
+  // The rest is hidden behind one quiet row.
+  assert.equal(rows.at(-1).kind, "rest");
+});
+
+test("quick view: a temp one-section view of a team or a space, its rows without a section head", () => {
+  const w = demoWorld();
+  const team = getQuickView({ scope: "team", id: "t41", world: w, viewId: "q1", sectionId: "qs1" });
+  assert.deepEqual(team, { id: "q1", name: "Omnia redesign", temp: true, rest: "hide", sections: [{ id: "qs1", name: "Omnia redesign", color: "seafoam", parentId: null, rules: [{ field: "lead", op: "is", value: "t41" }] }] });
+  const rows = getViewTree({ view: team, world: w, fold: {}, tab: null, unseen: null });
+  assert.deepEqual(rows.map((r) => r.id), ["t41", "t42", "t43", "t44", "t45"]);
+  const space = getQuickView({ scope: "space", id: "theme", world: w, viewId: "q2", sectionId: "qs2" });
+  assert.equal(space.name, "gh44-theme");
+  assert.equal(space.sections[0].color, "rose");
+  assert.deepEqual(space.sections[0].rules, [{ field: "space", op: "is", value: "theme" }]);
+  assert.equal(getQuickView({ scope: "team", id: "nope", world: w, viewId: "q", sectionId: "s" }), null);
+});
+
+test("quick view lifecycle: shown only while it is the lens, the bar above, Keep saves it, Discard goes back", () => {
+  const w = demoWorld();
+  const view = getQuickView({ scope: "team", id: "t41", world: w, viewId: "q1", sectionId: "qs1" });
+  const quick = readQuick({ view, prevLens: "status" });
+  assert.equal(quick.view.temp, true);
+  assert.equal(readQuick(null), null);
+  assert.equal(readQuick({ view: "junk" }), null);
+  const saved = [demoWeek];
+  // The lens on it: the quick view joins the list (last, so ⌥4 here); away from it, it is gone.
+  assert.deepEqual(withQuickView({ views: saved, quick, lens: "q1" }).map((v) => v.id), ["week", "q1"]);
+  assert.deepEqual(withQuickView({ views: saved, quick, lens: "spaces" }).map((v) => v.id), ["week"]);
+  assert.equal(withQuickView({ views: [...saved, { ...view, temp: undefined }], quick, lens: "q1" }).length, 2);
+  // The tree: the dashed bar first, then its team without a section head.
+  const tree = getSidebarTree({ world: w, fold: { "sec:spaces": true }, lens: "q1", views: withQuickView({ views: saved, quick, lens: "q1" }) });
+  const at = tree.findIndex((r) => r.key === "sec-agents");
+  assert.equal(tree[at].sub, "Omnia redesign");
+  assert.deepEqual(tree[at + 1], { kind: "quickBar", key: "quick-bar", depth: 0, viewId: "q1", text: QUICK_COPY.bar });
+  assert.equal(tree[at + 2].id, "t41");
+  // The menu marks it.
+  assert.equal(getLensMenu({ lens: "q1", views: withQuickView({ views: saved, quick, lens: "q1" }) }).find((i) => i.key === "view-q1").label, "Omnia redesign · quick view");
+  // Discard goes back to where it came from; a new view made from a quick view goes back past it.
+  assert.equal(getPrevLens({ lens: "q1", quick }), "status");
+  assert.equal(getPrevLens({ lens: "week", quick }), "week");
+  // Keep: saved last, not temp, with ⌥n.
+  const kept = keepQuick({ views: saved, quick });
+  assert.deepEqual(kept.views.map((v) => v.id), ["week", "q1"]);
+  assert.equal(kept.view.temp, undefined);
+  assert.equal(kept.toast, "Kept “Omnia redesign” as a view. ⌥4 opens it.");
+  assert.deepEqual(toViewsDoc(kept.views).views.map((v) => v.id), ["week", "q1"]);
+});
+
+test("quick view items: on a lead's row and a space's menu in Sections only", () => {
+  const w = demoWorld();
+  const lead = w.members.find((m) => m.id === "t41");
+  assert.ok(getRowMenu({ member: lead, members: w.members, side: "sections", canQuickView: true }).some((i) => i.key === "quickTeam"));
+  assert.ok(!getRowMenu({ member: lead, members: w.members, side: "merged", canQuickView: true }).some((i) => i.key === "quickTeam"));
+  const space = getGroupMenu({ menuKey: "space:omnia", members: w.members, unseen: new Set(), side: "sections", spaceName: "gh44-omnia", canQuickView: true });
+  assert.deepEqual(space.find((i) => i.key === "quickSpace")?.action, { kind: "quickView", scope: "space", id: "omnia" });
+});
+
+test("view from drop: the Agents header takes a drag, the view holds the agent's team", () => {
+  const w = demoWorld();
+  const tree = getSidebarTree({ world: w, fold: {}, lens: "spaces", views: [] });
+  const head = tree.find((r) => r.key === "sec-agents");
+  assert.deepEqual(getRowTarget({ row: head, lens: "spaces" }), { kind: "newView" });
+  assert.equal(getRowTarget({ row: tree.find((r) => r.key === "sec-terms"), lens: "spaces" }), null);
+  const drop = getDeskDrop({ drag: { id: "t43" }, target: { kind: "newView" }, members: w.members });
+  assert.equal(drop.hint, "New view with Omnia redesign's team");
+  const made = getDropView({ id: "t43", world: w, viewId: "v9", sectionId: "s9" });
+  assert.deepEqual(made.view, { id: "v9", name: "Omnia redesign", rest: "show", sections: [{ id: "s9", name: "Omnia redesign", color: "seafoam", parentId: null }] });
+  assert.equal(made.root, "t41");
+  assert.equal(made.toast, "New view with Omnia redesign's team. Name it, then drag more teams in.");
+  assert.equal(getDropView({ id: "t46", world: w, viewId: "v", sectionId: "s" }).toast, "New view with fix new-agent focus. Name it, then drag more teams in.");
+  assert.equal(getDropView({ id: "nope", world: w, viewId: "v", sectionId: "s" }), null);
+  // Filed by its label, it shows in its section.
+  const filed = getDeskWorld(withDemoViews({ input: getDemoInput({ now: 0 }), base: DEMO_B.membership, demo: { views: null, member: { v9: { t41: "s9" } } } }));
+  const rows = getViewTree({ view: made.view, world: filed, fold: {}, tab: null, unseen: null });
+  assert.deepEqual(rows.filter((r) => r.kind === "agent" && !r.lead).map((r) => r.id).slice(0, 1), ["t41"]);
+  assert.equal(rows.find((r) => r.kind === "stateGroup")?.name, "Unsorted");
+});
+
+test("naming a new view: ↵ or leaving keeps a new name, esc or the same name changes nothing", () => {
+  const one = { id: "v", name: "Omnia redesign", rest: "show", sections: [{ id: "s", name: "Omnia redesign", color: "sky", parentId: null }] };
+  const out = renameView({ views: [demoWeek, one], id: "v", name: " Sprint 42 ", isKeep: true });
+  assert.equal(out.status, "renamed");
+  assert.equal(out.views[1].name, "Sprint 42");
+  assert.equal(out.views[1].sections[0].name, "Sprint 42");
+  assert.equal(out.views[0], demoWeek);
+  assert.deepEqual(renameView({ views: [one], id: "v", name: "x", isKeep: false }), { status: "unchanged" });
+  assert.deepEqual(renameView({ views: [one], id: "v", name: "  ", isKeep: true }), { status: "unchanged" });
+  assert.deepEqual(renameView({ views: [one], id: "v", name: "Omnia redesign", isKeep: true }), { status: "unchanged" });
+  // A section named otherwise keeps its name.
+  const other = renameView({ views: [demoWeek], id: "week", name: "Next week", isKeep: true });
+  assert.deepEqual(other.views[0].sections.map((s) => s.name), demoWeek.sections.map((s) => s.name));
+});

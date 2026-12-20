@@ -15,7 +15,7 @@ import { putOnStage } from "./stage.js";
 import { syncCanvas } from "./canvas.js";
 import { showToast } from "./toasts.js";
 import { setLabels, send } from "./hc.js";
-import { fileIntoWithUndo } from "./views.js";
+import { fileIntoWithUndo, newViewFromDrop } from "./views.js";
 
 /** @typedef {import("../model/drop.js").DropAction} DropAction */
 /** @typedef {import("../model/drop.js").LabelSet} LabelSet */
@@ -150,7 +150,7 @@ const takeOutOfTeam = async ({ id }) => {
 };
 
 /**
- * What a release runs (model/drop.js getDeskDrop's action). newView is slice 2.10's.
+ * What a release runs (model/drop.js getDeskDrop's action).
  * @param {{ action: DropAction }} params
  */
 export const runDrop = async ({ action }) => {
@@ -168,6 +168,7 @@ export const runDrop = async ({ action }) => {
       putOnStage({ id: action.id });
       return;
     case "newView":
+      await newViewFromDrop({ id: action.id });
       return;
     default:
       throw new Error(`unknown drop action ${JSON.stringify(action)}`);

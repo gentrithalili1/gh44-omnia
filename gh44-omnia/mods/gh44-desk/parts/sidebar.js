@@ -15,6 +15,8 @@
 // Slice 2.8: the view menu on the Agents header (By space, By status, custom views), a custom
 // view's nested sections with their rules, Unsorted or "n other teams · Show" (desk.js treeView).
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
+// Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
+// the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -51,8 +53,8 @@ import { readSearchState, writeSearchState, clearSearch } from "../io/search.js"
 import { isSearching, SEARCH_COPY } from "../model/search.js";
 import { getRunWords } from "../model/clean.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
-import { readViewList, setRest } from "../io/views.js";
-import { VIEW_COPY } from "../model/views.js";
+import { readViewList, setRest, saveSearchAsView, keepQuickView, discardQuickView, finishViewName } from "../io/views.js";
+import { VIEW_COPY, QUICK_COPY, getQuickView } from "../model/views.js";
 import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
   settleLayer, dragHint, DRAG_DIM,
@@ -64,9 +66,10 @@ import {
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
  *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
- *   drag: import("./sidebarDrag.js").DragData }} SideData */
+ *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
+/** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
 /**
  * The keyboard tree (slice 2.6). stop: the keyboard row's key (one Tab stop, kept across renders);
  * isKeyboard: the ring shows only after a key, as :focus-visible; heights: each cell's height in
@@ -90,6 +93,10 @@ const PORT_CHIP = { px: 5, py: 1 };
 // desk.css .sp-dot (8px) on a section head, .g-rule .ico (12px) for its funnel.
 const SECTION_DOT = 8;
 const RULE_ICON = 12;
+// desk.css .nv-drop .ico: 12px.
+const NV_ICON = 12;
+// The Agents section's head row (model/sidebar.js getSectionsTree).
+const AGENTS_KEY = "sec-agents";
 // The empty hint's line height: sm text at 1.5 (desk.css .tree-empty).
 const EMPTY_LINE_H = 18;
 const MACHINE_KEY = "omnia.machine.names";
@@ -116,7 +123,8 @@ const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, ro
   menuBox: null, rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
-  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag() });
+  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
+  viewName: { input: null, id: null, at: 0 } });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -153,7 +161,7 @@ const poll = ({ view, cx, every, read }) => {
 export const init = ({ view, cx }) => {
   const data = dataOf(view);
   if (checking()) return;
-  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS]);
+  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS, ...VIEW_NAME_KEYS]);
   data.tree.handle = cx.focus_handle();
   data.tree.scroll = ScrollHandle.new();
   initSearch({ data });
@@ -433,6 +441,96 @@ const renameField = ({ ctx, id, label }) => {
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .tooltip(`Rename ${label}`)
     .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
+};
+
+// ── Naming a new view in the Agents header (slice 2.10, desk.js secHead naming, finishViewName) ──
+
+const VIEW_NAME_CONTEXT = "DeskViewName";
+const VIEW_NAME_KEYS = [{ keystroke: "escape", action: "desk-view-name-cancel", context: VIEW_NAME_CONTEXT }];
+
+// The naming ends: ↵ or leaving keeps a new name, esc the old one; the Agents header keeps the keyboard.
+/** @param {{ data: SideData, isKeep: boolean, cx: any }} params */
+const endViewName = ({ data, isKeep, cx }) => {
+  const { id, input } = data.viewName;
+  if (!id || !input) return;
+  data.viewName = { input: null, id: null, at: data.viewName.at };
+  finishViewName({ id, name: String(input.value()), isKeep });
+  data.tree.stop = AGENTS_KEY;
+  if (data.tree.handle && !data.tree.handle.is_focused()) data.tree.handle.focus();
+  cx.notify();
+};
+
+// A view to name (omnia.desk.namingView) gets its field on a timer, filled and selected (as a rename).
+/** @param {{ view: any, data: SideData }} params */
+const syncViewName = ({ view, data }) => {
+  const want = /** @type {{ id: string, at: number, isScene?: boolean } | null} */ (readStore("namingView"));
+  if (!want && data.viewName.id) data.viewName = { input: null, id: null, at: data.viewName.at };
+  if (!want || checking() || !view.asyncCx) return;
+  if (data.viewName.id === want.id && data.viewName.at === want.at) return;
+  if (view.isViewNamePending) return;
+  view.isViewNamePending = true;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    view.isViewNamePending = false;
+    const named = readViewList().find((v) => v.id === want.id);
+    if (!named) {
+      writeStore({ name: "namingView", value: null });
+      return;
+    }
+    const input = InputState.new({ value: named.name });
+    data.viewName = { input, id: want.id, at: want.at };
+    input.on("submit", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: true, cx }));
+    input.on("blur", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: true, cx }));
+    // A scene's field (isScene) stays unfocused: on a locked screen the window is not key, and a
+    // focused field would blur, and end, at once.
+    cx.notify();
+    if (want.isScene) return;
+    input.focus();
+    input.set_selected_range({ start: 0, end: named.name.length });
+  });
+};
+
+// desk.css .sec-h .view-name: 24px, the focus line, bg, the base text size.
+/** @param {{ ctx: Ctx }} params */
+const viewNameField = ({ ctx }) => {
+  const { ui, data } = ctx;
+  const { tokens, c } = ui;
+  return div().id("view-name").flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(tokens.space.s3)
+    .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
+    .key_context(VIEW_NAME_CONTEXT)
+    .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: false, cx }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .accessibility_label(QUICK_COPY.nameLabel)
+    .child(Input.new(data.viewName.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
+};
+
+// V4 (desk.css .nv-drop): while an agent is dragged, a dashed "+ New view" on the Agents header;
+// solid on the bg once the drag is over it.
+/** @param {{ ui: Ui, isLit: boolean }} params */
+const newViewPill = ({ ui, isLit }) => {
+  const { tokens, c } = ui;
+  return h_flex().id("nv-drop").flex_none().h(tokens.size.ctlHSm).px(tokens.space.s3).gap(tokens.space.s2).items_center()
+    .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).when(!isLit, (el) => el.border_dashed()).when(isLit, (el) => el.bg(c.island))
+    .text_size(tokens.type.xs).font_weight(500).text_color(c.action).whitespace_nowrap()
+    .child(icon({ name: "plus", size: NV_ICON, color: c.action }))
+    .child(QUICK_COPY.newView);
+};
+
+// V3 (desk.css .qv-bar): "Quick view, not saved", Discard and Keep, in a dashed box.
+/** @param {{ ui: Ui, r: import("../model/sidebar.js").QuickBarRow }} params */
+const quickBar = ({ ui, r }) => {
+  const { tokens, c } = ui;
+  return h_flex().id(r.key).w_full().mt(tokens.space.s1).mb(tokens.space.s2).py(tokens.space.s1).pl(tokens.space.s4).pr(tokens.space.s1)
+    .gap(tokens.space.s2).items_center().rounded(tokens.radius.md).border(1).border_dashed().border_color(c.border)
+    .role("group").accessibility_label(QUICK_COPY.barLabel)
+    .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(c.textMuted).child(r.text))
+    .child(button({ id: "qv-discard", ui, label: QUICK_COPY.discard, variant: "ghost", size: "sm", onClick: (cx) => {
+      cx.stop_propagation();
+      discardQuickView();
+    } }))
+    .child(button({ id: "qv-keep", ui, label: QUICK_COPY.keep, size: "sm", onClick: (cx) => {
+      cx.stop_propagation();
+      keepQuickView();
+    } }));
 };
 
 // ── Search (slice 2.7, F38 F39; desk.js treeSearch, takeTokens, renderSearchBox) ──
@@ -764,6 +862,7 @@ const activateRow = ({ ctx, r, cx }) => {
     case "empty":
     case "resultHead":
     case "resultGroup":
+    case "quickBar":
       return;
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);
@@ -1124,10 +1223,21 @@ const drawRow = ({ ctx, r }) => {
       return div().id(`${r.key}-at`).relative().w_full().ml(r.depth * tokens.size.indent)
         .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: r.key, isLit: isDropLit({ held: ctx.held, key: r.key }), radius: tokens.radius.sm }))).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
         .text_color(c.textSubtle).child(r.runs ? hintWords({ ui, runs: r.runs, key: r.key }) : r.text.replaceAll("`", ""));
-    // Search (desk.css .res-h): "n agents match"; Save as view joins it in slice 2.10 (r.hasSave).
+    // Search (desk.css .res-h): "n agents match", and Save as view on the right in Sections (slice 2.10).
     case "resultHead":
       return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(tokens.space.s2).items_center().gap(tokens.space.s3)
-        .text_size(tokens.type.sm).text_color(c.textMuted).child(div().min_w(0).truncate().child(r.text));
+        .text_size(tokens.type.sm).text_color(c.textMuted).child(div().flex_1().min_w(0).truncate().child(r.text))
+        .when(r.hasSave, (el) => el.child(button({
+          id: "save-filter", ui, label: SEARCH_COPY.saveAsView, iconName: "views", size: "sm", tooltip: SEARCH_COPY.saveTip,
+          onClick: (cx) => {
+            cx.stop_propagation();
+            leaveTree({ ctx });
+            ctx.data.search.input?.set_value("");
+            saveSearchAsView();
+          },
+        })));
+    case "quickBar":
+      return quickBar({ ui, r });
     // Search's Agents and Terminals heads (desk.js treeSearch: a .grp-h.state-h that is no button).
     case "resultGroup":
       return h_flex().w_full().h(tokens.size.rowH).pl(tokens.space.s2).pr(tokens.space.s3).items_center().gap(tokens.space.s3)
@@ -1153,8 +1263,13 @@ const drawRow = ({ ctx, r }) => {
 const sectionHead = ({ ctx, r }) => {
   const { ui, fold } = ctx;
   const { tokens, c } = ui;
-  return h_flex().w_full().items_center().gap(tokens.space.s2)
-    .child(div().flex_1().min_w(0).child(row({
+  // Slice 2.10: the Agents header names a new view in place, and takes a dragged agent as a new view.
+  const isNaming = r.hasViewMenu && ctx.data.viewName.input !== null && readStore("namingView") !== null;
+  const isNewViewDrop = r.hasViewMenu && ctx.held !== null;
+  const isLit = isNewViewDrop && isDropLit({ held: ctx.held, key: r.key });
+  return h_flex().w_full().relative().items_center().gap(tokens.space.s2)
+    .when(isNewViewDrop, (el) => el.children(dropLayers({ ui, id: r.key, isLit, radius: tokens.radius.sm })))
+    .child(div().when(!isNaming, (el) => el.flex_1()).when(isNaming, (el) => el.flex_none()).min_w(0).child(row({
       id: r.key, ui, indent: tokens.space.s2, gap: tokens.space.s3, isFocused: ctx.keyRow === r.key,
       onClick: () => {
         holdTree({ ctx, key: r.key });
@@ -1163,9 +1278,12 @@ const sectionHead = ({ ctx, r }) => {
       children: [
         chevron({ id: `${r.key}-chev`, ui, isOpen: r.isOpen }),
         div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(r.title),
-        ...(r.sub ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textSubtle).child(`· ${r.sub}`)] : []),
+        ...(isNaming ? [div().flex_none().text_size(tokens.type.base).text_color(c.textSubtle).child("·")] : []),
+        ...(r.sub && !isNaming ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textSubtle).child(`· ${r.sub}`)] : []),
       ],
     })))
+    .when(isNaming, (el) => el.child(viewNameField({ ctx })))
+    .when(isNewViewDrop, (el) => el.child(newViewPill({ ui, isLit })))
     // Slice 2.8: the view menu (desk.js openMenu), under its button.
     .when(r.hasViewMenu, (el) => el.child(div().id("view-menu-box").flex_none()
       .on_mouse_down("left", (/** @type {any} */ e) => {
@@ -1234,21 +1352,25 @@ export const render = ({ view, ui }) => {
   const extras = readExtras(data);
   syncSeen({ view });
   syncRename({ view, data });
+  syncViewName({ view, data });
   const side = String(readStore("side"));
   // Under check, a search with a chip and text, so check builds the field's chips and the results too.
   const search = checking() ? { query: "clean", tokens: [{ field: /** @type {const} */ ("status"), op: /** @type {const} */ ("not"), value: "done" }] } : readSearchState();
   syncSearch({ view, data, search });
   const views = readViewList();
-  /** @param {import("../model/search.js").SearchState | null} s @param {string} [lens] */
-  const treeFor = (s, lens = String(readStore("lens"))) => getSidebarTree({
+  /** @param {import("../model/search.js").SearchState | null} s @param {string} [lens] @param {import("../model/views.js").DeskView[]} [list] */
+  const treeFor = (s, lens = String(readStore("lens")), list = views) => getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
-    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views,
+    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views: list,
   });
+  // Under check, a quick view of the first team, so check builds its Keep / Discard bar (slice 2.10).
+  const checkQuick = checking() ? getQuickView({ scope: "team", id: world.members[0]?.root ?? "", world, viewId: "check-quick", sectionId: "check-qs" }) : null;
   // Check draws the tree and the search rows under it (their keys differ), so it builds both.
   // Check also draws the comp's custom view (slice 2.8), whose section rows have their own keys.
   const rows = checking()
-    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-"))]
+    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-")),
+      ...(checkQuick ? treeFor(null, checkQuick.id, [checkQuick]).filter((r) => r.kind === "quickBar") : [])]
     : treeFor(search);
   const tree = data.tree;
   tree.rows = rows;

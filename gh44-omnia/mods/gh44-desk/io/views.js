@@ -8,11 +8,12 @@ import { shared, openOverlay, closeOverlay, checking } from "herdr";
 import {
   readViews, readViewsDemo, seedViews, toViewsDoc, getView, getMoveView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
   putView, removeView, restoreView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS,
+  getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView,
 } from "../model/views.js";
 import { getClaims, ruleText, readRules } from "../model/rules.js";
 import { DEMO_B } from "../model/demo.js";
 import { DOCS } from "../store.js";
-import { LENS, isMerged } from "../model/sidebar.js";
+import { LENS, FOLD, isMerged } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { readUnseen } from "./seen.js";
@@ -20,7 +21,7 @@ import { showToast } from "./toasts.js";
 import { setLabels } from "./hc.js";
 import { getDoc, waitDoc, writeDoc, DOC_POLL_MS } from "./docs.js";
 import { clearSelection } from "./tree.js";
-import { focusSearch } from "./search.js";
+import { focusSearch, readSearchState, clearSearch } from "./search.js";
 
 /** @typedef {import("../model/views.js").DeskView} DeskView */
 /** @typedef {import("../model/rules.js").Rule} Rule */
@@ -39,15 +40,19 @@ export const newId = (prefix) => {
 
 // ── Reading ──
 
-// The views as the sidebar and the menus show them: the comp's in demo mode, else the watched doc,
-// else (never written yet) gh44-agents' views.
+// The saved views: the comp's in demo mode, else the watched doc, else (never written yet) gh44-agents' views.
 /** @returns {DeskView[]} */
-export const readViewList = () => {
+const readSavedViews = () => {
   if (isDemo()) return readViewsDemo(readStore("viewsDemo")).views ?? readViews(DEMO_B.views);
   const kept = /** @type {{ value?: unknown } | null} */ (readStore("views"));
   if (kept && kept.value !== null && kept.value !== undefined) return readViews(kept.value);
   return seedViews(shared(AGENT_VIEWS_KEY));
 };
+
+// The views as the sidebar and the menus show them: the saved ones, and the quick view while it is
+// the lens (slice 2.10; leaving it discards it, desk.js setLens).
+/** @returns {DeskView[]} */
+export const readViewList = () => withQuickView({ views: readSavedViews(), quick: readQuick(readStore("quick")), lens: String(readStore("lens")) });
 
 /** @param {string | null | undefined} id */
 export const readView = (id) => getView({ views: readViewList(), id });
@@ -72,10 +77,10 @@ const keepDemo = (views) => writeStore({ name: "viewsDemo", value: { ...readView
 export const writeViews = async (change) => {
   if (checking()) return;
   if (isDemo()) {
-    keepDemo(change(readViewList()));
+    keepDemo(change(readSavedViews()));
     return;
   }
-  const shown = change(readViewList());
+  const shown = change(readSavedViews());
   const kept = /** @type {{ version?: number } | null} */ (readStore("views"));
   writeStore({ name: "views", value: { version: Number(kept?.version ?? 0), value: toViewsDoc(shown) } });
   try {
@@ -140,7 +145,9 @@ export const startViewsWatch = ({ cx }) => {
 /** @param {string} lens */
 export const setLens = (lens) => {
   if (lens !== LENS.spaces && lens !== LENS.status && !readView(lens)) return;
+  if (lens !== String(readStore("lens"))) dropQuick(lens);
   writeStore({ name: "lens", value: lens });
+  writeStore({ name: "namingView", value: null });
 };
 
 // The ids ⌥3… reach.
@@ -171,6 +178,8 @@ export const forgetViewEditor = (id) => {
 /** @param {{ view: DeskView, toast: string }} params */
 export const saveView = ({ view, toast }) => {
   void writeViews((views) => putView({ views, view }));
+  // A quick view saved from the editor is a view now (desk.js saveView deletes temp).
+  if (readQuick(readStore("quick"))?.view.id === view.id) writeStore({ name: "quick", value: null });
   writeStore({ name: "lens", value: view.id });
   showToast({ text: toast });
 };
@@ -302,7 +311,120 @@ export const runViewUndo = (op) => {
     case "setMember":
       void fileTeams({ viewId: String(op.viewId), sections: /** @type {Record<string, string | null>} */ (op.sections ?? {}) });
       return;
+    // Slice 2.10: Undo of Save as view and of a view from a drop: the view goes, the lens goes back,
+    // and a team the drop filed loses the label.
+    case "removeView":
+      void writeViews((views) => removeView({ views, id: String(op.viewId) }).views);
+      if (readStore("namingView")) writeStore({ name: "namingView", value: null });
+      writeStore({ name: "lens", value: lensOrDefault(String(op.lens ?? "")) });
+      if (op.sections) void fileTeams({ viewId: String(op.viewId), sections: /** @type {Record<string, string | null>} */ (op.sections) });
+      return;
     default:
       throw new Error(`gh44-desk: no view undo "${op?.kind}"`);
   }
+};
+
+// ── Faster views (slice 2.10, 04 V2 V3 V4; desk.js showNewView, saveFilterAsView, quickView,
+// keepQuick, discardQuick, viewFromDrop, finishViewName) ──
+
+// A lens that still exists, else By space (desk.js lensOrDefault).
+/** @param {string} lens */
+const lensOrDefault = (lens) => (lens === LENS.spaces || lens === LENS.status || readSavedViews().some((v) => v.id === lens) ? lens : LENS.spaces);
+
+// Leaving a quick view discards it: it was never saved (desk.js dropTemp).
+/** @param {string} [keepId] */
+const dropQuick = (keepId) => {
+  const quick = readQuick(readStore("quick"));
+  if (quick && quick.view.id !== keepId) writeStore({ name: "quick", value: null });
+};
+
+/** @param {{ isNaming: boolean, id: string }} params */
+const startNaming = ({ isNaming, id }) => {
+  const isSections = !isMerged(readStore("side"));
+  writeStore({ name: "namingView", value: isNaming && isSections ? { id, at: Date.now() } : null });
+};
+
+/**
+ * A new view shows at once (desk.js showNewView): a quick one stays out of the doc and replaces any
+ * other quick view, any other is written; the Agents section opens on it, and a saved one may be
+ * named in its header. Returns the lens to go back to (never a quick view).
+ * @param {{ view: DeskView, isQuick?: boolean, isNaming?: boolean }} params
+ */
+const showNewView = ({ view, isQuick = false, isNaming = false }) => {
+  const prev = getPrevLens({ lens: String(readStore("lens")), quick: readQuick(readStore("quick")) });
+  if (isQuick) writeStore({ name: "quick", value: { view, prevLens: prev } });
+  else {
+    dropQuick();
+    void writeViews((views) => putView({ views, view }));
+  }
+  writeStore({ name: "lens", value: view.id });
+  unfold(FOLD.agents);
+  startNaming({ isNaming, id: view.id });
+  return prev;
+};
+
+// Save as view (V2): the search becomes a view of one section with its rules; the search clears and
+// the view's name takes the keyboard. Undo takes the view away again.
+export const saveSearchAsView = () => {
+  if (checking() || isMerged(readStore("side"))) return;
+  const search = readSearchState();
+  const view = getFilterView({
+    tokens: search.tokens, query: search.query, world: readWorld(), viewId: newId("v"), sectionId: newId("s"), viewCount: readSavedViews().length,
+  });
+  if (!view) return;
+  clearSearch();
+  const prev = showNewView({ view, isNaming: true });
+  showToast({ text: VIEW_TOASTS.savedFilter, undo: { kind: "view", op: { kind: "removeView", viewId: view.id, lens: prev } } });
+};
+
+// Quick view of a team or a space (V3), from the row and group menus: temporary, with Keep and Discard.
+/** @param {{ scope: "team" | "space", id: string }} params */
+export const openQuickView = ({ scope, id }) => {
+  if (isMerged(readStore("side"))) return;
+  const view = getQuickView({ scope, id, world: readWorld(), viewId: newId("q"), sectionId: newId("s") });
+  if (!view) return;
+  clearSearch();
+  showNewView({ view, isQuick: true });
+};
+
+// Keep: the quick view is saved as it is, with the comp's toast (⌥n opens it).
+export const keepQuickView = () => {
+  const quick = readQuick(readStore("quick"));
+  if (!quick || quick.view.id !== String(readStore("lens"))) return;
+  const kept = keepQuick({ views: readSavedViews(), quick });
+  void writeViews((views) => putView({ views, view: kept.view }));
+  writeStore({ name: "quick", value: null });
+  showToast({ text: kept.toast });
+};
+
+// Discard: the quick view goes and the lens before it comes back.
+export const discardQuickView = () => {
+  const quick = readQuick(readStore("quick"));
+  writeStore({ name: "quick", value: null });
+  writeStore({ name: "lens", value: lensOrDefault(quick?.prevLens ?? LENS.spaces) });
+};
+
+// An agent dropped on the Agents header (V4): a view with its team filed in it, named in place.
+/** @param {{ id: string }} params */
+export const newViewFromDrop = async ({ id }) => {
+  if (checking() || isMerged(readStore("side"))) return;
+  const made = getDropView({ id, world: readWorld(), viewId: newId("v"), sectionId: newId("s") });
+  if (!made) return;
+  const prev = showNewView({ view: made.view, isNaming: true });
+  await fileTeams({ viewId: made.view.id, sections: { [made.root]: made.view.sections[0].id } });
+  showToast({
+    text: made.toast,
+    undo: { kind: "view", op: { kind: "removeView", viewId: made.view.id, lens: prev, sections: { [made.root]: null } } },
+  });
+};
+
+// The name typed in the Agents header: ↵ or leaving keeps it, esc keeps the old one.
+/** @param {{ id: string, name: string, isKeep: boolean }} params */
+export const finishViewName = ({ id, name, isKeep }) => {
+  writeStore({ name: "namingView", value: null });
+  if (renameView({ views: readSavedViews(), id, name, isKeep }).status !== "renamed") return;
+  void writeViews((views) => {
+    const out = renameView({ views, id, name, isKeep });
+    return out.status === "renamed" ? out.views : views;
+  });
 };

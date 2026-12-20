@@ -13,7 +13,7 @@ import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
-import { getViewClaims, getRulesText, getView, VIEW_COPY } from "./views.js";
+import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./views.js";
 
 const SPACE_LABEL = "herdr.space";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
@@ -112,8 +112,9 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
+ * @typedef {{ kind: "quickBar", key: string, depth: 0, viewId: string, text: string }} QuickBarRow
  * @typedef {SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
- *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow} SidebarRow
+ *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow} SidebarRow
  */
 
 // A space's short name in chips (desk.js shortSpace): "gh44-theme" → "theme".
@@ -364,9 +365,13 @@ const terminalRow = ({ t, ports, tab }) => ({
 // By status, then Recently closed.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
 const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
-  /** @type {SidebarRow[]} */
-  const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: true })];
   const view = getView({ views, id: lens });
+  // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
+  /** @type {SidebarRow[]} */
+  const rows = [
+    ...(view?.temp ? [/** @type {SidebarRow} */ ({ kind: "quickBar", key: "quick-bar", depth: 0, viewId: view.id, text: QUICK_COPY.bar })] : []),
+    ...pinnedRows({ world, fold, tab, unseen, hasChip: true }),
+  ];
   if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab, unseen }));
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
@@ -443,7 +448,10 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
   const teams = (list, depth) => list.flatMap((root) => teamRows({ world, root, depth, tab, fold, unseen, hasChip: true }));
   if (view.temp && view.sections.length === 1) {
     const only = roots.filter((r) => claims[r.id] === view.sections[0].id);
-    return only.length > 0 ? teams(only, 0) : [{ kind: "empty", key: `empty-${view.id}`, depth: 0, text: VIEW_COPY.nothingHere }];
+    // desk.js teamBlock(r) without a space chip: the quick view names its team or space already.
+    return only.length > 0
+      ? only.flatMap((root) => teamRows({ world, root, depth: 0, tab, fold, unseen, hasChip: false }))
+      : [{ kind: "empty", key: `empty-${view.id}`, depth: 0, text: VIEW_COPY.nothingHere }];
   }
   const order = getSectionOrder(view);
   /** @param {import("./rules.js").ViewSection} sec @param {number} depth @returns {SidebarRow[]} */

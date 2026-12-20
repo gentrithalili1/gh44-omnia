@@ -168,6 +168,9 @@ export const getRowTarget = ({ row, lens }) => {
       return row.space !== OTHER_SPACE && SPACE_GROUP_PREFIXES.some((p) => row.key.startsWith(p)) ? { kind: "space", space: row.space } : null;
     case "viewSection":
       return { kind: "section", viewId: row.viewId, sectionId: row.sectionId };
+    // Slice 2.10 (desk.js data-drop-newview): the Agents header, Sections only, makes a view.
+    case "section":
+      return row.hasViewMenu ? { kind: "newView" } : null;
     case "empty":
       return row.key.startsWith(EMPTY_SECTION_PREFIX) ? { kind: "section", viewId: lens, sectionId: row.key.slice(EMPTY_SECTION_PREFIX.length) } : null;
     default:

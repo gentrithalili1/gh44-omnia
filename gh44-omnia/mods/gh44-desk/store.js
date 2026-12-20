@@ -125,6 +125,10 @@ export const STORE = {
   viewEditOverlay: { key: "omnia.desk.viewEditOverlay", initial: null },
   // Slice 2.9: what drags moved in demo mode, as labels per demo address (model/drop.js DropDemo; demo ids can match real addresses)
   dropDemo: { key: "omnia.desk.dropDemo", initial: { labels: {} } },
+  // Slice 2.10: the quick view, never saved and shown only while it is the lens: { view, prevLens } | null (model/views.js QuickView)
+  quick: { key: "omnia.desk.quick", initial: null },
+  // Slice 2.10: a new view named in the Agents header: { id, at } | null
+  namingView: { key: "omnia.desk.namingView", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

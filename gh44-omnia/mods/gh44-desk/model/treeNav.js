@@ -61,6 +61,7 @@ export const getRowName = (r) => {
     case "empty":
     case "resultHead":
     case "resultGroup":
+    case "quickBar":
       return "";
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);

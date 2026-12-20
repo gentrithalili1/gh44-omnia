@@ -26,7 +26,7 @@ import * as tabsIo from "./tabs.js";
 import { addFilter } from "./search.js";
 import {
   readViewList, readView, readMoveView, withClaims, setLens, openViewEditor, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
-  fileIntoWithUndo, moveTeamsWithUndo,
+  fileIntoWithUndo, moveTeamsWithUndo, openQuickView,
 } from "./views.js";
 import { getSelectedRoots, getMoveView } from "../model/views.js";
 
@@ -64,7 +64,7 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
   switch (kind) {
     case "agent": {
       const member = getMember({ world, id: value });
-      return member ? getRowMenu({ member, members: world.members, side, moveView: readMoveView() }) : [];
+      return member ? getRowMenu({ member, members: world.members, side, canQuickView: true, moveView: readMoveView() }) : [];
     }
     case "term": {
       const terminal = getDeskTerminals(readInput()).find((t) => t.id === value);
@@ -73,7 +73,7 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
     case "space":
     case "status": {
       const spaceName = kind === "space" ? world.spaces.find((s) => s.id === value)?.name ?? null : null;
-      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, spaceName });
+      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, spaceName, canQuickView: kind === "space" });
     }
     case "filter":
       return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems() : getRuleValueItems({ field: value, world }));
@@ -255,6 +255,10 @@ export const runRowAction = async ({ action, cx }) => {
       return;
     case "moveTeams":
       await moveTeamsWithUndo({ ids: /** @type {string[]} */ (action.ids ?? []), viewId: String(action.viewId), sectionId: String(action.sectionId) });
+      return;
+    // Slice 2.10: Quick view of this team or space (io/views.js).
+    case "quickView":
+      openQuickView({ scope: action.scope === "space" ? "space" : "team", id: String(action.id) });
       return;
     case "addFilter": {
       const [rule] = readRules([action.rule]);

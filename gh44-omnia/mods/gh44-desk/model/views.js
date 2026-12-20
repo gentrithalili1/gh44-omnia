@@ -3,7 +3,8 @@
 // fileInto, moveBetweenSections, addRule): the views in the hc doc omnia.views, a team's section in
 // a view as the omnia.section.<view> label on its root, the view editor's draft and its edits, and
 // moving teams between sections. Every function returns new values; inputs are never changed.
-import { readRules, getSectionOrder, getClaims, isSameRule, ruleText } from "./rules.js";
+import { readRules, getSectionOrder, getClaims, isSameRule, ruleText, valueLabel, RULE_COPY } from "./rules.js";
+import { STATE_WORDS } from "./states.js";
 import { readAgentViews } from "../lib/agents/views.js";
 
 /**
@@ -106,6 +107,22 @@ export const VIEW_TOASTS = {
   stays: ({ name, section }) => `${name} matches the rules of ${section}, so it stays there.`,
   /** @param {string} reason */
   writeFailed: (reason) => `Could not save the views: ${reason}`,
+  // Slice 2.10 (desk.js saveFilterAsView, keepQuick, viewFromDrop).
+  savedFilter: "Saved as a view. Teams join and leave it as they match.",
+  /** @param {{ name: string, n: number }} p */
+  kept: ({ name, n }) => `Kept “${name}” as a view. ⌥${n} opens it.`,
+  /** @param {{ name: string, hasTeam: boolean }} p */
+  fromDrop: ({ name, hasTeam }) => `New view with ${name}${hasTeam ? "'s team" : ""}. Name it, then drag more teams in.`,
+};
+
+// Copy of the faster views (slice 2.10; desk.js quickBar, newViewPill, secHead naming), verbatim.
+export const QUICK_COPY = {
+  bar: "Quick view, not saved",
+  barLabel: "Quick view",
+  keep: "Keep",
+  discard: "Discard",
+  newView: "New view",
+  nameLabel: "Name the view",
 };
 
 /** @param {unknown} x @returns {x is Record<string, any>} */
@@ -509,4 +526,124 @@ export const fileDemoTeams = ({ demo, viewId, sections }) => {
   const mine = { ...(d.member[viewId] ?? {}) };
   for (const [root, sectionId] of Object.entries(sections)) mine[root] = sectionId ?? "";
   return { ...d, member: { ...d.member, [viewId]: mine } };
+};
+
+// ── Faster views (slice 2.10, 04 V2 V3 V4; desk.js saveFilterAsView, quickView, keepQuick,
+// discardQuick, viewFromDrop, finishViewName, showNewView) ──
+
+/**
+ * A quick view is temporary: it lives in omnia.desk.quick, never in the doc, and shows only while
+ * it is the lens. prevLens: where Discard goes back to.
+ * @typedef {{ view: DeskView, prevLens: string }} QuickView
+ */
+
+/** @param {{ id: string, space?: string | null }[]} members @param {string} id */
+const memberOf = (members, id) => members.find((m) => m.id === id) ?? null;
+
+/** @param {{ spaces: { id: string, hue?: string }[] }} world @param {string | null | undefined} space */
+const spaceHue = (world, space) => (space ? world.spaces.find((s) => s.id === space)?.hue ?? null : null);
+
+// "Needs you · not Done · “clean”": a filter's rules as a view name (desk.js saveFilterAsView).
+/** @param {{ rules: Rule[], world: RuleWorld }} params */
+export const getFilterViewName = ({ rules, world }) => rules.map((rule) => {
+  const label = rule.field === "status"
+    ? (rule.value === "unseen" ? RULE_COPY.notSeenTitle : STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value)
+    : valueLabel({ rule, world });
+  return `${rule.op === "not" ? "not " : ""}${label}`;
+}).join(" · ");
+
+/**
+ * Save as view (V2): the search's tokens, plus "name contains" for its plain text, become a view of
+ * one section with those rules. Named from the rules, colored by a space rule (else the next section
+ * color), and teams in no section hidden. Null when nothing is filtered.
+ * @param {{ tokens: Rule[], query: string, world: RuleWorld & { spaces: { id: string, hue?: string }[] }, viewId: string, sectionId: string, viewCount: number }} params
+ * @returns {DeskView | null}
+ */
+export const getFilterView = ({ tokens, query, world, viewId, sectionId, viewCount }) => {
+  const text = query.trim();
+  /** @type {Rule[]} */
+  const rules = [...tokens, ...(text ? [{ field: /** @type {const} */ ("name"), op: /** @type {const} */ ("is"), value: text }] : [])];
+  if (rules.length === 0) return null;
+  const name = getFilterViewName({ rules, world });
+  const spaceRule = rules.find((r) => r.field === "space" && r.op !== "not");
+  const color = toHue(spaceHue(world, spaceRule?.value) ?? SECTION_COLORS[viewCount % SECTION_COLORS.length]);
+  return { id: viewId, name, rest: "hide", sections: [{ id: sectionId, name, color, parentId: null, rules }] };
+};
+
+/**
+ * Quick view (V3) of a team (its lead's name, a lead rule) or a space (its name, a space rule): a
+ * temporary view of one section, its rows shown without a section head. Null for an unknown id.
+ * @param {{ scope: "team" | "space", id: string, world: { spaces: { id: string, name: string, hue?: string }[], members: { id: string, name: string, space?: string | null }[] },
+ *   viewId: string, sectionId: string }} params
+ * @returns {DeskView | null}
+ */
+export const getQuickView = ({ scope, id, world, viewId, sectionId }) => {
+  const member = scope === "team" ? memberOf(world.members, id) : null;
+  const space = scope === "space" ? world.spaces.find((s) => s.id === id) ?? null : null;
+  if (!member && !space) return null;
+  const name = member?.name ?? space?.name ?? "";
+  const color = toHue(spaceHue(world, member ? member.space : id) ?? SECTION_COLORS[1]);
+  /** @type {Rule} */
+  const rule = { field: scope === "team" ? "lead" : "space", op: "is", value: id };
+  return { id: viewId, name, temp: true, rest: "hide", sections: [{ id: sectionId, name, color, parentId: null, rules: [rule] }] };
+};
+
+/** @param {unknown} raw @returns {QuickView | null} */
+export const readQuick = (raw) => {
+  if (!isRecord(raw)) return null;
+  const [view] = readViews([raw.view]);
+  return view ? { view: { ...view, temp: true }, prevLens: text(raw.prevLens) } : null;
+};
+
+// The views with the quick view last, while it is the lens and no saved view took its id.
+/** @param {{ views: DeskView[], quick: QuickView | null, lens: string }} params @returns {DeskView[]} */
+export const withQuickView = ({ views, quick, lens }) => (quick && quick.view.id === lens && !views.some((v) => v.id === quick.view.id)
+  ? [...views, quick.view]
+  : views);
+
+// Where a new view's Discard or Undo goes back to: the lens before, unless it was a quick view.
+/** @param {{ lens: string, quick: QuickView | null }} params */
+export const getPrevLens = ({ lens, quick }) => (quick && quick.view.id === lens ? quick.prevLens : lens);
+
+// Keep: the quick view becomes a saved one, last, and ⌥n opens it (n counts By space and By status).
+/** @param {{ views: DeskView[], quick: QuickView }} params @returns {{ views: DeskView[], view: DeskView, toast: string }} */
+export const keepQuick = ({ views, quick }) => {
+  const { temp: _temp, ...view } = quick.view;
+  const saved = putView({ views: views.filter((v) => !v.temp), view });
+  return { views: saved, view, toast: VIEW_TOASTS.kept({ name: view.name, n: saved.findIndex((v) => v.id === view.id) + 3 }) };
+};
+
+/**
+ * A new view from an agent dropped on the Agents header (V4): one section named and colored after
+ * the agent's team, the team filed in it. Null for an unknown agent.
+ * @param {{ id: string, world: { spaces: { id: string, hue?: string }[], members: { id: string, name: string, root?: string, lead?: string | null, space?: string | null }[] },
+ *   viewId: string, sectionId: string }} params
+ * @returns {{ view: DeskView, root: string, toast: string } | null}
+ */
+export const getDropView = ({ id, world, viewId, sectionId }) => {
+  const agent = memberOf(world.members, id);
+  if (!agent) return null;
+  const root = memberOf(world.members, agent.root ?? agent.id) ?? agent;
+  const color = toHue(spaceHue(world, root.space) ?? SECTION_COLORS[1]);
+  const hasTeam = world.members.some((m) => m.lead === root.id);
+  return {
+    view: { id: viewId, name: root.name, rest: "show", sections: [{ id: sectionId, name: root.name, color, parentId: null }] },
+    root: root.id,
+    toast: VIEW_TOASTS.fromDrop({ name: root.name, hasTeam }),
+  };
+};
+
+/**
+ * Naming a new view in the Agents header (desk.js finishViewName): ↵ or leaving keeps a new name,
+ * esc keeps the old one. A view of one section named like the view takes the name there too.
+ * @param {{ views: DeskView[], id: string, name: string, isKeep: boolean }} params
+ * @returns {{ status: "renamed", views: DeskView[] } | { status: "unchanged" }}
+ */
+export const renameView = ({ views, id, name, isKeep }) => {
+  const view = getView({ views, id });
+  const next = name.trim();
+  if (!view || !isKeep || !next || next === view.name) return { status: "unchanged" };
+  const only = view.sections.length === 1 && view.sections[0].name === view.name;
+  const renamed = { ...view, name: next, sections: only ? [{ ...view.sections[0], name: next }] : view.sections };
+  return { status: "renamed", views: views.map((v) => (v.id === id ? renamed : v)) };
 };

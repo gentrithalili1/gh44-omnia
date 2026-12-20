@@ -120,7 +120,7 @@ export const teamHead = ({
         onMenu?.(cx);
       } })))
       // A mini head that waits on you gives zoom's room to Allow and Deny (⌘⇧↵ still zooms).
-      .when(onZoom !== null && !(fit === "mini" && ask !== null), (el) => el.child(iconButton({ id: `${id}-zoom`, ui, iconName: isZoomed ? "restore" : "expand", size: "sm", isPressed: isZoomed, tooltip: zoomTooltip, onClick: (cx) => {
+      .when(onZoom !== null && !(fit === "mini" && ask !== null), (el) => el.child(iconButton({ id: `${id}-zoom`, ui, iconName: isZoomed ? "collapse" : "expand", size: "sm", isPressed: isZoomed, tooltip: zoomTooltip, onClick: (cx) => {
         cx.stop_propagation();
         onZoom?.(cx);
       } })))

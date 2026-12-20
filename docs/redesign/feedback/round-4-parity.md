@@ -32,7 +32,7 @@ The stage showed `{agent:"focused"}`: one terminal at full size, outside any tab
 | 18 | Notifications | Shipped toast (gh44-omnia: `gh44-toasts`) | Shipped toast for `notify()`, Desk toast for its own | Kept (stock) |
 | 19 | Cmd-click an address in a terminal | Peek (stock) | Peek | Kept |
 | 20 | Files panel | main: Files and Changes beside the panes | Changes in the right island, no Files | Files opens as a stock mod pane (palette, picker), now visible through the tab block. A Files tab in the right island is left for later |
-| 21 | Clean mode vs terminal mode | (Desk only) | Clean view set in mono like a terminal: the two look nearly the same | Clean prose in the UI font, mono only for code, paths and tool lines; terminal mode is the stock pane (rows 1, 3) |
+| 21 | Clean mode vs terminal mode | (Desk only) | Terminal mode was a bare agent block, so it read like the mono clean view | Terminal mode is the stock pane (rows 1, 3): frame, header, scrollbar, padding, raw output. Clean stays mono (round 1: terminal look with highlighted prompt and reply, never a chat) and shows only the cleaned transcript |
 | 22 | Grid layout | (Desk only) | Each island is a layout terminal block | Unchanged: Herdr refuses pane commands on layout terminal blocks. Split in Stage or Focus |
 | 23 | Paneless sub-agent on the stage | `terminal.peek` | Agent block | Kept: the stage falls back to `{agent:"focused"}` for an agent without a pane |
 | 24 | Rename tab or space (`F2`, `⇧F2`), help (`⌘/`), palette (`⌘⇧P`), picker (`⌘P`), zoom (`⌘=`, `⌘-`, `⌘0`), sounds, reset (`⌃⌥⇧⎋`) | Global keys and settings | Work (not overridden) | Kept |
@@ -43,4 +43,8 @@ In a scratch home with a tab block layout and two probe panes:
 
 - `pane.zoom` on one pane draws that pane alone with its frame and the `sheet-pane` "Zoomed · 2 panes" badge.
 - `pane.split` from a zoomed pane ends the zoom and shows all panes with the new one focused, the same as stock.
-- `herdr-app status` reports `agent` from the agent block's fallback even with no agent block; render checks read `focused_pane` instead.
+- `herdr-app status` reports `agent` from the agent block's fallback even with no agent block; render checks read `tab` instead.
+
+## Done
+
+Commits `baf74e7` (render-check guard), `1c8102d` (rows 1 to 5, 7, 21, 23), `fea06fe` (rows 8 to 11), `b3369e7` (rows 13 to 17). Plan changes: `06-spike-results.md` R4-N1 to R4-N10.

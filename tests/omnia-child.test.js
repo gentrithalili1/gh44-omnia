@@ -83,7 +83,7 @@ test("the first child is 1: labeled omnia.n=1 and its pane titled '1 · <name>'"
   const r = runChild({ home, args: ["--name", "native-stack", "do it"] });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "t9\n");
-  assert.match(r.stderr, /Child 1 · native-stack \(t9\)/);
+  assert.match(r.stderr, /Sub agent 1 · native-stack \(t9\)/);
   assert.ok(r.calls.some((c) => c.startsWith("run\t") && c.includes("--label omnia.n=1")), r.calls.join("\n"));
   assert.ok(r.calls.includes("do\tpane.rename --pane adopt:p:t9 --name 1 · native-stack"), r.calls.join("\n"));
   assert.equal(readLabels({ home, terminal: "t1" })["omnia.children"], "1");
@@ -94,7 +94,7 @@ test("each next child of the lead gets the next number, never a reused one", () 
   writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "omnia.role": "lead", "omnia.children": "3" }));
   const r = runChild({ home, args: ["--name", "commit-editor", "do it"] });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /Child 4 · commit-editor \(t9\)/);
+  assert.match(r.stderr, /Sub agent 4 · commit-editor \(t9\)/);
   assert.ok(r.calls.includes("do\tpane.rename --pane adopt:p:t9 --name 4 · commit-editor"), r.calls.join("\n"));
   assert.equal(readLabels({ home, terminal: "t1" })["omnia.children"], "4");
 });
@@ -113,7 +113,7 @@ test("--notify-lead sends a new lead its brief naming the child by number and na
   assert.equal(r.status, 0, r.stderr);
   const log = r.calls.join("\n");
   assert.ok(log.includes("send\tt1\tBRIEF"), log);
-  assert.ok(log.includes("Omnia just started your first child, 1 · native-stack (t9)."), log);
+  assert.ok(log.includes("Omnia just started your first sub agent, 1 · native-stack (t9)."), log);
 });
 
 test("--label puts each label on the child's terminal", () => {

@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# omnia-row [--watch] [--joined] [--slots] <lead> [<child>]
+# omnia-row [--watch] [--joined] [--slots] <lead> [<sub-agent>]
 #
-# Lays out a lead's tab: the lead on top at full width, and its children in one row below it, each
-# child the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4) and
-# gives a closed pane's share to its neighbor. The splits live in hc core's herdr-app document (a
-# "column" stacks its children, a "row" puts them side by side, a "block" is a pane, each with a
-# size.weight), so this rebuilds the lead's pane as a column: the lead, then a row of its children
-# in that tab. Panes that are neither stay where they are; with no child left, the lead takes its
-# place back alone. A height the user dragged the lead group to is kept. It works on a tab that is
-# not on screen, where pane.resize fails.
-#   <child>  a child just opened: wait until its pane is in the document first.
-#   --watch  lay out the tab again each time a child of <lead> opens or ends, until <lead> ends.
-#            One watcher per lead; omnia-child starts it.
-#   --joined no gap between the lead and its children's row (a run without it gives the gap back
+# Lays out a lead agent's tab: the lead on top at full width, and its sub agents in one row below
+# it, each the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4)
+# and gives a closed pane's share to its neighbor. The splits live in hc core's herdr-app document
+# (a "column" stacks its children, a "row" puts them side by side, a "block" is a pane, each with a
+# size.weight), so this rebuilds the lead's pane as a column: the lead, then a row of its sub
+# agents in that tab. Panes that are neither stay where they are; with no sub agent left, the lead
+# takes its place back alone. A height the user dragged the lead group to is kept. It works on a
+# tab that is not on screen, where pane.resize fails.
+#   <sub-agent>  a sub agent just opened: wait until its pane is in the document first.
+#   --watch  lay out the tab again each time a sub agent of <lead> opens or ends, until <lead>
+#            ends. One watcher per lead; omnia-child starts it.
+#   --joined no gap between the lead and its sub agents' row (a run without it gives the gap back
 #            to the layout's Pane gaps).
-#   --slots  a child with no pane in the lead's tab (a sub-agent, or one in another tab) gets a slot
-#            there: a gh44-desk pane showing its clean view (`omnia-pane term` gives it its terminal).
-# A slot (block id omnia-slot:<child>, also what `omnia-pane clean` leaves) counts as that child's
-# pane; a slot whose child ended goes.
+#   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
+#            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
+#            gives it its terminal).
+# A slot (block id omnia-slot:<address>, also what `omnia-pane clean` leaves) counts as that sub
+# agent's pane; a slot whose sub agent ended goes.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 

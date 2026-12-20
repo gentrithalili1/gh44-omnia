@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // omnia-task <command>: read and update the plan of this lead's task, the hc doc
-// omnia.task.<id> that Omnia Desk's Overview shows. A lead runs it from its own terminal; a child
-// runs it on its lead's task. Changes land with compare-and-set, so the lead and Desk never
+// omnia.task.<id> that Omnia Desk's Overview shows. A lead agent runs it from its own terminal; a
+// sub agent runs it on its lead's task. Changes land with compare-and-set, so the lead and Desk never
 // overwrite each other (a conflict reads again and retries, 3 times).
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -22,7 +22,7 @@ const USAGE = `omnia-task <command>: the plan of this lead's task (hc doc omnia.
   block "<what>" [--from <who>]            add a blocker; unblock <n> removes it
   show [--json]                            print the plan
 
-  <who>: a child's number under you (3), its address (t44), "me", "you" (the person) or "none".
+  <who>: a sub agent's number under you (3), its address (t44), "me", "you" (the person) or "none".
   --task <id>: work on that task instead of this agent's (or its lead's).
 Prints "task <id> updated (v<version>)".`;
 

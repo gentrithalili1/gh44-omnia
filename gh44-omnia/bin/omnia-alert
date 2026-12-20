@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # omnia-alert
 #
-# Claude Code's Stop and Notification hook for a child agent (omnia-child passes it with
-# --settings): when the child's turn ends or it waits on a permission prompt, it types a one-line
-# alert into its parent lead with hc send, so the lead hears of it without polling:
+# Claude Code's Stop and Notification hook for a sub agent (omnia-child passes it with
+# --settings): when the sub agent's turn ends or it waits on a permission prompt, it types a
+# one-line alert into its lead agent with hc send, so the lead hears of it without polling:
 #   [omnia] child <name> (t7) done: <last line of its reply>
-# It also labels the child omnia.report=<state>, which Omnia Desk reads.
+# The word "child" stays in that line: Omnia parses it. It also labels the sub agent
+# omnia.report=<state>, which Omnia Desk reads.
 # States: done, blocked (its reply ends in a question), needs-permission. Reads the hook's JSON on
 # stdin. Prints nothing and never fails the hook: outside Herdr or without an hc parent it does nothing.
 set -uo pipefail

@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # omnia-child [--worktree <repo> <branch> | --folder <dir>] [--name <name>] [--model <model>] [--effort <level>] [task]
 #
-# Starts a Claude agent as a child of the agent that runs this: a pane in its tab, in the row of
-# children under it (omnia-row), and nested under it in the Omnia sidebar. The agent that starts
-# its first child becomes a lead: it gets the lead brief (mods/gh44-agents/lead-brief.md) on
-# stderr, or, with --notify-lead, typed into its session.
+# Starts a sub agent: a Claude agent under the agent that runs this (its lead agent), as a pane in
+# its tab, in the row of sub agents under it (omnia-row), and nested under it in the Omnia sidebar.
+# Run it once per sub agent. The agent that starts its first sub agent becomes a lead agent: it gets
+# the lead brief (mods/gh44-agents/lead-brief.md) on stderr, or, with --notify-lead, typed into its
+# session.
 #   --worktree <repo> <branch>  work in a worktree of <repo> (a folder, or a path or name in the repos folder)
 #   --folder <dir>              work in <dir> (default: the current folder)
 #   --name <name>               its name until Claude names the session (default: the branch)
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
-#   --notify-lead               send a new lead its brief with hc send (Omnia started the child, not the lead)
-#   --label <k=v>               a label for the child's terminal (repeatable), such as omnia.start=<nonce>:
+#   --notify-lead               send a new lead its brief with hc send (Omnia started the sub agent, not the lead)
+#   --label <k=v>               a label for the sub agent's terminal (repeatable), such as omnia.start=<nonce>:
 #                               Omnia Desk finds the agent it started by it
-# The child types a one-line alert into this agent when a turn ends (omnia-alert).
-# Give the task here, so it is the first message. Each child gets a number under its lead (1, 2,
-# 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Child <n> · <name>
-# (<address>)" on stderr, then the child's address (t7): follow it with hc read, hc wait and hc send.
+# The sub agent types a one-line alert into this agent when a turn ends (omnia-alert).
+# Give the task here, so it is the first message. Each sub agent gets a number under its lead (1,
+# 2, 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Sub agent <n> ·
+# <name> (<address>)" on stderr, then the sub agent's address (t7): follow it with hc read, hc wait
+# and hc send.
 # It keeps running when its parent ends.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
@@ -78,7 +80,7 @@ read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
 # Its number under this lead: 1, 2, 3..., never reused. The lead's omnia.children label counts the
 # children it started; the child keeps its own as omnia.n. Its pane is titled "<n> · <name>".
 n=$(( $(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.children"] // "0" | tonumber? // 0' 2> /dev/null || echo 0) + 1 ))
-hc label "$parent" "omnia.children=$n" > /dev/null 2>&1 || printf 'Could not count the children of %s\n' "$parent" >&2
+hc label "$parent" "omnia.children=$n" > /dev/null 2>&1 || printf 'Could not count the sub agents of %s\n' "$parent" >&2
 
 # The child alerts its lead when a turn ends or it waits on a permission (omnia-alert).
 here=$(dirname "$(readlink -f "$0")")
@@ -109,14 +111,14 @@ hc label "$parent" omnia.role=lead > /dev/null 2>&1 || printf 'Could not label %
 # The moment this agent becomes a lead: its brief. With --notify-lead, typed into its session.
 if [ "$is_first" = true ]; then
   brief=$(cat "$OMNIA_APP_HOME/mods/gh44-agents/lead-brief.md" 2> /dev/null \
-    || echo "You are a lead now. Never do the work yourself: every piece goes to a child agent. Report status as a table.")
+    || echo "You are a lead now. Never do the work yourself: every piece goes to a sub agent. Report status as a table.")
   if [ "$is_notify" = 1 ]; then
     hc send "$parent" "$brief
 
-Omnia just started your first child, $label ($address)." > /dev/null || printf 'Could not send the lead brief to %s\n' "$parent" >&2
+Omnia just started your first sub agent, $label ($address)." > /dev/null || printf 'Could not send the lead brief to %s\n' "$parent" >&2
   else
     printf '%s\n' "$brief" >&2
   fi
 fi
-printf 'Child %s (%s)\n' "$label" "$address" >&2
+printf 'Sub agent %s (%s)\n' "$label" "$address" >&2
 printf '%s\n' "$address"

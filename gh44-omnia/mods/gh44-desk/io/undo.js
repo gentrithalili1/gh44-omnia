@@ -6,6 +6,7 @@ import { readStore, writeStore } from "./shared.js";
 import { stageTab } from "./tabs.js";
 import { dismissToast } from "./toasts.js";
 import { restoreSnapshot, restoreDemo } from "./diff.js";
+import { queueRowAction } from "./rowActions.js";
 import { restoreReviewComments } from "./review.js";
 
 // Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
@@ -37,6 +38,10 @@ export const runUndo = (action) => {
     // Slice 5.5: Discard comments puts the author's review comments back (io/review.js).
     case "reviewRestore":
       restoreReviewComments({ author: String(action.author ?? ""), comments: /** @type {any} */ (action.comments ?? []), isDemoMode: action.isDemoMode === true });
+      return;
+    // Slice 2.5: a row action's Undo is another row action (rename back, resume, reopen), run by the tab row.
+    case "rowAct":
+      queueRowAction(/** @type {any} */ (action.action));
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

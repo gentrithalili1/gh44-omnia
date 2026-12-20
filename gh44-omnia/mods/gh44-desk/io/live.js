@@ -6,6 +6,7 @@ import { getDeskWorld } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers } from "../model/permission.js";
+import { withDemoMenu } from "../model/menus.js";
 import { readStore } from "./shared.js";
 
 // gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
@@ -20,7 +21,11 @@ export const readInput = () => {
   const now = Date.now();
   // Agents started with New work in demo mode join the demo world (slice 6.1).
   // Permissions answered in demo mode play out there (slice 3.5).
-  if (isDemo()) return withDemoAnswers({ input: withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") }), answers: /** @type {any} */ (readStore("answerDemo")) });
+  // Renames, pins, stops and closes from the menus show there too (slice 2.5).
+  if (isDemo()) {
+    const input = withDemoAnswers({ input: withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") }), answers: /** @type {any} */ (readStore("answerDemo")) });
+    return withDemoMenu({ input, menu: readStore("menuDemo") });
+  }
   return {
     terminals: /** @type {any} */ (terminals() ?? []),
     agents: /** @type {any} */ (agents() ?? []),

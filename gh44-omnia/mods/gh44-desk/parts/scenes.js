@@ -8,6 +8,7 @@ import { NEW_WORK_SCENES } from "./newWorkScenes.js";
 import { RIGHT_SCENES } from "./rightScenes.js";
 import { SETTINGS_SCENES } from "./settingsScenes.js";
 import { CANVAS_SCENES } from "./canvasScenes.js";
+import { MENU_SCENES } from "./menuScenes.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -188,4 +189,5 @@ export const SCENES = {
   ...RIGHT_SCENES,
   ...SETTINGS_SCENES,
   ...CANVAS_SCENES,
+  ...MENU_SCENES,
 };

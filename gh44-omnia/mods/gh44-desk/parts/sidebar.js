@@ -6,9 +6,11 @@
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
 // polled from init; demo mode takes them from the comp's world. New work opens the dialog; search
-// (2.7), the view menu (2.8) and row menus (2.5) arrive later: their controls are drawn, not yet wired.
+// (2.7) and the view menu (2.8) arrive later: their controls are drawn, not yet wired.
+// Slice 2.5: ⋯ and a right-click open the row, terminal and group menus (io/rowActions.js), and
+// Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { shared, checking } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
@@ -31,12 +33,16 @@ import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideFade } from "./sideFade.js";
 import { isUnseenDotsOn } from "../io/settings.js";
+import { openRowMenu, queueRowAction, reopenDemoClose } from "../io/rowActions.js";
+import { getMenuSpot, getRenameOutcome, withDemoClosed } from "../model/menus.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
- *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null }} SideData */
-/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean> }} Ctx */
+ *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
+ *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState }} SideData */
+/** @typedef {{ input: any, id: string | null, at: number }} RenameState */
+/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]> }} Ctx */
 
 // desk.css: rows start their glyph 20px in (children 40px), the tree line runs at 26px with an
 // 8px tick at 14px, a group's body is indented 18px, the twisty sits 2px in and 6px down, ⋯ sits
@@ -66,7 +72,8 @@ const COPY = {
 };
 
 /** @returns {SideData} */
-const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null });
+const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null,
+  menuBox: null, rename: { input: null, id: null, at: 0 } });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -103,6 +110,7 @@ const poll = ({ view, cx, every, read }) => {
 export const init = ({ view, cx }) => {
   dataOf(view);
   if (checking()) return;
+  cx.bind_keys(RENAME_KEYS);
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
     const input = readInput();
@@ -133,9 +141,29 @@ const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
     }), { ui, id });
 };
 
-// ⋯ on a row or group head (A4): fades in while the row is pointed at. Its menu arrives in 2.5.
-/** @param {{ ctx: Ctx, id: string, isShown: boolean, tooltip: string }} params */
-const moreButton = ({ ctx, id, isShown, tooltip }) => {
+// A menu key's port chips, for a terminal's "Open localhost:<port>".
+/** @param {{ ctx: Ctx, menuKey: string }} params */
+const portsOf = ({ ctx, menuKey }) => (menuKey.startsWith("term:") ? ctx.ports[menuKey.slice("term:".length)] ?? [] : []);
+
+// The window box of the element a mouse event hit, for a menu that opens under it.
+/** @param {any} e */
+const boxOf = (e) => (e?.local_position && e?.bounds
+  ? { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height }
+  : null);
+
+// A right-click opens the item's menu where the pointer is (desk.js contextmenu).
+/** @template T @param {T} el @param {{ ctx: Ctx, menuKey: string | null }} params @returns {T} */
+const withContextMenu = (el, { ctx, menuKey }) => (menuKey
+  ? /** @type {any} */ (el).on_mouse_down("right", (/** @type {any} */ e, /** @type {any} */ cx) => {
+    cx.stop_propagation();
+    openRowMenu({ menuKey, spot: getMenuSpot({ box: null, pointer: e.position }), ports: portsOf({ ctx, menuKey }) });
+  })
+  : el);
+
+// ⋯ on a row or group head (A4): fades in while the row is pointed at; a click opens its menu
+// under it (slice 2.5), left edges lined up, 4px down.
+/** @param {{ ctx: Ctx, id: string, isShown: boolean, tooltip: string, menuKey: string | null }} params */
+const moreButton = ({ ctx, id, isShown, tooltip, menuKey }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const isHot = data.moreHot === id;
@@ -151,7 +179,15 @@ const moreButton = ({ ctx, id, isShown, tooltip }) => {
       data.moreHot = next;
       cx.notify();
     })
-    .on_click((_e, cx) => cx.stop_propagation()), { isIn: isShown || isHot, motion: ui.motion });
+    .on_mouse_down("left", (/** @type {any} */ e) => {
+      data.menuBox = boxOf(e);
+    })
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      if (!menuKey) return;
+      openRowMenu({ menuKey, spot: getMenuSpot({ box: data.menuBox, pointer: null }), ports: portsOf({ ctx, menuKey }) });
+      data.menuBox = null;
+    }), { isIn: isShown || isHot, motion: ui.motion });
 };
 
 // The tree line of a child row: the vertical through it (to its middle when last) and its tick.
@@ -165,9 +201,9 @@ const treeLines = ({ ui, isLast }) => [
 // a right tail; an optional second line; the twisty, tree lines and ⋯ over it.
 /**
  * @param {{ ctx: Ctx, id: string, depth: number, isChild?: boolean, isLastChild?: boolean, lead: any, name: any, tail?: any[], sub?: any,
- *   isCurrent?: boolean, twistyEl?: any, menuTip?: string | null, tooltip?: string | null, onClick?: ((cx: any) => void) | null }} params
+ *   isCurrent?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null, onClick?: ((cx: any) => void) | null }} params
  */
-const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, twistyEl = null, menuTip = null, tooltip = null, onClick = null }) => {
+const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -184,12 +220,12 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
         .when(tail.length > 0, (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).opacity(hasMore && isHot ? 0 : 1).children(tail))))
       .when(sub !== null, (el) => el.child(sub)));
-  const tracked = trackHover(tooltip ? box.tooltip(tooltip) : box, { ui, id });
+  const tracked = withContextMenu(trackHover(tooltip ? box.tooltip(tooltip) : box, { ui, id }), { ctx, menuKey });
   return div().id(`${id}-rw`).relative().w_full().flex_none().ml(depth * tokens.size.indent).pr(depth * tokens.size.indent)
     .when(isChild, (el) => el.children(treeLines({ ui, isLast: isLastChild })))
     .child(tracked)
     .when(twistyEl !== null, (el) => el.child(twistyEl))
-    .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "" })));
+    .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey })));
 };
 
 // A group header (desk.css .grp-h): chevron, a lead (tile, icon), the name, extras, the count, a tail
@@ -218,8 +254,8 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
     ],
   });
   return div().id(`${id}-gh`).relative().w_full().flex_none().mt(mt)
-    .child(head)
-    .when(menuKey !== null, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: COPY.termMoreTip })));
+    .child(withContextMenu(head, { ctx, menuKey }))
+    .when(menuKey !== null, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: COPY.termMoreTip, menuKey })));
 };
 
 /** @param {{ ui: Ui, state: string | null, id: string }} params */
@@ -239,7 +275,12 @@ const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).tex
 /** @param {{ ctx: Ctx, id: string, name: string, cx: any }} params */
 const reopen = ({ ctx, id, name, cx }) => {
   showToast({ text: COPY.reopening(name) });
-  if (isDemo() || !ctx.data.closedModel) return;
+  // Demo: an agent the row menu closed comes back (slice 2.5); the comp's own rows only toast.
+  if (isDemo()) {
+    reopenDemoClose(id);
+    return;
+  }
+  if (!ctx.data.closedModel) return;
   const model = ctx.data.closedModel;
   cx.spawn(async (cx) => {
     const outcome = await reopenClosed({ model, address: id });
@@ -255,6 +296,76 @@ const reopen = ({ ctx, id, name, cx }) => {
     }
     cx.notify();
   });
+};
+
+// ── Rename in place (desk.js startRename, finishRename) ──
+
+const RENAME_CONTEXT = "DeskRename";
+const RENAME_KEYS = [{ keystroke: "escape", action: "desk-rename-cancel", context: RENAME_CONTEXT }];
+// desk.css .row .rename: 24px tall, 1px focus line, the base text size, s3 inside.
+const RENAME_PAD_X = 6;
+
+// The rename ends: ↵ or leaving the field keeps a new name, esc keeps the old one. The rename runs
+// from the tab row (io/rowActions.js renameAgent), with its toast and Undo.
+/** @param {{ data: SideData, isKeep: boolean, cx: any }} params */
+const finishRename = ({ data, isKeep, cx }) => {
+  const { id, input } = data.rename;
+  if (!id || !input) return;
+  data.rename = { input: null, id: null, at: data.rename.at };
+  const prev = readWorld().members.find((m) => m.id === id)?.name ?? "";
+  const outcome = getRenameOutcome({ prev, text: input.value(), isKeep });
+  writeStore({ name: "renaming", value: null });
+  switch (outcome.status) {
+    case "renamed":
+      queueRowAction({ kind: "renameTo", id, name: outcome.name });
+      break;
+    case "unchanged":
+      break;
+    default:
+      throw new Error(`unknown rename outcome ${JSON.stringify(outcome)}`);
+  }
+  cx.notify();
+};
+
+// A rename asked for (omnia.desk.renaming) gets its field: made, filled and focused on a timer,
+// since a field's state is made outside render (06 change 39: the view's AsyncContext).
+/** @param {{ view: any, data: SideData }} params */
+const syncRename = ({ view, data }) => {
+  const want = /** @type {{ id: string, at: number } | null} */ (readStore("renaming"));
+  // Cleared elsewhere (a scene, another copy): the field goes without renaming.
+  if (!want && data.rename.id) data.rename = { input: null, id: null, at: data.rename.at };
+  if (!want || checking() || !view.asyncCx) return;
+  if (data.rename.id === want.id && data.rename.at === want.at) return;
+  if (view.isRenamePending) return;
+  view.isRenamePending = true;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    view.isRenamePending = false;
+    const member = readWorld().members.find((m) => m.id === want.id);
+    if (!member) {
+      writeStore({ name: "renaming", value: null });
+      return;
+    }
+    const input = InputState.new({ value: member.name });
+    data.rename = { input, id: want.id, at: want.at };
+    input.on("submit", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: true, cx }));
+    input.on("blur", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: true, cx }));
+    input.focus();
+    input.set_selected_range({ start: 0, end: member.name.length });
+    cx.notify();
+  });
+};
+
+/** @param {{ ctx: Ctx, id: string, label: string }} params */
+const renameField = ({ ctx, id, label }) => {
+  const { ui, data } = ctx;
+  const { tokens, c } = ui;
+  return div().id(`rename-${id}`).flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(RENAME_PAD_X)
+    .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
+    .key_context(RENAME_CONTEXT)
+    .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: false, cx }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .tooltip(`Rename ${label}`)
+    .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
 };
 
 /** @param {{ ctx: Ctx, r: SidebarRow }} params */
@@ -273,7 +384,7 @@ const drawRow = ({ ctx, r }) => {
       });
     case "space":
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.termMoreTip,
+        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
         lead: tileOf({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
@@ -315,21 +426,23 @@ const drawRow = ({ ctx, r }) => {
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textSubtle).child(r.sub.msg))
         : null;
+      const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.moreTip,
+        ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, tooltip: isRenaming ? null : r.tooltip,
+        menuTip: isRenaming ? null : COPY.moreTip, menuKey: isRenaming ? null : r.menuKey,
         lead: glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" }),
-        name, sub,
-        tail: [
+        name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
+        tail: isRenaming ? [] : [
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
           ...(r.chip ? [tag({ ui, label: r.chip })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
-        onClick: () => putOnStage({ id: r.id }),
+        onClick: isRenaming ? null : () => putOnStage({ id: r.id }),
       });
     }
     case "terminal":
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuTip: COPY.termMoreTip,
+        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
@@ -405,7 +518,12 @@ const drawTree = ({ ctx, rows }) => {
 
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
-const readExtras = (data) => (isDemo() ? getDemoSidebar() : { ports: data.ports, git: data.git, closed: data.closed });
+const readExtras = (data) => {
+  if (!isDemo()) return { ports: data.ports, git: data.git, closed: data.closed };
+  // Demo closes from the row menu head Recently closed (slice 2.5).
+  const demo = getDemoSidebar();
+  return { ...demo, closed: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }) };
+};
 
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
@@ -417,6 +535,7 @@ export const render = ({ view, ui }) => {
   const fold = /** @type {Record<string, boolean>} */ (readStore("fold"));
   const extras = readExtras(data);
   syncSeen({ view });
+  syncRename({ view, data });
   const side = String(readStore("side"));
   const rows = getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
@@ -424,7 +543,7 @@ export const render = ({ view, ui }) => {
     machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")),
   });
   /** @type {Ctx} */
-  const ctx = { ui, view, data, fold };
+  const ctx = { ui, view, data, fold, ports: extras.ports };
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
   return sideFade(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
     .child(v_flex().flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)

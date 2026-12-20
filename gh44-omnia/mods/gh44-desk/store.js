@@ -92,6 +92,14 @@ export const STORE = {
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
   // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)
   answerDemo: { key: "omnia.desk.answerDemo", initial: {} },
+  // Slice 2.5: row actions the menus asked for, run by the tab row (command rowAct): [{ id, at, action: { kind, ... } }]
+  rowActs: { key: "omnia.desk.rowActs", initial: [] },
+  // Slice 2.5: the agent renamed in place in the sidebar: { id, at } | null
+  renaming: { key: "omnia.desk.renaming", initial: null },
+  // Slice 2.5: the open menu overlay's id, so a second menu replaces it: string | null
+  menuOverlay: { key: "omnia.desk.menuOverlay", initial: null },
+  // Slice 2.5: what the menus did to the demo world (model/menus.js MenuDemo; demo ids can match real addresses)
+  menuDemo: { key: "omnia.desk.menuDemo", initial: {} },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

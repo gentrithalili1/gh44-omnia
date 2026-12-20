@@ -17,6 +17,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultCheckout: "new",
   renameWithHaiku: true,
   startMode: "last",
+  defaultView: "term",
   reports: true,
   icons: "glyphs",
 });
@@ -34,6 +35,7 @@ export const SETTING_OPTIONS = {
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
   startMode: [{ value: "last", label: "Last used" }, { value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }],
+  defaultView: [{ value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
   icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
@@ -164,6 +166,7 @@ export const SETTINGS_SECTIONS = {
     title: "Terminal and clean",
     rows: [
       selectRow("startMode", "Start mode", "For an agent you open for the first time"),
+      selectRow("defaultView", "Default view", "How a new agent pane opens: top agent, lead or sub agent"),
       switchRow("reports", "Child reports in clean mode", "Show a lead's child reports as one line"),
     ],
   },

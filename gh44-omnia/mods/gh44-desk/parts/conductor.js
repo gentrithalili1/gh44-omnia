@@ -12,6 +12,7 @@ import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_M
 import { followFocus } from "../io/follow.js";
 import { followArrange } from "../io/arrange.js";
 import { followOutline } from "../io/outline.js";
+import { followDefaultView } from "../io/defaultView.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -25,6 +26,8 @@ export const followStore = ({ view }) => {
   followArrange({ view, wish });
   // The ochre outline around every pane that waits on you (round 6).
   followOutline({ view });
+  // Settings › Default view: an agent pane that just opened starts in Clean when it says so (round 8).
+  followDefaultView({ view });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land, and
   // once: Herdr drops a write now and then, but one it refuses would fail again, a toast each second.

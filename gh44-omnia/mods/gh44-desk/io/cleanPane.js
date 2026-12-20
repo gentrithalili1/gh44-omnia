@@ -83,17 +83,19 @@ const writePaneMode = async ({ kind, member }) => {
 
 /**
  * Switch a member's pane to Clean or back to Terminal. cx: the caller's AsyncContext (the write
- * runs off the UI thread, then the pane is looked for every frame).
- * @param {{ kind: "clean" | "term", member: string, isZoomed: boolean, cx: any }} params
+ * runs off the UI thread, then the pane is looked for every frame). shouldFocus false (Settings ›
+ * Default view on a pane that just opened): the switched pane does not take the keyboard, and the
+ * last mode picked stays.
+ * @param {{ kind: "clean" | "term", member: string, isZoomed: boolean, cx: any, shouldFocus?: boolean }} params
  * @returns {Promise<PaneModeOutcome>}
  */
-export const switchPaneMode = async ({ kind, member, isZoomed, cx }) => {
-  rememberMode({ member, kind });
+export const switchPaneMode = async ({ kind, member, isZoomed, cx, shouldFocus = true }) => {
+  if (shouldFocus) rememberMode({ member, kind });
   try {
     const written = await timeAsync(`pane.${kind}`, () => writePaneMode({ kind, member }));
     if (written.status === "failed") return written;
     // Herdr shows the write on its next read of the document: look for the pane meanwhile.
-    followSwitch({ cx, kind, member, isZoomed });
+    if (shouldFocus) followSwitch({ cx, kind, member, isZoomed });
     if (written.after && written.after.length > 0) await rpcBatch(written.after);
     return { status: "done" };
   } catch (error) {

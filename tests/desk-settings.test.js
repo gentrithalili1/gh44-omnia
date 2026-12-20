@@ -17,6 +17,7 @@ test("sanitizeSettings keeps the store's first shape (the comp's four keys and i
   const stored = getStoreDefault("settings");
   const out = sanitizeSettings(stored);
   assert.equal(out.startMode, "last");
+  assert.equal(out.defaultView, "term");
   assert.equal(out.peek, true);
   assert.equal(out.reports, true);
   assert.equal(out.icons, "glyphs");
@@ -83,7 +84,7 @@ test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "peek", "unseenDots"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
-  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "reports"]);
+  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "defaultView", "reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
 });
@@ -168,4 +169,11 @@ test("getCrewState maps Desk states to the astronaut's, and leaves plan states p
 test("isAstronauts follows Agent icons", () => {
   assert.equal(isAstronauts({}), false);
   assert.equal(isAstronauts({ icons: "astronauts" }), true);
+});
+
+test("Default view: Terminal or Clean, Terminal by default, anything else falls back", () => {
+  assert.equal(SETTINGS_DEFAULTS.defaultView, "term");
+  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "clean" })?.defaultView, "clean");
+  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "last" }), null);
+  assert.equal(sanitizeSettings({ defaultView: "focus" }).defaultView, "term");
 });

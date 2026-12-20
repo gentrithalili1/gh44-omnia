@@ -14,6 +14,7 @@
 // `is: space: lead: on:` tokens into chips (F38, F39; desk.js treeSearch, takeTokens, renderSearchBox).
 // Slice 2.8: the view menu on the Agents header (By space, By status, custom views), a custom
 // view's nested sections with their rules, Unsorted or "n other teams · Show" (desk.js treeView).
+// Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -52,13 +53,18 @@ import { getRunWords } from "../model/clean.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
 import { readViewList, setRest } from "../io/views.js";
 import { VIEW_COPY } from "../model/views.js";
+import {
+  emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
+  settleLayer, dragHint, DRAG_DIM,
+} from "./sidebarDrag.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
  *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi,
- *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null }} SideData */
+ *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
+ *   drag: import("./sidebarDrag.js").DragData }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /**
@@ -70,7 +76,8 @@ import { VIEW_COPY } from "../model/views.js";
  *   heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number, ask: number, reveal: number,
  *   pointerMenuAt: number, rows: SidebarRow[] }} TreeState
  */
-/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[] }} Ctx */
+/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
+ *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
 // desk.css: rows start their glyph 20px in (children 40px), the tree line runs at 26px with an
 // 8px tick at 14px, a group's body is indented 18px, the twisty sits 2px in and 6px down, ⋯ sits
@@ -109,7 +116,7 @@ const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, ro
   menuBox: null, rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
-  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null });
+  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag() });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -243,9 +250,9 @@ const treeLines = ({ ui, isLast }) => [
 /**
  * @param {{ ctx: Ctx, id: string, depth: number, isChild?: boolean, isLastChild?: boolean, lead: any, name: any, tail?: any[], sub?: any,
  *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null,
- *   onClick?: ((cx: any, e: any) => void) | null }} params
+ *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null }} params
  */
-const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null }) => {
+const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -254,12 +261,19 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
   const hasMore = menuTip !== null;
   // desk.css: a selected row (.row.sel) keeps its lavender fill under the pointer; the keyboard's
   // row gets the 2px ring inside it (§4.17, so the scroll area never clips it).
+  // Slice 2.9: an agent row's press may become a drag; while one is on, a row a drop moves into
+  // gets the ring, the dragged one dims, and a moved one carries the settle mark.
+  const drag = data.drag;
   const box = div().id(id).relative().w_full().min_h(tokens.size.rowH).flex_none().rounded(radius)
     .when(onClick !== null, (el) => el.cursor_pointer().on_click((e, cx) => onClick?.(cx, e)))
+    .when(dragId !== null, (el) => el.on_mouse_down("left", (/** @type {any} */ e) => pressRow({ drag, id: String(dragId), e }))
+      .opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
     .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.selected, radius }))
     .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent && !isSel, color: c.hover, radius }))
     .child(ringLayer({ id: `${id}-ring`, ui, isOn: ctx.keyRow === id, radius }))
+    .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id, isLit: isDropLit({ held: ctx.held, key: id }), radius })))
+    .when(dragId !== null && drag.settle?.id === dragId, (el) => el.child(settleLayer({ ui, id, settle: drag.settle, radius })))
     .role("tree_item").aria_selected(isSel)
     .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
     .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(isChild ? ROW_PAD.child : ROW_PAD.lead).pr(tokens.space.s3)
@@ -306,6 +320,8 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
   });
   return div().id(`${id}-gh`).relative().w_full().flex_none().mt(mt)
     .child(withContextMenu(head, { ctx, menuKey }))
+    // Slice 2.9: a space group or section a drop moves into gets the ring over its head.
+    .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: `${id}-gh`, isLit: isDropLit({ held: ctx.held, key: id }), radius: tokens.radius.sm })))
     .when(menuKey !== null, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: COPY.termMoreTip, menuKey })));
 };
 
@@ -763,6 +779,8 @@ const selectAgent = ({ ctx, id, isRange }) => {
 
 /** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow, cx: any, e: any }} params */
 const handleAgentClick = ({ ctx, r, cx, e }) => {
+  // The release of a drag is no click (slice 2.9).
+  if (isDragClick(ctx.data.drag)) return;
   const mods = e?.modifiers ?? {};
   if (mods.platform || mods.control || mods.shift) {
     selectAgent({ ctx, id: r.id, isRange: Boolean(mods.shift) });
@@ -1075,6 +1093,7 @@ const drawRow = ({ ctx, r }) => {
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
+        dragId: isRenaming ? null : r.id,
       });
     }
     case "terminal":
@@ -1102,7 +1121,8 @@ const drawRow = ({ ctx, r }) => {
         }));
     }
     case "empty":
-      return div().w_full().ml(r.depth * tokens.size.indent).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
+      return div().id(`${r.key}-at`).relative().w_full().ml(r.depth * tokens.size.indent)
+        .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: r.key, isLit: isDropLit({ held: ctx.held, key: r.key }), radius: tokens.radius.sm }))).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
         .text_color(c.textSubtle).child(r.runs ? hintWords({ ui, runs: r.runs, key: r.key }) : r.text.replaceAll("`", ""));
     // Search (desk.css .res-h): "n agents match"; Save as view joins it in slice 2.10 (r.hasSave).
     case "resultHead":
@@ -1178,7 +1198,7 @@ const drawTree = ({ ctx, rows }) => {
     const prev = rows[i - 1];
     const isGroupStart = (r.kind === "group" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
     const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
-    return div().id(`cell-${r.key}`).w_full().flex_none()
+    const cell = div().id(`cell-${r.key}`).w_full().flex_none()
       .when(r.kind === "section", (el) => el.pt(tokens.space.s3).when(!r.isFirst, (x) => x.border_t(1).border_color(c.hairline))
         .when(!isSectionEnd, (x) => x.pb(tokens.space.s1)))
       .when(isGroupStart, (el) => el.pt(tokens.space.s1))
@@ -1187,8 +1207,12 @@ const drawTree = ({ ctx, rows }) => {
         heights[r.key] = size.height;
       })
       .child(drawn);
+    return withDropTarget(cell, { drag: ctx.data.drag, held: ctx.held, row: r });
   });
 };
+
+// Under check, a drag held over a lead (slice 2.9): the dragged row, the ring and the hint get built.
+const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
@@ -1233,8 +1257,13 @@ export const render = ({ view, ui }) => {
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();
   // The ring shows while the tree has the keyboard and a key moved it (desk.css :focus-visible).
   const isKeyOn = checking() || (Boolean(tree.handle?.is_focused()) && tree.isKeyboard);
+  // Slice 2.9: what a drag's rules read at its next event, and the drag to draw (a scene's held one
+  // too; under check one held over Omnia redesign, so check builds the ring, the dim and the hint).
+  const drag = data.drag;
+  drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), scroll: tree.scroll, heights: tree.heights };
+  const held = getHeld({ drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
   /** @type {Ctx} */
-  const ctx = { ui, view, data, fold, ports: extras.ports, keyRow: isKeyOn ? getTreeStop({ rows, stop: tree.stop }) : null, sel: new Set(sel.ids), rows };
+  const ctx = { ui, view, data, fold, ports: extras.ports, keyRow: isKeyOn ? getTreeStop({ rows, stop: tree.stop }) : null, sel: new Set(sel.ids), rows, held };
   syncTreeAsks({ view, ctx });
   /** @param {string} keystroke @param {any} cx */
   const onAction = (keystroke, cx) => {
@@ -1246,9 +1275,13 @@ export const render = ({ view, ui }) => {
     .on_size_change((/** @type {{ width: number }} */ size) => {
       tree.width = size.width;
     })
-    .on_mouse_move((/** @type {any} */ e) => {
+    .on_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (e?.local_position) tree.origin = { x: e.position.x - e.local_position.x, y: e.position.y - e.local_position.y };
+      // A drag over no target: nothing lit (target rows stop this move).
+      handleListAway({ drag, cx });
     })
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
     // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
       if (!tree.isKeyboard && readStore("treeFocus") === null) return;
@@ -1277,7 +1310,10 @@ export const render = ({ view, ui }) => {
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
         kbd({ ui, text: "⌘⇧N" }),
       ] })))
-    .child(list)
+    // The list in a box of its own, so the drag hint draws over it near the pointer (slice 2.9).
+    .child(v_flex().id("tree-box").relative().flex_1().min_h(0)
+      .child(list)
+      .when(held !== null, (el) => el.child(dragHint({ ui, held: /** @type {any} */ (held) }))))
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, count: sel.ids.length, side, data });
       return bar ? el.child(bar) : el;

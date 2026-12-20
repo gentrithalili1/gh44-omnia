@@ -123,6 +123,8 @@ export const STORE = {
   viewsDemo: { key: "omnia.desk.viewsDemo", initial: { views: null, member: {} } },
   // Slice 2.8: the open view editor's overlay id, so a second open replaces it: string | null
   viewEditOverlay: { key: "omnia.desk.viewEditOverlay", initial: null },
+  // Slice 2.9: what drags moved in demo mode, as labels per demo address (model/drop.js DropDemo; demo ids can match real addresses)
+  dropDemo: { key: "omnia.desk.dropDemo", initial: { labels: {} } },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

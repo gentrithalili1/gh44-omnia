@@ -9,6 +9,7 @@ import { restoreSnapshot, restoreDemo } from "./diff.js";
 import { queueRowAction } from "./rowActions.js";
 import { restoreReviewComments } from "./review.js";
 import { runViewUndo } from "./views.js";
+import { runDropUndo } from "./drop.js";
 
 // Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
 /** @param {any} comments */
@@ -47,6 +48,10 @@ export const runUndo = (action) => {
     // Slice 2.8: custom views put back what a delete, a rule change or a move changed (io/views.js).
     case "view":
       runViewUndo(action.op);
+      return;
+    // Slice 2.9: a drag's move goes back (labels, tabs, notes; io/drop.js).
+    case "drop":
+      runDropUndo(action.op);
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

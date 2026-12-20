@@ -8,6 +8,7 @@ import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
 import { withDemoMenu } from "../model/menus.js";
 import { withDemoViews } from "../model/views.js";
+import { withDemoDrop } from "../model/drop.js";
 import { DEMO_B } from "../model/demo.js";
 import { readStore } from "./shared.js";
 
@@ -29,7 +30,9 @@ export const readInput = () => {
     // Questions and messages from clean mode play out there too (slice 4.2).
     const asked = withDemoAsks({ input, questions: /** @type {any} */ (readStore("questionDemo")), sends: /** @type {any} */ (readStore("sendDemo")), now });
     // Slice 2.8: teams carry their sections as omnia.section.<view> labels, as live.
-    return withDemoViews({ input: withDemoMenu({ input: asked, menu: readStore("menuDemo") }), base: DEMO_B.membership, demo: readStore("viewsDemo") });
+    const viewed = withDemoViews({ input: withDemoMenu({ input: asked, menu: readStore("menuDemo") }), base: DEMO_B.membership, demo: readStore("viewsDemo") });
+    // Slice 2.9: drags move demo agents through labels, as live.
+    return withDemoDrop({ input: viewed, demo: readStore("dropDemo") });
   }
   return {
     terminals: /** @type {any} */ (terminals() ?? []),

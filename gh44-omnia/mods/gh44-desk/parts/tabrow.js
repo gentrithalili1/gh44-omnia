@@ -2,7 +2,8 @@
 // name, member count, × with Undo), then + New work; on the right the layout buttons, Overview and
 // Changes with their badges, Settings. The tab row is always shown, so it owns most commands
 // (commands.js), keeps the canvas and right island in step with the store, and, from slice 3.1,
-// runs the conductor.
+// runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
+// the row opens or shows its team's tab (parts/tabDrag.js).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, checking } from "herdr";
@@ -39,6 +40,9 @@ import { escapeComposer } from "../io/review.js";
 import { toggleStageMode } from "../io/mode.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 import { startViewsWatch } from "../io/views.js";
+import {
+  tabDragOf, pressTab, isTabDragClick, hoverTab, handleRowAway, handleTabRowMove, handleTabRowUp, getTabHeld, tabsDropLayers, dropLine, tabRowHint, DRAG_DIM,
+} from "./tabDrag.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -80,8 +84,11 @@ const closeButton = ({ ui, tab, title, isShown }) => {
 
 // One tab (desk.css .tab): 28px, radius md, the selected one on the island color with a hairline.
 // A shell tab is named after its terminal (slice 3.6): terminals, the plain ones by address.
-/** @param {{ ui: Ui, tab: DeskTab, index: number, isActive: boolean, world: import("../model/world.js").DeskWorld, terminals: { address: string, name: string }[] }} params */
-const tabButton = ({ ui, tab, index, isActive, world, terminals }) => {
+/**
+ * @param {{ ui: Ui, tab: DeskTab, index: number, isActive: boolean, world: import("../model/world.js").DeskWorld, terminals: { address: string, name: string }[],
+ *   drag: import("./tabDrag.js").TabDrag, held: import("./tabDrag.js").TabHeld }} params
+ */
+const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held }) => {
   const { tokens, c } = ui;
   const id = `tab-${tab.id}`;
   const info = getTabInfo({ tab, members: world.members, terminals });
@@ -103,7 +110,14 @@ const tabButton = ({ ui, tab, index, isActive, world, terminals }) => {
       .when(info.count !== null, (el) => el.child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(String(info.count))))
       .child(closeButton({ ui, tab, title: info.title, isShown: isActive })))
     .tooltip(tip)
+    // Slice 2.9: a press may become a drag along the row; the dragged tab dims, the one it lands
+    // before shows the 2px line; the release of a drag is no click.
+    .opacity(held.tabId === tab.id ? DRAG_DIM : 1)
+    .when(held.before === tab.id && held.tabId !== null, (el) => el.child(dropLine({ ui, id, isFirst: index === 0 })))
+    .on_mouse_down("left", (/** @type {any} */ e) => pressTab({ state: drag, id: tab.id, e }))
+    .on_mouse_move((/** @type {any} */ _e, /** @type {any} */ cx) => hoverTab({ state: drag, id: tab.id, cx }))
     .on_click((_e, cx) => {
+      if (isTabDragClick(drag)) return;
       if (!isActive) showTab({ id: tab.id });
       cx.notify();
     }), { ui, id });
@@ -122,9 +136,16 @@ export const render = ({ view, ui }) => {
   const { overview, changes } = getRightBadges(readBadgeInput({ world, root: shown?.kind === "team" ? shown.root ?? null : null }));
   // Beside the 56px rail, macOS's window buttons reach into the tab row: the tabs start after them (slice 2.4).
   const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
-  return h_flex().id("tabrow").size_full().min_w(0).items_center().gap(tokens.space.s2).pl(inset).pr(tokens.space.s4).bg(c.chrome)
-    .child(h_flex().id("tabs").flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
-      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals }))))
+  // Slice 2.9: drags in the row (parts/tabDrag.js).
+  const drag = tabDragOf(view);
+  const held = getTabHeld({ state: drag, members: world.members, isCheck: checking(), firstTab: tabs[0]?.id ?? null });
+  return h_flex().id("tabrow").relative().size_full().min_w(0).items_center().gap(tokens.space.s2).pl(inset).pr(tokens.space.s4).bg(c.chrome)
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleTabRowMove({ state: drag, e, cx }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTabRowUp({ state: drag, cx, members: readWorld().members }))
+    .on_mouse_move((/** @type {any} */ _e, /** @type {any} */ cx) => handleRowAway({ state: drag, cx }))
+    .child(h_flex().id("tabs").relative().flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
+      .children(tabsDropLayers({ ui, isOver: held.agent !== null }))
+      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals, drag, held }))))
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
@@ -143,7 +164,8 @@ export const render = ({ view, ui }) => {
         tooltip: "Changes  ⌘⇧D", onClick: () => toggleRight({ pick: "changes" }),
       }))
       .child(separator({ ui }))
-      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘,", onClick: () => openSettings() })));
+      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘,", onClick: () => openSettings() })))
+    .when(held.agent !== null, (el) => el.child(tabRowHint({ ui, agent: /** @type {any} */ (held.agent) })));
 };
 
 // The tab row is always shown: it runs the one quiet tracker (Q26) and puts the right island in

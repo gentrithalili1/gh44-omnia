@@ -269,7 +269,7 @@ const toDetail = (text) => toShortLine({ text, max: MAX_LIVE_DETAIL });
 /** @param {{ input: Record<string, any>, children: string[] }} params @returns {ToolActivity} */
 const toBashActivity = ({ input, children }) => {
   const command = toText(input.command);
-  if (HC_WAIT.test(command)) return { activity: "waiting", text: `Waiting on ${children.length ? children.join(", ") : "child agents"}` };
+  if (HC_WAIT.test(command)) return { activity: "waiting", text: `Waiting on ${children.length ? children.join(", ") : "sub agents"}` };
   if (SLEEP_RUN.test(command)) return { activity: "waiting", text: "Waiting" };
   if (/\bgit commit\b/.test(command)) return { activity: "working", text: "Committing" };
   if (/\bgit push\b/.test(command)) return { activity: "working", text: "Pushing" };

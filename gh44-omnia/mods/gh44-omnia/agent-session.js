@@ -105,7 +105,7 @@ export const SETTING_GROUPS = [
     { key: "time", label: "Time", options: [{ value: "inline", label: "Inline" }, { value: "right", label: "Right" }] },
   ] },
   { name: "Other rows", rows: [
-    { key: "agents", label: "Agent messages", help: "Child reports, lead, peer and teammate messages", options: ON_OFF },
+    { key: "agents", label: "Agent messages", help: "Sub agent reports, lead, peer and teammate messages", options: ON_OFF },
     { key: "notices", label: "Notices", help: "Background commands, task notifications", options: ON_OFF },
     { key: "toolFirst", label: "Tool-first reply", help: "A reply that opens with a tool summary, with a dim marker", options: ON_OFF },
   ] },

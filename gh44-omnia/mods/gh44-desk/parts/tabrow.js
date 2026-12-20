@@ -12,6 +12,8 @@ import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { getTabInfo, TAB_LAYOUTS } from "../model/tabs.js";
 import { getRightBadges } from "../model/badges.js";
+import { parseNewWorkValue } from "../commands.js";
+import { openNewWork, runQueuedStarts } from "../io/newWork.js";
 import { RIGHT_KINDS } from "../model/right.js";
 import { getMember } from "../model/world.js";
 import { DEMO_SHARED } from "../model/demo.js";
@@ -90,9 +92,6 @@ const tabButton = ({ ui, tab, index, isActive, world }) => {
     }), { ui, id });
 };
 
-// + New work: the dialog lands in slice 6.1 (command `new`).
-const openNewWork = () => {};
-
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -106,7 +105,7 @@ export const render = ({ view, ui }) => {
   return h_flex().id("tabrow").size_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.size.gap).pr(tokens.space.s4).bg(c.chrome)
     .child(h_flex().id("tabs").flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
       .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world }))))
-    .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: openNewWork }))
+    .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
       .children(TAB_LAYOUTS.map((name) => iconButton({
@@ -164,7 +163,7 @@ const cycleLayout = () => {
 
 // Commands this part owns (commands.js). Unbuilt ones are dropped until their slice lands.
 /** @param {{ view: any, name: string, value: string | null, cx: any }} params */
-export const handleCommand = ({ name, value }) => {
+export const handleCommand = ({ name, value, cx }) => {
   switch (name) {
     case "demo":
       handleDemo(value);
@@ -186,7 +185,10 @@ export const handleCommand = ({ name, value }) => {
       cycleLayout();
       return;
     case "new":
-      openNewWork();
+      openNewWork(parseNewWorkValue(value));
+      return;
+    case "startWork":
+      runQueuedStarts({ cx });
       return;
     default:
       return;

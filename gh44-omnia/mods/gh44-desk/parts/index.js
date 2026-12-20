@@ -19,7 +19,8 @@ import * as settings from "./settings.js";
 import * as viewEditor from "./viewEditor.js";
 
 /** @typedef {{ render: (p: { view: any, ui: import("../ui/kit.js").Ui }) => any, init?: (p: { view: any, cx: any }) => void,
- *   handleCommand?: (p: { view: any, name: string, value: string | null, cx: any }) => void | Promise<void> }} Part */
+ *   handleCommand?: (p: { view: any, name: string, value: string | null, cx: any }) => void | Promise<void>,
+ *   close?: (p: { view: any, cx: any }) => void | Promise<void> }} Part */
 
 /** @type {Record<string, Part>} */
 export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, gridhead, tiles, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor };

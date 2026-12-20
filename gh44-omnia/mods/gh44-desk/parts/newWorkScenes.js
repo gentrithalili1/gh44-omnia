@@ -1,0 +1,70 @@
+// Render-check scenes of New work (slice 6.1), spread into parts/scenes.js. All on the demo world:
+// the comp's three tabs with Omnia redesign shown, then the dialog, or a start already made.
+import { openTeam } from "../model/tabs.js";
+import { getStoreDefault } from "../store.js";
+import { closeOverlay } from "herdr";
+import { openNewWork, requestStart } from "../io/newWork.js";
+import { readStore } from "../io/shared.js";
+
+/** @typedef {import("./scenes.js").SceneTools} SceneTools */
+
+const COMP_TEXT = "Fix the #171 review comments in the layout recipe";
+
+// The comp's tabs (Omnia redesign, State tokens, learn tidy), Overview open, no draft or demo starts.
+/** @param {SceneTools} tools */
+const base = ({ run, writeStore }) => {
+  // A dialog left open by an earlier scene goes first.
+  const open = readStore("nwOverlay");
+  if (open) closeOverlay(String(open));
+  writeStore({ name: "nwOverlay", value: null });
+  writeStore({ name: "collapsed", value: false });
+  writeStore({ name: "right", value: "overview" });
+  run("layout.select", { stack: "side", child: "sidebar" });
+  run("layout.show", { id: "right" });
+  const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
+  writeStore({ name: "fold", value: getStoreDefault("fold") });
+  writeStore({ name: "tabs", value: state.tabs });
+  writeStore({ name: "active", value: "team:t41" });
+  writeStore({ name: "toasts", value: [] });
+  writeStore({ name: "nwDemo", value: [] });
+  writeStore({ name: "nwDraft", value: "" });
+  writeStore({ name: "nw", value: getStoreDefault("nw") });
+};
+
+// ⌘⇧N on Omnia redesign's tab: the empty field, omnia, + new worktree, an agent, this computer.
+/** @param {SceneTools} tools */
+const newWork = (tools) => {
+  base(tools);
+  openNewWork();
+};
+
+// "New child of Omnia redesign…" from its menu, with the comp's sentence typed.
+/** @param {SceneTools} tools */
+const newWorkChild = (tools) => {
+  base(tools);
+  openNewWork({ lead: "t41", text: COMP_TEXT });
+};
+
+// Start as a child of Omnia redesign: it joins its lead's tab, on the stage, with its toast.
+/** @param {SceneTools} tools */
+const startedChild = (tools) => {
+  base(tools);
+  requestStart({ text: COMP_TEXT, choice: { space: "omnia", checkout: "current", type: "child", machine: "local" }, lead: "t41" });
+};
+
+// Start as an agent in the theme space: its own tab opens next to the shown one.
+/** @param {SceneTools} tools */
+const startedAgent = (tools) => {
+  base(tools);
+  requestStart({ text: "Tidy the state token names", choice: { space: "theme", checkout: "new", type: "agent", machine: "local" }, lead: null });
+};
+
+/** @type {Record<string, (tools: SceneTools) => void>} */
+export const NEW_WORK_SCENES = {
+  "new-work": newWork,
+  "new-work-light": newWork,
+  "new-work-child": newWorkChild,
+  "new-work-child-light": newWorkChild,
+  "new-work-started-child": startedChild,
+  "new-work-started-agent": startedAgent,
+};

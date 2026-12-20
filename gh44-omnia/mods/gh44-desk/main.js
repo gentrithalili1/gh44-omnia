@@ -51,6 +51,15 @@ export default class Desk extends View {
     });
   }
 
+  // The copy goes (an overlay closed, a block removed): its part may keep what it holds (New work's draft).
+  async close(cx) {
+    try {
+      await PARTS[this.part]?.close?.({ view: this, cx });
+    } catch (error) {
+      console.log(`gh44-desk: ${this.part} failed to close: ${error}`);
+    }
+  }
+
   render() {
     const ui = makeUi({ pointer: this.pointer, motion: this.motion });
     if (this.isCheck) {

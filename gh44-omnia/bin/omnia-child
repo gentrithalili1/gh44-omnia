@@ -10,6 +10,8 @@
 #   --name <name>               its name until Claude names the session (default: the branch)
 #   --model, --effort           Claude's model and effort (a slash command sent later does not run)
 #   --notify-lead               send a new lead its brief with hc send (Omnia started the child, not the lead)
+#   --label <k=v>               a label for the child's terminal (repeatable), such as omnia.start=<nonce>:
+#                               Omnia Desk finds the agent it started by it
 # The child types a one-line alert into this agent when a turn ends (omnia-alert).
 # Give the task here, so it is the first message. Each child gets a number under its lead (1, 2,
 # 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Child <n> · <name>
@@ -20,7 +22,9 @@ source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
 parent=${HC_TERMINAL_ID:-}
 [ -n "$parent" ] || fail "run it from an agent in Herdr (no HC_TERMINAL_ID)"
-folder=$PWD name='' model='' effort='' is_notify=0
+folder=$PWD name='' model='' effort='' is_notify=0 labels=()
+# A label is key=value with a key hc takes (letters, digits, . _ -).
+is_label() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*=.*$ ]]; }
 while [ $# -gt 0 ]; do
   case $1 in
     --worktree)
@@ -34,6 +38,7 @@ while [ $# -gt 0 ]; do
     --model) need_value "$@"; model=$2; shift 2 ;;
     --effort) need_value "$@"; effort=$2; shift 2 ;;
     --notify-lead) is_notify=1; shift ;;
+    --label) need_value "$@"; is_label "$2" || fail "--label takes key=value, not $2"; labels+=(--label "$2"); shift 2 ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;
     *) break ;;
@@ -86,6 +91,7 @@ cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
 [ -n "$task" ] && cmd+=(-- "$task")
 args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab" --label "omnia.n=$n")
 [ -n "$name" ] && args+=(--name "$name")
+args+=(${labels[@]+"${labels[@]}"})
 # Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in
 # one row of equal widths below it now, and its watcher again whenever one opens or ends.
 nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &

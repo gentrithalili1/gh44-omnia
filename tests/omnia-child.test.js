@@ -115,3 +115,25 @@ test("--notify-lead sends a new lead its brief naming the child by number and na
   assert.ok(log.includes("send\tt1\tBRIEF"), log);
   assert.ok(log.includes("Omnia just started your first child, 1 · native-stack (t9)."), log);
 });
+
+test("--label puts each label on the child's terminal", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "--label", "omnia.start=n1", "--label", "omnia.name=Fix the recipe", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label omnia.n=1 --name x --label omnia.start=n1 --label omnia.name=Fix the recipe --"), run);
+});
+
+test("--label without key=value fails with its message", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--label", "=x", "do it"] });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "omnia-child: --label takes key=value, not =x\n");
+});
+
+test("--help names the --label option, so Desk can tell an install that has it", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--help"] });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /--label <k=v>/);
+});

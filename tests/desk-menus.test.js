@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getGroupMembers, getCloseSet, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getGroupMembers, getCloseSet, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -17,10 +17,13 @@ const keys = (items) => items.map((e) => (e.kind === "item" ? e.key : e.kind ===
 /** @param {any[]} items @param {string} key */
 const itemOf = (items, key) => items.find((e) => e.kind === "item" && e.key === key);
 
-test("a lead's row menu: the comp's items in order, with New child and Close the team", () => {
+test("a lead's row menu: gh44-omnia's New agent… first, then the row's items, Close the team last", () => {
   const items = getRowMenu({ member: member("t41"), members, side: "sections" });
-  assert.deepEqual(keys(items), ["open", "rename", "newChild", "-", "pin", "copySession", "-", "stop", "close"]);
-  assert.equal(itemOf(items, "newChild").label, "New child of Omnia redesign…");
+  assert.deepEqual(keys(items), ["newAgent", "-", "open", "rename", "-", "pin", "copySession", "-", "stop", "close"]);
+  assert.equal(itemOf(items, "newAgent").label, "New agent…");
+  assert.deepEqual(itemOf(items, "newAgent").action, { kind: "newChild", id: "t41" });
+  assert.equal(itemOf(items, "rename").label, "Rename…");
+  assert.equal(itemOf(items, "pin").label, "Pin to the top");
   assert.equal(itemOf(items, "close").label, "Close the team");
   assert.equal(itemOf(items, "close").isDanger, true);
   assert.equal(itemOf(items, "rename").kbd, "F2");
@@ -29,7 +32,7 @@ test("a lead's row menu: the comp's items in order, with New child and Close the
   assert.deepEqual(itemOf(items, "close").action, { kind: "close", ids: ["t41"] });
 });
 
-test("a child's row menu has no New child, closes alone, and Stop is off when done or idle", () => {
+test("a child's row menu has no New agent…, closes alone, and Stop is off when done or idle", () => {
   const child = getRowMenu({ member: member("t42"), members, side: "sections" });
   assert.deepEqual(keys(child), ["open", "rename", "-", "pin", "copySession", "-", "stop", "close"]);
   assert.equal(itemOf(child, "close").label, MENU_COPY.close);
@@ -39,12 +42,16 @@ test("a child's row menu has no New child, closes alone, and Stop is off when do
   assert.equal(itemOf(getRowMenu({ member: member("t43"), members, side: "sections" }), "stop").isDisabled, false, "needs you");
 });
 
-test("a lone agent closes as Close; a lead by role with no agents yet still offers New child", () => {
+test("a lone agent closes as Close; a lead by role with no agents yet still offers New agent…", () => {
   assert.equal(itemOf(getRowMenu({ member: member("t46"), members, side: "sections" }), "close").label, "Close");
   const lone = { ...member("t46"), isLeadRole: true };
   const items = getRowMenu({ member: lone, members, side: "sections" });
-  assert.ok(itemOf(items, "newChild"));
+  assert.ok(itemOf(items, "newAgent"));
   assert.equal(itemOf(items, "close").label, "Close");
+  // A child with agents of its own leads them: New agent… under it, Close the team.
+  const sub = getRowMenu({ member: member("t42"), members: [...members, { ...member("t46"), id: "t99", lead: "t42" }], side: "sections" });
+  assert.deepEqual(itemOf(sub, "newAgent").action, { kind: "newChild", id: "t42" });
+  assert.equal(itemOf(sub, "close").label, "Close the team");
 });
 
 test("Pin reads Unpin on a pinned agent; Copy session id is off without revive.session", () => {
@@ -62,24 +69,48 @@ test("Merged hides view items: quick views show only in Sections", () => {
   assert.equal(itemOf(sections, "quickTeam").label, "Quick view of this team");
   const merged = getRowMenu({ member: member("t41"), members, side: "merged", canQuickView: true });
   assert.equal(itemOf(merged, "quickTeam"), undefined);
-  const spaceSections = getGroupMenu({ menuKey: "space:omnia", members, unseen: new Set(), side: "sections", spaceName: "gh44-omnia", canQuickView: true });
+  const spaceSections = getSpaceMenu({ space: "omnia", members, unseen: new Set(), side: "sections", canQuickView: true });
   assert.ok(itemOf(spaceSections, "quickSpace"));
-  const spaceMerged = getGroupMenu({ menuKey: "space:omnia", members, unseen: new Set(), side: "merged", spaceName: "gh44-omnia", canQuickView: true });
+  const spaceMerged = getSpaceMenu({ space: "omnia", members, unseen: new Set(), side: "merged", canQuickView: true });
   assert.equal(itemOf(spaceMerged, "quickSpace"), undefined);
   // Until quick views land (2.10) neither layout offers them.
   assert.equal(itemOf(getRowMenu({ member: member("t41"), members, side: "sections" }), "quickTeam"), undefined);
 });
 
-test("the terminal menu: Open, Open localhost:port or No port, Restart, Stop", () => {
-  const withPort = getTermMenu({ terminal: { id: "tm1", name: "pnpm dev" }, ports: [5173] });
-  assert.deepEqual(keys(withPort), ["open", "openPort", "-", "restart", "stop"]);
-  assert.equal(itemOf(withPort, "openPort").label, "Open localhost:5173");
-  assert.deepEqual(itemOf(withPort, "openPort").action, { kind: "openUrl", url: "http://localhost:5173/" });
-  assert.equal(itemOf(withPort, "stop").isDanger, true);
-  const noPort = getTermMenu({ terminal: { id: "tm2", name: "watch" }, ports: [] });
-  assert.equal(itemOf(noPort, "openPort").label, "No port");
-  assert.equal(itemOf(noPort, "openPort").isDisabled, true);
+test("the terminal menu: Open, Rename… with a pane, one Open localhost per port, Restart, Stop, Close", () => {
+  const withPort = getTermMenu({ terminal: { id: "tm1", name: "pnpm dev" }, ports: [5173, 6006], canRename: true });
+  assert.deepEqual(keys(withPort), ["open", "rename", "openPort-5173", "openPort-6006", "-", "restart", "stop", "close"]);
+  assert.equal(itemOf(withPort, "rename").label, "Rename…");
+  assert.deepEqual(itemOf(withPort, "rename").action, { kind: "renameTerm", id: "tm1" });
+  assert.equal(itemOf(withPort, "openPort-5173").label, "Open localhost:5173");
+  assert.deepEqual(itemOf(withPort, "openPort-6006").action, { kind: "openUrl", url: "http://localhost:6006/" });
+  assert.equal(itemOf(withPort, "stop").isDanger, false);
+  assert.equal(itemOf(withPort, "close").isDanger, true);
+  assert.deepEqual(itemOf(withPort, "close").action, { kind: "closeTerm", id: "tm1" });
+  // No pane: nothing to rename; no ports: no port items, none disabled.
+  assert.deepEqual(keys(getTermMenu({ terminal: { id: "tm2", name: "watch" }, ports: [] })), ["open", "-", "restart", "stop", "close"]);
   assert.equal(itemOf(getTermMenu({ terminal: { id: "tm2", name: "w" }, ports: [], canOpen: false }), "open").isDisabled, true);
+});
+
+test("a space's menu: gh44-omnia's items, the worktree ones by its git, then Desk's, Close space last", () => {
+  const plain = getSpaceMenu({ space: "omnia", members, unseen: new Set(["t42"]), side: "sections" });
+  assert.deepEqual(keys(plain), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  assert.deepEqual(itemOf(plain, "newAgent").action, { kind: "newWork", space: "omnia" });
+  assert.deepEqual(itemOf(plain, "newTab").action, { kind: "newTab", space: "omnia" });
+  assert.deepEqual(itemOf(plain, "rename").action, { kind: "renameSpace", space: "omnia" });
+  assert.equal(itemOf(plain, "closeDone").label, "Close done (1)");
+  assert.deepEqual(itemOf(plain, "closeDone").action, { kind: "close", ids: ["t42"] });
+  assert.equal(itemOf(plain, "markSeen").isDisabled, false);
+  assert.equal(itemOf(plain, "closeSpace").label, "Close space");
+  assert.equal(itemOf(plain, "closeSpace").isDanger, true);
+  const repo = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }) });
+  assert.deepEqual(keys(repo), ["newAgent", "newTab", "newWorktree", "openWorktree", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  assert.deepEqual(itemOf(repo, "openWorktree").action, { kind: "worktree", space: "omnia", step: "open" });
+  const linked = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: true }) });
+  assert.deepEqual(itemOf(linked, "removeWorktree").action, { kind: "worktree", space: "omnia", step: "remove" });
+  assert.deepEqual(keys(linked).slice(-2), ["removeWorktree", "closeSpace"]);
+  assert.deepEqual(getSpaceFacts(null), { isRepo: false, isLinked: false });
+  assert.deepEqual(keys(getWorktreeMenu({ space: "omnia" })), ["openWorktree", "newWorktree"]);
 });
 
 test("group members: a space's agents, a status group's, and Done, not seen from the unseen set", () => {
@@ -89,19 +120,16 @@ test("group members: a space's agents, a status group's, and Done, not seen from
   assert.deepEqual(getGroupMembers({ menuKey: "nope:x", members, unseen: null }), []);
 });
 
-test("the group menu: Close done (n) and Mark all seen, off when nothing applies; a space adds New work in it", () => {
-  const omnia = getGroupMenu({ menuKey: "space:omnia", members, unseen: new Set(["t42"]), side: "sections", spaceName: "gh44-omnia" });
-  assert.deepEqual(keys(omnia), ["closeDone", "markSeen", "-", "newWork"]);
-  assert.equal(itemOf(omnia, "closeDone").label, "Close done (1)");
-  assert.deepEqual(itemOf(omnia, "closeDone").action, { kind: "close", ids: ["t42"] });
-  assert.equal(itemOf(omnia, "markSeen").isDisabled, false);
-  assert.equal(itemOf(omnia, "newWork").label, "New work in gh44-omnia…");
-  assert.deepEqual(itemOf(omnia, "newWork").action, { kind: "newWork", space: "omnia" });
-  const theme = getGroupMenu({ menuKey: "space:theme", members, unseen: new Set(), side: "sections", spaceName: "gh44-theme" });
+test("the group menu: Close done (n) and Mark all seen, off when nothing applies", () => {
+  const done = getGroupMenu({ menuKey: "status:done", members, unseen: new Set(["t42"]) });
+  assert.deepEqual(keys(done), ["closeDone", "markSeen"]);
+  assert.equal(itemOf(done, "closeDone").label, "Close done (2)");
+  assert.equal(itemOf(done, "markSeen").isDisabled, false);
+  const theme = getSpaceMenu({ space: "theme", members, unseen: new Set(), side: "sections" });
   assert.equal(itemOf(theme, "closeDone").label, "Close done (0)");
   assert.equal(itemOf(theme, "closeDone").isDisabled, true);
   assert.equal(itemOf(theme, "markSeen").isDisabled, true);
-  const status = getGroupMenu({ menuKey: "status:working", members, unseen: new Set(), side: "sections" });
+  const status = getGroupMenu({ menuKey: "status:working", members, unseen: new Set() });
   assert.deepEqual(keys(status), ["closeDone", "markSeen"]);
 });
 
@@ -118,14 +146,14 @@ test("menu sizes follow desk.css: rows 28, rules 9, padding and border, width 22
   const items = getRowMenu({ member: member("t41"), members, side: "sections" });
   const size = getMenuSize({ items });
   const frame = 2 * (MENU_SIZE.pad + MENU_SIZE.border);
-  assert.equal(size.height, 7 * 28 + 2 * 9 + frame);
+  assert.equal(size.height, 7 * 28 + 3 * 9 + frame);
   assert.ok(size.width >= 228 && size.width <= 320, String(size.width));
   const long = getMenuSize({ items: [{ kind: "item", key: "x", label: "x".repeat(200), icon: "x", action: { kind: "open" } }] });
   assert.equal(long.width, 320);
   assert.equal(getMenuSize({ items: [{ kind: "head", key: "h", label: "Hi" }] }).height, 25 + frame);
 });
 
-test("a menu opens under its ⋯, left edges lined up and 4px down, or at the pointer", () => {
+test("a menu opens under a box (the keyboard's row), left edges lined up and 4px down, or at the pointer", () => {
   assert.deepEqual(getMenuSpot({ box: { left: 240.4, top: 100, width: 24, height: 24 }, pointer: null }), { x: 240, y: 128 });
   assert.deepEqual(getMenuSpot({ box: null, pointer: { x: 50.6, y: 70.2 } }), { x: 51, y: 70 });
   assert.equal(getMenuSpot({ box: null, pointer: null }), null);

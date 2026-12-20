@@ -47,7 +47,7 @@ import {
   updateDoc, withDemoViews, fileDemoTeams, toViewsDoc, getSelectedRoots, VIEW_TOASTS,
 } from "../gh44-omnia/mods/gh44-desk/model/views.js";
 import { getViewTree, getLensName, getLensAt } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
-import { getLensMenu, getRowMenu, getGroupMenu, getSectionRuleMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
+import { getLensMenu, getRowMenu, getGroupMenu, getSpaceMenu, getSectionRuleMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, DEMO_B } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 
@@ -393,7 +393,7 @@ test("quick view items: on a lead's row and a space's menu in Sections only", ()
   const lead = w.members.find((m) => m.id === "t41");
   assert.ok(getRowMenu({ member: lead, members: w.members, side: "sections", canQuickView: true }).some((i) => i.key === "quickTeam"));
   assert.ok(!getRowMenu({ member: lead, members: w.members, side: "merged", canQuickView: true }).some((i) => i.key === "quickTeam"));
-  const space = getGroupMenu({ menuKey: "space:omnia", members: w.members, unseen: new Set(), side: "sections", spaceName: "gh44-omnia", canQuickView: true });
+  const space = getSpaceMenu({ space: "omnia", members: w.members, unseen: new Set(), side: "sections", canQuickView: true });
   assert.deepEqual(space.find((i) => i.key === "quickSpace")?.action, { kind: "quickView", scope: "space", id: "omnia" });
 });
 

@@ -26,12 +26,13 @@ export const SESSION_LABEL = "revive.session";
 // Copy from comps/b/desk.js, verbatim.
 export const MENU_COPY = {
   open: "Open",
-  rename: "Rename",
-  /** @param {string} name */
-  newChild: (name) => `New child of ${name}…`,
+  // Round 6 item 6: gh44-omnia's right-click wording (gh44-agents menus.js, gh44-spaces
+  // spaceMenus.js, gh44-running main.js; Herdr's stock space menu).
+  rename: "Rename…",
+  newAgent: "New agent…",
   quickTeam: "Quick view of this team",
   quickSpace: "Quick view of this space",
-  pin: "Pin",
+  pin: "Pin to the top",
   unpin: "Unpin",
   copySession: "Copy session id",
   stop: "Stop",
@@ -39,13 +40,15 @@ export const MENU_COPY = {
   closeTeam: "Close the team",
   /** @param {number} port */
   openPort: (port) => `Open localhost:${port}`,
-  noPort: "No port",
   restart: "Restart",
   /** @param {number} n */
   closeDone: (n) => `Close done (${n})`,
   markSeen: "Mark all seen",
-  /** @param {string} space */
-  newWorkIn: (space) => `New work in ${space}…`,
+  newTab: "New tab",
+  newWorktree: "New worktree…",
+  openWorktree: "Open worktree…",
+  removeWorktree: "Remove worktree…",
+  closeSpace: "Close space",
   // Slice 2.8: custom views (desk.js openMenu, rowMenu, groupMenu, selAction).
   showAgents: "Show agents",
   bySpace: "By space",
@@ -87,6 +90,8 @@ export const ROW_TOASTS = {
   restarted: (name) => `Restarted ${name} (ctrl+c, then the same command).`,
   /** @param {string} name */
   termStopped: (name) => `Sent ctrl+c to ${name}.`,
+  /** @param {string} name */
+  termClosed: (name) => `Closed ${name}.`,
   // Desk's own, where the comp does not fail.
   /** @param {{ what: string, name: string, reason: string }} params */
   failed: ({ what, name, reason }) => `Could not ${what} ${name}: ${reason}`,
@@ -113,8 +118,9 @@ const getTeamIds = ({ members, id }) => getTeam({ members: /** @type {any} */ (m
 const countBelow = ({ members, id }) => getTeamIds({ members, id }).length - 1;
 
 /**
- * The row menu of one agent (desk.js rowMenu). canQuickView: quick views exist (slice 2.10); they
- * live in the Sections layout only, as everything view-related does.
+ * The row menu of one agent (desk.js rowMenu), in gh44-omnia's order (round 6 item 6): a lead's
+ * New agent… (a child under it) first, then the row's own items, then Close. canQuickView: quick
+ * views exist (slice 2.10); they live in the Sections layout only, as everything view-related does.
  * moveView: the view Move to section files into (the shown one, else the first; slice 2.8).
  * @param {{ member: MenuMember, members: MenuMember[], side: string, canQuickView?: boolean, moveView?: MenuView | null }} params
  * @returns {MenuEntry[]}
@@ -122,14 +128,14 @@ const countBelow = ({ members, id }) => getTeamIds({ members, id }).length - 1;
 export const getRowMenu = ({ member, members, side, canQuickView = false, moveView = null }) => {
   const n = countBelow({ members, id: member.id });
   const isTop = !member.lead;
-  const isLeadRow = isTop && (n > 0 || Boolean(member.isLeadRole));
+  const isLeadRow = n > 0 || (isTop && Boolean(member.isLeadRole));
   const id = member.id;
   /** @type {MenuEntry[]} */
-  const items = [
+  const items = isLeadRow ? [item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newChild", id } }), rule("r0")] : [];
+  items.push(
     item({ key: "open", label: MENU_COPY.open, icon: "terminal", action: { kind: "open", id } }),
     item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", kbd: KBD.rename, action: { kind: "rename", id } }),
-  ];
-  if (isLeadRow) items.push(item({ key: "newChild", label: MENU_COPY.newChild(member.name), icon: "plus", action: { kind: "newChild", id } }));
+  );
   if (isTop && n > 0 && canQuickView && !isMerged(side)) {
     items.push(item({ key: "quickTeam", label: MENU_COPY.quickTeam, icon: "views", action: { kind: "quickView", scope: "team", id } }));
   }
@@ -157,21 +163,90 @@ export const getRowMenu = ({ member, members, side, canQuickView = false, moveVi
 };
 
 /**
- * The menu of a plain terminal (desk.js termMenu). canOpen: shell tabs exist (slice 3.6).
- * @param {{ terminal: { id: string, name: string }, ports: number[], canOpen?: boolean }} params
+ * The menu of a plain terminal (desk.js termMenu, gh44-running's row menu): Open, Rename… (Herdr
+ * asks for the name; a terminal with a pane only), one Open localhost:<port> per port, then
+ * Restart, Stop and Close. canOpen: shell tabs exist (slice 3.6).
+ * @param {{ terminal: { id: string, name: string }, ports: number[], canOpen?: boolean, canRename?: boolean }} params
  * @returns {MenuEntry[]}
  */
-export const getTermMenu = ({ terminal, ports, canOpen = true }) => {
-  const port = ports[0] ?? null;
+export const getTermMenu = ({ terminal, ports, canOpen = true, canRename = false }) => {
   const id = terminal.id;
-  return [
-    item({ key: "open", label: MENU_COPY.open, icon: "terminal", isDisabled: !canOpen, action: { kind: "openTerm", id } }),
-    item({ key: "openPort", label: port ? MENU_COPY.openPort(port) : MENU_COPY.noPort, icon: "external", isDisabled: !port, action: { kind: "openUrl", url: `http://localhost:${port}/` } }),
+  /** @type {MenuEntry[]} */
+  const items = [item({ key: "open", label: MENU_COPY.open, icon: "terminal", isDisabled: !canOpen, action: { kind: "openTerm", id } })];
+  if (canRename) items.push(item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameTerm", id } }));
+  for (const port of ports) {
+    items.push(item({ key: `openPort-${port}`, label: MENU_COPY.openPort(port), icon: "external", action: { kind: "openUrl", url: `http://localhost:${port}/` } }));
+  }
+  items.push(
     rule("r1"),
     item({ key: "restart", label: MENU_COPY.restart, icon: "restore", action: { kind: "restartTerm", id } }),
-    item({ key: "stop", label: MENU_COPY.stop, icon: "stop", kbd: KBD.stop, isDanger: true, action: { kind: "stopTerm", id } }),
-  ];
+    item({ key: "stop", label: MENU_COPY.stop, icon: "stop", kbd: KBD.stop, action: { kind: "stopTerm", id } }),
+    item({ key: "close", label: MENU_COPY.close, icon: "x", isDanger: true, action: { kind: "closeTerm", id } }),
+  );
+  return items;
 };
+
+/**
+ * What a space's menu knows of its folder (io/git.js): a repo gets the worktree items, a linked
+ * worktree also Remove worktree….
+ * @typedef {{ isRepo: boolean, isLinked: boolean }} SpaceFacts
+ */
+
+/** @param {import("./sidebar.js").SpaceGit | null | undefined} git @returns {SpaceFacts} */
+export const getSpaceFacts = (git) => ({ isRepo: Boolean(git?.repo), isLinked: Boolean(git?.repo && git.isLinked) });
+
+/**
+ * A space's menu: a space row, a worktree row open as a space, or a space's group in Agents
+ * (round 6 item 6). gh44-omnia's space menu first (New agent…, New tab, the worktree items,
+ * Rename…), then Desk's own (Quick view, Mark all seen, Close done), then Remove worktree… and
+ * Close space. New worktree…, Open worktree… and Remove worktree… are Herdr's worktree dialog;
+ * Rename… is Herdr's own rename prompt.
+ * @param {{ space: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, canQuickView?: boolean, facts?: SpaceFacts }} params
+ * @returns {MenuEntry[]}
+ */
+export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = false, facts = { isRepo: false, isLinked: false } }) => {
+  const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey: `space:${space}`, members, unseen }), unseen });
+  /** @type {MenuEntry[]} */
+  const items = [
+    item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWork", space } }),
+    item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "newTab", space } }),
+  ];
+  if (facts.isRepo) {
+    items.push(
+      item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
+      item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
+    );
+  }
+  items.push(rule("r1"), item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameSpace", space } }));
+  if (canQuickView && !isMerged(side)) items.push(item({ key: "quickSpace", label: MENU_COPY.quickSpace, icon: "views", action: { kind: "quickView", scope: "space", id: space } }));
+  items.push(
+    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
+    item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
+    rule("r2"),
+  );
+  if (facts.isLinked) items.push(item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "branch", action: { kind: "worktree", space, step: "remove" } }));
+  items.push(item({ key: "closeSpace", label: MENU_COPY.closeSpace, icon: "x", isDanger: true, action: { kind: "closeSpace", space } }));
+  return items;
+};
+
+/**
+ * A worktree row whose checkout is not open as a space (round 6 item 6): Herdr's worktree dialog
+ * on its repo's space, to open one or make a new one.
+ * @param {{ space: string }} params
+ * @returns {MenuEntry[]}
+ */
+export const getWorktreeMenu = ({ space }) => [
+  item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
+  item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
+];
+
+// A group's done agents, the ones not seen, and all of them, by id.
+/** @param {{ group: MenuMember[], unseen: ReadonlySet<string> | null }} params */
+const getGroupCounts = ({ group, unseen }) => ({
+  done: group.filter((m) => m.state === "done").map((m) => m.id),
+  notSeen: group.filter((m) => unseen?.has(m.id)).map((m) => m.id),
+  all: group.map((m) => m.id),
+});
 
 /**
  * The agents a group menu acts on (desk.js groupMenu): a space's agents, or a status group's
@@ -201,28 +276,19 @@ export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) =
 };
 
 /**
- * A group's menu (desk.js groupMenu): Close done (n), Mark all seen; a space adds its quick view
- * (Sections only) and New work in it.
+ * A group's menu (desk.js groupMenu): Close done (n), Mark all seen. A space's is getSpaceMenu.
  * A view's section adds its rule items and Edit view…; its Unsorted, Hide teams in no section (slice 2.8).
- * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, spaceName?: string | null, canQuickView?: boolean,
- *   menuView?: MenuView | null }} params
+ * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
  * @returns {MenuEntry[]}
  */
-export const getGroupMenu = ({ menuKey, members, unseen, side, spaceName = null, canQuickView = false, menuView = null }) => {
+export const getGroupMenu = ({ menuKey, members, unseen, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
-  const group = getGroupMembers({ menuKey, members, unseen, menuView });
-  const done = group.filter((m) => m.state === "done").map((m) => m.id);
-  const notSeen = group.filter((m) => unseen?.has(m.id)).map((m) => m.id);
+  const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey, members, unseen, menuView }), unseen });
   /** @type {MenuEntry[]} */
   const items = [
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
-    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: group.map((m) => m.id) } }),
+    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
   ];
-  if (kind === "space") {
-    items.push(rule("r1"));
-    if (canQuickView && !isMerged(side)) items.push(item({ key: "quickSpace", label: MENU_COPY.quickSpace, icon: "views", action: { kind: "quickView", scope: "space", id: value } }));
-    items.push(item({ key: "newWork", label: MENU_COPY.newWorkIn(spaceName ?? value), icon: "plus", action: { kind: "newWork", space: value } }));
-  }
   if (kind === "section" && menuView) {
     const viewId = menuView.view.id;
     const sectionId = value.slice(value.indexOf("/") + 1);
@@ -377,8 +443,8 @@ export const getMenuSize = ({ items }) => {
   return { width, height };
 };
 
-// Where the menu opens: under its ⋯ button, left edges lined up, 4px below (desk.js showMenu), or
-// at the pointer for a right-click. box: the ⋯ button's window box.
+// Where the menu opens: under a box, left edges lined up, 4px below (desk.js showMenu; a header's
+// button, or the keyboard's row for ⇧F10), or at the pointer for a right-click.
 const MENU_GAP = 4;
 /** @param {{ box: { left: number, top: number, width: number, height: number } | null, pointer: { x: number, y: number } | null }} params */
 export const getMenuSpot = ({ box, pointer }) => {

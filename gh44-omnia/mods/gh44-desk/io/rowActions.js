@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getMenuSize, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMenuSize, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -51,13 +51,20 @@ const getOpenShellTab = () => {
   return typeof open === "function" ? open : null;
 };
 
+// A terminal's pane, for its Rename… (Herdr's pane.rename asks for the name). Demo terminals have
+// none: the demo menu shows Rename… as the live one does.
+/** @param {string} id */
+const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.terminal === id)?.pane ?? null;
+
 /**
- * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `status:<group>`,
- * or the search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7).
- * ports: the terminal's port chips (the sidebar polls them), for `term:` menus.
- * @param {{ menuKey: string, ports?: number[] }} params @returns {MenuEntry[]}
+ * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wt:<space>`
+ * (a worktree not open as a space), `status:<group>`, or the search funnel's picker: `filter:pick`
+ * (the field), `filter:<field>` (its values; slice 2.7).
+ * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
+ * repo and worktree (the sidebar polls io/git.js), for `space:` menus.
+ * @param {{ menuKey: string, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null }} params @returns {MenuEntry[]}
  */
-export const readMenuItems = ({ menuKey, ports = [] }) => {
+export const readMenuItems = ({ menuKey, ports = [], facts = null }) => {
   const world = readWorld();
   const side = String(readStore("side"));
   const { kind, value } = parseMenuKey(menuKey);
@@ -68,13 +75,16 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
     }
     case "term": {
       const terminal = getDeskTerminals(readInput()).find((t) => t.id === value);
-      return terminal ? getTermMenu({ terminal, ports, canOpen: getOpenShellTab() !== null }) : [];
+      return terminal ? getTermMenu({ terminal, ports, canOpen: getOpenShellTab() !== null, canRename: isDemo() || readTermPane(value) !== null }) : [];
     }
     case "space":
-    case "status": {
-      const spaceName = kind === "space" ? world.spaces.find((s) => s.id === value)?.name ?? null : null;
-      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, spaceName, canQuickView: kind === "space" });
-    }
+      return world.spaces.some((s) => s.id === value)
+        ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined })
+        : [];
+    case "wt":
+      return world.spaces.some((s) => s.id === value) ? getWorktreeMenu({ space: value }) : [];
+    case "status":
+      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen() });
     case "filter":
       return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems() : getRuleValueItems({ field: value, world }));
     // Slice 2.8: the view menu, a section's or Unsorted's menu, the selection bar's Move, a section's rule picker.
@@ -83,7 +93,7 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
     case "section":
     case "unsorted": {
       const menuView = withClaims(readView(kind === "section" ? value.split("/")[0] : value));
-      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, menuView });
+      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), menuView });
     }
     case "selmove": {
       const view = getMoveView({ views: readViewList(), lens: String(readStore("lens")) });
@@ -101,18 +111,18 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
 };
 
 /**
- * Open a menu as a popup overlay (frame none: parts/menu.js draws the panel), under its ⋯ or at
- * the pointer. A second menu replaces the first.
- * @param {{ menuKey: string, spot: { x: number, y: number } | null, ports?: number[] }} params
+ * Open a menu as a popup overlay (frame none: parts/menu.js draws the panel), at the pointer of a
+ * right-click or under a box (a header's button, the keyboard's row). A second menu replaces the first.
+ * @param {{ menuKey: string, spot: { x: number, y: number } | null, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null }} params
  */
-export const openRowMenu = ({ menuKey, spot, ports = [] }) => {
+export const openRowMenu = ({ menuKey, spot, ports = [], facts = null }) => {
   if (checking()) return;
-  const items = readMenuItems({ menuKey, ports });
+  const items = readMenuItems({ menuKey, ports, facts });
   if (items.length === 0) return;
   closeRowMenu();
   const size = getMenuSize({ items });
   // spot rides along so a picker's second step opens where the first was (slice 2.7).
-  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, spot } });
+  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, facts, spot } });
   writeStore({ name: "menuOverlay", value: id });
 };
 
@@ -217,6 +227,25 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "stopTerm":
       await stopTerm(String(action.id));
+      return;
+    case "renameTerm":
+      renameTerm(String(action.id));
+      return;
+    case "closeTerm":
+      closeTerm(String(action.id));
+      return;
+    // Round 6 item 6: a space's menu, as gh44-omnia's and Herdr's own (stock commands and dialogs).
+    case "newTab":
+      if (!isDemo()) run("tab.new", { space: String(action.space) });
+      return;
+    case "renameSpace":
+      if (!isDemo()) run("space.rename", { id: String(action.space) });
+      return;
+    case "closeSpace":
+      if (!isDemo()) run("space.close", { id: String(action.space) });
+      return;
+    case "worktree":
+      openWorktreeDialog({ space: String(action.space), step: String(action.step) });
       return;
     // Slice 2.7: the search funnel's picker, step two at the same spot, then the chip.
     case "ruleField":
@@ -490,4 +519,40 @@ const stopTerm = async (id) => {
     }
   }
   showToast({ text: ROW_TOASTS.termStopped(terminal.name) });
+};
+
+// Rename… : Herdr asks for the name (pane.rename without one), as gh44-running's rename sets the
+// pane's title. Demo terminals have no pane: nothing to rename.
+/** @param {string} id */
+const renameTerm = (id) => {
+  const pane = readTermPane(id);
+  if (isDemo() || !pane) return;
+  run("pane.rename", { pane });
+};
+
+// Close: its pane goes (gh44-running's Close), or a terminal without one ends.
+/** @param {string} id */
+const closeTerm = (id) => {
+  const { terminal } = readTerm(id);
+  if (!terminal) return;
+  if (!isDemo()) {
+    const pane = readTermPane(id);
+    if (pane) run("pane.close", { pane });
+    else run("terminal.kill", { terminal: id });
+  }
+  showToast({ text: ROW_TOASTS.termClosed(terminal.name) });
+};
+
+// ── Spaces (round 6 item 6) ──
+
+// Herdr's worktree dialog (the stock menu's sizes): New and Remove act on the space's checkout,
+// Open lists the repo's checkouts. Demo spaces are the comp's: no dialog.
+const WORKTREE_BOX = { open: { width: 560, height: 480 }, other: { width: 440, height: 260 } };
+const WORKTREE_STEPS = ["new", "open", "remove"];
+
+/** @param {{ space: string, step: string }} params */
+const openWorktreeDialog = ({ space, step }) => {
+  if (isDemo() || !WORKTREE_STEPS.includes(step)) return;
+  const box = step === "open" ? WORKTREE_BOX.open : WORKTREE_BOX.other;
+  openOverlay({ mod: "worktree", kind: "dialog", ...box, props: { space, action: step } });
 };

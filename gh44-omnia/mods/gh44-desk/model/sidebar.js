@@ -99,7 +99,8 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean }} MachineRow
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
- * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string }} WorktreeRow
+ * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
+ *   menuKey: string }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, urgent: string | null,
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
@@ -214,10 +215,16 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
         tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: `space:${sp.id}`,
       });
       if (!hasTree || fold[wtKey]) continue;
-      wts.forEach((w) => rows.push({
-        kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kids.find((k) => (k.branch ?? k.name) === w.branch)?.id ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
-        isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
-      }));
+      wts.forEach((w) => {
+        const kid = kids.find((k) => (k.branch ?? k.name) === w.branch)?.id ?? null;
+        // Round 6 item 6: a checkout open as a space (the repo's own, or a worktree's space) gets
+        // that space's menu; one not open yet, Herdr's worktree dialog on the repo's space.
+        const open = kid ?? (w.isCurrent ? sp.id : null);
+        rows.push({
+          kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
+          isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`, menuKey: open ? `space:${open}` : `wt:${sp.id}`,
+        });
+      });
     }
     return rows;
   });

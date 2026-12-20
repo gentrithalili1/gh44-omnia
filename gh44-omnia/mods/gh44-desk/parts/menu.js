@@ -1,7 +1,8 @@
 // A sidebar menu (slice 2.5, 04 ★2; desk.js showMenu, desk.css .menu): the row, terminal and group
-// menus as a popup overlay of gh44-desk ({ part: "menu", menuKey, ports }), opened by
-// io/rowActions.js openRowMenu under a row's ⋯ or at the pointer on a right-click. Items have an
-// icon, a label, a kbd hint, a radio check and a danger style; disabled ones are skipped by ↑↓.
+// menus as a popup overlay of gh44-desk ({ part: "menu", menuKey, ports, facts }), opened by
+// io/rowActions.js openRowMenu at the pointer on a right-click, or under the keyboard's row
+// (⇧F10). Items have an icon, a label, a kbd hint, a radio check and a danger style; disabled ones
+// are skipped by ↑↓.
 // ↑↓ wrap, Home and End jump, ↵ or space picks, esc closes. The panel pops in (A5). A pick closes
 // the menu and goes back through the request queue (io/rowActions.js queueRowAction); Copy session
 // id and Open localhost run here, where the clipboard and the browser want a live call.
@@ -21,7 +22,8 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
 /** @typedef {import("../model/menus.js").MenuItem} MenuItem */
-/** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], spot: { x: number, y: number } | null,
+/** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], facts: import("../model/menus.js").SpaceFacts | null,
+ *   spot: { x: number, y: number } | null,
  *   stages: Record<string, "from" | "to"> }} MenuState */
 
 const STAGE_KEY = "panel";
@@ -52,11 +54,12 @@ export const init = ({ view, cx }) => {
   const p = props() ?? {};
   const menuKey = typeof p.menuKey === "string" ? p.menuKey : CHECK_KEY();
   const ports = Array.isArray(p.ports) ? p.ports.filter((x) => typeof x === "number") : [];
+  const facts = p.facts && typeof p.facts === "object" ? { isRepo: p.facts.isRepo === true, isLinked: p.facts.isLinked === true } : null;
   const spot = p.spot && typeof p.spot.x === "number" && typeof p.spot.y === "number" ? { x: p.spot.x, y: p.spot.y } : null;
   /** @type {MenuState} */
   const menu = {
-    handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports }) }),
-    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, spot, stages: {},
+    handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports, facts }) }),
+    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, facts, spot, stages: {},
   };
   view.menuUi = menu;
   if (checking()) return;
@@ -83,7 +86,7 @@ const closeMenu = (menu) => {
 const handleStep = ({ view, step, cx }) => {
   const menu = stateOf(view);
   if (!menu) return;
-  menu.index = stepMenu({ items: readMenuItems({ menuKey: menu.menuKey, ports: menu.ports }), index: menu.index, step });
+  menu.index = stepMenu({ items: readMenuItems({ menuKey: menu.menuKey, ports: menu.ports, facts: menu.facts }), index: menu.index, step });
   cx.notify();
 };
 
@@ -185,7 +188,7 @@ export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const menu = stateOf(view);
   const menuKey = menu?.menuKey ?? CHECK_KEY();
-  const items = readMenuItems({ menuKey, ports: menu?.ports ?? [] });
+  const items = readMenuItems({ menuKey, ports: menu?.ports ?? [], facts: menu?.facts ?? null });
   const index = menu?.index ?? getFirstIndex({ items });
   let panel = v_flex().id("menu").relative().size_full().p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border)
     .rounded(tokens.radius.lg).overflow_hidden().text_color(c.text)

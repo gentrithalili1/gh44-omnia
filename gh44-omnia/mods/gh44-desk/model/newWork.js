@@ -90,7 +90,6 @@ export const NEW_WORK_COPY = {
   instructionsHint: "↵ add · ⇧↵ new line · esc back",
   searchContext: "Search",
   imagesRemote: "Pasted images can't go to another machine: remove them",
-  imageFailed: "Could not read the pasted image",
   pastedImage: "Pasted image",
   reposFolderUnset: "Not set: Auto cannot pick a repo, [where] lists open spaces only",
 };
@@ -652,16 +651,6 @@ export const getLinkMatches = ({ items, typed, limit }) => {
   const found = getTriggerMatches({ items, typed, limit });
   const hasNumber = /^\d+$/.test(typed) && !found.some((i) => String(i.number) === typed);
   return hasNumber ? [...found.slice(0, limit - 1), { kind: "number", value: typed, title: "" }] : found;
-};
-
-// A pick replaces the typed word (and any word characters right after the cursor) with the trigger
-// and the value, then a space; the cursor lands after it.
-/** @param {{ text: string, cursor: number, query: { trigger: string, start: number }, value: string }} params */
-export const insertPick = ({ text, cursor, query, value }) => {
-  const rest = /^\S*/.exec(text.slice(cursor))?.[0].length ?? 0;
-  const inserted = `${query.trigger}${value} `;
-  const next = `${text.slice(0, query.start)}${inserted}${text.slice(cursor + rest).replace(/^ /, "")}`;
-  return { text: next, cursor: query.start + inserted.length };
 };
 
 // The demo world's stand-in for a started agent (demo mode never runs a CLI): a working terminal

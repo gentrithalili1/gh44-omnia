@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeGroups, getTypeLabel, getMachineOptions, getOptionLabel,
   fitChoice, getStartName, getWorkName, getHcName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
-  findStarted, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
+  findStarted, getPickerQuery, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
@@ -410,7 +410,7 @@ test("finding the started agent: its label, the printed address, the printed fol
   assert.equal(findStarted({ match: { nonce: "x", known: ["t1"], machine: "mini", knownSpaces: ["sp1", "sp9"] }, terminals: [], agents, spaces }), null);
 });
 
-test("/ @ and # open their pickers at the cursor; a pick replaces the word", () => {
+test("/ @ and # open their pickers at the cursor, never over a chip", () => {
   assert.deepEqual(getPickerQuery({ text: "run /gh44-le", cursor: 12 }), { trigger: "/", start: 4, typed: "gh44-le" });
   assert.deepEqual(getPickerQuery({ text: "see @src/ma", cursor: 11 }), { trigger: "@", start: 4, typed: "src/ma" });
   assert.deepEqual(getPickerQuery({ text: "fix #171", cursor: 8 }), { trigger: "#", start: 4, typed: "171" });
@@ -419,10 +419,6 @@ test("/ @ and # open their pickers at the cursor; a pick replaces the word", () 
   // A picked skill is a token: the caret right after its /name opens no list over it.
   assert.equal(getPickerQuery({ text: "/gh44-learn", cursor: 11, taken: [{ start: 0, end: 11 }] }), null);
   assert.deepEqual(getPickerQuery({ text: "/gh44-learn /pl", cursor: 15, taken: [{ start: 0, end: 11 }] }), { trigger: "/", start: 12, typed: "pl" });
-  const picked = insertPick({ text: "run /gh44-le now", cursor: 12, query: { trigger: "/", start: 4 }, value: "gh44-learn" });
-  assert.deepEqual(picked, { text: "run /gh44-learn now", cursor: 16 });
-  const file = insertPick({ text: "@ma", cursor: 3, query: { trigger: "@", start: 0 }, value: "src/main.js" });
-  assert.deepEqual(file, { text: "@src/main.js ", cursor: 13 });
 });
 
 test("demo mode: a started agent joins the demo world as a working member of its space or lead", () => {

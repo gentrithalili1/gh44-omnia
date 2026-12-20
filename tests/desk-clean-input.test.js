@@ -1,20 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getCleanQuery, getSkillMatches, insertCleanPick, getPluginArgs, readPluginSkills, getCleanSkills, CLAUDE_COMMANDS, LIST_PLUGIN_SKILLS,
+  getCleanQuery, getSkillMatches, isLocalAddress, getLinksRepo, getPluginArgs, readPluginSkills, getCleanSkills, CLAUDE_COMMANDS, LIST_PLUGIN_SKILLS,
 } from "../gh44-omnia/mods/gh44-desk/model/cleanInput.js";
 
-test("query: / only at the start of the message, @ after a space, # never", () => {
+test("query: / only at the start of the message, @ and # after a space, never over a chip", () => {
   assert.deepEqual(getCleanQuery({ text: "/gh4", cursor: 4 }), { trigger: "/", start: 0, typed: "gh4" });
   assert.equal(getCleanQuery({ text: "see /tmp", cursor: 8 }), null);
   assert.deepEqual(getCleanQuery({ text: "look at @src/ma", cursor: 15 }), { trigger: "@", start: 8, typed: "src/ma" });
-  assert.equal(getCleanQuery({ text: "fix #12", cursor: 7 }), null);
+  assert.deepEqual(getCleanQuery({ text: "fix #12", cursor: 7 }), { trigger: "#", start: 4, typed: "12" });
   assert.equal(getCleanQuery({ text: "/gh44-plan now", cursor: 14 }), null);
+  // A picked skill or PR is a chip: the caret right after its text opens no list over it.
+  assert.equal(getCleanQuery({ text: "/gh44-plan", cursor: 10, taken: [{ start: 0, end: 10 }] }), null);
+  assert.equal(getCleanQuery({ text: "fix #171", cursor: 8, taken: [{ start: 4, end: 8 }] }), null);
 });
 
-test("pick: replaces the word, adds a space, the cursor after it", () => {
-  assert.deepEqual(insertCleanPick({ text: "/gh", cursor: 3, query: { trigger: "/", start: 0, typed: "gh" }, value: "gh44-plan" }), { text: "/gh44-plan ", cursor: 11 });
-  assert.deepEqual(insertCleanPick({ text: "read @sr now", cursor: 8, query: { trigger: "@", start: 5, typed: "sr" }, value: "src/a.js" }), { text: "read @src/a.js now", cursor: 15 });
+test("a member is local without a machine in its address; a # list's repo comes from its links", () => {
+  assert.equal(isLocalAddress("t4"), true);
+  assert.equal(isLocalAddress("mini/t4"), false);
+  assert.equal(isLocalAddress(null), false);
+  assert.equal(getLinksRepo([{ value: "https://github.com/gh44/gh44-omnia/pull/171" }]), "gh44-omnia");
+  assert.equal(getLinksRepo([]), null);
 });
 
 test("skills: yours first, then plugins', then Claude Code's commands, each name once", () => {

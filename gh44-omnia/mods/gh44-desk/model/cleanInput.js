@@ -2,12 +2,13 @@
 // The Clean view's input autocompletes as Claude Code's prompt does (round 7 item 14): / at the start
 // of the message picks a skill or command (your skills and commands, the repo's, enabled plugins'
 // and Claude Code's own), @ after a space picks a file or folder of the agent's repo. The lists come
-// from io/cleanInput.js; the matching reuses the New agent box's (lib/agents/triggers.js).
-import { getTriggerQuery, getTriggerMatches } from "../lib/agents/triggers.js";
+// from io/cleanInput.js; the matching reuses the New agent box's (lib/agents/triggers.js). # picks a
+// PR or issue of the agent's repo, and a skill or PR pick is a chip, as in New work.
+import { getTriggerQuery, getTriggerMatches, overlaps } from "../lib/agents/triggers.js";
 import { LIST_SKILLS } from "../lib/agents/skills.js";
 
 /** @typedef {import("../lib/agents/skills.js").Skill} Skill */
-/** @typedef {{ trigger: "/" | "@", start: number, typed: string }} CleanQuery */
+/** @typedef {{ trigger: "/" | "@" | "#", start: number, typed: string }} CleanQuery */
 
 // Claude Code's own commands that make sense typed into a running session.
 /** @type {Skill[]} */
@@ -92,19 +93,22 @@ export const getCleanSkills = ({ own, plugins }) => {
   });
 };
 
-// The / or @ word at the cursor. / only opens at the very start of the message: Claude Code reads a
-// command only there, and a path typed later ("see /tmp") is not one.
-/** @param {{ text: string, cursor: number }} params @returns {CleanQuery | null} */
-export const getCleanQuery = ({ text, cursor }) => {
+// The / @ or # word at the cursor. / only opens at the very start of the message: Claude Code reads
+// a command only there, and a path typed later ("see /tmp") is not one. A chip's own text (a skill's
+// /name, a #51) is no word to pick for: taken holds the chips' ranges.
+/**
+ * @param {{ text: string, cursor: number, taken?: import("gpui-base").InputRange[] }} params
+ * @returns {CleanQuery | null}
+ */
+export const getCleanQuery = ({ text, cursor, taken = [] }) => {
   const query = getTriggerQuery({ text, cursor });
-  if (!query) return null;
+  if (!query || taken.some((t) => overlaps({ a: { start: query.start, end: cursor }, b: t }))) return null;
   switch (query.trigger) {
     case "/":
       return query.start === 0 ? { trigger: "/", start: 0, typed: query.typed } : null;
     case "@":
-      return { trigger: "@", start: query.start, typed: query.typed };
     case "#":
-      return null;
+      return { trigger: query.trigger, start: query.start, typed: query.typed };
     default: {
       /** @type {never} */
       const unknown = query.trigger;
@@ -121,14 +125,12 @@ export const getSkillMatches = ({ skills, typed, limit }) => {
     .flatMap((i) => byName.get(i.value) ?? []);
 };
 
-// A pick replaces the typed word (and the word characters right after the cursor) with the trigger
-// and the value, then a space; the cursor lands after it.
-/** @param {{ text: string, cursor: number, query: CleanQuery, value: string }} params */
-export const insertCleanPick = ({ text, cursor, query, value }) => {
-  const rest = /^\S*/.exec(text.slice(cursor))?.[0].length ?? 0;
-  const inserted = `${query.trigger}${value} `;
-  return {
-    text: `${text.slice(0, query.start)}${inserted}${text.slice(cursor + rest).replace(/^ /, "")}`,
-    cursor: query.start + inserted.length,
-  };
-};
+// A member on this computer (a machine's has the address machine/t7): its folder, images, files
+// and its repo's PRs are its own to read.
+/** @param {string | null | undefined} id */
+export const isLocalAddress = (id) => Boolean(id) && !String(id).includes("/");
+
+// The repo a # list is of, from its links (github.com/<owner>/<repo>/...): a pasted link of it is
+// #171, another repo's owner/repo#171. null until the list is read.
+/** @param {{ value: string }[]} links */
+export const getLinksRepo = (links) => links.map((l) => /github\.com\/[\w.-]+\/([\w.-]+)\//.exec(l.value)?.[1]).find(Boolean) ?? null;

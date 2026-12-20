@@ -18,18 +18,18 @@
 // PR's or issue's state dot); a click opens a link or shows a file in Finder. [where] pins repos.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
-import { props, closeOverlay, exec, spaces, checking, home, pickFiles, pickFolder } from "herdr";
+import { props, closeOverlay, exec, spaces, checking, home, pickFolder } from "herdr";
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
-  getStartProblem, getPickerQuery, insertPick, getLinkMatches,
-  getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
+  getStartProblem, getPickerQuery, getLinkMatches,
+  getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
-import { AUTO_REPO, NEW_WORKTREE, isWebUrl } from "../lib/agents/newAgent.js";
-import { getTriggerMatches, readRepoPathSteps, getPathMatches, toToken, getTokenKind, findPastedGithubLink, getNextImageNumber } from "../lib/agents/triggers.js";
+import { AUTO_REPO, NEW_WORKTREE } from "../lib/agents/newAgent.js";
+import { getTriggerMatches, readRepoPathSteps, getPathMatches, toToken, getTokenKind } from "../lib/agents/triggers.js";
 import { LIST_SKILLS, readSkills } from "../lib/agents/skills.js";
 import { button, iconButton, hoverLayer, field, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
@@ -38,10 +38,14 @@ import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
-  makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds, DIALOG_BOX,
+  removeImageFolder, sweepImageFolders, DIALOG_BOX,
   readNwDrafts, writeNwDraft, deleteNwDraft, writeOpenPrompt, discardOpenPrompt, openNewWork,
 } from "../io/newWork.js";
 import { draftRail, RAIL_W } from "./newWorkDrafts.js";
+import {
+  tokenChip, readLinkState, readTokenRanges, insertToken, insertPickedToken, insertPickedText, attachPastedImage, attachPaths, attachPickedFiles,
+  attachPastedLink, openToken,
+} from "./promptField.js";
 import { showToast } from "../io/toasts.js";
 import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSelect.js";
 
@@ -72,8 +76,6 @@ const GRIP = { w: 8, out: 4, line: 2, lineH: 36, inset: 12 };
 // The + menu: its width, the Instructions field's height.
 const PLUS_W = 280;
 const NOTE_H = 64;
-// A token's PR or issue dot.
-const TOKEN_DOT = 5;
 // The / @ # list: rows shown (its most height), its gap to the caret's line. The field's text has a
 // set line height, and an average character width for 15px text (the box's TASK_CHAR_PX for its
 // 12.5px), so the list can sit under the caret's line.
@@ -240,7 +242,7 @@ export const init = ({ view, cx }) => {
   input.on("change", (_e, cx) => handleChange({ view, cx }));
   // A paste with no text: the clipboard's image, on this computer.
   input.on("paste_other", (_e, cx) => {
-    if (readWhere(nw).isLocal) handlePasteImage({ view, cx });
+    if (readWhere(nw).isLocal) attachPastedImage({ field: nw, cx });
   });
   input.on("focus", (_e, cx) => {
     nw.isTextFocused = true;
@@ -523,7 +525,7 @@ const handleDeleteDraft = ({ view, id, cx }) => {
 const handleChange = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  attachPastedLink({ nw });
+  attachPastedLink({ field: nw, repo: readWhere(nw).repo });
   const query = readQuery(nw);
   const key = query ? `${query.trigger}${query.start}` : null;
   if (key !== nw.lastQuery) {
@@ -540,12 +542,8 @@ const handleChange = ({ view, cx }) => {
   cx.notify();
 };
 
-// Where the field's tokens sit in its text.
 /** @param {NwState} nw */
-const readTokenRanges = (nw) => /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.range);
-
-/** @param {NwState} nw */
-const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end, taken: readTokenRanges(nw) });
+const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end, taken: readTokenRanges(nw.input) });
 
 // Start ↵ (desk.js startNew): an empty field only says so, a new worktree with no branch marks its
 // field and takes the keyboard there; else the start is queued for the tab row and the dialog closes.
@@ -788,45 +786,23 @@ const readPicker = (nw) => {
   return items.length ? { query, items: items.map((i) => ({ kind: i.kind, value: i.value, label: `@${i.value}`, title: "" })), note: null } : null;
 };
 
-// A pick: a path as text; a skill, PR or issue as a token over the trigger word (/gh44-learn, or
-// #171 shown and its link sent, as the New agent box did), with a space after it.
+// A pick: a path or a bare #12 as text; a skill, PR or issue as a chip over the trigger word
+// (/gh44-learn, or #171 shown and its link sent, as the New agent box did), with a space after it.
+// Chips already in the field stay chips (parts/promptField.js).
 /** @param {{ view: any, item: { kind: string, value: string }, cx: any }} params */
 const handlePick = ({ view, item, cx }) => {
   const nw = stateOf(view);
   const query = nw ? readQuery(nw) : null;
   if (!nw || !query) return;
-  const text = nw.input.value();
-  const cursor = nw.input.selected_range().end;
   if (item.kind === "skill" || item.kind === "pr" || item.kind === "issue") {
-    const rest = /^\S*/.exec(text.slice(cursor))?.[0].length ?? 0;
-    nw.input.replace_range_with_token({ start: query.start, end: cursor + rest }, toToken({ kind: item.kind, value: item.value, repo: readWhere(nw).repo }));
-    if (!/^\s/.test(nw.input.value().slice(nw.input.selected_range().end))) nw.input.replace(" ");
+    insertPickedToken({ field: nw, start: query.start, token: toToken({ kind: item.kind, value: item.value, repo: readWhere(nw).repo }) });
   } else {
-    const next = insertPick({ text, cursor, query, value: item.value });
-    nw.input.set_value(next.text);
-    nw.input.set_selected_range({ start: next.cursor, end: next.cursor });
+    insertPickedText({ field: nw, start: query.start, text: `${query.trigger}${item.value}` });
   }
-  nw.input.focus();
   cx.notify();
 };
 
 // ── Attachments (the New agent box's + menu, paste and drop) ──
-
-// Puts a token in the field: over range (a trigger word, a pasted link), else at the cursor; with a
-// space around it where text touches it. The field gets the keyboard back.
-/** @param {{ nw: NwState, token: import("gpui-base").InlineToken, range?: import("gpui-base").InputRange | null }} params */
-const insertToken = ({ nw, token, range = null }) => {
-  const input = nw.input;
-  if (range) input.replace_range_with_token(range, token);
-  else {
-    const before = input.value().slice(0, input.selected_range().start);
-    if (before && !/\s$/.test(before)) input.replace(" ");
-    input.replace_with_token(token);
-  }
-  if (!/^\s/.test(input.value().slice(input.selected_range().end))) input.replace(" ");
-  nw.lastValue = input.value();
-  input.focus();
-};
 
 // Types a trigger at the cursor (after a space where text touches it), so its list opens.
 /** @param {{ view: any, trigger: "/" | "#", cx: any }} params */
@@ -851,12 +827,7 @@ const readTokenRoot = (nw) => readFolder(nw);
 const attachFiles = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw || !readWhere(nw).isLocal) return;
-  cx.spawn(async (/** @type {any} */ cx) => {
-    const paths = await pickFiles({ multiple: true }).catch(() => null);
-    const root = readTokenRoot(nw);
-    for (const path of paths ?? []) insertToken({ nw, token: toToken({ kind: "file", value: path, root }) });
-    cx.notify();
-  });
+  attachPickedFiles({ field: nw, root: readTokenRoot(nw), cx });
 };
 
 // ⇧⌘O, + › Folder…: the system's folder picker; the folder a token.
@@ -866,7 +837,7 @@ const attachFolder = ({ view, cx }) => {
   if (!nw || !readWhere(nw).isLocal) return;
   cx.spawn(async (/** @type {any} */ cx) => {
     const path = await pickFolder().catch(() => null);
-    if (path) insertToken({ nw, token: toToken({ kind: "folder", value: path, root: readTokenRoot(nw) }) });
+    if (path) insertToken({ field: nw, token: toToken({ kind: "folder", value: path, root: readTokenRoot(nw) }) });
     cx.notify();
   });
 };
@@ -875,104 +846,17 @@ const attachFolder = ({ view, cx }) => {
 /** @param {{ view: any, paths: string[], cx: any }} params */
 const handleDrop = ({ view, paths, cx }) => {
   const nw = stateOf(view);
-  if (!nw || paths.length === 0) return;
-  cx.spawn(async (/** @type {any} */ cx) => {
-    const kinds = await readPathKinds(paths);
-    const root = readTokenRoot(nw);
-    paths.forEach((path, i) => insertToken({ nw, token: toToken({ kind: kinds[i], value: path, root }) }));
-    cx.notify();
-  });
-};
-
-// A paste with no text: the clipboard's image written to this dialog's image folder at once, and an
-// [Image #n] token naming the file at the cursor. No image pastes nothing; a failure says why.
-/** @param {{ view: any, cx: any }} params */
-const handlePasteImage = ({ view, cx }) => {
-  const nw = stateOf(view);
   if (!nw) return;
-  // Taken before the wait, past the last one taken: two quick pastes get a number each.
-  const number = Math.max(getNextImageNumber(nw.input.value()), nw.lastImageNumber + 1);
-  nw.lastImageNumber = number;
-  cx.spawn(async (/** @type {any} */ cx) => {
-    const dir = await ensureImageFolder(nw);
-    if (!dir) return;
-    const file = `${dir}/image-${number}.png`;
-    const written = await writeClipboardImage(file);
-    if (written.status === "none") return;
-    if (written.status === "error") {
-      showToast({ text: `${NEW_WORK_COPY.imageFailed}: ${written.reason}` });
-      return;
-    }
-    insertToken({ nw, token: toToken({ kind: "image", value: file, number }) });
-    cx.notify();
-  });
+  attachPaths({ field: nw, paths, root: readTokenRoot(nw), cx });
 };
 
-// This dialog's image folder, made once at its first paste; null (and a toast) when it can't be.
-/** @param {NwState} nw @returns {Promise<string | null>} */
-const ensureImageFolder = (nw) => {
-  nw.imageDir ??= makeImageFolder().then((made) => {
-    if (made.status === "success") return made.dir;
-    nw.imageDir = null;
-    showToast({ text: `${NEW_WORK_COPY.imageFailed}: ${made.reason}` });
-    return null;
-  });
-  return nw.imageDir;
-};
-
-// A GitHub PR or issue link just pasted becomes a token (#171 shown, its link sent).
-/** @param {{ nw: NwState }} params */
-const attachPastedLink = ({ nw }) => {
-  const before = nw.lastValue;
-  const after = nw.input.value();
-  nw.lastValue = after;
-  const link = findPastedGithubLink({ before, after, cursor: nw.input.selected_range().end, taken: readTokenRanges(nw) });
-  if (!link) return;
-  insertToken({ nw, token: toToken({ kind: link.kind, value: link.url, repo: readWhere(nw).repo }), range: link.range });
-};
-
-// A file or folder token's path on this computer: a repo path under the root.
-/** @param {{ nw: NwState, token: import("gpui-base").InlineToken }} params */
-const readTokenPath = ({ nw, token }) => {
-  const path = token.text.replace(/^@/, "");
-  if (path.startsWith("/")) return path;
-  const root = readTokenRoot(nw);
-  return root ? `${root.replace(/\/+$/, "")}/${path}` : path;
-};
-
-// A click on a token: a PR, issue or docs link opens in the browser (http(s) only: a Recent token
-// comes from a file anyone could edit); a file, folder or pasted image shows in Finder.
+// A click on a token: a PR, issue or docs link opens in the browser; a file, folder or pasted image
+// shows in Finder (parts/promptField.js).
 /** @param {{ view: any, token: import("gpui-base").InlineToken, cx: any }} params */
 const handleTokenClick = ({ view, token, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  const kind = getTokenKind(token);
-  switch (kind) {
-    case "pr":
-    case "issue":
-    case "docs":
-      if (isWebUrl(token.text)) cx.open_url(token.text);
-      return;
-    case "file":
-    case "folder":
-      void exec("open", ["-R", readTokenPath({ nw, token })]).catch(() => null);
-      return;
-    case "image": {
-      const file = /: ([^\]]+)\]$/.exec(token.text)?.[1];
-      if (file) void exec("open", ["-R", file]).catch(() => null);
-      return;
-    }
-    case "skill":
-    case "number":
-    case "note":
-    case null:
-      return;
-    default: {
-      /** @type {never} */
-      const unknownKind = kind;
-      throw new Error(`unknown token kind: ${unknownKind}`);
-    }
-  }
+  openToken({ token, root: readTokenRoot(nw), cx });
 };
 
 // ⌘K or +: the + menu, its search focused.
@@ -1015,7 +899,7 @@ const handlePlusPick = ({ view, value, cx }) => {
   if (value.startsWith(PLUS_RECENT)) {
     const token = readRecentTokens(nw)[Number(value.slice(PLUS_RECENT.length))];
     closePlus({ view, cx });
-    if (token) insertToken({ nw, token });
+    if (token) insertToken({ field: nw, token });
     cx.notify();
     return;
   }
@@ -1063,12 +947,12 @@ const handlePlusAdd = ({ view, cx }) => {
     const url = nw.docs.value().trim();
     if (!/^https?:\/\/\S+$/.test(url)) return;
     closePlus({ view, cx });
-    insertToken({ nw, token: toToken({ kind: "docs", value: url }) });
+    insertToken({ field: nw, token: toToken({ kind: "docs", value: url }) });
   } else if (nw.plusMode === "note") {
     const words = nw.note.value().trim();
     if (!words) return;
     closePlus({ view, cx });
-    insertToken({ nw, token: toToken({ kind: "note", value: words }) });
+    insertToken({ field: nw, token: toToken({ kind: "note", value: words }) });
   }
   cx.notify();
 };
@@ -1406,34 +1290,11 @@ const pickList = ({ view, ui, list, area }) => {
   }));
 };
 
-// Kinds whose label is a path or a #number: drawn in mono.
-const MONO_TOKENS = ["file", "folder", "pr", "issue", "number"];
-
-// A PR's or issue's state, from the # list read for the repo: open, merged or closed; null unknown.
-/** @param {{ nw: NwState | null, url: string }} params */
-const readLinkState = ({ nw, url }) => {
-  for (const list of Object.values(nw?.links ?? {})) {
-    if (list.status !== "success") continue;
-    const item = list.value.find((i) => i.value === url);
-    if (item) return item.state ?? null;
-  }
-  return null;
-};
-
-// A token in the field: its kind's icon and its label on a quiet chip (a path or #number in mono), a
-// PR's or issue's state dot once the # list knows it; a ring while it is selected.
-/** @param {{ ui: Ui, nw: NwState | null, ctx: import("gpui-base").InlineTokenContext }} params */
-const tokenChip = ({ ui, nw, ctx }) => {
-  const { tokens, c } = ui;
+// A chip's PR or issue state, from the # lists read for the repo.
+/** @param {{ nw: NwState | null, ctx: import("gpui-base").InlineTokenContext }} params */
+const readChipState = ({ nw, ctx }) => {
   const kind = getTokenKind(ctx.token);
-  const state = kind === "pr" || kind === "issue" ? readLinkState({ nw, url: ctx.token.text }) : null;
-  const dot = state === "open" ? c.done : state === "merged" ? c.action : state === "closed" ? c.textSubtle : null;
-  return h_flex().h(Math.min(tokens.size.chipH, ctx.line_height)).px(tokens.space.s2).gap(tokens.space.s2).items_center().rounded(tokens.radius.sm).bg(c.selected)
-    .border(1).border_color(ctx.selected ? c.focus : c.selected)
-    .when(Boolean(kind), (/** @type {any} */ el) => el.child(icon({ name: getTokenIcon(ctx.token), size: tokens.size.iconSm, color: c.textMuted })))
-    .child(div().when(MONO_TOKENS.includes(kind ?? ""), (/** @type {any} */ el) => el.font_family(ui.mono)).text_size(tokens.type.sm).text_color(c.text)
-      .child(ctx.token.label ?? ctx.token.text))
-    .when(dot !== null, (/** @type {any} */ el) => el.child(div().flex_none().size(TOKEN_DOT).rounded(TOKEN_DOT).bg(dot ?? c.textSubtle)));
+  return kind === "pr" || kind === "issue" ? readLinkState({ lists: Object.values(nw?.links ?? {}), url: ctx.token.text }) : null;
 };
 
 // The field: the textarea, its keys bound to ↵ Start and ⇧↵ newline, or to the picker while it shows.
@@ -1456,7 +1317,7 @@ const body = ({ view, ui, list }) => {
     cx.notify();
   };
   const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.text)
-    .token((/** @type {any} */ ctx) => tokenChip({ ui, nw, ctx }))
+    .token((/** @type {any} */ ctx) => tokenChip({ ui, ctx, state: readChipState({ nw, ctx }) }))
     .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, token: e.token, cx }));
   const placeholder = div().absolute().top(tokens.space.s4).left(tokens.space.s5).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textMuted)
     .child(NEW_WORK_COPY.placeholder);

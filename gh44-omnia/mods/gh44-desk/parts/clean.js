@@ -12,13 +12,16 @@
 // 3 and ⌘\ Open in terminal; digits answer while it has the keyboard), a question menu as one key
 // per option, a sign-in or unknown menu as Open in terminal only; under the view, the ❯ input
 // (↵ sends with hc send, ⇧↵ breaks the line, a lone 1 to 3 answers what waits; / at the start picks
-// a skill or command, @ a file, as Claude Code's prompt does). The input takes
-// the keyboard when omnia.desk.focusInput names this copy's member (a switch to Clean).
+// a skill or command, @ a file, as Claude Code's prompt does, # a PR or issue of the agent's repo).
+// Skills, PRs and pasted or dropped images are New work's chips (parts/promptField.js); a + at the
+// end of the field adds an image or file (⌘O) or opens the # list. The input takes the keyboard
+// when omnia.desk.focusInput names this copy's member (a switch to Clean).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { props, checking } from "herdr";
 import { glyph } from "../ui/glyphs.js";
-import { hoverLayer, trackHover, isHovered, ringLayer } from "../ui/kit.js";
+import { hoverLayer, trackHover, isHovered, ringLayer, iconButton } from "../ui/kit.js";
+import { icon } from "../ui/icons.js";
 import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk } from "../model/permission.js";
 import { getCleanBlocks, getReplyParts, getRunWords, getMemberMode, MODE } from "../model/clean.js";
 import { getMember } from "../model/world.js";
@@ -35,9 +38,16 @@ import { setMemberMode } from "../io/mode.js";
 import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, readFocusAsk } from "../io/cleanAsk.js";
 import { readAddressMember } from "../io/paneMember.js";
 import { leaveMemberSlot } from "../io/cleanPane.js";
-import { loadCleanList, readCleanList, readMemberFolder } from "../io/cleanInput.js";
-import { getCleanQuery, getSkillMatches, insertCleanPick } from "../model/cleanInput.js";
-import { getPathMatches } from "../lib/agents/triggers.js";
+import { loadCleanList, readCleanList, readCleanLinksStatus, readMemberFolder } from "../io/cleanInput.js";
+import { getCleanQuery, getSkillMatches, isLocalAddress, getLinksRepo } from "../model/cleanInput.js";
+import { getLinkMatches } from "../model/newWork.js";
+import { sweepImageFolders } from "../io/newWork.js";
+import { getPathMatches, toToken } from "../lib/agents/triggers.js";
+import { getImageTask } from "../lib/agents/handover.js";
+import {
+  tokenChip, readLinkState, getLinkDotColor, readTokenRanges, insertPickedToken, insertPickedText, attachPastedImage, attachPaths, attachPickedFiles,
+  attachPastedLink, openToken,
+} from "./promptField.js";
 import { getAgentLinkAddress } from "../lib/agents/agentLink.js";
 import { putOnStage } from "../io/stage.js";
 import { openUrl } from "../io/shell.js";
@@ -71,21 +81,36 @@ const CMD_INDENT = 3 * CH;
 // The input grows with its text up to 6 lines (clean.css .tc-input textarea: max-height 9.6em).
 const INPUT_ROWS = { min: 1, max: 6 };
 const INPUT_CONTEXT = "DeskCleanIn";
-// While the / or @ list shows, the arrows walk it, ↵ or ⇥ picks and esc closes it.
+// While the / @ # list or the + menu shows, the arrows walk it, ↵ or ⇥ picks and esc closes it.
 const PICK_CONTEXT = "DeskCleanPick";
+const PICK_KEYS = [
+  { keystroke: "up", action: "clean-pick-prev" },
+  { keystroke: "down", action: "clean-pick-next" },
+  { keystroke: "enter", action: "clean-pick" },
+  { keystroke: "tab", action: "clean-pick" },
+  { keystroke: "escape", action: "clean-pick-dismiss" },
+];
 const INPUT_KEYS = [
   ...[
     { keystroke: "enter", action: "clean-send" },
     { keystroke: "shift-enter", action: "clean-newline" },
+    { keystroke: "cmd-o", action: "clean-attach-files" },
   ].map((k) => ({ ...k, context: `${INPUT_CONTEXT} > Input` })),
-  ...[
-    { keystroke: "up", action: "clean-pick-prev" },
-    { keystroke: "down", action: "clean-pick-next" },
-    { keystroke: "enter", action: "clean-pick" },
-    { keystroke: "tab", action: "clean-pick" },
-    { keystroke: "escape", action: "clean-pick-dismiss" },
-  ].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
+  ...[...PICK_KEYS, { keystroke: "cmd-o", action: "clean-attach-files" }].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
 ];
+// The + menu: its width, its items (an image or file from the system's picker, the # list).
+const PLUS_W = 236;
+/** @typedef {"files" | "link"} PlusItem */
+/** @type {{ value: PlusItem, icon: string, hint: string }[]} */
+const PLUS_ITEMS = [
+  { value: "files", icon: "image", hint: "⌘O" },
+  { value: "link", icon: "pr", hint: "#" },
+];
+// A PR's or issue's state dot in the # list.
+const LINK_DOT = 6;
+// The + button (24px) is taller than a line of text (13 × 1.6): it reaches this far past the line
+// so the input keeps its one-line height.
+const PLUS_NUDGE = 2;
 // The / @ list's rows at most (the New agent box's PICK_ROWS).
 const PICK_ROWS = 6;
 // The report card's state bar, as the prompt band's (BAR_W).
@@ -140,6 +165,11 @@ const COPY = {
   /** @param {string} reason */
   openFailed: (reason) => `Could not open the link: ${reason}`,
   pickHint: "↑↓ choose · ↵ or ⇥ pick · esc close",
+  add: "Add an image, a file or a PR",
+  plus: { files: "Image or file…", link: "PR or issue" },
+  linksLoading: "Reading this repo's PRs and issues…",
+  linksFailed: "gh could not list this repo's PRs or issues",
+  linksNone: "No open PRs or issues in this repo",
 };
 
 // The member this copy shows: a Grid island's or a slot's (a pane of the team's tab, round 6; in demo
@@ -609,9 +639,12 @@ const CHECK_ASKS = [
 const syncDraft = ({ view, id }) => {
   const box = view.cleanIn;
   if (!box || box.id === id) return;
-  if (box.id) box.drafts[box.id] = box.input.value();
+  // A draft with chips keeps them (the input's content); else its text.
+  if (box.id) box.drafts[box.id] = box.input.tokens().length ? box.input.content() : box.input.value();
   box.id = id;
   box.input.set_value(box.drafts[id] ?? "");
+  box.lastValue = box.input.value();
+  box.isPlusOpen = false;
 };
 
 // A message the person sent shows as a prompt until the transcript has it (live), as the comp's
@@ -631,9 +664,13 @@ const withPending = ({ view, id, entries }) => {
 /** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk | null, cx: any }} params */
 const handleSend = ({ view, m, cleanAsk, cx }) => {
   const box = view.cleanIn;
-  const text = box?.input.value().trim() ?? "";
-  if (!box || !text) return;
+  const typed = box?.input.value().trim() ?? "";
+  if (!box || !typed) return;
+  // Each pasted image goes by its file, with the line that asks the agent to open it.
+  const text = getImageTask(typed);
   box.input.set_value("");
+  box.lastValue = "";
+  box.isPlusOpen = false;
   box.drafts[m.id] = "";
   const answer = getDigitAnswer({ text, cleanAsk });
   if (answer) {
@@ -661,17 +698,31 @@ const handleSend = ({ view, m, cleanAsk, cx }) => {
   cx.notify();
 };
 
-// ── The / and @ list (round 7 item 14) ──
+// ── The / @ # list (round 7 item 14) ──
 
-/** @typedef {{ query: import("../model/cleanInput.js").CleanQuery, items: { value: string, label: string, title: string }[] }} CleanPicker */
+/**
+ * The list over the input: its rows (a # row is a PR, an issue or a bare number, with its state), or
+ * a note while # has none to show.
+ * @typedef {{ kind?: string, value: string, label: string, title: string, state?: import("../lib/agents/triggers.js").LinkState | null }} CleanPickItem
+ * @typedef {{ query: import("../model/cleanInput.js").CleanQuery, items: CleanPickItem[], note: string | null }} CleanPicker
+ */
 
 /** @param {any} box */
-const readInputQuery = (box) => getCleanQuery({ text: box.input.value(), cursor: box.input.selected_range().end });
+const readInputQuery = (box) => getCleanQuery({ text: box.input.value(), cursor: box.input.selected_range().end, taken: readTokenRanges(box.input) });
 
-// Where / and @ look: the agent's folder (skills of its repo, its files). / without one still lists
-// yours, plugins' and Claude Code's.
+// Where / @ and # look: the agent's folder (skills of its repo, its files, its PRs). / without one
+// still lists yours, plugins' and Claude Code's.
 /** @param {string} id */
 const readListFolder = (id) => readMemberFolder({ id }) ?? "";
+
+// Where # looks: the agent's folder; in demo mode (no live terminals) the demo repo's, as New work's.
+const DEMO_LINKS_FOLDER = "demo/gh44-omnia";
+/** @param {string} id */
+const readLinksFolder = (id) => readListFolder(id) || (isDemo() ? DEMO_LINKS_FOLDER : "");
+
+// The agent's repo, from its # list: a pasted link of it reads #171, another repo's owner/repo#171.
+/** @param {string} folder */
+const readLinksRepo = (folder) => (folder ? getLinksRepo(readCleanList({ trigger: "#", folder }) ?? []) : null);
 
 // The list over the input for the word at the cursor, or null.
 /** @param {{ view: any, m: DeskMember }} params @returns {CleanPicker | null} */
@@ -685,24 +736,39 @@ const readPicker = ({ view, m }) => {
       const skills = readCleanList({ trigger: "/", folder }) ?? [];
       const items = getSkillMatches({ skills, typed: query.typed, limit: PICK_ROWS })
         .map((x) => ({ value: x.name, label: `/${x.name}`, title: x.description }));
-      return items.length ? { query, items } : null;
+      return items.length ? { query, items, note: null } : null;
     }
     case "@": {
       const index = folder ? readCleanList({ trigger: "@", folder }) : null;
       if (!index) return null;
       const items = getPathMatches({ index, typed: query.typed, limit: PICK_ROWS })
         .map((x) => ({ value: x.value, label: `@${x.value}`, title: "" }));
-      return items.length ? { query, items } : null;
+      return items.length ? { query, items, note: null } : null;
+    }
+    case "#": {
+      // No repo to list (another machine's agent, no folder known): # stays text, ↵ sends.
+      const linksFolder = readLinksFolder(m.id);
+      if (!linksFolder) return null;
+      const links = readCleanList({ trigger: "#", folder: linksFolder }) ?? [];
+      const items = getLinkMatches({ items: links, typed: query.typed, limit: PICK_ROWS })
+        .map((x) => ({ kind: x.kind, value: x.value, label: `#${x.number ?? x.value}`, title: x.title, state: x.state ?? null }));
+      if (items.length) return { query, items, note: null };
+      const status = readCleanLinksStatus(linksFolder);
+      const note = status === "error" ? COPY.linksFailed : status === "success" ? (query.typed ? null : COPY.linksNone) : COPY.linksLoading;
+      return note ? { query, items: [], note } : null;
     }
     default:
       throw new Error(`unknown clean trigger: ${/** @type {any} */ (query).trigger}`);
   }
 };
 
-// A change in the input: a new / or @ word starts at the top of its list, and its list is read.
+// A change in the input: a new / @ # word starts at the top of its list, and its list is read;
+// typing closes the + menu.
 /** @param {{ view: any, cx: any }} params */
 const handleInputChange = ({ view, cx }) => {
   const box = view.cleanIn;
+  box.isPlusOpen = false;
+  if (isLocalAddress(box.id)) attachPastedLink({ field: box, repo: readLinksRepo(readLinksFolder(String(box.id))) });
   const query = readInputQuery(box);
   const key = query ? `${query.trigger}${query.start}` : null;
   if (key !== box.lastQuery) {
@@ -710,36 +776,92 @@ const handleInputChange = ({ view, cx }) => {
     box.pickIndex = 0;
   }
   if (query && box.id && !checking()) {
-    const folder = readListFolder(box.id);
+    const folder = query.trigger === "#" ? readLinksFolder(box.id) : readListFolder(box.id);
     if (query.trigger === "/" || folder) loadCleanList({ trigger: query.trigger, folder, cx });
   }
   cx.notify();
 };
 
-/** @param {{ view: any, item: { value: string }, query: import("../model/cleanInput.js").CleanQuery, cx: any }} params */
+// A pick: a skill, PR or issue as a chip over the typed word (as New work's, its own repo's PR as
+// #171); a path or a bare #12 as text, as New work's.
+/** @param {{ view: any, item: CleanPickItem, query: import("../model/cleanInput.js").CleanQuery, cx: any }} params */
 const handlePick = ({ view, item, query, cx }) => {
   const box = view.cleanIn;
-  const next = insertCleanPick({ text: box.input.value(), cursor: box.input.selected_range().end, query, value: item.value });
-  box.input.set_value(next.text);
-  box.input.set_selected_range({ start: next.cursor, end: next.cursor });
-  box.input.focus();
+  switch (query.trigger) {
+    case "/":
+      insertPickedToken({ field: box, start: query.start, token: toToken({ kind: "skill", value: item.value }) });
+      break;
+    case "#":
+      if (item.kind === "pr" || item.kind === "issue") insertPickedToken({ field: box, start: query.start, token: toToken({ kind: item.kind, value: item.value }) });
+      else insertPickedText({ field: box, start: query.start, text: `#${item.value}` });
+      break;
+    case "@":
+      insertPickedText({ field: box, start: query.start, text: `@${item.value}` });
+      break;
+    default:
+      throw new Error(`unknown clean trigger: ${/** @type {any} */ (query).trigger}`);
+  }
   cx.notify();
 };
 
-// The list over the input: the value in mono, a skill's description after it, the picked row lit.
+// + › PR or issue: types # at the cursor (after a space where text touches it), so its list opens.
+/** @param {{ view: any, cx: any }} params */
+const insertLinkTrigger = ({ view, cx }) => {
+  const box = view.cleanIn;
+  const before = box.input.value().slice(0, box.input.selected_range().start);
+  box.input.replace(before && !/\s$/.test(before) ? " #" : "#");
+  box.dismissed = null;
+  box.input.focus();
+  const folder = readLinksFolder(String(box.id));
+  if (folder && !checking()) loadCleanList({ trigger: "#", folder, cx });
+  cx.notify();
+};
+
+// ⌘O, + › Image or file…: the system's file picker; each file a chip. This computer's agents only.
+/** @param {{ view: any, cx: any }} params */
+const handleAttachFiles = ({ view, cx }) => {
+  const box = view.cleanIn;
+  box.isPlusOpen = false;
+  if (!isLocalAddress(box.id)) return;
+  attachPickedFiles({ field: box, root: readListFolder(String(box.id)) || null, cx });
+  cx.notify();
+};
+
+/** @param {{ view: any, item: PlusItem, cx: any }} params */
+const handlePlusPick = ({ view, item, cx }) => {
+  view.cleanIn.isPlusOpen = false;
+  switch (item) {
+    case "files": return handleAttachFiles({ view, cx });
+    case "link": return insertLinkTrigger({ view, cx });
+    default: {
+      /** @type {never} */
+      const unknown = item;
+      throw new Error(`unknown plus item: ${unknown}`);
+    }
+  }
+};
+
+// The list over the input: the value in mono, a skill's description or a link's title after it (a
+// link's state dot at the end), the picked row lit; a note while # has none.
 /** @param {{ view: any, ui: Ui, list: CleanPicker }} params */
 const pickList = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const picked = Math.min(view.cleanIn.pickIndex, list.items.length - 1);
-  return v_flex().id("clean-pick").absolute().bottom_full().left(tokens.space.s5).right(tokens.space.s5).mb(tokens.space.s2)
-    .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+  const box = v_flex().id("clean-pick").absolute().bottom_full().left(tokens.space.s5).right(tokens.space.s5).mb(tokens.space.s2)
+    .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg();
+  if (list.items.length === 0) {
+    return box.child(div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(list.note ?? ""));
+  }
+  return box
     .children(list.items.map((item, index) => {
       const id = `clean-pick-${index}`;
       return trackHover(div().id(id).relative().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
         .child(hoverLayer({ id: `${id}-hover`, ui, isOn: index === picked || isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
         .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s5).px(tokens.space.s4).text_size(tokens.type.sm)
           .child(div().flex_none().font_family(ui.mono).text_color(list.query.trigger === "/" ? c.action : c.text).child(item.label))
-          .when(Boolean(item.title), (b) => b.child(div().flex_1().min_w(0).truncate().text_color(c.textMuted).child(item.title))))
+          .when(Boolean(item.title), (b) => b.child(div().flex_1().min_w(0).truncate().text_color(c.textMuted).child(item.title)))
+          .when(Boolean(item.state), (b) => b.child(div().flex_none().size(LINK_DOT).rounded(LINK_DOT)
+            .bg(getLinkDotColor({ ui, state: item.state }) ?? c.textSubtle))))
         .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
         .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handlePick({ view, item, query: list.query, cx })), { ui, id });
     }))
@@ -747,7 +869,8 @@ const pickList = ({ view, ui, list }) => {
 };
 
 // The input (round 7 item 14, desk.css .b-input): a framed box across the whole pane, brighter
-// while it has the keyboard; the ❯ lavender while focused. / and @ open their list over it.
+// while it has the keyboard; the ❯ lavender while focused. / @ and # open their list over it, the +
+// at its end the + menu.
 /** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk | null }} params */
 const inputRow = ({ view, ui, m, cleanAsk }) => {
   const { tokens, c } = ui;
@@ -755,9 +878,17 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
   const isFocused = Boolean(box?.isFocused);
   const placeholder = getInputPlaceholder({ label: m.label, cleanAsk });
   const isEmpty = !box || box.input.value() === "";
-  const list = box && !checking() ? readPicker({ view, m }) : null;
+  const isLocal = isLocalAddress(m.id);
+  const folder = isLocal ? readListFolder(m.id) : "";
+  const linksFolder = isLocal ? readLinksFolder(m.id) : "";
+  // The + menu shows instead of the / @ # list; neither on another machine's agent's + (it has none).
+  const isPlusOpen = Boolean(box?.isPlusOpen) && isLocal;
+  const list = box && !checking() && !isPlusOpen ? readPicker({ view, m }) : null;
+  const links = linksFolder ? readCleanList({ trigger: "#", folder: linksFolder }) : null;
   const field = div().relative().flex_1().min_w(0)
-    .when(box !== null, (x) => x.child(Textarea.new(box.input).w_full().text_size(TEXT).text_color(c.text)))
+    .when(box !== null, (x) => x.child(Textarea.new(box.input).w_full().text_size(TEXT).text_color(c.text)
+      .token((/** @type {any} */ ctx) => tokenChip({ ui, ctx, state: links ? readLinkState({ lists: [{ status: "success", value: links }], url: ctx.token.text }) : null }))
+      .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => openToken({ token: e.token, root: folder || null, cx }))))
     // An input paints its own placeholder in the text color, so the row draws it (06 change 57).
     .when(isEmpty, (x) => x.child(div().absolute().top(0).left(0).right(0).truncate().text_color(c.textSubtle).child(placeholder)));
   let frame = h_flex().id(`clean-input-${m.id}`).w_full().min_w(0).items_start().gap(CH)
@@ -765,39 +896,102 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
     .border(1).border_color(isFocused ? c.focusLine : c.border)
     .child(div().flex_none().w(MARK_W).font_weight(600).text_color(isFocused ? c.action : c.textSubtle).child("❯"))
     .child(field)
+    .when(box !== null && isLocal, (x) => x.child(plusButton({ view, ui, m, isOpen: isPlusOpen })))
     .tooltip(COPY.inputLabel(m.label));
   if (box) {
-    frame = frame.on_mouse_down("left", () => box.input.focus());
-    if (list) {
+    frame = frame.on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      box.input.focus();
+      if (box.isPlusOpen) {
+        box.isPlusOpen = false;
+        cx.notify();
+      }
+    });
+    if (isLocal) frame = frame.on_drop((/** @type {{ paths: string[] }} */ { paths }, /** @type {any} */ cx) => attachPaths({ field: box, paths, root: folder || null, cx }));
+    const rows = isPlusOpen ? PLUS_ITEMS.length : list ? list.items.length : 0;
+    if (rows > 0) {
       /** @param {number} step @param {any} cx */
       const move = (step, cx) => {
-        box.pickIndex = (Math.min(box.pickIndex, list.items.length - 1) + step + list.items.length) % list.items.length;
+        if (isPlusOpen) box.menuIndex = (Math.min(box.menuIndex, rows - 1) + step + rows) % rows;
+        else box.pickIndex = (Math.min(box.pickIndex, rows - 1) + step + rows) % rows;
         cx.notify();
       };
       frame = frame.key_context(PICK_CONTEXT)
         .on_action("clean-pick-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => move(-1, cx))
         .on_action("clean-pick-next", (/** @type {any} */ _e, /** @type {any} */ cx) => move(1, cx))
+        .on_action("clean-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAttachFiles({ view, cx }))
         .on_action("clean-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-          const item = list.items[Math.min(box.pickIndex, list.items.length - 1)];
-          if (item) handlePick({ view, item, query: list.query, cx });
+          if (isPlusOpen) {
+            handlePlusPick({ view, item: PLUS_ITEMS[Math.min(box.menuIndex, rows - 1)].value, cx });
+            return;
+          }
+          const item = list?.items[Math.min(box.pickIndex, rows - 1)];
+          if (item && list) handlePick({ view, item, query: list.query, cx });
         })
         .on_action("clean-pick-dismiss", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-          box.dismissed = `${list.query.trigger}${list.query.start}`;
+          if (isPlusOpen) box.isPlusOpen = false;
+          else if (list) box.dismissed = `${list.query.trigger}${list.query.start}`;
           cx.notify();
         });
+    } else if (list) {
+      // A note (the # list loading, failed or empty): ↵ or esc closes it, as New work's; the next ↵ sends.
+      /** @param {any} _e @param {any} cx */
+      const dismiss = (_e, cx) => {
+        box.dismissed = `${list.query.trigger}${list.query.start}`;
+        cx.notify();
+      };
+      frame = frame.key_context(PICK_CONTEXT).on_action("clean-pick-dismiss", dismiss).on_action("clean-pick", dismiss)
+        .on_action("clean-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAttachFiles({ view, cx }));
     } else {
       frame = frame.key_context(INPUT_CONTEXT)
         .on_action("clean-send", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSend({ view, m, cleanAsk, cx }))
         .on_action("clean-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
           box.input.replace("\n");
           cx.notify();
-        });
+        })
+        .on_action("clean-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAttachFiles({ view, cx }));
     }
   }
   return div().relative().flex_none().w_full().px(tokens.space.s5).pt(tokens.space.s3).pb(tokens.space.s4)
     .font_family(ui.mono).text_size(TEXT).line_height(LINE_HEIGHT)
     .child(frame)
-    .when(list !== null, (x) => x.child(pickList({ view, ui, list: /** @type {CleanPicker} */ (list) })));
+    .when(list !== null, (x) => x.child(pickList({ view, ui, list: /** @type {CleanPicker} */ (list) })))
+    .when(isPlusOpen, (x) => x.child(plusMenu({ view, ui })));
+};
+
+// The + at the end of the field (variant A, docs/redesign/spikes/clean-input): a quiet 24px button
+// on the last line; it opens the + menu. Its press keeps the field's own mouse down away.
+/** @param {{ view: any, ui: Ui, m: DeskMember, isOpen: boolean }} params */
+const plusButton = ({ view, ui, m, isOpen }) => div().flex_none().self_end().my(-PLUS_NUDGE).mr(-ui.tokens.space.s3)
+  .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+  .child(iconButton({
+    id: `clean-plus-${m.id}`, ui, iconName: "plus", size: "sm", isPressed: isOpen, tooltip: `${COPY.add}  ⌘O`,
+    onClick: (/** @type {any} */ cx) => {
+      const box = view.cleanIn;
+      box.isPlusOpen = !box.isPlusOpen;
+      box.menuIndex = 0;
+      box.input.focus();
+      cx.notify();
+    },
+  }));
+
+// The + menu over the input's right end: Image or file… (⌘O) and PR or issue (#), the picked row lit.
+/** @param {{ view: any, ui: Ui }} params */
+const plusMenu = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const picked = Math.min(view.cleanIn.menuIndex, PLUS_ITEMS.length - 1);
+  return v_flex().id("clean-plus-menu").absolute().bottom_full().right(tokens.space.s5).w(PLUS_W).mb(tokens.space.s2)
+    .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .children(PLUS_ITEMS.map((item, index) => {
+      const id = `clean-plus-${item.value}`;
+      return trackHover(div().id(id).relative().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+        .child(hoverLayer({ id: `${id}-hover`, ui, isOn: index === picked || isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
+        .child(h_flex().relative().size_full().items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
+          .child(icon({ name: item.icon, size: tokens.size.icon, color: c.textMuted }))
+          .child(div().flex_1().text_color(c.text).child(COPY.plus[item.value]))
+          .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(item.hint)))
+        .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handlePlusPick({ view, item: item.value, cx })), { ui, id });
+    }));
 };
 
 // omnia.desk.focusInput names this copy's member (a switch to Clean, io/mode.js): the input takes
@@ -889,12 +1083,20 @@ export const init = ({ view, cx }) => {
   // A request made just before this copy came (the conductor wrote a Grid island) still counts.
   view.cleanIn = {
     input, id: null, drafts: {}, pending: {}, isFocused: false, focusAt: Date.now() - askAt < FOCUS_FRESH_MS ? 0 : askAt,
-    // The / @ list: the row picked, the word whose list esc closed, the word last seen.
+    // The / @ # list: the row picked, the word whose list esc closed, the word last seen.
     pickIndex: 0, dismissed: null, lastQuery: null,
+    // A prompt field (parts/promptField.js): pasted images' folder and last number, the text before
+    // the last change; the + menu and its picked row.
+    imageDir: null, lastImageNumber: 0, lastValue: "", isPlusOpen: false, menuIndex: 0,
   };
   view.cleanAsk = { handle: cx.focus_handle() };
   cx.bind_keys(INPUT_KEYS);
+  sweepImageFolders();
   input.on("change", (_e, cx) => handleInputChange({ view, cx }));
+  // A paste with no text: the clipboard's image, for an agent on this computer.
+  input.on("paste_other", (_e, cx) => {
+    if (isLocalAddress(view.cleanIn.id)) attachPastedImage({ field: view.cleanIn, cx });
+  });
   input.on("focus", (_e, cx) => {
     view.cleanIn.isFocused = true;
     cx.notify();

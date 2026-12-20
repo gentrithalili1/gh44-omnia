@@ -29,9 +29,11 @@ import { timeAsync } from "./perf.js";
 /** @typedef {import("../model/changes.js").ChangesRead} ChangesRead */
 /** @typedef {import("../model/changes.js").ChangeGroup} ChangeGroup */
 
-// How often the watcher looks: often while Changes shows, slowly for the badge only.
+// How often the watcher looks: often while Changes shows, slowly for the tab row's badge only
+// (round 5: a git script every 15 s for a badge did not earn its place). Opening Changes or
+// showing another team reads at once.
 const OPEN_EVERY_MS = 3_000;
-const CLOSED_EVERY_MS = 15_000;
+const CLOSED_EVERY_MS = 60_000;
 // How often it checks the shown team and the send queue between reads.
 const TICK_MS = 500;
 const SCRIPT_TIMEOUT_MS = 10_000;

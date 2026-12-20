@@ -21,7 +21,7 @@ import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
 import { readTabs } from "../io/tabs.js";
-import { putOnStage } from "../io/stage.js";
+import { focusMember } from "../io/nav.js";
 import { readTails, TAIL_READ_MS } from "../io/tails.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -111,7 +111,7 @@ const tile = ({ view, ui, m, world, orientation }) => {
       .when(n > 0, (el) => el.child(linesBlock({ ui, lines: readLines({ view, m, n }), orientation }))))
     .tooltip(`Show ${m.label} on the stage`)
     .on_click((_e, cx) => {
-      putOnStage({ id: m.id });
+      focusMember({ id: m.id });
       cx.notify();
     }), { ui, id });
 };

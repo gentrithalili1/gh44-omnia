@@ -27,6 +27,8 @@ import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleA
 import { syncCanvas } from "../io/canvas.js";
 import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
+import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
+import { STEP } from "../model/nav.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -184,6 +186,18 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "cycleLayout":
       cycleActiveLayout();
+      return;
+    // Slice 3.3: team navigation (io/nav.js).
+    case "memberPrev":
+    case "memberNext":
+      stepMember({ dir: name === "memberNext" ? STEP.next : STEP.prev });
+      return;
+    case "rowPrev":
+    case "rowNext":
+      stepRow({ dir: name === "rowNext" ? STEP.next : STEP.prev });
+      return;
+    case "attention":
+      jumpAttention();
       return;
     case "new":
       openNewWork(parseNewWorkValue(value));

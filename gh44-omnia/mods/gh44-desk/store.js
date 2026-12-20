@@ -53,6 +53,9 @@ export const STORE = {
   rightOpened: { key: "omnia.desk.rightOpened", initial: 0 },
   // The agent the stage block showed when the empty desk hid it (io/canvas.js): a real address
   stageAgent: { key: "omnia.desk.stageAgent", initial: null },
+  // Slice 3.3: a click on the member already on the stage asks its clean input for the keyboard
+  // (parts/clean.js focuses it when this changes, slice 4.2): { id, at } | null
+  focusInput: { key: "omnia.desk.focusInput", initial: null },
   // New work (slice 6.1): the lead the open dialog offers "a child of" for: address | null
   nwLead: { key: "omnia.desk.nwLead", initial: null },
   // The open New work dialog's overlay id, so a second open replaces it: string | null

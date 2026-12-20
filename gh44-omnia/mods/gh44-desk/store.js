@@ -64,6 +64,8 @@ export const STORE = {
   // Slice 2.2: the demo world's seen map, kept apart from the live one (demo ids can match real
   // addresses): { [address]: turn }, null for the comp's start (model/demo.js getDemoSeen)
   seenDemo: { key: "omnia.desk.seenDemo", initial: null },
+  // Slice 5.2: the shown team's task doc as last read (io/task.js, run by the tab row): { name, version, value } | null
+  task: { key: "omnia.desk.task", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

@@ -5,6 +5,7 @@ import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeTabWithUndo } from "../io/tabs.js";
 import { NEW_WORK_SCENES } from "./newWorkScenes.js";
+import { RIGHT_SCENES } from "./rightScenes.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -129,4 +130,5 @@ export const SCENES = {
   "sidebar-status": sidebarStatus,
   "sidebar-status-light": sidebarStatus,
   ...NEW_WORK_SCENES,
+  ...RIGHT_SCENES,
 };

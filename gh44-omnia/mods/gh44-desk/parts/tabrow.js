@@ -22,6 +22,7 @@ import { readWorld, isDemo } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
+import { startTaskWatch, readTask } from "../io/task.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { SCENES } from "./scenes.js";
@@ -34,15 +35,16 @@ const LAYOUT_NAMES = { stage: "Stage", grid: "Grid", focus: "Focus" };
 // ⌘1 … ⌘9 reach the first nine tabs.
 const NUMBERED_TABS = 9;
 
-// The shown team's task and change groups for the badges. Their docs arrive in slices 5.1 and 5.3;
-// until then only the demo world has them (the comp's D.tasks and D.changes by omnia.task).
+// The shown team's task and change groups for the badges. The task is the watched doc (io/task.js,
+// slice 5.2); change groups arrive in slice 5.3, until then only the demo world has them.
 /** @param {{ world: import("../model/world.js").DeskWorld, root: string | null }} params */
 const readBadgeInput = ({ world, root }) => {
-  if (!isDemo() || !root) return { task: null, groups: null };
+  const shownTask = readTask({ root: getMember({ world, id: root }) });
+  const task = /** @type {any} */ (shownTask.status === "ready" ? shownTask.doc : null);
+  if (!isDemo() || !root) return { task, groups: null };
   const taskId = getMember({ world, id: root })?.labels?.["omnia.task"] ?? null;
-  const tasks = /** @type {Record<string, any>} */ (DEMO_SHARED.tasks ?? {});
   const changes = /** @type {Record<string, any[]>} */ (DEMO_SHARED.changes ?? {});
-  return { task: taskId ? tasks[taskId] ?? null : null, groups: taskId ? changes[taskId] ?? null : null };
+  return { task, groups: taskId ? changes[taskId] ?? null : null };
 };
 
 // A tab's × (desk.css .tab .x): 24px, a 12px icon, shown while the tab is hovered or selected.
@@ -132,6 +134,7 @@ export const render = ({ view, ui }) => {
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ cx }) => {
   startQuietTracker({ cx });
+  startTaskWatch({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
 };
 

@@ -8,11 +8,14 @@
 // 20px band between the stage and the tiles carries guide lines from the lead's glyph to each
 // child's tile (model/tiles.js getGuideSegments). Hovering an owner in the right island
 // (omnia.desk.hl) rings its tile in lavender and lights its guide lines (desk.css .tile.hl, A11).
+// A tile that waits on a permission carries Allow once and Deny (slice 3.5, desk.js .t-act): the
+// key its dialog shows goes to its terminal (io/answer.js), and an open decision it raised in the
+// team's task doc is recorded as answered by you.
 // props().empty draws the empty desk ("No tabs open", slice 1.3) in its own block.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, checking } from "herdr";
-import { tag, trackHover, isHovered, ringLayer } from "../ui/kit.js";
+import { tag, trackHover, isHovered, ringLayer, button } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { emptyState } from "./stub.js";
@@ -21,12 +24,18 @@ import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
 import { getActiveTab, getStageMember as getTabStageMember } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getWaitText, isAttention } from "../model/states.js";
-import { DEMO_SHARED } from "../model/demo.js";
+import { getPendingAsk, getDemoAsk } from "../model/permission.js";
+import { readTaskDoc } from "../model/taskDoc.js";
+import { getMember } from "../model/world.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
 import { readTabs } from "../io/tabs.js";
 import { focusMember } from "../io/nav.js";
 import { readTails, TAIL_READ_MS } from "../io/tails.js";
+import { readDemoSession } from "../io/ask.js";
+import { answerMember } from "../io/answer.js";
+import { readTask } from "../io/task.js";
+import { showToast } from "../io/toasts.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -109,7 +118,7 @@ const guideBand = ({ ui, count, orientation, hlIndex }) => {
 // A member's last lines: the comp's session in demo mode, else its screen as last read.
 /** @param {{ view: any, m: DeskMember, n: number }} params */
 const readLines = ({ view, m, n }) => {
-  if (isDemo()) return getSessionLines({ entries: /** @type {any} */ (DEMO_SHARED.sessions)[m.id], n });
+  if (isDemo()) return getSessionLines({ entries: readDemoSession(m.id), n });
   return getTailLines({ text: view.tails?.[m.id] ?? "", n, isWorking: m.state === "working" });
 };
 
@@ -137,8 +146,48 @@ const linesBlock = ({ ui, lines, orientation }) => {
         .child(line.text || " "))));
 };
 
-/** @param {{ view: any, ui: Ui, m: DeskMember, world: DeskWorld, orientation: "strip" | "column", isHl: boolean }} params */
-const tile = ({ view, ui, m, world, orientation, isHl }) => {
+// The permission a member waits on: the comp's ask in demo mode, else hc's status with the screen
+// the tiles last read (model/permission.js, the same ask Overview, Peek and clean mode answer).
+/** @param {{ view: any, m: DeskMember }} params */
+const readAsk = ({ view, m }) => {
+  if (m.state !== "needs") return null;
+  if (isDemo()) return getDemoAsk(readDemoSession(m.id));
+  return getPendingAsk({ status: m, screen: view.tails?.[m.id] ?? null });
+};
+
+/** @typedef {{ docName: string | null, decisions: import("../model/taskDoc.js").TaskDecision[] }} TileTask */
+
+// Allow once or Deny, then the comp's toast (desk.js answer()). An open decision the member raised
+// in the task doc is recorded with the answer (as Overview's Needs you does).
+/** @param {{ m: DeskMember, choice: "once" | "deny", task: TileTask, cx: any }} params */
+const handleAnswer = ({ m, choice, task, cx }) => {
+  cx.stop_propagation();
+  const decision = task.decisions.find((d) => d.state === "open" && d.from === m.id)?.q ?? null;
+  cx.spawn(async (/** @type {any} */ acx) => {
+    const outcome = await answerMember({ terminal: m.id, choice, docName: task.docName, decision, cx: acx });
+    switch (outcome.status) {
+      case "sent":
+        showToast({ text: `Sent ${outcome.key} to ${m.label} (hc keys, same terminal).` });
+        return;
+      case "failed":
+        showToast({ text: `Could not answer ${m.label}: ${outcome.reason}` });
+        return;
+      default:
+        throw new Error(`unknown answer outcome: ${/** @type {any} */ (outcome).status}`);
+    }
+  });
+};
+
+// desk.css .tile .t-act: small buttons 6px under the lines. A click between them is not a tile
+// click (desk.js: [data-tile] ignores clicks inside .t-act).
+/** @param {{ ui: Ui, m: DeskMember, task: TileTask }} params */
+const answerRow = ({ ui, m, task }) => h_flex().id(`tile-${m.id}-act`).flex_none().mt(ui.tokens.space.s3).gap(ui.tokens.space.s2)
+  .on_click((_e, cx) => cx.stop_propagation())
+  .child(button({ id: `tile-${m.id}-once`, ui, label: "Allow once", variant: "primary", size: "sm", onClick: (cx) => handleAnswer({ m, choice: "once", task, cx }) }))
+  .child(button({ id: `tile-${m.id}-deny`, ui, label: "Deny", variant: "ghost", size: "sm", onClick: (cx) => handleAnswer({ m, choice: "deny", task, cx }) }));
+
+/** @param {{ view: any, ui: Ui, m: DeskMember, world: DeskWorld, orientation: "strip" | "column", isHl: boolean, task: TileTask }} params */
+const tile = ({ view, ui, m, world, orientation, isHl, task }) => {
   const { tokens, c } = ui;
   const id = `tile-${m.id}`;
   const isHover = isHovered({ ui, id });
@@ -165,7 +214,8 @@ const tile = ({ view, ui, m, world, orientation, isHl }) => {
         .child(div().flex_1().min_w(tokens.space.s3))
         .child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(getWaitText({ since: m.since, now: world.now }))))
       .child(noteLine({ ui, m, world }))
-      .when(n > 0, (el) => el.child(linesBlock({ ui, lines: readLines({ view, m, n }), orientation }))))
+      .when(n > 0, (el) => el.child(linesBlock({ ui, lines: readLines({ view, m, n }), orientation })))
+      .when(readAsk({ view, m }) !== null, (el) => el.child(answerRow({ ui, m, task }))))
     // A hovered owner in the right island (desk.css .tile.hl: the lavender line plus a 1px ring).
     .child(ringLayer({ id: `${id}-hl`, ui, isOn: isHl, radius }))
     .tooltip(`Show ${m.label} on the stage`)
@@ -192,7 +242,12 @@ export const render = ({ view, ui }) => {
   const orientation = getTileOrientation({ isRightOpen: isRightOpen(readStore("right")) });
   const members = team?.members ?? [];
   const hl = readStore("hl");
-  const tiles = members.map((m) => tile({ view, ui, m, world, orientation, isHl: m.id === hl }));
+  const shown = team ? readTask({ root: getMember({ world, id: team.root }) }) : { status: "none" };
+  /** @type {TileTask} */
+  const task = shown.status === "ready"
+    ? { docName: shown.name, decisions: readTaskDoc(shown.doc)?.decisions ?? [] }
+    : { docName: null, decisions: [] };
+  const tiles = members.map((m) => tile({ view, ui, m, world, orientation, isHl: m.id === hl, task }));
   // Linked: the guide band takes the place of the 8px gap (8 + 12px, model/deskLayout.js).
   const band = team?.isLinked && members.length > 0
     ? guideBand({ ui, count: members.length, orientation, hlIndex: members.findIndex((m) => m.id === hl) })

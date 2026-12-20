@@ -5,6 +5,7 @@ import { terminals, agents, spaces, panes, shared, checking } from "herdr";
 import { getDeskWorld } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
+import { withDemoAnswers } from "../model/permission.js";
 import { readStore } from "./shared.js";
 
 // gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
@@ -18,7 +19,8 @@ export const isDemo = () => checking() || readStore("demo") === true;
 export const readInput = () => {
   const now = Date.now();
   // Agents started with New work in demo mode join the demo world (slice 6.1).
-  if (isDemo()) return withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") });
+  // Permissions answered in demo mode play out there (slice 3.5).
+  if (isDemo()) return withDemoAnswers({ input: withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") }), answers: /** @type {any} */ (readStore("answerDemo")) });
   return {
     terminals: /** @type {any} */ (terminals() ?? []),
     agents: /** @type {any} */ (agents() ?? []),

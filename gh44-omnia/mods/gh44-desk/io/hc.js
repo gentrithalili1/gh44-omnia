@@ -5,9 +5,6 @@ import { exec, hc, checking } from "herdr";
 
 /** @typedef {{ code?: number | null, stdout?: string | null, stderr?: string | null }} ExecResult */
 
-// Permission answers Claude Code's menu takes (03 §2.3): 1 allow once, 2 allow for the session, 3 deny.
-export const PERMISSION_KEYS = { once: "1", session: "2", deny: "3" };
-
 let nextId = 1;
 
 /** @param {string} what @param {ExecResult} result */
@@ -70,11 +67,3 @@ export const readMany = async ({ terminals, lines }) => {
 
 /** @param {{ terminal: string }} params */
 export const interrupt = ({ terminal }) => runHc(["interrupt", terminal]);
-
-// Answer a Claude Code permission prompt with its menu key.
-/** @param {{ terminal: string, choice: keyof typeof PERMISSION_KEYS }} params */
-export const answerPermission = ({ terminal, choice }) => {
-  const key = PERMISSION_KEYS[choice];
-  if (!key) throw new Error(`unknown permission answer: ${choice}`);
-  return keys({ terminal, keys: [key] });
-};

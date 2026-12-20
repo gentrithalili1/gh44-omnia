@@ -3,7 +3,8 @@
 // answer is recorded there as decided by you (updateTaskDoc, compare-and-set). Demo mode sends
 // nothing: demo addresses are the comp's ids. Returns an outcome; the part picks the toast. Thin.
 import { checking } from "herdr";
-import { PERMISSION_KEYS, answerPermission, rpc } from "./hc.js";
+import { rpc } from "./hc.js";
+import { sendPermissionAnswer } from "./ask.js";
 import { updateTaskDoc, OWNER_YOU } from "../model/taskDoc.js";
 import { ANSWER_WORDS } from "../model/overview.js";
 import { isDemo } from "./live.js";
@@ -21,13 +22,11 @@ const RETRY_PAUSE_MS = 40;
  * @returns {Promise<AnswerOutcome>}
  */
 export const answerMember = async ({ terminal, choice, docName = null, decision = null, cx }) => {
-  const key = PERMISSION_KEYS[choice];
+  // The key the member's dialog shows for the answer (slice 3.5, io/ask.js); demo mode records it only.
+  const sent = await sendPermissionAnswer({ terminal, choice });
+  if (sent.status === "failed") return { status: "failed", key: sent.key, reason: sent.reason };
+  const { key } = sent;
   if (isDemo() || checking()) return { status: "sent", key, isRecorded: false };
-  try {
-    await answerPermission({ terminal, choice });
-  } catch (error) {
-    return { status: "failed", key, reason: error instanceof Error ? error.message : String(error) };
-  }
   if (!docName || !decision) return { status: "sent", key, isRecorded: false };
   try {
     await updateTaskDoc({

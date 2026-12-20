@@ -86,6 +86,8 @@ export const STORE = {
   sideFlips: { key: "omnia.desk.sideFlips", initial: 0 },
   // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
+  // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)
+  answerDemo: { key: "omnia.desk.answerDemo", initial: {} },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

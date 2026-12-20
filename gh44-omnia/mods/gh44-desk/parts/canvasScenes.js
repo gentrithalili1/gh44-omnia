@@ -1,13 +1,15 @@
 // Render-check scenes of the canvas (slice 3.4), spread into parts/scenes.js. All on the demo world:
 // Omnia redesign's team on the Stage layout with the lead on the stage, so guide lines tie its four
-// children's tiles to it, and a hovered owner (omnia.desk.hl) lit on its tile or island.
+// children's tiles to it, and a hovered owner (omnia.desk.hl) lit on its tile or island. Slice 3.5:
+// 2 · clean-view's tile waits on a permission with Allow once and Deny, and after each answer.
 import { openTeam } from "../model/tabs.js";
+import { pushToast } from "../model/toasts.js";
 import { getStoreDefault } from "../store.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
-/** @param {SceneTools & { isRightOpen: boolean, hl?: string | null }} params */
-const showLead = ({ run, writeStore, isRightOpen, hl = null }) => {
+/** @param {SceneTools & { isRightOpen: boolean, hl?: string | null, answers?: Record<string, unknown> }} params */
+const showLead = ({ run, writeStore, isRightOpen, hl = null, answers = {} }) => {
   writeStore({ name: "collapsed", value: false });
   writeStore({ name: "right", value: isRightOpen ? "overview" : "closed" });
   run("layout.select", { stack: "side", child: "sidebar" });
@@ -19,6 +21,7 @@ const showLead = ({ run, writeStore, isRightOpen, hl = null }) => {
   writeStore({ name: "active", value: "team:t41" });
   writeStore({ name: "toasts", value: [] });
   writeStore({ name: "hl", value: hl });
+  writeStore({ name: "answerDemo", value: answers });
 };
 
 // Under the stage (right island open): a line drops from the lead's glyph and branches to each tile.
@@ -41,6 +44,23 @@ const ownerHlColumn = (tools) => showLead({ ...tools, isRightOpen: false, hl: "t
 /** @param {SceneTools} tools */
 const ownerHlStage = (tools) => showLead({ ...tools, isRightOpen: true, hl: "t41" });
 
+// 2 · clean-view waits on Bash: its tile carries Allow once and Deny (strip: under the note).
+/** @param {SceneTools} tools */
+const tilePermission = (tools) => showLead({ ...tools, isRightOpen: true });
+
+// The same beside the stage (column: the buttons under its last lines).
+/** @param {SceneTools} tools */
+const tilePermissionColumn = (tools) => showLead({ ...tools, isRightOpen: false });
+
+// After Allow once (demo mode plays session.js answer()): the tile works again, the comp's toast.
+/** @param {SceneTools & { choice: "once" | "deny" }} params */
+const tileAnswered = ({ choice, ...tools }) => {
+  const now = Date.now();
+  showLead({ ...tools, isRightOpen: false, answers: { t43: { choice, at: now } } });
+  const key = choice === "deny" ? "3" : "1";
+  tools.writeStore({ name: "toasts", value: pushToast({ id: `toast-scene-${now}`, text: `Sent ${key} to 2 · clean-view (hc keys, same terminal).`, now }) });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const CANVAS_SCENES = {
   "guides-strip": guidesStrip,
@@ -51,4 +71,10 @@ export const CANVAS_SCENES = {
   "owner-hl-light": ownerHl,
   "owner-hl-column": ownerHlColumn,
   "owner-hl-stage": ownerHlStage,
+  "tile-permission": tilePermission,
+  "tile-permission-light": tilePermission,
+  "tile-permission-column": tilePermissionColumn,
+  "tile-permission-column-light": tilePermissionColumn,
+  "tile-permission-allowed": (tools) => tileAnswered({ ...tools, choice: "once" }),
+  "tile-permission-denied": (tools) => tileAnswered({ ...tools, choice: "deny" }),
 };

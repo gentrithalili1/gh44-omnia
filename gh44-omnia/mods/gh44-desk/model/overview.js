@@ -8,13 +8,13 @@
 // ("9 min ago", "Dec 17", "6m") and pass through as they are.
 import { getWaitText, STATE_WORDS } from "./states.js";
 import { readTaskDoc, OWNER_YOU } from "./taskDoc.js";
+import { getPendingAsk } from "./permission.js";
 import { MINUTE_MS, HOUR_MS, DAY_MS } from "../lib/omnia/time.js";
 
 // Recent activity shows the newest this many entries.
 export const ACTIVITY_SHOWN = 20;
 // Reasons that make a member a Needs you entry (model/states.js REASONS).
 const NEEDS_REASONS = ["Permission", "Question"];
-const PERMISSION = "Permission";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
 // A child's report as omnia-alert types it into its lead: [omnia] child <name> (<address>) <state>: <result>
@@ -106,7 +106,8 @@ const whoText = ({ id, byId, lead }) => {
 const isWaitingOnYou = (/** @type {DeskMember} */ m) => m.state === "needs" && NEEDS_REASONS.includes(m.reason ?? "");
 
 /** @param {DeskMember | null | undefined} m */
-const canAnswer = (m) => Boolean(m) && m?.state === "needs" && m?.reason === PERMISSION;
+// The same ask the tiles answer (model/permission.js, slice 3.5).
+const canAnswer = (m) => Boolean(m) && getPendingAsk({ status: m }) !== null;
 
 // Needs you: the doc's open decisions, then each member waiting on a permission or a question that
 // no open decision already names.

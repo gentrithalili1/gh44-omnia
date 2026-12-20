@@ -7,6 +7,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, checking } from "herdr";
 import { DEMO_SHARED } from "../model/demo.js";
 import { getTermEntries } from "../model/term.js";
+import { readDemoSession } from "../io/ask.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/term.js").TermEntry} TermEntry */
@@ -60,7 +61,8 @@ export const render = ({ ui }) => {
   const { tokens, c } = ui;
   const sessions = /** @type {Record<string, any[]>} */ (DEMO_SHARED.sessions ?? {});
   const member = props()?.member ?? (checking() ? Object.keys(sessions)[0] : null);
-  const entries = getTermEntries(sessions[String(member ?? "")] ?? []);
+  // After a permission answer, the session as it plays out (slice 3.5).
+  const entries = getTermEntries(readDemoSession(String(member ?? "")));
   // Scrolled to the end (renderTerminal sets scrollTop to scrollHeight): the entries hang from the
   // bottom of a clipping box, so the oldest are cut at the top (GPUI: absolute bottom(0) column).
   // At least the box's height, so a short session starts at the top as a terminal's does.

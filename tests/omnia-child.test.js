@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 const BIN = fileURLToPath(new URL("../gh44-omnia/bin/", import.meta.url));
 
 // hc stub: `get` prints the lead with the labels in $HOME/labels/<t>, `label` writes them and logs
-// the call, `run` logs its arguments and starts t9, `ls` shows no live terminals.
+// the call, `run` logs its arguments and starts t9, `ls` shows no live terminals, `connect` answers
+// a core call with the layout document in $HOME/doc.json (none: an error).
 const HC_STUB = `#!/usr/bin/env bash
 case $1 in
   ls) echo '{"terminals":[]}' ;;
@@ -24,14 +25,20 @@ case $1 in
     done ;;
   run) shift; printf 'run\\t%s\\n' "$*" >> "$HOME/calls.log"; echo '{"address":"t9"}' ;;
   send) printf 'send\\t%s\\t%s\\n' "$2" "$3" >> "$HOME/calls.log" ;;
+  connect)
+    cat > /dev/null
+    if [ -f "$HOME/doc.json" ]; then jq -c '{jsonrpc: "2.0", id: 1, result: {version: 1, value: .}}' "$HOME/doc.json"
+    else echo '{"jsonrpc":"2.0","id":1,"error":{"message":"no doc"}}'; fi ;;
 esac
 `;
 
 // herdr-app stub: the lead t1 and child t9 share one tab; `do` logs the command. PANE_RENAME_FAILS
-// makes pane.rename fail.
+// makes pane.rename fail. LEAD_IN_CLEAN: t1 shows its Clean view, so its terminal is not listed.
 const HERDR_STUB = `#!/usr/bin/env bash
 case $1 in
-  ls) echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}' ;;
+  ls)
+    if [ -n "\${LEAD_IN_CLEAN:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
+    else echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'; fi ;;
   do)
     shift; printf 'do\\t%s\\n' "$*" >> "$HOME/calls.log"
     [ "$1" = pane.rename ] && [ -n "\${PANE_RENAME_FAILS:-}" ] && exit 1
@@ -136,4 +143,32 @@ test("--help names the --label option, so Desk can tell an install that has it",
   const r = runChild({ home, args: ["--help"] });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /--label <k=v>/);
+});
+
+// The layout document while t1 shows Clean in tab tb2 of space sp2 (omnia-pane clean: its block id
+// kept, a gh44-desk slot in its terminal's place); another tab holds a plain terminal.
+const CLEAN_DOC = {
+  spaces: [
+    { id: "sp1", tabs: [{ id: "tb1", root: { id: "adopt:p:t5", type: "block", content: { terminal: "t5" } } }] },
+    { id: "sp2", tabs: [{ id: "tb2", root: { type: "column", children: [
+      { id: "adopt:p:t1", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t1", slot: true } } },
+    ] } }] },
+  ],
+};
+
+test("a lead shown in Clean is found by its slot: the child opens in the lead's space and tab", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "doc.json"), JSON.stringify(CLEAN_DOC));
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_IN_CLEAN: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "t9\n");
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label herdr.space=sp2 --label herdr.tab=tb2"), run);
+});
+
+test("a lead with no pane and no slot is not in the Herdr window", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_IN_CLEAN: "1" } });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "omnia-child: t1 is not in the Herdr window\n");
 });

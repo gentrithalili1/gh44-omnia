@@ -76,6 +76,15 @@ is_first=true
 # No --outlive-parent: hc ends the child when its lead's program ends.
 read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
   'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
+# A lead shown in Clean has no terminal pane (omnia-pane clean parks its terminal, so herdr-app ls
+# leaves it out): its slot in hc core's herdr-app layout document names it (a gh44-desk block,
+# props.member, id adopt:p:<lead> or omnia-slot:<lead>), in the same space and tab.
+if [ -z "$space" ]; then
+  read -r space tab <<< "$(jq -nc '{jsonrpc: "2.0", id: 1, method: "doc.get", params: {name: "herdr-app"}}' | hc connect | head -1 \
+    | jq -r --arg p "$parent" 'first(.result.value.spaces[] as $s | $s.tabs[] as $t | $t.root | .. | objects
+      | select(.type? == "block" and .content.mod? == "gh44-desk" and .content.props.slot? == true and .content.props.member? == $p)
+      | "\($s.id) \($t.id)") // ""' 2> /dev/null || true)"
+fi
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
 
 # Its number under this lead: 1, 2, 3..., never reused. The lead's omnia.children label counts the

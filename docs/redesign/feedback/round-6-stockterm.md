@@ -49,4 +49,4 @@ Gentrit's rule: Terminal mode is stock, with no changes at all. The lead approve
 4. Desk's Clean mode is untouched: it draws the transcript itself (`io/transcript.js`, `model/clean.js`) and never uses this mod.
 5. Undo: `claude plugin enable gh44-agent-session@gh44-omnia --scope user`.
 
-Open question for Gentrit: should "stock" also mean Herdr's default terminal palette (not `gh44-dark`) in Desk's Terminal mode? Today Desk's theme sets the window and the terminal colors together.
+Decision (Gentrit, Dec 20): Terminal mode keeps the gh44 theme (`gh44-dark`/`gh44-light`, terminal palette and padding included). "Stock" means nothing redraws the Claude Code content; the theme is a Herdr setting, not a change to the content.

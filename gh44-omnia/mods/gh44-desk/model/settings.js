@@ -109,7 +109,7 @@ export const KEYBOARD_ROWS = [
   ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"],
   ["⌘⇧O ⌘⇧G", "Overview / Changes"],
   ["⌘⇧A", "Open the oldest wait, then the next"],
-  ["⌘D ⌘⇧D", "Split the stage's pane right / down (Herdr)"],
+  ["⌘D ⌘⇧D", "Split the pane right / down; in a team tab, New sub agent"],
   ["⌘, ⌘⌥,", "Herdr settings / Desk settings"],
   ["⌘B", "Collapse the sidebar"],
   ["⌥1 – ⌥9", "Agents view: by space, by status, custom views"],

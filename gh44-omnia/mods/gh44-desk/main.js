@@ -15,6 +15,7 @@ import { timeRender } from "./io/perf.js";
 
 const UNKNOWN_PART = "unknown";
 const PANE_HEAD_PART = "panehead";
+const MENU_PART = "menu";
 // What Herdr sends a focusable mod copy that gets the keyboard (herdr.d.ts nextCommand).
 const HERDR_FOCUS = "focus";
 
@@ -25,7 +26,8 @@ export default class Desk extends View {
     this.isCheck = checking();
     // A pane header copy (the tab block's `pane.header`, round 6) gets only { pane, terminal }: the
     // layout gives it no part, so its props stay one level shallower (16 deep, the `run` limit).
-    const requested = typeof p.part === "string" ? p.part : typeof p.pane === "string" ? PANE_HEAD_PART : null;
+    // Herdr's right-click on a terminal (the layout's terminal_menu, round 8) gets { tab: "pane", target }.
+    const requested = typeof p.part === "string" ? p.part : typeof p.pane === "string" ? PANE_HEAD_PART : p.tab === "pane" && p.target ? MENU_PART : null;
     this.part = requested !== null && requested in PARTS ? requested : UNKNOWN_PART;
     this.requestedPart = requested;
     this.pointer = createPointer();

@@ -1,17 +1,17 @@
 // A sidebar menu (slice 2.5, 04 ★2; desk.js showMenu, desk.css .menu): the row, terminal and group
-// menus as a popup overlay of gh44-desk ({ part: "menu", menuKey, ports, facts, closed }), opened by
-// io/rowActions.js openRowMenu at the pointer on a right-click, or under the keyboard's row
-// (⇧F10). Items have an icon, a label, a kbd hint, a radio check and a danger style; disabled ones
-// are skipped by ↑↓.
+// menus, and a terminal pane's (round 8: its head's ⋯ and Herdr's right-click), as a popup overlay
+// of gh44-desk ({ part: "menu", menuKey, ports, facts, closed }), opened by io/rowActions.js
+// openRowMenu at the pointer on a right-click, or under the keyboard's row (⇧F10). Items have an
+// icon, a label, a kbd hint, a radio check and a danger style; disabled ones are skipped by ↑↓.
 // ↑↓ wrap, Home and End jump, ↵ or space picks, esc closes. The panel pops in (A5). A pick closes
 // the menu and goes back through the request queue (io/rowActions.js queueRowAction); Copy session
 // id and Open localhost run here, where the clipboard and the browser want a live call.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
-import { getFirstIndex, stepMenu, ROW_TOASTS } from "../model/menus.js";
+import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS } from "../model/menus.js";
 import { readWorld, isDemo } from "../io/live.js";
-import { readMenuItems, queueRowAction, forgetRowMenu, readSession } from "../io/rowActions.js";
+import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
@@ -52,6 +52,14 @@ const CHECK_KEY = () => `agent:${readWorld().members[0]?.id ?? ""}`;
 export const init = ({ view, cx }) => {
   if (view.part !== "menu" && !checking()) return;
   const p = props() ?? {};
+  // Herdr's right-click menu on a terminal (gh44-desk.json terminal_menu, round 8) opens at Herdr's
+  // fixed size: it hands over to the pane menu, sized to its items, at the same pointer.
+  if (!checking() && typeof p.menuKey !== "string" && typeof p.target?.pane === "string" && typeof p.target?.terminal === "string") {
+    view.isMenuRelay = true;
+    if (typeof p.overlay === "string") closeOverlay(p.overlay);
+    openRowMenu({ menuKey: getPaneMenuKey({ pane: p.target.pane, terminal: p.target.terminal }), spot: null });
+    return;
+  }
   const menuKey = typeof p.menuKey === "string" ? p.menuKey : CHECK_KEY();
   const ports = Array.isArray(p.ports) ? p.ports.filter((x) => typeof x === "number") : [];
   const facts = p.facts && typeof p.facts === "object" ? { isRepo: p.facts.isRepo === true, isLinked: p.facts.isLinked === true } : null;
@@ -191,6 +199,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
 
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
+  if (view.isMenuRelay) return div();
   const { tokens, c } = ui;
   const menu = stateOf(view);
   const menuKey = menu?.menuKey ?? CHECK_KEY();

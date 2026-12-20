@@ -4,7 +4,7 @@
 // steps parts/menu.js draws them with and the agent sets Close and Mark all seen act on. Each item
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
-import { getTeam } from "./team.js";
+import { getTeam, isLead } from "./team.js";
 import { isMerged, LENS } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
 import { VIEW_COPY } from "./views.js";
@@ -74,6 +74,16 @@ export const MENU_COPY = {
   removeRules: (n) => (n > 1 ? `Remove its ${n} rules` : "Remove the rule"),
   editViewItem: "Edit view…",
   hideRest: "Hide teams in no section",
+  // Round 8: the pane menu, Herdr's own (mods/menu) with Desk's New sub agent… in a team tab.
+  splitRight: "Split right",
+  splitDown: "Split down",
+  newSubAgent: "New sub agent…",
+  zoom: "Zoom",
+  rightClicksToPane: "Send right-clicks to pane",
+  rightClicksToMenu: "Use Herdr right-click menu",
+  /** @param {string} name */
+  sendBack: (name) => `Send back to ${name}`,
+  closePane: "Close pane",
 };
 
 /**
@@ -109,8 +119,8 @@ export const ROW_TOASTS = {
   noSession: "This agent has no session id yet.",
 };
 
-// The keys the actions answer to (comp kbd hints).
-const KBD = { rename: "F2", stop: "ctrl+c" };
+// The keys the actions answer to (comp kbd hints; the splits are gh44-desk.keys.json's).
+const KBD = { rename: "F2", stop: "ctrl+c", splitRight: "⌘D", splitDown: "⌘⇧D" };
 
 // A Stop does nothing to an agent that is not working (desk.js: disabled when done or idle).
 const STOPPED_STATES = ["done", "idle"];
@@ -185,6 +195,64 @@ export const getTermMenu = ({ terminal, ports, canOpen = true, canRename = false
   );
   return items;
 };
+
+// Round 8: the lead a pane's split becomes "New sub agent" for, or null where splits stay. A lead's
+// pane: itself. A sub agent's: its lead (sub agents do not nest). Any other pane of a team tab
+// (a shell split beside the team): the tab's lead. A lone agent's or a terminal's tab: null.
+/** @param {{ members: MenuMember[], member: MenuMember | null, tab: { kind: string, root?: string | null } | null }} params @returns {string | null} */
+export const getSplitLead = ({ members, member, tab }) => {
+  const known = (/** @type {string | null | undefined} */ id) => (id && members.some((m) => m.id === id) ? id : null);
+  if (member && isLead({ members: /** @type {any} */ (members), id: member.id })) return member.id;
+  if (member?.lead) return known(member.lead);
+  const root = tab?.kind === "team" ? known(tab.root) : null;
+  return root && isLead({ members: /** @type {any} */ (members), id: root }) ? root : null;
+};
+
+// The pane menu's key: the pane, then its terminal (ids carry no space).
+/** @param {{ pane: string, terminal: string }} params */
+export const getPaneMenuKey = ({ pane, terminal }) => `pane:${pane} ${terminal}`;
+
+/** @param {string} value @returns {{ pane: string, terminal: string }} */
+export const parsePaneMenuValue = (value) => {
+  const cut = value.indexOf(" ");
+  return cut < 0 ? { pane: value, terminal: "" } : { pane: value.slice(0, cut), terminal: value.slice(cut + 1) };
+};
+
+/**
+ * A terminal pane's menu (round 8): Herdr's (mods/menu, its order and wording), Desk-drawn, so a
+ * team tab offers New sub agent… where Herdr offers Split right and Split down. isInTab: the pane is
+ * a tab's (a layout block's terminal has nothing to split, zoom or close); isToProgram: right-clicks
+ * go to the program; parent: a kept sub agent's parent, for Send back.
+ * @param {{ pane: string, terminal: string, isInTab: boolean, isToProgram: boolean, parent: { name: string } | null, lead: string | null }} params
+ * @returns {MenuEntry[]}
+ */
+export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead }) => {
+  /** @param {string} command @param {Record<string, unknown>} args @returns {MenuAction} */
+  const herdr = (command, args) => ({ kind: "herdrPane", command, args });
+  const splits = lead
+    ? [item({ key: "newSubAgent", label: MENU_COPY.newSubAgent, icon: "plus", kbd: KBD.splitRight, action: { kind: "newChild", id: lead } })]
+    : [
+      item({ key: "splitRight", label: MENU_COPY.splitRight, icon: "panel", kbd: KBD.splitRight, action: herdr("pane.split", { direction: "right", pane }) }),
+      item({ key: "splitDown", label: MENU_COPY.splitDown, icon: "drawer", kbd: KBD.splitDown, action: herdr("pane.split", { direction: "down", pane }) }),
+    ];
+  /** @type {MenuEntry[]} */
+  const items = isInTab
+    ? [
+      item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: herdr("pane.rename", { pane }) }),
+      ...splits,
+      item({ key: "zoom", label: MENU_COPY.zoom, icon: "expand", action: herdr("pane.zoom", { pane }) }),
+    ]
+    : [];
+  items.push(isToProgram
+    ? item({ key: "rightClicks", label: MENU_COPY.rightClicksToMenu, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "menu" }) })
+    : item({ key: "rightClicks", label: MENU_COPY.rightClicksToPane, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "program" }) }));
+  if (parent) items.push(item({ key: "sendBack", label: MENU_COPY.sendBack(parent.name), icon: "outdent", action: herdr("terminal.park", { terminal }) }));
+  if (isInTab) items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: herdr("pane.close", { pane }) }));
+  return items;
+};
+
+// The Herdr commands a pane menu's items run (io/rowActions.js runs only these).
+export const PANE_COMMANDS = ["pane.rename", "pane.split", "pane.zoom", "pane.close", "terminal.right_click", "terminal.park"];
 
 /**
  * What a space's menu knows of its folder (io/git.js): a repo gets the worktree items, a linked

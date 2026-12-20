@@ -43,7 +43,7 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   for (const [section, bindings] of Object.entries(KEYS)) {
     for (const [key, action] of Object.entries(bindings)) {
       assert.match(action, /^gh44-desk\./, `${section} ${key}`);
-      assert.ok(names.has(action.slice("gh44-desk.".length)), `${section} ${key} → ${action}`);
+      assert.ok(names.has(action.slice("gh44-desk.".length).split(":")[0]), `${section} ${key} → ${action}`);
     }
   }
   // Keys a focused terminal needs stay in the mod section (Q19)
@@ -51,9 +51,11 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-shift-a", "cmd-shift-o", "cmd-shift-g", "cmd-shift-n"]) {
     assert.ok(key in KEYS["layout:gh44-desk"], key);
   }
-  // Round 4: Herdr's own keys stay Herdr's (split down, switch layout, settings). Round 8: no ⌘⌥L
-  // (one team layout).
-  for (const key of ["cmd-alt-l", "cmd-shift-d", "cmd-shift-l", "cmd-,", "cmd-d", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
+  // Round 4: Herdr's own keys stay Herdr's (switch layout, settings). Round 8: no ⌘⌥L (one team
+  // layout); ⌘D ⌘⇧D go through Desk, which splits as Herdr does, or opens New sub agent in a team tab.
+  for (const key of ["cmd-alt-l", "cmd-shift-l", "cmd-,", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
+  assert.equal(KEYS["layout:gh44-desk"]["cmd-d"], "gh44-desk.split:right");
+  assert.equal(KEYS["layout:gh44-desk"]["cmd-shift-d"], "gh44-desk.split:down");
 });
 
 test("every store key lives under omnia.desk.* and reads its default when unset", () => {

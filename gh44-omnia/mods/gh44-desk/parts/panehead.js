@@ -2,8 +2,8 @@
 // (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
 // pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, Terminal / Clean,
-// ⋯ (Herdr's pane menu), zoom (pane.zoom) and close. A child under its lead's pane draws the link
-// to it (parts/head.js). Terminal / Clean switches only this pane, as herdr-over9k's chat view
+// ⋯ (the pane menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom)
+// and close. A child under its lead's pane draws the link to it (parts/head.js). Terminal / Clean switches only this pane, as herdr-over9k's chat view
 // (io/cleanPane.js): Clean splits a clean pane beside it and zooms that one, so the member's clean
 // view fills the tab (a sub agent's pane among others switches in place instead, round 7); the clean
 // pane gets this same head with Clean selected, and its Terminal closes it, so the terminal's pane is
@@ -13,7 +13,7 @@
 // Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
 // its head draws one tree from the lead down into the middle of each sub agent's pane.
 import { div } from "gpui-kit";
-import { props, checking, panes, run, openOverlay, home, layoutOptions, settings } from "herdr";
+import { props, checking, panes, run, home, layoutOptions, settings } from "herdr";
 import { teamHead, withHeadFit, getLinkColor, LINK_RADIUS } from "./head.js";
 import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember, getLinksLead, getLinkXs } from "../model/paneHead.js";
 import { getRowMembers, getTeamGap, LINKS_BAND_PX } from "../model/arrange.js";
@@ -21,14 +21,14 @@ import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
 import { getMember } from "../model/world.js";
-import { MENU_COPY } from "../model/menus.js";
+import { MENU_COPY, getPaneMenuKey } from "../model/menus.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
 import { readPaneMember } from "../io/paneMember.js";
 import { runOmnia } from "../io/omnia.js";
 import { enterCleanPane, leaveCleanPane } from "../io/cleanPane.js";
-import { queueRowAction } from "../io/rowActions.js";
+import { queueRowAction, openRowMenu } from "../io/rowActions.js";
 import { readContextTokens } from "../io/context.js";
 import { readDemoSession } from "../io/ask.js";
 import { answerMember } from "../io/answer.js";
@@ -45,8 +45,6 @@ import { showToast } from "../io/toasts.js";
 // waiting agent's permission dialog is read from.
 const CONTEXT_MS = 10_000;
 const ASK_LINES = 40;
-// Herdr's pane menu (gh44-pane's width).
-const MENU_WIDTH = 200;
 // omnia-pane term (a slot's terminal) changes one block of the layout document in a few hc calls.
 const PANE_MODE_TIMEOUT_MS = 15_000;
 
@@ -258,7 +256,8 @@ export const render = ({ view, ui }) => {
   const id = `panehead-${pane.pane}`;
   const isFocused = pane.focused !== false;
   const onZoom = isLive ? () => run("pane.zoom", { pane: pane.pane }) : () => {};
-  const onMenu = isLive && pane.terminal ? () => openOverlay({ mod: "menu", kind: "popup", width: MENU_WIDTH, props: { tab: "pane", target: { pane: pane.pane, terminal: pane.terminal } } }) : null;
+  const terminal = pane.terminal;
+  const onMenu = isLive && terminal ? () => openRowMenu({ menuKey: getPaneMenuKey({ pane: pane.pane, terminal }), spot: null }) : null;
   const root = withHeadFit({ view, el: div().id(`${id}-root`).size_full() })
     .on_click(() => {
       if (isLive) run("pane.focus", { pane: pane.pane });

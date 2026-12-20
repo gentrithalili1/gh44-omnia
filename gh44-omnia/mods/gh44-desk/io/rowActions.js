@@ -4,10 +4,10 @@
 // gh44-desk.rowAct; the tab row (always shown) runs the queue with its own cx (06 change 60).
 // Demo mode never reaches Herdr: its renames, pins, stops and closes live in omnia.desk.menuDemo
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
-import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
+import { run, openOverlay, closeOverlay, terminals, panes, focused, hc, checking } from "herdr";
 import {
   getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
-  getLensMenu, getSelMoveMenu, getSectionRuleMenu,
+  getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
@@ -30,6 +30,8 @@ import {
   moveTeamsWithUndo, openQuickView,
 } from "./views.js";
 import { getSelectedRoots, getMoveView } from "../model/views.js";
+import { getActiveTab } from "../model/tabs.js";
+import { readPaneMember } from "./paneMember.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -64,7 +66,8 @@ const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.
 /**
  * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wt:<space>`
  * (a worktree not open as a space), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
- * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7).
+ * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7), or a
+ * terminal pane's: `pane:<pane> <terminal>` (round 8).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
  * repo and worktree (the sidebar polls io/git.js), for `space:` menus; closed: the Recently closed
  * row (the sidebar polls io/closed.js), for `closed:` menus.
@@ -113,6 +116,8 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       const ids = /** @type {{ ids?: string[] } | null} */ (readStore("sel"))?.ids ?? [];
       return view ? getSelMoveMenu({ view, roots: getSelectedRoots({ ids, members: world.members }) }) : [];
     }
+    case "pane":
+      return readPaneMenu({ world, value });
     case "secrule": {
       const [viewId, sectionId, field = null] = value.split("/");
       const section = readView(viewId)?.sections.find((s) => s.id === sectionId);
@@ -121,6 +126,41 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     default:
       return [];
   }
+};
+
+// Round 8: a terminal pane's menu, Herdr's with New sub agent… in place of the splits in a team tab.
+/** @param {{ world: import("../model/world.js").DeskWorld, value: string }} params @returns {MenuEntry[]} */
+const readPaneMenu = ({ world, value }) => {
+  const { pane, terminal } = parsePaneMenuValue(value);
+  const all = /** @type {any[]} */ (terminals() ?? []);
+  const term = all.find((t) => t.address === terminal);
+  if (!term) return [];
+  const parent = term.parent ? all.find((t) => t.address === term.parent) ?? null : null;
+  const own = /** @type {any[]} */ (panes() ?? []).find((p) => p.pane === pane) ?? null;
+  const member = own ? readPaneMember({ world, pane: own }) : getMember({ world, id: terminal });
+  const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
+  return getPaneMenu({
+    pane, terminal, isInTab: own !== null, isToProgram: term.labels?.["herdr.right-click"] === "program",
+    parent: parent ? { name: parent.name || parent.address } : null, lead: getSplitLead({ members: world.members, member, tab }),
+  });
+};
+
+// Round 8: ⌘D and ⌘⇧D (gh44-desk.split:right|down). In a team tab the focused pane's split is New
+// sub agent… under its lead, as the pane menu's; elsewhere Herdr's pane.split, as the global keys.
+/** @param {{ direction: string | null }} params */
+export const splitFocused = ({ direction }) => {
+  if (checking()) return;
+  const world = readWorld();
+  const at = focused();
+  const own = at?.pane ? /** @type {any[]} */ (panes() ?? []).find((p) => p.pane === at.pane) ?? null : null;
+  const member = own ? readPaneMember({ world, pane: own }) : at?.terminal ? getMember({ world, id: at.terminal }) : null;
+  const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
+  const lead = getSplitLead({ members: world.members, member, tab });
+  if (lead) {
+    openNewWork({ lead });
+    return;
+  }
+  if (!isDemo()) run("pane.split", { direction: direction === "down" ? "down" : "right" });
 };
 
 /**
@@ -211,6 +251,10 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "newChild":
       openNewWork({ lead: String(action.id) });
+      return;
+    // Round 8: the pane menu's Herdr items (model/menus.js getPaneMenu).
+    case "herdrPane":
+      if (!isDemo() && PANE_COMMANDS.includes(String(action.command))) run(String(action.command), /** @type {Record<string, unknown>} */ (action.args ?? {}));
       return;
     case "newWork":
       openNewWork({ space: String(action.space) });

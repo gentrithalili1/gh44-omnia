@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
-  getRenameOutcome, getPaneTitle, parseMenuKey, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
+  getRenameOutcome, getPaneTitle, parseMenuKey, getPaneMenu, getPaneMenuKey, parsePaneMenuValue, getSplitLead, PANE_COMMANDS, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -267,4 +267,44 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   assert.equal(getDeskWorld(withDemoMenu({ input, menu: back })).members.some((m) => m.id === "t52"), true);
   // An unchanged menu state leaves the world as it was.
   assert.deepEqual(withDemoMenu({ input, menu: {} }).terminals, input.terminals);
+});
+
+test("a pane menu outside a team: Herdr's items, Split right and Split down", () => {
+  const items = getPaneMenu({ pane: "p1", terminal: "t9", isInTab: true, isToProgram: false, parent: null, lead: null });
+  assert.deepEqual(keys(items), ["rename", "splitRight", "splitDown", "zoom", "rightClicks", "-", "closePane"]);
+  assert.equal(itemOf(items, "splitRight").label, "Split right");
+  assert.equal(itemOf(items, "splitDown").label, "Split down");
+  assert.deepEqual(itemOf(items, "splitDown").action, { kind: "herdrPane", command: "pane.split", args: { direction: "down", pane: "p1" } });
+  assert.deepEqual(itemOf(items, "rightClicks").action, { kind: "herdrPane", command: "terminal.right_click", args: { terminal: "t9", to: "program" } });
+  for (const e of items) if (e.kind === "item") assert.ok(PANE_COMMANDS.includes(String(e.action.command)), e.key);
+});
+
+test("a pane menu in a team tab: New sub agent… under the lead in place of the splits", () => {
+  const items = getPaneMenu({ pane: "p1", terminal: "t42", isInTab: true, isToProgram: true, parent: { name: "lead" }, lead: "t41" });
+  assert.deepEqual(keys(items), ["rename", "newSubAgent", "zoom", "rightClicks", "sendBack", "-", "closePane"]);
+  assert.equal(itemOf(items, "newSubAgent").label, "New sub agent…");
+  assert.deepEqual(itemOf(items, "newSubAgent").action, { kind: "newChild", id: "t41" });
+  assert.equal(itemOf(items, "rightClicks").label, "Use Herdr right-click menu");
+  assert.equal(itemOf(items, "sendBack").label, "Send back to lead");
+});
+
+test("a layout block's terminal has no pane to split, zoom or close", () => {
+  assert.deepEqual(keys(getPaneMenu({ pane: "b1", terminal: "t9", isInTab: false, isToProgram: false, parent: null, lead: "t41" })), ["rightClicks"]);
+});
+
+test("the pane menu key carries the pane and its terminal", () => {
+  const key = getPaneMenuKey({ pane: "p1", terminal: "t42" });
+  const { kind, value } = parseMenuKey(key);
+  assert.equal(kind, "pane");
+  assert.deepEqual(parsePaneMenuValue(value), { pane: "p1", terminal: "t42" });
+});
+
+test("a split's lead: a lead's pane itself, a sub agent's its lead, a team tab's lead, else none", () => {
+  const team = { kind: "team", root: "t41" };
+  assert.equal(getSplitLead({ members, member: member("t41"), tab: team }), "t41");
+  assert.equal(getSplitLead({ members, member: member("t42"), tab: team }), "t41");
+  assert.equal(getSplitLead({ members, member: null, tab: team }), "t41", "a shell split in a team tab");
+  assert.equal(getSplitLead({ members, member: member("t46"), tab: { kind: "team", root: "t46" } }), null, "a lone agent");
+  assert.equal(getSplitLead({ members, member: null, tab: { kind: "shell", term: "t9" } }), null, "a terminal's tab");
+  assert.equal(getSplitLead({ members, member: { ...member("t42"), lead: "gone" }, tab: null }), null, "a lead no longer there");
 });

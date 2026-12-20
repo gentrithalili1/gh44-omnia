@@ -5,7 +5,7 @@
 // pane first claims it: the head that asked or the clean copy itself (parts/clean.js). Round 7: a sub
 // agent's pane in a team tab switches in place: the claim parks its terminal (terminal.park) instead
 // of zooming, so the clean pane takes its place; Terminal gives the terminal a pane beside it again
-// (terminal.keep) and the conductor closes the clean pane once that pane is there (followInPlace).
+// (terminal.keep) and the conductor swaps it into the clean pane's place and closes that (followInPlace).
 // No layout write, no omnia-pane: Pane gaps never enters.
 import { run, panes, focused } from "herdr";
 import {
@@ -120,7 +120,9 @@ export const leaveCleanPane = ({ cleanPane }) => {
 };
 
 // The conductor, on each tab row render: an in-place clean pane whose terminal has its pane back
-// closes, and the terminal's pane takes the keyboard (Herdr gives the closed pane's share to it).
+// trades places with that pane, closes, and the terminal's pane takes the keyboard. The swap matters:
+// terminal.keep's pane usually lands right of the clean pane, but now and then (2 of 6 runs, spiked)
+// Herdr adopts the terminal instead, at the end of the tab (pane adopt:p:<terminal>).
 export const followInPlace = () => {
   const all = readPanes();
   const cleanPanes = readStore("cleanPanes");
@@ -129,6 +131,7 @@ export const followInPlace = () => {
   const closed = new Set(returns.map((r) => r.cleanPane));
   writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all.filter((p) => !closed.has(p.pane)) }) });
   for (const { cleanPane, pane } of returns) {
+    run("pane.swap", { pane, target: cleanPane });
     run("pane.close", { pane: cleanPane });
     run("pane.focus", { pane });
   }

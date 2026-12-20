@@ -5,8 +5,9 @@
 // Round 7 (item 11): a sub agent's pane in a team tab switches in place instead, and the team stays
 // as it is: the split clean pane is claimed, then `terminal.park` takes the sub agent's pane away (it
 // keeps running, as a sub agent with no pane does), so the clean pane gets its place and size.
-// Terminal: `terminal.keep` gives the terminal a pane right of the clean pane, and once it is there
-// the clean pane closes, so the terminal's pane has the place back (getInPlaceReturns). Commands
+// Terminal: `terminal.keep` gives the terminal a pane (right of the clean pane, or at the tab's end
+// when Herdr adopts it), and once it is there it trades places with the clean pane, which closes, so
+// the terminal's pane has the place back (getInPlaceReturns). Commands
 // only: no doc.set, no layout.set, no zoom.
 // Four stock pane commands and no layout write: the terminal never leaves its pane. panes() does not
 // carry a mod pane's props, so the store's cleanPanes says which clean pane stands for which member
@@ -102,8 +103,8 @@ export const withLeaving = ({ cleanPanes, cleanPane }) => {
   return { ...cleanPanes, [cleanPane]: { ...entry, isLeaving: true } };
 };
 
-// In-place clean panes whose terminal has its pane back in their tab: close each, focus the
-// terminal's pane (run by the conductor on each tab row render).
+// In-place clean panes whose terminal has its pane back anywhere in their tab: swap the two, close
+// the clean pane, focus the terminal's pane (run by the conductor on each tab row render).
 /** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[] }} params @returns {{ cleanPane: string, pane: string }[]} */
 export const getInPlaceReturns = ({ cleanPanes, panes }) => Object.entries(cleanPanes ?? {}).flatMap(([cleanPane, e]) => {
   if (!e.isInPlace || !e.isLeaving) return [];

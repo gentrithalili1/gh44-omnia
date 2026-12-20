@@ -8,6 +8,7 @@ import { getTeam } from "./team.js";
 import { isMerged, LENS } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
 import { VIEW_COPY } from "./views.js";
+import { STATE_WORDS } from "./states.js";
 
 // revive.session: the Claude session Reopen resumes, and Copy session id copies.
 export const SESSION_LABEL = "revive.session";
@@ -463,6 +464,25 @@ export const getCloseOrder = ({ members, gone }) => {
     return d;
   };
   return gone.map((id, i) => ({ id, i, d: depth(id) })).sort((a, b) => b.d - a.d || a.i - b.i).map((x) => x.id);
+};
+
+// Round 8 item 6: the question before a Close ends agents, worded as gh44-omnia asks (gh44-omnia-tabs
+// cmd-w, gh44-agents Close all): who stops, with their state, and how many sub agents go with them.
+// Null when none of ids is live.
+/** @param {{ members: MenuMember[], ids: string[] }} params @returns {{ title: string, detail: string } | null} */
+export const getCloseAsk = ({ members, ids }) => {
+  const { gone, tops } = getCloseSet({ members, ids });
+  if (gone.length === 0) return null;
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const who = tops.map((id) => byId.get(id))
+    .map((m) => `${m?.label ?? m?.name ?? ""} (${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (m?.state)] ?? m?.state ?? ""})`).join(", ");
+  const subs = gone.length - tops.length;
+  if (tops.length === 1) {
+    const team = subs === 0 ? "" : subs === 1 ? " Its sub agent stops too." : ` Its ${subs} sub agents stop too.`;
+    return { title: "Close this agent?", detail: `${who} will stop.${team}` };
+  }
+  const team = subs === 0 ? "" : subs === 1 ? " 1 sub agent stops with them." : ` ${subs} sub agents stop with them.`;
+  return { title: `Close ${gone.length} agents?`, detail: `${who} will stop.${team}` };
 };
 
 // Round 7 item 2: what Close space ends besides the space's panes, in close order: every agent of

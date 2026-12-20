@@ -126,7 +126,7 @@ const rename = (tools) => {
 const closed = (tools) => {
   base(tools);
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
-  queueRowAction({ kind: "close", ids: ["t62"] });
+  queueRowAction({ kind: "close", ids: ["t62"], isConfirmed: true });
 };
 
 // Rename done: audit is 1 · audit-2 and the toast offers Undo.

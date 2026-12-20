@@ -15,7 +15,7 @@ import { getTabInfo, TAB_LAYOUTS } from "../model/tabs.js";
 import { getRightBadges } from "../model/badges.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
-import { runQueuedRowActions } from "../io/rowActions.js";
+import { runQueuedRowActions, runAskedClose } from "../io/rowActions.js";
 import { RIGHT_KINDS } from "../model/right.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "../io/shared.js";
@@ -275,6 +275,10 @@ export const handleCommand = ({ name, value, cx }) => {
     // Slice 2.5: what the sidebar's menus picked (io/rowActions.js).
     case "rowAct":
       runQueuedRowActions({ cx });
+      return;
+    // Round 8 item 6: the confirm dialog's Confirm on a Close (io/rowActions.js askCloseAgents).
+    case "closeAsked":
+      runAskedClose();
       return;
     // Slice 2.4: ⌘B folds the sidebar to the rail and back.
     case "toggleSidebar":

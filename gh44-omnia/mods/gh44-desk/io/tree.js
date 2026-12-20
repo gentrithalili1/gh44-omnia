@@ -72,8 +72,8 @@ export const runSelAction = (act, { spot = null } = {}) => {
     case "pin":
       if (ids.length) queueRowAction({ kind: "pin", ids, isOn: getPinAll({ ids, members: readWorld().members }) });
       return;
+    // Round 8 item 6: it asks first; once closed, the selection drops the ids (readSelection).
     case "close":
-      clearSelection();
       if (ids.length) queueRowAction({ kind: "close", ids });
       return;
     case "move": {

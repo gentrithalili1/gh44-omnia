@@ -33,6 +33,7 @@ export const COMMANDS = {
   startWork: { owner: "tabrow", area: "newWork", about: "Run the starts the New work dialog queued (omnia.desk.nwStart)" },
   shell: { owner: "tabrow", area: "tabrow", about: "Open a plain terminal as a shell tab, the terminal menu's Open (shell:<address>)" },
   rowAct: { owner: "tabrow", area: "menu", about: "Run the row actions the menus queued (omnia.desk.rowActs)" },
+  closeAsked: { owner: "tabrow", area: "menu", about: "Close the agents a confirm dialog asked about (omnia.desk.closeAsk)" },
   perf: { owner: "tabrow", area: "tabrow", about: "Record render and I/O timings to data/gh44-desk/perf.json (perf:on, perf:off, perf:reset, perf:poke)" },
 };
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -176,6 +176,15 @@ test("a close takes a lead's whole team and lists it once; children end before t
   // A child picked with its lead counts under the lead.
   assert.deepEqual(getCloseSet({ members, ids: ["t42", "t41"] }).tops, ["t41"]);
   assert.deepEqual(getCloseSet({ members, ids: ["gone"] }), { gone: [], tops: [] });
+});
+
+test("round 8 item 6: a Close asks first, naming who stops with its state and the sub agents that go too", () => {
+  const word = (/** @type {string} */ id) => `${member(id).label} (${({ working: "Working", quiet: "Working", needs: "Needs you", blocked: "Blocked", done: "Done", idle: "Idle" })[member(id).state]})`;
+  assert.deepEqual(getCloseAsk({ members, ids: ["t42"] }), { title: "Close this agent?", detail: `${word("t42")} will stop.` });
+  assert.deepEqual(getCloseAsk({ members, ids: ["t41"] }), { title: "Close this agent?", detail: `${word("t41")} will stop. Its 4 sub agents stop too.` });
+  assert.deepEqual(getCloseAsk({ members, ids: ["t42", "t62"] }), { title: "Close 2 agents?", detail: `${word("t42")}, ${word("t62")} will stop.` });
+  assert.deepEqual(getCloseAsk({ members, ids: ["t41", "t62"] }), { title: "Close 6 agents?", detail: `${word("t41")}, ${word("t62")} will stop. 4 sub agents stop with them.` });
+  assert.equal(getCloseAsk({ members, ids: ["gone"] }), null);
   assert.deepEqual(getCloseOrder({ members, gone: ["t41", "t42", "t43"] }), ["t42", "t43", "t41"]);
 });
 

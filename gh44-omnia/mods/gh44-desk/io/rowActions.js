@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -40,6 +40,8 @@ const RESTART_PAUSE_MS = 600;
 const REOPEN_WAIT = { everyMs: 500, tries: 12 };
 // Close space waits this long for Herdr's ask to be answered (2 minutes).
 const SPACE_CLOSE_WAIT = { everyMs: 500, tries: 240 };
+// Herdr's confirm dialog, the size gh44-omnia-tabs opens it at.
+const CLOSE_ASK_BOX = { width: 420, height: 180 };
 
 /** @typedef {import("../model/menus.js").MenuAction} MenuAction */
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
@@ -223,7 +225,8 @@ const runRowAction = async ({ action, cx }) => {
       await resumeAgent(String(action.id));
       return;
     case "close":
-      closeAgents(/** @type {string[]} */ (action.ids ?? []));
+      if (action.isConfirmed === true) closeAgents(/** @type {string[]} */ (action.ids ?? []));
+      else askCloseAgents(/** @type {string[]} */ (action.ids ?? []));
       return;
     case "reopen":
       await reopenAgents({ ids: /** @type {string[]} */ (action.ids ?? []), cx });
@@ -435,6 +438,25 @@ const resumeAgent = async (id) => {
 };
 
 // ── Close (desk.js closeAgents): a lead takes its team; Undo reopens from Recently closed ──
+
+// Round 8 item 6: every Close (a row menu, the selection bar, a pane head's ×) asks first in Herdr's
+// confirm dialog, as gh44-omnia's cmd-w does. Its Confirm runs gh44-desk.closeAsked, which closes
+// the parked ids; Cancel leaves them parked until the next ask replaces them.
+/** @param {string[]} ids */
+const askCloseAgents = (ids) => {
+  const ask = getCloseAsk({ members: readWorld().members, ids });
+  if (!ask) return;
+  writeStore({ name: "closeAsk", value: { ids, at: Date.now() } });
+  openOverlay({ mod: "confirm", kind: "dialog", ...CLOSE_ASK_BOX, props: { ...ask, command: { name: "gh44-desk.closeAsked" } } });
+};
+
+// The tab row's closeAsked command: the Close the confirm dialog confirmed.
+export const runAskedClose = () => {
+  const asked = readStore("closeAsk");
+  writeStore({ name: "closeAsk", value: null });
+  const ids = Array.isArray(asked?.ids) ? asked.ids.filter((/** @type {unknown} */ id) => typeof id === "string") : [];
+  if (ids.length > 0) closeAgents(ids);
+};
 
 /** @param {string[]} ids */
 const closeAgents = (ids) => {

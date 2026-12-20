@@ -5,15 +5,19 @@
 // Claude transcript (JSONL, getTranscriptEntries); demo sessions are the comp's entries already.
 
 /**
- * @typedef {{ k: string, text?: string, command?: string }} SessionEntry The comp's session entry (user, say,
- *   report, skill, tool, think, ask, status); clean mode reads user, say, report and skill. A user entry
- *   typed as a slash command carries it (`/gh44-plan`); a skill entry's text is the skill's name.
+ * @typedef {{ k: string, text?: string, command?: string, note?: NoteKind, from?: string }} SessionEntry The comp's
+ *   session entry (user, say, report, skill, note, tool, think, ask, status); clean mode reads user,
+ *   say, report, skill and note. A user entry typed as a slash command carries it (`/gh44-plan`); a
+ *   skill entry's text is the skill's name; a note is text Omnia or another agent typed in (`from`
+ *   its sender's `<address> <name>`), not you.
+ * @typedef {"brief" | "message"} NoteKind
  * @typedef {"done" | "blocked" | "needs"} ReportState
  * @typedef {{ name: string, address: string, state: ReportState, word: string, result: string }} ChildReport
  * @typedef {{ kind: "prompt", id: string, lines: string[], command: string | null }
  *   | { kind: "reply", id: string, text: string }
  *   | { kind: "report", id: string, state: ReportState, label: string, address: string, word: string, result: string }
  *   | { kind: "skill", id: string, name: string }
+ *   | { kind: "note", id: string, note: NoteKind, from: string | null, text: string }
  *   | { kind: "working", id: string, state: "working" | "quiet", text: string }} CleanBlock
  * @typedef {"plain" | "strong" | "em" | "code" | "link"} RunStyle
  * @typedef {{ text: string, style: RunStyle, href?: string }} Run
@@ -25,7 +29,7 @@ export const MAX_BLOCKS = 300;
 // Session entries kept per member between transcript reads.
 export const MAX_ENTRIES = 600;
 
-const ENTRY = { user: "user", say: "say", report: "report", skill: "skill" };
+const ENTRY = { user: "user", say: "say", report: "report", skill: "skill", note: "note" };
 const REPORT_STATE = { done: "done", blocked: "blocked", "needs-permission": "needs" };
 
 // The comp's report regex (clean.js reportLine), with Overview's address shape (machine/ prefix).
@@ -34,8 +38,13 @@ const CHILD_REPORT = /\[omnia\] (?:child|sub agent) (.+?) \(((?:[a-z0-9_-]+\/)?t
 const REPORT_START = /^\s*\[omnia\] (?:child|sub agent) /;
 // The sub agent's own lead-in to its result ("Summary for lead: …"): the card says who it is from.
 const RESULT_LEAD_IN = /^summary for (?:the )?lead:\s*/i;
-// An hc message from another terminal: <hc from="t13c name">…</hc> (spike 0.2, C10).
-const HC_WRAP = /^\s*<hc from="[^"]*">([\s\S]*?)<\/hc>\s*$/;
+// An hc message from another terminal: <hc from="t13c name">…</hc> (spike 0.2, C10). Desk's own
+// input sends with no sender (io/hc.js send), so a sender means another agent typed it.
+const HC_WRAP = /^\s*<hc from="([^"]*)">([\s\S]*?)<\/hc>\s*$/;
+// The lead brief Omnia types into a new lead (gh44-agents/lead-brief.md, its fallbacks in leads.js
+// and bin/omnia-child), then the topic you typed, which stays a prompt.
+const LEAD_BRIEF = /^You are a lead\b[^\n]*?\bnow\b/;
+const BRIEF_TOPIC = /\n\nYour topic: ([\s\S]+)$/;
 // Strings Claude Code writes as user entries that are not a prompt you typed.
 const NOT_PROMPT = /^\s*<(local-command-stdout|local-command-stderr|local-command-caveat|task-notification|system-reminder|bash-stdout|bash-stderr|user-memory-input)\b/;
 const INTERRUPTED = /^\[Request interrupted by user/;
@@ -63,29 +72,40 @@ export const parseChildReport = (text) => {
   };
 };
 
-// What a user string shows as: a prompt, a report, or nothing (Claude Code's own notes).
-/** @param {string} raw @returns {SessionEntry | null} */
-const getUserEntry = (raw) => {
-  if (NOT_PROMPT.test(raw) || INTERRUPTED.test(raw.trim())) return null;
+// What a user string shows as: a prompt, a report, a note (the lead brief, another agent's
+// message), or nothing (Claude Code's own notes). The lead brief's topic stays your prompt.
+/** @param {string} raw @returns {SessionEntry[]} */
+const getUserEntries = (raw) => {
+  if (NOT_PROMPT.test(raw) || INTERRUPTED.test(raw.trim())) return [];
   const command = COMMAND_NAME.exec(raw);
   if (command) {
     const args = (COMMAND_ARGS.exec(raw)?.[1] ?? "").trim();
-    return { k: ENTRY.user, text: args ? `${command[1]} ${args}` : command[1], command: command[1] };
+    return [{ k: ENTRY.user, text: args ? `${command[1]} ${args}` : command[1], command: command[1] }];
   }
-  const inner = HC_WRAP.exec(raw)?.[1] ?? raw;
-  const text = inner.replace(SYSTEM_REMINDER, "").replace(PASTED_TAG, "").replace(/^\n+|\s+$/g, "");
-  if (!text) return null;
-  if (REPORT_START.test(text) && parseChildReport(text)) return { k: ENTRY.report, text };
-  return { k: ENTRY.user, text };
+  const wrap = HC_WRAP.exec(raw);
+  const from = wrap?.[1].trim() ?? "";
+  const text = (wrap?.[2] ?? raw).replace(SYSTEM_REMINDER, "").replace(PASTED_TAG, "").replace(/^\n+|\s+$/g, "");
+  if (!text) return [];
+  if (REPORT_START.test(text) && parseChildReport(text)) return [{ k: ENTRY.report, text }];
+  if (LEAD_BRIEF.test(text)) {
+    const topic = BRIEF_TOPIC.exec(text);
+    const brief = topic ? text.slice(0, topic.index) : text;
+    return [
+      { k: ENTRY.note, note: "brief", text: brief },
+      ...(topic ? [{ k: ENTRY.user, text: topic[1].trim() }] : []),
+    ];
+  }
+  if (from) return [{ k: ENTRY.note, note: "message", from, text }];
+  return [{ k: ENTRY.user, text }];
 };
 
 // A user entry's content: a string, or parts (text and images; tool results are not prompts).
-/** @param {unknown} content @returns {SessionEntry | null} */
+/** @param {unknown} content @returns {SessionEntry[]} */
 const getUserContent = (content) => {
-  if (typeof content === "string") return getUserEntry(content);
-  if (!Array.isArray(content)) return null;
+  if (typeof content === "string") return getUserEntries(content);
+  if (!Array.isArray(content)) return [];
   const parts = content.filter(isObject);
-  if (parts.some((p) => p.type === "tool_result")) return null;
+  if (parts.some((p) => p.type === "tool_result")) return [];
   let images = 0;
   const texts = parts.flatMap((p) => {
     if (p.type === "text" && typeof p.text === "string") return [p.text];
@@ -95,17 +115,17 @@ const getUserContent = (content) => {
     }
     return [];
   });
-  return texts.length ? getUserEntry(texts.join("\n")) : null;
+  return texts.length ? getUserEntries(texts.join("\n")) : [];
 };
 
 // A message typed while the agent works (yours, or a sub agent's report through hc send) is not a
 // user entry: Claude Code records it as a queued_command attachment when the turn takes it in.
-/** @param {Record<string, any>} entry @returns {SessionEntry | null} */
-const getQueuedEntry = (entry) => {
+/** @param {Record<string, any>} entry @returns {SessionEntry[]} */
+const getQueuedEntries = (entry) => {
   const a = entry.attachment;
-  if (!isObject(a) || a.type !== "queued_command" || typeof a.prompt !== "string") return null;
-  if (a.commandMode !== undefined && a.commandMode !== "prompt") return null;
-  return getUserEntry(a.prompt);
+  if (!isObject(a) || a.type !== "queued_command" || typeof a.prompt !== "string") return [];
+  if (a.commandMode !== undefined && a.commandMode !== "prompt") return [];
+  return getUserEntries(a.prompt);
 };
 
 // An assistant content part as entries: its text, or the skill a Skill tool call runs.
@@ -137,14 +157,8 @@ export const getTranscriptEntries = (lines) => lines.flatMap((line) => {
   }
   if (!isObject(entry) || entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return [];
   const content = entry.message?.content;
-  if (entry.type === "attachment") {
-    const e = getQueuedEntry(entry);
-    return e ? [e] : [];
-  }
-  if (entry.type === "user") {
-    const e = getUserContent(content);
-    return e ? [e] : [];
-  }
+  if (entry.type === "attachment") return getQueuedEntries(entry);
+  if (entry.type === "user") return getUserContent(content);
   if (entry.type !== "assistant") return [];
   return (Array.isArray(content) ? content : typeof content === "string" ? [{ type: "text", text: content }] : []).flatMap(getAssistantPart);
 });
@@ -187,6 +201,13 @@ export const getCleanBlocks = ({ entries, state, wait = "", showReports = true, 
       case ENTRY.skill:
         if (text) blocks.push({ kind: "skill", id, name: text });
         return;
+      case ENTRY.note: {
+        // The sender by its pane title (`1 · audit`), else the name it gave, never the address.
+        const [address = "", ...name] = (e.from ?? "").split(" ");
+        const from = e.from ? labels[address] ?? (name.join(" ") || null) : null;
+        if (text.trim()) blocks.push({ kind: "note", id, note: e.note === "brief" ? "brief" : "message", from, text });
+        return;
+      }
       default:
         // Tool calls, thinking, status lines and asks: not part of the reading view (4.2 draws asks).
         return;

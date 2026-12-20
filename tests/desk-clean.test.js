@@ -16,7 +16,6 @@ test("transcript entries: string prompts, not tool results, meta or Claude Code'
   const users = entries.filter((e) => e.k === "user").map((e) => e.text);
   assert.deepEqual(users, [
     "Spike clean mode: render the transcript in a mod pane",
-    "Lead here: keep the reports short.",
     "/clear",
     "Look at this layout\n[Image #1]",
   ]);
@@ -51,7 +50,8 @@ test("parseChildReport: name, address, state and result", () => {
 
 test("blocks: prompts, replies and reports in order, reports named by label", () => {
   const blocks = getCleanBlocks({ entries: getTranscriptEntries(LINES), state: "done", labels: { t42: "1 · audit" } });
-  assert.deepEqual(blocks.map((b) => b.kind), ["prompt", "reply", "report", "prompt", "prompt", "prompt", "reply", "report"]);
+  assert.deepEqual(blocks.map((b) => b.kind), ["prompt", "reply", "report", "note", "prompt", "prompt", "reply", "report"]);
+  assert.deepEqual(blocks[3], { kind: "note", id: "b3", note: "message", from: "lead", text: "Lead here: keep the reports short." });
   const report = blocks[2];
   assert.equal(report.kind, "report");
   assert.equal(report.kind === "report" && report.label, "1 · audit");
@@ -183,4 +183,28 @@ test("inline runs: markdown links keep their href, word by word", () => {
   ]);
   assert.deepEqual(getRunWords(runs).filter((w) => w.style === "link").map((w) => w.href), Array(3).fill("http://omnia.localhost/agent/t267"));
   assert.deepEqual(getInlineRuns("`[a](http://x)`"), [{ text: "[a](http://x)", style: "code" }]);
+});
+
+test("transcript entries: the lead brief is a note, its topic stays your prompt", () => {
+  const brief = "You are a lead agent (lead) now. These rules hold.\n\n**Never do the work yourself.**";
+  const entries = getTranscriptEntries([
+    JSON.stringify({ type: "user", message: { role: "user", content: `${brief}\n\nYour topic: open 4 sub agents` } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: "You are a lead now. Never do the work yourself." } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: "You are a lead, right?" } }),
+  ]);
+  assert.deepEqual(entries, [
+    { k: "note", note: "brief", text: brief },
+    { k: "user", text: "open 4 sub agents" },
+    { k: "note", note: "brief", text: "You are a lead now. Never do the work yourself." },
+    { k: "user", text: "You are a lead, right?" },
+  ]);
+  const blocks = getCleanBlocks({ entries, state: "idle" });
+  assert.deepEqual(blocks.map((b) => b.kind), ["note", "prompt", "note", "prompt"]);
+});
+
+test("blocks: another agent's message names its sender by pane title, never by address", () => {
+  const entries = getTranscriptEntries([JSON.stringify({ type: "user", message: { role: "user", content: '<hc from="t24z">Take the side note too.</hc>' } })]);
+  assert.equal(getCleanBlocks({ entries, state: "idle", labels: { t24z: "Omnia redesign" } })[0].kind === "note" && getCleanBlocks({ entries, state: "idle", labels: { t24z: "Omnia redesign" } })[0].from, "Omnia redesign");
+  const unnamed = getCleanBlocks({ entries, state: "idle" })[0];
+  assert.equal(unnamed.kind === "note" && unnamed.from, null);
 });

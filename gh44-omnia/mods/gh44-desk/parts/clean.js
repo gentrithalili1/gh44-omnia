@@ -129,6 +129,11 @@ const COPY = {
   inputLabel: (label) => `Message ${label}`,
   ranSkill: "Ran skill",
   subAgent: "Sub agent",
+  leadBrief: "Lead brief",
+  /** @param {string | null} from */
+  messageFrom: (from) => (from ? `Message from ${from}` : "Message from an agent"),
+  showNote: "Show the full text",
+  hideNote: "Hide it",
   /** @param {string} label */
   focusAgent: (label) => `Show ${label}`,
   /** @param {string} label */
@@ -384,8 +389,36 @@ const reportCard = ({ ui, block }) => {
       .child(replyBody({ ui, text: block.result, id: `${id}-b` })))));
 };
 
-/** @param {{ ui: Ui, block: CleanBlock, isFirst: boolean }} params */
-const blockView = ({ ui, block, isFirst }) => {
+// Text Omnia or another agent typed in (the lead brief, an agent's message), not you: one line,
+// ◆ and its title, the first words dimmed after it; a click opens the whole text under it.
+/** @param {{ view: any, ui: Ui, block: Extract<CleanBlock, { kind: "note" }>, memberId: string }} params */
+const noteView = ({ view, ui, block, memberId }) => {
+  const { tokens, c } = ui;
+  const id = `cl-${block.id}`;
+  const key = `${memberId}:${block.id}:${block.text.length}`;
+  const isOpen = view.clean.openNotes.has(key);
+  const isHover = isHovered({ ui, id });
+  const title = block.note === "brief" ? COPY.leadBrief : COPY.messageFrom(block.from);
+  const preview = block.text.replace(/[*`#]/g, "").replace(/\s+/g, " ").trim();
+  const line = trackHover(h_flex().id(id).w_full().min_w(0).items_center().gap(CH).cursor_pointer().text_color(isHover ? c.text : c.textMuted)
+    .child(div().flex_none().w(MARK_W).text_color(c.action).child("◆"))
+    .child(div().flex_none().font_weight(600).child(title))
+    .child(div().flex_none().text_color(c.textSubtle).child(isOpen ? "▾" : "▸"))
+    .when(!isOpen, (x) => x.child(div().flex_1().min_w(0).truncate().text_color(c.textSubtle).child(preview)))
+    .tooltip(isOpen ? COPY.hideNote : COPY.showNote)
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (isOpen) view.clean.openNotes.delete(key);
+      else view.clean.openNotes.add(key);
+      cx.notify();
+    }), { ui, id });
+  return v_flex().w_full().min_w(0).mb(tokens.space.s5).pl(tokens.space.s4)
+    .child(line)
+    .when(isOpen, (x) => x.child(div().w_full().min_w(0).mt(tokens.space.s3).pl(MARK_W + CH).text_color(c.textMuted)
+      .child(replyBody({ ui, text: block.text, id: `${id}-b` }))));
+};
+
+/** @param {{ view: any, ui: Ui, block: CleanBlock, isFirst: boolean, memberId: string }} params */
+const blockView = ({ view, ui, block, isFirst, memberId }) => {
   const { tokens, c } = ui;
   switch (block.kind) {
     case "prompt": {
@@ -413,6 +446,8 @@ const blockView = ({ ui, block, isFirst }) => {
         .child(replyBody({ ui, text: block.text, id: `cl-${block.id}-b` }));
     case "report":
       return reportCard({ ui, block });
+    case "note":
+      return noteView({ view, ui, block, memberId });
     case "skill":
       // A skill the agent ran (its Skill tool call), as Claude Code marks it.
       return h_flex().id(`cl-${block.id}`).w_full().items_center().gap(CH).mb(tokens.space.s5).pl(tokens.space.s4).text_color(c.textSubtle)
@@ -819,7 +854,7 @@ export const render = ({ view, ui }) => {
   const blocks = getCleanBlocks({ entries, state: m.state, wait: getWaitText({ since: m.since, now: world.now }), showReports: isReportsOn(), labels });
   const cleanAsk = readCleanAsk({ view, m });
   /** @type {any[]} */
-  const children = blocks.map((block, i) => blockView({ ui, block, isFirst: i === 0 }));
+  const children = blocks.map((block, i) => blockView({ view, ui, block, isFirst: i === 0, memberId: m.id }));
   if (isLive && !read) children.unshift(note({ ui, text: `Reading the transcript of ${m.label}…` }));
   else if (isLive && read?.path === null) children.unshift(note({ ui, text: `No transcript of ${m.label} on this machine. ⌘\\ shows its terminal.` }));
   if (cleanAsk) children.push(askBlock({ view, ui, m, cleanAsk }));
@@ -850,7 +885,11 @@ export const handleFocus = ({ view }) => {
 export const init = ({ view, cx }) => {
   // reads and screens are the module's (over9k's LAST): a clean pane opened again draws at once from
   // the last read, then reads only what is new.
-  view.clean = { reads: LAST.reads, keys: {}, reading: new Set(), handles: [], handleOf: {}, order: [], counts: {}, screens: LAST.screens };
+  view.clean = {
+    reads: LAST.reads, keys: {}, reading: new Set(), handles: [], handleOf: {}, order: [], counts: {}, screens: LAST.screens,
+    // The notes (lead brief, agents' messages) opened by a click: `<member>:<block id>:<length>`.
+    openNotes: new Set(),
+  };
   if (checking()) return;
   claimOwnPane({ cx });
   // ScrollHandles are made in init (gpui-base).

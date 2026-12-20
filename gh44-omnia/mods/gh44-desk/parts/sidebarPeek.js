@@ -1,14 +1,16 @@
 // The sidebar's side of Peek (slice 2.11; desk.js the tree's mouseover, mouseout and scroll
-// handlers): 450ms on an agent row opens its peek beside the row (io/peek.js showPeek), leaving the
-// row closes it 180ms later unless the pointer is on the peek or on another agent row, and a scroll
-// of the tree closes it. Pointing at another row keeps the open peek until that row's opens.
+// handlers): 270ms on an agent row opens its peek beside the row (io/peek.js showPeek), at once
+// while a peek is open (the pointer moves along the rows); leaving the row closes it 180ms later
+// unless the pointer is on the peek or on another agent row, and a scroll of the tree closes it.
+// Pointing at another row keeps the open peek until that row's opens. The row's screen is read as
+// the pointer comes on, so the read runs during the wait.
 import { checking } from "herdr";
 import { PEEK_OPEN_MS, PEEK_HIDE_MS } from "../model/peek.js";
-import { readPeek, setPeekRow, showPeek, hidePeekUnlessKept, closePeek } from "../io/peek.js";
+import { readPeek, setPeekRow, showPeek, hidePeekUnlessKept, closePeek, canPeekNow, readPeekText } from "../io/peek.js";
 
 /** @typedef {{ rowId: string | null, gen: number }} PeekHover */
 /** @typedef {{ left: number, top: number, width: number, height: number }} Box */
-/** @typedef {{ rowTop: number, sideRight: number, viewportH: number, zoom: number }} PeekPlace */
+/** @typedef {{ rowTop: number, sideRight: number, viewportW: number, viewportH: number, zoom: number }} PeekPlace */
 
 /** @returns {PeekHover} */
 export const emptyPeekHover = () => ({ rowId: null, gen: 0 });
@@ -23,14 +25,16 @@ export const handlePeekHover = ({ hover, id, isOn, cx, place }) => {
     hover.rowId = id;
     hover.gen += 1;
     setPeekRow(id);
-    if (readPeek()?.id === id) return;
+    const open = readPeek();
+    if (open?.id === id || !canPeekNow(id)) return;
     const gen = hover.gen;
     const isWanted = () => hover.gen === gen && hover.rowId === id;
-    cx.timer.after(PEEK_OPEN_MS, () => {
+    const reading = readPeekText(id);
+    cx.timer.after(open ? 0 : PEEK_OPEN_MS, () => {
       if (!isWanted()) return;
       const at = place();
       if (!at) return;
-      void showPeek({ id, ...at, isWanted });
+      void showPeek({ id, ...at, reading, isWanted });
     });
     return;
   }

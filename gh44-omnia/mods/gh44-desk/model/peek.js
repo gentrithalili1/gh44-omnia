@@ -1,16 +1,19 @@
 // Pure, so tests/ can load it.
 // Peek on hover (slice 2.11; desk.js showPeek, hidePeek and the tree's mouseover handlers,
-// desk.css .peek): when a sidebar agent that is not on the desk may peek, what its head and note
-// say, how tall the panel is and where it opens beside the sidebar, and whether a leave closes it.
+// desk.css .peek): when a sidebar agent may peek, what its head and note say, how big the panel is
+// and where it opens beside the sidebar, and whether a leave closes it.
 import { getWaitText, isAttention } from "./states.js";
 import { getTileNote } from "./tiles.js";
 import { TYPE, SPACE, SIZE } from "./tokens.js";
 
-// desk.js: the peek opens after 450ms on a row and closes 180ms after the pointer left the row
-// and the peek. It shows the last 6 lines; live lines are read again every 2s while it shows.
-export const PEEK_OPEN_MS = 450;
+// Round 8: the peek opens after 270ms on a row (at once when a peek is already open: the pointer
+// moves along the rows) and closes 180ms after the pointer left the row and the peek. It shows the
+// last 20 lines (about 360px of screen), read from the last 32 of the terminal (the input box and
+// blank lines drop out); live lines are read again every 2s while it shows.
+export const PEEK_OPEN_MS = 270;
 export const PEEK_HIDE_MS = 180;
-export const PEEK_LINES = 6;
+export const PEEK_LINES = 20;
+export const PEEK_READ_LINES = 32;
 export const PEEK_READ_MS = 2_000;
 
 // desk.js showPeek: 8px right of the sidebar, 10px above the row's top, at least 8px from the
@@ -19,6 +22,9 @@ const SIDE_GAP = 8;
 const ROW_RISE = 10;
 const TOP_MIN = 8;
 const BOTTOM_ROOM = 36;
+// Round 8: the panel keeps 8px clear of the window's right edge, and is never narrower than 240px.
+const RIGHT_ROOM = 8;
+const MIN_W = 240;
 
 // desk.css .peek: a 40px head (.isl-head), the note (s4 above, one 18px line: the reason tag's
 // height), the lines (mono xs at 1.55 with s4 above and below), the action row (s4, a 24px button,
@@ -38,16 +44,13 @@ export const PEEK_BOX = {
 };
 
 /**
- * Whether a row's agent may peek now (desk.js: the Peek setting on, no drag, not on the desk; 2.10:
- * not while a view is named; Desk: not while a row is renamed, a menu is open or the sidebar is a rail).
- * @param {{ isPeekOn: boolean, isOnDesk: boolean, isDragging: boolean, isNaming: boolean, isRenaming: boolean, hasMenu: boolean, isCollapsed: boolean }} params
+ * Whether a row's agent may peek now (desk.js: the Peek setting on, no drag; 2.10: not while a view
+ * is named; Desk: not while a row is renamed, a menu is open or the sidebar is a rail). Round 8:
+ * every agent row peeks, the open team's lead and sub agents too.
+ * @param {{ isPeekOn: boolean, isDragging: boolean, isNaming: boolean, isRenaming: boolean, hasMenu: boolean, isCollapsed: boolean }} params
  */
-export const canPeek = ({ isPeekOn, isOnDesk, isDragging, isNaming, isRenaming, hasMenu, isCollapsed }) => isPeekOn
-  && !isOnDesk && !isDragging && !isNaming && !isRenaming && !hasMenu && !isCollapsed;
-
-// An agent is on the desk when its team is the active tab (model/sidebar.js isOnDesk).
-/** @param {{ tab: { kind?: string, root?: string | null } | null, root: string }} params */
-export const isOnDesk = ({ tab, root }) => tab?.kind === "team" && Boolean(tab.root) && tab.root === root;
+export const canPeek = ({ isPeekOn, isDragging, isNaming, isRenaming, hasMenu, isCollapsed }) => isPeekOn
+  && !isDragging && !isNaming && !isRenaming && !hasMenu && !isCollapsed;
 
 /**
  * The head and note (desk.js showPeek): "in <lead> · <space>" (a lead or solo agent: the space
@@ -71,6 +74,22 @@ export const getPeekHeight = ({ lineCount }) => {
   const lines = Math.max(0, Math.min(PEEK_LINES, lineCount));
   const body = lines > 0 ? PEEK_BOX.bodyPad * 2 + lines * PEEK_BOX.lineH : PEEK_BOX.bodyPad;
   return Math.ceil(PEEK_BOX.border * 2 + PEEK_BOX.headH + PEEK_BOX.noteTop + PEEK_BOX.noteH + body + PEEK_BOX.actH);
+};
+
+/**
+ * What fits the window (round 8): the panel's width, at most 560px and inside the window's right
+ * edge, and the most lines its height may hold between the window's top and bottom margins. Window
+ * sizes and sideRight are window points; the result is layout px.
+ * @param {{ sideRight: number, viewportW: number, viewportH: number, zoom: number }} params
+ */
+export const getPeekFit = ({ sideRight, viewportW, viewportH, zoom }) => {
+  const roomW = (viewportW - sideRight) / zoom - SIDE_GAP - RIGHT_ROOM;
+  const roomH = viewportH / zoom - TOP_MIN - BOTTOM_ROOM;
+  const chrome = getPeekHeight({ lineCount: 1 }) - PEEK_BOX.lineH;
+  return {
+    width: Math.round(Math.max(MIN_W, Math.min(PEEK_BOX.width, roomW))),
+    maxLines: Math.max(1, Math.min(PEEK_LINES, Math.floor((roomH - chrome) / PEEK_BOX.lineH))),
+  };
 };
 
 /**

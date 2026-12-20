@@ -246,6 +246,10 @@ test("tooltips and chips use the comp's words", () => {
   const member = { label: "learn tidy", state: "needs", reason: "Question", msg: "Merge two sections?" };
   assert.equal(getAgentTooltip({ member, isUnseen: true }), "learn tidy · Needs you · Question: Merge two sections? · not seen yet");
   assert.equal(getAgentTooltip({ member: { label: "a", state: "working", reason: null, msg: "Reading" } }), "a · Working · Reading");
+  // Round 8: no reason and no words leave no empty "· ·" part.
+  assert.equal(getAgentTooltip({ member: { label: "Herdr-revive version bump", state: "done", reason: null, msg: null }, isUnseen: true }),
+    "Herdr-revive version bump · Done · not seen yet");
+  assert.equal(getAgentTooltip({ member: { label: "a", state: "done", reason: null, msg: null } }), "a · Done");
 });
 
 // By status (slice 2.2, desk.js treeStatus).

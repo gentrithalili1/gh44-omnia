@@ -197,7 +197,7 @@ export const SIZE = {
   toastMaxW: 560,
   menuMinW: 228,
   menuMaxW: 320,
-  peekW: 380,
+  peekW: 560,
   dialogW: 760,
   viewDialogW: 520,
   settingsNavW: 180,

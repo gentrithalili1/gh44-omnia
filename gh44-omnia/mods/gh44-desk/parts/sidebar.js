@@ -18,8 +18,8 @@
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
 // Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
-// Slice 2.11: 450ms on an agent row that is not on the desk opens its peek beside the row
-// (parts/sidebarPeek.js); a scroll of the tree closes it.
+// Slice 2.11: 270ms on an agent row opens its peek beside the row (parts/sidebarPeek.js); a scroll
+// of the tree closes it. Round 8: while Peek is on, an agent row has no tooltip (the peek says more).
 import { div, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -46,7 +46,7 @@ import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
-import { isUnseenDotsOn } from "../io/settings.js";
+import { isUnseenDotsOn, isPeekOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
@@ -73,7 +73,7 @@ import { closePeek } from "../io/peek.js";
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
- *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportH: number }} SideData */
+ *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportW: number, viewportH: number }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
@@ -137,7 +137,7 @@ const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedMo
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
-  viewName: { input: null, id: null, at: 0 }, peekHover: emptyPeekHover(), viewportH: 0 });
+  viewName: { input: null, id: null, at: 0 }, peekHover: emptyPeekHover(), viewportW: 0, viewportH: 0 });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -970,13 +970,16 @@ const rowBoxOf = ({ ctx, key }) => {
 };
 
 // Where an agent row's peek opens (slice 2.11): the row's top, the sidebar's right edge (the tree
-// spans the sidebar), the window's height, in window points. Null until the pointer crossed the tree.
+// spans the sidebar), the window's size, in window points. Null until the pointer crossed the tree.
 /** @param {{ ctx: Ctx, key: string }} params */
 const peekPlaceOf = ({ ctx, key }) => {
   const tree = ctx.data.tree;
   const box = tree.origin ? rowBoxOf({ ctx, key }) : null;
   if (!box || !tree.origin) return null;
-  return { rowTop: box.top, sideRight: tree.origin.x + tree.width, viewportH: ctx.data.viewportH || Number.POSITIVE_INFINITY, zoom: zoomOf() };
+  return {
+    rowTop: box.top, sideRight: tree.origin.x + tree.width, zoom: zoomOf(),
+    viewportW: ctx.data.viewportW || Number.POSITIVE_INFINITY, viewportH: ctx.data.viewportH || Number.POSITIVE_INFINITY,
+  };
 };
 
 // The tree's top padding, above its panes: the sections' (desk.css .tree s2). Round 6 item 5:
@@ -1270,8 +1273,9 @@ const drawRow = ({ ctx, r }) => {
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       // Slice 2.11: the whole row, its twisty too, is the peek's hover target (desk.js .row[data-open]).
+      // Round 8: its tooltip shows only while Peek is off.
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming || isPeekOn() ? null : r.tooltip,
         menuKey: isRenaming ? null : r.menuKey,
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
@@ -1626,8 +1630,12 @@ export const render = ({ view, ui }) => {
   // A scene's pointer (round 4, demo only): the row it names draws as hovered.
   const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
   if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
-  // The window's height, for where a peek opens (slice 2.11; measurements are legal in render).
-  if (!checking() && typeof window !== "undefined") data.viewportH = window.viewport_size().height;
+  // The window's size, for where a peek opens and how big (slice 2.11; measurements are legal in render).
+  if (!checking() && typeof window !== "undefined") {
+    const size = window.viewport_size();
+    data.viewportW = size.width;
+    data.viewportH = size.height;
+  }
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
   const checkIds = checking() ? getRowAgentIds({ rows }).slice(0, 2) : [];
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();

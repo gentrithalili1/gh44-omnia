@@ -1,6 +1,7 @@
 // Render-check scenes of Peek (slice 2.11), spread into parts/scenes.js. All on the demo world: the
 // comp's three tabs with State tokens shown (so Omnia redesign's team is off the desk) and the
-// Sections sidebar, then the peek of a sidebar agent as 450ms on its row opens it.
+// Sections sidebar, then the peek of a sidebar agent as 270ms on its row opens it (round 8: 560px
+// wide, up to 20 lines).
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeRowMenu } from "../io/rowActions.js";
@@ -15,8 +16,10 @@ import { openPeekAt, closePeek } from "../io/peek.js";
 // 0.8889): 8px right of the 272px sidebar, 10px above the row's top (desk.js showPeek), the rows'
 // tops read off the sidebar shot with State tokens shown.
 const SPOT = {
+  omniaRedesign: { x: 249, y: 182 },
   cleanView: { x: 249, y: 230 },
   fixFocus: { x: 249, y: 330 },
+  herdrTheme: { x: 249, y: 430 },
 };
 
 // The comp's tabs with State tokens shown, Sections By space, no menu, no peek, no answers.
@@ -71,6 +74,20 @@ const peekIdle = (tools) => {
   openPeekAt({ id: "t46", spot: SPOT.fixFocus });
 };
 
+// Round 8: Omnia redesign, a lead with 19 lines of session: the card at its full size.
+/** @param {SceneTools} tools */
+const peekBig = (tools) => {
+  base(tools);
+  openPeekAt({ id: "t41", spot: SPOT.omniaRedesign });
+};
+
+// Round 8: 2 · herdr-theme, a sub agent of State tokens, the open tab's team, peeks too.
+/** @param {SceneTools} tools */
+const peekSub = (tools) => {
+  base(tools);
+  openPeekAt({ id: "t53", spot: SPOT.herdrTheme });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const PEEK_SCENES = {
   peek,
@@ -78,4 +95,7 @@ export const PEEK_SCENES = {
   "peek-allowed": peekAllowed,
   "peek-idle": peekIdle,
   "peek-idle-light": peekIdle,
+  "peek-big": peekBig,
+  "peek-big-light": peekBig,
+  "peek-sub": peekSub,
 };

@@ -1,7 +1,7 @@
 // Peek on hover (slice 2.11; desk.js showPeek, desk.css .peek): a sidebar agent's last lines in a
-// 380px panel beside the sidebar, opened by io/peek.js as a window overlay of gh44-desk
+// panel beside the sidebar (round 8: 560px wide, up to 20 lines, as big as the window lets it), opened by io/peek.js as a window overlay of gh44-desk
 // ({ part: "peek", id, text }). The head carries the glyph, the name, "in <lead> · <space>" and the
-// wait time; the note the reason tag and the agent's words; then its last 6 lines; then Allow once
+// wait time; the note the reason tag and the agent's words; then its last lines; then Allow once
 // and Deny while a permission waits (io/answer.js, the key its dialog shows) and Open, which puts
 // the agent on the stage. The panel pops in (A5). Pointing at it keeps it open; leaving it closes
 // it after 180ms unless the pointer is back on an agent row (omnia.desk.peek). It closes itself
@@ -170,10 +170,11 @@ const note = ({ ui, info }) => {
     .child(div().min_w(0).truncate().child(info.note));
 };
 
+// Lines sit at the bottom: when a re-read brings more than the panel was sized for, the oldest go.
 /** @param {{ ui: Ui, lines: import("../model/tiles.js").TileLine[] }} params */
 const body = ({ ui, lines }) => {
   const { tokens, c } = ui;
-  return v_flex().id("peek-body").flex_1().min_h(0).w_full().min_w(0).overflow_hidden().px(tokens.space.s5).py(PEEK_BOX.bodyPad).bg(c.island)
+  return v_flex().id("peek-body").flex_1().min_h(0).w_full().min_w(0).overflow_hidden().justify_end().px(tokens.space.s5).py(PEEK_BOX.bodyPad).bg(c.island)
     .font_family(ui.mono).text_size(tokens.type.xs).line_height(LINE_HEIGHT)
     .children(lines.map((line, i) => div().id(`peek-l${i}`).flex_none().w_full().truncate()
       .text_color(line.isWorking ? c.working : i === lines.length - 1 ? c.textMuted : c.textSubtle)

@@ -139,13 +139,15 @@ export const getShortSpaceName = (name) => name.replace(/^gh44-/, "");
 
 // "Omnia redesign › 2 · clean-view · Needs you · Permission: Bash · python3 readview.py · not seen yet"
 // (desk.js agentRow title). leadName: only in flat views, where the row does not sit under its lead.
+// Round 8: an agent with no reason and no words gets no empty part ("Done · not seen yet").
 /**
  * @param {{ member: { label: string, state: string, reason: string | null, msg: string | null }, leadName?: string | null, isUnseen?: boolean }} params
  */
 export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) => {
   const reason = member.reason && isAttention(member.state) ? `${member.reason}: ` : "";
-  return `${leadName ? `${leadName} › ` : ""}${member.label} · ${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (member.state)] ?? member.state}`
-    + ` · ${reason}${getNoteText(member.msg) ?? ""}${isUnseen ? " · not seen yet" : ""}`;
+  const note = `${reason}${getNoteText(member.msg) ?? ""}`;
+  const state = STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (member.state)] ?? member.state;
+  return `${leadName ? `${leadName} › ` : ""}${[member.label, state, note, isUnseen ? "not seen yet" : ""].filter(Boolean).join(" · ")}`;
 };
 
 // Round 7 item 3: Omnia's background services, hc terminals with no pane and no space (the

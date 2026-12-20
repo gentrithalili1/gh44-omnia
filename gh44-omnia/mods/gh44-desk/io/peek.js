@@ -1,14 +1,13 @@
-// Peek on hover (slice 2.11; desk.js showPeek, hidePeek): a sidebar agent that is not on the desk
-// shows its last lines in a panel beside the sidebar, opened by parts/sidebarPeek.js after 450ms on
-// its row and drawn by parts/peek.js. The panel is a `window` overlay (frame none): unlike a popup
+// Peek on hover (slice 2.11; desk.js showPeek, hidePeek): a sidebar agent shows its last lines in a
+// panel beside the sidebar, opened by parts/sidebarPeek.js after 270ms on its row and drawn by
+// parts/peek.js. The panel is a `window` overlay (frame none): unlike a popup
 // it takes no keyboard and lets clicks and hover reach the sidebar under the pointer, as the comp's
 // fixed popover does. omnia.desk.peek holds the open one: its overlay, whether the pointer is on
 // it (isHot) and the agent row the pointer is on (rowId), so either side can tell whether a leave
 // closes it. Live lines come from one `hc read`; demo lines from the comp's session. Thin.
 import { openOverlay, closeOverlay, checking } from "herdr";
-import { canPeek, isOnDesk, getPeekHeight, getPeekSpot, isPeekKept, PEEK_LINES, PEEK_BOX } from "../model/peek.js";
-import { getTailLines, getSessionLines, TILE_LINES } from "../model/tiles.js";
-import { getActiveTab } from "../model/tabs.js";
+import { canPeek, getPeekFit, getPeekHeight, getPeekSpot, isPeekKept, PEEK_LINES, PEEK_READ_LINES, PEEK_BOX } from "../model/peek.js";
+import { getTailLines, getSessionLines } from "../model/tiles.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -72,12 +71,9 @@ export const hidePeekUnlessKept = (id) => {
 // Whether this agent may peek now (model/peek.js canPeek over the live store).
 /** @param {string} id */
 export const canPeekNow = (id) => {
-  const member = getMember({ world: readWorld(), id });
-  if (!member) return false;
-  const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
+  if (!getMember({ world: readWorld(), id })) return false;
   return canPeek({
     isPeekOn: isPeekOn(),
-    isOnDesk: isOnDesk({ tab, root: member.root }),
     isDragging: readDrag() !== null,
     isNaming: readStore("namingView") !== null,
     isRenaming: readStore("renaming") !== null,
@@ -86,12 +82,12 @@ export const canPeekNow = (id) => {
   });
 };
 
-// A live member's screen (10 lines, as tiles read it); "" when the read fails. Never in demo mode.
+// A live member's screen (its last 32 lines); "" when the read fails. Never in demo mode.
 /** @param {string} id @returns {Promise<string>} */
 export const readPeekText = async (id) => {
   if (checking() || isDemo()) return "";
   try {
-    return (await readMany({ terminals: [id], lines: TILE_LINES }))[id] ?? "";
+    return (await readMany({ terminals: [id], lines: PEEK_READ_LINES }))[id] ?? "";
   } catch (error) {
     console.log(`gh44-desk: peek lines of ${id} not read: ${error}`);
     return "";
@@ -105,35 +101,38 @@ export const readPeekLines = ({ id, text, isWorking }) => (isDemo()
   : getTailLines({ text, n: PEEK_LINES, isWorking }));
 
 /**
- * Open the peek of an agent beside its row (the sidebar's 450ms timer). A live peek reads the
- * screen first, so the panel opens sized to its lines and shows them at once; isWanted says
- * whether the pointer is still on that row after the read.
- * @param {{ id: string, rowTop: number, sideRight: number, viewportH: number, zoom: number, isWanted: () => boolean }} params
+ * Open the peek of an agent beside its row (the sidebar's 270ms timer). A live peek has its screen
+ * read first (reading: started when the pointer came onto the row, so the timer hides the read), so
+ * the panel opens sized to its lines, as big as the window lets it, and shows them at once; isWanted
+ * says whether the pointer is still on that row after the read.
+ * @param {{ id: string, rowTop: number, sideRight: number, viewportW: number, viewportH: number, zoom: number, reading: Promise<string>, isWanted: () => boolean }} params
  */
-export const showPeek = async ({ id, rowTop, sideRight, viewportH, zoom, isWanted }) => {
+export const showPeek = async ({ id, rowTop, sideRight, viewportW, viewportH, zoom, reading, isWanted }) => {
   if (checking() || !canPeekNow(id)) return;
-  const text = await readPeekText(id);
+  const text = await reading;
   if (!isWanted() || !canPeekNow(id) || readPeek()?.id === id) return;
   const member = getMember({ world: readWorld(), id });
   if (!member) return;
-  const height = getPeekHeight({ lineCount: readPeekLines({ id, text, isWorking: member.state === "working" }).length });
+  const fit = getPeekFit({ sideRight, viewportW, viewportH, zoom });
+  const lineCount = Math.min(fit.maxLines, readPeekLines({ id, text, isWorking: member.state === "working" }).length);
+  const height = getPeekHeight({ lineCount });
   const spot = getPeekSpot({ rowTop, sideRight, viewportH, height, zoom });
-  openPeekAt({ id, spot, height, text });
+  openPeekAt({ id, spot, width: fit.width, height, text });
 };
 
 /**
  * Open the peek window for an agent at a window point (replacing an open one). Scenes call it
  * directly with a spot read off a shot.
- * @param {{ id: string, spot: { x: number, y: number }, height?: number, text?: string }} params
+ * @param {{ id: string, spot: { x: number, y: number }, width?: number, height?: number, text?: string }} params
  */
-export const openPeekAt = ({ id, spot, height, text = "" }) => {
+export const openPeekAt = ({ id, spot, width = PEEK_BOX.width, height, text = "" }) => {
   if (checking()) return;
   const open = readPeek();
   if (open?.overlay) closeOverlay(open.overlay);
   const member = getMember({ world: readWorld(), id });
   const h = height ?? getPeekHeight({ lineCount: readPeekLines({ id, text, isWorking: member?.state === "working" }).length });
   const overlay = openOverlay({
-    mod: "gh44-desk", kind: "window", frame: "none", width: PEEK_BOX.width, height: h, at: spot,
+    mod: "gh44-desk", kind: "window", frame: "none", width, height: h, at: spot,
     props: { part: "peek", id, text },
   });
   writeStore({ name: "peek", value: { id, overlay, isHot: false, rowId: id, at: Date.now() } });

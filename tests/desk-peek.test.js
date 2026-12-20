@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  canPeek, isOnDesk, getPeekInfo, getPeekHeight, getPeekSpot, isPeekKept, PEEK_OPEN_MS, PEEK_HIDE_MS, PEEK_LINES, PEEK_BOX,
+  canPeek, getPeekInfo, getPeekFit, getPeekHeight, getPeekSpot, isPeekKept, PEEK_OPEN_MS, PEEK_HIDE_MS, PEEK_LINES, PEEK_READ_LINES, PEEK_BOX,
 } from "../gh44-omnia/mods/gh44-desk/model/peek.js";
 import { getTailLines, getSessionLines } from "../gh44-omnia/mods/gh44-desk/model/tiles.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -15,28 +15,38 @@ const NOW = 1_800_000_000_000;
 const world = getDeskWorld({ ...getDemoInput({ now: NOW }), now: NOW });
 const member = (id) => world.members.find((m) => m.id === id);
 
-const FREE = { isPeekOn: true, isOnDesk: false, isDragging: false, isNaming: false, isRenaming: false, hasMenu: false, isCollapsed: false };
+const FREE = { isPeekOn: true, isDragging: false, isNaming: false, isRenaming: false, hasMenu: false, isCollapsed: false };
 
-test("peek timing and size follow the comp", () => {
-  assert.equal(PEEK_OPEN_MS, 450);
+test("peek timing and size (round 8: quicker and bigger)", () => {
+  assert.equal(PEEK_OPEN_MS, 270);
   assert.equal(PEEK_HIDE_MS, 180);
-  assert.equal(PEEK_LINES, 6);
-  assert.equal(PEEK_BOX.width, 380);
+  assert.equal(PEEK_LINES, 20);
+  assert.ok(PEEK_READ_LINES > PEEK_LINES);
+  assert.equal(PEEK_BOX.width, 560);
+  // About 360px of screen: 20 lines of mono xs at 1.55 and the body's padding.
+  assert.equal(Math.round(PEEK_LINES * PEEK_BOX.lineH + PEEK_BOX.bodyPad * 2), 357);
 });
 
-test("canPeek: only with the setting on, off the desk, and nothing else going on", () => {
+test("canPeek: only with the setting on and nothing else going on (any agent row, the open team's too)", () => {
   assert.equal(canPeek(FREE), true);
-  for (const key of ["isOnDesk", "isDragging", "isNaming", "isRenaming", "hasMenu", "isCollapsed"]) {
+  for (const key of ["isDragging", "isNaming", "isRenaming", "hasMenu", "isCollapsed"]) {
     assert.equal(canPeek({ ...FREE, [key]: true }), false, key);
   }
   assert.equal(canPeek({ ...FREE, isPeekOn: false }), false);
 });
 
-test("isOnDesk: the active tab is the agent's team", () => {
-  assert.equal(isOnDesk({ tab: { kind: "team", root: "t41" }, root: "t41" }), true);
-  assert.equal(isOnDesk({ tab: { kind: "team", root: "t51" }, root: "t41" }), false);
-  assert.equal(isOnDesk({ tab: { kind: "shell", root: null }, root: "t41" }), false);
-  assert.equal(isOnDesk({ tab: null, root: "t41" }), false);
+test("getPeekFit: 560px and 20 lines in a big window, clamped to a small one", () => {
+  assert.deepEqual(getPeekFit({ sideRight: 272, viewportW: 1440, viewportH: 900, zoom: 1 }), { width: 560, maxLines: 20 });
+  assert.deepEqual(getPeekFit({ sideRight: 272, viewportW: Infinity, viewportH: Infinity, zoom: 1 }), { width: 560, maxLines: 20 });
+  // Narrow: 8px from the sidebar and 8px from the right edge.
+  assert.equal(getPeekFit({ sideRight: 272, viewportW: 700, viewportH: 900, zoom: 1 }).width, 700 - 272 - 16);
+  // Short: the lines that fit between 8px at the top and 36px at the bottom.
+  const short = getPeekFit({ sideRight: 272, viewportW: 1440, viewportH: 400, zoom: 1 });
+  assert.ok(short.maxLines < 20 && short.maxLines > 0);
+  assert.ok(getPeekHeight({ lineCount: short.maxLines }) <= 400 - 8 - 36);
+  assert.ok(getPeekHeight({ lineCount: short.maxLines + 1 }) > 400 - 8 - 36);
+  // Zoomed: window points become layout px.
+  assert.equal(getPeekFit({ sideRight: 242, viewportW: 700, viewportH: 820, zoom: 0.8889 }).width, Math.round((700 - 242) / 0.8889 - 16));
 });
 
 test("getPeekInfo: a child waiting on a permission", () => {
@@ -72,7 +82,7 @@ test("getPeekHeight: head, note, lines and actions", () => {
   const six = getPeekHeight({ lineCount: 6 });
   // 2 border + 40 head + 8 + 18 note + 8 + 6 × 17.05 + 8 lines + 8 + 24 + 8 + 1 actions
   assert.equal(six, Math.ceil(2 + 40 + 26 + 16 + 6 * 11 * 1.55 + 41));
-  assert.equal(getPeekHeight({ lineCount: 10 }), six);
+  assert.equal(getPeekHeight({ lineCount: 30 }), getPeekHeight({ lineCount: PEEK_LINES }));
   assert.ok(getPeekHeight({ lineCount: 2 }) < six);
   assert.ok(getPeekHeight({ lineCount: 0 }) < getPeekHeight({ lineCount: 1 }));
 });

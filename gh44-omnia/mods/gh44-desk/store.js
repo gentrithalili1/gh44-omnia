@@ -47,6 +47,11 @@ export const STORE = {
   nwDraft: { key: "omnia.desk.nwDraft", initial: "" },
   // The New work Name row's text not yet started (empty: named from the prompt)
   nwName: { key: "omnia.desk.nwName", initial: "" },
+  // The new worktree's branch typed in New work, not yet started
+  nwBranch: { key: "omnia.desk.nwBranch", initial: "" },
+  // New work's saved prompts, newest first (model/newWork.js NwDraft), and the one open in the dialog
+  nwDrafts: { key: "omnia.desk.nwDrafts", initial: [] },
+  nwDraftId: { key: "omnia.desk.nwDraftId", initial: null },
   // Settings dialog values (comp S.settings)
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)

@@ -22,6 +22,7 @@ import { getImageTask, withoutImagePaths } from "../lib/agents/handover.js";
 import { getCaretLine } from "../lib/agents/skills.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
+import { getWaitText } from "./states.js";
 
 // Copy, verbatim from desk.js where the comp has it.
 export const NEW_WORK_COPY = {
@@ -49,6 +50,14 @@ export const NEW_WORK_COPY = {
   noMatch: "No match",
   name: "Name",
   nameOptional: "optional",
+  drafts: "Drafts",
+  newDraft: "New",
+  saveDraft: "Save draft",
+  draftSaved: "Saved to Drafts",
+  draftKept: "The open prompt was kept in Drafts",
+  draftDeleted: "Draft deleted",
+  deleteDraft: "Delete draft",
+  draftStatus: (/** @type {string} */ age) => `Draft · saved ${age}`,
   branchPlaceholder: "branch name",
   branchTip: "The new worktree's branch",
   branchMissing: "Name the new worktree's branch to start.",
@@ -735,3 +744,39 @@ export const getDemoLinks = (repo) => [
   { kind: "pr", value: `https://github.com/demo/${repo}/pull/168`, title: "State tokens for the sidebar", number: 168, state: "open" },
   { kind: "issue", value: `https://github.com/demo/${repo}/issues/52`, title: "New work lost the repo picker", number: 52, state: "open" },
 ];
+
+// ── Drafts (the rail of saved prompts) ──
+
+/**
+ * A saved prompt: its name, its words (text for the rail, content to restore tokens), its picks and
+ * branch. Newest first in omnia.desk.nwDrafts.
+ * @typedef {{ id: string, name: string, text: string, content: unknown, choice: NwChoice, lead: string | null, branch: string, at: number }} NwDraft
+ * @typedef {{ id: string, title: string, isNamed: boolean, where: string, age: string }} NwDraftRow
+ */
+
+// A new draft's id.
+/** @param {{ now: number, salt: number }} params */
+export const getDraftId = ({ now, salt }) => `d${getStartNonce({ now, salt })}`;
+
+// The drafts with this one saved: put first, in place of its older copy.
+/** @param {{ drafts: NwDraft[], draft: NwDraft }} params @returns {NwDraft[]} */
+export const saveDraft = ({ drafts, draft }) => [draft, ...drafts.filter((d) => d.id !== draft.id)];
+
+/** @param {{ drafts: NwDraft[], id: string }} params @returns {NwDraft[]} */
+export const removeDraft = ({ drafts, id }) => drafts.filter((d) => d.id !== id);
+
+// A draft's title in the rail: its name, else its first line.
+/** @param {{ name: string, text: string }} draft */
+export const getDraftTitle = ({ name, text }) => name.trim() || (text.split("\n").find((l) => l.trim()) ?? "").trim();
+
+// The rail's rows, newest first: the title, where it would start and how long ago it was saved.
+/** @param {{ drafts: NwDraft[], spaces: { id: string, name: string }[], now: number }} params @returns {NwDraftRow[]} */
+export const getDraftRows = ({ drafts, spaces, now }) => [...drafts].sort((a, b) => b.at - a.at).map((d) => ({
+  id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces }), age: getWaitText({ since: d.at, now }),
+}));
+
+// The open prompt differs from what it was opened with (an open draft, or an empty field).
+/** @typedef {{ name: string, text: string, branch: string }} NwPrompt */
+/** @param {NwPrompt & { opened: NwPrompt }} params */
+export const isPromptChanged = ({ name, text, branch, opened }) => text.trim() !== ""
+  && (text !== opened.text || name.trim() !== opened.name.trim() || branch.trim() !== opened.branch.trim());

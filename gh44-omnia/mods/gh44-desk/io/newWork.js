@@ -10,7 +10,7 @@ import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes,
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
-  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER,
+  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, removeDraft, NEW_WORK_COPY,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -34,10 +34,11 @@ import { showToast } from "./toasts.js";
  *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
  */
 
-// The dialog: 760 wide (desk.css #nwDlg). Herdr centers a dialog, and the comp puts it 14vh from
-// the top of a 922px window, so the overlay is taller than the panel and the panel sits at its
-// top; the room below holds the / and @ picker. Its own frame, so the whole panel pops (A5).
-export const DIALOG_BOX = { width: 760, height: 694 };
+// The dialog: 760 wide (desk.css #nwDlg), 980 with its drafts rail (220). Herdr centers a dialog,
+// and the comp puts it 14vh from the top of a 922px window, so the overlay is taller than the panel
+// and the panel sits at its top, centered across the box; the room below holds the / and @ picker.
+// Its own frame, so the whole panel pops (A5).
+export const DIALOG_BOX = { width: 980, height: 694 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';
@@ -310,12 +311,12 @@ export const forgetNewWork = (id) => {
 // ── Starting ──
 
 // Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
-// it), keep the [where] pick in the menu's Recent, clear the draft.
+// it), keep the [where] pick in the menu's Recent, clear the draft (a saved one leaves the rail).
 /**
- * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[],
- *   worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[] }} params
+ * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[], draftId?: string | null }} params
  */
-export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [] }) => {
+export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [], draftId = null }) => {
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
@@ -326,8 +327,37 @@ export const requestStart = ({ text, prompt = null, choice, lead, branch = null,
   if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
   writeStore({ name: "nwDraft", value: "" });
   writeStore({ name: "nwName", value: "" });
+  writeStore({ name: "nwBranch", value: "" });
+  // A started draft leaves the rail.
+  if (draftId) writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id: draftId }) });
+  writeStore({ name: "nwDraftId", value: null });
   run("gh44-desk.startWork");
 };
+
+// ── Drafts ──
+
+/** @returns {import("../model/newWork.js").NwDraft[]} */
+export const readNwDrafts = () => /** @type {any[]} */ (readStore("nwDrafts") ?? []);
+
+// Saves a draft (new, or over its older copy) and makes it the open one.
+/** @param {import("../model/newWork.js").NwDraft} draft */
+export const writeNwDraft = (draft) => {
+  writeStore({ name: "nwDrafts", value: saveDraft({ drafts: readNwDrafts(), draft }) });
+  writeStore({ name: "nwDraftId", value: draft.id });
+};
+
+// Deletes a draft, with an Undo that puts it back.
+/** @param {string} id */
+export const deleteNwDraft = (id) => {
+  const draft = readNwDrafts().find((d) => d.id === id);
+  if (!draft) return;
+  writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id }) });
+  if (readStore("nwDraftId") === id) writeStore({ name: "nwDraftId", value: null });
+  showToast({ text: NEW_WORK_COPY.draftDeleted, undo: { kind: "draftRestore", draft } });
+};
+
+/** @param {import("../model/newWork.js").NwDraft} draft */
+export const restoreNwDraft = (draft) => writeStore({ name: "nwDrafts", value: saveDraft({ drafts: readNwDrafts(), draft }) });
 
 // The tab row's command: take every queued start and run each in its own task.
 /** @param {{ cx: any }} params */

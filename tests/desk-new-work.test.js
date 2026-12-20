@@ -7,6 +7,7 @@ import {
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
+  getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged,
   readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -454,4 +455,35 @@ test("the new command's value preselects a lead, a space or a text", async () =>
   assert.deepEqual(parseNewWorkValue("nope:x"), {});
   assert.deepEqual(parseNewWorkValue("lead:"), {});
   assert.equal(getCommandOwner("startWork"), "tabrow");
+});
+
+test("drafts: saved newest first in place of their older copy, titled by name or first line, removed by id", () => {
+  const choice = { space: "sp1", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const draft = (id, at, extra = {}) => ({ id, name: "", text: "", content: "", choice, lead: null, branch: "", at, ...extra });
+  const a = draft("da", NOW - 3 * 3_600_000, { name: "Theme tokens", text: "Move every color" });
+  const b = draft("db", NOW - 60_000, { text: "\n  Audit the sidebar drag\nmore" });
+  let drafts = saveDraft({ drafts: [], draft: a });
+  drafts = saveDraft({ drafts, draft: b });
+  assert.deepEqual(drafts.map((d) => d.id), ["db", "da"]);
+  drafts = saveDraft({ drafts, draft: { ...a, text: "Move every color, then shots", at: NOW } });
+  assert.deepEqual(drafts.map((d) => d.id), ["da", "db"]);
+  assert.equal(getDraftTitle(b), "Audit the sidebar drag");
+  assert.deepEqual(getDraftRows({ drafts, spaces: [{ id: "sp1", name: "omnia" }], now: NOW }), [
+    { id: "da", title: "Theme tokens", isNamed: true, where: "omnia", age: "0m" },
+    { id: "db", title: "Audit the sidebar drag", isNamed: false, where: "omnia", age: "1m" },
+  ]);
+  assert.deepEqual(removeDraft({ drafts, id: "da" }).map((d) => d.id), ["db"]);
+  assert.match(getDraftId({ now: NOW, salt: 3 }), /^dn[a-z0-9]+$/);
+});
+
+test("a prompt is changed once it has words that differ from what it opened with", () => {
+  const opened = { name: "", text: "", branch: "" };
+  assert.equal(isPromptChanged({ name: "", text: "  ", branch: "", opened }), false);
+  assert.equal(isPromptChanged({ name: "x", text: "", branch: "x", opened }), false);
+  assert.equal(isPromptChanged({ name: "", text: "Fix it", branch: "", opened }), true);
+  const draft = { name: "Flaky CI", text: "Fix it", branch: "ci" };
+  assert.equal(isPromptChanged({ name: "Flaky CI ", text: "Fix it", branch: "ci", opened: draft }), false);
+  assert.equal(isPromptChanged({ name: "CI", text: "Fix it", branch: "ci", opened: draft }), true);
+  assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it now", branch: "ci", opened: draft }), true);
+  assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it", branch: "flaky-ci", opened: draft }), true);
 });

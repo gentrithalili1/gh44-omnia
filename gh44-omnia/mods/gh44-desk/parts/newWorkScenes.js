@@ -29,6 +29,9 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "nwDemo", value: [] });
   writeStore({ name: "nwDraft", value: "" });
   writeStore({ name: "nwName", value: "" });
+  writeStore({ name: "nwBranch", value: "" });
+  writeStore({ name: "nwDrafts", value: [] });
+  writeStore({ name: "nwDraftId", value: null });
   writeStore({ name: "nw", value: getStoreDefault("nw") });
 };
 
@@ -75,6 +78,28 @@ const newWorkNamed = (tools) => {
   base(tools);
   tools.writeStore({ name: "nw", value: { space: "omnia", repo: null, checkout: "main", type: "agent", machine: "local" } });
   openNewWork({ text: "The desk tests fail on CI only: find the flaky one and fix it", name: "Flaky CI" });
+};
+
+// Two saved drafts in the rail, the named one open: its words, name and branch back in the dialog,
+// "Draft · saved 3h" in the head.
+/** @param {SceneTools} tools */
+const newWorkDrafts = (tools) => {
+  base(tools);
+  const now = Date.now();
+  const choice = { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" };
+  const theme = {
+    id: "dscene1", name: "Theme tokens migration", choice, lead: null, branch: "theme-tokens", at: now - 3 * 3_600_000,
+    text: "Move every color in the desk to the gh44 tokens.\n\nSteps:\n1. List each raw value and its token\n2. Replace them one part at a time\n3. Light and dark shots",
+  };
+  const audit = {
+    id: "dscene2", name: "", choice: { ...choice, space: "theme" }, lead: null, branch: "", at: now - 26 * 3_600_000,
+    text: "Audit the sidebar drag code for the dropped-row flicker",
+  };
+  tools.writeStore({ name: "nwDrafts", value: [{ ...theme, content: theme.text }, { ...audit, content: audit.text }] });
+  tools.writeStore({ name: "nwDraftId", value: theme.id });
+  tools.writeStore({ name: "nwBranch", value: theme.branch });
+  tools.writeStore({ name: "nw", value: choice });
+  openNewWork({ text: theme.text, name: theme.name });
 };
 
 // Start with a new worktree and no branch: the branch field marked, "Name the new worktree's branch
@@ -144,6 +169,8 @@ export const NEW_WORK_SCENES = {
   "new-work-current": newWorkCurrent,
   "new-work-no-branch": newWorkNoBranch,
   "new-work-named": newWorkNamed,
+  "new-work-drafts": newWorkDrafts,
+  "new-work-drafts-light": newWorkDrafts,
   "new-work-named-light": newWorkNamed,
   "new-work-no-branch-light": newWorkNoBranch,
 };

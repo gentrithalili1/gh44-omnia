@@ -111,20 +111,39 @@ const writeLayout = ({ next, onDone }) => {
   void writeLayoutFile({ next, onDone });
 };
 
+// What Desk last wrote to a layout file, so the next write can name it as the expected snapshot
+// without reading the file first (round 5). A click, a layout.set or another writer changes the
+// file: the write is refused as stale, and the file is read and written once more.
+/** @type {{ path: string, text: string } | null} */
+let lastFileText = null;
+
+/** @param {{ path: string, text: string }} params */
+const writeOverFile = async ({ path, text }) => {
+  if (lastFileText?.path === path) {
+    try {
+      await writeTextFile(path, text, lastFileText.text);
+      return;
+    } catch {
+      // Stale: someone changed the file since; read what is there below.
+    }
+  }
+  await writeTextFile(path, text, await readTextFile(path));
+};
+
 /** @param {{ next: any, onDone: () => void }} params */
 const writeLayoutFile = async ({ next, onDone }) => {
   const name = shared("layout");
   if (typeof name !== "string" || !name) return;
   const path = `${appHome()}/layouts/${name}.json`;
+  const text = `${JSON.stringify(next, null, 2)}\n`;
   try {
-    await timeAsync("layout.file", async () => {
-      const before = await readTextFile(path);
-      await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, before);
-    });
+    await timeAsync("layout.file", () => writeOverFile({ path, text }));
+    lastFileText = { path, text };
     onDone();
   } catch (error) {
     // A stale snapshot (someone wrote the file meanwhile): the next sync tries again.
     lastWrite = null;
+    lastFileText = null;
     console.log(`gh44-desk: could not write the ${name} layout: ${error}`);
   }
 };

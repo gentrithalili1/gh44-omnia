@@ -29,6 +29,8 @@ const APPROVE_MSG = /^approve\s+([^:]+?):\s*([\s\S]*)$/;
 const RULE = /^\s*─{4,}\s*$/;
 const DASHED = /^\s*╌{4,}\s*$/;
 const OPTION = /^\s*(?:❯\s*)?(\d)\.\s+(.+?)\s*$/;
+// The row the menu's cursor is on.
+const CURSOR = /^\s*❯/;
 const QUESTION = /^\s*(Do you want .+\?)\s*$/;
 const HC_NOTE = /^\[hc\]/;
 // A title row carries a right-aligned hint ("Fetch · from the web-fetch agent      ctrl+x r …").
@@ -68,7 +70,8 @@ const choiceOf = ({ label, yesBefore }) => {
  * The permission dialog on a terminal's screen, or null: the last run of numbered options under
  * the last rule, with a Yes and a No among them (a question menu has neither).
  * @param {string | null | undefined} screen
- * @returns {{ tool: string | null, title: string | null, detail: string | null, body: string | null, warning: string | null, question: string | null, options: AskOption[] } | null}
+ * cursor: the option row ❯ points at (0 when none does), for a key that moves to another row.
+ * @returns {{ tool: string | null, title: string | null, detail: string | null, body: string | null, warning: string | null, question: string | null, options: AskOption[], cursor: number } | null}
  */
 export const getScreenAsk = (screen) => {
   const lines = String(screen ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => !HC_NOTE.test(l));
@@ -85,6 +88,7 @@ export const getScreenAsk = (screen) => {
   /** @type {AskOption[]} */
   const options = [];
   let yesBefore = false;
+  const cursor = Math.max(0, lines.slice(first, last + 1).findIndex((l) => CURSOR.test(l)));
   for (const line of lines.slice(first, last + 1)) {
     const [, key, label] = /** @type {RegExpExecArray} */ (OPTION.exec(line));
     const choice = choiceOf({ label, yesBefore });
@@ -115,6 +119,7 @@ export const getScreenAsk = (screen) => {
     warning,
     question: questionLine ? questionLine[1] : null,
     options,
+    cursor,
   };
 };
 
@@ -244,10 +249,14 @@ export const withDemoAnswers = ({ input, answers }) => {
 
 /**
  * @typedef {{ key: string, label: string, description: string | null }} QuestionOption
- * @typedef {{ kind: "permission", ask: PendingAsk }
- *   | { kind: "question", title: string | null, question: string, options: QuestionOption[], hasOther: boolean }
+ * @typedef {{ label: string, isDone: boolean }} QuestionTab
+ * @typedef {{ kind: "permission", ask: PendingAsk, cursor: number }
+ *   | { kind: "question", title: string | null, question: string, options: QuestionOption[], hasOther: boolean, otherKey: string | null,
+ *       isMulti: boolean, checked: string[], cursor: number, rowCount: number, tabs: QuestionTab[] | null }
  *   | { kind: "terminal", reason: "auth" | "menu", question: string | null }} CleanAsk
  * @typedef {{ kind: "permission", choice: AnswerChoice, key: string } | { kind: "question", key: string, label: string }} DigitAnswer
+ * @typedef {{ kind: "denyWithReason", text: string } | { kind: "other", text: string } | { kind: "picks", keys: string[], text: string | null }} TypedAnswer
+ * @typedef {{ kind: "keys", keys: string[] } | { kind: "text", text: string }} AnswerStep
  */
 
 // hc's report msg for a question: "answer: Which color do you prefer? (Red · Blue)" (spike 0.2).
@@ -257,10 +266,18 @@ const MSG_OPTION_GAP = /\s+·\s+/;
 const MENU_OPTION = /^(\s*(?:❯\s*)?)(\d)\.\s+(.+?)\s*$/;
 // Options that open Claude Code's own text field, not an answer a key gives.
 const FREE_TEXT = /^(type something|chat about this)/i;
-// A multi-select option (a checkbox) or a multi-question header (tabs, Submit): clean mode leaves
-// those menus to the terminal.
-const CHECKBOX = /^(\[[ x✔✓]?\]|[☐☒☑◻◼✔✓])\s/;
+// A multi-select option's checkbox ("[ ] Red", "[✔] Red") and a ticked one. Round 8: Clean answers
+// these too (checked against Claude Code 2.1: a digit toggles its row, the cursor stays).
+const CHECKBOX = /^(\[[ x✔✓]?\]|[☐☒☑◻◼✔✓])\s+/;
+const TICKED = /[x✔✓☒☑◼]/;
+const ASK_PREFIX = /^Ask\s*·\s*/;
+// A multi-question header: "Ask  Scope ✔   Branch   Submit" (2.1) or "←  ☐ Color  ✔ Submit  →".
 const TABS = /(←|→|\bSubmit\b)/;
+const TAB_GAP = /\s{2,}/;
+const TAB_MARK = /^[☐☒☑✔✓]\s*|\s*[☐☒☑✔✓]$/g;
+const TAB_DONE = /[☒☑✔✓]/;
+// A multi-select menu's last row, under "Type something else": Submit, or Next among several questions.
+const SUBMIT_ROW = /^\s*(❯\s*)?(Submit|Next)\s*$/;
 // Claude Code's key hint under a menu ("↑/↓ to navigate · enter to select · esc to cancel").
 const MENU_HINT = /^\s*(↑|enter to|esc to)/;
 
@@ -303,12 +320,21 @@ export const getNoteText = (msg) => {
   return raw;
 };
 
+// "Ask  Scope ✔   Branch   Submit" → its tabs, Ask and the arrows left out.
+/** @param {string} line @returns {QuestionTab[]} */
+const parseTabs = (line) => line.trim().split(TAB_GAP)
+  .filter((t) => t && t !== "Ask" && t !== "←" && t !== "→")
+  .map((t) => ({ label: t.replace(TAB_MARK, "").trim(), isDone: TAB_DONE.test(t) && !/^Submit$/.test(t.replace(TAB_MARK, "").trim()) }));
+
 /**
  * A question menu on a terminal's screen (Claude Code's AskUserQuestion, under the last rule), or
- * null. status "menu" when the menu is one clean mode cannot answer with a key (multi-select or
- * several questions). Options that open a text field are left out, and counted in hasOther.
+ * null. Options that open a text field are left out, counted in hasOther, their key in otherKey.
+ * isMulti: checkboxes (checked: the ticked keys); tabs: several questions (the shown one, or their
+ * review with Submit answers); cursor: the row ❯ is on, of rowCount rows (a multi-select's Submit
+ * row is the last, rowCount itself).
  * @param {string | null | undefined} screen
- * @returns {{ status: "ok", title: string | null, question: string | null, options: QuestionOption[], hasOther: boolean } | { status: "menu", question: string | null } | null}
+ * @returns {{ status: "ok", title: string | null, question: string | null, options: QuestionOption[], hasOther: boolean, otherKey: string | null,
+ *   isMulti: boolean, checked: string[], cursor: number, rowCount: number, tabs: QuestionTab[] | null } | null}
  */
 export const getScreenQuestion = (screen) => {
   const lines = String(screen ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => !HC_NOTE.test(l));
@@ -323,15 +349,27 @@ export const getScreenQuestion = (screen) => {
   const dialog = lines.slice(top + 1);
   const first = dialog.findIndex((l) => MENU_OPTION.test(l));
   if (first < 0) return null;
-  const head = dialog.slice(0, first).map((l) => l.trim()).filter(Boolean);
-  const question = head.length > 0 ? head[head.length - 1] : null;
-  const title = head.length > 1 ? head[0] : null;
-  /** @type {(QuestionOption & { indent: number })[]} */
+  const allHead = dialog.slice(0, first).map((l) => l.trim()).filter(Boolean);
+  const tabLine = allHead.find((l) => TABS.test(l)) ?? null;
+  const head = allHead.filter((l) => l !== tabLine);
+  // Several questions: the shown one's words (or the review's "Scope: Large" lines), no title.
+  const question = tabLine ? head.map((l) => l.replace(TAB_GAP, " ")).join(" · ") || null : head.length > 0 ? head[head.length - 1] : null;
+  // Claude Code's title row: "Ask · Color" (the header after "Ask · ").
+  const title = !tabLine && head.length > 1 ? head[0].replace(ASK_PREFIX, "") : null;
+  /** @type {(QuestionOption & { indent: number, isOn: boolean, isCursor: boolean })[]} */
   const all = [];
+  let isMulti = false;
+  let isSubmitCursor = false;
   for (const line of dialog.slice(first)) {
+    if (SUBMIT_ROW.test(line)) {
+      isSubmitCursor = /❯/.test(line);
+      break;
+    }
     const m = MENU_OPTION.exec(line);
     if (m) {
-      all.push({ key: m[2], label: m[3], description: null, indent: m[1].length });
+      const box = CHECKBOX.exec(m[3]);
+      if (box) isMulti = true;
+      all.push({ key: m[2], label: box ? m[3].slice(box[0].length) : m[3], description: null, indent: m[1].length, isOn: Boolean(box && TICKED.test(box[1])), isCursor: /❯/.test(m[1]) });
       continue;
     }
     const last = all[all.length - 1];
@@ -341,9 +379,13 @@ export const getScreenQuestion = (screen) => {
     if (!last || MENU_HINT.test(line) || indent <= last.indent) break;
     last.description = last.description ? `${last.description} ${line.trim()}` : line.trim();
   }
-  if (head.some((l) => TABS.test(l)) || all.some((o) => CHECKBOX.test(o.label))) return { status: "menu", question };
   const options = all.filter((o) => !FREE_TEXT.test(o.label)).map(({ key, label, description }) => ({ key, label, description }));
-  return { status: "ok", title, question, options, hasOther: options.length < all.length };
+  const cursor = isSubmitCursor ? all.length : Math.max(0, all.findIndex((o) => o.isCursor));
+  return {
+    status: "ok", title, question, options, hasOther: options.length < all.length, otherKey: all.find((o) => FREE_TEXT.test(o.label))?.key ?? null,
+    isMulti, checked: all.filter((o) => o.isOn && !FREE_TEXT.test(o.label)).map((o) => o.key), cursor, rowCount: all.length,
+    tabs: tabLine ? parseTabs(tabLine) : null,
+  };
 };
 
 /**
@@ -358,20 +400,20 @@ export const getCleanAsk = ({ status = null, screen = null, transcriptTail = nul
   if (!status) return null;
   if (isPermissionWait(status)) {
     const ask = getPendingAsk({ status, screen, transcriptTail });
-    return ask ? { kind: "permission", ask } : null;
+    return ask ? { kind: "permission", ask, cursor: (screen ? getScreenAsk(screen)?.cursor : null) ?? 0 } : null;
   }
   if (isQuestionWait(status)) {
     const fromMsg = parseAnswerMsg(status.msg);
     const onScreen = screen ? getScreenQuestion(screen) : null;
     const question = onScreen?.question || fromMsg?.question || "";
-    if (onScreen?.status === "menu") return { kind: "terminal", reason: "menu", question: question || null };
-    if (onScreen?.status === "ok" && onScreen.options.length > 0) {
-      return { kind: "question", title: onScreen.title, question, options: onScreen.options, hasOther: onScreen.hasOther };
+    if (onScreen && onScreen.options.length > 0) {
+      const { status: _status, ...rest } = onScreen;
+      return { kind: "question", ...rest, question };
     }
     // No menu on the screen (not read yet, or scrolled): the msg names the options in order.
     if (fromMsg && fromMsg.labels.length > 0) {
       return {
-        kind: "question", title: null, question, hasOther: false,
+        kind: "question", title: null, question, hasOther: false, otherKey: null, isMulti: false, checked: [], cursor: 0, rowCount: fromMsg.labels.length, tabs: null,
         options: fromMsg.labels.map((label, i) => ({ key: String(i + 1), label, description: null })),
       };
     }
@@ -404,18 +446,57 @@ export const getDigitAnswer = ({ text: typed, cleanAsk }) => {
   }
 };
 
-// The words each answer has in the input's placeholder (desk.js island: "1 allow once · 2 allow for
-// the session · 3 deny").
-const PLACEHOLDER_WORDS = { once: "allow once", session: "allow for the session", deny: "deny" };
+/** @param {{ from: number, to: number }} params @returns {string[]} */
+const moveKeys = ({ from, to }) => Array.from({ length: Math.abs(to - from) }, () => (to > from ? "down" : "up"));
 
-// The clean input's placeholder: the keys that answer while something waits, else "Message <name>".
+/**
+ * The keys and text that give a typed answer in Claude Code's menu (round 8, the answer dock;
+ * checked against Claude Code 2.1 with a scratch agent): a deny with a reason moves to No and
+ * presses ⇥, then the reason goes with ↵; your own answer presses the "Type something else" key,
+ * then the text; a multi-select toggles what changed (a digit toggles its row, the cursor stays),
+ * moves to Submit or Next and presses ↵, your own answer typed on its row on the way. Null when
+ * the menu has no such answer.
+ * @param {{ cleanAsk: CleanAsk, answer: TypedAnswer }} params
+ * @returns {AnswerStep[] | null}
+ */
+export const getAnswerSteps = ({ cleanAsk, answer }) => {
+  switch (answer.kind) {
+    case "denyWithReason": {
+      if (cleanAsk.kind !== "permission") return null;
+      const deny = cleanAsk.ask.options.findIndex((o) => o.choice === "deny");
+      if (deny < 0) return null;
+      return [{ kind: "keys", keys: [...moveKeys({ from: cleanAsk.cursor, to: deny }), "tab"] }, { kind: "text", text: answer.text }];
+    }
+    case "other":
+      if (cleanAsk.kind !== "question" || !cleanAsk.otherKey) return null;
+      return [{ kind: "keys", keys: [cleanAsk.otherKey] }, { kind: "text", text: answer.text }];
+    case "picks": {
+      if (cleanAsk.kind !== "question" || !cleanAsk.isMulti) return null;
+      const toggles = cleanAsk.options.map((o) => o.key).filter((key) => answer.keys.includes(key) !== cleanAsk.checked.includes(key));
+      if (!answer.text || !cleanAsk.otherKey) return [{ kind: "keys", keys: [...toggles, ...moveKeys({ from: cleanAsk.cursor, to: cleanAsk.rowCount }), "enter"] }];
+      const other = Number(cleanAsk.otherKey) - 1;
+      return [
+        { kind: "keys", keys: [...toggles, cleanAsk.otherKey, ...moveKeys({ from: cleanAsk.cursor, to: other })] },
+        // Its ↵ moves to Submit or Next.
+        { kind: "text", text: answer.text },
+        { kind: "keys", keys: ["enter"] },
+      ];
+    }
+    default:
+      throw new Error(`unknown typed answer: ${/** @type {any} */ (answer).kind}`);
+  }
+};
+
+// The clean input's placeholder (round 8, the answer dock): while something waits, what typing
+// does; else "Message <name>".
 /** @param {{ label: string, cleanAsk: CleanAsk | null }} params */
 export const getInputPlaceholder = ({ label, cleanAsk }) => {
   switch (cleanAsk?.kind) {
     case "permission":
-      return cleanAsk.ask.options.filter((o) => o.choice !== null).map((o) => `${o.key} ${PLACEHOLDER_WORDS[/** @type {AnswerChoice} */ (o.choice)]}`).join(" · ");
+      return `Or tell ${label} what to do instead, ↵ denies with it`;
     case "question":
-      return cleanAsk.options.map((o) => `${o.key} ${o.label}`).join(" · ");
+      if (cleanAsk.otherKey) return cleanAsk.isMulti ? "Add your own answer, or ↵ to submit the picks" : "Or type your own answer, ↵ sends it";
+      return cleanAsk.isMulti ? "↵ submits the picks" : `Pick 1–${cleanAsk.options.length}`;
     case "terminal":
     case undefined:
       return `Message ${label}`;
@@ -453,7 +534,8 @@ export const getSessionLabel = (ask) => {
 
 // ---------- Demo questions and sends (slice 4.2) ----------
 
-/** @typedef {Record<string, { at: number, answer?: { key: string, label: string, at: number } | null }>} DemoQuestions */
+// screen: the menu a render scene shows instead of the stand-in question (a multi-select, several questions).
+/** @typedef {Record<string, { at: number, answer?: { key: string, label: string, at: number } | null, screen?: string }>} DemoQuestions */
 /** @typedef {Record<string, { text: string, at: number }[]>} DemoSends */
 
 // The comp has no question menu: this one stands in for the clean-question scene, drawn as Claude
@@ -539,4 +621,4 @@ export const withDemoAskSession = ({ entries, question = null, sends = null, now
 
 // The screen a demo member shows: the stand-in question while it waits on one, else nothing.
 /** @param {{ question?: DemoQuestions[string] | null }} params @returns {string | null} */
-export const getDemoScreen = ({ question = null }) => (question && !question.answer ? DEMO_QUESTION.screen : null);
+export const getDemoScreen = ({ question = null }) => (question && !question.answer ? question.screen ?? DEMO_QUESTION.screen : null);

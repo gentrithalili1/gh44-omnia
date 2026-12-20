@@ -8,10 +8,13 @@
 // state change and every second while it works); demo sessions are the comp's (io/ask.js
 // readDemoSession, so a permission answer plays out here too). The view sticks to the bottom while
 // it is there, and keeps each member's scroll while this copy lives (a ScrollHandle per member).
-// Slice 4.2: clean mode talks. Under the session, a permission waits as the comp's ask block (1, 2,
-// 3 and ⌘\ Open in terminal; digits answer while it has the keyboard), a question menu as one key
-// per option, a sign-in or unknown menu as Open in terminal only; under the view, the ❯ input
-// (↵ sends with hc send, ⇧↵ breaks the line, a lone 1 to 3 answers what waits; / at the start picks
+// Slice 4.2: clean mode talks. Round 8 (variant B, docs/redesign/spikes/clean-answer): while the
+// member waits, the input is the answer dock: what it asks (the tool and command, or the question,
+// its options and tabs) over the field. With the field empty a digit answers, or toggles a
+// multi-select's box, and esc cancels as Claude Code's own esc; ↵ sends what you typed as the
+// answer (a deny's reason, your own answer) or a multi-select's picks. Only a sign-in or a menu
+// Desk cannot read still points to the terminal. The ❯ input
+// (↵ sends with hc send, ⇧↵ breaks the line; / at the start picks
 // a skill or command, @ a file, as Claude Code's prompt does, # a PR or issue of the agent's repo).
 // Skills, PRs and pasted or dropped images are New work's chips (parts/promptField.js); a + at the
 // end of the field adds an image or file (⌘O) or opens the # list. The input takes the keyboard
@@ -20,9 +23,9 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { props, checking } from "herdr";
 import { glyph } from "../ui/glyphs.js";
-import { hoverLayer, trackHover, isHovered, ringLayer, iconButton } from "../ui/kit.js";
+import { hoverLayer, trackHover, isHovered, iconButton } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
-import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk } from "../model/permission.js";
+import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk, getAnswerSteps } from "../model/permission.js";
 import { getCleanBlocks, getReplyParts, getRunWords, getMemberMode, MODE } from "../model/clean.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
@@ -35,7 +38,7 @@ import { readCleanSession } from "../io/transcript.js";
 import { readMany } from "../io/hc.js";
 import { showToast } from "../io/toasts.js";
 import { setMemberMode } from "../io/mode.js";
-import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, readFocusAsk } from "../io/cleanAsk.js";
+import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, sendCleanAnswerSteps, readFocusAsk } from "../io/cleanAsk.js";
 import { readAddressMember } from "../io/paneMember.js";
 import { leaveMemberSlot } from "../io/cleanPane.js";
 import { loadCleanList, readCleanList, readCleanLinksStatus, readMemberFolder } from "../io/cleanInput.js";
@@ -58,6 +61,7 @@ import { openUrl } from "../io/shell.js";
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/permission.js").CleanAsk} CleanAsk */
 /** @typedef {import("../model/permission.js").AnswerChoice} AnswerChoice */
+/** @typedef {import("../model/permission.js").TypedAnswer} TypedAnswer */
 
 // clean.css .tclean: mono 13px at line-height 1.6 (a bare number is a multiple of the size).
 const TEXT = 13;
@@ -74,13 +78,22 @@ const READ_MS = 1_000;
 // Members whose scroll this copy keeps at once; the oldest gives its handle to a new one.
 const SCROLL_HANDLES = 8;
 const NBSP = "\u00A0";
-// clean.css .tc-key: 26px, mono 12px; .tc-ask .cmd sits 3ch in; .why is 12px.
+// clean.css .tc-key: 26px, mono 12px; .why is 12px.
 const KEY_H = 26;
 const KEY_TEXT = 12;
-const CMD_INDENT = 3 * CH;
+// The answer dock (spike .vb-dock): its question in 15px, its body (a long command, many options)
+// scrolls past this height, a multi-select's box.
+const DOCK_Q_TEXT = 15;
+const DOCK_BODY_MAX = 300;
+const DOCK_BOX = 14;
+// After an answer the screen is read again this soon: the next of several questions, or no menu.
+const REREAD_MS = 350;
 // The input grows with its text up to 6 lines (clean.css .tc-input textarea: max-height 9.6em).
 const INPUT_ROWS = { min: 1, max: 6 };
 const INPUT_CONTEXT = "DeskCleanIn";
+// The answer dock's field while it is empty and something waits: a digit answers, esc cancels.
+const ANSWER_CONTEXT = "DeskCleanAnswer";
+const ANSWER_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 // While the / @ # list or the + menu shows, the arrows walk it, ↵ or ⇥ picks and esc closes it.
 const PICK_CONTEXT = "DeskCleanPick";
 const PICK_KEYS = [
@@ -96,6 +109,13 @@ const INPUT_KEYS = [
     { keystroke: "shift-enter", action: "clean-newline" },
     { keystroke: "cmd-o", action: "clean-attach-files" },
   ].map((k) => ({ ...k, context: `${INPUT_CONTEXT} > Input` })),
+  ...[
+    ...ANSWER_DIGITS.map((d) => ({ keystroke: d, action: `clean-answer-${d}` })),
+    { keystroke: "escape", action: "clean-answer-esc" },
+    { keystroke: "enter", action: "clean-send" },
+    { keystroke: "shift-enter", action: "clean-newline" },
+    { keystroke: "cmd-o", action: "clean-attach-files" },
+  ].map((k) => ({ ...k, context: `${ANSWER_CONTEXT} > Input` })),
   ...[...PICK_KEYS, { keystroke: "cmd-o", action: "clean-attach-files" }].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
 ];
 // The + menu: its width, its items (an image or file from the system's picker, the # list).
@@ -115,7 +135,6 @@ const PLUS_NUDGE = 2;
 const PICK_ROWS = 6;
 // The report card's state bar, as the prompt band's (BAR_W).
 const CARD_BAR = { done: "done", blocked: "blocked", needs: "needs" };
-const ASK_CONTEXT = "DeskCleanAsk";
 // A focusInput request older than this is history (a reload), not a request (as the sidebar's treeAsk).
 const FOCUS_FRESH_MS = 3_000;
 // The input takes the keyboard this long after the request, once the conductor showed the clean view.
@@ -124,10 +143,7 @@ const FOCUS_DELAY_MS = 60;
 const PENDING_MS = 60_000;
 // How many of the session's last entries are searched for a pending message.
 const PENDING_LOOKBACK = 6;
-// The digit keys a focused ask block answers with (desk.js: 1, 2, 3 in .tc-ask).
-const DIGIT = /^[1-9]$/;
 const COPY = {
-  asks: "Permission needed",
   /** @param {string} label @param {string} tool */
   wantsToRun: (label, tool) => `${label} wants to run ${tool}`,
   /** @param {string} label */
@@ -136,13 +152,28 @@ const COPY = {
   signIn: (label) => `${label} needs you to sign in`,
   /** @param {string} label */
   waits: (label) => `${label} waits on you in the terminal`,
+  /** @param {string} label */
+  waitsBelow: (label) => `${label} waits on you below`,
+  /** @param {number} count */
+  questions: (count) => `${count} questions`,
   once: "Allow once",
   deny: "Deny",
   terminal: "Open in terminal",
   terminalKey: "⌘\\",
-  keysGo: "Keys go to the same terminal (hc keys).",
-  other: "To type your own answer, open the terminal.",
-  terminalOnly: "Clean mode cannot answer this one: answer it in the terminal.",
+  /** @param {number} count */
+  submit: (count) => (count > 0 ? `Submit ${count}` : "Submit"),
+  next: "Next",
+  /** @param {string} keys */
+  permissionHint: (keys) => `${keys} answer · type a reason, ↵ denies · esc cancels`,
+  /** @param {string} keys */
+  answerHint: (keys) => `${keys} answer · esc cancels`,
+  /** @param {string} keys @param {boolean} isNext */
+  toggleHint: (keys, isNext) => `${keys} toggle · ↵ ${isNext ? "next" : "submit"} · esc cancels`,
+  terminalHint: "Only the terminal can answer this one",
+  /** @param {string} label */
+  answered: (label) => `Sent your answer to ${label}.`,
+  /** @param {string} label */
+  cancelled: (label) => `Sent esc to ${label}: Claude Code cancels what it asked.`,
   /** @param {string} key @param {string} label */
   sent: (key, label) => `Sent ${key} to ${label} (hc keys, same terminal).`,
   /** @param {string} label @param {string} reason */
@@ -218,12 +249,19 @@ const readMember = async ({ view, cx, member }) => {
 /** @param {DeskMember} member */
 const getScreenKey = (member) => `${member.state}|${member.reason}|${member.since}|${member.msg}`;
 
+// This copy holds the member's screen for its wait, and no answer since asks to read it again.
+/** @param {{ view: any, member: DeskMember }} params */
+const isScreenFresh = ({ view, member }) => {
+  const screen = view.clean.screens[member.id];
+  return screen?.key === getScreenKey(member) && !screen.isStale;
+};
+
 // A member that waits on you: its screen holds the dialog (the menu's keys and labels, the why).
 /** @param {{ view: any, cx: any, member: DeskMember }} params */
 const readScreen = async ({ view, cx, member }) => {
   const clean = view.clean;
   const key = getScreenKey(member);
-  if (member.state !== "needs" || clean.screens[member.id]?.key === key || clean.reading.has(`screen:${member.id}`)) return;
+  if (member.state !== "needs" || isScreenFresh({ view, member }) || clean.reading.has(`screen:${member.id}`)) return;
   clean.reading.add(`screen:${member.id}`);
   try {
     const text = (await readMany({ terminals: [member.id], lines: 0 }))[member.id] ?? null;
@@ -485,7 +523,7 @@ const readCleanAsk = ({ view, m }) => {
   if (m.state !== "needs") return null;
   if (isDemo()) {
     const demo = getDemoAsk(readDemoSession(m.id));
-    if (demo) return { kind: "permission", ask: demo };
+    if (demo) return { kind: "permission", ask: demo, cursor: 0 };
     return getCleanAsk({ status: m, screen: readDemoScreen(m.id) });
   }
   const screen = view.clean.screens[m.id];
@@ -506,10 +544,20 @@ const toastAnswer = ({ label, outcome }) => {
   }
 };
 
-// A key of the ask block or a digit: answer the permission (desk.js answer()), pick the question's
+// After an answer the dock reads the screen again (keeping the old one meanwhile): several
+// questions show the next one, a multi-select its ticks.
+/** @param {{ view: any, id: string, cx: any }} params */
+const rereadScreen = async ({ view, id, cx }) => {
+  await cx.sleep(REREAD_MS);
+  const screen = view.clean.screens[id];
+  if (screen) screen.isStale = true;
+  cx.notify();
+};
+
+// A key of the dock or a digit: answer the permission (desk.js answer()), pick the question's
 // option, or show the terminal (⌘\, desk.js answer(id, "terminal")).
-/** @param {{ m: DeskMember, answer: { kind: "permission", choice: AnswerChoice } | { kind: "question", key: string, label: string } | { kind: "terminal" }, cx: any }} params */
-const handleAnswer = ({ m, answer, cx }) => {
+/** @param {{ view: any, m: DeskMember, answer: { kind: "permission", choice: AnswerChoice } | { kind: "question", key: string, label: string } | { kind: "terminal" }, cx: any }} params */
+const handleAnswer = ({ view, m, answer, cx }) => {
   switch (answer.kind) {
     // A slot goes back to its terminal (io/cleanPane.js); the stage's clean view switches its mode.
     case "terminal":
@@ -520,10 +568,16 @@ const handleAnswer = ({ m, answer, cx }) => {
       });
       return;
     case "permission":
-      cx.spawn(async (/** @type {any} */ acx) => toastAnswer({ label: m.label, outcome: await answerCleanPermission({ world: readWorld(), member: m, choice: answer.choice, cx: acx }) }));
+      cx.spawn(async (/** @type {any} */ acx) => {
+        toastAnswer({ label: m.label, outcome: await answerCleanPermission({ world: readWorld(), member: m, choice: answer.choice, cx: acx }) });
+        await rereadScreen({ view, id: m.id, cx: acx });
+      });
       return;
     case "question":
-      cx.spawn(async () => toastAnswer({ label: m.label, outcome: await answerCleanQuestion({ member: m, key: answer.key, label: answer.label }) }));
+      cx.spawn(async (/** @type {any} */ acx) => {
+        toastAnswer({ label: m.label, outcome: await answerCleanQuestion({ member: m, key: answer.key, label: answer.label }) });
+        await rereadScreen({ view, id: m.id, cx: acx });
+      });
       return;
     default:
       throw new Error(`unknown clean answer: ${/** @type {any} */ (answer).kind}`);
@@ -549,10 +603,10 @@ const askKey = ({ ui, id, keyText, label, isPrimary = false, tooltip = null, onC
   return tooltip ? tracked.tooltip(tooltip) : tracked;
 };
 
-// The keys of what waits, in the menu's order: { keyText, label, answer, isPrimary, tooltip }.
+// The dock's keys for a permission (1 Allow once, 2 the session's words, 3 Deny), in the menu's
+// order and only those it offers; a sign-in or unread menu has Open in terminal only.
 /** @param {{ m: DeskMember, cleanAsk: CleanAsk }} params */
-const getAskKeys = ({ m, cleanAsk }) => {
-  const terminal = { keyText: COPY.terminalKey, label: COPY.terminal, answer: /** @type {const} */ ({ kind: "terminal" }), isPrimary: false, tooltip: null };
+const getDockKeys = ({ m, cleanAsk }) => {
   switch (cleanAsk.kind) {
     case "permission": {
       const { ask } = cleanAsk;
@@ -565,70 +619,156 @@ const getAskKeys = ({ m, cleanAsk }) => {
       ].flatMap((k) => {
         const keyText = keyOf(k.choice);
         if (!keyText || !k.label) return [];
-        return [{ keyText, label: k.label, answer: { kind: /** @type {const} */ ("permission"), choice: k.choice }, isPrimary: k.isPrimary, tooltip: null }];
-      }).concat([terminal]);
+        return [{ keyText, label: k.label, answer: { kind: /** @type {const} */ ("permission"), choice: k.choice }, isPrimary: k.isPrimary }];
+      });
     }
     case "question":
-      return cleanAsk.options.map((o, i) => ({
-        keyText: o.key, label: o.label, answer: { kind: /** @type {const} */ ("question"), key: o.key, label: o.label }, isPrimary: i === 0, tooltip: o.description,
-      })).concat([terminal]);
+      return [];
     case "terminal":
-      return [terminal];
+      return [{ keyText: COPY.terminalKey, label: COPY.terminal, answer: /** @type {const} */ ({ kind: "terminal" }), isPrimary: false }];
     default:
       throw new Error(`unknown clean ask for ${m.id}: ${/** @type {any} */ (cleanAsk).kind}`);
   }
 };
 
-// The comp's askBlock (clean.css .tc-ask): an ochre frame with what waits, the command or question,
-// the keys and the why line. It takes the keyboard on a click or Tab, and digits answer then.
-/** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk }} params */
-const askBlock = ({ view, ui, m, cleanAsk }) => {
-  const { tokens, c } = ui;
-  const id = `cl-ask-${m.id}`;
-  const keys = getAskKeys({ m, cleanAsk });
-  const head = cleanAsk.kind === "permission" ? COPY.wantsToRun(m.label, cleanAsk.ask.tool)
-    : cleanAsk.kind === "question" ? COPY.asksYou(m.label)
-      : cleanAsk.reason === "auth" ? COPY.signIn(m.label) : COPY.waits(m.label);
-  const body = cleanAsk.kind === "permission" ? cleanAsk.ask.command : cleanAsk.question ?? "";
-  const why = cleanAsk.kind === "permission" ? [cleanAsk.ask.why, COPY.keysGo].filter(Boolean).join(" ")
-    : cleanAsk.kind === "question" ? [COPY.keysGo, cleanAsk.hasOther ? COPY.other : null].filter(Boolean).join(" ")
-      : COPY.terminalOnly;
-  const handle = view.cleanAsk?.handle ?? null;
-  // The focus ring inside the frame shows the block has the keyboard (digits answer then).
-  let el = v_flex().id(id).relative().w_full().my(tokens.space.s6).py(tokens.space.s4).px(tokens.space.s5)
-    .border(1).border_color(c.needs).rounded(tokens.radius.sm)
-    .child(ringLayer({ id: `${id}-ring`, ui, isOn: Boolean(handle?.is_focused()), radius: tokens.radius.sm }))
-    .child(h_flex().w_full().items_center().gap(CH).font_weight(600).text_color(c.needsText)
-      .child(glyph({ id: `${id}-g`, state: "needs", tokens, motion: ui.motion }))
-      .child(div().min_w(0).child(head)))
-    .when(body !== "", (x) => x.child(v_flex().w_full().min_w(0).mt(tokens.space.s3).mb(tokens.space.s4).pl(CMD_INDENT)
-      .text_color(cleanAsk.kind === "permission" ? c.textCode : c.text)
-      .children(body.split("\n").map((line) => div().w_full().min_w(0).child(line || " ")))))
-    .when(body === "", (x) => x.child(div().h(tokens.space.s4)))
-    .child(h_flex().w_full().flex_wrap().gap(tokens.space.s3).children(keys.map((k, i) => askKey({
-      ui, id: `${id}-k${i}`, keyText: k.keyText, label: k.label, isPrimary: k.isPrimary, tooltip: k.tooltip,
-      onClick: (cx) => handleAnswer({ m, answer: k.answer, cx }),
-    }))))
-    .child(div().w_full().mt(tokens.space.s4).text_size(KEY_TEXT).text_color(c.textSubtle).child(why));
-  if (!handle) return el;
-  // Digits answer while the block has the keyboard (desk.js: keydown in .tc-ask, capture phase).
-  el = el.key_context(ASK_CONTEXT).track_focus(handle).tab_index(0)
-    .on_mouse_down("left", () => handle.focus())
-    .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
-      const keystroke = String(e?.keystroke ?? "");
-      if (!DIGIT.test(keystroke)) return;
-      const answer = getDigitAnswer({ text: keystroke, cleanAsk });
-      if (!answer) return;
-      cx.stop_propagation();
-      handleAnswer({ m, answer, cx });
-    });
-  return el.tooltip(COPY.asks);
+// "1–3": the keys a hint names.
+/** @param {string[]} keys */
+const getKeyRange = (keys) => (keys.length > 1 ? `${keys[0]}–${keys[keys.length - 1]}` : keys[0] ?? "");
+
+// The dock's hint at the end of its keys row.
+/** @param {CleanAsk} cleanAsk */
+const getDockHint = (cleanAsk) => {
+  switch (cleanAsk.kind) {
+    case "permission":
+      return COPY.permissionHint(getKeyRange(cleanAsk.ask.options.filter((o) => o.choice !== null).map((o) => o.key)));
+    case "question": {
+      const keys = getKeyRange(cleanAsk.options.map((o) => o.key));
+      return cleanAsk.isMulti ? COPY.toggleHint(keys, cleanAsk.tabs !== null) : COPY.answerHint(keys);
+    }
+    case "terminal":
+      return COPY.terminalHint;
+    default:
+      throw new Error(`unknown clean ask: ${/** @type {any} */ (cleanAsk).kind}`);
+  }
 };
+
+// A multi-select's picks in this copy: the screen's ticks until you toggle one.
+/** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk }} params @returns {string[]} */
+const readPicks = ({ view, m, cleanAsk }) => {
+  if (cleanAsk.kind !== "question" || !cleanAsk.isMulti) return [];
+  return view.cleanIn?.picks?.[getPicksKey({ m, cleanAsk })] ?? cleanAsk.checked;
+};
+
+/** @param {{ m: DeskMember, cleanAsk: CleanAsk }} params */
+const getPicksKey = ({ m, cleanAsk }) => `${m.id}|${getScreenKey(m)}|${cleanAsk.kind === "question" ? cleanAsk.question : ""}`;
+
+/** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk, key: string, cx: any }} params */
+const handleTogglePick = ({ view, m, cleanAsk, key, cx }) => {
+  const box = view.cleanIn;
+  if (!box) return;
+  const picks = readPicks({ view, m, cleanAsk });
+  box.picks[getPicksKey({ m, cleanAsk })] = picks.includes(key) ? picks.filter((k) => k !== key) : [...picks, key];
+  cx.notify();
+};
+
+// The several questions' tabs: each one's word, ✔ once answered, the first unanswered lit (Submit
+// when all are).
+/** @param {{ ui: Ui, id: string, tabs: import("../model/permission.js").QuestionTab[] }} params */
+const dockTabs = ({ ui, id, tabs }) => {
+  const { tokens, c } = ui;
+  const current = Math.max(0, tabs.findIndex((t) => !t.isDone && t.label !== "Submit"));
+  const lit = tabs.every((t) => t.isDone || t.label === "Submit") ? tabs.length - 1 : current;
+  return h_flex().w_full().flex_wrap().gap(tokens.space.s2).children(tabs.map((t, i) => h_flex().id(`${id}-tab${i}`).flex_none().h(tokens.size.rowH)
+    .items_center().gap(tokens.space.s2).px(tokens.space.s4).rounded(tokens.radius.sm).text_size(tokens.type.sm)
+    .bg(i === lit ? c.selected : c.surface).text_color(i === lit ? c.text : c.textMuted)
+    .when(t.isDone, (x) => x.child(div().text_color(c.done).child("✔")))
+    .child(t.label)));
+};
+
+// One option of a question: its key, a box for a multi-select, its label and description. A click
+// answers it, or toggles its box.
+/** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk & { kind: "question" }, option: import("../model/permission.js").QuestionOption, picks: string[], index: number, cx?: any }} params */
+const dockOption = ({ view, ui, m, cleanAsk, option, picks, index }) => {
+  const { tokens, c } = ui;
+  const id = `cl-dock-${m.id}-o${option.key}`;
+  const isOn = picks.includes(option.key);
+  return trackHover(h_flex().id(id).relative().w_full().min_w(0).items_start().gap(tokens.space.s4).py(tokens.space.s2).px(tokens.space.s3)
+    .rounded(tokens.radius.sm).cursor_pointer()
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
+    .child(div().relative().flex_none().w(MARK_W).font_weight(600).text_color(index === 0 && !cleanAsk.isMulti ? c.action : c.needsText).child(option.key))
+    .when(cleanAsk.isMulti, (x) => x.child(div().relative().flex_none().mt(3).size(DOCK_BOX).rounded(tokens.radius.sm).border(1)
+      .border_color(isOn ? c.action : c.border).bg(isOn ? c.actionTint : c.surface).flex().items_center().justify_center()
+      .text_size(tokens.type.xs).text_color(c.action).child(isOn ? "✔" : "")))
+    .child(v_flex().relative().flex_1().min_w(0)
+      .child(div().text_color(c.text).child(option.label))
+      .when(Boolean(option.description) && option.description !== option.label, (x) => x.child(div().text_size(KEY_TEXT).text_color(c.textMuted).child(option.description ?? ""))))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      if (cleanAsk.isMulti) handleTogglePick({ view, m, cleanAsk, key: option.key, cx });
+      else handleAnswer({ view, m, answer: { kind: "question", key: option.key, label: option.label }, cx });
+    }), { ui, id });
+};
+
+// The answer dock's top (spike .vb-dock): what waits in ochre, the tabs of several questions, the
+// question, then the command or options (scrolling past DOCK_BODY_MAX), the keys and the hint. The
+// field under it is the input.
+/** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk }} params */
+const answerDock = ({ view, ui, m, cleanAsk }) => {
+  const { tokens, c } = ui;
+  const id = `cl-dock-${m.id}`;
+  const picks = readPicks({ view, m, cleanAsk });
+  const head = cleanAsk.kind === "permission" ? COPY.wantsToRun(m.label, cleanAsk.ask.tool)
+    : cleanAsk.kind === "question" ? [COPY.asksYou(m.label), cleanAsk.tabs ? COPY.questions(cleanAsk.tabs.filter((t) => t.label !== "Submit").length) : cleanAsk.title].filter(Boolean).join(" · ")
+      : cleanAsk.reason === "auth" ? COPY.signIn(m.label) : COPY.waits(m.label);
+  const question = cleanAsk.kind === "question" ? cleanAsk.question : cleanAsk.kind === "terminal" ? cleanAsk.question ?? "" : "";
+  /** @type {any[]} */
+  const body = [];
+  if (cleanAsk.kind === "permission") {
+    body.push(v_flex().w_full().min_w(0).px(tokens.space.s3).text_color(c.textCode)
+      .children(cleanAsk.ask.command.split("\n").map((line) => div().w_full().min_w(0).child(line || NBSP))));
+    if (cleanAsk.ask.why) body.push(div().w_full().mt(tokens.space.s3).px(tokens.space.s3).text_size(KEY_TEXT).text_color(c.needsText).child(cleanAsk.ask.why));
+  } else if (cleanAsk.kind === "question") {
+    body.push(...cleanAsk.options.map((option, index) => dockOption({ view, ui, m, cleanAsk, option, picks, index })));
+  }
+  const keys = getDockKeys({ m, cleanAsk }).map((k, i) => askKey({
+    ui, id: `${id}-k${i}`, keyText: k.keyText, label: k.label, isPrimary: k.isPrimary, onClick: (cx) => handleAnswer({ view, m, answer: k.answer, cx }),
+  }));
+  if (cleanAsk.kind === "question" && cleanAsk.isMulti) {
+    keys.push(askKey({
+      ui, id: `${id}-submit`, keyText: "↵", label: cleanAsk.tabs ? COPY.next : COPY.submit(picks.length), isPrimary: true,
+      onClick: (cx) => handleSend({ view, m, cleanAsk, cx }),
+    }));
+  }
+  return v_flex().id(id).w_full().min_w(0).pt(tokens.space.s4).gap(tokens.space.s3)
+    .child(h_flex().w_full().min_w(0).items_center().gap(CH).px(tokens.space.s5).font_weight(600).text_size(KEY_TEXT).text_color(c.needsText)
+      .child(glyph({ id: `${id}-g`, state: "needs", tokens, motion: ui.motion }))
+      .child(div().min_w(0).truncate().child(head)))
+    .when(cleanAsk.kind === "question" && cleanAsk.tabs !== null, (x) => x.child(div().w_full().px(tokens.space.s5)
+      .child(dockTabs({ ui, id, tabs: /** @type {any} */ (cleanAsk).tabs }))))
+    .when(question !== "", (x) => x.child(div().w_full().min_w(0).px(tokens.space.s5).font_family(ui.tokens.font.sans).text_size(DOCK_Q_TEXT).font_weight(600).text_color(c.text).child(question)))
+    .when(body.length > 0, (x) => x.child(v_flex().id(`${id}-body`).w_full().min_w(0).max_h(DOCK_BODY_MAX).overflow_y_scroll().px(tokens.space.s3).gap(1).children(body)))
+    .child(h_flex().w_full().min_w(0).flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s5).pb(tokens.space.s4)
+      .children(keys)
+      .child(div().flex_1().min_w(0).truncate().text_right().font_family(ui.tokens.font.sans).text_size(tokens.type.xs).text_color(c.textSubtle).child(getDockHint(cleanAsk))));
+};
+
+// The transcript's one ochre line where the member stopped (the dock below holds the ask).
+/** @param {{ ui: Ui, m: DeskMember }} params */
+const waitMarker = ({ ui, m }) => h_flex().w_full().min_w(0).my(ui.tokens.space.s5).items_center().gap(CH).text_color(ui.c.needsText)
+  .child(glyph({ id: `cl-wait-${m.id}`, state: "needs", tokens: ui.tokens, motion: ui.motion }))
+  .child(div().min_w(0).truncate().child(COPY.waitsBelow(m.label)));
 
 /** @type {CleanAsk[]} */
 const CHECK_ASKS = [
-  { kind: "permission", ask: { tool: "Bash", command: "python3 x.py \\\n  --y", options: [{ key: "1", label: "Yes", choice: "once" }, { key: "2", label: "Yes, for this session", choice: "session" }, { key: "3", label: "No", choice: "deny" }], why: "Why.", question: null } },
-  { kind: "question", title: null, question: "Which?", options: [{ key: "1", label: "A", description: "First" }, { key: "2", label: "B", description: null }], hasOther: true },
+  { kind: "permission", cursor: 0, ask: { tool: "Bash", command: "python3 x.py \\\n  --y", options: [{ key: "1", label: "Yes", choice: "once" }, { key: "2", label: "Yes, for this session", choice: "session" }, { key: "3", label: "No", choice: "deny" }], why: "Why.", question: null } },
+  {
+    kind: "question", title: null, question: "Which?", options: [{ key: "1", label: "A", description: "First" }, { key: "2", label: "B", description: null }],
+    hasOther: true, otherKey: "3", isMulti: true, checked: ["1"], cursor: 0, rowCount: 3, tabs: [{ label: "Pick", isDone: false }, { label: "Size", isDone: true }, { label: "Submit", isDone: false }],
+  },
+  {
+    kind: "question", title: "Task doc", question: "Where?", options: [{ key: "1", label: "hc doc", description: "Live" }, { key: "2", label: "JSON file", description: null }],
+    hasOther: true, otherKey: "3", isMulti: false, checked: [], cursor: 0, rowCount: 3, tabs: null,
+  },
   { kind: "terminal", reason: "auth", question: null },
 ];
 
@@ -660,12 +800,80 @@ const withPending = ({ view, id, entries }) => {
   return [...entries, ...left.map((p) => ({ k: "user", text: p.text }))];
 };
 
-// ↵: a lone digit answers what waits (desk.js sendInput), anything else goes to the member.
+// What ↵ with this text answers while something waits: a deny's reason, your own answer, or a
+// multi-select's picks (text: your own answer among them); null sends it as a message.
+/** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk | null, text: string }} params @returns {TypedAnswer | null} */
+const getTypedAnswer = ({ view, m, cleanAsk, text }) => {
+  switch (cleanAsk?.kind) {
+    case "permission":
+      return text ? { kind: "denyWithReason", text } : null;
+    case "question":
+      if (cleanAsk.isMulti) return { kind: "picks", keys: readPicks({ view, m, cleanAsk }), text: text || null };
+      return text ? { kind: "other", text } : null;
+    case "terminal":
+    case undefined:
+      return null;
+    default:
+      throw new Error(`unknown clean ask: ${/** @type {any} */ (cleanAsk).kind}`);
+  }
+};
+
+// A typed answer's keys and text to the member (model/permission.js getAnswerSteps); false when
+// the menu has no such answer.
+/** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk, answer: TypedAnswer, cx: any }} params */
+const handleTypedAnswer = ({ view, m, cleanAsk, answer, cx }) => {
+  const steps = getAnswerSteps({ cleanAsk, answer });
+  if (!steps) return false;
+  cx.spawn(async (/** @type {any} */ acx) => {
+    const outcome = await sendCleanAnswerSteps({ member: m, steps });
+    showToast({ text: outcome.status === "failed" ? COPY.answerFailed(m.label, outcome.reason) : COPY.answered(m.label) });
+    await rereadScreen({ view, id: m.id, cx: acx });
+  });
+  return true;
+};
+
+// A digit in the empty field: answers the permission or question, toggles a multi-select's box,
+// else is typed (your own answer's key, a reason that starts with a number).
+/** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk, digit: string, cx: any }} params */
+const handleAnswerDigit = ({ view, m, cleanAsk, digit, cx }) => {
+  if (cleanAsk.kind === "question" && cleanAsk.isMulti && cleanAsk.options.some((o) => o.key === digit)) {
+    handleTogglePick({ view, m, cleanAsk, key: digit, cx });
+    return;
+  }
+  // Your own answer's key: the field is where it goes.
+  if (cleanAsk.kind === "question" && digit === cleanAsk.otherKey) return;
+  const answer = getDigitAnswer({ text: digit, cleanAsk });
+  if (answer) {
+    handleAnswer({ view, m, answer, cx });
+    return;
+  }
+  view.cleanIn?.input.replace(digit);
+  cx.notify();
+};
+
+// esc in the empty field: Claude Code's own esc, which cancels what it asked.
+/** @param {{ view: any, m: DeskMember, cx: any }} params */
+const handleAnswerEscape = ({ view, m, cx }) => {
+  cx.spawn(async (/** @type {any} */ acx) => {
+    const outcome = await sendCleanAnswerSteps({ member: m, steps: [{ kind: "keys", keys: ["esc"] }] });
+    showToast({ text: outcome.status === "failed" ? COPY.answerFailed(m.label, outcome.reason) : COPY.cancelled(m.label) });
+    await rereadScreen({ view, id: m.id, cx: acx });
+  });
+};
+
+// ↵: a lone digit answers what waits (desk.js sendInput); while something waits, the text is the
+// answer (getTypedAnswer); anything else goes to the member.
 /** @param {{ view: any, m: DeskMember, cleanAsk: CleanAsk | null, cx: any }} params */
 const handleSend = ({ view, m, cleanAsk, cx }) => {
   const box = view.cleanIn;
   const typed = box?.input.value().trim() ?? "";
-  if (!box || !typed) return;
+  if (!box) return;
+  // ↵ on an empty field submits a multi-select's picks.
+  if (!typed) {
+    const answer = getTypedAnswer({ view, m, cleanAsk, text: "" });
+    if (cleanAsk && answer) handleTypedAnswer({ view, m, cleanAsk, answer, cx });
+    return;
+  }
   // Each pasted image goes by its file, with the line that asks the agent to open it.
   const text = getImageTask(typed);
   box.input.set_value("");
@@ -674,7 +882,12 @@ const handleSend = ({ view, m, cleanAsk, cx }) => {
   box.drafts[m.id] = "";
   const answer = getDigitAnswer({ text, cleanAsk });
   if (answer) {
-    handleAnswer({ m, answer, cx });
+    handleAnswer({ view, m, answer, cx });
+    cx.notify();
+    return;
+  }
+  const typedAnswer = getTypedAnswer({ view, m, cleanAsk, text });
+  if (cleanAsk && typedAnswer && handleTypedAnswer({ view, m, cleanAsk, answer: typedAnswer, cx })) {
     cx.notify();
     return;
   }
@@ -870,7 +1083,8 @@ const pickList = ({ view, ui, list }) => {
 
 // The input (round 7 item 14, desk.css .b-input): a framed box across the whole pane, brighter
 // while it has the keyboard; the ❯ lavender while focused. / @ and # open their list over it, the +
-// at its end the + menu.
+// at its end the + menu. While something waits it is the answer dock's field, under the ask in one
+// ochre frame (round 8).
 /** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk | null }} params */
 const inputRow = ({ view, ui, m, cleanAsk }) => {
   const { tokens, c } = ui;
@@ -891,9 +1105,11 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
       .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => openToken({ token: e.token, root: folder || null, cx }))))
     // An input paints its own placeholder in the text color, so the row draws it (06 change 57).
     .when(isEmpty, (x) => x.child(div().absolute().top(0).left(0).right(0).truncate().text_color(c.textSubtle).child(placeholder)));
+  const isDock = cleanAsk !== null;
   let frame = h_flex().id(`clean-input-${m.id}`).w_full().min_w(0).items_start().gap(CH)
-    .py(tokens.space.s4).px(tokens.space.s5).rounded(tokens.radius.md).bg(c.surface)
-    .border(1).border_color(isFocused ? c.focusLine : c.border)
+    .py(tokens.space.s4).px(tokens.space.s5)
+    .when(!isDock, (x) => x.rounded(tokens.radius.md).bg(c.surface).border(1).border_color(isFocused ? c.focusLine : c.border))
+    .when(isDock, (x) => x.bg(c.island).border_t_1().border_color(c.border))
     .child(div().flex_none().w(MARK_W).font_weight(600).text_color(isFocused ? c.action : c.textSubtle).child("❯"))
     .child(field)
     .when(box !== null && isLocal, (x) => x.child(plusButton({ view, ui, m, isOpen: isPlusOpen })))
@@ -941,6 +1157,19 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
       };
       frame = frame.key_context(PICK_CONTEXT).on_action("clean-pick-dismiss", dismiss).on_action("clean-pick", dismiss)
         .on_action("clean-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAttachFiles({ view, cx }));
+    } else if (cleanAsk && isEmpty) {
+      // The dock's empty field: a digit answers, esc cancels, ↵ submits a multi-select's picks.
+      frame = frame.key_context(ANSWER_CONTEXT)
+        .on_action("clean-send", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSend({ view, m, cleanAsk, cx }))
+        .on_action("clean-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+          box.input.replace("\n");
+          cx.notify();
+        })
+        .on_action("clean-answer-esc", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAnswerEscape({ view, m, cx }))
+        .on_action("clean-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAttachFiles({ view, cx }));
+      for (const digit of ANSWER_DIGITS) {
+        frame = frame.on_action(`clean-answer-${digit}`, (/** @type {any} */ _e, /** @type {any} */ cx) => handleAnswerDigit({ view, m, cleanAsk, digit, cx }));
+      }
     } else {
       frame = frame.key_context(INPUT_CONTEXT)
         .on_action("clean-send", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSend({ view, m, cleanAsk, cx }))
@@ -953,7 +1182,11 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
   }
   return div().relative().flex_none().w_full().px(tokens.space.s5).pt(tokens.space.s3).pb(tokens.space.s4)
     .font_family(ui.mono).text_size(TEXT).line_height(LINE_HEIGHT)
-    .child(frame)
+    .when(!isDock, (x) => x.child(frame))
+    .when(isDock, (x) => x.child(v_flex().w_full().min_w(0).rounded(tokens.radius.md).bg(c.surface).border(1)
+      .border_color(isFocused ? c.needs : c.needsLine).overflow_hidden()
+      .child(answerDock({ view, ui, m, cleanAsk: /** @type {CleanAsk} */ (cleanAsk) }))
+      .child(frame)))
     .when(list !== null, (x) => x.child(pickList({ view, ui, list: /** @type {CleanPicker} */ (list) })))
     .when(isPlusOpen, (x) => x.child(plusMenu({ view, ui })));
 };
@@ -1028,7 +1261,7 @@ export const render = ({ view, ui }) => {
   syncDraft({ view, id: m.id });
   syncFocusAsk({ view, m });
   // A member that waits is read at once too (its dialog's keys), not at the next round.
-  if (isLive && m.state === "needs" && view.asyncCx && !checking() && view.clean.screens[m.id]?.key !== getScreenKey(m)) {
+  if (isLive && m.state === "needs" && view.asyncCx && !checking() && !isScreenFresh({ view, member: m })) {
     view.asyncCx.timer.after(0, (cx) => void readScreen({ view, cx, member: m }));
   }
   const entries = withPending({ view, id: m.id, entries: isLive ? read?.entries ?? [] : readDemoSession(m.id) });
@@ -1038,9 +1271,9 @@ export const render = ({ view, ui }) => {
   const children = blocks.map((block, i) => blockView({ view, ui, block, isFirst: i === 0, memberId: m.id }));
   if (isLive && !read) children.unshift(note({ ui, text: `Reading the transcript of ${m.label}…` }));
   else if (isLive && read?.path === null) children.unshift(note({ ui, text: `No transcript of ${m.label} on this machine. ⌘\\ shows its terminal.` }));
-  if (cleanAsk) children.push(askBlock({ view, ui, m, cleanAsk }));
+  if (cleanAsk) children.push(waitMarker({ ui, m }));
   // Under `herdr-app check` the lead waits on nothing: every kind of ask is built once so check runs them.
-  if (checking()) children.push(...CHECK_ASKS.map((x) => askBlock({ view, ui, m, cleanAsk: x })));
+  if (checking()) children.push(...CHECK_ASKS.map((x) => answerDock({ view, ui, m, cleanAsk: x })));
   const handle = checking() ? null : getHandle({ view, id: m.id });
   followBottom({ view, id: m.id, count: blocks.length + (cleanAsk ? 1 : 0), handle });
   let area = v_flex().id(`clean-scroll-${m.id}`).size_full().overflow_y_scroll();
@@ -1088,8 +1321,9 @@ export const init = ({ view, cx }) => {
     // A prompt field (parts/promptField.js): pasted images' folder and last number, the text before
     // the last change; the + menu and its picked row.
     imageDir: null, lastImageNumber: 0, lastValue: "", isPlusOpen: false, menuIndex: 0,
+    // A multi-select's picks in the answer dock, by member, wait and question (getPicksKey).
+    picks: {},
   };
-  view.cleanAsk = { handle: cx.focus_handle() };
   cx.bind_keys(INPUT_KEYS);
   sweepImageFolders();
   input.on("change", (_e, cx) => handleInputChange({ view, cx }));

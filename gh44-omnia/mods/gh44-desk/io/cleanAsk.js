@@ -2,7 +2,9 @@
 // send, a digit or a key button answers the permission or question the member waits on. Permission
 // answers go through io/answer.js answerMember (once, deny: an open task-doc decision the member
 // raised is recorded, as tiles do) or io/ask.js sendPermissionAnswer (the session answer); question
-// answers through io/ask.js sendQuestionAnswer. A message to a member that waits on you is queued
+// answers through io/ask.js sendQuestionAnswer. A typed answer (a deny's reason, your own answer, a
+// multi-select's picks; round 8, the answer dock) goes as its steps: hc keys, and hc send --force
+// for its text. A message to a member that waits on you is queued
 // for the end of its turn (io/changes.js sendToAgent), since hc refuses to type into a dialog. Demo
 // mode sends nothing: messages land in omnia.desk.sendDemo and play out (model/permission.js
 // withDemoAsks). Returns outcomes; the part picks the copy. Thin.
@@ -10,7 +12,7 @@ import { checking } from "herdr";
 import { answerMember } from "./answer.js";
 import { sendPermissionAnswer, sendQuestionAnswer, readDemoSends } from "./ask.js";
 import { sendToAgent } from "./changes.js";
-import { send } from "./hc.js";
+import { keys, send } from "./hc.js";
 import { isDemo } from "./live.js";
 import { readStore, writeStore } from "./shared.js";
 import { readTask } from "./task.js";
@@ -23,6 +25,7 @@ import { DEMO_REPLY_MS } from "../model/permission.js";
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/world.js").DeskWorld} DeskWorld */
 /** @typedef {import("../model/permission.js").AnswerChoice} AnswerChoice */
+/** @typedef {import("../model/permission.js").AnswerStep} AnswerStep */
 /** @typedef {{ status: "sent", key: string } | { status: "failed", key: string, reason: string }} AnswerOutcome */
 /** @typedef {{ status: "sent" } | { status: "queued" } | { status: "failed", reason: string }} SendOutcome */
 
@@ -58,6 +61,22 @@ export const answerCleanPermission = async ({ world, member, choice, cx }) => {
 
 /** @param {{ member: DeskMember, key: string, label: string }} params @returns {Promise<AnswerOutcome>} */
 export const answerCleanQuestion = ({ member, key, label }) => sendQuestionAnswer({ terminal: member.id, key, label });
+
+// A typed answer's steps, in order, to the member's terminal. Demo mode sends nothing (no menu waits).
+/** @param {{ member: DeskMember, steps: AnswerStep[] }} params @returns {Promise<SendOutcome>} */
+export const sendCleanAnswerSteps = async ({ member, steps }) => {
+  if (checking() || isDemo()) return { status: "sent" };
+  try {
+    for (const step of steps) {
+      if (step.kind === "keys") {
+        if (step.keys.length > 0) await keys({ terminal: member.id, keys: step.keys });
+      } else await send({ terminal: member.id, text: step.text, isForced: true });
+    }
+    return { status: "sent" };
+  } catch (error) {
+    return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+  }
+};
 
 // Demo mode: the message lands in the member's session at once, and its reply DEMO_REPLY_MS later
 // (a second write, so every part draws the member idle again).

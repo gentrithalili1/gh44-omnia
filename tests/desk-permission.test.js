@@ -6,7 +6,7 @@ import {
   getDemoAsk, getDemoSession, withDemoAnswers, DEFAULT_OPTIONS, DEFAULT_KEYS, getNoteText,
 } from "../gh44-omnia/mods/gh44-desk/model/permission.js";
 import {
-  getCleanAsk, getScreenQuestion, parseAnswerMsg, isQuestionWait, getDigitAnswer, getInputPlaceholder, getSessionLabel,
+  getCleanAsk, getScreenQuestion, parseAnswerMsg, isQuestionWait, getDigitAnswer, getInputPlaceholder, getSessionLabel, getAnswerSteps,
   withDemoAsks, withDemoAskSession, getDemoScreen, getDemoReply, DEMO_QUESTION, DEMO_REPLY_MS,
 } from "../gh44-omnia/mods/gh44-desk/model/permission.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -211,20 +211,87 @@ test("getScreenQuestion: the AskUserQuestion menu with descriptions, free text l
   const q = getScreenQuestion(evidence("c10-screen-question.txt"));
   assert.deepEqual(q, {
     status: "ok",
-    title: "Ask · Color",
+    title: "Color",
     question: "Which color do you prefer?",
     options: [{ key: "1", label: "Red", description: "Choose red" }, { key: "2", label: "Blue", description: "Choose blue" }],
-    hasOther: true,
+    hasOther: true, otherKey: "3", isMulti: false, checked: [], cursor: 0, rowCount: 3, tabs: null,
   });
   assert.equal(getScreenQuestion("no menu here"), null);
   assert.equal(getScreenQuestion(""), null);
 });
 
-test("getScreenQuestion: a multi-select or multi-question menu is left to the terminal", () => {
-  const multi = ["────", "  Pick some", "  Which ones?", "  ❯ 1. [ ] Red", "    2. [ ] Blue", "    3. Submit"].join("\n");
-  assert.deepEqual(getScreenQuestion(multi), { status: "menu", question: "Which ones?" });
-  const tabs = ["────", "  ←  ☐ Color  ☐ Size  ✔ Submit  →", "  Which color?", "  ❯ 1. Red", "    2. Blue"].join("\n");
-  assert.deepEqual(getScreenQuestion(tabs), { status: "menu", question: "Which color?" });
+// Claude Code 2.1's menus, read from a scratch agent (round 8).
+const RULE_LINE = "─".repeat(40);
+const MULTI_SCREEN = [RULE_LINE, "  Ask · Fruits", "", "  Fruits?", "  ❯ 1. [✔] Apple", "           Apple", "    2. [ ] Pear", "           Pear",
+  "    3. [ ] Type something else", "       Submit", "", "  ↑/↓ to navigate · space to toggle · esc to cancel"].join("\n");
+const TABS_SCREEN = [RULE_LINE, "  Ask  Fruits ✔   Size   Submit", "", "  Size?", "  ❯ 1. Small", "       Small", "    2. Large", "       Large",
+  "    3. Type something else", "", "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"].join("\n");
+const TABS_MULTI_SCREEN = [RULE_LINE, "  Ask  Fruits   Size   Submit", "", "  Fruits?", "  ❯ 1. [ ] Apple", "           Apple", "    2. [ ] Pear", "           Pear",
+  "    3. [ ] Type something else", "       Next", "", "  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel"].join("\n");
+const REVIEW_SCREEN = [RULE_LINE, "  Ask  Fruits ✔   Size ✔   Submit", "", "  Fruits:  Apple", "  Size:    Large", "", "  ❯ 1. Submit answers", "    2. Cancel",
+  "", "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"].join("\n");
+
+test("getScreenQuestion: a multi-select's boxes, ticks and Submit row", () => {
+  const q = getScreenQuestion(MULTI_SCREEN);
+  assert.equal(q?.isMulti, true);
+  assert.deepEqual(q?.options.map((o) => o.label), ["Apple", "Pear"]);
+  assert.deepEqual(q?.checked, ["1"]);
+  assert.equal(q?.otherKey, "3");
+  assert.equal(q?.rowCount, 3);
+  assert.equal(q?.cursor, 0);
+  assert.equal(q?.tabs, null);
+  assert.equal(q?.question, "Fruits?");
+  // ❯ on Submit: the row after the options.
+  assert.equal(getScreenQuestion(MULTI_SCREEN.replace("  ❯ 1.", "    1.").replace("       Submit", "     ❯ Submit"))?.cursor, 3);
+});
+
+test("getScreenQuestion: several questions give their tabs, the shown one and the review", () => {
+  const q = getScreenQuestion(TABS_SCREEN);
+  assert.deepEqual(q?.tabs, [{ label: "Fruits", isDone: true }, { label: "Size", isDone: false }, { label: "Submit", isDone: false }]);
+  assert.equal(q?.question, "Size?");
+  assert.equal(q?.title, null);
+  assert.deepEqual(q?.options.map((o) => o.label), ["Small", "Large"]);
+  const multi = getScreenQuestion(TABS_MULTI_SCREEN);
+  assert.equal(multi?.isMulti, true);
+  assert.equal(multi?.rowCount, 3);
+  const review = getScreenQuestion(REVIEW_SCREEN);
+  assert.equal(review?.question, "Fruits: Apple · Size: Large");
+  assert.deepEqual(review?.options.map((o) => `${o.key} ${o.label}`), ["1 Submit answers", "2 Cancel"]);
+});
+
+test("getAnswerSteps: a deny with a reason moves to No, presses tab, then types it", () => {
+  const ask = getCleanAsk({ status: BASH.status, screen: BASH.screen });
+  assert.deepEqual(getAnswerSteps({ cleanAsk: ask, answer: { kind: "denyWithReason", text: "Use a fixed name" } }), [
+    { kind: "keys", keys: ["down", "down", "tab"] }, { kind: "text", text: "Use a fixed name" },
+  ]);
+  // From a cursor below No it moves up.
+  assert.deepEqual(getAnswerSteps({ cleanAsk: { ...ask, cursor: 3 }, answer: { kind: "denyWithReason", text: "x" } })?.[0], { kind: "keys", keys: ["up", "tab"] });
+  const question = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
+  assert.equal(getAnswerSteps({ cleanAsk: question, answer: { kind: "denyWithReason", text: "x" } }), null);
+});
+
+test("getAnswerSteps: your own answer presses Type something else, then types it", () => {
+  const question = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
+  assert.deepEqual(getAnswerSteps({ cleanAsk: question, answer: { kind: "other", text: "Green" } }), [{ kind: "keys", keys: ["3"] }, { kind: "text", text: "Green" }]);
+  const fromMsg = getCleanAsk({ status: { state: "needs", reason: "Question", msg: QUESTION_STATUS.msg } });
+  assert.equal(getAnswerSteps({ cleanAsk: fromMsg, answer: { kind: "other", text: "Green" } }), null);
+});
+
+test("getAnswerSteps: a multi-select toggles what changed, moves to Submit and presses enter", () => {
+  const multi = getCleanAsk({ status: QUESTION_STATUS, screen: MULTI_SCREEN });
+  // Apple is ticked already: Pear toggles on, Apple stays.
+  assert.deepEqual(getAnswerSteps({ cleanAsk: multi, answer: { kind: "picks", keys: ["1", "2"], text: null } }), [
+    { kind: "keys", keys: ["2", "down", "down", "down", "enter"] },
+  ]);
+  assert.deepEqual(getAnswerSteps({ cleanAsk: multi, answer: { kind: "picks", keys: [], text: null } }), [
+    { kind: "keys", keys: ["1", "down", "down", "down", "enter"] },
+  ]);
+  // Your own answer: its box, its row, the text (its enter moves to Submit), then enter.
+  assert.deepEqual(getAnswerSteps({ cleanAsk: multi, answer: { kind: "picks", keys: ["1"], text: "Mango" } }), [
+    { kind: "keys", keys: ["3", "down", "down"] }, { kind: "text", text: "Mango" }, { kind: "keys", keys: ["enter"] },
+  ]);
+  const single = getCleanAsk({ status: QUESTION_STATUS, screen: TABS_SCREEN });
+  assert.equal(getAnswerSteps({ cleanAsk: single, answer: { kind: "picks", keys: ["1"], text: null } }), null);
 });
 
 test("getCleanAsk: a permission carries the screen's ask", () => {
@@ -240,7 +307,7 @@ test("getCleanAsk: a question from the screen, else from hc's msg", () => {
   assert.equal(fromScreen?.kind === "question" && fromScreen.options[0].description, "Choose red");
   const fromMsg = getCleanAsk({ status: { state: "needs", reason: "Question", msg: QUESTION_STATUS.msg } });
   assert.deepEqual(fromMsg, {
-    kind: "question", title: null, question: "Which color do you prefer?", hasOther: false,
+    kind: "question", title: null, question: "Which color do you prefer?", hasOther: false, otherKey: null, isMulti: false, checked: [], cursor: 0, rowCount: 2, tabs: null,
     options: [{ key: "1", label: "Red", description: null }, { key: "2", label: "Blue", description: null }],
   });
   // No options anywhere: only the terminal can answer.
@@ -275,11 +342,15 @@ test("getDigitAnswer: a digit answers the option it names on the menu shown", ()
   assert.equal(getDigitAnswer({ text: "1", cleanAsk: null }), null);
 });
 
-test("getInputPlaceholder: the comp's keys while a permission waits, the options for a question", () => {
+test("getInputPlaceholder: what typing does while something waits", () => {
   const demo = getCleanAsk({ status: { state: "needs", reason: "Permission", msg: "approve Bash: python3 x" } });
-  assert.equal(getInputPlaceholder({ label: "2 · clean-view", cleanAsk: demo }), "1 allow once · 2 allow for the session · 3 deny");
+  assert.equal(getInputPlaceholder({ label: "2 · clean-view", cleanAsk: demo }), "Or tell 2 · clean-view what to do instead, ↵ denies with it");
   const question = getCleanAsk({ status: QUESTION_STATUS, screen: evidence("c10-screen-question.txt") });
-  assert.equal(getInputPlaceholder({ label: "x", cleanAsk: question }), "1 Red · 2 Blue");
+  assert.equal(getInputPlaceholder({ label: "x", cleanAsk: question }), "Or type your own answer, ↵ sends it");
+  const multi = getCleanAsk({ status: QUESTION_STATUS, screen: MULTI_SCREEN });
+  assert.equal(getInputPlaceholder({ label: "x", cleanAsk: multi }), "Add your own answer, or ↵ to submit the picks");
+  const fromMsg = getCleanAsk({ status: { state: "needs", reason: "Question", msg: QUESTION_STATUS.msg } });
+  assert.equal(getInputPlaceholder({ label: "x", cleanAsk: fromMsg }), "Pick 1–2");
   assert.equal(getInputPlaceholder({ label: "2 · clean-view", cleanAsk: null }), "Message 2 · clean-view");
   assert.equal(getInputPlaceholder({ label: "lead", cleanAsk: { kind: "terminal", reason: "menu", question: null } }), "Message lead");
 });

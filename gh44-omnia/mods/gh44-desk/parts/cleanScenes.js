@@ -10,6 +10,17 @@ import { getStoreDefault } from "../store.js";
 const QUESTION_AGO_MS = 2 * 60_000;
 const SENT_AGO_MS = 5_000;
 
+// Claude Code 2.1's menus (round 8, read from a scratch agent): a multi-select with one box ticked,
+// and the second of several questions.
+const RULE_LINE = "─".repeat(40);
+const MULTI_SCREEN = [RULE_LINE, "  Ask · Checks", "", "  Which checks should I run before the PR?",
+  "  ❯ 1. [✔] Typecheck", "           tsc over the mod", "    2. [ ] Unit tests", "           node --test tests/*.test.js",
+  "    3. [ ] Render shots", "           tools/desk-shot.sh for the changed scenes", "    4. [ ] Type something else", "       Submit", "",
+  "  ↑/↓ to navigate · space to toggle · esc to cancel"].join("\n");
+const SEVERAL_SCREEN = [RULE_LINE, "  Ask  Scope ✔   Branch   Submit", "", "  Which branch should the PR target?",
+  "  ❯ 1. main", "       The default branch", "    2. omnia-v2", "       The redesign branch", "    3. Type something else", "",
+  "  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"].join("\n");
+
 /**
  * @param {SceneTools & { focus: string, modes: Record<string, string>,
  *   questions?: Record<string, any>, sends?: Record<string, any[]> }} params
@@ -48,6 +59,9 @@ export const CLEAN_SCENES = {
   "clean-question": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS } } }),
   "clean-question-light": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS } } }),
   // A message sent from the input (demo: the comp's reply after 1.4 s), and an answered question.
+  // Round 8, the answer dock: a multi-select and the second of several questions.
+  "clean-multi": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, screen: MULTI_SCREEN } } }),
+  "clean-several": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, screen: SEVERAL_SCREEN } } }),
   "clean-sent": (tools) => showClean({ ...tools, focus: "t42", modes: { t42: "clean" }, sends: { t42: [{ text: "Add the 1280px sizes to the audit", at: Date.now() - SENT_AGO_MS, isReplied: true }] } }),
   "clean-answered": (tools) => showClean({ ...tools, focus: "t44", modes: { t44: "clean" }, questions: { t44: { at: Date.now() - QUESTION_AGO_MS, answer: { key: "1", label: "hc doc", at: Date.now() - SENT_AGO_MS } } } }),
 };

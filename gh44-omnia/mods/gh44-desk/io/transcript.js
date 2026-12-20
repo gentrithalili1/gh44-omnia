@@ -7,6 +7,7 @@
 import { exec, checking } from "herdr";
 import { getTranscriptEntries, getTranscriptStep, MAX_ENTRIES } from "../model/clean.js";
 import { findTranscript } from "./context.js";
+import { timeAsync } from "./perf.js";
 
 const SCRIPT_TIMEOUT_MS = 5_000;
 const SESSION_LABEL = "revive.session";
@@ -32,7 +33,7 @@ tail -c +$(($2 + 1)) "$1" | head -c $((size - $2)) | awk -v skip="$3" '
 /** @param {{ path: string, from: number, isFirst: boolean }} params @returns {Promise<{ size: number, lines: string[] } | null>} */
 const readTail = async ({ path, from, isFirst }) => {
   try {
-    const r = await exec("sh", ["-c", READ_TAIL, "sh", path, String(from), isFirst && from > 0 ? "1" : "0"], { timeout: SCRIPT_TIMEOUT_MS });
+    const r = await timeAsync("transcript.tail", () => exec("sh", ["-c", READ_TAIL, "sh", path, String(from), isFirst && from > 0 ? "1" : "0"], { timeout: SCRIPT_TIMEOUT_MS }));
     if ((r.code ?? 0) !== 0) return null;
     const out = String(r.stdout ?? "");
     const end = out.indexOf("\n");
@@ -50,7 +51,7 @@ const readTail = async ({ path, from, isFirst }) => {
 /** @param {string} path @returns {Promise<number | null>} */
 const readSize = async (path) => {
   try {
-    const r = await exec("sh", ["-c", `wc -c < "$1" | tr -d ' '`, "sh", path], { timeout: SCRIPT_TIMEOUT_MS });
+    const r = await timeAsync("transcript.size", () => exec("sh", ["-c", `wc -c < "$1" | tr -d ' '`, "sh", path], { timeout: SCRIPT_TIMEOUT_MS }));
     const size = Number(String(r.stdout ?? "").trim());
     return (r.code ?? 0) === 0 && Number.isFinite(size) ? size : null;
   } catch (error) {

@@ -3,6 +3,7 @@
 // (lib/running/running.js getPortsByTerminal). This computer's terminals only. Thin.
 import { exec, hc, checking } from "herdr";
 import { parseParents, parseListening, getPortsByTerminal } from "../lib/running/running.js";
+import { timeAsync } from "./perf.js";
 
 // How often the sidebar looks again (05 slice 2.1).
 export const PORTS_EVERY_MS = 5_000;
@@ -25,10 +26,10 @@ export const readPorts = async ({ terminals, roots }) => {
     if (pid > 0) roots.set(t.id, pid);
   }
   if (roots.size === 0) return {};
-  const [ps, lsof] = await Promise.all([
+  const [ps, lsof] = await timeAsync("ports.ps+lsof", () => Promise.all([
     exec("ps", ["-axo", "pid=,ppid="]),
     exec("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]),
-  ]);
+  ]));
   return getPortsByTerminal({
     roots: Object.fromEntries(roots),
     parents: parseParents(String(ps.stdout ?? "")),

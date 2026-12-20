@@ -11,6 +11,7 @@ import { getMotion } from "./model/motion.js";
 import { createPointer, makeUi } from "./ui/kit.js";
 import { readReducedMotion } from "./io/system.js";
 import { readStore, writeStore } from "./io/shared.js";
+import { timeRender } from "./io/perf.js";
 
 const UNKNOWN_PART = "unknown";
 // What Herdr sends a focusable mod copy that gets the keyboard (herdr.d.ts nextCommand).
@@ -83,6 +84,6 @@ export default class Desk extends View {
       return div().id("unknown").size_full().p(ui.tokens.space.s4).bg(ui.c.chrome).text_size(ui.tokens.type.xs).text_color(ui.c.blockedText)
         .child(`gh44-desk: no part "${this.requestedPart}"`);
     }
-    return part.render({ view: this, ui });
+    return timeRender(this.part, () => part.render({ view: this, ui }));
   }
 }

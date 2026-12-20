@@ -22,6 +22,7 @@ import { readTabs } from "./tabs.js";
 import { syncCanvas } from "./canvas.js";
 import { send } from "./hc.js";
 import { showToast } from "./toasts.js";
+import { timeAsync } from "./perf.js";
 
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/world.js").DeskWorld} DeskWorld */
@@ -103,7 +104,7 @@ const transcripts = new Map();
 
 /** @param {{ script: string, args: string[] }} params @returns {Promise<string>} */
 const runScript = async ({ script, args }) => {
-  const r = await exec("bash", ["-c", script, "bash", ...args], { timeout: SCRIPT_TIMEOUT_MS });
+  const r = await timeAsync("changes.script", () => exec("bash", ["-c", script, "bash", ...args], { timeout: SCRIPT_TIMEOUT_MS }));
   if ((r.code ?? 0) !== 0) throw new Error(`exit ${r.code}: ${String(r.stderr ?? "").trim()}`);
   return String(r.stdout ?? "");
 };

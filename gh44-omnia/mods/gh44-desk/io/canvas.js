@@ -22,6 +22,7 @@ import { withSideWish } from "../model/sidebar.js";
 import { isSlideActive, withSlideRest } from "../model/slide.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
+import { timeAsync, countCall } from "./perf.js";
 
 // layout() may still show the old tree for a moment after layout.set: the same write within this
 // time is not sent again.
@@ -103,6 +104,7 @@ const refocusStage = ({ wish }) => {
 /** @param {{ next: any, onDone: () => void }} params */
 const writeLayout = ({ next, onDone }) => {
   if (getNestingDepth({ layout: next }) <= HOST_ARG_MAX_DEPTH) {
+    countCall("layout.set");
     run("layout.set", { layout: next });
     onDone();
     return;
@@ -116,8 +118,10 @@ const writeLayoutFile = async ({ next, onDone }) => {
   if (typeof name !== "string" || !name) return;
   const path = `${appHome()}/layouts/${name}.json`;
   try {
-    const before = await readTextFile(path);
-    await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, before);
+    await timeAsync("layout.file", async () => {
+      const before = await readTextFile(path);
+      await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, before);
+    });
     onDone();
   } catch (error) {
     // A stale snapshot (someone wrote the file meanwhile): the next sync tries again.
@@ -179,6 +183,7 @@ export const syncCanvas = ({ isSlide = false, decorate = null } = {}) => {
     // A stack read back without `active` shows its first child.
     const activeNow = node?.active ?? node?.children?.[0]?.id ?? null;
     if (activeNow === child) continue;
+    countCall("layout.select");
     run("layout.select", { stack, child });
     if (stack === NODE.stageBody) lastBodySelect = { child, at: now };
   }

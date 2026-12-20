@@ -2,6 +2,7 @@
 // `hc connect` (spike 0.2: one request per line on stdin, one response per line, no hello);
 // everything else is the hc CLI. Nothing runs under `herdr-app check`.
 import { exec, hc, checking } from "herdr";
+import { timeAsync } from "./perf.js";
 
 /** @typedef {{ code?: number | null, stdout?: string | null, stderr?: string | null }} ExecResult */
 
@@ -16,7 +17,7 @@ const failed = (what, result) => new Error(`${what} failed (${result.code}): ${S
 const rpcBatch = async (calls) => {
   if (checking() || calls.length === 0) return [];
   const requests = calls.map(({ method, params = {} }) => ({ jsonrpc: "2.0", id: nextId++, method, params }));
-  const result = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", requests.map((r) => JSON.stringify(r)).join("\n")]);
+  const result = await timeAsync(`hc.connect ${calls[0].method}`, () => exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "sh", requests.map((r) => JSON.stringify(r)).join("\n")]));
   if ((result.code ?? 0) !== 0) throw failed("hc connect", result);
   const byId = new Map(String(result.stdout ?? "").split("\n").filter(Boolean).map((line) => {
     const response = JSON.parse(line);
@@ -36,7 +37,7 @@ export const rpc = async (method, params = {}) => (await rpcBatch([{ method, par
 /** @param {string[]} args */
 const runHc = async (args) => {
   if (checking()) return null;
-  const result = await hc(args);
+  const result = await timeAsync(`hc ${args[0]}`, () => hc(args));
   if ((result.code ?? 0) !== 0) throw failed(`hc ${args[0]}`, result);
   return result;
 };

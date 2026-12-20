@@ -11,6 +11,7 @@ import { withDemoViews } from "../model/views.js";
 import { withDemoDrop } from "../model/drop.js";
 import { DEMO_B } from "../model/demo.js";
 import { readStore } from "./shared.js";
+import { timeCall } from "./perf.js";
 
 // gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
 const SPACE_COLORS_KEY = "space.colors";
@@ -51,7 +52,7 @@ export const readInput = () => {
 /** @type {import("../model/world.js").DeskWorld | null} */
 let checkWorld = null;
 export const readWorld = () => {
-  if (!checking()) return getDeskWorld(readInput());
+  if (!checking()) return timeCall("world.build", () => getDeskWorld(readInput()));
   checkWorld ??= getDeskWorld(readInput());
   return checkWorld;
 };

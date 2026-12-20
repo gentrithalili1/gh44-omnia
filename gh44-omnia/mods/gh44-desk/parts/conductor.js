@@ -11,6 +11,7 @@ import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas } from "../io/canvas.js";
 import { followSlide } from "../io/slide.js";
 import { followFocus } from "../io/follow.js";
+import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
 export const followStore = ({ view }) => {
@@ -20,8 +21,7 @@ export const followStore = ({ view }) => {
   followSlide({ view });
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
-  const wish = readCanvasWish();
-  const key = getWishKey(wish);
+  const key = timeCall("conductor.wish", () => getWishKey(readCanvasWish()));
   if (view.canvasWish === key) return;
   view.canvasWish = key;
   cx.timer.after(0, () => syncCanvas());

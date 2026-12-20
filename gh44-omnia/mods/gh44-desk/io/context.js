@@ -5,6 +5,7 @@
 // Agents on another machine (an address with a machine/ prefix) have no transcript here.
 import { exec, checking } from "herdr";
 import { getContextTokens } from "../lib/pane/context.js";
+import { timeAsync } from "./perf.js";
 
 const SCRIPT_TIMEOUT_MS = 5_000;
 // A found transcript is trusted this long before it is looked up again (a /clear starts a new one).
@@ -32,7 +33,7 @@ const found = new Map();
 /** @param {{ script: string, args: string[] }} params @returns {Promise<string | null>} */
 const runScript = async ({ script, args }) => {
   try {
-    const r = await exec("sh", ["-c", script, "sh", ...args], { timeout: SCRIPT_TIMEOUT_MS });
+    const r = await timeAsync("context.script", () => exec("sh", ["-c", script, "sh", ...args], { timeout: SCRIPT_TIMEOUT_MS }));
     return (r.code ?? 0) === 0 ? String(r.stdout ?? "") : null;
   } catch (error) {
     console.log(`gh44-desk: context read failed: ${error}`);

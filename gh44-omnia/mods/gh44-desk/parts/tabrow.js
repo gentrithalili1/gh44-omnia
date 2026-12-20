@@ -41,6 +41,7 @@ import { toggleStageMode } from "../io/mode.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 import { startViewsWatch } from "../io/views.js";
 import { closePeek } from "../io/peek.js";
+import { startPerfDump, setPerfOn, resetPerf } from "../io/perf.js";
 import {
   tabDragOf, pressTab, isTabDragClick, hoverTab, handleRowAway, handleTabRowMove, handleTabRowUp, getTabHeld, tabsDropLayers, dropLine, tabRowHint, DRAG_DIM,
 } from "./tabDrag.js";
@@ -178,6 +179,8 @@ export const init = ({ cx }) => {
   startChangesWatch({ cx });
   // Slice 2.8: the omnia.views doc, kept in omnia.desk.views.
   startViewsWatch({ cx });
+  // Round 5: timings, while gh44-desk.perf:on asks for them (io/perf.js).
+  startPerfDump({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
   // The side stack as omnia.desk.collapsed remembers it: sidebar or rail (slice 2.4).
   syncSide();
@@ -214,6 +217,10 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "scene":
       handleScene(value);
+      return;
+    case "perf":
+      if (value === "reset") resetPerf();
+      else setPerfOn(value !== "off");
       return;
     case "stage":
       if (value && putOnStage({ id: value }).status === "unknown") console.log(`gh44-desk: no agent ${value} to put on the stage`);

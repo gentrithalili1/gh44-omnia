@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Undoes install.sh: switches to Herdr's main layout and removes the gh44-omnia layout, the mods
-# and the gh44 themes. Keys and settings go back to the newest .bak file install.sh kept, or to
-# Herdr's defaults. The Herdr app must be open.
+# Undoes install.sh: switches to Herdr's main layout and removes the gh44-omnia and gh44-desk
+# layouts, the mods, Desk's key sections and the gh44 themes. Keys and settings go back to the
+# newest .bak file install.sh kept, or to Herdr's defaults. The Herdr app must be open.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,6 +9,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENTRY="$HERE/gh44-omnia"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 LAYOUT=gh44-omnia
+# Omnia Desk, the second layout (also what desk-try.sh links from a worktree).
+DESK_LAYOUT=gh44-desk
 FORMER_LAYOUTS="gh44-herdr"
 FALLBACK_LAYOUT=main
 
@@ -19,14 +21,16 @@ herdr-app status > /dev/null 2>&1 || die "open the Herdr app first"
 
 # 1. Show Herdr's own layout, then remove ours.
 herdr-app do layout.switch "{\"name\":\"$FALLBACK_LAYOUT\"}" > /dev/null
-rm -f "$APP_HOME/layouts/$LAYOUT.json"
+rm -f "$APP_HOME/layouts/$LAYOUT.json" "$APP_HOME/layouts/$DESK_LAYOUT.json" "$APP_HOME/.desk-try-previous"
 for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
 echo "layout: $FALLBACK_LAYOUT"
 
-# 2. Mods: own ones only when they still link here, then the old gh44-files.
+# 2. Mods: own ones only when they still link into a gh44-omnia checkout (this one, or the worktree
+# desk-try.sh linked gh44-desk from), then the old gh44-files.
 for mod in "$ENTRY"/mods/*/; do
-  mod="${mod%/}" target="$APP_HOME/mods/$(basename "$mod")"
-  [ -L "$target" ] && [ "$(readlink "$target")" = "$mod" ] && rm "$target"
+  mod="${mod%/}" name=$(basename "$mod") target="$APP_HOME/mods/$name"
+  [ -L "$target" ] || continue
+  case "$(readlink "$target")" in "$mod" | */gh44-omnia/mods/"$name") rm "$target" ;; esac
 done
 rm -rf "$APP_HOME/mods/gh44-files"
 echo "mods: removed"
@@ -83,6 +87,15 @@ for name in keys.json settings.json; do
     echo "$name: Herdr defaults"
   fi
 done
+
+# Desk's key sections, also when the restored copy was made after desk-try.sh merged them.
+KEYS="$APP_HOME/keys.json"
+DESK_SECTIONS='del(.["layout:gh44-desk"], .["mod:gh44-desk"])'
+if [ -f "$KEYS" ] && jq -e 'has("layout:gh44-desk") or has("mod:gh44-desk")' "$KEYS" > /dev/null 2>&1; then
+  tmp=$(mktemp)
+  jq --indent 2 "$DESK_SECTIONS" "$KEYS" > "$tmp" && mv "$tmp" "$KEYS"
+  echo "keys.json: Desk's sections removed"
+fi
 
 # 4. Themes.
 rm -f "$APP_HOME/themes/gh44-dark.json" "$APP_HOME/themes/gh44-light.json"

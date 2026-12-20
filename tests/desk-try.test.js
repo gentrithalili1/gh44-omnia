@@ -10,12 +10,15 @@ const SCRIPT = fileURLToPath(new URL("../desk-try.sh", import.meta.url));
 const MOD = fileURLToPath(new URL("../gh44-omnia/mods/gh44-desk", import.meta.url));
 
 // A stand-in for herdr-app: a window showing $HERDR_APP_HOME/shown, every check passing,
-// every `do` logged to $HERDR_APP_HOME/do.log.
+// every `do` logged to $HERDR_APP_HOME/do.log. STUB_FLAKY=once fails the first check, as
+// herdr-app check does when it runs out of time on a busy machine.
 const HERDR_STUB = `#!/usr/bin/env bash
 shown="$HERDR_APP_HOME/shown"
 case "$1" in
   status) echo '{"layout":"'"$(cat "$shown")"'","errors":[]}' ;;
-  check) [ -f "$2/main.js" ] || exit 1 ;;
+  check)
+    if [ -n "\${STUB_FLAKY:-}" ] && [ ! -e "$HERDR_APP_HOME/checked" ]; then touch "$HERDR_APP_HOME/checked"; exit 1; fi
+    [ -f "$2/main.js" ] || exit 1 ;;
   do)
     echo "$2 \${3:-}" >> "$HERDR_APP_HOME/do.log"
     [ "$2" = layout.switch ] && echo "$3" | sed 's/.*"name":"\\([^"]*\\)".*/\\1/' > "$shown"
@@ -37,9 +40,9 @@ const makeHome = () => {
   return { root, appHome, bin };
 };
 
-const runTry = ({ home, args }) => spawnSync("bash", [SCRIPT, ...args], {
+const runTry = ({ home, args, flaky = "" }) => spawnSync("bash", [SCRIPT, ...args], {
   encoding: "utf8",
-  env: { ...process.env, HERDR_APP_HOME: home.appHome, DESK_TRY_BIN: join(home.root, "local-bin"), PATH: `${home.bin}:${process.env.PATH}` },
+  env: { ...process.env, STUB_FLAKY: flaky, HERDR_APP_HOME: home.appHome, DESK_TRY_BIN: join(home.root, "local-bin"), PATH: `${home.bin}:${process.env.PATH}` },
 });
 
 const readKeys = (home) => JSON.parse(readFileSync(join(home.appHome, "keys.json"), "utf8"));
@@ -105,4 +108,12 @@ test("a gh44-desk link to another checkout stops it and stays; --remove leaves i
   assert.deepEqual(doLog(home), []);
   assert.equal(runTry({ home, args: ["--remove"] }).status, 0);
   assert.equal(readlinkSync(join(home.appHome, "mods", "gh44-desk")), other);
+});
+
+test("a check that runs out of time once is tried again", () => {
+  const home = makeHome();
+  const r = runTry({ home, args: [], flaky: "once" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(existsSync(join(home.appHome, "checked")), "the first check failed");
+  assert.match(r.stdout, /mod linked and checked/);
 });

@@ -12,7 +12,13 @@ FORMER_MODS="hub"
 # former command takes the new one without asking.
 FORMER_LAYOUT_KEYS="cmd-z=gh44-agents.undo-close"
 # Other layouts, kept beside the main one; ctrl-shift-l switches to them.
-EXTRA_LAYOUTS=""
+# gh44-desk is Omnia Desk: its mod is linked or copied with the others, and it is never switched to.
+DESK_LAYOUT=gh44-desk
+EXTRA_LAYOUTS="$DESK_LAYOUT"
+# Desk's key sections (layout:gh44-desk, mod:gh44-desk): set to Desk's on every run, since only
+# Desk reads them; a key someone added there stays.
+DESK_KEYS="$ENTRY/layouts/$DESK_LAYOUT.keys.json"
+WITH_DESK_KEYS='reduce ($desk[0] | to_entries[]) as $s (.; .[$s.key] = ((.[$s.key] // {}) + $s.value))'
 # Every Omnia mod folder holds this empty file; a folder without it is someone else's.
 MOD_MARKER=".gh44-omnia"
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -96,8 +102,14 @@ remove_former_mods() {
   rm -rf "$APP_HOME/mods/gh44-files"
 }
 
+# herdr-app check has a time budget that a big mod (gh44-desk) can run out of on a busy machine,
+# so a failed check is tried again before it counts.
+CHECK_TRIES=5
 check_mod() {
-  herdr-app check "$1" > /dev/null 2>&1 && return 0
+  local try
+  for ((try = 1; try <= CHECK_TRIES; try++)); do
+    herdr-app check "$1" > /dev/null 2>&1 && return 0
+  done
   ui_fail "$(basename "$1")" "herdr-app check failed"
   ui_hint "Run: herdr-app check $1"
   return 1
@@ -342,10 +354,13 @@ merge_layout_keys() {
     fi
   done 3< <(jq -r --arg section "$LAYOUT_KEYS" '.[$section] // {} | to_entries[] | "\(.key)\t\(.value)"' "$ours")
   tmp=$(mktemp)
-  jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" '.[$section] = ((.[$section] // {}) + $picked)' "$keys_file" > "$tmp"
+  # Desk's sections in the same write, so one run keeps one backup.
+  jq --indent 2 --arg section "$LAYOUT_KEYS" --argjson picked "$picked" --slurpfile desk "$DESK_KEYS" \
+    '.[$section] = ((.[$section] // {}) + $picked) | '"$WITH_DESK_KEYS" "$keys_file" > "$tmp"
   [ -s "$tmp" ] || return 1
   if [ "$is_new" = 1 ]; then cp "$tmp" "$keys_file"; else place "$tmp" "$keys_file"; fi
   rm -f "$tmp"
+  ui_ok "Desk keys" "$(jq -r 'keys | join(", ")' "$DESK_KEYS")"
 }
 
 install_layout() {
@@ -366,6 +381,7 @@ install_layout() {
   herdr-app do layout.switch "{\"name\":\"$LAYOUT\"}" > /dev/null
   for former in $FORMER_LAYOUTS; do rm -f "$APP_HOME/layouts/$former.json"; done
   ui_ok layout "$LAYOUT is shown; ctrl-shift-l switches back to yours"
+  ui_ok "Omnia Desk" "layout $DESK_LAYOUT is ready beside it: herdr-app do layout.switch '{\"name\":\"$DESK_LAYOUT\"}'"
 }
 
 # Nothing Herdr reports in error once it is all in place. A remote machine that needs
@@ -397,8 +413,8 @@ install_files() {
     link_mods
     place_with_home "$HERE/keys.json" "$APP_HOME/keys.json"
     # Omnia's layout keys (gh44-omnia/keys.json) win over the full keys' copy of that section.
-    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" \
-      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {}))'
+    update_json "$APP_HOME/keys.json" --arg section "$LAYOUT_KEYS" --slurpfile ours "$ENTRY/keys.json" --slurpfile desk "$DESK_KEYS" \
+      '.[$section] = ((.[$section] // {}) + ($ours[0][$section] // {})) | '"$WITH_DESK_KEYS"
     place_with_home "$HERE/settings.json" "$APP_HOME/settings.json"
     ui_ok "keys and settings" "the full ones from this checkout"
   else

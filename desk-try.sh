@@ -38,6 +38,9 @@ PREVIOUS_FILE="$APP_HOME/.desk-try-previous"
 DESK_LAYOUT="gh44-desk"
 FALLBACK_LAYOUT="gh44-omnia"
 KEY_SECTIONS='["layout:gh44-desk","mod:gh44-desk"]'
+# herdr-app check has a time budget this mod can run out of on a busy machine ("interrupted",
+# docs/redesign/06-spike-results.md change 198): a failed check is tried again before it counts.
+CHECK_TRIES=5
 
 action="install"
 do_switch=false
@@ -76,6 +79,14 @@ write_file() {
   mv "$tmp" "$target"
 }
 
+check_mod() {
+  local try
+  for ((try = 1; try < CHECK_TRIES; try++)); do
+    app check "$MOD_LINK" >/dev/null 2>&1 && return 0
+  done
+  app check "$MOD_LINK" >/dev/null
+}
+
 link_mod() {
   mkdir -p "$APP_HOME/mods"
   if [[ -L "$MOD_LINK" ]]; then
@@ -87,7 +98,7 @@ link_mod() {
   else
     ln -s "$MOD_SRC" "$MOD_LINK"
   fi
-  app check "$MOD_LINK" >/dev/null || die "herdr-app check failed: run herdr-app check $MOD_LINK"
+  check_mod || die "herdr-app check failed: run herdr-app check $MOD_LINK"
   say "mod linked and checked: $MOD_LINK"
 }
 

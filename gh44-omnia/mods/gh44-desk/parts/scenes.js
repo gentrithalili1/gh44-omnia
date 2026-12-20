@@ -25,7 +25,7 @@ import { closePeek } from "../io/peek.js";
 // Slice 7.2: every scene starts from the same slate, so a shot never shows what an earlier scene
 // left open (a dialog, a menu, a peek, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
-// desk-shot's scratch window. Tabs, folds and morphSlow stay (morph-slow is chained before a scene).
+// desk-shot's scratch window. Tabs and folds stay.
 const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",

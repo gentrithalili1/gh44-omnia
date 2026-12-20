@@ -31,37 +31,3 @@ test("reduce motion reads on only from stdout 1 with exit 0", () => {
   assert.equal(isReducedMotionOutput({ code: 1, stdout: "", stderr: "does not exist" }), false);
   assert.equal(isReducedMotionOutput(null), false);
 });
-
-import { lerpBox, getEaseOut, getFlightBox, isSameBox } from "../gh44-omnia/mods/gh44-desk/model/motion.js";
-
-const tileBox = { x: 280, y: 760, width: 260, height: 112 };
-const stageBox = { x: 280, y: 40, width: 800, height: 712 };
-
-test("lerpBox goes from one box to the other, clamped to the ends", () => {
-  assert.deepEqual(lerpBox({ from: tileBox, to: stageBox, t: 0 }), tileBox);
-  assert.deepEqual(lerpBox({ from: tileBox, to: stageBox, t: 1 }), stageBox);
-  assert.deepEqual(lerpBox({ from: tileBox, to: stageBox, t: 0.5 }), { x: 280, y: 400, width: 530, height: 412 });
-  assert.deepEqual(lerpBox({ from: tileBox, to: stageBox, t: -1 }), tileBox);
-  assert.deepEqual(lerpBox({ from: tileBox, to: stageBox, t: 2 }), stageBox);
-});
-
-test("ease-out runs ahead early and lands on 1", () => {
-  assert.equal(getEaseOut(0), 0);
-  assert.equal(getEaseOut(1), 1);
-  assert.ok(getEaseOut(0.5) > 0.5);
-  assert.equal(getEaseOut(-0.2), 0);
-  assert.equal(getEaseOut(3), 1);
-});
-
-test("a flight's box follows ease-out over its duration", () => {
-  const mid = getFlightBox({ from: tileBox, to: stageBox, elapsed: 130, duration: 260 });
-  assert.deepEqual(mid, lerpBox({ from: tileBox, to: stageBox, t: getEaseOut(0.5) }));
-  assert.deepEqual(getFlightBox({ from: tileBox, to: stageBox, elapsed: 400, duration: 260 }), stageBox);
-  // No duration (reduced motion): already there.
-  assert.deepEqual(getFlightBox({ from: tileBox, to: stageBox, elapsed: 0, duration: 0 }), stageBox);
-});
-
-test("boxes within half a pixel count as the same", () => {
-  assert.equal(isSameBox(tileBox, { ...tileBox, width: 260.4 }), true);
-  assert.equal(isSameBox(tileBox, { ...tileBox, y: 761 }), false);
-});

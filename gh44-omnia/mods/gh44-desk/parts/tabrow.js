@@ -130,7 +130,7 @@ export const render = ({ view, ui }) => {
   const world = readWorld();
   const { tabs, active } = readTabs({ world });
   const terminals = getDeskTerminals(readInput()).map((t) => ({ address: t.id, name: t.name }));
-  followStore({ view, terminals });
+  followStore({ view });
   const right = readStore("right");
   const shown = tabs.find((t) => t.id === active) ?? null;
   const layout = shown?.kind === "team" ? shown.layout : null;

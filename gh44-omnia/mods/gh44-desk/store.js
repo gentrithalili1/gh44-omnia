@@ -131,8 +131,6 @@ export const STORE = {
   namingView: { key: "omnia.desk.namingView", initial: null },
   // Slice 2.11: the open peek: { id, overlay, isHot (the pointer is on it), rowId (the agent row the pointer is on), at } | null
   peek: { key: "omnia.desk.peek", initial: null },
-  // Slice 7.1: morphs played slower for render checks, set by the morph-slow scene: { factor, at } | null (a minute at most, model/morph.js)
-  morphSlow: { key: "omnia.desk.morphSlow", initial: null },
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },

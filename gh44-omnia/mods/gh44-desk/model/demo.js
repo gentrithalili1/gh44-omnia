@@ -106,13 +106,27 @@ export const DEMO_UNSEEN = ["t42", "t46", "t62"];
 export const getDemoSeen = () => Object.fromEntries(DEMO_SHARED.agents.map((a) => [a.id, DEMO_UNSEEN.includes(a.id) ? DEMO_TURN - 1 : DEMO_TURN]));
 
 // The sidebar's extras in demo mode (slice 2.1): port chips, each space's checkouts and how far it
-// is behind, and Recently closed, from the comp's world.
-/** @returns {{ ports: Record<string, number[]>, git: Record<string, import("./sidebar.js").SpaceGit>, closed: import("./sidebar.js").ClosedRow[] }} */
-export const getDemoSidebar = () => ({
-  ports: Object.fromEntries(DEMO_SHARED.terminals.filter((t) => t.port).map((t) => [t.id, [t.port]])),
-  git: Object.fromEntries(Object.entries(DEMO_B.worktrees).map(([space, wts]) => [space, {
-    worktrees: wts.map((w) => ({ branch: w.b, isCurrent: Boolean(w.cur) })),
-    behind: wts.find((w) => w.behind)?.behind ?? 0,
-  }])),
-  closed: DEMO_SHARED.closed.map((c) => ({ id: c.id, name: c.name, space: c.space, ago: c.ago })),
-});
+// is behind, and Recently closed, from the comp's world. Round 5: each space is its own repo's main
+// checkout; a space a demo start opened (omnia.desk.nwDemo newSpace) with a parent is a linked
+// worktree of that space's repo.
+/** @param {{ started?: unknown }} [params] @returns {{ ports: Record<string, number[]>, git: Record<string, import("./sidebar.js").SpaceGit>, closed: import("./sidebar.js").ClosedRow[] }} */
+export const getDemoSidebar = ({ started = [] } = {}) => {
+  /** @param {string} space */
+  const repoOf = (space) => JSON.stringify([null, `/demo/${space}/.git`]);
+  /** @type {Record<string, import("./sidebar.js").SpaceGit>} */
+  const git = Object.fromEntries(DEMO_SHARED.spaces.map((s) => {
+    const wts = /** @type {Record<string, { b: string, cur?: boolean, behind?: number }[]>} */ (DEMO_B.worktrees)[s.id] ?? [];
+    return [s.id, {
+      worktrees: wts.map((w) => ({ branch: w.b, isCurrent: Boolean(w.cur) })),
+      behind: wts.find((w) => w.behind)?.behind ?? 0,
+      repo: repoOf(s.id), isLinked: false,
+    }];
+  }));
+  const opened = (Array.isArray(started) ? started : []).flatMap((t) => (t?.newSpace?.parent ? [t.newSpace] : []));
+  for (const sp of opened) git[sp.id] = { repo: repoOf(sp.parent), isLinked: true };
+  return {
+    ports: Object.fromEntries(DEMO_SHARED.terminals.filter((t) => t.port).map((t) => [t.id, [t.port]])),
+    git,
+    closed: DEMO_SHARED.closed.map((c) => ({ id: c.id, name: c.name, space: c.space, ago: c.ago })),
+  };
+};

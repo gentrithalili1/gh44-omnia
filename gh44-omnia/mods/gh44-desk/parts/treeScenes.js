@@ -72,15 +72,30 @@ const GRANDCHILD = {
   labels: { "omnia.n": "1" }, program: { agent: true },
 };
 
-// Round 5 item 5 (r5-tree-original-omnia.png): Merged with a grandchild, 1 · readview on the stage
-// (its row current) and 3 · task-doc under the pointer: the fills start right of the lines.
+// Round 5: a worktree space of gh44-omnia (omnia-work's), with a lead and two children, so the tree
+// shows space > worktree > lead > children (r5-tree-original-omnia.png).
+const WORKTREE = { id: "demo-wt", index: 5, name: "tree-lines", branch: "tree-lines", machine: null, parent: "omnia" };
+/** @param {{ address: string, name: string, parent?: string, n?: number, status: string }} p */
+const worktreeAgent = ({ address, name, parent, n, status }) => ({
+  address, name, parent: parent ?? null, state: "live", status, report: null, status_ms: null, turn: 1, program: { agent: true },
+  labels: { "herdr.space": WORKTREE.id, ...(n ? { "omnia.n": String(n) } : { "omnia.role": "lead" }) },
+});
+const WORKTREE_TEAM = [
+  { ...worktreeAgent({ address: "t90", name: "Tree lines", status: "working" }), newSpace: WORKTREE },
+  worktreeAgent({ address: "t91", name: "guides", parent: "t90", n: 1, status: "working" }),
+  worktreeAgent({ address: "t92", name: "crown", parent: "t90", n: 2, status: "idle" }),
+];
+
+// Round 5 item 5 (r5-tree-original-omnia.png): Merged with a grandchild and the worktree space,
+// 1 · guides on the stage (its row current) and 3 · task-doc under the pointer: the fills start
+// right of the lines.
 /** @param {SceneTools} tools @param {{ side?: string }} [opts] */
 const treeLines = (tools, { side = "merged" } = {}) => {
   base(tools, { side });
-  const next = openTeam({ tabs: [], active: null, root: "t41", focus: "t49" });
+  const next = openTeam({ tabs: [], active: null, root: "t90", focus: "t91" });
   tools.writeStore({ name: "tabs", value: next.tabs });
   tools.writeStore({ name: "active", value: next.active });
-  tools.writeStore({ name: "nwDemo", value: [GRANDCHILD] });
+  tools.writeStore({ name: "nwDemo", value: [GRANDCHILD, ...WORKTREE_TEAM] });
   tools.writeStore({ name: "hoverDemo", value: "ag-t44" });
   if (side === "sections") tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "sec:spaces": false } });
 };

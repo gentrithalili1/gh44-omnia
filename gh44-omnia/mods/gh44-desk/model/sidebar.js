@@ -89,7 +89,8 @@ export const SIDEBAR_COPY = {
  * @typedef {{ id: string, name: string, cmd: string, space: string | null, machine: string | null }} DeskTerminal
  * @typedef {{ id: string, name: string, space: string | null, ago: string }} ClosedRow
  * @typedef {{ branch: string, isCurrent: boolean }} Worktree
- * @typedef {{ worktrees?: Worktree[], behind?: number }} SpaceGit
+ * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
+ * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean }} SpaceGit
  * @typedef {{ kind: string, root?: string | null, focus?: string | null, term?: string | null, diff?: unknown } | null} ActiveTab
  */
 
@@ -99,8 +100,9 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string }} WorktreeRow
- * @typedef {{ kind: "group", key: string, depth: 0, space: string, name: string, hue: string | null, count: number, urgent: string | null,
- *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null }} GroupRow
+ * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
+ * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, urgent: string | null,
+ *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
  *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
@@ -196,9 +198,13 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
       foldKey, isOpen: !fold[foldKey],
     }];
     if (fold[foldKey]) return rows;
-    for (const sp of world.spaces.filter((s) => s.machine === machine)) {
-      const all = world.members.filter((m) => m.space === sp.id);
-      const wts = git[sp.id]?.worktrees ?? [];
+    // Round 5: a worktree's space is its checkout's worktree row (a click opens that space), not a row of its own.
+    const parents = getSpaceParents({ spaces: world.spaces, git });
+    for (const sp of world.spaces.filter((s) => s.machine === machine && !parents[s.id])) {
+      const kids = world.spaces.filter((w) => parents[w.id] === sp.id);
+      const all = world.members.filter((m) => m.space === sp.id || kids.some((k) => k.id === m.space));
+      const listed = git[sp.id]?.worktrees ?? [];
+      const wts = [...listed, ...kids.filter((k) => !listed.some((w) => w.branch === (k.branch ?? k.name))).map((k) => ({ branch: k.branch ?? k.name, isCurrent: false }))];
       const hasTree = wts.length > 1;
       const wtKey = FOLD.worktrees(sp.id);
       rows.push({
@@ -209,7 +215,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
       });
       if (!hasTree || fold[wtKey]) continue;
       wts.forEach((w) => rows.push({
-        kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: sp.id, branch: w.branch, isCurrent: w.isCurrent,
+        kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kids.find((k) => (k.branch ?? k.name) === w.branch)?.id ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
         isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
       }));
     }
@@ -280,14 +286,53 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) =>
 
 /**
  * @param {{ world: import("./world.js").DeskWorld, space: string, name: string, hue: string | null, members: { id: string, state: string }[],
- *   count: number, foldKey: string, fold: Record<string, boolean>, unseen: ReadonlySet<string> | null, hasUrgent: boolean, menuKey: string | null, keyPrefix: string, tooltip: string }} params
+ *   count: number, foldKey: string, fold: Record<string, boolean>, unseen: ReadonlySet<string> | null, hasUrgent: boolean, menuKey: string | null, keyPrefix: string, tooltip: string,
+ *   isWorktree?: boolean }} params
  * @returns {GroupRow}
  */
-const groupRow = ({ space, name, hue, members, count, foldKey, fold, unseen, hasUrgent, menuKey, keyPrefix, tooltip }) => ({
-  kind: "group", key: `${keyPrefix}-${space}`, depth: 0, space, name, hue, count,
+const groupRow = ({ space, name, hue, members, count, foldKey, fold, unseen, hasUrgent, menuKey, keyPrefix, tooltip, isWorktree = false }) => ({
+  kind: "group", key: `${keyPrefix}-${space}`, depth: isWorktree ? 1 : 0, space, name, hue, count,
   urgent: hasUrgent ? getUrgentState({ members, isOpen: !fold[foldKey], unseen }) : null,
-  foldKey, isOpen: !fold[foldKey], tooltip, menuKey,
+  foldKey, isOpen: !fold[foldKey], tooltip, menuKey, isWorktree,
 });
+
+// A space's place in a repo, from `git rev-parse --path-format=absolute --git-common-dir
+// --show-toplevel`: its repo (machine and git folder) and whether its folder is a linked worktree
+// (its top's .git is not the repo's), as gh44-spaces reads it.
+/** @param {{ on: string | null, text: string }} params @returns {{ repo: string | null, isLinked: boolean }} */
+export const getRepoPlace = ({ on, text }) => {
+  const [common, top] = text.split("\n").map((l) => l.trim());
+  if (!common || !top) return { repo: null, isLinked: false };
+  return { repo: JSON.stringify([on, common]), isLinked: common !== `${top}/.git` };
+};
+
+// Round 5 (r5-tree-original-omnia.png): a worktree's space nests under its checkout's space, as
+// original Omnia's lists (gh44-spaces getWorktreeParents): a linked worktree's parent is the space
+// of its repo's main checkout (the repo key holds the machine). One whose checkout has no space, or
+// a bare repo's, stays on top.
+/** @param {{ spaces: { id: string }[], git?: Record<string, SpaceGit> }} params @returns {Record<string, string>} */
+export const getSpaceParents = ({ spaces, git = {} }) => {
+  /** @type {Map<string, string>} */
+  const mainOf = new Map();
+  for (const s of spaces) {
+    const g = git[s.id];
+    if (g?.repo && !g.isLinked && !mainOf.has(g.repo)) mainOf.set(g.repo, s.id);
+  }
+  return Object.fromEntries(spaces.flatMap((s) => {
+    const g = git[s.id];
+    const main = g?.repo && g.isLinked ? mainOf.get(g.repo) : undefined;
+    return main && main !== s.id ? [[s.id, main]] : [];
+  }));
+};
+
+// The window's spaces as the tree lists them: each top space with the worktree spaces under it, in
+// Herdr's order, then null for Other spaces.
+/** @param {{ world: import("./world.js").DeskWorld, git?: Record<string, SpaceGit> }} params @returns {{ id: string | null, kids: string[] }[]} */
+const getSpaceTree = ({ world, git = {} }) => {
+  const parents = getSpaceParents({ spaces: world.spaces, git });
+  const tops = world.spaces.filter((s) => !parents[s.id]);
+  return [...tops.map((s) => ({ id: /** @type {string | null} */ (s.id), kids: world.spaces.filter((w) => parents[w.id] === s.id).map((w) => w.id) })), { id: null, kids: [] }];
+};
 
 /** @param {{ world: import("./world.js").DeskWorld, sp: import("./world.js").DeskSpace, members: { state: string }[] }} params */
 const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}`, getCountsLine({ members })].filter(Boolean).join(" · ");
@@ -373,16 +418,16 @@ const closedRows = ({ closed, fold }) => {
 };
 
 // One plain terminal (desk.js termRow) with its port chips.
-/** @param {{ t: DeskTerminal, ports: Record<string, number[]>, tab: ActiveTab }} params @returns {TerminalRow} */
-const terminalRow = ({ t, ports, tab }) => ({
-  kind: "terminal", key: `term-${t.id}`, depth: 1, id: t.id, name: t.name, cmd: t.cmd, ports: ports[t.id] ?? [],
+/** @param {{ t: DeskTerminal, ports: Record<string, number[]>, tab: ActiveTab, depth?: number }} params @returns {TerminalRow} */
+const terminalRow = ({ t, ports, tab, depth = 1 }) => ({
+  kind: "terminal", key: `term-${t.id}`, depth, id: t.id, name: t.name, cmd: t.cmd, ports: ports[t.id] ?? [],
   isCurrent: tab?.kind === "shell" && tab.term === t.id, menuKey: `term:${t.id}`,
 });
 
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
 // By status, then Recently closed.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
+const agentRows = ({ world, git = {}, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
   const view = getView({ views, id: lens });
   // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
   /** @type {SidebarRow[]} */
@@ -396,21 +441,32 @@ const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens =
     rows.push(...getViewTree({ view, world, fold, tab, unseen }));
     return [...rows, ...closedRows({ closed, fold })];
   }
-  const spaceIds = lens === LENS.status ? [] : [...world.spaces.map((s) => s.id), null];
-  for (const id of spaceIds) {
-    const roots = world.members.filter((m) => m.root === m.id && m.space === id);
-    if (roots.length === 0) continue;
-    const all = world.members.filter((m) => m.space === id);
+  const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
+  const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
+  // A space with agents, or with a worktree space that has some (round 5: they nest under it).
+  for (const { id, kids } of lens === LENS.status ? [] : getSpaceTree({ world, git })) {
+    const used = kids.filter((k) => rootsOf(k).length > 0);
+    if (rootsOf(id).length === 0 && used.length === 0) continue;
+    const all = [...membersOf(id), ...used.flatMap(membersOf)];
     const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
     const space = id ?? OTHER_SPACE;
     const foldKey = FOLD.agentSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
       hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "as",
-      tooltip: sp ? spaceTooltip({ world, sp, members: all }) : "Agents whose space this window does not show",
+      tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    for (const root of roots) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
+    for (const root of rootsOf(id)) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
+    for (const k of used) {
+      const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
+      const wtKey = FOLD.agentSpace(k);
+      rows.push(groupRow({
+        world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
+        hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "as", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
+      }));
+      if (!fold[wtKey]) for (const root of rootsOf(k)) rows.push(...teamRows({ world, root, depth: 2, tab, fold, unseen }));
+    }
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
   return [...rows, ...closedRows({ closed, fold })];
@@ -418,23 +474,34 @@ const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens =
 
 // Terminals · By space (desk.js sectionTerminals): a group per space with terminals, rows with port chips.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const terminalRows = ({ world, terminals = [], ports = {}, fold, tab = null }) => {
+const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab = null }) => {
   /** @type {SidebarRow[]} */
   const rows = [];
-  const spaceIds = [...world.spaces.map((s) => s.id), null];
-  for (const id of spaceIds) {
-    const terms = terminals.filter((t) => t.space === id);
-    if (terms.length === 0) continue;
+  const termsOf = (/** @type {string | null} */ id) => terminals.filter((t) => t.space === id);
+  /** @param {import("./world.js").DeskSpace} sp */
+  const where = (sp) => `${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}`;
+  for (const { id, kids } of getSpaceTree({ world, git })) {
+    const used = kids.filter((k) => termsOf(k).length > 0);
+    if (termsOf(id).length === 0 && used.length === 0) continue;
     const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
     const space = id ?? OTHER_SPACE;
     const foldKey = FOLD.termSpace(space);
     rows.push(groupRow({
-      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: [], count: terms.length, foldKey, fold, unseen: null,
-      hasUrgent: false, menuKey: null, keyPrefix: "tm",
-      tooltip: sp ? `${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}` : "Terminals whose space this window does not show",
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: [], count: termsOf(id).length + used.reduce((n, k) => n + termsOf(k).length, 0),
+      foldKey, fold, unseen: null, hasUrgent: false, menuKey: null, keyPrefix: "tm",
+      tooltip: sp ? where(sp) : "Terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    for (const t of terms) rows.push(terminalRow({ t, ports, tab }));
+    for (const t of termsOf(id)) rows.push(terminalRow({ t, ports, tab }));
+    for (const k of used) {
+      const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
+      const wtKey = FOLD.termSpace(k);
+      rows.push(groupRow({
+        world, space: k, name: wt.name, hue: wt.hue, members: [], count: termsOf(k).length, foldKey: wtKey, fold, unseen: null,
+        hasUrgent: false, menuKey: null, keyPrefix: "tm", tooltip: where(wt), isWorktree: true,
+      }));
+      if (!fold[wtKey]) for (const t of termsOf(k)) rows.push(terminalRow({ t, ports, tab, depth: 2 }));
+    }
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-terms", depth: 0, text: SIDEBAR_COPY.noTerminals, tooltip: SIDEBAR_COPY.noTerminalsTip });
   return rows;
@@ -549,26 +616,50 @@ export const getSectionsTree = (input) => {
 /** @param {SectionsInput} input @returns {SidebarRow[]} */
 export const getMergedTree = (input) => {
   const fold = input.fold ?? {};
-  const { world, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
+  const { world, git = {}, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
   /** @type {SidebarRow[]} */
   const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: false })];
-  for (const id of [...world.spaces.map((s) => s.id), null]) {
-    const all = world.members.filter((m) => m.space === id);
-    const terms = terminals.filter((t) => t.space === id);
-    if (id === null && all.length === 0 && terms.length === 0) continue;
+  const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
+  const termsOf = (/** @type {string | null} */ id) => terminals.filter((t) => t.space === id);
+  // A space's teams, then its terminals, at depth ("No agents yet." when it has neither).
+  /** @param {string | null} id @param {number} depth */
+  const bodyOf = (id, depth) => {
+    const roots = membersOf(id).filter((m) => m.root === m.id);
+    const terms = termsOf(id);
+    return [
+      ...roots.flatMap((root) => teamRows({ world, root, depth, tab, fold, unseen })),
+      ...terms.map((t) => terminalRow({ t, ports, tab, depth })),
+    ];
+  };
+  /** @param {string} space @param {number} depth @returns {SidebarRow} */
+  const empty = (space, depth) => ({ kind: "empty", key: `empty-${space}`, depth, text: SIDEBAR_COPY.noAgents });
+  // Round 5: a worktree's space sits under its checkout's, after the checkout's own rows.
+  for (const { id, kids } of getSpaceTree({ world, git })) {
+    const all = [...membersOf(id), ...kids.flatMap(membersOf)];
+    if (id === null && all.length === 0 && termsOf(id).length === 0) continue;
     const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
     const space = id ?? OTHER_SPACE;
     const foldKey = FOLD.mergedSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
       hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "sp",
-      tooltip: sp ? spaceTooltip({ world, sp, members: all }) : "Agents and terminals whose space this window does not show",
+      tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents and terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    const roots = all.filter((m) => m.root === m.id);
-    for (const root of roots) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
-    for (const t of terms) rows.push(terminalRow({ t, ports, tab }));
-    if (roots.length === 0 && terms.length === 0) rows.push({ kind: "empty", key: `empty-${space}`, depth: 1, text: SIDEBAR_COPY.noAgents });
+    const own = bodyOf(id, 1);
+    rows.push(...own);
+    for (const k of kids) {
+      const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
+      const wtKey = FOLD.mergedSpace(k);
+      rows.push(groupRow({
+        world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
+        hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "sp", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
+      }));
+      if (fold[wtKey]) continue;
+      const body = bodyOf(k, 2);
+      rows.push(...(body.length > 0 ? body : [empty(k, 2)]));
+    }
+    if (own.length === 0 && kids.length === 0) rows.push(empty(space, 1));
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
   return [...rows, ...closedRows({ closed, fold })];

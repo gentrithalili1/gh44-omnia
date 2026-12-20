@@ -1,10 +1,11 @@
 // A space's git for the Spaces section: its repo's checkouts (worktree rows under a space with more
-// than one) and how far its branch is behind its upstream (`↓n`). Ref-only reads, as gh44-spaces
+// than one) and how far its branch is behind its upstream (`↓n`); and its repo, and whether its
+// folder is a linked worktree, so a worktree's space nests under its checkout's (round 5). Ref-only reads, as gh44-spaces
 // does, at the space's first terminal's folder on its machine (lib/spaces/spaceGit.js where). Thin.
 import { exec, checking } from "herdr";
 import { where } from "../lib/spaces/spaceGit.js";
 import { parseCheckouts } from "../lib/spaces/worktreeList.js";
-import { getWorktrees } from "../model/sidebar.js";
+import { getWorktrees, getRepoPlace } from "../model/sidebar.js";
 
 // How often the sidebar looks again (git changes slowly; a checkout added shows within this).
 export const GIT_EVERY_MS = 30_000;
@@ -18,15 +19,16 @@ const git = ({ cwd, on, args }) => exec("git", args, { cwd, on });
  * @returns {Promise<import("../model/sidebar.js").SpaceGit | null>}
  */
 const readPlace = async ({ cwd, on, branch }) => {
-  const [list, refs, counts] = await Promise.all([
+  const [list, refs, counts, place] = await Promise.all([
     git({ cwd, on, args: ["worktree", "list", "--porcelain"] }),
     git({ cwd, on, args: ["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"] }),
     git({ cwd, on, args: ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"] }),
+    git({ cwd, on, args: ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"] }),
   ]);
   if (list.code !== 0) return null;
   const checkouts = parseCheckouts({ listText: String(list.stdout ?? ""), refsText: refs.code === 0 ? String(refs.stdout ?? "") : "" });
   const behind = counts.code === 0 ? Number(String(counts.stdout ?? "").trim().split(/\s+/)[1]) || 0 : 0;
-  return { worktrees: getWorktrees({ checkouts, branch }), behind };
+  return { worktrees: getWorktrees({ checkouts, branch }), behind, ...getRepoPlace({ on, text: place.code === 0 ? String(place.stdout ?? "") : "" }) };
 };
 
 /**

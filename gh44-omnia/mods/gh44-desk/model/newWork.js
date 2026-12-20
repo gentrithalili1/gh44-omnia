@@ -321,13 +321,20 @@ export const getDemoStartTerminal = ({ address, nonce, name, plan, space, lead, 
   },
 });
 
-// The demo input with the agents started in demo mode added (omnia.desk.nwDemo).
-/** @template {{ terminals: any[] }} T @param {{ input: T, started: unknown }} params @returns {T} */
+// The demo input with the agents started in demo mode added (omnia.desk.nwDemo). A start may bring
+// the space it opened (newSpace: a worktree space, as omnia-work makes one), which joins the spaces.
+/** @template {{ terminals: any[], spaces?: any[] }} T @param {{ input: T, started: unknown }} params @returns {T} */
 export const withDemoStarts = ({ input, started }) => {
   const list = Array.isArray(started) ? started.filter((t) => t && typeof t.address === "string") : [];
   if (list.length === 0) return input;
   const seen = new Set(input.terminals.map((t) => t.address));
-  return { ...input, terminals: [...input.terminals, ...list.filter((t) => !seen.has(t.address))] };
+  const known = new Set((input.spaces ?? []).map((s) => s.id));
+  const opened = list.flatMap((t) => (t.newSpace && !known.has(t.newSpace.id) ? [t.newSpace] : []));
+  return {
+    ...input,
+    terminals: [...input.terminals, ...list.filter((t) => !seen.has(t.address))],
+    ...(opened.length > 0 ? { spaces: [...(input.spaces ?? []), ...opened.filter((s, i) => opened.findIndex((x) => x.id === s.id) === i)] } : {}),
+  };
 };
 
 // The demo world's Haiku: the prompt's first three words that say something (desk.js haikuName).

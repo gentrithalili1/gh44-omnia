@@ -1207,12 +1207,17 @@ const drawRow = ({ ctx, r }) => {
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
         onClick: (cx) => activateRow({ ctx, r, cx }),
       });
+    // Round 5: a worktree's space nests under its checkout's, a branch in its own color for its mark
+    // (original Omnia's worktree header).
     case "group":
-      return groupHead({
-        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: tileOf({ ui, hue: r.hue }),
-        tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
-      });
+      return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
+        .child(groupHead({
+          ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
+          lead: r.isWorktree
+            ? icon({ name: "branch", size: tokens.size.icon, color: r.hue ? getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color : c.textSubtle })
+            : tileOf({ ui, hue: r.hue }),
+          tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
+        }));
     case "stateGroup":
       // desk.css .state-h: muted, Needs you and Blocked in their state's text color.
       return groupHead({
@@ -1425,7 +1430,7 @@ const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 const readExtras = (data) => {
   if (!isDemo()) return { ports: data.ports, git: data.git, closed: data.closed };
   // Demo closes from the row menu head Recently closed (slice 2.5).
-  const demo = getDemoSidebar();
+  const demo = getDemoSidebar({ started: readStore("nwDemo") });
   return { ...demo, closed: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }) };
 };
 

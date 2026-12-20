@@ -45,20 +45,25 @@ const HEAD_KINDS = ["machine", "group", "stateGroup"];
 const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent"];
 
 // Its level in the tree: a section resets the tree; heads start it; a worktree sits under its
-// space; a team member under its lead, one level per generation.
+// space; a worktree's space group under its checkout's (depth 1); a team member under its lead, one
+// level per generation.
 /** @param {GuideRow} r */
 const levelOf = (r) => {
   switch (r.kind) {
     case "section": return -1;
     case "machine":
-    case "group":
     case "stateGroup":
       return 0;
+    case "group": return r.depth;
     case "worktree": return 2;
     case "agent": return r.depth + (r.nest ?? 0);
     default: return r.depth;
   }
 };
+
+// A row that starts with a chevron: a twisty, or a head's (its mark sits about where a slot row's icon does).
+/** @param {GuideRow} r */
+const hasChevron = (r) => Boolean(r.hasTwisty) || HEAD_KINDS.includes(r.kind) || r.kind === "viewSection";
 
 // The middle of a row's mark, from the row's left edge.
 /** @param {{ r: GuideRow, inset: number, iconPad: number }} params */
@@ -108,15 +113,17 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && GUIDE_KINDS.includes(rows[p].kind);
-  // A level of a section reserves the twisty slot when one of its rows has a twisty, so every icon
-  // of that level lines up, across spaces too.
+  // A level of a section reserves the twisty slot when one of its rows has a twisty or a chevron, so
+  // every icon of that level lines up, across spaces too. A group's rows and a lead's children are
+  // apart: a worktree's lead (a group's row two deep) leaves the children of other leads compact.
   /** @type {Set<string>} */
   const slots = new Set();
   let section = 0;
   const slotKeys = rows.map((r, i) => {
     if (levels[i] < 0) section += 1;
-    const key = `${section}:${levels[i]}`;
-    if (r.hasTwisty) slots.add(key);
+    const under = parentOf[i] >= 0 && rows[parentOf[i]].kind === "agent" ? "lead" : "group";
+    const key = `${section}:${levels[i]}:${under}`;
+    if (hasChevron(r)) slots.add(key);
     return key;
   });
 
@@ -141,8 +148,8 @@ export const withTreeGuides = (rows) => {
     open = open.slice(0, Math.max(level - 1, 0));
     const rails = open.filter((x) => typeof x === "number");
     const hasElbow = lineX !== null && r.kind !== "empty";
-    // The elbow meets the row's first mark: its twisty, else its icon.
-    const firstMark = inset + (r.hasTwisty ? TREE_GRID.mark : iconPad);
+    // The elbow meets the row's first mark: its twisty or chevron, else its icon.
+    const firstMark = inset + (hasChevron(r) ? TREE_GRID.mark : iconPad);
     const elbow = hasElbow ? { x: lineX, toX: firstMark - TREE_GRID.elbowGap, isLast: !hasNext[i] } : null;
     if (level > 0) open[level - 1] = hasElbow && hasNext[i] ? lineX : null;
     const next = rows[i + 1];

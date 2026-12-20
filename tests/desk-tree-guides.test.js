@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSidebarTree, getDeskTerminals, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getSpaceParents, getRepoPlace, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { withDemoStarts } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { withTreeGuides, TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -60,7 +61,7 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
 });
 
 test("no fill covers a line: every row's box starts right of the lines that cross it", () => {
-  for (const rows of [tree(), tree({ side: SIDE.sections }), tree({ isNested: true }), tree({ side: SIDE.sections, fold: { ...getStoreDefault("fold"), [FOLD.spaces]: false } })]) {
+  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true }), tree({ side: SIDE.sections, fold: { ...getStoreDefault("fold"), [FOLD.spaces]: false } })]) {
     for (const r of rows) {
       const g = r.guide;
       const lines = [...g.rails, ...(g.elbow ? [g.elbow.x] : [])];
@@ -118,4 +119,74 @@ test("an empty hint sits on the grid but takes no elbow, and its parent no stub"
   assert.equal(rows[1].guide.elbow, null);
   assert.equal(rows[1].guide.inset, headMid + TREE_GRID.boxGap);
   assert.equal(rows[0].guide.stub, null);
+});
+
+// Round 5: a worktree's space under its checkout's (r5-tree-original-omnia.png).
+const WT = { id: "demo-wt", index: 5, name: "tree-lines", branch: "tree-lines", machine: null, parent: "omnia" };
+const wtAgent = (address, name, parent, n) => ({
+  address, name, parent: parent ?? null, state: "live", status: "working", report: null, status_ms: NOW, turn: 1, program: { agent: true },
+  labels: { "herdr.space": WT.id, ...(n ? { "omnia.n": String(n) } : { "omnia.role": "lead" }) },
+});
+const WT_STARTED = [{ ...wtAgent("t90", "Tree lines"), newSpace: WT }, wtAgent("t91", "guides", "t90", 1), wtAgent("t92", "crown", "t90", 2)];
+const wtTree = ({ side = SIDE.merged, fold = { ...getStoreDefault("fold"), [FOLD.spaces]: false } } = {}) => {
+  const input = withDemoStarts({ input: getDemoInput({ now: NOW }), started: WT_STARTED });
+  const extras = getDemoSidebar({ started: WT_STARTED });
+  return getSidebarTree({
+    side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
+    fold, tab: null, unseen: null, lens: LENS.spaces, search: null, views: [],
+  });
+};
+
+test("worktree spaces: git's repo and linked flag name a worktree's checkout space, on the same machine", () => {
+  assert.deepEqual(getRepoPlace({ on: null, text: "/r/app/.git\n/r/app\n" }), { repo: JSON.stringify([null, "/r/app/.git"]), isLinked: false });
+  assert.deepEqual(getRepoPlace({ on: "mini", text: "/r/app/.git\n/w/app/feat\n" }), { repo: JSON.stringify(["mini", "/r/app/.git"]), isLinked: true });
+  assert.deepEqual(getRepoPlace({ on: null, text: "" }), { repo: null, isLinked: false });
+  const repo = JSON.stringify([null, "/r/app/.git"]);
+  const spaces = [{ id: "main" }, { id: "feat" }, { id: "lone" }, { id: "other" }];
+  const git = {
+    main: { repo, isLinked: false }, feat: { repo, isLinked: true },
+    lone: { repo: JSON.stringify([null, "/r/x/.git"]), isLinked: true }, other: { repo: JSON.stringify(["mini", "/r/app/.git"]), isLinked: true },
+  };
+  // lone's checkout has no space; other's repo is on another machine.
+  assert.deepEqual(getSpaceParents({ spaces, git }), { feat: "main" });
+  assert.deepEqual(getSpaceParents({ spaces }), {});
+});
+
+test("worktree spaces: a demo start brings its space, once", () => {
+  const input = withDemoStarts({ input: getDemoInput({ now: NOW }), started: WT_STARTED });
+  assert.equal(input.spaces.filter((s) => s.id === WT.id).length, 1);
+  assert.deepEqual(getDemoSidebar({ started: WT_STARTED }).git[WT.id], { repo: getDemoSidebar().git.omnia.repo, isLinked: true });
+});
+
+test("worktree spaces nest: space > worktree (branch, count) > lead > children, in Merged and both By space sections", () => {
+  const merged = wtTree();
+  const keys = merged.map((r) => r.key);
+  const wt = byKey(merged, "sp-demo-wt");
+  assert.equal(wt.isWorktree, true);
+  assert.equal(wt.depth, 1);
+  assert.equal(wt.count, 3);
+  // After gh44-omnia's own rows, last under it, and not on top any more.
+  assert.equal(keys.indexOf("sp-demo-wt"), keys.indexOf("term-t80") + 1);
+  assert.equal(keys.filter((k) => k === "sp-demo-wt").length, 1);
+  assert.equal(byKey(merged, "sp-omnia").count, 6 + 3);
+  // The lines: the worktree hangs off gh44-omnia's tile, the lead off the branch, the children off the lead.
+  assert.equal(wt.guide.elbow.x, headMid);
+  assert.equal(wt.guide.elbow.isLast, true);
+  const lead = byKey(merged, "ag-t90");
+  assert.equal(lead.isLead, true);
+  assert.equal(lead.guide.elbow.x, wt.guide.inset + headMid);
+  const leadMid = lead.guide.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  assert.deepEqual(["ag-t91", "ag-t92"].map((k) => byKey(merged, k).guide.elbow.x), [leadMid, leadMid]);
+  // The worktree's lead keeps other leads' children compact.
+  assert.equal(byKey(merged, "ag-t42").guide.iconPad, TREE_GRID.mark);
+  // Sections: Agents · By space nests it the same way; Spaces lists it as its checkout's worktree row.
+  const sections = wtTree({ side: SIDE.sections });
+  assert.equal(byKey(sections, "as-demo-wt").isWorktree, true);
+  assert.ok(byKey(sections, "ag-t91").guide.elbow);
+  assert.equal(sections.filter((r) => r.kind === "space" && r.space === WT.id).length, 0);
+  assert.equal(byKey(sections, "wt-omnia-tree-lines").space, WT.id);
+  // Folding the worktree hides its team only.
+  const folded = wtTree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace(WT.id)]: true } });
+  assert.equal(byKey(folded, "ag-t90"), undefined);
+  assert.ok(byKey(folded, "ag-t41"));
 });

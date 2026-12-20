@@ -289,14 +289,30 @@ if [[ -n "$shown" ]]; then
 fi
 
 for a in ${actions[@]+"${actions[@]}"}; do run_action "$a"; sleep 0.3; done
+# A window in the background draws, and runs its timers, only when a shot asks for a frame. Warm-up
+# shots make a scene's render-time requests run on time: the sidebar reads a scene's treeAsk while
+# it is fresh (3 s), and ⇧F10's menu opens 300 ms after the focus, before the real shot. Each is
+# thrown away, and taken only while the guard passes.
+warm_shot() {
+  HERDR_APP_HOME="$home" "$GUARD" >/dev/null 2>&1 || return 0
+  mkdir -p "$ROOT/.shots"
+  app shot "$ROOT/.shots/.warm-$scene.png" >/dev/null 2>&1 || true
+  rm -f "$ROOT/.shots/.warm-$scene.png"
+}
+warm_shot
 sleep "$wait_s"
 
 # Never shoot a real agent: the window's agent must be the probe. The one exception is a Desk
 # scene whose stage island is hidden (the empty desk, slice 1.3): no agent block is drawn then, and
 # the window reports a fallback agent that agent.focus cannot change while the block is hidden.
 if [[ -n "${probe:-}" ]]; then
-  for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
+  # Focus the probe again only when the window lost it: agent.focus also takes the keyboard back
+  # from the sidebar tree, and the tree scenes' ring (and ⇧F10's menu) then never drew.
   shown_agent="$(app status | jq -r '.agent // empty')"
+  if [[ "$shown_agent" != "$probe" ]]; then
+    for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
+    shown_agent="$(app status | jq -r '.agent // empty')"
+  fi
   # Round 6: on Stage the stage body sits in the canvas itself (no stage-isl); in Grid inside it.
   stage_hidden="$(jq -r '[.nodes["stage-isl"].hidden, .nodes["stage-body"].hidden] | any' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
   # From slice 3.1 the conductor writes hidden into the layout itself (layout.set).
@@ -334,5 +350,6 @@ if ! HERDR_APP_HOME="$home" "$GUARD"; then
   die "the window shows more than probes and the demo world: no shot taken"
 fi
 
+for _ in 1 2; do warm_shot; sleep 0.5; done
 mkdir -p "$ROOT/.shots"
 app shot "$ROOT/.shots/$scene.png"

@@ -16,6 +16,7 @@ import { VIEW_SCENES } from "./viewScenes.js";
 import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
 import { PEEK_SCENES } from "./peekScenes.js";
+import { DOCK_SCENES } from "./dockScenes.js";
 import { closeOverlay } from "herdr";
 import { readStore } from "../io/shared.js";
 import { closePeek } from "../io/peek.js";
@@ -229,4 +230,5 @@ export const SCENES = {
   ...DRAG_SCENES,
   ...VIEW_FAST_SCENES,
   ...PEEK_SCENES,
+  ...DOCK_SCENES,
 };

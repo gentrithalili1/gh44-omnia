@@ -139,8 +139,6 @@
                             "pane": {
                               "gap": 1,
                               "background": "background",
-                              "border": { "width": 1, "color": "background" },
-                              "focus": { "width": 1, "color": "ansi5" },
                               "focus_lone": false,
                               "veil": 0.15,
                               "lone": false
@@ -210,9 +208,9 @@
         { "value": "8", "label": "8" }
       ],
       "set": {
-        "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" } } } } },
-        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "border": { "width": 1, "color": "border" } } } } },
-        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "border": { "width": 1, "color": "border" } } } } }
+        "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } }
       }
     }
   }

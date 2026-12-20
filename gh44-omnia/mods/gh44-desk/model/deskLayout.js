@@ -107,12 +107,13 @@ export const getCanvasShape = ({ tab, team, isRightOpen }) => {
 // lavender, the others veiled). agent.focus and pane.focus pick the tab it shows; Desk zooms the
 // stage member's pane when its tab holds only its team's other panes (io/zoom.js). No pane header
 // (round 5, items 2 and 3): the stage head is the card's one header, so a pane in it, split or not,
-// gets the frame only. The look fields here are what the layout's Pane gaps option patches.
+// gets the frame only. Round 5: the frame's border and focus line come from the layout's Pane gaps
+// option (gh44-desk.json `options.pane_gaps.set`, one of its choices is always selected), not from
+// here: as objects they made Stage and Focus 17 levels deep as a `run` argument, one over the limit,
+// so every Stage and Focus write took the layout file (about 107 ms) instead of layout.set (30 ms).
 export const STAGE_PANE = {
   gap: 1,
   background: "background",
-  border: { width: 1, color: "background" },
-  focus: { width: 1, color: FOCUS_THEME_COLOR },
   focus_lone: false,
   veil: 0.15,
   lone: false,

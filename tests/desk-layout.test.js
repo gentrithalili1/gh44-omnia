@@ -352,15 +352,25 @@ test("⤢ goes to Focus and back to the layout before it", () => {
   assert.equal(getMaximizeLayout({ layout: "focus" }), "stage");
 });
 
-test("nesting depth: the tab block's pane frame and Grid need the file write; a paneless stage fits a host argument", () => {
+test("nesting depth: Stage and Focus fit a host argument (layout.set), Grid needs the file write", () => {
   assert.equal(getNestingDepth({ a: [{ b: 1 }] }), 3);
   assert.equal(getNestingDepth("x"), 0);
   const depth = (t, isStageInTab = true) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true, isStageInTab }), isRightOpen: true }) });
-  // Round 4: content.pane.header.content puts Stage and Focus 2 levels over (io/canvas.js writes the file).
-  assert.ok(depth(tab()) > HOST_ARG_MAX_DEPTH);
-  assert.ok(depth(tab({ layout: "focus" })) > HOST_ARG_MAX_DEPTH);
+  // Round 5: the pane frame's border and focus objects live in the Pane gaps option, so the tab
+  // block's pane is flat and Stage and Focus go through layout.set (about 30 ms, not 107).
+  assert.ok(depth(tab()) <= HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(tab({ layout: "focus" })) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab(), false) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab({ layout: "grid" })) > HOST_ARG_MAX_DEPTH);
+});
+
+test("every Pane gaps choice draws the stage's pane frame: border and focus line", () => {
+  const gaps = LAYOUT.options.pane_gaps;
+  for (const { value } of gaps.choices) {
+    const pane = gaps.set[value]?.term?.content?.pane;
+    assert.ok(pane?.border?.width === 1, value);
+    assert.deepEqual(pane?.focus, { width: 1, color: "ansi5" }, value);
+  }
 });
 
 import { getRegionBoxes } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";

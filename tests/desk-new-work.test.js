@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeOptions, getMachineOptions, getOptionLabel,
+  getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeGroups, getTypeLabel, getMachineOptions, getOptionLabel,
   fitChoice, getStartName, getHcName, getBranchName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
   findStarted, addRecent, getShownRecent, getRecentText, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
   DEMO_RECENT, RECENT_MAX, START_LABEL, NAME_LABEL, NEW_WORK_COPY,
@@ -76,11 +76,14 @@ test("the sentence's options read as in the comp", () => {
   const repos = [{ space: "sp1", repo: "omnia", main: "/c/omnia", isWorktree: false }];
   assert.deepEqual(getCheckoutOptions({ choice, space: sp1, repo: "omnia", spaceRepos: repos }).map((o) => [o.value, o.label]), [["new", "+ new worktree"], ["current", "main (current)"]]);
   assert.equal(getCheckoutOptions({ choice, space: { id: "x", name: "notes", branch: null }, repo: "auto", spaceRepos: [] })[1].label, "notes (current)");
-  assert.deepEqual(getTypeOptions({ leads: [] }).map((o) => o.label), ["an agent", "a lead"]);
-  assert.deepEqual(getTypeOptions({ leads: [{ id: "t1", name: "Omnia redesign" }] }).map((o) => [o.value, o.label]), [
-    ["agent", "an agent"], ["lead", "a lead"], ["child:t1", "a child of Omnia redesign"],
+  assert.deepEqual(getTypeGroups({ leads: [] }).map((g) => [g.title, g.options.map((o) => o.label)]), [[null, ["Agent", "Lead agent"]]]);
+  const groups = getTypeGroups({ leads: [{ id: "t1", name: "Omnia redesign" }] });
+  assert.deepEqual(groups.map((g) => [g.title, g.options.map((o) => [o.value, o.label])]), [
+    [null, [["agent", "Agent"], ["lead", "Lead agent"]]], ["Under a lead", [["child:t1", "Omnia redesign"]]],
   ]);
-  assert.deepEqual(getMachineOptions({ spaces: world.spaces }).map((o) => [o.value, o.label]), [["local", "this computer"], ["mini", "mini"]]);
+  assert.equal(getTypeLabel({ groups, value: "child:t1" }), "Under Omnia redesign");
+  assert.equal(getTypeLabel({ groups, value: "lead" }), "Lead agent");
+  assert.deepEqual(getMachineOptions({ spaces: world.spaces }).map((o) => [o.value, o.label]), [["local", "This computer"], ["mini", "mini"]]);
   assert.equal(getOptionLabel({ options: getMachineOptions({ spaces: [] }), value: "local" }), NEW_WORK_COPY.thisComputer);
   assert.equal(getOptionLabel({ options: [], value: "x" }), "x");
 });
@@ -161,9 +164,12 @@ test("checkout: new, the space's current one, the main checkout, the repo's othe
   assert.equal(fitCheckout({ checkout: "main", options }), "main");
 });
 
-test("type: a child of any lead on this computer, the offered one first", () => {
+test("type: Under a lead lists this computer's leads in the picked repo (all on Auto), the offered one first", () => {
   const leads = getLeadChoices({ world, offered: "t1" });
   assert.deepEqual(leads, [{ id: "t1", name: "Omnia redesign" }]);
+  const spaceRepos = [{ space: "sp1", repo: "gh44-omnia", main: "/c/gh44-omnia", isWorktree: false }];
+  assert.deepEqual(getLeadChoices({ world, offered: null, repo: "gh44-omnia", spaceRepos }), [{ id: "t1", name: "Omnia redesign" }]);
+  assert.deepEqual(getLeadChoices({ world, offered: "t1", repo: "gh44-theme", spaceRepos }), []);
   const choice = { space: "sp1", repo: null, checkout: "new", type: "child", machine: "local" };
   assert.equal(getTypeValue({ choice, lead: "t1" }), "child:t1");
   assert.equal(getTypeValue({ choice: { ...choice, type: "lead" }, lead: "t1" }), "lead");

@@ -22,18 +22,17 @@ import { LOCAL_MACHINE } from "./world.js";
 export const NEW_WORK_COPY = {
   title: "New work",
   placeholder: "Fix the #171 review comments in the layout recipe",
-  start: "Start in",
-  on: "on",
-  as: "as",
   recent: "Recent",
   cancel: "Cancel",
   startButton: "Start",
   close: "Close new work",
   empty: "Describe the work first.",
   newWorktree: "+ new worktree",
-  thisComputer: "this computer",
-  agent: "an agent",
-  lead: "a lead",
+  thisComputer: "This computer",
+  agent: "Agent",
+  lead: "Lead agent",
+  underLead: "Under a lead",
+  under: "Under",
   auto: "Auto",
   autoHint: "Claude picks",
   newSpace: "a new space",
@@ -41,7 +40,7 @@ export const NEW_WORK_COPY = {
   leadCheckout: "lead's checkout",
   openSpaces: "Open spaces",
   searchWhere: "Search repos and spaces",
-  searchType: "Search leads",
+  searchType: "Search lead agents",
   noMatch: "No match",
   branchAuto: "branch (auto)",
   branchTip: "The new worktree's branch: empty names it for you",
@@ -107,7 +106,7 @@ const isType = (value) => NW_TYPES.includes(value);
 /** @param {string} value */
 const isCheckout = (value) => NW_CHECKOUTS.includes(value);
 
-// The lead a tab offers "a child of" for: the shown team tab's root, when it leads (desk.js newWork).
+// The lead a tab offers "Under a lead" for: the shown team tab's root, when it leads (desk.js newWork).
 /** @param {{ world: DeskWorld, tab: { kind: string, root?: string | null } | null }} params @returns {string | null} */
 export const getTabLead = ({ world, tab }) => {
   if (!tab || tab.kind !== "team" || !tab.root) return null;
@@ -284,19 +283,28 @@ export const fitCheckout = ({ checkout, options }) => (options.some((o) => o.val
 
 // ── [type] ──
 
-// The type options: an agent, a lead, then a child of each lead on this computer (the offered one first).
-/** @param {{ leads: { id: string, name: string }[] }} params @returns {NwOption[]} */
-export const getTypeOptions = ({ leads }) => [
-  { value: "agent", label: NEW_WORK_COPY.agent },
-  { value: "lead", label: NEW_WORK_COPY.lead, icon: "crown" },
-  ...leads.map((l) => ({ value: `${TYPE_CHILD}${l.id}`, label: `a child of ${l.name}`, icon: "indent" })),
+// The type menu (the New agent box's): Agent and Lead agent, then "Under a lead" with the leads a
+// sub agent can join (the offered one first).
+/** @param {{ leads: { id: string, name: string }[] }} params @returns {NwGroup[]} */
+export const getTypeGroups = ({ leads }) => [
+  { title: null, options: [{ value: "agent", label: NEW_WORK_COPY.agent }, { value: "lead", label: NEW_WORK_COPY.lead, icon: "crown" }] },
+  ...(leads.length ? [{ title: NEW_WORK_COPY.underLead, options: leads.map((l) => ({ value: `${TYPE_CHILD}${l.id}`, label: l.name, icon: "crown" })) }] : []),
 ];
 
-// The leads a child can join: this computer's, the offered one first.
-/** @param {{ world: DeskWorld, offered: string | null }} params @returns {{ id: string, name: string }[]} */
-export const getLeadChoices = ({ world, offered }) => {
+// The type field's label: a sub agent reads "Under <lead>".
+/** @param {{ groups: NwGroup[], value: string }} params */
+export const getTypeLabel = ({ groups, value }) => {
+  const label = getOptionLabel({ options: groups.flatMap((g) => g.options), value });
+  return value.startsWith(TYPE_CHILD) ? `${NEW_WORK_COPY.under} ${label}` : label;
+};
+
+// The leads a sub agent can join: this computer's, in the picked repo (every one on Auto: a lead in
+// another repo makes no sense once a repo is picked), the offered one first.
+/** @param {{ world: DeskWorld, offered: string | null, repo?: string, spaceRepos?: SpaceRepo[] }} params @returns {{ id: string, name: string }[]} */
+export const getLeadChoices = ({ world, offered, repo = AUTO_REPO, spaceRepos = [] }) => {
   const local = new Set(world.spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE).map((s) => s.id));
-  const leads = world.members.filter((m) => isLead({ members: world.members, id: m.id }) && (!m.space || local.has(m.space)));
+  const isInRepo = (/** @type {string | null} */ space) => repo === AUTO_REPO || spaceRepos.some((s) => s.space === space && s.repo === repo);
+  const leads = world.members.filter((m) => isLead({ members: world.members, id: m.id }) && (!m.space || local.has(m.space)) && isInRepo(m.space ?? null));
   return [...leads.filter((m) => m.id === offered), ...leads.filter((m) => m.id !== offered)].map((m) => ({ id: m.id, name: m.name }));
 };
 

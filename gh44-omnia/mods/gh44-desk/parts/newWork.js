@@ -1,20 +1,21 @@
-// The New work dialog (slice 6.1, desk.js renderNewWork, 03 §4.8): a head, one field, the sentence
-// "Start in [where] on [checkout] as [type] on [machine]", then Recent, Cancel esc and Start ↵.
+// The New work dialog (slice 6.1, desk.js renderNewWork, 03 §4.8): a head, one field, the line
+// "[machine] / [where] / [checkout] → [type]" (the New agent box's order, round 7), then Recent,
+// Cancel esc and Start ↵.
 // Opened with io/newWork.js openNewWork as a dialog overlay of gh44-desk ({ part: "newWork" }); the
 // panel pops in (A5). ↵ starts, ⇧↵ adds a line, ⌘↵ starts too; / picks a skill, @ a file and # a
 // PR or issue of the repo (a token: #171 shown, its link sent). Tab walks field, pickers and buttons.
-// esc (Herdr's) or Cancel closes and keeps the draft (omnia.desk.nwDraft); the picks live in
-// omnia.desk.nw.
+// esc (wherever the focus is, an open menu too) or Cancel closes and keeps the draft
+// (omnia.desk.nwDraft); the picks live in omnia.desk.nw.
 // Round 6 brings back the New agent box's picks: [where] searches repos and spaces (Recent first),
 // [checkout] lists the repo's main checkout and worktrees, and a new worktree's branch is typed in
-// place (a ticket in the task fills it; empty shows the name it will get). [type] offers a child of
-// any lead on this computer. The menus are parts/newWorkSelect.js.
+// place (a ticket in the task fills it; empty shows the name it will get). [type] offers "Under a
+// lead" for the leads on this computer in the picked repo. The menus are parts/newWorkSelect.js.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, InputState, Input, ScrollHandle, Popup } from "gpui-base";
 import { props, closeOverlay, exec, spaces, checking, home } from "herdr";
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
-  getCheckoutOptions, fitCheckout, getTypeOptions, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
+  getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getSuggestedWorktree, getBranchPlaceholder, getShownRecent, getRecentText, getPickerQuery, insertPick, getLinkMatches,
 } from "../model/newWork.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -59,12 +60,16 @@ const PATHS_MS = 15_000;
 const SKILLS_MS = 10_000;
 const STAGE_KEY = "panel";
 // Tab order: the field, the four pickers (a new worktree's branch field stands for the checkout), Cancel, Start.
-const STOPS = ["text", "where", "checkout", "type", "machine", "cancel", "start"];
+const STOPS = ["text", "machine", "where", "checkout", "type", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
+// esc closes the dialog from every context in it (an Input would keep it from Herdr's own esc).
+const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, PICK_CONTEXT, BRANCH_CONTEXT]
+  .flatMap((context) => [context, `${context} > Input`])
+  .map((context) => ({ keystroke: "escape", action: "nw-close", context }));
 const KEYS = [
   ...[
     { keystroke: "enter", action: "nw-start" },
@@ -77,7 +82,6 @@ const KEYS = [
     { keystroke: "down", action: "nw-pick-next" },
     { keystroke: "enter", action: "nw-pick" },
     { keystroke: "tab", action: "nw-pick" },
-    { keystroke: "escape", action: "nw-pick-dismiss" },
   ].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
   ...[
     { keystroke: "enter", action: "nw-start" },
@@ -86,6 +90,7 @@ const KEYS = [
     { keystroke: "shift-tab", action: "nw-prev" },
   ].map((k) => ({ ...k, context: `${BRANCH_CONTEXT} > Input` })),
   ...MENU_KEYS,
+  ...ESCAPE_KEYS,
   { keystroke: "tab", action: "nw-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "nw-prev", context: DIALOG_CONTEXT },
 ];
@@ -185,16 +190,19 @@ const readLeadId = () => /** @type {string | null} */ (readStore("nwLead"));
 /** @param {NwState | null} nw @returns {SpaceRepo[]} */
 const readSpaceRepos = (nw) => nw?.sources?.spaceRepos ?? [];
 
-// Where the choice works now: its repo, the repo's main checkout, whether it is a lead's child.
+// Where the choice works now: its repo, the repo's main checkout, the leads a sub agent can join
+// there, whether it is a sub agent (its lead no longer in the repo: an agent).
 /** @param {NwState | null} nw */
 const readWhere = (nw) => {
-  const choice = fitChoice({ choice: readChoice(), lead: readLeadId() });
   const spaceRepos = readSpaceRepos(nw);
-  const repo = getChoiceRepo({ choice, spaceRepos });
+  const repo = getChoiceRepo({ choice: readChoice(), spaceRepos });
+  const leadId = readLeadId();
+  const leads = getLeadChoices({ world: readWorld(), offered: leadId, repo, spaceRepos });
+  const choice = fitChoice({ choice: readChoice(), lead: leads.some((l) => l.id === leadId) ? leadId : null });
   const main = getRepoMain({ repo, spaceRepos, listed: nw?.sources?.listed ?? [], reposFolder: nw?.sources?.reposFolder ?? null, userHome: checking() ? "" : home() });
-  const isChild = choice.type === "child" && Boolean(readLeadId());
+  const isChild = choice.type === "child";
   const isLocal = choice.machine === LOCAL_MACHINE;
-  return { choice, spaceRepos, repo, main, isChild, isLocal };
+  return { choice, spaceRepos, repo, main, leads, isChild, isLocal };
 };
 
 // A read the dialog starts: from a handler's cx, or from render through init's (a timer or task
@@ -544,9 +552,9 @@ const closeMenu = ({ view, key, value, cx }) => {
  * A select in the sentence: the field look sized to its value, a 12px chevron; its menu pops under
  * it (Popup, parts/newWorkSelect.js). children: what the field shows in place of the value's label.
  * @param {{ view: any, ui: Ui, key: PickerKey, groups: NwGroup[], value: string | null, isSearchable?: boolean, searchPlaceholder?: string,
- *   children?: any[] | null, iconName?: string | null }} params
+ *   children?: any[] | null, iconName?: string | null, label?: string | null }} params
  */
-const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlaceholder = "", children = null, iconName = null }) => {
+const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlaceholder = "", children = null, iconName = null, label = null }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
   const isOpen = nw?.menu === key;
@@ -561,13 +569,13 @@ const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlac
     if (isOpen) closeMenu({ view, key, value: null, cx });
     else openMenu({ view, key, groups, value, isSearchable, cx });
   };
-  const label = getOptionLabel({ options, value });
+  const shown = label ?? getOptionLabel({ options, value });
   let trigger = field({
     id, ui, isFocused,
     onClick: children ? null : toggle,
     children: children ?? [
       ...(iconName ? [icon({ name: iconName, size: tokens.size.iconSm, color: c.textMuted })] : []),
-      div().whitespace_nowrap().child(label),
+      div().whitespace_nowrap().child(shown),
       icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }),
     ],
   });
@@ -598,6 +606,7 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
     },
     onPick: (picked, cx) => closeMenu({ view, key, value: picked, cx }),
     onClose: (cx) => closeMenu({ view, key, value: null, cx }),
+    onEscape: () => handleCancel({ view }),
     onMouseDownOut: (cx) => {
       nw.menu = null;
       nw.closedMenu = key;
@@ -700,10 +709,6 @@ const body = ({ view, ui, list }) => {
           cx.notify();
         }
       })
-      .on_action("nw-pick-dismiss", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-        nw.dismissed = `${list.query.trigger}${list.query.start}`;
-        cx.notify();
-      })
       .child(textarea);
   }
   return box.key_context(TASK_CONTEXT)
@@ -715,48 +720,49 @@ const body = ({ view, ui, list }) => {
     .child(textarea);
 };
 
-// "Start in [where] on [checkout] as [type] on [machine]" (desk.css .nw-sentence). Another machine
-// drops the checkout: its space decides.
+// "[machine] / [where] / [checkout] → [type]", the New agent box's order. Another machine drops
+// the checkout: its space decides.
 /** @param {{ view: any, ui: Ui }} params */
 const sentence = ({ view, ui }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
   const world = readWorld();
-  const leadId = readLeadId();
-  const { choice, repo, main, isChild, isLocal } = readWhere(nw);
+  const { choice, repo, main, leads, isChild, isLocal } = readWhere(nw);
   const worktrees = isLocal ? readWorktrees({ view, repo, main }) : [];
   const checkoutOptions = nw ? readCheckoutOptions({ nw, choice, repo, isChild, worktrees }) : [];
   const checkout = fitCheckout({ checkout: choice.checkout, options: checkoutOptions });
-  const leads = getLeadChoices({ world, offered: leadId });
-  const typeOptions = getTypeOptions({ leads });
+  const typeGroups = getTypeGroups({ leads });
+  const typeValue = getTypeValue({ choice, lead: readLeadId() });
   const recent = /** @type {unknown[]} */ (readStore("nwWhere") ?? []);
   const seeded = recent.length ? recent : (nw?.sources?.recentRepos ?? []).map((r) => `repo:${r}`);
   const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded });
   const whereValue = getWhereValue(choice);
   const whereIcon = !isLocal ? "server" : whereValue === AUTO_REPO ? "search" : "folder";
-  const word = (/** @type {string} */ text) => div().whitespace_nowrap().child(text);
+  const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
   /** @type {NwGroup[]} */
   const checkoutGroups = [{ title: null, options: checkoutOptions }];
   return h_flex().id("nw-sentence").w_full().flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s6).py(tokens.space.s5)
     .border_t(1).border_color(c.hairline).text_size(tokens.type.sm).text_color(c.textMuted)
-    .child(word(NEW_WORK_COPY.start))
+    .child(picker({
+      view, ui, key: "machine", groups: [{ title: null, options: getMachineOptions({ spaces: world.spaces }) }], value: choice.machine,
+      iconName: isLocal ? "laptop" : "server",
+    }))
+    .child(sep("/"))
     .child(picker({
       view, ui, key: "where", groups: whereGroups, value: whereValue, isSearchable: true, searchPlaceholder: NEW_WORK_COPY.searchWhere, iconName: whereIcon,
-      children: null,
     }))
-    .when(isLocal, (/** @type {any} */ el) => el.child(word(NEW_WORK_COPY.on))
+    .when(isLocal, (/** @type {any} */ el) => el.child(sep("/"))
       .child(picker({
         view, ui, key: "checkout", groups: checkoutGroups, value: checkout,
         iconName: checkout === NEW_WORKTREE ? null : "branch",
         children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, text: nw.input.value(), repo, isChild, groups: checkoutGroups }) : null,
       })))
-    .child(word(NEW_WORK_COPY.as))
+    .child(sep("→"))
     .child(picker({
-      view, ui, key: "type", groups: [{ title: null, options: typeOptions }], value: getTypeValue({ choice, lead: leadId }),
-      isSearchable: typeOptions.length >= TYPE_SEARCH_MIN, searchPlaceholder: NEW_WORK_COPY.searchType,
-    }))
-    .child(word(NEW_WORK_COPY.on))
-    .child(picker({ view, ui, key: "machine", groups: [{ title: null, options: getMachineOptions({ spaces: world.spaces }) }], value: choice.machine }));
+      view, ui, key: "type", groups: typeGroups, value: typeValue, label: getTypeLabel({ groups: typeGroups, value: typeValue }),
+      iconName: choice.type === "agent" ? null : "crown",
+      isSearchable: getMenuItems(typeGroups).options.length >= TYPE_SEARCH_MIN, searchPlaceholder: NEW_WORK_COPY.searchType,
+    }));
 };
 
 // A Recent chip (desk.css .dlg-f .recent button): mono, fg-muted, surface-hover and fg on hover.
@@ -824,5 +830,6 @@ export const render = ({ view, ui }) => {
   return div().id("nw-root").size_full().key_context(DIALOG_CONTEXT)
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
+    .on_action("nw-close", () => handleCancel({ view }))
     .child(pop(div().id("nw-pop").relative().w(PANEL_W).child(panel), { isIn, motion: ui.motion }));
 };

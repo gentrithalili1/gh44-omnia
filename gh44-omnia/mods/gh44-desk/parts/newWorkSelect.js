@@ -1,7 +1,7 @@
 // The New work dialog's select menu (round 6, the New agent box's repo and type menus in Desk's
 // look): an optional search field, then grouped rows (a title over each group), each with its icon,
 // label, a muted hint and a check on the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
-// closes; typing searches. The list scrolls past MENU_ROWS. Presentational: parts/newWork.js owns
+// closes the whole dialog (round 7); typing searches. The list scrolls past MENU_ROWS. Presentational: parts/newWork.js owns
 // the state (the highlight, the search and scroll handles) and passes the handlers.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
@@ -22,7 +22,7 @@ const MENU_ACTIONS = [
   { keystroke: "down", action: "nw-menu-next" },
   { keystroke: "enter", action: "nw-menu-pick" },
   { keystroke: "tab", action: "nw-menu-pick" },
-  { keystroke: "escape", action: "nw-menu-close" },
+  { keystroke: "escape", action: "nw-close" },
 ];
 // The menu's keys: on the list (space picks too), and in its search field, where space types.
 export const MENU_KEYS = [
@@ -58,9 +58,9 @@ export const getMenuChild = ({ groups, n }) => getMenuItems(groups).items.findIn
 /**
  * @param {{ id: string, ui: Ui, groups: NwGroup[], value: string | null, index: number, search: any | null, searchPlaceholder?: string,
  *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
- *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params
+ *   onClose: (cx: any) => void, onEscape: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params
  */
-export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut }) => {
+export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onEscape, onMouseDownOut }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
   const lit = Math.min(index, options.length - 1);
@@ -103,7 +103,7 @@ export const selectMenu = ({ id, ui, groups, value, index, search, searchPlaceho
       if (option) onPick(option.value, cx);
       else onClose(cx);
     })
-    .on_action("nw-menu-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onClose(cx))
+    .on_action("nw-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onEscape(cx))
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => onMouseDownOut(cx))
     .when(searchField !== null, (/** @type {any} */ el) => el.child(searchField))
     .child(options.length === 0

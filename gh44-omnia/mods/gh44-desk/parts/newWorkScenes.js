@@ -31,7 +31,7 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "nw", value: getStoreDefault("nw") });
 };
 
-// ⌘⇧N on Omnia redesign's tab: the empty field, omnia, + new worktree, an agent, this computer.
+// ⌘⇧N on Omnia redesign's tab: the empty field, This computer / omnia / + new worktree → Agent.
 /** @param {SceneTools} tools */
 const newWork = (tools) => {
   base(tools);

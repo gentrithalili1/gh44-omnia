@@ -36,6 +36,8 @@ export const getHeadFit = (width) => {
 };
 
 export const SLOT_PREFIX = "omnia-slot:";
+// The links band between a lead and its sub agents' row (omnia-row --links): omnia-links:<lead>.
+export const LINKS_PREFIX = "omnia-links:";
 // The mod a slot pane runs (gh44-omnia/bin/omnia-pane writes it).
 const SLOT_MOD = "gh44-desk";
 
@@ -139,4 +141,20 @@ export const getPlainTitle = (pane) => pane.name || (pane.title && pane.title !=
 export const getFolderText = ({ cwd, home }) => {
   if (!cwd) return null;
   return home && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd;
+};
+
+// The lead whose links band this pane is, or null for any other pane.
+/** @param {HeadPane} pane @returns {string | null} */
+export const getLinksLead = (pane) => (pane.terminal === null && pane.mod === SLOT_MOD && pane.pane.startsWith(LINKS_PREFIX)
+  ? pane.pane.slice(LINKS_PREFIX.length) || null
+  : null);
+
+// Where each sub agent's line crosses the links band (round 8 item 1): the row under it splits the
+// band's width into `count` equal panes `gap` apart (omnia-row), and each line meets its pane's head
+// link `inset` in from that pane's left edge.
+/** @param {{ width: number, count: number, gap: number, inset: number }} params @returns {number[]} */
+export const getLinkXs = ({ width, count, gap, inset }) => {
+  if (count <= 0 || width <= 0) return [];
+  const paneW = (width - (count - 1) * gap) / count;
+  return Array.from({ length: count }, (_, i) => i * (paneW + gap) + inset);
 };

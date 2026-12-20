@@ -50,7 +50,7 @@ const astronauts = (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
-  ...["general", "desk", "sidebar", "newwork", "terminal", "keyboard", "appearance"]
+  ...["general", "sidebar", "newwork", "terminal", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
   ["settings-stop-team", stopTeam],
   ["settings-stop-team-light", stopTeam],

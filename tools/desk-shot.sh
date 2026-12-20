@@ -214,7 +214,7 @@ ensure_probe_pane() {
 # Round 6: the probe lead's team as real panes in its tab. Each probe is a core terminal with the
 # probe space's labels (Herdr gives it a pane there) and reports agent probe, so the guard passes;
 # the space's close at the end ends them all, and cleanup_probe ends a paneless kid by its name.
-# omnia-row lays the tab out as Desk does live (--slots), then omnia-pane sets the
+# omnia-row lays the tab out as Desk does live (its gaps, links band and --slots), then omnia-pane sets the
 # states asked for. Both are this checkout's.
 is_in() { local x="$1" y; shift; for y in "$@"; do [[ "$y" == "$x" ]] && return 0; done; return 1; }
 # Is this block id in hc core's layout document?
@@ -241,7 +241,10 @@ start_team() {
     [[ ${#labels[@]} -gt 0 && "${labels[3]}" == "herdr.tab=$tab" ]] && address="$addr"
   done
   # Wait for the last child's pane here, then the lead on top and the children in one row.
-  "$ROOT/gh44-omnia/bin/omnia-row" --slots "$lead" ${address:+"$address"} || die "omnia-row could not lay out the probe tab"
+  local -a row_flags=()
+  # Desk's own flags (model/arrange.js getArrangeFlags): the gaps and the links band, round 8.
+  read -r -a row_flags <<< "$(node -e 'import(process.argv[1]).then((m) => console.log(m.getArrangeFlags(null).join(" ")))' "$DESK_MOD/model/arrange.js")"
+  "$ROOT/gh44-omnia/bin/omnia-row" "${row_flags[@]}" --slots "$lead" ${address:+"$address"} || die "omnia-row could not lay out the probe tab"
   for i in ${clean_kids[@]+"${clean_kids[@]}"}; do clean_addrs+=("${addresses[$((i - 1))]}"); done
   if [[ ${#outline_kids[@]} -gt 0 ]]; then
     local color outlined=()

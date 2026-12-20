@@ -7,18 +7,17 @@
 // Shapes (round 6: no stage card and no tiles; the team is the tab's own panes):
 // - empty: no tab. The empty desk shows; the stage body stays in the tree, hidden, because
 //   agent.focus does not stick while it is gone (06 change 37).
-// - stage and focus: the stage body's term block is Herdr's tab block, every pane framed with its
-//   own Desk header (`pane.header`, part panehead), the lead on top and its children in one row of
-//   equal widths under it (omnia-row arranges the tab, io/arrange.js). No card around them, and no
-//   head above them. Focus zooms the stage member's pane (io/zoom.js).
+// - stage: the stage body's term block is Herdr's tab block, every pane framed with its own Desk
+//   header (`pane.header`, part panehead), the lead on top and its sub agents in one row of equal
+//   widths under it (omnia-row arranges the tab, io/arrange.js). No card around them, and no head
+//   above them. Round 8: the one team layout; a pane's full screen is Herdr's zoom (its head's ⤢).
 // - a card (the clean view, a diff, a paneless agent's or shell's terminal): the canvas is one
 //   island, the stage head (part stagehead) over the stage body.
 // - shell (slice 3.6): a plain terminal's tab. With a pane it is the tab block as above; paneless,
 //   the terminal in the term block, as a card. Demo terminals are the comp's ids, so demo mode draws
 //   the comp's shell output there (part shell).
-// Round 7 removed Grid (one island per member): a stored tab on it shows Stage (model/tabs.js).
+// Round 7 removed Grid (one island per member), round 8 Focus: a tab's stored layout is not read.
 import { getTokens, SIZE } from "./tokens.js";
-import { TAB_LAYOUTS, DEFAULT_LAYOUT } from "./tabs.js";
 
 const CANVAS_ID = "canvas";
 export const NODE = {
@@ -42,8 +41,8 @@ const MOD = "gh44-desk";
 const FOCUS_THEME_COLOR = "ansi5";
 
 /**
- * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, layout?: string, diff?: unknown }} CanvasTab
- * @typedef {{ shape: "empty" | "stage" | "focus" | "shell" }} CanvasShape
+ * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, diff?: unknown }} CanvasTab
+ * @typedef {{ shape: "empty" | "stage" | "shell" }} CanvasShape
  * @typedef {{ id: string, lead?: string | null }} CanvasMember
  */
 
@@ -60,15 +59,7 @@ export const getStageFocus = ({ tab, team }) => {
 export const getCanvasShape = ({ tab, team }) => {
   if (tab?.kind === "shell" && tab.term) return { shape: "shell" };
   if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty" };
-  const layout = tab.layout ?? DEFAULT_LAYOUT;
-  switch (layout) {
-    case "focus":
-      return { shape: "focus" };
-    case "stage":
-      return { shape: "stage" };
-    default:
-      throw new Error(`unknown tab layout: ${layout}`);
-  }
+  return { shape: "stage" };
 };
 
 // The stage's term block (round 4, native parity): Herdr's own tab block, so the stage is the stock
@@ -79,7 +70,7 @@ export const getCanvasShape = ({ tab, team }) => {
 // { pane } props), as gh44-omnia's panes do: lead, children and splits alike. The frame's border and
 // focus line come from the layout's Pane gaps option (gh44-desk.json `options.pane_gaps.set`, one of
 // its choices is always selected), not from here, and the header's content names no part: either
-// would put Stage and Focus over the 16 levels a `run` argument may nest (R5-P3), and every write
+// would put the stage over the 16 levels a `run` argument may nest (R5-P3), and every write
 // would take the layout file (about 107 ms) instead of layout.set (30 ms).
 export const STAGE_PANE = {
   gap: 1,
@@ -244,21 +235,6 @@ export const getStackSelections = ({ canvas, stageBody }) => {
   return [{ stack: NODE.stageBody, child: body === NODE.term && active === NODE.solo ? NODE.solo : body }];
 };
 
-// The layout a tab goes to on ⌘⌥L: Stage, Focus, round (desk.js).
-/** @param {string | null | undefined} layout */
-export const getNextLayout = (layout) => {
-  const at = TAB_LAYOUTS.indexOf(layout ?? DEFAULT_LAYOUT);
-  return TAB_LAYOUTS[(at + 1) % TAB_LAYOUTS.length];
-};
-
-// ⤢: Focus, or back from Focus to the layout before it (desk.js data-maximize; Stage when the one
-// before was Focus or unknown).
-/** @param {{ layout?: string | null, prevLayout?: string | null }} tab */
-export const getMaximizeLayout = ({ layout, prevLayout }) => {
-  if (layout !== "focus") return "focus";
-  return prevLayout && prevLayout !== "focus" && TAB_LAYOUTS.includes(prevLayout) ? prevLayout : DEFAULT_LAYOUT;
-};
-
 // The parts of a node that make its shape: what a rewrite would change. The stage body's active
 // child, sizes a person dragged and look fields Herdr fills in are left out, so the key of a tree
 // read back from layout() matches the key of the tree Desk wrote.
@@ -311,7 +287,7 @@ export const replaceCanvas = ({ layout, canvas, isRightOpen }) => {
 
 // How deep a value nests, each object and array one level: Herdr refuses a `run` argument deeper
 // than HOST_ARG_MAX_DEPTH ("a host argument may not nest more than 16 levels deep"). The Desk
-// layout with a Stage or Focus canvas is exactly 16 deep.
+// layout with a stage canvas is exactly 16 deep.
 export const HOST_ARG_MAX_DEPTH = 16;
 /** @param {unknown} value @returns {number} */
 export const getNestingDepth = (value) => {

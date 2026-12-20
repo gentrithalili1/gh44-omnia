@@ -10,10 +10,13 @@
 // there as it was. A slot stands for a child with no pane in the lead's
 // tab (omnia-row --slots): its Terminal brings the terminal here (gh44-omnia's omnia-pane). Demo mode
 // maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane commands.
+// Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
+// its head draws one line from the lead down to each sub agent's head link, in the gap's color.
 import { div } from "gpui-kit";
-import { props, checking, panes, run, openOverlay, home } from "herdr";
-import { teamHead, withHeadFit } from "./head.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember } from "../model/paneHead.js";
+import { props, checking, panes, run, openOverlay, home, layoutOptions, settings } from "herdr";
+import { teamHead, withHeadFit, getLinkColor, LINK_X } from "./head.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember, getLinksLead, getLinkXs } from "../model/paneHead.js";
+import { getRowMembers, getTeamGap } from "../model/arrange.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
@@ -177,10 +180,46 @@ const handleMode = ({ view, m, pane, kind, mode, cx }) => {
   }
 };
 
+// The links band's head: a line from its top edge (the lead's bottom edge) to its bottom edge (the
+// sub agent's head, whose own link goes on into its glyph), one per sub agent in the row, at the x
+// of its pane in the row's equal widths. Each line takes its sub agent's tone. A click hands the
+// keyboard to the lead.
+/** @param {{ view: any, ui: Ui, pane: HeadPane, lead: string }} params */
+const linksHead = ({ view, ui, pane, lead }) => {
+  const world = readWorld();
+  const all = /** @type {HeadPane[]} */ (panes() ?? []);
+  const team = all.filter((p) => p.tab === pane.tab)
+    .map((p) => ({ p, m: readPaneMember({ world, pane: p }) }))
+    .filter((x) => x.m !== null)
+    .map(({ p, m }) => ({ id: /** @type {DeskMember} */ (m).id, lead: /** @type {DeskMember} */ (m).lead, pane: p.pane, focused: p.focused, state: /** @type {DeskMember} */ (m).state }));
+  const leadId = isDemo() || checking() ? team.find((m) => m.lead === null)?.id ?? lead : lead;
+  const row = getRowMembers({ lead: leadId, tab: pane.tab, team, panes: all });
+  const xs = getLinkXs({ width: view.linksWidth ?? 0, count: row.length, gap: getTeamGap(layoutOptions()?.pane_gaps), inset: LINK_X });
+  const leadPane = team.find((m) => m.id === leadId)?.pane ?? null;
+  return div().id(`links-${pane.pane}`).relative().size_full().bg(ui.c.chrome)
+    .on_size_change(({ width }, cx) => {
+      // Window points → layout units (spike 0.3).
+      const w = width / (Number(settings()?.zoom ?? 1) || 1);
+      if (w === view.linksWidth) return;
+      view.linksWidth = w;
+      cx.notify();
+    })
+    .on_click(() => {
+      if (leadPane && !isDemo() && !checking()) run("pane.focus", { pane: leadPane });
+    })
+    .children(row.map((m, i) => {
+      const own = team.find((t) => t.id === m.id);
+      const tone = own?.state === "needs" ? "needs" : own?.focused ? "lit" : "line";
+      return div().id(`links-${pane.pane}-${m.id}`).absolute().top(0).bottom(0).left(xs[i] ?? 0).w(1).bg(getLinkColor({ ui, tone }));
+    }));
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const pane = readPane();
   if (!pane) return div();
+  const lead = getLinksLead(pane);
+  if (lead !== null) return linksHead({ view, ui, pane, lead });
   const world = readWorld();
   const m = readPaneMember({ world, pane });
   const isLive = !isDemo() && !checking();

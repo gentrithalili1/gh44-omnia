@@ -34,8 +34,7 @@ const applyFollow = ({ terminal, last }) => {
     case "none":
       return;
     case "team": {
-      const layout = /** @type {{ layout?: string }} */ (readStore("settings"))?.layout;
-      writeTabs(openTeam({ tabs: state.tabs, active: state.active, root: step.root, focus: step.focus, layout }));
+      writeTabs(openTeam({ tabs: state.tabs, active: state.active, root: step.root, focus: step.focus }));
       markSeenNow({ ids: [step.focus] });
       return;
     }

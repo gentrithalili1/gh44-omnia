@@ -2,7 +2,8 @@
 // diff, or a paneless agent's or shell's terminal (round 6). The team's panes each draw their own
 // head (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
 // (parts/head.js): glyph, `n · name`, the gold Lead pill, its quiet line (children · branch · ctx,
-// or age · ctx, the context size read every 10s), Terminal / Clean, ⤢ for the Focus layout and ×.
+// or age · ctx, the context size read every 10s), Terminal / Clean and ×. No ⤢: the card already
+// fills the stage (round 8 removed the Focus layout).
 // The switch keeps the mode per agent (io/mode.js) and the conductor shows the clean view (slice
 // 4.1). A shell tab draws its terminal's head instead (slice 3.6, parts/shell.js), a diff the diff's.
 import { div } from "gpui-kit";
@@ -11,13 +12,11 @@ import { focused, checking, settings } from "herdr";
 import { islandHead } from "../ui/kit.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
-import { getMaximizeLayout } from "../model/deskLayout.js";
 import { getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
 import { getHeadFit, getPaneRole, getHeadState, getPaneMeta } from "../model/paneHead.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
-import { readTabs, setActiveLayout } from "../io/tabs.js";
 import { readContextTokens } from "../io/context.js";
 import { setMemberMode } from "../io/mode.js";
 import { queueRowAction } from "../io/rowActions.js";
@@ -67,14 +66,6 @@ const refreshContext = async ({ view, cx, readMember }) => {
   }
 };
 
-// ⤢: Focus, or back to the layout before it (desk.js data-maximize).
-const handleMaximize = () => {
-  const { tabs, active } = readTabs();
-  const tab = tabs.find((t) => t.id === active);
-  if (!tab || tab.kind !== "team") return;
-  setActiveLayout({ layout: getMaximizeLayout(tab) });
-};
-
 // The head's root: island color. It notes when it is narrower than the comp's 560px (the diff and
 // shell heads drop pieces then) and its fit for the member head (parts/head.js).
 /** @param {{ view: any, ui: Ui, id: string }} params */
@@ -91,13 +82,13 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
   });
 
 // A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
-// Lead pill, its quiet line, Terminal / Clean, ⤢ and ×, on the clean or paneless card. idPrefix
-// keeps its ids apart, onMaximize is ⤢.
+// Lead pill, its quiet line, Terminal / Clean and ×, on the clean or paneless card. idPrefix
+// keeps its ids apart.
 /**
  * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
- *   readMember: () => DeskMember | null, onMaximize: () => void, maximizeTooltip?: string }} params
+ *   readMember: () => DeskMember | null }} params
  */
-const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize, maximizeTooltip = "Focus on this agent  ⌘⌥L" }) => {
+const memberHead = ({ view, ui, world, m, idPrefix, readMember }) => {
   if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
     view.contextFor = m.id;
     view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
@@ -109,7 +100,6 @@ const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize, maxi
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
     mode, onMode: (value) => setMemberMode({ id: m.id, mode: value }),
-    onZoom: () => onMaximize(), zoomTooltip: maximizeTooltip,
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
@@ -133,7 +123,7 @@ export const render = ({ view, ui }) => {
       div().text_size(tokens.type.base).text_color(c.textSubtle).child("Pick an agent in the sidebar to put it on the stage."),
     ] }));
   }
-  return root.child(memberHead({ view, ui, world, m, idPrefix: "stagehead", readMember: () => readStageMember({ world: readWorld() }), onMaximize: handleMaximize }));
+  return root.child(memberHead({ view, ui, world, m, idPrefix: "stagehead", readMember: () => readStageMember({ world: readWorld() }) }));
 };
 
 // The head reads its member's context size every 10s (live only).

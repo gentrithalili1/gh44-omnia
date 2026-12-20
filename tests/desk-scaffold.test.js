@@ -32,7 +32,7 @@ test("every command is owned by an always-shown part, and only the owner runs it
 test("the plan's full command table exists (05 §8, slice 1.1)", () => {
   const names = getCommandNames();
   for (const name of ["new", "search", "toggleMode", "toggleSidebar", "tab1", "tab9", "memberPrev", "memberNext", "rowPrev", "rowNext",
-    "view1", "view9", "cycleLayout", "attention", "overview", "changes", "settings", "escape", "undo", "demo", "scene"]) {
+    "view1", "view9", "attention", "overview", "changes", "settings", "escape", "undo", "demo", "scene"]) {
     assert.ok(names.includes(name), name);
   }
 });
@@ -48,11 +48,12 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   }
   // Keys a focused terminal needs stay in the mod section (Q19)
   for (const key of ["alt-left", "alt-right", "alt-up", "alt-down", "alt-1", "escape"]) assert.ok(key in KEYS["mod:gh44-desk"], key);
-  for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-alt-l", "cmd-shift-a", "cmd-shift-o", "cmd-shift-g", "cmd-shift-n"]) {
+  for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-shift-a", "cmd-shift-o", "cmd-shift-g", "cmd-shift-n"]) {
     assert.ok(key in KEYS["layout:gh44-desk"], key);
   }
-  // Round 4: Herdr's own keys stay Herdr's (split down, switch layout, settings).
-  for (const key of ["cmd-shift-d", "cmd-shift-l", "cmd-,", "cmd-d", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
+  // Round 4: Herdr's own keys stay Herdr's (split down, switch layout, settings). Round 8: no ⌘⌥L
+  // (one team layout).
+  for (const key of ["cmd-alt-l", "cmd-shift-d", "cmd-shift-l", "cmd-,", "cmd-d", "cmd-t", "cmd-n"]) assert.ok(!(key in KEYS["layout:gh44-desk"]), key);
 });
 
 test("every store key lives under omnia.desk.* and reads its default when unset", () => {

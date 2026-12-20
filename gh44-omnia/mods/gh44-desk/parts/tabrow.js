@@ -11,7 +11,7 @@ import { iconButton, separator, hoverLayer, trackHover, isHovered } from "../ui/
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
-import { getTabInfo, TAB_LAYOUTS } from "../model/tabs.js";
+import { getTabInfo } from "../model/tabs.js";
 import { getRightBadges } from "../model/badges.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
@@ -25,7 +25,7 @@ import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch, readTask } from "../io/task.js";
 import { startChangesWatch, readChangeGroups } from "../io/changes.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight, openShellTab } from "../io/tabs.js";
+import { readTabs, showTab, showTabAt, closeTabWithUndo, toggleRight, syncRight, openShellTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
@@ -49,7 +49,6 @@ import {
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 
-const LAYOUT_NAMES = { stage: "Stage", focus: "Focus" };
 // ⌘1 … ⌘9 reach the first nine tabs.
 const NUMBERED_TABS = 9;
 
@@ -134,7 +133,6 @@ export const render = ({ view, ui }) => {
   followStore({ view });
   const right = readStore("right");
   const shown = tabs.find((t) => t.id === active) ?? null;
-  const layout = shown?.kind === "team" ? shown.layout : null;
   const { overview, changes } = getRightBadges(readBadgeInput({ world, root: shown?.kind === "team" ? shown.root ?? null : null }));
   // Beside the 56px rail, macOS's window buttons reach into the tab row: the tabs start after them (slice 2.4).
   const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
@@ -151,12 +149,6 @@ export const render = ({ view, ui }) => {
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
-      .children(TAB_LAYOUTS.map((name) => iconButton({
-        id: `layout-${name}`, ui, iconName: name, isPressed: layout === name, isDisabled: layout === null,
-        tooltip: `${LAYOUT_NAMES[/** @type {keyof typeof LAYOUT_NAMES} */ (name)]} layout  ⌘⌥L cycles`,
-        onClick: () => setActiveLayout({ layout: name }),
-      })))
-      .child(separator({ ui }))
       .child(iconButton({
         id: "right-overview", ui, iconName: "overview", isPressed: right === "overview", badge: overview.badge,
         tooltip: `Overview${overview.open ? ` · ${overview.open} open` : ""}  ⌘⇧O`, onClick: () => toggleRight({ pick: "overview" }),
@@ -239,9 +231,6 @@ export const handleCommand = ({ name, value, cx }) => {
     case "overview":
     case "changes":
       if (RIGHT_KINDS.includes(name)) toggleRight({ pick: name });
-      return;
-    case "cycleLayout":
-      cycleActiveLayout();
       return;
     // Slice 4.1: ⌘\ flips the stage member between Terminal and Clean (io/mode.js).
     case "toggleMode":

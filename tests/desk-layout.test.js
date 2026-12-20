@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, replaceCanvas, findNode, isRightShown,
-  getStackSelections, getNextLayout, getMaximizeLayout, getNestingDepth, HOST_ARG_MAX_DEPTH,
+  getStackSelections, getNestingDepth, HOST_ARG_MAX_DEPTH,
   NODE, getStageFocus, isAgentOnStage, getStageTerminal, isAgentDrawn, TAB_CONTENT,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
 const LAYOUT = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-desk.json", import.meta.url), "utf8"));
 const team = [{ id: "t1" }, { id: "t2" }, { id: "t3" }];
-const tab = (extra = {}) => ({ id: "team:t1", kind: "team", root: "t1", focus: "t1", layout: "stage", ...extra });
+const tab = (extra = {}) => ({ id: "team:t1", kind: "team", root: "t1", focus: "t1", ...extra });
 /** @param {any} tree */
 const shown = (tree) => tree.children.filter((c) => !c.hidden).map((c) => c.id);
 
@@ -72,7 +72,7 @@ test("no tab: the empty desk shows and the stage body stays in the tree, hidden 
 });
 
 test("a shell tab: its panes with their heads, or a paneless terminal in a card, demo mode drawing the comp's shell", () => {
-  const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "focus" };
+  const shell = { id: "shell:t9", kind: "shell", term: "t9" };
   assert.deepEqual(getCanvasShape({ tab: shell, team: [], isRightOpen: true }), { shape: "shell" });
   // A paned shell shows its Herdr tab; a paneless one its own terminal block.
   const paned = getCanvasTree({ tab: shell, team: [], isRightOpen: true });
@@ -89,16 +89,15 @@ test("a shell tab: its panes with their heads, or a paneless terminal in a card,
   assert.equal(getStageTerminal(demo), null);
   // Another terminal or a team tab is a rewrite; the right island alone keeps the canvas the same.
   const other = getCanvasTree({ tab: { ...shell, id: "shell:t8", term: "t8" }, team: [], isRightOpen: true, isStageInTab: false });
-  const teamTree = getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true });
+  const teamTree = getCanvasTree({ tab: tab(), team, isRightOpen: true });
   assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: other, isRightOpen: true }));
   assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: teamTree, isRightOpen: true }));
   assert.deepEqual(getCanvasTree({ tab: shell, team: [], isRightOpen: false, isStageInTab: false }), live);
   assert.ok(getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: live, isRightOpen: true }) }) <= HOST_ARG_MAX_DEPTH);
 });
 
-test("the stage shows its agent on Stage and Focus, not with no tab", () => {
+test("the stage shows its agent with a team tab, not with no tab", () => {
   assert.equal(isAgentOnStage(getCanvasTree({ tab: tab(), team, isRightOpen: true })), true);
-  assert.equal(isAgentOnStage(getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true })), true);
   assert.equal(isAgentOnStage(getCanvasTree({ tab: null, team: [], isRightOpen: true })), false);
   assert.equal(getStageTerminal(getCanvasTree({ tab: tab(), team, isRightOpen: true })), null);
 });
@@ -113,15 +112,12 @@ test("the stage's agent block is drawn only while the stage body shows the termi
   assert.equal(isAgentDrawn(canvas), true);
 });
 
-test("round 6: Stage and Focus are the same canvas (Focus zooms the member's pane), whatever the team's size", () => {
+test("round 8: one team layout: the same canvas whatever the team's size, and a stored layout (Focus, Grid) is not read", () => {
   const key = (t, members = team) => getShapeKey({ canvas: getCanvasTree({ tab: t, team: members, isRightOpen: true }), isRightOpen: true });
-  assert.equal(key(tab({ layout: "focus" })), key(tab()));
   assert.equal(key(tab(), [{ id: "t1" }]), key(tab()));
-});
-
-test("an unknown tab layout throws, Grid too (round 7 removed it; model/tabs.js shows a stored one as Stage)", () => {
-  assert.throws(() => getCanvasShape({ tab: tab({ layout: "mosaic" }), team }), /unknown tab layout/);
-  assert.throws(() => getCanvasShape({ tab: tab({ layout: "grid" }), team }), /unknown tab layout/);
+  assert.equal(key(tab({ layout: "focus" })), key(tab()));
+  assert.equal(key(tab({ layout: "grid" })), key(tab()));
+  assert.deepEqual(getCanvasShape({ tab: tab({ layout: "focus" }), team }), { shape: "stage" });
 });
 
 test("the shape key does not change with the stage member, the team order or the terminal's stage body read back", () => {
@@ -198,30 +194,14 @@ test("the layout file's canvas holds the nodes the conductor writes", () => {
   assert.deepEqual(findNode(LAYOUT, "canvas"), getCanvasTree({ tab: tab(), team, isRightOpen: true }));
 });
 
-// Slice 3.2: Focus.
 const bigTeam = [{ id: "t1", lead: null }, { id: "t3", lead: "t1" }, { id: "t2", lead: "t1" }, { id: "t4", lead: "t2" }, { id: "t5", lead: "t1" }];
 
-test("Focus: the tab's panes, whatever the right island (io/zoom.js zooms the member's pane)", () => {
+test("a big team: the tab's panes, whatever the right island", () => {
   for (const isRightOpen of [true, false]) {
-    const tree = getCanvasTree({ tab: tab({ layout: "focus" }), team: bigTeam, isRightOpen });
+    const tree = getCanvasTree({ tab: tab(), team: bigTeam, isRightOpen });
     assert.deepEqual(shown(tree), ["stage-body"]);
     assert.equal(tree.type, "column");
   }
-});
-
-test("⌘⌥L cycles Stage, Focus, round (round 7: no Grid)", () => {
-  assert.equal(getNextLayout("stage"), "focus");
-  assert.equal(getNextLayout("focus"), "stage");
-  assert.equal(getNextLayout(undefined), "focus");
-  assert.equal(getNextLayout("grid"), "stage");
-});
-
-test("⤢ goes to Focus and back to the layout before it", () => {
-  assert.equal(getMaximizeLayout({ layout: "stage" }), "focus");
-  assert.equal(getMaximizeLayout({ layout: "focus", prevLayout: "stage" }), "stage");
-  assert.equal(getMaximizeLayout({ layout: "focus", prevLayout: "grid" }), "stage");
-  assert.equal(getMaximizeLayout({ layout: "focus", prevLayout: "focus" }), "stage");
-  assert.equal(getMaximizeLayout({ layout: "focus" }), "stage");
 });
 
 test("nesting depth: every canvas fits a host argument, so layout.set writes it", () => {
@@ -229,20 +209,21 @@ test("nesting depth: every canvas fits a host argument, so layout.set writes it"
   assert.equal(getNestingDepth("x"), 0);
   const depth = (t, isStageInTab = true) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true, isStageInTab }), isRightOpen: true }) });
   // Round 5: the pane frame's border and focus objects live in the Pane gaps option, so the tab
-  // block's pane is flat and Stage and Focus go through layout.set (about 30 ms, not 107). Round 6:
+  // block's pane is flat and the stage goes through layout.set (about 30 ms, not 107). Round 6:
   // the pane header fits too (its content names no part), as do the clean and paneless cards.
   assert.ok(depth(tab()) <= HOST_ARG_MAX_DEPTH);
-  assert.ok(depth(tab({ layout: "focus" })) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab(), false) <= HOST_ARG_MAX_DEPTH);
   const clean = getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab(), team: bigTeam, isRightOpen: true, stageBody: "clean" }), isRightOpen: true }) });
   assert.ok(clean <= HOST_ARG_MAX_DEPTH);
 });
 
-test("every Pane gaps choice draws the stage's pane frame: border and focus line", () => {
+test("every Pane gaps choice makes real gaps: no frame, the focus line, and no off (round 8)", () => {
   const gaps = LAYOUT.options.pane_gaps;
   for (const { value } of gaps.choices) {
     const pane = gaps.set[value]?.term?.content?.pane;
-    assert.ok(pane?.border?.width === 1, value);
+    // Round 8: each pane a window of its own on the chrome, no frame but the keyboard's focus line.
+    assert.equal(pane?.border, null, value);
+    assert.ok(Number(pane?.gap) >= 4, value);
     assert.deepEqual(pane?.focus, { width: 1, color: "ansi5" }, value);
   }
 });
@@ -307,17 +288,17 @@ test("region boxes read padding as one number or [vertical, horizontal] and weig
 test("round 6: every Pane gaps choice patches a tab block, on every stage (Clean, a paneless agent, a shell)", () => {
   // Herdr refuses an option's content.pane on a node that is not a tab block, and every write fails.
   const gaps = LAYOUT.options.pane_gaps;
-  const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "stage" };
+  const shell = { id: "shell:t9", kind: "shell", term: "t9" };
   const canvases = {
     stage: getCanvasTree({ tab: tab(), team, isRightOpen: true }),
-    focus: getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true }),
     clean: getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" }),
     paneless: getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false }),
     shell: getCanvasTree({ tab: shell, team: [], isRightOpen: true, isStageInTab: false }),
     demoShell: getCanvasTree({ tab: shell, team: [], isRightOpen: true, isDemo: true }),
     empty: getCanvasTree({ tab: null, team: [], isRightOpen: true }),
   };
-  assert.deepEqual(gaps.choices.map((c) => c.value), ["off", "4", "8"]);
+  assert.deepEqual(gaps.choices.map((c) => c.value), ["4", "8", "12"]);
+  assert.equal(gaps.default, "8");
   for (const { value } of gaps.choices) {
     for (const [name, canvas] of Object.entries(canvases)) {
       const layout = replaceCanvas({ layout: LAYOUT, canvas, isRightOpen: true });

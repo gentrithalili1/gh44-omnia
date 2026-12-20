@@ -7,7 +7,7 @@ export const SHARED_PREFIX = "omnia.desk.";
 
 // name → { key, initial }. `initial` is what a fresh install reads; never mutate it.
 export const STORE = {
-  // Open Desk tabs, one per team or shell: [{ id, kind: "team" | "shell", root?, term?, focus?, layout, diff? }]
+  // Open Desk tabs, one per team or shell: [{ id, kind: "team" | "shell", root?, term?, focus?, diff? }]
   tabs: { key: "omnia.desk.tabs", initial: [] },
   // The shown tab's id
   active: { key: "omnia.desk.active", initial: null },

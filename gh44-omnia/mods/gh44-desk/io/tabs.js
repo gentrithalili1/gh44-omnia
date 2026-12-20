@@ -2,8 +2,7 @@
 // one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
 import { run, checking, terminals, panes } from "herdr";
-import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout, openShell } from "../model/tabs.js";
-import { getNextLayout } from "../model/deskLayout.js";
+import { closeTab, getLiveTabs, getTabInfo, getTabAt, openShell } from "../model/tabs.js";
 import { getNextRight, isRightOpen } from "../model/right.js";
 import { getClosedTabText } from "../model/toasts.js";
 import { readStore, writeStore } from "./shared.js";
@@ -98,24 +97,6 @@ export const closeTabWithUndo = ({ id }) => {
   // Settings › Closing a lead's tab on "Ask to stop the team" (slice 6.2).
   const root = world.members.find((m) => m.id === tab.root) ?? null;
   if (root && shouldAskToStop({ settings: readStore("settings"), root, members: world.members })) askToStopTeam({ lead: root.id, name: title });
-};
-
-// A layout button or ⌘⇧L on the shown team tab; the conductor (io/canvas.js) draws it.
-/** @param {{ layout: string }} params */
-export const setActiveLayout = ({ layout }) => {
-  const state = readTabs();
-  const tab = state.tabs.find((t) => t.id === state.active);
-  if (!tab || tab.kind !== "team") return;
-  writeTabs({ tabs: setTabLayout({ tabs: state.tabs, id: tab.id, layout }), active: state.active });
-  syncCanvas();
-};
-
-// ⌘⌥L: the shown team tab's next layout (desk.js: Stage, Focus, round).
-export const cycleActiveLayout = () => {
-  const { tabs, active } = readTabs();
-  const tab = tabs.find((t) => t.id === active);
-  if (!tab || tab.kind !== "team") return;
-  setActiveLayout({ layout: getNextLayout(tab.layout) });
 };
 
 // Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.

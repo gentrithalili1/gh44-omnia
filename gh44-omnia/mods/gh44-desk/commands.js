@@ -20,7 +20,6 @@ export const COMMANDS = {
   rowPrev: { owner: "tabrow", area: "sidebar", about: "Previous agent in the sidebar (⌥↑)" },
   rowNext: { owner: "tabrow", area: "sidebar", about: "Next agent in the sidebar (⌥↓)" },
   view: { owner: "tabrow", area: "sidebar", about: "Agents view n, from view1 … view9 (⌥1 … ⌥9)" },
-  cycleLayout: { owner: "tabrow", area: "conductor", about: "Cycle layout: Stage, Focus (⌘⌥L)" },
   attention: { owner: "tabrow", area: "sidebar", about: "Open the oldest wait, then the next (⌘⇧A)" },
   overview: { owner: "tabrow", area: "right", about: "Right island on Overview (⌘⇧O)" },
   changes: { owner: "tabrow", area: "right", about: "Right island on Changes (⌘⇧G)" },

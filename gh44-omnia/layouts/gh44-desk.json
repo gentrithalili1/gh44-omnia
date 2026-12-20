@@ -226,17 +226,17 @@
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gaps",
-      "description": "Space between the panes on the stage: off draws 1px lines, 4 and 8 make each pane a rounded card.",
-      "default": "4",
+      "description": "Space between the panes on the stage, each a rounded window of its own, the one with the keyboard lined in lavender. Under a lead, its sub agents sit a band lower, with a line from the lead to each.",
+      "default": "8",
       "choices": [
-        { "value": "off", "label": "Off" },
         { "value": "4", "label": "4" },
-        { "value": "8", "label": "8" }
+        { "value": "8", "label": "8" },
+        { "value": "12", "label": "12" }
       ],
       "set": {
-        "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } }
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "corners": { "radii": [10, 10, 10, 10], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } }
       }
     }
   }

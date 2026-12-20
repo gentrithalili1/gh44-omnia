@@ -10,7 +10,6 @@
 import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_MS } from "../io/canvas.js";
 import { followFocus } from "../io/follow.js";
-import { followZoom } from "../io/zoom.js";
 import { followArrange } from "../io/arrange.js";
 import { followOutline } from "../io/outline.js";
 import { followInPlace } from "../io/cleanPane.js";
@@ -23,8 +22,6 @@ export const followStore = ({ view }) => {
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
   const wish = readCanvasWish();
-  // Focus zooms the stage member's pane; Stage shows the team's own panes (round 6).
-  followZoom({ view, wish });
   // The lead on top and its children in one row under it, again when the tab's panes change.
   followArrange({ view, wish });
   // The ochre outline around every pane that waits on you (round 6).

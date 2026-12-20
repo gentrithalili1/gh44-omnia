@@ -13,7 +13,7 @@ import { openTeam } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 
 const NOW = 1_800_000_000_000;
 const demoWorld = () => getDeskWorld(getDemoInput({ now: NOW }));
-const teamTab = ({ root, focus = root, diff = null, layout = "stage" }) => ({ ...openTeam({ tabs: [], active: null, root, focus, layout }).tabs[0], diff });
+const teamTab = ({ root, focus = root, diff = null }) => ({ ...openTeam({ tabs: [], active: null, root, focus }).tabs[0], diff });
 
 test("a step moves one along and wraps around at both ends", () => {
   const ids = ["t41", "t42", "t43"];
@@ -86,7 +86,7 @@ test("showing a member: another team opens, the stage member refocuses, the rest
   const tab = teamTab({ root: "t41", focus: "t42" });
   assert.deepEqual(getFocusStep({ tab, teamIds, id: "t51" }), { kind: "open" });
   assert.deepEqual(getFocusStep({ tab: null, teamIds: [], id: "t41" }), { kind: "open" });
-  assert.deepEqual(getFocusStep({ tab: { id: "shell:t8", kind: "shell", term: "t8", layout: "stage" }, teamIds, id: "t41" }), { kind: "open" });
+  assert.deepEqual(getFocusStep({ tab: { id: "shell:t8", kind: "shell", term: "t8" }, teamIds, id: "t41" }), { kind: "open" });
   assert.deepEqual(getFocusStep({ tab, teamIds, id: "t42" }), { kind: "refocus" });
   assert.deepEqual(getFocusStep({ tab, teamIds, id: "t43" }), { kind: "move" });
   // A tab without a focus has its root on the stage.

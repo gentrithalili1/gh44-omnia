@@ -11,7 +11,6 @@
 export const SETTINGS_DEFAULTS = Object.freeze({
   openAtStart: "last",
   closeLeadTab: "keep",
-  layout: "stage",
   peek: true,
   unseenDots: true,
   defaultType: "agent",
@@ -31,7 +30,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
 export const SETTING_OPTIONS = {
   openAtStart: [{ value: "last", label: "Tabs from last time" }, { value: "needs", label: "Needs you first" }],
   closeLeadTab: [{ value: "keep", label: "Keep agents running" }, { value: "ask", label: "Ask to stop the team" }],
-  layout: [{ value: "stage", label: "Stage" }, { value: "focus", label: "Focus" }],
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
@@ -82,13 +80,12 @@ export const SETTINGS_COPY = {
   close: "Close settings",
 };
 
-/** @typedef {"general" | "desk" | "sidebar" | "newwork" | "terminal" | "keyboard" | "appearance"} SettingsTab */
+/** @typedef {"general" | "sidebar" | "newwork" | "terminal" | "keyboard" | "appearance"} SettingsTab */
 
 // The nav, in the comp's order. Factory has no entry: it stays hidden until it ships (03 §4.13, round 3).
 /** @type {{ id: SettingsTab, label: string }[]} */
 export const SETTINGS_NAV = [
   { id: "general", label: "General" },
-  { id: "desk", label: "Desk" },
   { id: "sidebar", label: "Sidebar" },
   { id: "newwork", label: "New work" },
   { id: "terminal", label: "Terminal and clean" },
@@ -96,8 +93,8 @@ export const SETTINGS_NAV = [
   { id: "appearance", label: "Appearance" },
 ];
 
-// The comp opens on Desk the first time.
-export const DEFAULT_SETTINGS_TAB = "desk";
+// The first time it opens on General (round 8 removed Desk's one row, Layout for new tabs).
+export const DEFAULT_SETTINGS_TAB = "general";
 
 /** @param {unknown} tab @returns {SettingsTab} */
 export const toSettingsTab = (tab) => /** @type {SettingsTab} */ (SETTINGS_NAV.some((n) => n.id === tab) ? tab : DEFAULT_SETTINGS_TAB);
@@ -110,7 +107,6 @@ export const KEYBOARD_ROWS = [
   ["⌘1 – ⌘9", "Tab n"],
   ["⌥← ⌥→", "Previous / next team member"],
   ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"],
-  ["⌘⌥L", "Cycle Stage, Focus"],
   ["⌘⇧O ⌘⇧G", "Overview / Changes"],
   ["⌘⇧A", "Open the oldest wait, then the next"],
   ["⌘D ⌘⇧D", "Split the stage's pane right / down (Herdr)"],
@@ -145,10 +141,6 @@ export const SETTINGS_SECTIONS = {
       selectRow("openAtStart", "Open at start", "What the desk shows when Omnia opens"),
       selectRow("closeLeadTab", "Closing a lead's tab", "The team keeps running; the tab only leaves the desk"),
     ],
-  },
-  desk: {
-    title: "Desk",
-    rows: [selectRow("layout", "Layout for new tabs", "Stage puts the focused member big and the rest of the team as live tiles")],
   },
   sidebar: {
     title: "Sidebar",

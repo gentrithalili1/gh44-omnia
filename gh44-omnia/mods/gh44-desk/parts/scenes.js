@@ -165,7 +165,7 @@ const stageChild = (tools) => {
 /** @param {SceneTools} tools */
 const focusScene = (tools) => {
   stageStrip(tools);
-  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41", layout: "focus" }).tabs });
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs });
 };
 
 /** @type {Record<string, (tools: SceneTools) => void>} */

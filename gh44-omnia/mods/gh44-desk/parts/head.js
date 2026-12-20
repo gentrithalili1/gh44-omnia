@@ -25,8 +25,9 @@ const MODES = [
   { value: "clean", label: "Clean", iconName: "clean", tooltip: "Clean  ⌘\\" },
 ];
 // The link: its line 7px in from the header's left edge, the elbow's radius 5, so it meets the
-// glyph 3px short at the head's 20px inset (the sidebar tree's elbow, R5-T1).
-const LINK_X = 7;
+// glyph 3px short at the head's 20px inset (the sidebar tree's elbow, R5-T1). The links band above
+// (parts/links.js) draws the line down from the lead at the same x.
+export const LINK_X = 7;
 const LINK_RADIUS = 5;
 const LINKED_PAD = 20;
 // A title gives way only on a mini head, past this (about "4 · dir…"): the quiet line and ⋯ go first.
@@ -54,10 +55,17 @@ export const withHeadFit = ({ view, el }) => el.on_size_change(({ width }, cx) =
   cx.notify();
 });
 
+/** @typedef {"line" | "lit" | "needs"} LinkTone */
+
+// Round 8 item 1: links that show. A sub agent's line in the faint text grey (the tree line's
+// border grey barely showed), lavender while it has the keyboard, ochre while it waits on you.
+/** @param {{ ui: Ui, tone: LinkTone }} params */
+export const getLinkColor = ({ ui, tone }) => (tone === "needs" ? ui.c.needs : tone === "lit" ? ui.c.focus : ui.c.textFaint);
+
 // The link from the lead pane above: down the left edge from the top, then an elbow into the glyph.
-/** @param {{ id: string, ui: Ui, tone: "line" | "lit" | "needs" }} params */
+/** @param {{ id: string, ui: Ui, tone: LinkTone }} params */
 const link = ({ id, ui, tone }) => {
-  const color = tone === "needs" ? ui.c.needsLine : tone === "lit" ? ui.c.focusLine : ui.c.treeLine;
+  const color = getLinkColor({ ui, tone });
   return div().id(`${id}-link`).absolute().top(0).left(LINK_X).w(LINKED_PAD - LINK_X - 3).h(ui.tokens.size.headH / 2)
     .border_l(1).border_b(1).rounded_bl(LINK_RADIUS).border_color(color);
 };

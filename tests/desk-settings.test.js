@@ -17,7 +17,6 @@ test("sanitizeSettings keeps the store's first shape (the comp's four keys and i
   const stored = getStoreDefault("settings");
   const out = sanitizeSettings(stored);
   assert.equal(out.startMode, "last");
-  assert.equal(out.layout, "stage");
   assert.equal(out.peek, true);
   assert.equal(out.reports, true);
   assert.equal(out.icons, "glyphs");
@@ -26,8 +25,9 @@ test("sanitizeSettings keeps the store's first shape (the comp's four keys and i
 });
 
 test("sanitizeSettings drops bad values and unknown keys", () => {
-  const out = sanitizeSettings({ layout: "mosaic", peek: "yes", startMode: "clean", icons: "astronauts", other: 1, openAtStart: "needs" });
-  assert.equal(out.layout, "stage");
+  // Round 8 removed Layout for new tabs: a stored layout is an unknown key now.
+  const out = sanitizeSettings({ layout: "focus", peek: "yes", startMode: "clean", icons: "astronauts", other: 1, openAtStart: "needs" });
+  assert.equal("layout" in out, false);
   assert.equal(out.peek, true);
   assert.equal(out.startMode, "clean");
   assert.equal(out.icons, "astronauts");
@@ -41,12 +41,11 @@ test("sanitizeSettings keeps a false switch", () => {
 });
 
 test("setSetting returns the whole value after a valid change, null otherwise", () => {
-  const next = setSetting({ settings: { layout: "focus" }, key: "peek", value: false });
+  const next = setSetting({ settings: { openAtStart: "needs" }, key: "peek", value: false });
   assert.equal(next?.peek, false);
-  assert.equal(next?.layout, "focus");
-  assert.equal(setSetting({ settings: {}, key: "layout", value: "mosaic" }), null);
-  // Round 7 removed Grid: a stored one is the default again.
-  assert.equal(setSetting({ settings: { layout: "grid" }, key: "peek", value: false })?.layout, "stage");
+  assert.equal(next?.openAtStart, "needs");
+  assert.equal(setSetting({ settings: {}, key: "openAtStart", value: "mosaic" }), null);
+  assert.equal(setSetting({ settings: {}, key: "layout", value: "focus" }), null);
   assert.equal(setSetting({ settings: {}, key: "nope", value: 1 }), null);
   assert.equal(setSetting({ settings: {}, key: "peek", value: "off" }), null);
   assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" })?.closeLeadTab, "ask");
@@ -56,12 +55,13 @@ test("isSwitchKey names the four switches", () => {
   assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["peek", "unseenDots", "renameWithHaiku", "reports"]);
 });
 
-test("the nav is the comp's seven sections, Factory hidden; Desk is the first shown", () => {
-  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Desk", "Sidebar", "New work", "Terminal and clean", "Keyboard", "Appearance"]);
-  assert.equal(DEFAULT_SETTINGS_TAB, "desk");
+test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
+  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "New work", "Terminal and clean", "Keyboard", "Appearance"]);
+  assert.equal(DEFAULT_SETTINGS_TAB, "general");
   assert.equal(toSettingsTab("keyboard"), "keyboard");
-  assert.equal(toSettingsTab("factory"), "desk");
-  assert.equal(toSettingsTab(null), "desk");
+  assert.equal(toSettingsTab("factory"), "general");
+  assert.equal(toSettingsTab("desk"), "general");
+  assert.equal(toSettingsTab(null), "general");
   for (const n of SETTINGS_NAV) assert.ok(SETTINGS_SECTIONS[n.id], n.id);
 });
 
@@ -84,20 +84,19 @@ test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
-  assert.equal(SETTINGS_SECTIONS.desk.rows[0].description, "Stage puts the focused member big and the rest of the team as live tiles");
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
 });
 
-test("Keyboard is the comp's read-only list of 17 keys plus Herdr's split and settings keys (round 4)", () => {
-  assert.equal(KEYBOARD_ROWS.length, 19);
+test("Keyboard is the comp's read-only list of keys (round 8: no ⌘⌥L) plus Herdr's split and settings keys (round 4)", () => {
+  assert.equal(KEYBOARD_ROWS.length, 18);
   assert.deepEqual(KEYBOARD_ROWS[0], { keys: "⌘K", label: "Search the sidebar" });
   assert.deepEqual(KEYBOARD_ROWS.at(-1), { keys: "esc", label: "Close one layer" });
   assert.ok(SETTINGS_SECTIONS.keyboard.rows.every((r) => r.control.kind === "kbd" && r.description === ""));
 });
 
 test("getRowValue reads the sidebar layout and theme from where they live", () => {
-  const settings = sanitizeSettings({ layout: "focus" });
-  assert.equal(getRowValue({ key: "layout", settings, side: "sections", appearance: "dark" }), "focus");
+  const settings = sanitizeSettings({ openAtStart: "needs" });
+  assert.equal(getRowValue({ key: "openAtStart", settings, side: "sections", appearance: "dark" }), "needs");
   assert.equal(getRowValue({ key: "side", settings, side: "merged", appearance: "dark" }), "merged");
   assert.equal(getRowValue({ key: "side", settings, side: null, appearance: "dark" }), "sections");
   assert.equal(getRowValue({ key: "theme", settings, side: null, appearance: "light" }), "light");

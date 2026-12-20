@@ -89,6 +89,11 @@ export const getLeadModel = ({ agents, terminals }) => {
   return { leads, leadOf };
 };
 
+// The count next to a lead's name: its agents (rows under it) and its sub-agents (its tree), each
+// once. A pinned sub-agent is in both.
+/** @param {{ rows: string[], subAgents: string[] }} params @returns {number} */
+export const getLeadCount = ({ rows, subAgents }) => new Set([...rows, ...subAgents]).size;
+
 // A lead's first message: the lead brief, then its topic (the task as typed), so it leads from the start.
 /** @param {{ task: string, brief: string | null }} params */
 export const getLeadPrompt = ({ task, brief }) => {

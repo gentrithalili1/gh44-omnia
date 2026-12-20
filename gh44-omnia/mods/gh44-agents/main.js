@@ -32,7 +32,7 @@ import {
   addView, isEmptyView, getClearSectionLabels, getGroupAgentAddresses, getNewSectionParent, getPlaceMenuItems, getAgentSection, getSectionLabels, getAgentDrop,
   getSectionMoveToast, getSectionName, getNudgeRank, withPendingRanks, UNSORTED_TITLE, CUSTOM_LAYOUT_PREFIX,
 } from "./views.js";
-import { getLeadMove, getMoveNotes, getOwnStatus, getParentOf, getSubRowSiblings } from "./leads.js";
+import { getLeadCount, getLeadMove, getMoveNotes, getOwnStatus, getParentOf, getSubRowSiblings } from "./leads.js";
 import { getMoveToast } from "./drag.js";
 import { getLabelRank, getRankLabels } from "./ranks.js";
 import { getDisplayName, getRenameLabels } from "./names.js";
@@ -906,8 +906,7 @@ export default class Agents extends View {
     const isFoldable = isLeadRow && (r.children.length > 0 || subs.length > 0);
     const isFolded = isFoldable && this.folded.has(foldKey);
     const isLoud = a?.status === "blocked" || a?.status === "done";
-    const hidden = isLeadRow ? r.children : [];
-    const hiddenCount = hidden.length + subs.length;
+    const hiddenCount = getLeadCount({ rows: isLeadRow ? r.children.map((/** @type {any} */ c) => c.agent.address) : [], subAgents: subs.map((/** @type {any} */ s) => s.t.address) });
     const isDragging = Boolean(this.drag) || Boolean(this.groupDrag);
     const box = this.rowBox(`row-${address}`, isFoldable)
       // The selected row keeps its fill on hover, as in Spaces.
@@ -1071,7 +1070,8 @@ export default class Agents extends View {
       // With Omnia icons the name shrinks first, so the space tag stays whole in a narrow sidebar.
       .child(div().id(`lh-name-${lead.address}`).when(isCrewOn(), (e) => e.flex_initial().min_w(0)).when(!isCrewOn(), (e) => e.flex_none()).max_w(140).truncate()
         .child(lead.name))
-      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown).child(String(g.count)))
+      .child(div().flex_none().font_family(MONO_FONT).text_size(10.5).text_color(t.unknown)
+        .child(String(getLeadCount({ rows: g.rows.map((/** @type {any} */ r) => r.agent.address), subAgents: ctx.model.tree(lead.address).map((/** @type {any} */ s) => s.t.address) }))))
       .child(div().flex_1())
       .child(this.spaceTag(t, lead.space, spaceName))
       .when(this.settle?.address === lead.address, (e) => e.child(this.settleMark(t, lead.address)));

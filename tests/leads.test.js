@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getLeadModel, getOwnStatus, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, getSubRowSiblings, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
+import { getLeadCount, getLeadModel, getOwnStatus, getLeadPrompt, getTeamToStop, getLeadMove, getMoveNotes, getParentOf, getSubRowSiblings, LEAD_ROLE_LABEL, ROLE_LABEL } from "../gh44-omnia/mods/gh44-agents/leads.js";
 
 const agent = (address, space, title = address) => ({ address, space, title });
 
@@ -179,4 +179,10 @@ test("a lead's sub-agents in the shown tree are each other's siblings, by parent
   assert.deepEqual(siblings.get("a"), kids);
   assert.equal(siblings.get("b"), siblings.get("a"));
   assert.deepEqual(siblings.get("a1"), [{ id: "a1", rank: null }]);
+});
+
+test("a lead's count takes in its sub-agents, a pinned one once", () => {
+  assert.equal(getLeadCount({ rows: [], subAgents: ["t5", "t6", "t7"] }), 3);
+  assert.equal(getLeadCount({ rows: ["t5", "t8"], subAgents: ["t5", "t6"] }), 3);
+  assert.equal(getLeadCount({ rows: [], subAgents: [] }), 0);
 });

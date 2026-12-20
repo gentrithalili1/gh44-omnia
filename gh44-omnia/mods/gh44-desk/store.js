@@ -66,6 +66,10 @@ export const STORE = {
   seenDemo: { key: "omnia.desk.seenDemo", initial: null },
   // Slice 5.2: the shown team's task doc as last read (io/task.js, run by the tab row): { name, version, value } | null
   task: { key: "omnia.desk.task", initial: null },
+  // Slice 5.3: the shown team's changes as last read (io/changes.js, run by the tab row): { root, read } | null
+  changes: { key: "omnia.desk.changes", initial: null },
+  // Texts waiting for an agent's turn to end (io/changes.js sendToAgent): [{ terminal, text, label }]
+  sendQueue: { key: "omnia.desk.sendQueue", initial: [] },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

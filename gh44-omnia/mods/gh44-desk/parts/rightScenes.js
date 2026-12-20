@@ -1,4 +1,4 @@
-// Render-check scenes of the right island (slice 5.2), spread into parts/scenes.js. All on the demo
+// Render-check scenes of the right island (slices 5.2, 5.3), spread into parts/scenes.js. All on the demo
 // world: the comp's three tabs (Omnia redesign, State tokens, learn tidy), the sidebar open, the
 // stage on its terminal, and one team shown with Overview or Factory in the right island.
 import { openTeam } from "../model/tabs.js";
@@ -39,6 +39,15 @@ const overviewSolo = (tools) => showTeam({ ...tools, root: "t46" });
 /** @param {SceneTools} tools */
 const factory = (tools) => showTeam({ ...tools, root: "t41", right: "factory" });
 
+// Omnia redesign's changes (desk.js changesHTML): four groups, 3 · task-doc Ready for review with
+// Ask for a PR, two In progress, 1 · audit Committed with its sha.
+/** @param {SceneTools} tools */
+const changes = (tools) => showTeam({ ...tools, root: "t41", right: "changes" });
+
+// fix new-agent focus, a team with no changes: the comp's "No changes yet".
+/** @param {SceneTools} tools */
+const changesEmpty = (tools) => showTeam({ ...tools, root: "t46", right: "changes" });
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const RIGHT_SCENES = {
   overview,
@@ -49,4 +58,7 @@ export const RIGHT_SCENES = {
   "overview-solo-light": overviewSolo,
   factory,
   "factory-light": factory,
+  changes,
+  "changes-light": changes,
+  "changes-empty": changesEmpty,
 };

@@ -2,13 +2,15 @@
 // ×, over Overview, Changes or Factory for the active tab's team. Overview (slice 5.2, desk.js
 // overviewHTML) draws model/overview.js from the team's task doc (io/task.js), the lead's child
 // reports and first prompt (io/overview.js); Needs you answers a permission in place. Changes
-// arrives in slice 5.3. Show and hide do not animate (spike C2), so when the island opens its
-// content fades in over 180ms instead (A9).
+// (slice 5.3, desk.js changesHTML) draws the team's files grouped by agent from io/changes.js; a
+// file opens its diff on the stage, Ask for a PR sends /gh44-create-pr. Show and hide do not
+// animate (spike C2), so when the island opens its content fades in over 180ms instead (A9).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { checking } from "herdr";
+import { checking, settings } from "herdr";
 import { islandHead, iconButton, button, chevron, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
+import { icon } from "../ui/icons.js";
 import { enter, fadeIn, isEntered } from "../ui/motion.js";
 import { RIGHT_TITLES, isRightOpen } from "../model/right.js";
 import { getMember } from "../model/world.js";
@@ -22,7 +24,9 @@ import { showToast } from "../io/toasts.js";
 import { readTask } from "../io/task.js";
 import { readChildReports, readFirstPrompt } from "../io/overview.js";
 import { answerMember } from "../io/answer.js";
-import { emptyState, stubLabel } from "./stub.js";
+import { readChangeGroups, openFileDiff, sendToAgent } from "../io/changes.js";
+import { getChangesSummary, getGroupViews, getNoChanges, getDiffPath, fitPath, NO_TEAM, READING, PR_COMMAND } from "../model/changes.js";
+import { emptyState } from "./stub.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/overview.js").Owner} Owner */
@@ -31,7 +35,6 @@ import { emptyState, stubLabel } from "./stub.js";
 
 const EMPTY_TEXT = {
   overview: "Open an agent's tab to see its task here.",
-  changes: "Open an agent's tab to see what its team changed.",
   factory: "Open an agent's tab to see its task here.",
 };
 const BODY_KEY = "right-body";
@@ -46,6 +49,16 @@ const PIP_GAP = 3;
 const ACTIVITY_ROW_PAD = 3;
 const PLAN_EMPTY_TOP = 24;
 const LINE = { title: 1.3, text: 1.5, step: 1.4, empty: 1.55 };
+// desk.css .file and .cg-act: rows and actions sit 22px in, under the glyph and name.
+const FILE_INDENT = 22;
+// Lilex advances 0.6 em: a file path (sm) and its counts (xs) in px per character, for the comp's
+// rtl ellipsis that cuts a long folder at its start (model/changes.js fitPath).
+const MONO_ADVANCE = 0.6;
+// The counts' 4px space between +add and −del, and the pending count's icon, gap and margin.
+const NUMS_GAP = 4;
+const PENDING_EXTRA = 12 + 2 + 6;
+// Characters kept free so the estimate never lets GPUI cut the end as well.
+const PATH_SLACK = 2;
 
 /**
  * @typedef {{ root: string | null, reports: import("../model/overview.js").ChildReport[], prompt: string | null,
@@ -343,13 +356,114 @@ const overviewBody = ({ view, ui, root }) => {
   }
 };
 
+// ---------- Changes pieces (desk.css .ch-sum, .cg, .file) ----------
+
+// Hovering a group outlines its author's tile on the desk (omnia.desk.hl), as an owner does.
+/** @param {{ ui: Ui, id: string, author: string, children: any[] }} params */
+const changeGroup = ({ ui, id, author, children }) => trackHover(v_flex().id(id).w_full().mb(ui.tokens.space.s6).children(children),
+  { ui, id, onHover: (isOn) => handleOwnerHover({ id: author, isOn }) });
+
+// The group head: the author's glyph and name (a link to its terminal), pending comments, the status.
+/** @param {{ ui: Ui, group: import("../model/changes.js").GroupView, member: DeskMember }} params */
+const groupHead = ({ ui, group, member }) => {
+  const { tokens, c } = ui;
+  const whoId = `cg-who-${group.agent}`;
+  const isHover = isHovered({ ui, id: whoId });
+  const isReady = group.status === "ready";
+  return h_flex().w_full().min_h(tokens.size.rowH).items_center().gap(tokens.space.s3).mb(tokens.space.s2)
+    .child(glyph({ id: `cg-glyph-${group.agent}`, state: member.state, tokens, motion: ui.motion, isLabelled: true }))
+    .child(trackHover(div().id(whoId).min_w(0).truncate().cursor_pointer().text_size(tokens.type.base).font_weight(600).text_color(c.text)
+      .when(isHover, (el) => el.underline())
+      .child(member.label)
+      .tooltip(`Show ${member.label}`)
+      .on_click(() => handleOpen({ id: member.id })), { ui, id: whoId }))
+    .when(group.pending > 0, (el) => el.child(div().flex_none().whitespace_nowrap().text_size(tokens.type.xs).font_weight(500).text_color(c.action)
+      .child(`${group.pending} pending`)))
+    .child(div().flex_1().min_w(tokens.space.s3))
+    .child(h_flex().flex_none().items_center().gap(tokens.space.s2).whitespace_nowrap().text_size(tokens.type.xs)
+      .text_color(isReady ? c.action : c.textSubtle).font_weight(isReady ? 500 : 400)
+      .child(div().child(group.statusText))
+      .when(Boolean(group.commit), (el) => el.child(div().font_family(ui.mono).child(group.commit ?? ""))));
+};
+
+// One file (desk.css .file): mono, the folder in fg-subtle, +add −del on the right; the tab's diff
+// is the current one (surface-active). A click opens its diff on the stage.
+/** @param {{ ui: Ui, file: import("../model/changes.js").FileRow, group: import("../model/changes.js").GroupView, width: number | null }} params */
+const fileRow = ({ ui, file, group, width }) => {
+  const { tokens, c } = ui;
+  // The room the path has: the body less its padding, the indent, the row's gap and the counts.
+  const nums = `+${file.add}−${file.del}`.length * tokens.type.xs * MONO_ADVANCE + NUMS_GAP
+    + (file.pending ? String(file.pending).length * tokens.type.xs * MONO_ADVANCE + PENDING_EXTRA : 0);
+  const room = width === null ? null : width - 2 * tokens.space.s6 - FILE_INDENT - tokens.space.s3 - tokens.space.s4 - nums;
+  const shown = fitPath({ path: file.path, maxChars: room === null ? null : Math.floor(room / (tokens.type.sm * MONO_ADVANCE)) - PATH_SLACK });
+  const id = `cg-file-${group.agent}-${file.path}`;
+  const isHover = isHovered({ ui, id });
+  const radius = tokens.radius.sm;
+  const notes = file.pending === 1 ? "1 comment" : `${file.pending} comments`;
+  return trackHover(div().id(id).relative().w_full().min_h(tokens.size.rowH).rounded(radius).cursor_pointer()
+    .child(hoverLayer({ id: `${id}-cur`, ui, isOn: file.isCurrent, color: c.selected, radius }))
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !file.isCurrent, color: c.hover, radius }))
+    .child(h_flex().relative().w_full().min_h(tokens.size.rowH).items_center().gap(tokens.space.s4).pl(FILE_INDENT).pr(tokens.space.s3)
+      .font_family(ui.mono).text_size(tokens.type.sm)
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap()
+        .when(Boolean(shown.dir), (el) => el.child(div().flex_shrink(1).min_w(0).truncate().text_color(file.isCurrent ? c.onActive : c.textSubtle).child(shown.dir)))
+        .child(div().flex_none().text_color(c.textCode).child(shown.name)))
+      .child(h_flex().flex_none().items_center().text_size(tokens.type.xs)
+        .when(file.pending > 0, (el) => el.child(h_flex().items_center().gap(2).mr(tokens.space.s3).text_color(c.action)
+          .child(icon({ name: "note", size: tokens.size.iconSm, color: c.action }))
+          .child(div().child(String(file.pending)))
+          .tooltip(`${notes} not sent`)))
+        .child(div().text_color(c.add).child(`+${file.add}`))
+        .child(div().w(4))
+        .child(div().text_color(c.del).child(`−${file.del}`))))
+    .tooltip(file.path)
+    .on_click(() => openFileDiff({ path: file.path, author: group.agent, worktree: group.worktree })), { ui, id });
+};
+
+// Changes for the shown team (desk.js changesHTML): the summary, then a group per agent.
+/** @param {{ view: any, ui: Ui, root: DeskMember | null }} params */
+const changesBody = ({ view, ui, root }) => {
+  const { tokens, c } = ui;
+  if (!root) return [emptyState({ ui, ...NO_TEAM })];
+  const world = readWorld();
+  const read = readChangeGroups({ world, root });
+  switch (read.status) {
+    case "none":
+      return [emptyState({ ui, ...NO_TEAM })];
+    case "loading":
+      return [quietLine({ ui, text: READING })];
+    case "ready":
+      break;
+    default:
+      throw new Error(`unknown changes status: ${/** @type {any} */ (read).status}`);
+  }
+  if (!read.groups.length) return [emptyState({ ui, ...getNoChanges({ name: root.name }) })];
+  const { tabs, active } = readTabs({ world });
+  const current = getDiffPath(tabs.find((t) => t.id === active));
+  const groups = getGroupViews({ groups: read.groups, current });
+  return [
+    div().w_full().mb(tokens.space.s6).text_size(tokens.type.sm).line_height(LINE.text).text_color(c.textMuted).child(getChangesSummary({ groups: read.groups })),
+    ...groups.flatMap((group) => {
+      const member = getMember({ world, id: group.agent });
+      if (!member) return [];
+      return [changeGroup({ ui, id: `cg-${group.agent}`, author: group.agent, children: [
+        groupHead({ ui, group, member }),
+        ...group.files.map((file) => fileRow({ ui, file, group, width: view.rightW ?? null })),
+        ...(group.canAskPr ? [h_flex().w_full().gap(tokens.space.s3).pt(tokens.space.s3).pl(FILE_INDENT)
+          .child(button({ id: `cg-pr-${group.agent}`, ui, label: "Ask for a PR", variant: "primary", onClick: (cx) => sendToAgent({ member, text: PR_COMMAND, cx }) }))
+          .child(button({ id: `cg-open-${group.agent}`, ui, label: "Open agent", variant: "ghost", onClick: () => handleOpen({ id: member.id }) }))] : []),
+      ] })];
+    }),
+  ];
+};
+
 /** @param {{ view: any, ui: Ui, kind: string, root: DeskMember | null }} params */
 const body = ({ view, ui, kind, root }) => {
   switch (kind) {
     case "overview":
       return overviewBody({ view, ui, root });
     case "changes":
-      return [root ? stubLabel({ ui, text: "changes · slice 5.3" }) : emptyState({ ui, title: "Nothing selected", text: EMPTY_TEXT.changes })];
+      return changesBody({ view, ui, root });
     case "factory":
       return [emptyState({ ui, title: FACTORY_TITLE, text: FACTORY_TEXT })];
     default:
@@ -369,6 +483,13 @@ export const render = ({ view, ui }) => {
   if (kind === "overview") followRoot({ view, root });
   const isIn = checking() || !(BODY_KEY in view.stages) || isEntered({ stages: view.stages, key: BODY_KEY });
   return v_flex().id("right").size_full().bg(c.island)
+    // The island's width in layout units (window points / zoom, spike 0.3), for Changes' paths.
+    .on_size_change(({ width }, cx) => {
+      const w = Math.round(width / (Number(settings()?.zoom ?? 1) || 1));
+      if (w === view.rightW) return;
+      view.rightW = w;
+      cx.notify();
+    })
     .child(islandHead({ id: "right-head", ui, children: [
       div().flex_none().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(RIGHT_TITLES[kind]),
       div().min_w(0).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(root?.name ?? ""),

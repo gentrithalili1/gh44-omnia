@@ -16,13 +16,13 @@ import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
 import { RIGHT_KINDS } from "../model/right.js";
 import { getMember } from "../model/world.js";
-import { DEMO_SHARED } from "../model/demo.js";
 import { readStore, writeStore } from "../io/shared.js";
-import { readWorld, isDemo } from "../io/live.js";
+import { readWorld } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch, readTask } from "../io/task.js";
+import { startChangesWatch, readChangeGroups } from "../io/changes.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { SCENES } from "./scenes.js";
@@ -35,16 +35,17 @@ const LAYOUT_NAMES = { stage: "Stage", grid: "Grid", focus: "Focus" };
 // ⌘1 … ⌘9 reach the first nine tabs.
 const NUMBERED_TABS = 9;
 
-// The shown team's task and change groups for the badges. The task is the watched doc (io/task.js,
-// slice 5.2); change groups arrive in slice 5.3, until then only the demo world has them.
+// The shown team's task and change groups for the badges: the watched doc (io/task.js, slice 5.2)
+// and the watched changes (io/changes.js, slice 5.3); demo mode reads the comp's.
 /** @param {{ world: import("../model/world.js").DeskWorld, root: string | null }} params */
 const readBadgeInput = ({ world, root }) => {
-  const shownTask = readTask({ root: getMember({ world, id: root }) });
-  const task = /** @type {any} */ (shownTask.status === "ready" ? shownTask.doc : null);
-  if (!isDemo() || !root) return { task, groups: null };
-  const taskId = getMember({ world, id: root })?.labels?.["omnia.task"] ?? null;
-  const changes = /** @type {Record<string, any[]>} */ (DEMO_SHARED.changes ?? {});
-  return { task, groups: taskId ? changes[taskId] ?? null : null };
+  const member = getMember({ world, id: root });
+  const shownTask = readTask({ root: member });
+  const changes = readChangeGroups({ world, root: member });
+  return {
+    task: /** @type {any} */ (shownTask.status === "ready" ? shownTask.doc : null),
+    groups: changes.status === "ready" ? changes.groups : null,
+  };
 };
 
 // A tab's × (desk.css .tab .x): 24px, a 12px icon, shown while the tab is hovered or selected.
@@ -135,6 +136,7 @@ export const render = ({ view, ui }) => {
 export const init = ({ cx }) => {
   startQuietTracker({ cx });
   startTaskWatch({ cx });
+  startChangesWatch({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
 };
 

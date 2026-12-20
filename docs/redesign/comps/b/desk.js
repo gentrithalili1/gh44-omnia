@@ -64,7 +64,8 @@
     // Sidebar layout (round 3, the user's choice, kept between visits): "sections" (Spaces, Agents · view,
     // Terminals, from ref-sidebar-sections.png) or "merged" (one tree of spaces, each with its teams and terminals)
     side: storedSide(),
-    lens: "week",
+    // By space first (r3-sectioned-view.png): the quietest Agents view, one tile per space header
+    lens: "spaces",
     mode: {},
     lastMode: "term",
     fold: { "sp:mods": true, "sec:spaces": true, closed: true },
@@ -78,6 +79,10 @@
     review: {},
     composer: null,
     reviewDraft: "",
+    // Files staged from the diff island, by path
+    staged: {},
+    // The tree's one Tab stop (role="tree"): the last focused item, found again after a re-render
+    treeStop: null,
     query: "",
     // Filter tokens in search (gap 7): the same { field, op, value } rules a view section holds
     tokens: [],
@@ -116,9 +121,10 @@
   const minutes = function (s) { const m = /^(\d+)([mh])$/.exec(s || ""); return m ? Number(m[1]) * (m[2] === "h" ? 60 : 1) : 0; };
   // Oldest wait first: the order of the attention line and ⌘⇧A
   const attention = function () { return O.needs().slice().sort(function (a, b) { return minutes(b.since) - minutes(a.since); }); };
+  // Neutral: the space's color lives in its tile and dot, so the chip stays quiet next to them
   function spaceChip(spaceId) {
     const sp = O.space(spaceId);
-    return sp ? '<span class="sp-chip" style="--c:var(--gh44-' + sp.color + ')">' + esc(shortSpace(sp)) + "</span>" : "";
+    return sp ? '<span class="sp-chip">' + esc(shortSpace(sp)) + "</span>" : "";
   }
   // A's space tile: a rounded square in the space's subtle color holding its dot
   function spaceTile(sp) {
@@ -252,9 +258,15 @@
   }
 
   // ---------- Motion ----------
+  // One transition at a time: a new one skips the running one, and a skipped one is not an error
+  let morphing = null;
   function morph(fn) {
     if (document.startViewTransition && !reduceMotion.matches) {
-      document.startViewTransition(function () { fn(); renderAll(); });
+      if (morphing) morphing.skipTransition();
+      const vt = document.startViewTransition(function () { fn(); renderAll(); });
+      morphing = vt;
+      vt.finished.catch(function () { /* skipped by the next one */ }).then(function () { if (morphing === vt) morphing = null; });
+      vt.ready.catch(function () { /* skipped before it started */ });
     } else { fn(); renderAll(); }
   }
 
@@ -406,8 +418,9 @@
         const disc = tree ? '<button class="disc" data-fold="' + fk + '" aria-expanded="' + !S.fold[fk] + '" aria-label="Fold the worktrees of ' + esc(sp.name) + '" tabindex="-1">' + ic("down") + "</button>" : "";
         const row = '<div class="rw">' + disc + '<button class="row space-row" data-space="' + sp.id + '" data-drop-space="' + sp.id + '" role="treeitem"' + (cur ? ' aria-current="true"' : "") +
           (tree ? ' aria-expanded="' + !S.fold[fk] + '"' : "") + ' title="' + esc(sp.name + " · " + sp.branch + " · " + O.countsLine(O.spaceCounts(sp.id))) + '">' +
-          spaceTile(sp) + '<span class="name">' + esc(sp.name) + "</span>" +
-          '<span class="tail">' + urgentGlyph(agents, false) + (behind ? '<span title="' + behind.behind + ' commits behind its base">↓' + behind.behind + "</span>" : "") + '<span class="count">' + agents.length + "</span></span></button></div>";
+          // As in the group heads: the count by the name, the state and ↓n on the right
+          spaceTile(sp) + '<span class="name">' + esc(sp.name) + '<span class="count">' + agents.length + "</span></span>" +
+          '<span class="tail">' + (behind ? '<span title="' + behind.behind + ' commits behind its base">↓' + behind.behind + "</span>" : "") + urgentGlyph(agents, false) + "</span></button></div>";
         if (!tree) return row;
         return '<div class="team">' + row + (S.fold[fk] ? "" : wts.map(function (w) {
           return '<div class="rw c"><button class="row child wt-row' + (w.cur ? " cur" : "") + '" data-space="' + sp.id + '" role="treeitem" title="' + esc(w.b + (w.cur ? " · checked out" : " · worktree")) + '">' + ic("branch") + '<span class="name">' + esc(w.b) + "</span></button></div>";
@@ -500,6 +513,12 @@
       return group({ fold: key, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"' + (rules ? ' title="' + esc(sec.name + " fills itself: " + said) + '"' : ""),
         after: rules ? '<span class="g-rule" aria-label="Fills itself: ' + esc(said) + '">' + ic("filter") + "</span>" : "", count: members.length, tail: urgentGlyph(members, !S.fold[key]), menu: "section:" + sec.id }, body, { cls: depth ? "sub" : "" });
     }
+    // A quick view holds one team or one space and the Agents header already names it: its rows show
+    // without a section header that would say the name a third time
+    if (v.temp && v.sections.length === 1) {
+      const only = roots.filter(function (a) { return cl[a.id] === v.sections[0].id; });
+      return only.map(function (r) { return teamBlock(r); }).join("") || '<div class="tree-empty">Nothing here right now.</div>';
+    }
     let html = v.sections.filter(function (s) { return !s.parentId; }).map(function (s) { return sectionHTML(s, 0); }).join("");
     const loose = roots.filter(function (a) { return !cl[a.id]; });
     // Views made from a filter or a quick view hide what is in no section, with one quiet line to show it
@@ -552,6 +571,7 @@
     return '<div class="tree-empty"><code>' + m[1] + ":</code> takes " + ok.map(function (x) { return "<code>" + esc(x) + "</code>"; }).join(" ") + ". Finish with a space.</div>";
   }
 
+  const TREE_ITEMS = ".sec-t, .grp-h, .row, .closed-row, .rest-row, .start-row";
   function renderTree() {
     const tree = $("#tree");
     const scroll = tree.scrollTop;
@@ -562,6 +582,11 @@
     else html = treeSections();
     tree.innerHTML = html;
     tree.scrollTop = scroll;
+    // role="tree": one Tab stop, arrow keys inside. The stop is the last focused item, else the open agent.
+    const items = $$(TREE_ITEMS, tree).filter(function (el) { return el.tagName === "BUTTON"; });
+    items.forEach(function (el) { el.tabIndex = -1; });
+    const stop = (focused && $(focused, tree)) || (S.treeStop && $(S.treeStop, tree)) || $('.row[aria-current="true"]', tree) || items[0];
+    if (stop) stop.tabIndex = 0;
     if (focused) { const el = $(focused, tree); if (el) el.focus({ preventScroll: true }); }
     const r = $("#tree .rename");
     if (r) { r.focus(); r.select(); }
@@ -591,9 +616,9 @@
     bar.hidden = ids.length < 2;
     if (bar.hidden) return;
     bar.innerHTML = '<span class="n">' + ids.length + " selected</span>" +
-      (merged() ? "" : '<button class="btn sm ghost" data-sel-act="move">' + ic("move") + "Move</button>") +
-      '<button class="btn sm ghost" data-sel-act="pin">' + ic("pin") + "Pin</button>" +
-      '<button class="btn sm ghost" data-sel-act="close">' + ic("x") + "Close</button>" +
+      (merged() ? "" : '<button class="btn sm ghost" data-sel-act="move">Move</button>') +
+      '<button class="btn sm ghost" data-sel-act="pin">Pin</button>' +
+      '<button class="btn sm ghost" data-sel-act="close">Close</button>' +
       '<span class="spacer"></span><button class="icon-btn sm" data-sel-act="clear" aria-label="Clear selection" title="Clear  esc">' + ic("x") + "</button>";
   }
 
@@ -653,9 +678,10 @@
       '<div class="tabs" role="tablist" aria-label="Open teams">' + tabs + "</div>" +
       '<button class="icon-btn add" id="tabNew" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button>" +
       '<span class="spacer"></span><div class="tools">' + layoutBtns + '<span class="sep"></span>' +
-      '<button class="icon-btn" data-right="overview" aria-pressed="' + (S.right === "overview") + '" aria-label="Overview' + (open ? ", " + open + " open" : "") + '" title="Overview  ⌘⇧O">' + ic("overview") + (open ? '<span class="badge">' + open + "</span>" : "") + "</button>" +
-      '<button class="icon-btn" data-right="changes" aria-pressed="' + (S.right === "changes") + '" aria-label="Changes' + (files ? ", " + files + " files" : "") + '" title="Changes  ⌘⇧D">' + ic("changes") + (files ? '<span class="badge plain">' + files + "</span>" : "") + "</button>" +
-      '<button class="icon-btn" data-right="factory" aria-pressed="' + (S.right === "factory") + '" aria-label="Factory, later" title="Factory · later">' + ic("factory") + "</button>" +
+      // Overview: an ochre dot when something waits on you; Changes: the file count after the icon.
+      // Factory stays hidden until it ships.
+      '<button class="icon-btn" data-right="overview" aria-pressed="' + (S.right === "overview") + '" aria-label="Overview' + (open ? ", " + open + " open" : "") + '" title="Overview' + (open ? " · " + open + " open" : "") + '  ⌘⇧O">' + ic("overview") + (open ? '<span class="dot-badge"></span>' : "") + "</button>" +
+      '<button class="icon-btn' + (files ? " with-n" : "") + '" data-right="changes" aria-pressed="' + (S.right === "changes") + '" aria-label="Changes' + (files ? ", " + files + " files" : "") + '" title="Changes  ⌘⇧D">' + ic("changes") + (files ? '<span class="n">' + files + "</span>" : "") + "</button>" +
       '<span class="sep"></span><button class="icon-btn" id="settingsBtn" aria-label="Settings" title="Settings  ⌘,">' + ic("sliders") + "</button></div>";
   }
 
@@ -716,27 +742,30 @@
     const lines = diffLines(f);
     const pending = S.review[a.id] || [];
     const comp = S.composer && S.composer.path === f.path ? S.composer : null;
+    // Each line: an old and a new line number in the gutter (the + to comment sits over it), then the text
     const body = lines.map(function (r, i) {
       if (r.kind === "hunk") return '<div class="hunk">' + esc(r.text) + "</div>";
       const here = pending.filter(function (c) { return c.path === f.path && c.line === i; });
-      return '<div class="dl' + (here.length || (comp && comp.line === i) ? " has-c" : "") + '" data-dl="' + i + '" data-label="' + esc(r.label) + '">' +
+      return '<div class="dl ' + r.kind + (here.length || (comp && comp.line === i) ? " has-c" : "") + '" data-dl="' + i + '" data-label="' + esc(r.label) + '">' +
+        '<span class="gut" aria-hidden="true"><span>' + (r.o || "") + "</span><span>" + (r.n || "") + "</span></span>" +
         '<button class="dl-c" data-cl="' + i + '" aria-label="Comment on ' + esc(r.label) + '" title="Comment on ' + esc(r.label) + '">' + ic("plus") + "</button>" +
         '<span class="ln ' + r.kind + '">' + esc(r.text) + "</span></div>" +
         here.map(function (c) {
-          return '<div class="rc"><div class="rc-h"><b>You</b><span>' + esc(r.label) + '</span><span class="spacer"></span><button class="icon-btn sm" data-rc-del="' + c.id + '" aria-label="Delete this comment" title="Delete">' + ic("x") + "</button></div>" +
+          return '<div class="rc"><div class="rc-h"><span>' + esc(r.label) + '</span><span class="spacer"></span><button class="icon-btn sm" data-rc-del="' + c.id + '" aria-label="Delete the comment on ' + esc(r.label) + '" title="Delete">' + ic("x") + "</button></div>" +
             '<div class="rc-t">' + esc(c.text) + "</div></div>";
         }).join("") +
-        (comp && comp.line === i ? '<div class="rc rc-new"><textarea data-rc-text rows="2" placeholder="Comment on ' + esc(r.label) + '" aria-label="Comment on ' + esc(r.label) + '">' + esc(S.reviewDraft) + "</textarea>" +
+        (comp && comp.line === i ? '<div class="rc rc-new"><div class="rc-h"><span>' + esc(r.label) + '</span></div><textarea data-rc-text rows="2" placeholder="Comment on ' + esc(r.label) + '" aria-label="Comment on ' + esc(r.label) + '">' + esc(S.reviewDraft) + "</textarea>" +
           '<div class="rc-act"><button class="btn sm ghost" data-rc-cancel>Cancel</button><button class="btn sm primary" data-rc-add>Add comment</button></div></div>' : "");
     }).join("");
     const files = pending.reduce(function (out, c) { if (out.indexOf(c.path) < 0) out.push(c.path); return out; }, []);
     // The review bar shows once a comment exists: Submit sends every comment to the author as one message
     const bar = pending.length ? '<div class="rv-bar"><span>' + (pending.length === 1 ? "1 comment" : pending.length + " comments") + (files.length > 1 ? " on " + files.length + " files" : "") + " for " + esc(O.label(a)) + "</span>" +
-      '<span class="spacer"></span><button class="btn sm ghost" data-rv-discard>Discard</button><button class="btn sm primary" data-rv-submit="' + a.id + '">Submit review</button></div>' : "";
+      '<span class="spacer"></span><button class="btn sm ghost" data-rv-discard>Discard comments</button><button class="btn sm primary" data-rv-submit="' + a.id + '">Submit review</button></div>' : "";
+    const staged = !!S.staged[f.path];
     return '<section class="isl main-isl is-focus diff-isl" style="view-transition-name:v-diff" aria-label="Diff of ' + esc(f.path) + '">' +
       '<header class="isl-head">' + ic("changes") + '<span class="title">' + esc(f.path) + "</span>" +
       '<span class="ctx">by <button data-open="' + a.id + '">' + esc(O.label(a)) + '</button> · <span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span>" +
-      '<span class="spacer"></span><button class="btn" data-stage-file>Stage</button><button class="btn ghost" data-discard-file>Discard</button>' +
+      '<span class="spacer"></span><button class="btn" data-stage-file aria-pressed="' + staged + '">' + (staged ? "Unstage" : "Stage") + '</button><button class="btn ghost" data-discard-file>Discard file</button>' +
       '<button class="icon-btn" data-close-diff aria-label="Close diff" title="Close diff  esc">' + ic("x") + "</button></header>" +
       '<div class="diff" data-author="' + a.id + '" data-path="' + esc(f.path) + '">' + body + "</div>" + bar + "</section>";
   }
@@ -753,10 +782,11 @@
         if (m) { oldN = Number(m[1]); newN = Number(m[2]); }
         return { kind: "hunk", text: r[1] };
       }
-      let label;
-      if (r[0] === "del") { label = "removed line " + oldN; oldN += 1; }
-      else { label = "line " + newN; newN += 1; if (r[0] === "ctx") oldN += 1; }
-      return { kind: r[0], text: r[1], label: label };
+      const row = { kind: r[0], text: r[1] };
+      if (r[0] !== "add") { row.o = oldN; oldN += 1; }
+      if (r[0] !== "del") { row.n = newN; newN += 1; }
+      row.label = r[0] === "del" ? "removed line " + row.o : "line " + row.n;
+      return row;
     });
   }
 
@@ -782,6 +812,33 @@
     const author = box.dataset.author;
     (S.review[author] = S.review[author] || []).push({ id: uid("c"), path: S.composer.path, line: S.composer.line, label: S.composer.label, text: text });
     closeComposer();
+    renderRight();
+  }
+  // Discard file throws away the file's changes; Undo puts the file, its comments and the diff back
+  function discardFile() {
+    const t = tab();
+    const hit = t && t.diff ? findFile(t) : null;
+    if (!hit) return;
+    const g = hit.group;
+    const f = hit.file;
+    const at = g.files.indexOf(f);
+    const author = g.agent;
+    const kept = (S.review[author] || []).filter(function (c) { return c.path === f.path; });
+    const wasStaged = !!S.staged[f.path];
+    g.files.splice(at, 1);
+    if (S.review[author]) {
+      S.review[author] = S.review[author].filter(function (c) { return c.path !== f.path; });
+      if (!S.review[author].length) delete S.review[author];
+    }
+    if (S.composer && S.composer.path === f.path) S.composer = null;
+    delete S.staged[f.path];
+    morph(function () { t.diff = null; });
+    toast("Discarded the changes in " + f.path.split("/").pop() + ".", function () {
+      g.files.splice(at, 0, f);
+      if (kept.length) S.review[author] = (S.review[author] || []).concat(kept);
+      if (wasStaged) S.staged[f.path] = true;
+      t.diff = { path: f.path };
+    });
   }
   function submitReview(author) {
     const list = S.review[author] || [];
@@ -814,9 +871,8 @@
     const sp = D.spaces.map(function (s) { return opt(s.id, s.name, S.nw.space); }).join("");
     const branch = (O.space(S.nw.space) || {}).branch;
     $("#nwDlg").innerHTML =
-      '<div class="dlg-h"><b>New work</b><span>Describe it, pick where, press ↵.</span><span class="spacer"></span><button class="icon-btn sm" data-dlg-close aria-label="Close new work" title="Close  esc">' + ic("x") + "</button></div>" +
+      '<div class="dlg-h"><b>New work</b><span class="spacer"></span><button class="icon-btn sm" data-dlg-close aria-label="Close new work" title="Close  esc">' + ic("x") + "</button></div>" +
       '<textarea id="nwText" rows="3" placeholder="Fix the #171 review comments in the layout recipe" aria-label="Describe the work">' + esc(S.nwDraft) + "</textarea>" +
-      '<div class="nw-hints"><span><b>/</b> skill</span><span><b>@</b> file</span><span><b>#171</b> or a link stays text in the prompt</span></div>' +
       '<div class="nw-sentence">Start in <select class="field" id="nwSpace" aria-label="Space">' + sp + "</select> on " +
       '<select class="field" id="nwCheckout" aria-label="Checkout">' + opt("new", "+ new worktree", S.nw.checkout) + opt("current", branch + " (current)", S.nw.checkout) + "</select> as " +
       '<select class="field" id="nwType" aria-label="Type">' + opt("agent", "an agent", S.nw.type) + opt("lead", "a lead", S.nw.type) + (lead ? opt("child", "a child of " + lead.name, S.nw.type) : "") + "</select> on " +
@@ -942,24 +998,27 @@
     const files = groups.reduce(function (n, g) { return n + g.files.length; }, 0);
     const ready = groups.filter(function (g) { return g.status === "ready"; }).length;
     const ST = { ready: "Ready for review", working: "In progress", committed: "Committed" };
-    return '<p class="ch-sum">' + files + " files from " + groups.length + " agents" + (ready ? " · " + ready + " ready for review" : "") + ". Select a file to open its diff on the desk.</p>" +
+    return '<p class="ch-sum">' + files + " files from " + groups.length + " agents" + (ready ? " · " + ready + " ready for review" : "") + "</p>" +
       groups.map(function (g) {
         const a = O.agent(g.agent);
-        return '<div class="cg"><div class="cg-h">' + O.glyphFor(a) + '<button class="who" data-owner="' + a.id + '">' + esc(O.label(a)) + '</button><span class="st ' + g.status + '">' + ST[g.status] + (g.commit ? ' <span class="mono">' + esc(g.commit) + "</span>" : "") + "</span></div>" +
+        // Review comments not sent yet: a count on the author and on each file that holds some
+        const pending = S.review[a.id] || [];
+        const onFile = function (p) { return pending.filter(function (c) { return c.path === p; }).length; };
+        return '<div class="cg"><div class="cg-h">' + O.glyphFor(a) + '<button class="who" data-owner="' + a.id + '">' + esc(O.label(a)) + "</button>" +
+          (pending.length ? '<span class="pend">' + pending.length + " pending</span>" : "") +
+          '<span class="st ' + g.status + '">' + ST[g.status] + (g.commit ? ' <span class="mono">' + esc(g.commit) + "</span>" : "") + "</span></div>" +
           g.files.map(function (f) {
             const cur = t && t.diff && t.diff.path === f.path;
             const parts = f.path.split("/");
             const name = parts.pop();
-            return '<button class="file" data-file="' + esc(f.path) + '"' + (cur ? ' aria-current="true"' : "") + "><span>" + (parts.length ? '<span class="dir">' + esc(parts.join("/")) + "/</span>" : "") + esc(name) + '</span><span class="nums"><span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span></button>";
+            const n = onFile(f.path);
+            return '<button class="file" data-file="' + esc(f.path) + '"' + (cur ? ' aria-current="true"' : "") + (n ? ' aria-description="' + n + (n === 1 ? " comment" : " comments") + ' not sent"' : "") + "><span>" + (parts.length ? '<span class="dir">' + esc(parts.join("/")) + "/</span>" : "") + esc(name) + "</span>" +
+              '<span class="nums">' + (n ? '<span class="pend" title="' + n + (n === 1 ? " comment" : " comments") + ' not sent">' + ic("note") + n + "</span>" : "") +
+              '<span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span></button>";
           }).join("") +
           (g.status === "ready" ? '<div class="cg-act"><button class="btn primary" data-pr="' + a.id + '">Ask for a PR</button><button class="btn ghost" data-owner="' + a.id + '">Open agent</button></div>' : "") +
           "</div>";
       }).join("");
-  }
-
-  function factoryHTML() {
-    return '<div class="empty"><b>Factory · later</b>Paste a list of tickets and Omnia runs them as a pipeline: Backlog, Ready, In progress, Needs you, Done. ' +
-      "Each running ticket is a team like any other: it opens as a tab on the desk, its gates arrive in Needs you, and this island shows the pipeline. Nothing to run yet.</div>";
   }
 
   function renderRight() {
@@ -969,9 +1028,9 @@
     r.removeAttribute("aria-hidden");
     const t = tab();
     const root = t && t.kind === "team" ? O.agent(t.root) : null;
-    const NAME = { overview: "Overview", changes: "Changes", factory: "Factory" };
+    const NAME = { overview: "Overview", changes: "Changes" };
     const scroll = $(".right-body", r) ? $(".right-body", r).scrollTop : 0;
-    const body = S.right === "overview" ? overviewHTML(root) : S.right === "changes" ? changesHTML(root, t) : factoryHTML();
+    const body = S.right === "changes" ? changesHTML(root, t) : overviewHTML(root);
     const detailsOpen = $("details.activity", r) && $("details.activity", r).open;
     r.innerHTML = '<header class="isl-head"><span class="title">' + NAME[S.right] + "</span>" + (root ? '<span class="ctx">' + esc(root.name) + "</span>" : "") +
       '<span class="spacer"></span><button class="icon-btn" data-right="' + S.right + '" aria-label="Close ' + NAME[S.right] + '" title="Close">' + ic("x") + "</button></header>" +
@@ -989,8 +1048,7 @@
     $("#status").innerHTML =
       '<span class="it"><span class="dot" style="background:var(--o-done)"></span>' + (sp && sp.machine !== "local" ? esc(sp.machine) : "This computer") + "</span>" +
       (sp ? '<span class="it">' + ic("branch") + '<span class="mono">' + esc(sp.name) + " · " + esc(sp.branch) + "</span></span>" : "") +
-      '<span class="it">' + D.agents.length + " agents · " + working + " working</span>" +
-      '<span class="spacer"></span><span class="it synthetic">Synthetic data</span>';
+      '<span class="it">' + D.agents.length + " agents · " + working + " working</span>";
   }
 
   // ---------- Menus: one popover, keyboard friendly ----------
@@ -1342,9 +1400,18 @@
     function row(l, dsc, ctl) { return '<div class="set-row"><div><div class="l">' + l + "</div>" + (dsc ? '<div class="d">' + dsc + "</div>" : "") + "</div>" + ctl + "</div>"; }
     const NAV = [["general", "General"], ["desk", "Desk"], ["sidebar", "Sidebar"], ["newwork", "New work"], ["terminal", "Terminal and clean"], ["keyboard", "Keyboard"], ["appearance", "Appearance"]];
     const cur = S.settingsTab || "desk";
+    const curName = NAV.find(function (n) { return n[0] === cur; })[1];
+    // Open already: swap only the pane, so the nav button keeps keyboard focus
+    const pane = d.open && $(".set section", d);
+    if (pane) {
+      $$(".set nav [data-set-tab]", d).forEach(function (b) { b.setAttribute("aria-current", String(b.dataset.setTab === cur)); });
+      pane.innerHTML = sections[cur];
+      pane.setAttribute("aria-label", curName);
+      return;
+    }
     d.innerHTML = '<div class="dlg-h"><b>Settings</b><span>Saved as you change them</span><span class="spacer"></span><button class="icon-btn" data-dlg-close aria-label="Close settings">' + ic("x") + "</button></div>" +
       '<div class="set"><nav aria-label="Settings sections">' + NAV.map(function (n) { return '<button data-set-tab="' + n[0] + '" aria-current="' + (cur === n[0]) + '">' + n[1] + "</button>"; }).join("") +
-      "<button disabled>Factory · later</button></nav><section>" + sections[cur] + "</section></div>";
+      '</nav><section aria-label="' + curName + '">' + sections[cur] + "</section></div>";
     if (!d.open) d.showModal();
   }
 
@@ -1850,7 +1917,7 @@
         const i = list.findIndex(function (c) { return c.id === el.dataset.rcDel; });
         if (i >= 0) list.splice(i, 1);
         if (!list.length) delete S.review[box.dataset.author];
-        renderCanvas();
+        renderCanvas(); renderRight();
         return;
       }
       if ((el = q("[data-rv-submit]"))) { submitReview(el.dataset.rvSubmit); return; }
@@ -1858,14 +1925,21 @@
         const author = $(".diff-isl .diff").dataset.author;
         const prev = S.review[author];
         delete S.review[author]; S.composer = null;
-        renderCanvas();
-        toast("Discarded the review.", function () { S.review[author] = prev; });
+        renderCanvas(); renderRight();
+        toast("Discarded " + (prev.length === 1 ? "1 comment" : prev.length + " comments") + ".", function () { S.review[author] = prev; });
         return;
       }
       if ((el = q(".diff-isl .dl")) && !q(".rc") && !String(window.getSelection() || "")) { openComposer(Number(el.dataset.dl), el.dataset.label); return; }
       if ((el = q("[data-close-diff]"))) { const tb = tab(); morph(function () { tb.diff = null; }); return; }
-      if ((el = q("[data-stage-file]"))) { toast("Staged " + tab().diff.path + ".", function () {}); return; }
-      if ((el = q("[data-discard-file]"))) { const p = tab().diff.path; toast("Discarded changes in " + p + ".", function () {}); return; }
+      if ((el = q("[data-stage-file]"))) {
+        const p = tab().diff.path;
+        const was = !!S.staged[p];
+        if (was) delete S.staged[p]; else S.staged[p] = true;
+        renderCanvas();
+        toast((was ? "Unstaged " : "Staged ") + p + ".", function () { if (was) S.staged[p] = true; else delete S.staged[p]; });
+        return;
+      }
+      if ((el = q("[data-discard-file]"))) { discardFile(); return; }
       if ((el = q("[data-pr]"))) { O.send(el.dataset.pr, "/gh44-create-pr"); toast("Sent /gh44-create-pr to " + O.label(O.agent(el.dataset.pr)) + "."); return; }
       if ((el = q("[data-rail]"))) { S.collapsed = false; renderSide(); if (el.dataset.rail === "search") $("#search").focus(); else newWork(); return; }
       if ((el = q("[data-rail-space]"))) { openSpace(el.dataset.railSpace); return; }
@@ -2118,8 +2192,8 @@
     function treeKey(e) {
       const t = e.target;
       if (t.matches("input")) return;
-      const items = $$("#tree .sec-t, #tree .grp-h, #tree .row, #tree .closed-row");
-      const i = items.indexOf(t.closest(".sec-t, .grp-h, .row, .closed-row"));
+      const items = $$(TREE_ITEMS, $("#tree")).filter(function (el) { return el.tagName === "BUTTON"; });
+      const i = items.indexOf(t.closest(TREE_ITEMS));
       if (i < 0) return;
       const cur = items[i];
       const id = cur.dataset.open;
@@ -2175,6 +2249,14 @@
         treeKey(e);
       }
     }, true);
+    // The Tab stop follows focus, so Tab back into the tree lands where you left it
+    $("#tree").addEventListener("focusin", function (e) {
+      const it = e.target.closest && e.target.closest(TREE_ITEMS);
+      if (!it || it.tagName !== "BUTTON") return;
+      $$(TREE_ITEMS, this).forEach(function (el) { if (el !== it) el.tabIndex = -1; });
+      it.tabIndex = 0;
+      S.treeStop = focusKey(it);
+    });
     // Leaving a rename field keeps the new name
     $("#tree").addEventListener("focusout", function (e) {
       if (e.target.dataset && e.target.dataset.rename && S.renaming) finishRename(e.target, true);

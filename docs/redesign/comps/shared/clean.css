@@ -27,8 +27,9 @@
 .tc-reply .body em { font-style: italic; color: var(--gh44-fg-muted); }
 .tc-reply .body code { color: var(--gh44-sky); }
 .tc-reply .body ul { list-style: none; margin: 0 0 var(--s4); padding: 0; }
-.tc-reply .body li { display: grid; grid-template-columns: 2ch 1fr; }
-.tc-reply .body li::before { content: "-"; color: var(--gh44-fg-subtle); }
+/* Block, not grid: a grid makes every text, strong and code piece its own cell, one word per line */
+.tc-reply .body li { display: block; position: relative; padding-left: 2ch; }
+.tc-reply .body li::before { content: "-"; position: absolute; left: 0; color: var(--gh44-fg-subtle); }
 
 .tc-report {
   display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch; align-items: start;

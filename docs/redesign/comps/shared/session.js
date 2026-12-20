@@ -156,7 +156,9 @@
       O.emit();
       setTimeout(function () {
         for (let i = s.length - 1; i >= 0; i -= 1) if (s[i].k === "status") s.splice(i, 1);
-        s.push({ k: "say", text: "Got it. Continuing with that: **" + text.slice(0, 60) + (text.length > 60 ? "…" : "") + "**" });
+        // Quote the first line only: bold markup must not span lines, or it renders as raw **
+        const first = text.split("\n")[0].replace(/[:\s]+$/, "");
+        s.push({ k: "say", text: "Got it. Continuing with that: **" + first.slice(0, 60) + (first.length > 60 ? "…" : "") + "**" });
         if (a) { a.state = "idle"; a.note = "Turn ended"; }
         O.emit();
       }, 1400);

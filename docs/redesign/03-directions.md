@@ -406,7 +406,7 @@ The sidebar stays the map (spaces, agents, terminals, views, drag and drop), one
 │ + New work          ⌘⇧N  │ │ ! 2 · clean-view  child of Omnia…  [Term│Clean] ⤢ │ │ Overview           × │ │
 │                          │ ├──────────────────────────────────────────────────┤ ├──────────────────────┤ │
 │ › Spaces                 │ │ ▌❯ Spike clean mode: render the transcript…      │ │ Omnia redesign       │ │
-│ ⌄ Agents · This week   ☰ │ │  ● I'll read the session id from the revive…     │ │ Decide Omnia's…      │ │
+│ ⌄ Agents · By space    ☰ │ │  ● I'll read the session id from the revive…     │ │ Decide Omnia's…      │ │
 │ ⌄ ● Omnia v2           6 │ │  ● The parser already splits prompt, reply…      │ │ ▬▬▬▬▬▬▬ 2 of 7 steps │ │
 │ ⌄ ◌ Omnia redesign [omnia]│ │ ┌ ! 2 · clean-view wants to run Bash ─────────┐  │ │ Plan 7               │ │
 │   ├ ✓ 1 · audit •        │ │ │ python3 …/readview.py --session 7f3e2c1a …  │  │ │ ✓ Audit the current… │ │
@@ -418,13 +418,13 @@ The sidebar stays the map (spaces, agents, terminals, views, drag and drop), one
 │ ⌄ ● Theme              3 │ │◌ Omnia re…││✓ 1 · audit││◌ 3 · task…││◌ 4 · dir… │ │ Blockers 0           │ │  live tiles
 │ ⌄ ● Chores             2 │ │ waiting…  ││ Committed…││ ✔ step up…││ Wrote 412…│ │ Next · Decided 3     │ │
 │ › Recently closed      2 │ ╰───────────╯╰───────────╯╰───────────╯╰───────────╯ ╰──────────────────────╯ │
-│ ⌄ Terminals · By space   │ ▭ This computer  ⎇ gh44-omnia · omnia-v2  12 agents · 6 working  Synthetic   │  status bar
+│ ⌄ Terminals · By space   │ ▭ This computer  ⎇ gh44-omnia · omnia-v2  12 agents · 6 working             │  status bar
 └──────────────────────────┴──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Chrome vs islands.** As in A: sidebar, tab row and status bar on `bg-subtle`; islands on `bg` with a subtle border, `r-lg` corners and 8px gaps. The stage island has the lavender focus line; tiles that need you get an ochre border, blocked tiles a red one.
-- **Tab row.** Left: one tab per open team (glyph is the team's worst state, then the lead's name and child count), `+` for New work. Right: the three layout buttons (Stage, Grid, Focus), a separator, the icon tabs Overview (badge: open decisions), Changes (badge: files), Factory (later), a separator, Settings.
-- **Sidebar head.** The layout switch (Sections or Merged, 4.5) and the panel icon, or `⌘B`. Collapsed, the sidebar becomes a 56px rail: search, New work, one tile per space in A's space-tile style with its most urgent state as a badge.
+- **Tab row.** Left: one tab per open team (glyph is the team's worst state, then the lead's name and child count), `+` for New work. Right: the three layout buttons (Stage, Grid, Focus), a separator, the icon tabs Overview (a 6px ochre dot, clear of the icon, when a decision or blocker is open) and Changes (the file count after the icon), a separator, Settings. Factory stays hidden until it ships (4.13).
+- **Sidebar head.** The layout switch (Sections or Merged, 4.5) and the panel icon, or `⌘B`. Collapsed, the sidebar becomes a 56px rail: search, New work, one tile per space in A's space-tile style with its most urgent state as a badge. At 36px the rail tile carries the space's first two letters in place of the dot, so spaces of one color stay apart.
 - **Status bar** keeps only machine, branch and counts; round 2 removed the needs-you pill and the shortcut hints.
 - **Tiles are tails, not terminals.** A tile shows the member's header, a one-line note and its last ten lines, refreshed on hc events. Only the stage is a real terminal block, so B needs no more live terminal blocks than A.
 
@@ -479,7 +479,7 @@ Two levels, the sidebar for finding and the tabs for working:
 Two layouts, the user's choice (round 3). One quiet two-icon switch in the sidebar head picks it (also Settings › Sidebar), and it is kept between visits (the comp keeps it in `localStorage`; Omnia would keep it in its settings). **Sections** is the default:
 
 - **Spaces** (folded by default), with A's icons: a machine row with a laptop or server icon (`mini` over ssh, with an online dot), its spaces as A's space tile (a rounded square in the space's subtle color holding its dot), the most urgent state, `↓n` when the base moved, and the agent count. A space with more than one worktree lists them under it on tree lines with A's branch icon. A space row opens its tab, or its first team.
-- **Agents · <view>** with the view menu (☰, or `⌥1` to `⌥9`): **By space**, **By status**, then custom views, **New view…**, **Edit view…**. Space groups use the space tile, custom sections their color dot; the count sits by the name and the state on the right, as in A. Leads carry their numbered children on tree lines; a space chip sits on the right of each lead in views that mix spaces; elapsed time shows only on rows that wait, in ochre or red. A custom view ends with **Unsorted**; every view ends with a folded **Recently closed**. A **Pinned** group sits on top when something is pinned.
+- **Agents · <view>** with the view menu (☰, or `⌥1` to `⌥9`): **By space** (the default, the quietest view), **By status**, then custom views, **New view…**, **Edit view…**. Space groups use the space tile, custom sections their color dot; the count sits by the name and the state on the right, as in A, on Spaces rows too. Pointing at a group head keeps its state: the state steps left and `⋯` takes the corner. Leads carry their numbered children on tree lines; a neutral space chip (like the port chip, no space color) sits on the right of each lead in views that mix spaces; a quick view shows its team or space without a section header, since the Agents header names it; elapsed time shows only on rows that wait, in ochre or red. A custom view ends with **Unsorted**; every view ends with a folded **Recently closed**. A **Pinned** group sits on top when something is pinned.
 - **Terminals · By space**: plain terminals grouped by space, the port as a chip.
 
 **Merged**: one tree of spaces, each holding its teams (leads with their children) and then its terminals, with Pinned on top and Recently closed at the end. Views live in Sections, so Merged has no view menu, no Save as view, no Quick view and no Move to section; search and filter chips work the same.
@@ -493,10 +493,10 @@ Round 2 adds the five recommended items of `04-sidebar-ideas.md`:
 | ★1 | Attention line | Removed in round 3: the Agents section already shows who needs you. `⌘⇧A` stays and walks the waits oldest first |
 | ★2 | Row actions | `⋯` on hover, right-click or `⇧F10`: Open, Rename (`F2`, inline), New child (leads), Move to section, Pin, Copy session id, Stop, Close (a lead closes its team). Terminals: Open, Open localhost, Restart, Stop. Group headers: Close done (n), Mark all seen, Edit view, New work in this space |
 | ★3 | Not seen | A lavender dot on agents that finished or replied since they were last on the stage; putting one on the stage clears it. By status gets a "Done, not seen" group |
-| ★4 | Keyboard tree | `↑` `↓` move, `←` `→` fold and go to the parent, `Home` `End`, `↵` opens, `Space` selects, `⌥↑` `⌥↓` move a team to the section above or below, letters and digits jump by name |
-| ★5 | Multi-select | `⌘`-click and `⇧`-click; a bar above the footer offers Move, Pin, Close; `esc` clears |
+| ★4 | Keyboard tree | One Tab stop for the whole tree (`role="tree"`, roving tabindex: the last focused row, else the open agent); inside it `↑` `↓` move, `←` `→` fold and go to the parent, `Home` `End`, `↵` opens, `Space` selects, `⌥↑` `⌥↓` move a team to the section above or below, letters and digits jump by name |
+| ★5 | Multi-select | `⌘`-click and `⇧`-click; a bar under the tree offers Move, Pin, Close as text buttons and a clear `×`; `esc` clears |
 
-Closing, moving, pinning and renaming each show a toast with Undo.
+Closing, moving, pinning and renaming each show a toast with Undo. The toast sits bottom-left over the status bar, clear of the tiles and their Allow and Deny.
 
 - **Custom views.** The view editor sets a name and sections: color (click the dot to cycle), indent and outdent to nest (3 levels), delete (its agents go to Unsorted), add section. Stored in the hc doc `omnia.views` (the comp keeps it in memory).
 - **Faster ways to make a view** (section 2 of `04-sidebar-ideas.md`, plus its gap 7). The editor stays for fine edits; these four make the first step cheaper:
@@ -569,9 +569,9 @@ The first icon tab opens the right island for the active **tab's** team, so movi
 
 ### 4.10 Changes in B
 
-The second icon tab lists the team's files grouped by agent, with a status per agent (In progress, Ready for review, Committed) and "Ask for a PR". Selecting a file puts its **diff on the stage** as an island with Stage and Discard. The whole team, the author included, moves to the tiles, so you review the diff while watching the author work. `esc` or clicking a tile returns the stage.
+The second icon tab lists the team's files grouped by agent, with a status per agent (In progress, Ready for review, Committed) and "Ask for a PR". Selecting a file puts its **diff on the stage** as an island with **Stage** (it toggles to Unstage) and **Discard file**, which throws away the file's changes with an Undo that brings back the file, its pending comments and the diff. Each line shows its old and new line number in a mono gutter, so a comment on "line 5" can be checked. The whole team, the author included, moves to the tiles, so you review the diff while watching the author work. `esc` or clicking a tile returns the stage.
 
-**Review comments (round 3).** Click a line (or its `+` in the gutter, also reachable with Tab) to open a comment box under it; `↵` adds the comment, `⇧↵` breaks the line, `esc` cancels. Add as many as you like, on any file by the same author; each shows under its line with Delete. Once one exists, a bar at the foot of the diff says "3 comments on 2 files for 3 · task-doc" with Discard and **Submit review**. Submit sends them to that author as one message (`hc send`), each as `path, line n: comment`, removed lines as `removed line n`. Comments wait while you switch files or close the diff, until you submit or discard. This replaces round 2's single comment field.
+**Review comments (round 3).** Click a line (or its `+` in the gutter, also reachable with Tab) to open a comment box under it; `↵` adds the comment, `⇧↵` breaks the line, `esc` cancels. Add as many as you like, on any file by the same author; each shows under its line as a note (a lavender rule on a quiet tint, "line n", Delete), not a card, and the composer is a borderless field in the same note. Once one exists, a bar at the foot of the diff says "3 comments on 2 files for 3 · task-doc" with **Discard comments** (with Undo) and **Submit review**. Until you submit, Changes shows "n pending" on the author and a count on each file that holds comments. Submit sends them to that author as one message (`hc send`), each as `path, line n: comment`, removed lines as `removed line n`. Comments wait while you switch files or close the diff, until you submit or discard. This replaces round 2's single comment field.
 
 ### 4.11 Attention line
 
@@ -579,11 +579,11 @@ Removed in round 3. Who needs you is in the rows (glyph and wait time), on a fol
 
 ### 4.12 Settings in B
 
-The icon at the far right, or `⌘,`, opens a sectioned overlay like A's: General (start mode), Desk (layout for new tabs), Sidebar (Sections or Merged, peek on hover, not seen dots), New work, Terminal and clean (child reports in clean mode), Keyboard, Appearance (theme), Factory (later).
+The icon at the far right, or `⌘,`, opens a sectioned overlay like A's: General (start mode), Desk (layout for new tabs), Sidebar (Sections or Merged, peek on hover, not seen dots), New work, Terminal and clean (child reports in clean mode), Keyboard, Appearance (theme). Choosing a section swaps only the pane, so keyboard focus stays on the section you picked.
 
 ### 4.13 Factory room in B
 
-The Factory icon tab (later) opens the pipeline in the right island. A ticket that runs is a team like any other: it opens as a tab, its agents become tiles, and its gates show as needs-you rows in the sidebar. A pipeline view could use the Grid layout to show one tile per running ticket.
+Hidden in the comp until it ships (no icon tab, no Settings section). Once it ships, a Factory icon tab opens the pipeline in the right island. A ticket that runs is a team like any other: it opens as a tab, its agents become tiles, and its gates show as needs-you rows in the sidebar. A pipeline view could use the Grid layout to show one tile per running ticket.
 
 ### 4.14 Keyboard model in B
 
@@ -631,14 +631,21 @@ Round 2 unified sizes and states across the sidebar, tabs, islands, menus, dialo
 
 | Token | Value | Used by |
 |---|---|---|
-| `--head-h` | 40px | Sidebar top, tab row, island heads |
+| `--head-h` | 40px | Sidebar top, tab row, island heads, dialog heads |
 | `--row-h` | 28px | Every list row: sidebar rows and group headers, section headers, menu items, settings nav, changed files, closed rows |
-| `--ctl-h` | 28px | Buttons, tabs, search, New work, fields (selects and text inputs share one style) |
-| `--ctl-h-sm` | 24px | Buttons inside rows, tiles, island heads, toasts, dialog close |
+| `--ctl-h` | 28px | Buttons, tabs, search, New work, fields (selects and text inputs share one style), segmented controls (outside), the toast |
+| `--ctl-h-sm` | 24px | Every small control: buttons inside rows, tiles and island heads, row and group `⋯`, tab `×`, the search filter button, comment Delete, dialog close, segmented control buttons (Sections / Merged, Terminal / Clean), inline rename and view-name fields, switches (40 × 24) |
+| Tags | 18px | Reason tags, the Lead mark, space and port chips: labels, not controls |
 | Icons | 16 / 14 / 12px | 16 in tab row buttons, 14 in rows, menus and small buttons, 12 for chevrons |
 | Gutter | 8px | Sidebar, menus, popovers; 16px inside islands and dialogs |
 
-States are the same everywhere: hover `surface-hover`, selected `surface-active`, multi-selected `lavender-subtle`, keyboard focus a 2px lavender ring drawn inside the item so scroll areas never clip it, the active island a lavender border. Noise removed: the hint line under every input, the shortcut hints and needs-you pill in the status bar, the peek footer text, the queue explanation line, the full search placeholder.
+States are the same everywhere: hover `surface-hover`, selected `surface-active`, multi-selected `lavender-subtle`, keyboard focus a 2px lavender ring drawn inside the item so scroll areas never clip it, the active island a lavender border. Noise removed: the hint line under every input, the shortcut hints and needs-you pill in the status bar, the peek footer text, the queue explanation line, the full search placeholder; after the round 3 review also the New work subtitle and hint row, the "Select a file" line in Changes and "Synthetic data" in the status bar.
+
+**Contrast (round 3 review).** Small text reaches 4.5:1 in both themes, using gh44 values only:
+
+- Secondary text steps up one level where `fg-subtle` falls short: `fg-muted` in dialogs, menus, the peek head and on hovered rows. On a selected row (`surface-active`) secondary text is `fg-muted` in dark and `fg` in light (`--o-on-active`).
+- State text has its own variants for wait times, reason tags and state headers: `--o-needs-text` is ochre in dark and ochre mixed 60% with `fg` in light; `--o-blocked-text` is red mixed 70% with `fg` in both. Glyphs, borders and dots keep the plain state colors.
+- The Lead mark uses `fg` on `surface-active`.
 
 ### 4.18 Round 3 decisions
 
@@ -654,6 +661,8 @@ Round 3 was the last polish before implementation; no new visual language, only 
 | 6 | Icons from A | Space tile in every space header, Spaces row and rail tile; custom sections keep their color dot because a section is not a space; laptop and server for machines; branch icon for worktrees; A's pencil and trash |
 | 7 | Collapsed state | The rule applies to every agent group, not only spaces; the count moves next to the name, the state to the right |
 | 8 | Indentation | 18px so a lead's twisty sits under the header's tile; children keep their tree-line step |
+
+The round 3 design review (`feedback/round-3-review.md`, 29/40) agreed with all eight and asked for 15 fixes, all applied: clean-mode lists render one item per line (shared `clean.css`, so A gets it too); the diff gains a line-number gutter and honest Stage, Discard file and Discard comments; comments are notes, not cards; Changes counts pending comments; light-theme contrast (above); By space is the default with neutral chips; every small control is 24 and dialog heads 40; Spaces rows put the count by the name; the selection bar fits; Settings keeps focus; the toast moved over the status bar; tab row signals no longer sit on their icons and Factory is hidden; the leftover copy is gone and a reply that quotes a multi-line message no longer shows raw `**`; and quick transitions skip cleanly. From its "left out" list: the tree is one Tab stop, and a group head keeps its state on hover. Decisions taken there: By space default with neutral chips (not the space tile), Factory hidden, light text variants blended from gh44 values, letters kept on the rail tiles.
 
 ---
 

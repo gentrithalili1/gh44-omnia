@@ -1,20 +1,22 @@
 // Pure, so tests/ can load it.
 // Clean mode (03 §2.4, §4.7; comps/shared/clean.js): a member's session as a reading view on the
-// terminal's own surface. Only your prompts, the agent's replies, child reports as one line and a
-// working line; tool calls, tool output and thinking are left out. Live sessions come from the
+// terminal's own surface. Only your prompts, the agent's replies, sub agent reports as reply cards,
+// the skills it ran and a working line; tool calls, tool output and thinking are left out. Live sessions come from the
 // Claude transcript (JSONL, getTranscriptEntries); demo sessions are the comp's entries already.
 
 /**
- * @typedef {{ k: string, text?: string }} SessionEntry The comp's session entry (user, say, report,
- *   tool, think, ask, status); clean mode reads user, say and report.
+ * @typedef {{ k: string, text?: string, command?: string }} SessionEntry The comp's session entry (user, say,
+ *   report, skill, tool, think, ask, status); clean mode reads user, say, report and skill. A user entry
+ *   typed as a slash command carries it (`/gh44-plan`); a skill entry's text is the skill's name.
  * @typedef {"done" | "blocked" | "needs"} ReportState
  * @typedef {{ name: string, address: string, state: ReportState, word: string, result: string }} ChildReport
- * @typedef {{ kind: "prompt", id: string, lines: string[] }
+ * @typedef {{ kind: "prompt", id: string, lines: string[], command: string | null }
  *   | { kind: "reply", id: string, text: string }
- *   | { kind: "report", id: string, state: ReportState, label: string, word: string, result: string }
+ *   | { kind: "report", id: string, state: ReportState, label: string, address: string, word: string, result: string }
+ *   | { kind: "skill", id: string, name: string }
  *   | { kind: "working", id: string, state: "working" | "quiet", text: string }} CleanBlock
- * @typedef {"plain" | "strong" | "em" | "code"} RunStyle
- * @typedef {{ text: string, style: RunStyle }} Run
+ * @typedef {"plain" | "strong" | "em" | "code" | "link"} RunStyle
+ * @typedef {{ text: string, style: RunStyle, href?: string }} Run
  * @typedef {{ kind: "p", lines: Run[][] } | { kind: "list", items: Run[][] } | { kind: "code", lines: string[] }} ReplyPart
  */
 
@@ -23,11 +25,15 @@ export const MAX_BLOCKS = 300;
 // Session entries kept per member between transcript reads.
 export const MAX_ENTRIES = 600;
 
-const ENTRY = { user: "user", say: "say", report: "report" };
+const ENTRY = { user: "user", say: "say", report: "report", skill: "skill" };
 const REPORT_STATE = { done: "done", blocked: "blocked", "needs-permission": "needs" };
 
 // The comp's report regex (clean.js reportLine), with Overview's address shape (machine/ prefix).
-const CHILD_REPORT = /\[omnia\] child (.+?) \(((?:[a-z0-9_-]+\/)?t[0-9a-z]+)\) (done|blocked|needs-permission)(?::[ \t]*([\s\S]*))?/;
+// bin/omnia-alert writes "child"; "sub agent" is read too, for when the wire format is renamed.
+const CHILD_REPORT = /\[omnia\] (?:child|sub agent) (.+?) \(((?:[a-z0-9_-]+\/)?t[0-9a-z]+)\) (done|blocked|needs-permission)(?::[ \t]*([\s\S]*))?/;
+const REPORT_START = /^\s*\[omnia\] (?:child|sub agent) /;
+// The sub agent's own lead-in to its result ("Summary for lead: …"): the card says who it is from.
+const RESULT_LEAD_IN = /^summary for (?:the )?lead:\s*/i;
 // An hc message from another terminal: <hc from="t13c name">…</hc> (spike 0.2, C10).
 const HC_WRAP = /^\s*<hc from="[^"]*">([\s\S]*?)<\/hc>\s*$/;
 // Strings Claude Code writes as user entries that are not a prompt you typed.
@@ -53,7 +59,7 @@ export const parseChildReport = (text) => {
     state: /** @type {ReportState} */ (REPORT_STATE[/** @type {keyof typeof REPORT_STATE} */ (word)]),
     // The comp's words: "needs permission".
     word: word.replace("-", " "),
-    result: (m[4] ?? "").replace(/<\/hc>\s*$/, "").replace(/\s+/g, " ").trim(),
+    result: (m[4] ?? "").replace(/<\/hc>\s*$/, "").replace(/\s+/g, " ").trim().replace(RESULT_LEAD_IN, ""),
   };
 };
 
@@ -64,12 +70,12 @@ const getUserEntry = (raw) => {
   const command = COMMAND_NAME.exec(raw);
   if (command) {
     const args = (COMMAND_ARGS.exec(raw)?.[1] ?? "").trim();
-    return { k: ENTRY.user, text: args ? `${command[1]} ${args}` : command[1] };
+    return { k: ENTRY.user, text: args ? `${command[1]} ${args}` : command[1], command: command[1] };
   }
   const inner = HC_WRAP.exec(raw)?.[1] ?? raw;
   const text = inner.replace(SYSTEM_REMINDER, "").replace(PASTED_TAG, "").replace(/^\n+|\s+$/g, "");
   if (!text) return null;
-  if (text.trimStart().startsWith("[omnia] child ") && parseChildReport(text)) return { k: ENTRY.report, text };
+  if (REPORT_START.test(text) && parseChildReport(text)) return { k: ENTRY.report, text };
   return { k: ENTRY.user, text };
 };
 
@@ -92,9 +98,32 @@ const getUserContent = (content) => {
   return texts.length ? getUserEntry(texts.join("\n")) : null;
 };
 
+// A message typed while the agent works (yours, or a sub agent's report through hc send) is not a
+// user entry: Claude Code records it as a queued_command attachment when the turn takes it in.
+/** @param {Record<string, any>} entry @returns {SessionEntry | null} */
+const getQueuedEntry = (entry) => {
+  const a = entry.attachment;
+  if (!isObject(a) || a.type !== "queued_command" || typeof a.prompt !== "string") return null;
+  if (a.commandMode !== undefined && a.commandMode !== "prompt") return null;
+  return getUserEntry(a.prompt);
+};
+
+// An assistant content part as entries: its text, or the skill a Skill tool call runs.
+/** @param {unknown} p @returns {SessionEntry[]} */
+const getAssistantPart = (p) => {
+  if (!isObject(p)) return [];
+  if (p.type === "tool_use" && p.name === "Skill" && typeof p.input?.skill === "string" && p.input.skill.trim()) {
+    return [{ k: ENTRY.skill, text: p.input.skill.trim().replace(/^\//, "") }];
+  }
+  if (p.type !== "text" || typeof p.text !== "string") return [];
+  const text = p.text.trim();
+  return text && text !== "(no content)" ? [{ k: ENTRY.say, text }] : [];
+};
+
 // Transcript entries (parsed JSONL objects, or lines to parse) as the comp's session entries: your
-// prompts (user strings, not tool results, not meta), child reports, and the agent's text replies.
-// Sidechains, thinking and tool calls are dropped.
+// prompts (user strings, not tool results, not meta, and messages queued mid-turn), sub agent
+// reports, the agent's text replies and the skills it ran. Sidechains, thinking and other tool
+// calls are dropped.
 /** @param {unknown[]} lines @returns {SessionEntry[]} */
 export const getTranscriptEntries = (lines) => lines.flatMap((line) => {
   /** @type {unknown} */
@@ -108,14 +137,16 @@ export const getTranscriptEntries = (lines) => lines.flatMap((line) => {
   }
   if (!isObject(entry) || entry.isSidechain === true || entry.isMeta === true || entry.isCompactSummary === true) return [];
   const content = entry.message?.content;
+  if (entry.type === "attachment") {
+    const e = getQueuedEntry(entry);
+    return e ? [e] : [];
+  }
   if (entry.type === "user") {
     const e = getUserContent(content);
     return e ? [e] : [];
   }
   if (entry.type !== "assistant") return [];
-  const texts = (Array.isArray(content) ? content : typeof content === "string" ? [{ type: "text", text: content }] : [])
-    .filter((p) => isObject(p) && p.type === "text" && typeof p.text === "string" && p.text.trim() && p.text.trim() !== "(no content)");
-  return texts.map((p) => ({ k: ENTRY.say, text: String(p.text).trim() }));
+  return (Array.isArray(content) ? content : typeof content === "string" ? [{ type: "text", text: content }] : []).flatMap(getAssistantPart);
 });
 
 // The working line under the session (clean.js): "Working · 6m", or "Working, no output for 12m"
@@ -128,8 +159,9 @@ export const getWorkingLine = ({ state, wait }) => {
 };
 
 /**
- * The blocks clean mode draws, oldest first, the newest MAX_BLOCKS of them. `labels` names children
- * by address (`2 · clean-view`), else a report shows the name it carries. `showReports` is Settings
+ * The blocks clean mode draws, oldest first, the newest MAX_BLOCKS of them. `labels` names sub agents
+ * by address (`2 · clean-view`, their pane title), else a report shows the name it carries, never
+ * the address. `showReports` is Settings
  * › Child reports in clean mode. `wait` is the member's time in its state (`6m`).
  * @param {{ entries: SessionEntry[], state: string, wait?: string, showReports?: boolean, labels?: Record<string, string> }} params
  * @returns {CleanBlock[]}
@@ -142,16 +174,19 @@ export const getCleanBlocks = ({ entries, state, wait = "", showReports = true, 
     const text = e.text ?? "";
     switch (e.k) {
       case ENTRY.user:
-        if (text.trim()) blocks.push({ kind: "prompt", id, lines: text.split("\n") });
+        if (text.trim()) blocks.push({ kind: "prompt", id, lines: text.split("\n"), command: e.command ?? null });
         return;
       case ENTRY.say:
         if (text.trim()) blocks.push({ kind: "reply", id, text });
         return;
       case ENTRY.report: {
         const report = showReports ? parseChildReport(text) : null;
-        if (report) blocks.push({ kind: "report", id, state: report.state, label: labels[report.address] ?? report.name, word: report.word, result: report.result });
+        if (report) blocks.push({ kind: "report", id, state: report.state, label: labels[report.address] ?? report.name, address: report.address, word: report.word, result: report.result });
         return;
       }
+      case ENTRY.skill:
+        if (text) blocks.push({ kind: "skill", id, name: text });
+        return;
       default:
         // Tool calls, thinking, status lines and asks: not part of the reading view (4.2 draws asks).
         return;
@@ -163,19 +198,20 @@ export const getCleanBlocks = ({ entries, state, wait = "", showReports = true, 
   return shown;
 };
 
-// Inline marks the comp's markdown knows (session.js inline): **strong**, *em*, `code`. Code inside
-// strong stays code.
-const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|(^|[^*\w])\*(?![\s*])([^*\n]+?)\*(?!\*)/g;
+// Inline marks the comp's markdown knows (session.js inline): **strong**, *em*, `code`, and
+// [text](url) links. Code inside strong stays code.
+const INLINE = /\*\*(.+?)\*\*|`([^`]+)`|(^|[^*\w])\*(?![\s*])([^*\n]+?)\*(?!\*)|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
 
 /** @param {string} text @returns {Run[]} */
 export const getInlineRuns = (text) => {
   /** @type {Run[]} */
   const runs = [];
-  /** @param {string} t @param {RunStyle} style */
-  const push = (t, style) => {
+  /** @param {string} t @param {RunStyle} style @param {string} [href] */
+  const push = (t, style, href) => {
     if (!t) return;
     const last = runs[runs.length - 1];
-    if (last && last.style === style) last.text += t;
+    if (href) runs.push({ text: t, style, href });
+    else if (last && last.style === style && !last.href) last.text += t;
     else runs.push({ text: t, style });
   };
   let at = 0;
@@ -187,6 +223,9 @@ export const getInlineRuns = (text) => {
     } else if (m[2] !== undefined) {
       push(text.slice(at, start), "plain");
       push(m[2], "code");
+    } else if (m[5] !== undefined) {
+      push(text.slice(at, start), "plain");
+      push(m[5], "link", m[6]);
     } else {
       push(text.slice(at, start) + (m[3] ?? ""), "plain");
       push(m[4] ?? "", "em");
@@ -253,10 +292,11 @@ export const getReplyParts = (text) => {
   return parts;
 };
 
-// Runs as words for a wrapping row: each word keeps its style and whether a space follows it.
-/** @param {Run[]} runs @returns {{ text: string, style: RunStyle, isSpaced: boolean }[]} */
+// Runs as words for a wrapping row: each word keeps its style (a link's words their href) and
+// whether a space follows it.
+/** @param {Run[]} runs @returns {{ text: string, style: RunStyle, isSpaced: boolean, href?: string }[]} */
 export const getRunWords = (runs) => {
-  /** @type {{ text: string, style: RunStyle, isSpaced: boolean }[]} */
+  /** @type {{ text: string, style: RunStyle, isSpaced: boolean, href?: string }[]} */
   const words = [];
   for (const run of runs) {
     const pieces = run.text.split(/( +)/);
@@ -267,7 +307,7 @@ export const getRunWords = (runs) => {
         if (last) last.isSpaced = true;
         continue;
       }
-      words.push({ text: piece, style: run.style, isSpaced: false });
+      words.push(run.href ? { text: piece, style: run.style, isSpaced: false, href: run.href } : { text: piece, style: run.style, isSpaced: false });
     }
   }
   return words;

@@ -2,8 +2,9 @@
 // (found as io/context.js finds it: the Claude process carrying HC_TERMINAL_ID, else revive.session),
 // read from the last byte offset through `exec` (readTextFile stops at 1 MiB). The first read opens
 // 2 MB before the end (06 change 5 said 256 KB: too few turns of a busy agent; 2 MB filtered is
-// about 100 ms, once per member). Only prompt and reply lines cross `exec`: tool results, tool
-// calls, thinking-only lines and api blobs are filtered in the shell. Parsing is model/clean.js.
+// about 100 ms, once per member). Only prompt, queued message (a sub agent's report mid-turn), reply
+// and Skill call lines cross `exec`: tool results, other tool calls, thinking-only lines and api
+// blobs are filtered in the shell. Parsing is model/clean.js.
 import { exec, checking } from "herdr";
 import { getTranscriptEntries, getTranscriptStep, MAX_ENTRIES } from "../model/clean.js";
 import { findTranscript } from "./context.js";
@@ -23,7 +24,8 @@ tail -c +$(($2 + 1)) "$1" | head -c $((size - $2)) | awk -v skip="$3" '
   NR == 1 && skip == 1 { next }
   index($0, "{\\"type\\":\\"api-") == 1 { next }
   index($0, "\\"type\\":\\"user\\"") && !index($0, "\\"type\\":\\"tool_result\\"") && !index($0, "\\"isMeta\\":true") { print; next }
-  index($0, "\\"type\\":\\"assistant\\"") && index($0, "\\"type\\":\\"text\\"") && !index($0, "\\"isSidechain\\":true") { print }'`;
+  index($0, "\\"type\\":\\"attachment\\"") && index($0, "\\"type\\":\\"queued_command\\"") { print; next }
+  index($0, "\\"type\\":\\"assistant\\"") && (index($0, "\\"type\\":\\"text\\"") || index($0, "\\"name\\":\\"Skill\\"")) && !index($0, "\\"isSidechain\\":true") { print }'`;
 
 /**
  * What clean mode keeps per member: the transcript, the offset read up to, and the session entries.

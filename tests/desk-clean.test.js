@@ -138,3 +138,49 @@ test("⌘\\ flips the stage member's mode on a team tab without a diff", () => {
   assert.equal(getModeToggle({ tab: null, modes: {} }), null);
   assert.equal(getMemberMode({ modes: { t1: "weird" }, id: "t1" }), "term");
 });
+
+// Round 7 item 15: a sub agent's report typed while the lead works is a queued_command attachment.
+const queued = (prompt, commandMode = "prompt") => JSON.stringify({
+  type: "attachment", isSidechain: false, attachment: { type: "queued_command", prompt, commandMode },
+});
+
+test("transcript entries: messages queued mid-turn, a sub agent's report among them", () => {
+  const entries = getTranscriptEntries([
+    queued('<hc from="t267 joke-1">[omnia] child joke-1 (t267) done: Summary for lead: Joke delivered.</hc>'),
+    queued("also check the footer"),
+    queued("<task-notification>x</task-notification>", "task-notification"),
+    JSON.stringify({ type: "attachment", attachment: { type: "hook_success", content: "x" } }),
+  ]);
+  assert.deepEqual(entries.map((e) => e.k), ["report", "user"]);
+  const blocks = getCleanBlocks({ entries, state: "idle", labels: { t267: "1 · joke-1" } });
+  assert.deepEqual(blocks[0], { kind: "report", id: "b0", state: "done", label: "1 · joke-1", address: "t267", word: "done", result: "Joke delivered." });
+});
+
+test("parseChildReport: the renamed wire format, and a report never named by its address", () => {
+  assert.equal(parseChildReport("[omnia] sub agent joke-2 (t268) blocked: needs a token")?.state, "blocked");
+  const blocks = getCleanBlocks({ entries: [{ k: "report", text: "[omnia] sub agent joke-2 (t268) done: ok" }], state: "idle" });
+  assert.equal(blocks[0].kind === "report" && blocks[0].label, "joke-2");
+});
+
+test("transcript entries: a Skill call is a skill block, a typed slash command keeps its command", () => {
+  const entries = getTranscriptEntries([
+    JSON.stringify({ type: "user", message: { role: "user", content: "<command-message>gh44-plan</command-message>\n<command-name>/gh44-plan</command-name>\n<command-args>THU-1</command-args>" } }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Opening the PR." }, { type: "tool_use", name: "Skill", input: { skill: "gh44-create-pr", args: "x" } }] } }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "ls" } }] } }),
+  ]);
+  const blocks = getCleanBlocks({ entries, state: "idle" });
+  assert.deepEqual(blocks.map((b) => b.kind), ["prompt", "reply", "skill"]);
+  assert.equal(blocks[0].kind === "prompt" && blocks[0].command, "/gh44-plan");
+  assert.equal(blocks[2].kind === "skill" && blocks[2].name, "gh44-create-pr");
+});
+
+test("inline runs: markdown links keep their href, word by word", () => {
+  const runs = getInlineRuns("🟢 [1 · joke-1](http://omnia.localhost/agent/t267) done");
+  assert.deepEqual(runs, [
+    { text: "🟢 ", style: "plain" },
+    { text: "1 · joke-1", style: "link", href: "http://omnia.localhost/agent/t267" },
+    { text: " done", style: "plain" },
+  ]);
+  assert.deepEqual(getRunWords(runs).filter((w) => w.style === "link").map((w) => w.href), Array(3).fill("http://omnia.localhost/agent/t267"));
+  assert.deepEqual(getInlineRuns("`[a](http://x)`"), [{ text: "[a](http://x)", style: "code" }]);
+});

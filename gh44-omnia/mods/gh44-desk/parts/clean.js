@@ -1,6 +1,7 @@
 // Clean mode (slice 4.1; 03 §2.4, §4.7; comps/shared/clean.js and clean.css): the member's session on
 // the terminal's own surface (Lilex 13/1.6 on bg, up to about 108ch), only your prompts, the
-// agent's replies, child reports as one dimmed line and a working line. The stage body's `clean`
+// agent's replies, sub agent reports as reply cards, the skills it ran and a working line (round 7
+// items 14 and 15: links open, an agent link focuses that agent). The stage body's `clean`
 // block draws the stage member; a Grid island's clean child draws props().member. The terminal keeps
 // running behind it (the conductor only selects the stack child).
 // Live sessions come from the transcript (io/transcript.js, read at once when a member shows, on a
@@ -10,7 +11,8 @@
 // Slice 4.2: clean mode talks. Under the session, a permission waits as the comp's ask block (1, 2,
 // 3 and ⌘\ Open in terminal; digits answer while it has the keyboard), a question menu as one key
 // per option, a sign-in or unknown menu as Open in terminal only; under the view, the ❯ input
-// (↵ sends with hc send, ⇧↵ breaks the line, a lone 1 to 3 answers what waits). The input takes
+// (↵ sends with hc send, ⇧↵ breaks the line, a lone 1 to 3 answers what waits; / at the start picks
+// a skill or command, @ a file, as Claude Code's prompt does). The input takes
 // the keyboard when omnia.desk.focusInput names this copy's member (a switch to Clean).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
@@ -34,6 +36,12 @@ import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, readFocus
 import { readAddressMember } from "../io/paneMember.js";
 import { claimCleanPane, leaveMemberCleanPane } from "../io/cleanPane.js";
 import { getCleanPaneOf } from "../model/cleanPane.js";
+import { loadCleanList, readCleanList, readMemberFolder } from "../io/cleanInput.js";
+import { getCleanQuery, getSkillMatches, insertCleanPick } from "../model/cleanInput.js";
+import { getPathMatches } from "../lib/agents/triggers.js";
+import { getAgentLinkAddress } from "../lib/agents/agentLink.js";
+import { putOnStage } from "../io/stage.js";
+import { openUrl } from "../io/shell.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/clean.js").CleanBlock} CleanBlock */
@@ -52,8 +60,6 @@ const MARK_W = 2 * CH;
 const READ_W = 108 * CH;
 // The prompt band's lavender bar (clean.css: inset 2px 0 0 var(--o-action)).
 const BAR_W = 2;
-// clean.css .tc-report .glyph { margin-top: 4px }.
-const REPORT_GLYPH_TOP = 4;
 // A live member's transcript is read again this often while it works (03 §2.4).
 const READ_MS = 1_000;
 // Members whose scroll this copy keeps at once; the oldest gives its handle to a new one.
@@ -66,10 +72,25 @@ const CMD_INDENT = 3 * CH;
 // The input grows with its text up to 6 lines (clean.css .tc-input textarea: max-height 9.6em).
 const INPUT_ROWS = { min: 1, max: 6 };
 const INPUT_CONTEXT = "DeskCleanIn";
+// While the / or @ list shows, the arrows walk it, ↵ or ⇥ picks and esc closes it.
+const PICK_CONTEXT = "DeskCleanPick";
 const INPUT_KEYS = [
-  { keystroke: "enter", action: "clean-send" },
-  { keystroke: "shift-enter", action: "clean-newline" },
-].map((k) => ({ ...k, context: `${INPUT_CONTEXT} > Input` }));
+  ...[
+    { keystroke: "enter", action: "clean-send" },
+    { keystroke: "shift-enter", action: "clean-newline" },
+  ].map((k) => ({ ...k, context: `${INPUT_CONTEXT} > Input` })),
+  ...[
+    { keystroke: "up", action: "clean-pick-prev" },
+    { keystroke: "down", action: "clean-pick-next" },
+    { keystroke: "enter", action: "clean-pick" },
+    { keystroke: "tab", action: "clean-pick" },
+    { keystroke: "escape", action: "clean-pick-dismiss" },
+  ].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
+];
+// The / @ list's rows at most (the New agent box's PICK_ROWS).
+const PICK_ROWS = 6;
+// The report card's state bar, as the prompt band's (BAR_W).
+const CARD_BAR = { done: "done", blocked: "blocked", needs: "needs" };
 const ASK_CONTEXT = "DeskCleanAsk";
 // A focusInput request older than this is history (a reload), not a request (as the sidebar's treeAsk).
 const FOCUS_FRESH_MS = 3_000;
@@ -106,6 +127,15 @@ const COPY = {
   sendFailed: (label, reason) => `Could not send your message to ${label}: ${reason}`,
   /** @param {string} label */
   inputLabel: (label) => `Message ${label}`,
+  ranSkill: "Ran skill",
+  subAgent: "Sub agent",
+  /** @param {string} label */
+  focusAgent: (label) => `Show ${label}`,
+  /** @param {string} label */
+  agentGone: (label) => `${label} is gone: its terminal ended or is on another machine.`,
+  /** @param {string} reason */
+  openFailed: (reason) => `Could not open the link: ${reason}`,
+  pickHint: "↑↓ choose · ↵ or ⇥ pick · esc close",
 };
 
 // The member this copy shows: a Grid island's or a slot's (a pane of the team's tab, round 6; in demo
@@ -247,14 +277,41 @@ const followBottom = ({ view, id, count, handle }) => {
 
 // ── Drawing ──
 
+// A link: an agent link ([1 · joke-1](http://omnia.localhost/agent/t267)) puts that agent on the
+// stage and focuses its pane, as its sidebar row does; any other opens in the browser.
+/** @param {{ href: string, text: string, cx: any }} params */
+const handleLink = ({ href, text, cx }) => {
+  const address = getAgentLinkAddress(href);
+  if (address) {
+    if (putOnStage({ id: address }).status === "unknown") showToast({ text: COPY.agentGone(text) });
+    return;
+  }
+  cx.spawn(async () => {
+    const outcome = await openUrl({ url: href });
+    if (outcome.status === "failed") showToast({ text: COPY.openFailed(outcome.reason) });
+  });
+};
+
 /** @param {{ ui: Ui, runs: Run[], id: string }} params */
 const inline = ({ ui, runs, id }) => {
   const { c } = ui;
   if (runs.length === 1 && runs[0].style === "plain") return div().id(id).w_full().min_w(0).child(runs[0].text || " ");
+  // A link's words are one link: hovering one underlines them all.
+  const linkText = (/** @type {string} */ href) => runs.filter((r) => r.href === href).map((r) => r.text).join(" ");
   // Mixed marks: one piece per word, wrapping like text (GPUI has no inline text runs).
-  return h_flex().id(id).w_full().min_w(0).flex_wrap().items_start().children(getRunWords(runs).map((w) => {
+  return h_flex().id(id).w_full().min_w(0).flex_wrap().items_start().children(getRunWords(runs).map((w, i) => {
     const el = div().max_w_full().child(w.isSpaced ? `${w.text}${NBSP}` : w.text);
     switch (w.style) {
+      case "link": {
+        const href = w.href ?? "";
+        const linkId = `${id}-l-${href}`;
+        return trackHover(el.id(`${id}-w${i}`).text_color(c.action).cursor_pointer().when(isHovered({ ui, id: linkId }), (x) => x.underline())
+          .tooltip(getAgentLinkAddress(href) ? COPY.focusAgent(linkText(href)) : href)
+          .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+            cx.stop_propagation();
+            handleLink({ href, text: linkText(href), cx });
+          }), { ui, id: linkId });
+      }
       case "plain":
         return el;
       case "strong":
@@ -293,32 +350,75 @@ const replyBody = ({ ui, text, id }) => {
   }));
 };
 
+// A skill or command by name (`/gh44-plan`): lavender mono on its tint, as a run skill stands out.
+/** @param {{ ui: Ui, name: string }} params */
+const skillChip = ({ ui, name }) => div().flex_none().px(ui.tokens.space.s2).rounded(ui.tokens.radius.sm)
+  .bg(ui.c.actionTint).text_color(ui.c.action).font_weight(600).child(name);
+
+// A sub agent's report as its reply (round 7 item 15): a card with the state's bar, its glyph, its
+// name as its pane title (`1 · joke-1`, a link that focuses it) and state, then the result as
+// markdown.
+/** @param {{ ui: Ui, block: Extract<CleanBlock, { kind: "report" }> }} params */
+const reportCard = ({ ui, block }) => {
+  const { tokens, c } = ui;
+  const id = `cl-${block.id}`;
+  const nameId = `${id}-name`;
+  const bar = c[CARD_BAR[block.state]];
+  return div().w_full().min_w(0).mb(tokens.space.s5).pl(tokens.space.s4).child(v_flex().id(id).relative().w_full().min_w(0).pt(tokens.space.s4).pb(tokens.space.s4).pl(tokens.space.s5).pr(tokens.space.s5)
+    .rounded(tokens.radius.md).border(1).border_color(c.hairline).bg(c.surface)
+    .child(div().absolute().left(0).top(0).bottom(0).w(BAR_W).rounded_l(tokens.radius.md).bg(bar))
+    .child(h_flex().w_full().min_w(0).items_center().gap(CH)
+      .child(glyph({ id: `${id}-g`, state: block.state, tokens, motion: ui.motion, isLabelled: true }))
+      .child(trackHover(div().id(nameId).flex_none().font_weight(600).text_color(c.text).cursor_pointer()
+        .when(isHovered({ ui, id: nameId }), (x) => x.underline())
+        .tooltip(COPY.focusAgent(block.label))
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+          cx.stop_propagation();
+          if (putOnStage({ id: block.address }).status === "unknown") showToast({ text: COPY.agentGone(block.label) });
+        })
+        .child(block.label), { ui, id: nameId }))
+      .child(div().flex_none().text_color(c.textMuted).child(block.word))
+      .child(div().flex_1())
+      .child(div().flex_none().text_size(KEY_TEXT).text_color(c.textSubtle).child(COPY.subAgent)))
+    .when(block.result !== "", (x) => x.child(div().w_full().min_w(0).mt(tokens.space.s3).pl(MARK_W + CH)
+      .child(replyBody({ ui, text: block.result, id: `${id}-b` })))));
+};
+
 /** @param {{ ui: Ui, block: CleanBlock, isFirst: boolean }} params */
 const blockView = ({ ui, block, isFirst }) => {
   const { tokens, c } = ui;
   switch (block.kind) {
-    case "prompt":
+    case "prompt": {
       // clean.css .tc-prompt: a surface band, the lavender bar on its left, ❯ and the text semibold.
+      // A slash command you typed shows as a skill chip (round 7 item 14).
+      const command = block.command && block.lines[0]?.startsWith(block.command) ? block.command : null;
+      const lines = block.lines.map((line, j) => {
+        if (j > 0 || !command) return div().w_full().child(line || " ");
+        const rest = line.slice(command.length).trim();
+        return h_flex().w_full().min_w(0).items_start().gap(CH)
+          .child(skillChip({ ui, name: command }))
+          .when(rest !== "", (x) => x.child(div().flex_1().min_w(0).child(rest)));
+      });
       return h_flex().id(`cl-${block.id}`).relative().w_full().items_start().gap(CH)
         .mt(isFirst ? 0 : tokens.space.s7).mb(tokens.space.s5).pt(tokens.space.s4).pb(tokens.space.s4).pl(tokens.space.s4).pr(tokens.space.s5)
         .bg(c.prompt).font_weight(600).text_color(c.text)
         .child(div().absolute().left(0).top(0).bottom(0).w(BAR_W).bg(c.action))
         .child(div().flex_none().w(MARK_W).text_color(c.action).child("❯"))
-        .child(v_flex().flex_1().min_w(0).children(block.lines.map((line) => div().w_full().child(line || " "))));
+        .child(v_flex().flex_1().min_w(0).children(lines));
+    }
     case "reply":
       // .tc-reply: the clay dot, then the markdown.
       return h_flex().id(`cl-${block.id}`).w_full().items_start().gap(CH).mb(tokens.space.s5).pl(tokens.space.s4)
         .child(div().flex_none().w(MARK_W).text_color(c.brand).child("●"))
         .child(replyBody({ ui, text: block.text, id: `cl-${block.id}-b` }));
     case "report":
-      // .tc-report: the child's glyph, its name in fg, the rest dimmed.
-      return h_flex().id(`cl-${block.id}`).w_full().items_start().gap(CH).my(tokens.space.s4).pl(tokens.space.s4).text_color(c.textMuted)
-        .child(div().flex_none().w(MARK_W).pt(REPORT_GLYPH_TOP)
-          .child(glyph({ id: `cl-${block.id}-g`, state: block.state, tokens, motion: ui.motion, isLabelled: true })))
-        .child(div().flex_1().min_w(0).child(inline({ ui, id: `cl-${block.id}-t`, runs: [
-          { text: block.label, style: "strong" },
-          { text: ` ${block.word}${block.result ? `: ${block.result}` : ""}`, style: "plain" },
-        ] })));
+      return reportCard({ ui, block });
+    case "skill":
+      // A skill the agent ran (its Skill tool call), as Claude Code marks it.
+      return h_flex().id(`cl-${block.id}`).w_full().items_center().gap(CH).mb(tokens.space.s5).pl(tokens.space.s4).text_color(c.textSubtle)
+        .child(div().flex_none().w(MARK_W).text_color(c.action).child("✦"))
+        .child(div().flex_none().child(COPY.ranSkill))
+        .child(skillChip({ ui, name: `/${block.name}` }));
     case "working":
       // .tc-working: the spinning glyph and "Working · 6m".
       return h_flex().id("cl-working").w_full().items_center().gap(CH).mt(tokens.space.s5).pl(tokens.space.s4).text_color(c.textSubtle)
@@ -539,8 +639,93 @@ const handleSend = ({ view, m, cleanAsk, cx }) => {
   cx.notify();
 };
 
-// desk.css .b-input (and .tclean ~ .b-input): a hairline over it, brighter while it has the
-// keyboard; the ❯ in the 2ch column lines up with the prompt band's, lavender while focused.
+// ── The / and @ list (round 7 item 14) ──
+
+/** @typedef {{ query: import("../model/cleanInput.js").CleanQuery, items: { value: string, label: string, title: string }[] }} CleanPicker */
+
+/** @param {any} box */
+const readInputQuery = (box) => getCleanQuery({ text: box.input.value(), cursor: box.input.selected_range().end });
+
+// Where / and @ look: the agent's folder (skills of its repo, its files). / without one still lists
+// yours, plugins' and Claude Code's.
+/** @param {string} id */
+const readListFolder = (id) => readMemberFolder({ id }) ?? "";
+
+// The list over the input for the word at the cursor, or null.
+/** @param {{ view: any, m: DeskMember }} params @returns {CleanPicker | null} */
+const readPicker = ({ view, m }) => {
+  const box = view.cleanIn;
+  const query = box ? readInputQuery(box) : null;
+  if (!query || box.dismissed === `${query.trigger}${query.start}`) return null;
+  const folder = readListFolder(m.id);
+  switch (query.trigger) {
+    case "/": {
+      const skills = readCleanList({ trigger: "/", folder }) ?? [];
+      const items = getSkillMatches({ skills, typed: query.typed, limit: PICK_ROWS })
+        .map((x) => ({ value: x.name, label: `/${x.name}`, title: x.description }));
+      return items.length ? { query, items } : null;
+    }
+    case "@": {
+      const index = folder ? readCleanList({ trigger: "@", folder }) : null;
+      if (!index) return null;
+      const items = getPathMatches({ index, typed: query.typed, limit: PICK_ROWS })
+        .map((x) => ({ value: x.value, label: `@${x.value}`, title: "" }));
+      return items.length ? { query, items } : null;
+    }
+    default:
+      throw new Error(`unknown clean trigger: ${/** @type {any} */ (query).trigger}`);
+  }
+};
+
+// A change in the input: a new / or @ word starts at the top of its list, and its list is read.
+/** @param {{ view: any, cx: any }} params */
+const handleInputChange = ({ view, cx }) => {
+  const box = view.cleanIn;
+  const query = readInputQuery(box);
+  const key = query ? `${query.trigger}${query.start}` : null;
+  if (key !== box.lastQuery) {
+    box.lastQuery = key;
+    box.pickIndex = 0;
+  }
+  if (query && box.id && !checking()) {
+    const folder = readListFolder(box.id);
+    if (query.trigger === "/" || folder) loadCleanList({ trigger: query.trigger, folder, cx });
+  }
+  cx.notify();
+};
+
+/** @param {{ view: any, item: { value: string }, query: import("../model/cleanInput.js").CleanQuery, cx: any }} params */
+const handlePick = ({ view, item, query, cx }) => {
+  const box = view.cleanIn;
+  const next = insertCleanPick({ text: box.input.value(), cursor: box.input.selected_range().end, query, value: item.value });
+  box.input.set_value(next.text);
+  box.input.set_selected_range({ start: next.cursor, end: next.cursor });
+  box.input.focus();
+  cx.notify();
+};
+
+// The list over the input: the value in mono, a skill's description after it, the picked row lit.
+/** @param {{ view: any, ui: Ui, list: CleanPicker }} params */
+const pickList = ({ view, ui, list }) => {
+  const { tokens, c } = ui;
+  const picked = Math.min(view.cleanIn.pickIndex, list.items.length - 1);
+  return v_flex().id("clean-pick").absolute().bottom_full().left(tokens.space.s5).right(tokens.space.s5).mb(tokens.space.s2)
+    .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .children(list.items.map((item, index) => {
+      const id = `clean-pick-${index}`;
+      return trackHover(div().id(id).relative().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+        .child(hoverLayer({ id: `${id}-hover`, ui, isOn: index === picked || isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
+        .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s5).px(tokens.space.s4).text_size(tokens.type.sm)
+          .child(div().flex_none().font_family(ui.mono).text_color(list.query.trigger === "/" ? c.action : c.text).child(item.label))
+          .when(Boolean(item.title), (b) => b.child(div().flex_1().min_w(0).truncate().text_color(c.textMuted).child(item.title))))
+        .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handlePick({ view, item, query: list.query, cx })), { ui, id });
+    }))
+    .child(div().w_full().px(tokens.space.s4).pt(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle).child(COPY.pickHint));
+};
+
+// The input (round 7 item 14, desk.css .b-input): a framed box across the whole pane, brighter
+// while it has the keyboard; the ❯ lavender while focused. / and @ open their list over it.
 /** @param {{ view: any, ui: Ui, m: DeskMember, cleanAsk: CleanAsk | null }} params */
 const inputRow = ({ view, ui, m, cleanAsk }) => {
   const { tokens, c } = ui;
@@ -548,26 +733,49 @@ const inputRow = ({ view, ui, m, cleanAsk }) => {
   const isFocused = Boolean(box?.isFocused);
   const placeholder = getInputPlaceholder({ label: m.label, cleanAsk });
   const isEmpty = !box || box.input.value() === "";
+  const list = box && !checking() ? readPicker({ view, m }) : null;
   const field = div().relative().flex_1().min_w(0)
     .when(box !== null, (x) => x.child(Textarea.new(box.input).w_full().text_size(TEXT).text_color(c.text)))
     // An input paints its own placeholder in the text color, so the row draws it (06 change 57).
     .when(isEmpty, (x) => x.child(div().absolute().top(0).left(0).right(0).truncate().text_color(c.textSubtle).child(placeholder)));
-  let el = h_flex().id(`clean-input-${m.id}`).flex_none().mx(tokens.space.s6).mb(tokens.space.s4).pt(tokens.space.s4).pl(tokens.space.s4)
-    .border_t(1).border_color(isFocused ? c.border : c.hairline).items_start().gap(CH)
-    .font_family(ui.mono).text_size(TEXT).line_height(LINE_HEIGHT)
+  let frame = h_flex().id(`clean-input-${m.id}`).w_full().min_w(0).items_start().gap(CH)
+    .py(tokens.space.s4).px(tokens.space.s5).rounded(tokens.radius.md).bg(c.surface)
+    .border(1).border_color(isFocused ? c.focusLine : c.border)
     .child(div().flex_none().w(MARK_W).font_weight(600).text_color(isFocused ? c.action : c.textSubtle).child("❯"))
     .child(field)
     .tooltip(COPY.inputLabel(m.label));
   if (box) {
-    el = el.key_context(INPUT_CONTEXT)
-      .on_mouse_down("left", () => box.input.focus())
-      .on_action("clean-send", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSend({ view, m, cleanAsk, cx }))
-      .on_action("clean-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-        box.input.replace("\n");
+    frame = frame.on_mouse_down("left", () => box.input.focus());
+    if (list) {
+      /** @param {number} step @param {any} cx */
+      const move = (step, cx) => {
+        box.pickIndex = (Math.min(box.pickIndex, list.items.length - 1) + step + list.items.length) % list.items.length;
         cx.notify();
-      });
+      };
+      frame = frame.key_context(PICK_CONTEXT)
+        .on_action("clean-pick-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => move(-1, cx))
+        .on_action("clean-pick-next", (/** @type {any} */ _e, /** @type {any} */ cx) => move(1, cx))
+        .on_action("clean-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+          const item = list.items[Math.min(box.pickIndex, list.items.length - 1)];
+          if (item) handlePick({ view, item, query: list.query, cx });
+        })
+        .on_action("clean-pick-dismiss", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+          box.dismissed = `${list.query.trigger}${list.query.start}`;
+          cx.notify();
+        });
+    } else {
+      frame = frame.key_context(INPUT_CONTEXT)
+        .on_action("clean-send", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSend({ view, m, cleanAsk, cx }))
+        .on_action("clean-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+          box.input.replace("\n");
+          cx.notify();
+        });
+    }
   }
-  return el;
+  return div().relative().flex_none().w_full().px(tokens.space.s5).pt(tokens.space.s3).pb(tokens.space.s4)
+    .font_family(ui.mono).text_size(TEXT).line_height(LINE_HEIGHT)
+    .child(frame)
+    .when(list !== null, (x) => x.child(pickList({ view, ui, list: /** @type {CleanPicker} */ (list) })));
 };
 
 // omnia.desk.focusInput names this copy's member (a switch to Clean, io/mode.js): the input takes
@@ -654,10 +862,14 @@ export const init = ({ view, cx }) => {
   const ask = readFocusAsk();
   const askAt = Number(ask?.at ?? 0);
   // A request made just before this copy came (the conductor wrote a Grid island) still counts.
-  view.cleanIn = { input, id: null, drafts: {}, pending: {}, isFocused: false, focusAt: Date.now() - askAt < FOCUS_FRESH_MS ? 0 : askAt };
+  view.cleanIn = {
+    input, id: null, drafts: {}, pending: {}, isFocused: false, focusAt: Date.now() - askAt < FOCUS_FRESH_MS ? 0 : askAt,
+    // The / @ list: the row picked, the word whose list esc closed, the word last seen.
+    pickIndex: 0, dismissed: null, lastQuery: null,
+  };
   view.cleanAsk = { handle: cx.focus_handle() };
   cx.bind_keys(INPUT_KEYS);
-  input.on("change", (_e, cx) => cx.notify());
+  input.on("change", (_e, cx) => handleInputChange({ view, cx }));
   input.on("focus", (_e, cx) => {
     view.cleanIn.isFocused = true;
     cx.notify();

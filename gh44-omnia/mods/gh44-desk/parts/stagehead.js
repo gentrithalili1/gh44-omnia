@@ -20,6 +20,7 @@ import { putOnStage } from "../io/stage.js";
 import { readTabs, setActiveLayout } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { readContextTokens } from "../io/context.js";
+import { diffHead } from "./diff.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -163,6 +164,9 @@ export const render = ({ view, ui }) => {
   const world = readWorld();
   const m = readStageMember({ world });
   const root = headRoot({ view, ui, id: "stagehead-root" });
+  // A diff on the stage (slice 5.4): the head is the diff island's (parts/diff.js).
+  const diff = diffHead({ view, ui });
+  if (diff) return root.child(diff);
   if (!m) {
     return root.child(islandHead({ id: "stagehead", ui, children: [
       div().text_size(tokens.type.base).text_color(c.textSubtle).child("Pick an agent in the sidebar to put it on the stage."),

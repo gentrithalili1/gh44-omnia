@@ -18,7 +18,7 @@ import { fadeIn } from "../ui/motion.js";
 import { emptyState } from "./stub.js";
 import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines, getGuideSegments, GUIDE_BAND } from "../model/tiles.js";
 import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
-import { getActiveTab, getStageMember } from "../model/tabs.js";
+import { getActiveTab, getStageMember as getTabStageMember } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getWaitText, isAttention } from "../model/states.js";
 import { DEMO_SHARED } from "../model/demo.js";
@@ -31,6 +31,11 @@ import { readTails, TAIL_READ_MS } from "../io/tails.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/world.js").DeskWorld} DeskWorld */
+
+// With a diff on the stage the whole team goes to the tiles, the author included (slice 5.4,
+// desk.js renderCanvas `rest`): no member is left out, so the stage member is "" (no one).
+/** @param {import("../model/tabs.js").TabState} state */
+const getStageMember = (state) => (getActiveTab(state)?.diff ? "" : getTabStageMember(state));
 
 // The empty desk sits 14vh down (desk.css .empty-wrap), 14% of the comp's 900px window.
 const EMPTY_TOP = 126;

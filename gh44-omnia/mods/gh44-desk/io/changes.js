@@ -6,7 +6,7 @@
 // live states (model/changes.js), so a turn that ends turns In progress into Ready for review at
 // once. Git reads write nothing under .git (as gh44-omnia's review reads). Agents on another
 // machine are skipped. Demo mode reads the comp's changes and never runs git. Thin.
-import { exec, checking, terminals } from "herdr";
+import { exec, checking, terminals, focused } from "herdr";
 import {
   splitSections, getWorktreeChanges, parseTranscriptRead, toRepoPaths, getChangeGroups,
   fromDemoGroups, setTabDiff, getSendStep, getQueueStep, getSentText, getQueuedText, getSendFailedText,
@@ -188,7 +188,12 @@ export const readChangeGroups = ({ world, root }) => {
   if (isDemo()) {
     const task = root.labels?.[TASK_LABEL];
     const demo = /** @type {Record<string, any[]>} */ (DEMO_SHARED.changes ?? {});
-    return { status: "ready", groups: fromDemoGroups(task ? demo[task] : null) };
+    // A demo Discard file (io/diff.js) takes the file out, as the comp's discardFile does.
+    const discarded = /** @type {{ discarded?: Record<string, boolean> }} */ (readStore("diffDemo")).discarded ?? {};
+    const groups = fromDemoGroups(task ? demo[task] : null)
+      .map((g) => ({ ...g, files: g.files.filter((f) => !discarded[f.path]) }))
+      .filter((g) => g.files.length > 0);
+    return { status: "ready", groups };
   }
   const kept = /** @type {{ root?: string, read?: ChangesRead } | null} */ (readStore("changes"));
   if (kept?.root !== root.id || !kept.read) return { status: "loading" };
@@ -264,6 +269,9 @@ export const openFileDiff = ({ path, author, worktree }) => {
   const { tabs, active } = readTabs();
   const tab = tabs.find((t) => t.id === active);
   if (!tab || tab.kind !== "team" || !active) return;
+  // The diff hides the stage's agent block, and the window then reports a fallback agent (06
+  // change 37): demo mode keeps the real agent it showed, for io/diff.js to put back on close.
+  if (isDemo() && !checking() && !tab.diff) writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
   writeStore({ name: "tabs", value: setTabDiff({ tabs, id: active, diff: { path, author, worktree } }) });
   syncCanvas();
 };

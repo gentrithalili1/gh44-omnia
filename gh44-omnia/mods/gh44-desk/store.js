@@ -76,6 +76,12 @@ export const STORE = {
   // Slice 6.2: the Settings section last shown (model/settings.js SETTINGS_NAV id), and the open dialog's overlay id
   settingsTab: { key: "omnia.desk.settingsTab", initial: "desk" },
   settingsOverlay: { key: "omnia.desk.settingsOverlay", initial: null },
+  // Slice 5.4: bumped after a diff action, so the diff part reads the file again at once
+  diffTick: { key: "omnia.desk.diffTick", initial: 0 },
+  // Slice 5.4: the shown diff's last read for the stage head: { key, add, del, stage, status } | null
+  diffInfo: { key: "omnia.desk.diffInfo", initial: null },
+  // Slice 5.4: demo mode's Stage and Discard (model/diff.js DemoDiffState)
+  diffDemo: { key: "omnia.desk.diffDemo", initial: {} },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

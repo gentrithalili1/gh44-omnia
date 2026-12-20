@@ -228,6 +228,13 @@ if [[ -n "${probe:-}" ]]; then
   if [[ "$stage_hidden" != true ]]; then
     stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-isl") | .hidden][0] // false' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
   fi
+  # The same holds when the stage body shows its diff or clean view (slice 5.4): the agent block
+  # is an inactive stack child, not drawn, and the window reports a fallback agent.
+  stage_body="$(jq -r '.nodes["stage-body"].active // empty' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || true)"
+  if [[ -z "$stage_body" ]]; then
+    stage_body="$(jq -r '[.. | objects | select(.id? == "stage-body") | .active][0] // empty' "$home/layouts/gh44-desk.json" 2>/dev/null || true)"
+  fi
+  if [[ -n "$stage_body" && "$stage_body" != term ]]; then stage_hidden=true; fi
   if [[ "$shown_agent" != "$probe" && "$stage_hidden" != true ]]; then
     die "the stage shows $shown_agent, not the probe $probe: no shot taken"
   fi

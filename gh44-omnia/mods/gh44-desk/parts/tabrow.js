@@ -30,6 +30,7 @@ import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
+import { closeShownDiff } from "../io/diff.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -210,6 +211,10 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "settings":
       openSettings();
+      return;
+    // Slice 5.4: esc closes the diff on the stage (one layer; later slices add theirs before it).
+    case "escape":
+      closeShownDiff();
       return;
     default:
       return;

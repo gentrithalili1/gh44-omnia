@@ -1,8 +1,9 @@
-// Render-check scenes of the right island (slices 5.2, 5.3), spread into parts/scenes.js. All on the demo
+// Render-check scenes of the right island (slices 5.2, 5.3, 5.4), spread into parts/scenes.js. All on the demo
 // world: the comp's three tabs (Omnia redesign, State tokens, learn tidy), the sidebar open, the
 // stage on its terminal, and one team shown with Overview or Factory in the right island.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
+import { setTabDiff } from "../model/changes.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
@@ -20,6 +21,7 @@ const showTeam = ({ run, writeStore, root, right = "overview" }) => {
   writeStore({ name: "active", value: state.tabs.find((t) => t.root === root)?.id ?? null });
   writeStore({ name: "toasts", value: [] });
   writeStore({ name: "hl", value: null });
+  return state.tabs;
 };
 
 // Omnia redesign's task (desk.js overviewHTML): plan, Needs you with Allow once and Deny for
@@ -48,6 +50,16 @@ const changes = (tools) => showTeam({ ...tools, root: "t41", right: "changes" })
 /** @param {SceneTools} tools */
 const changesEmpty = (tools) => showTeam({ ...tools, root: "t46", right: "changes" });
 
+// Slice 5.4: 3 · task-doc's bin/omnia-task picked in Changes: its diff on the stage, the whole team
+// (the author included) in the tiles, Changes open with the file current. Demo Stage and Discard reset.
+/** @param {SceneTools} tools */
+const diffStage = (tools) => {
+  const tabs = showTeam({ ...tools, root: "t41", right: "changes" });
+  tools.writeStore({ name: "diffDemo", value: {} });
+  tools.writeStore({ name: "tabs", value: setTabDiff({ tabs, id: "team:t41", diff: { path: "gh44-omnia/bin/omnia-task", author: "t44", worktree: null } }) });
+  tools.run("layout.select", { stack: "stage-body", child: "diff" });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const RIGHT_SCENES = {
   overview,
@@ -61,4 +73,6 @@ export const RIGHT_SCENES = {
   changes,
   "changes-light": changes,
   "changes-empty": changesEmpty,
+  "diff-stage": diffStage,
+  "diff-stage-light": diffStage,
 };

@@ -4,6 +4,7 @@
 import { terminals, agents, spaces, panes, shared, checking } from "herdr";
 import { getDeskWorld, isProbeTerminal, isProbeSpace } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
+import { withSlotAgents } from "../model/cleanPane.js";
 import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
 import { withDemoMenu } from "../model/menus.js";
@@ -19,6 +20,11 @@ const SPACE_COLORS_KEY = "space.colors";
 
 // `herdr-app check` renders every part with the demo world, so check runs every builder (05 §4).
 export const isDemo = () => checking() || readStore("demo") === true;
+
+// The last agents() entry of each agent, kept while Herdr runs (module scope is the mod's, shared by
+// every copy): model/cleanPane.js withSlotAgents lists a member in Clean from it.
+/** @type {Record<string, any>} */
+const lastAgents = {};
 
 // The model input: the demo world, or Herdr's lists plus the quiet tracker's result. Kept for the
 // run (io/runCache.js): every part reads it, often more than once a render. Read-only.
@@ -41,11 +47,14 @@ const buildInput = () => {
     return withDemoDrop({ input: viewed, demo: readStore("dropDemo") });
   }
   const livePanes = /** @type {any[]} */ (panes() ?? []);
+  const listed = /** @type {any[]} */ (agents() ?? []);
+  for (const a of listed) lastAgents[a.address] = a;
   return {
     // Probe agents of the render checks stay out of the live sidebar (round 6), and so do their
     // scratch spaces (round 8).
     terminals: /** @type {any} */ ((terminals() ?? []).filter((t) => !isProbeTerminal(t))),
-    agents: /** @type {any} */ ((agents() ?? []).filter((a) => !isProbeTerminal(a))),
+    // A member in Clean shows through its slot and has no pane: listed as Herdr last showed it.
+    agents: /** @type {any} */ (withSlotAgents({ agents: listed, panes: livePanes, last: lastAgents }).filter((a) => !isProbeTerminal(a))),
     spaces: /** @type {any} */ ((spaces() ?? []).filter((s) => !isProbeSpace({ space: s, panes: livePanes }))),
     panes: /** @type {any} */ (livePanes),
     spaceColors: /** @type {Record<string, string> | null} */ (shared(SPACE_COLORS_KEY) ?? null),

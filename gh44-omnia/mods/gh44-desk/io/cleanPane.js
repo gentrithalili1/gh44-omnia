@@ -1,164 +1,72 @@
-// Clean per pane, as herdr-over9k (model/cleanPane.js decides; this runs the pane commands). Clean:
-// split a gh44-desk clean pane beside the member's pane, claim it, zoom and focus it, in the same
-// tick when Herdr already lists it (as over9k), else on the next frames. Terminal: close the clean
-// pane (its zoom ends with it), focus the member's pane, put back a zoom the person had. Whoever sees the new
-// pane first claims it: the head that asked or the clean copy itself (parts/clean.js). Round 7: a sub
-// agent's pane in a team tab switches in place: the claim parks its terminal (terminal.park) instead
-// of zooming, so the clean pane takes its place; Terminal gives the terminal a pane beside it again
-// (terminal.keep) and the conductor swaps it into the clean pane's place and closes that (followInPlace).
-// Round 8: every pane switches in place, a lead's too; full screen is the pane's zoom alone.
-// No layout write, no omnia-pane: Pane gaps never enters.
+// Clean per pane, in place (model/cleanPane.js decides; this runs it). Clean: gh44-omnia's
+// `omnia-pane clean <member>` writes the member's slot in its terminal's place, one document write;
+// Terminal: `omnia-pane term <member>` writes the terminal's block back. Once Herdr lists the pane
+// that shows the member now, it takes the keyboard, and full screen if the pane before had it.
 import { run, panes, focused } from "herdr";
-import {
-  getEnterStep, getClaimedPane, getCleanEntry, getCleanPaneOf, getCleanPaneProps, getLeaveFollowUp, getInPlaceReturns, withCleanPane, withLeaving, CLEAN_PANE_MOD,
-} from "../model/cleanPane.js";
+import { getPaneModeStep, getSwitchedPane, getSlotPaneId } from "../model/cleanPane.js";
 import { MODE } from "../model/clean.js";
-import { readStore, writeStore } from "./shared.js";
+import { runOmnia } from "./omnia.js";
+import { writeStore } from "./shared.js";
 
 /** @typedef {import("../model/cleanPane.js").CleanPanePane} CleanPanePane */
+/** @typedef {import("./omnia.js").OmniaOutcome} OmniaOutcome */
 
-// How often and how long the asker looks for the split's new pane (over9k: every frame, 90 tries).
-const CLAIM_STEP_MS = 16;
-const CLAIM_TRIES = 90;
+// omnia-pane changes one block of the document in a few hc calls.
+const PANE_MODE_TIMEOUT_MS = 15_000;
+// How often and how long to look for the switched pane (over9k's claim: every frame, 90 tries).
+const SWITCH_STEP_MS = 16;
+const SWITCH_TRIES = 90;
 
 const readPanes = () => /** @type {CleanPanePane[]} */ (panes() ?? []);
 
-// The clean input takes the keyboard (parts/clean.js), and Start mode "Last used" follows.
-/** @param {string} member */
-const askInput = (member) => {
-  writeStore({ name: "lastMode", value: MODE.clean });
-  writeStore({ name: "focusInput", value: { id: member, at: Date.now() } });
+// Clean's input takes the keyboard (parts/clean.js), and Start mode "Last used" follows.
+/** @param {{ member: string, kind: "clean" | "term" }} params */
+const rememberMode = ({ member, kind }) => {
+  writeStore({ name: "lastMode", value: kind === "clean" ? MODE.clean : MODE.term });
+  if (kind === "clean") writeStore({ name: "focusInput", value: { id: member, at: Date.now() } });
 };
 
-/** @param {string} pane */
-const zoomInTab = (pane) => {
-  const all = readPanes();
-  const own = all.find((p) => p.pane === pane);
-  if (own && own.zoomed !== true && all.filter((p) => p.tab === own.tab).length >= 2) run("pane.zoom", { pane });
-};
-
-// The split's pane, once it is there: recorded, then zoomed (or, in place, the member's terminal
-// parked so the clean pane takes its place) and focused. Returns the pane, or null.
-/** @param {{ member: string, pane: string }} params @returns {string | null} */
-export const claimCleanPane = ({ member, pane }) => {
-  const all = readPanes();
-  const cleanPanes = readStore("cleanPanes");
-  const pending = readStore("cleanPending");
-  const made = getClaimedPane({ cleanPanes, pending, panes: all, member, pane, now: Date.now() });
-  if (!made) return null;
-  const isOwn = pending?.member === member;
-  const wasZoomed = isOwn ? pending.wasZoomed : false;
-  const isInPlace = isOwn && pending.isInPlace === true;
-  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all, pane: made, entry: { member, pane, wasZoomed, ...(isInPlace ? { isInPlace } : {}) } }) });
-  if (isOwn) writeStore({ name: "cleanPending", value: null });
-  if (isInPlace) run("terminal.park", { terminal: member });
-  // In place, the zoom the member's pane had goes to its clean pane (the split ended it).
-  if (!isInPlace || wasZoomed) zoomInTab(made);
-  run("pane.focus", { pane: made });
-  return made;
-};
-
-// Clean on a member's pane. cx: the asker's AsyncContext, to look for the new pane every frame.
-/** @param {{ member: string, pane: string, cx: any }} params */
-export const enterCleanPane = ({ member, pane, cx }) => {
-  const all = readPanes();
-  const step = getEnterStep({ cleanPanes: readStore("cleanPanes"), panes: all, member, pane });
-  if (!step) return;
-  askInput(member);
-  switch (step.kind) {
-    case "show":
-      if (step.isZoomNeeded) zoomInTab(step.pane);
-      run("pane.focus", { pane: step.pane });
-      return;
-    case "split": {
-      writeStore({ name: "cleanPending", value: { member, pane, before: all.map((p) => p.pane), wasZoomed: step.wasZoomed, isInPlace: step.isInPlace, at: Date.now() } });
-      run("pane.split", { direction: "right", pane, mod: CLEAN_PANE_MOD, props: getCleanPaneProps({ member, pane, isInPlace: step.isInPlace }) });
-      if (claimCleanPane({ member, pane })) return;
-      let tries = 0;
-      /** @param {any} cx */
-      const look = (cx) => {
-        if (claimCleanPane({ member, pane }) || readStore("cleanPending")?.member !== member || ++tries >= CLAIM_TRIES) return;
-        cx.timer.after(CLAIM_STEP_MS, look);
-      };
-      cx.timer.after(0, look);
+/** @param {{ cx: any, kind: "clean" | "term", member: string, isZoomed: boolean }} params */
+const followSwitch = ({ cx, kind, member, isZoomed }) => {
+  let tries = 0;
+  const look = () => {
+    const pane = getSwitchedPane({ panes: readPanes(), kind, member });
+    if (!pane) {
+      if (++tries < SWITCH_TRIES) cx.timer.after(SWITCH_STEP_MS, look);
       return;
     }
-    default:
-      throw new Error(`unknown clean enter step: ${/** @type {any} */ (step).kind}`);
-  }
+    if (isZoomed && pane.zoomed !== true) run("pane.zoom", { pane: pane.pane });
+    run("pane.focus", { pane: pane.pane });
+  };
+  look();
 };
 
-// Terminal on a clean pane: it closes (its zoom ends with it, spiked), and the member's own pane is
-// back as it was: focused, and zoomed again when it was before Clean. Herdr applies the commands in
-// order, as over9k's leaveChat relies on.
-/** @param {{ cleanPane: string }} params */
-export const leaveCleanPane = ({ cleanPane }) => {
-  const all = readPanes();
-  const cleanPanes = readStore("cleanPanes");
-  const entry = getCleanEntry({ cleanPanes, panes: all, pane: cleanPane });
-  writeStore({ name: "lastMode", value: MODE.term });
-  // In place: the parked terminal gets a pane right of the clean pane (the focused one), and
-  // followInPlace closes the clean pane once it is there.
-  const isZoomed = all.find((p) => p.pane === cleanPane)?.zoomed === true;
-  const leaving = entry ? withLeaving({ cleanPanes, cleanPane, isZoomed }) : null;
-  if (entry && leaving) {
-    writeStore({ name: "cleanPanes", value: leaving });
-    run("pane.focus", { pane: cleanPane });
-    run("terminal.keep", { terminal: entry.member, place: "right" });
-    return;
-  }
-  run("pane.close", { pane: cleanPane });
-  const rest = all.filter((p) => p.pane !== cleanPane);
-  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: rest }) });
-  if (!entry) return;
-  const next = getLeaveFollowUp({ entry, panes: rest });
-  if (!next) return;
-  if (next.rezoom) run("pane.zoom", { pane: next.rezoom });
-  run("pane.focus", { pane: next.focus });
+/**
+ * Switch a member's pane to Clean or back to Terminal. cx: the caller's AsyncContext (the write
+ * runs off the UI thread, then the pane is looked for every frame).
+ * @param {{ kind: "clean" | "term", member: string, isZoomed: boolean, cx: any }} params
+ * @returns {Promise<OmniaOutcome>}
+ */
+export const switchPaneMode = async ({ kind, member, isZoomed, cx }) => {
+  rememberMode({ member, kind });
+  const outcome = await runOmnia({ tool: "omnia-pane", args: [kind, member], timeoutMs: PANE_MODE_TIMEOUT_MS });
+  if (outcome.status === "done") followSwitch({ cx, kind, member, isZoomed });
+  return outcome;
 };
 
-// The conductor, on each tab row render: an in-place clean pane whose terminal has its pane back
-// trades places with that pane, closes, and the terminal's pane takes the keyboard. The swap matters:
-// terminal.keep's pane usually lands right of the clean pane, but now and then (2 of 6 runs, spiked)
-// Herdr adopts the terminal instead, at the end of the tab (pane adopt:p:<terminal>).
-export const followInPlace = () => {
-  const all = readPanes();
-  const cleanPanes = readStore("cleanPanes");
-  const returns = getInPlaceReturns({ cleanPanes, panes: all });
-  if (returns.length === 0) return;
-  const closed = new Set(returns.map((r) => r.cleanPane));
-  writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all.filter((p) => !closed.has(p.pane)) }) });
-  for (const { cleanPane, pane, isZoomed } of returns) {
-    run("pane.swap", { pane, target: cleanPane });
-    run("pane.close", { pane: cleanPane });
-    run("pane.focus", { pane });
-    if (isZoomed) run("pane.zoom", { pane });
-  }
-};
-
-// ⌘\ on the focused pane: a clean pane goes back to Terminal, a member's terminal pane to Clean.
-// Returns false when the focused pane is neither (the caller falls back to the stage member).
-/** @param {{ memberOfTerminal: (terminal: string) => string | null, cx: any }} params @returns {boolean} */
+// ⌘\ on the focused pane: a slot goes to Terminal, a member's terminal pane to Clean. Null when the
+// focused pane is neither (the caller falls back to the stage member).
+/** @param {{ memberOfTerminal: (terminal: string) => string | null, cx: any }} params @returns {Promise<OmniaOutcome> | null} */
 export const togglePaneMode = ({ memberOfTerminal, cx }) => {
   const id = focused()?.pane ?? null;
-  const own = id ? readPanes().find((p) => p.pane === id) ?? null : null;
-  if (!own) return false;
-  if (getCleanEntry({ cleanPanes: readStore("cleanPanes"), panes: readPanes(), pane: own.pane })) {
-    leaveCleanPane({ cleanPane: own.pane });
-    return true;
-  }
-  const member = own.terminal ? memberOfTerminal(own.terminal) : null;
-  if (!member) return false;
-  enterCleanPane({ member, pane: own.pane, cx });
-  return true;
+  const step = getPaneModeStep({ pane: readPanes().find((p) => p.pane === id) ?? null, memberOfTerminal });
+  return step ? switchPaneMode({ ...step, cx }) : null;
 };
 
-// Open in terminal from a clean pane's ask block: the member's clean pane closes. False when the
-// member has none (the stage's clean view: the caller switches its mode instead).
-/** @param {{ member: string }} params @returns {boolean} */
-export const leaveMemberCleanPane = ({ member }) => {
-  const cleanPane = getCleanPaneOf({ cleanPanes: readStore("cleanPanes"), panes: readPanes(), member });
-  if (!cleanPane) return false;
-  leaveCleanPane({ cleanPane });
-  return true;
+// Open in terminal from a slot's ask block: the member's slot goes back to its terminal. Null when
+// the member has no slot (the stage's clean view: the caller switches its mode instead).
+/** @param {{ member: string, cx: any }} params @returns {Promise<OmniaOutcome> | null} */
+export const leaveMemberSlot = ({ member, cx }) => {
+  const slot = readPanes().find((p) => p.pane === getSlotPaneId(member));
+  return slot ? switchPaneMode({ kind: "term", member, isZoomed: slot.zoomed === true, cx }) : null;
 };

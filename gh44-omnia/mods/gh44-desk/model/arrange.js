@@ -7,7 +7,6 @@
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
 // the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
 import { SLOT_PREFIX } from "./paneHead.js";
-import { getCleanPaneOf } from "./cleanPane.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {{ pane: string, tab: string }} ArrangePane */
@@ -31,18 +30,17 @@ export const getTeamGap = (paneGaps) => {
   return Number.isFinite(px) && px > 0 ? px : DEFAULT_TEAM_GAP;
 };
 
-// The lead's sub agents that are in its tab, in pane order: by their pane, their slot, or their
-// in-place clean pane. omnia-row puts exactly these in the row under the lead.
+// The lead's sub agents that are in its tab, in pane order: by their pane or their slot (Clean, or
+// no pane here). omnia-row puts exactly these in the row under the lead.
 /**
- * @param {{ lead: string, tab: string, team: ArrangeMember[], panes: ArrangePane[], cleanPanes?: import("./cleanPane.js").CleanPanes | null }} params
+ * @param {{ lead: string, tab: string, team: ArrangeMember[], panes: ArrangePane[] }} params
  * @returns {ArrangeMember[]}
  */
-export const getRowMembers = ({ lead, tab, team, panes, cleanPanes = null }) => {
+export const getRowMembers = ({ lead, tab, team, panes }) => {
   const order = panes.filter((p) => p.tab === tab).map((p) => p.pane);
   /** @param {ArrangeMember} m */
   const placeOf = (m) => {
-    const clean = getCleanPaneOf({ cleanPanes, panes: /** @type {any[]} */ (panes), member: m.id });
-    const own = [m.pane, `${SLOT_PREFIX}${m.id}`, clean].map((p) => (p ? order.indexOf(p) : -1)).filter((i) => i >= 0);
+    const own = [m.pane, `${SLOT_PREFIX}${m.id}`].map((p) => (p ? order.indexOf(p) : -1)).filter((i) => i >= 0);
     return own.length > 0 ? Math.min(...own) : -1;
   };
   return team.filter((m) => m.lead === lead).map((m) => ({ m, at: placeOf(m) })).filter((x) => x.at >= 0)
@@ -55,18 +53,17 @@ export const getRowMembers = ({ lead, tab, team, panes, cleanPanes = null }) => 
 // slot there, round 6), or the Pane gaps choice changes. --gap spaces every pane of the group,
 // --links puts the band with the lines between the lead and the row (round 8 item 1).
 /**
- * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown, cleanPanes?: import("./cleanPane.js").CleanPanes | null }} params
+ * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown }} params
  * @returns {{ lead: string, key: string, args: string[] } | null}
  */
-export const getArrangeAsk = ({ root, team, panes, paneGaps = null, cleanPanes = null }) => {
+export const getArrangeAsk = ({ root, team, panes, paneGaps = null }) => {
   const lead = team.find((m) => m.id === root);
-  // A lead in Clean in place is in its tab through its clean pane (its terminal is parked).
-  const leadClean = lead ? getCleanPaneOf({ cleanPanes, panes: /** @type {any[]} */ (panes), member: lead.id }) : null;
-  const leadPane = panes.find((p) => p.pane === leadClean) ?? (lead?.pane ? panes.find((p) => p.pane === lead.pane) : null);
+  // A lead in Clean is in its tab through its slot (its terminal has no pane).
+  const leadPane = lead ? panes.find((p) => p.pane === lead.pane || p.pane === `${SLOT_PREFIX}${lead.id}`) ?? null : null;
   if (!lead || !leadPane) return null;
   const kids = team.filter((m) => m.lead === lead.id);
   if (kids.length === 0) return null;
-  const here = new Set(getRowMembers({ lead: lead.id, tab: leadPane.tab, team, panes, cleanPanes }).map((m) => m.id));
+  const here = new Set(getRowMembers({ lead: lead.id, tab: leadPane.tab, team, panes }).map((m) => m.id));
   const places = kids.map((m) => `${m.id}:${here.has(m.id) ? "here" : "away"}`).sort();
   const gap = getTeamGap(paneGaps);
   return {

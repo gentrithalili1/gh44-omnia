@@ -3,13 +3,12 @@
 // stand for the demo team (model/paneHead.js getDemoPaneMember), mapped by their terminal names.
 // Under `herdr-app check` a child of the comp, so check runs a full head. Thin.
 import { checking, terminals, panes } from "herdr";
-import { getPaneMember, getDemoPaneMember, getPaneAddress, getSlotMember, getMemberPane, getCleanPaneMember } from "../model/paneHead.js";
+import { getPaneMember, getDemoPaneMember, getPaneAddress, getSlotMember, getMemberPane } from "../model/paneHead.js";
 import { getActiveTab } from "../model/tabs.js";
-import { getCleanPaneOf } from "../model/cleanPane.js";
+import { getSlotPaneId } from "../model/cleanPane.js";
 import { getMember } from "../model/world.js";
 import { isDemo } from "./live.js";
 import { readTabs } from "./tabs.js";
-import { readStore } from "./shared.js";
 
 /** @typedef {import("../model/world.js").DeskWorld} DeskWorld */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -28,10 +27,8 @@ const readDemoMember = ({ world, address, isSlot }) => {
 /** @param {{ world: DeskWorld, pane: import("../model/paneHead.js").HeadPane }} params @returns {DeskMember | null} */
 export const readPaneMember = ({ world, pane }) => {
   if (checking()) return world.members.find((m) => m.lead !== null) ?? null;
-  const cleanPanes = readStore("cleanPanes");
-  if (!isDemo()) return getPaneMember({ members: world.members, pane, cleanPanes });
-  const isSlot = getSlotMember(pane) !== null || getCleanPaneMember({ pane, cleanPanes }) !== null;
-  return readDemoMember({ world, address: getPaneAddress(pane, cleanPanes), isSlot });
+  if (!isDemo()) return getPaneMember({ members: world.members, pane });
+  return readDemoMember({ world, address: getPaneAddress(pane), isSlot: getSlotMember(pane) !== null });
 };
 
 // The member an address names: the live member, or in demo mode the one a probe stands for (a
@@ -40,16 +37,12 @@ export const readPaneMember = ({ world, pane }) => {
 export const readAddressMember = ({ world, address }) => getMember({ world, id: address })
   ?? (isDemo() ? readDemoMember({ world, address, isSlot: true }) : null);
 
-// The pane a member shows in now: its clean pane while in Clean, else its own while Herdr still has
-// it, else its slot (round 6), else null. The agent list's pane outlives a pane Clean took away ("no such pane").
+// The pane a member shows in now: its own while Herdr still has it, else its slot (Clean, or no pane
+// in this tab), else null. The agent list's pane outlives a pane Clean took away ("no such pane").
 /** @param {{ member: { id: string, pane: string | null } }} params @returns {string | null} */
-export const readMemberPane = ({ member }) => getMemberPane({ panes: /** @type {any[]} */ (panes() ?? []), member, cleanPanes: readStore("cleanPanes") });
+export const readMemberPane = ({ member }) => getMemberPane({ panes: /** @type {any[]} */ (panes() ?? []), member });
 
-// Is the member in Clean in place (its terminal parked, its clean pane in its place)? agent.focus
-// would give its terminal a pane again, beside the clean pane: the agent twice (round 8 item 3).
+// Does the member show through its slot (Clean, its terminal with no pane)? agent.focus would give
+// its terminal a pane again, beside the slot: the agent twice (round 8 item 3).
 /** @param {{ member: { id: string } }} params @returns {boolean} */
-export const isMemberParked = ({ member }) => {
-  const cleanPanes = readStore("cleanPanes");
-  const clean = getCleanPaneOf({ cleanPanes, panes: /** @type {any[]} */ (panes() ?? []), member: member.id });
-  return clean !== null && cleanPanes?.[clean]?.isInPlace === true;
-};
+export const isMemberInSlot = ({ member }) => (panes() ?? []).some((p) => p.pane === getSlotPaneId(member.id));

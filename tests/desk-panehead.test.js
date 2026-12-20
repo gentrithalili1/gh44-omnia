@@ -44,6 +44,8 @@ test("demo probes stand for the shown team: kid i is the i-th child in tree orde
   assert.deepEqual([1, 2, 3, 4].map((i) => at(`${DEMO_KID_PREFIX}${i}`)), ["t2", "t3", "t4", "t5"]);
   assert.equal(at(`${DEMO_KID_PREFIX}9`), null);
   assert.equal(at(`${DEMO_KID_PREFIX}x`), null);
+  // A render home of its own names its kids after its probe space (tools/desk-shot.sh).
+  assert.equal(at("desk-shot-r6team-kid-2"), "t3");
   assert.equal(at(DEMO_SPLIT_NAME), null);
   assert.equal(getDemoPaneMember({ members, root: "nope", terminalName: null }), null);
 });
@@ -95,11 +97,14 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   assert.deepEqual(ask({ paneGaps: "12" })?.args, ["--gap", "12", "--links", "40", "--row-height", "230", "--slots", "t1"]);
   assert.deepEqual(ask({ paneGaps: "4" })?.args, getArrangeFlags("4").concat(["--slots", "t1"]));
   assert.notEqual(ask({ paneGaps: "4" })?.key, ask()?.key);
-  // A sub agent in Clean in place: its terminal is parked, its clean pane keeps it here.
+  // A sub agent in Clean: its terminal has no pane, its slot keeps it here.
   const parked = members.map((m) => (m.id === "t3" ? { ...m, pane: null } : m));
-  const cleanPanes = { c3: { member: "t3", pane: "p3", wasZoomed: false, isInPlace: true } };
-  const inPlace = [...panes.filter((p) => p.pane !== "p3"), { pane: "c3", tab: "A" }];
-  assert.equal(ask({ team: parked, panes: inPlace, cleanPanes })?.key, ask()?.key);
+  const inSlot = [...panes.filter((p) => p.pane !== "p3"), { pane: "omnia-slot:t3", tab: "A" }];
+  assert.equal(ask({ team: parked, panes: inSlot })?.key, ask()?.key);
+  // A lead in Clean: its slot is the lead's pane.
+  const leadInSlot = [{ pane: "omnia-slot:t1", tab: "A" }, ...panes.filter((p) => p.pane !== "p1")];
+  assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)), panes: leadInSlot })?.key, ask()?.key);
+
   // A paneless lead, no root, a lead with no children: nothing to lay out.
   assert.equal(ask({ team: members.filter((m) => m.lead !== "t1") }), null);
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);
@@ -163,11 +168,10 @@ test("round 8: the links band's lines: the lead's sub agents in its tab in pane 
   const panes = [{ pane: "p1", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "omnia-slot:t5", tab: "A" }];
   assert.deepEqual(getRowMembers({ lead: "t1", tab: "A", team: members, panes }).map((m) => m.id), ["t3", "t2", "t5"]);
   assert.deepEqual(getRowMembers({ lead: "t1", tab: "B", team: members, panes }).map((m) => m.id), []);
-  // A sub agent in Clean in place counts through its clean pane.
+  // A sub agent in Clean counts through its slot, in the slot's place.
   const parked = members.map((m) => (m.id === "t2" ? { ...m, pane: null } : m));
-  const cleanPanes = { c2: { member: "t2", pane: "p2", wasZoomed: false, isInPlace: true } };
-  const inPlace = [{ pane: "c2", tab: "A" }, ...panes.filter((p) => p.pane !== "p2")];
-  assert.deepEqual(getRowMembers({ lead: "t1", tab: "A", team: parked, panes: inPlace, cleanPanes }).map((m) => m.id), ["t2", "t3", "t5"]);
+  const inSlot = [{ pane: "omnia-slot:t2", tab: "A" }, ...panes.filter((p) => p.pane !== "p2")];
+  assert.deepEqual(getRowMembers({ lead: "t1", tab: "A", team: parked, panes: inSlot }).map((m) => m.id), ["t2", "t3", "t5"]);
   // Three 100px panes 8px apart: each line drops into its pane's middle.
   assert.deepEqual(getLinkXs({ width: 316, count: 3, gap: 8 }), [50, 158, 266]);
   assert.deepEqual(getLinkXs({ width: 316, count: 1, gap: 8 }), [158]);

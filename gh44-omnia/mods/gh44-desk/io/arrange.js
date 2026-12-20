@@ -10,7 +10,6 @@
 import { checking, panes, layoutOptions } from "herdr";
 import { getArrangeAsk } from "../model/arrange.js";
 import { isDemo } from "./live.js";
-import { readStore } from "./shared.js";
 import { runOmnia } from "./omnia.js";
 
 // omnia-row lays out a tab in a few hc calls; its own waits only run with a child's address.
@@ -25,7 +24,7 @@ export const followArrange = ({ view, wish }) => {
   if (checking() || isDemo() || !view.asyncCx || isRunning) return;
   const { tab, team } = wish;
   if (!tab || tab.kind !== "team") return;
-  const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null, cleanPanes: readStore("cleanPanes") });
+  const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null });
   if (!ask || ask.key === lastKey) return;
   lastKey = ask.key;
   isRunning = true;

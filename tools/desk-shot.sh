@@ -28,7 +28,7 @@
 #   --live              fallback (C8 b): use the person's window, switch to the
 #                       layout, shoot and switch back on exit (trap)
 #   --kids <n>          Desk scenes, round 6: start n probe children under the probe
-#                       lead (desk-shot-kid-1..n, hc parent the probe) in its tab and
+#                       lead (<probe space>-kid-1..n, hc parent the probe) in its tab and
 #                       lay the tab out with omnia-row (the lead on top, the children
 #                       in a row); the scene's team shows them as its children
 #   --split             also start a probe with no parent in that tab (desk-shot-split):
@@ -39,6 +39,13 @@
 #   --clean-kid <i>     kid i's pane shows its clean view: a clean pane split beside it, as the
 #                       head's Clean does (io/cleanPane.js); the clean copy claims and zooms itself
 #   --outline-kid <i>   kid i's pane gets the needs outline (omnia-pane outline)
+#   --toggle-kid <i>    after the shot, focus kid i's pane and switch it to Clean and back to
+#                       Terminal with Desk's own ⌘\ (gh44-desk.toggleMode), taking --frames shots
+#                       after each: .shots/<scene>-clean-<k>.png and <scene>-term-<k>.png. The
+#                       window draws one frame per shot, so they are the frames the switch draws.
+#   --frames <n>        frames per switch for --toggle-kid (default 12)
+#   --hold <s>          keep the probe team s seconds after the shots (drive it with herdr-app do
+#                       and HERDR_APP_HOME=~/.config/herdr-app-desk-shot), then clean up
 #   --stop              close the probe space and the scratch window, and exit
 #
 # Every run ends by closing its probe space (it shows in every Herdr window's
@@ -78,6 +85,10 @@ away_kids=()
 clean_kids=()
 clean_addrs=()
 outline_kids=()
+toggle_kid=""
+toggle_addr=""
+frames=12
+hold=0
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
 # The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
 PROBE_NAME="desk-shot-probe"
@@ -87,6 +98,8 @@ PROBE_NAME="desk-shot-probe"
 # One probe space per scratch home (desk-shot, desk-shot-r4side, ...), so parallel runs in other
 # homes never close each other's.
 PROBE_SPACE="desk-shot$(basename "$SHOT_HOME" | sed -n 's/^herdr-app-desk-shot//p')"
+# Kid probes are named after the run's own probe space, so a run in another home never ends them.
+KID_PREFIX="$PROBE_SPACE-kid-"
 GUARD="$ROOT/tools/desk-shot-guard.sh"
 PROBE_AGENT="$ROOT/docs/redesign/spikes/c4/probe-agent.sh"
 DESK_LAYOUT="$ROOT/gh44-omnia/layouts/gh44-desk.json"
@@ -106,6 +119,9 @@ while [[ $# -gt 0 ]]; do
     --paneless-kid) paneless_kids+=("$2"); shift 2 ;;
     --away-kid) away_kids+=("$2"); shift 2 ;;
     --clean-kid) clean_kids+=("$2"); shift 2 ;;
+    --toggle-kid) toggle_kid="$2"; shift 2 ;;
+    --frames) frames="$2"; shift 2 ;;
+    --hold) hold="$2"; shift 2 ;;
     --outline-kid) outline_kids+=("$2"); shift 2 ;;
     --stop) stop=true; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -140,8 +156,8 @@ cleanup_probe() {
   done
   # Without that window (--stop after it closed) the space's probes end through hc, which takes
   # the emptied space with them; only terminals that report agent "probe" are ever ended.
-  for probe in $(hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " \
-    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.name // "") | startswith("desk-shot-kid-")) or ((.where // "") | startswith($s)))) | .address'); do
+  for probe in $(hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " --arg k "$KID_PREFIX" \
+    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.name // "") | startswith($k)) or ((.where // "") | startswith($s)))) | .address'); do
     hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe" >&2
   done
   return 0
@@ -235,8 +251,8 @@ start_team() {
     if is_in "$i" ${paneless_kids[@]+"${paneless_kids[@]}"}; then labels=()
     elif is_in "$i" ${away_kids[@]+"${away_kids[@]}"}; then labels=(--label "herdr.space=$space" --label "herdr.tab=$away_tab")
     fi
-    addr="$(hc run --json --bg --no-notify --parent "$lead" --cwd "$ROOT" --name "desk-shot-kid-$i" \
-      ${labels[@]+"${labels[@]}"} $([[ ${#labels[@]} -gt 0 ]] && echo --keep) -- "$PROBE_AGENT" "desk-shot-kid-$i" | jq -r .address)"
+    addr="$(hc run --json --bg --no-notify --parent "$lead" --cwd "$ROOT" --name "$KID_PREFIX$i" \
+      ${labels[@]+"${labels[@]}"} $([[ ${#labels[@]} -gt 0 ]] && echo --keep) -- "$PROBE_AGENT" "$KID_PREFIX$i" | jq -r .address)"
     addresses+=("$addr")
     [[ ${#labels[@]} -gt 0 && "${labels[3]}" == "herdr.tab=$tab" ]] && address="$addr"
   done
@@ -246,6 +262,7 @@ start_team() {
   read -r -a row_flags <<< "$(node -e 'import(process.argv[1]).then((m) => console.log(m.getArrangeFlags(null).join(" ")))' "$DESK_MOD/model/arrange.js")"
   "$ROOT/gh44-omnia/bin/omnia-row" "${row_flags[@]}" --slots "$lead" ${address:+"$address"} || die "omnia-row could not lay out the probe tab"
   for i in ${clean_kids[@]+"${clean_kids[@]}"}; do clean_addrs+=("${addresses[$((i - 1))]}"); done
+  [[ -n "$toggle_kid" ]] && toggle_addr="${addresses[$((toggle_kid - 1))]}"
   if [[ ${#outline_kids[@]} -gt 0 ]]; then
     local color outlined=()
     color="$(node -e 'import(process.argv[1]).then((m) => console.log(m.getOutlineColor(process.argv[2])))' "$DESK_MOD/model/outline.js" "${appearance:-dark}")"
@@ -422,3 +439,28 @@ fi
 for _ in 1 2; do warm_shot; sleep 0.5; done
 mkdir -p "$ROOT/.shots"
 app shot "$ROOT/.shots/$scene.png"
+
+# --toggle-kid: the switch's frames, one shot each, with no settle time between them.
+if [[ -n "$toggle_addr" ]]; then
+  HERDR_APP_HOME="$home" "$GUARD" >/dev/null 2>&1 || die "the window shows more than probes and the demo world: no frames taken"
+  rm -f "$ROOT/.shots/$scene"-clean-*.png "$ROOT/.shots/$scene"-term-*.png
+  for _ in $(seq 1 25); do
+    toggle_pane="$(app ls | jq -r --arg t "$toggle_addr" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane) // empty')"
+    [[ -n "$toggle_pane" ]] && break
+    sleep 0.2
+  done
+  [[ -n "$toggle_pane" ]] || { app ls | jq -c '.spaces[] | select(.name | startswith("desk-shot"))' >&2; app do panes 2>&1 | head -c 1500 >&2; }
+  [[ -n "$toggle_pane" ]] || die "kid $toggle_kid ($toggle_addr) has no pane to switch"
+  app do pane.focus "{\"pane\":\"$toggle_pane\"}" >/dev/null
+  for _ in 1 2 3; do app shot "$ROOT/.shots/.warm-$scene.png" >/dev/null 2>&1; done
+  rm -f "$ROOT/.shots/.warm-$scene.png"
+  for way in clean term; do
+    app do gh44-desk.toggleMode >/dev/null
+    for k in $(seq -w 1 "$frames"); do app shot "$ROOT/.shots/$scene-$way-$k.png" >/dev/null; done
+  done
+  echo "$ROOT/.shots/$scene-{clean,term}-*.png"
+fi
+if [[ "$hold" != 0 ]]; then
+  echo "desk-shot: holding ${hold}s; kids: ${addresses_all:-see hc ls}" >&2
+  sleep "$hold"
+fi

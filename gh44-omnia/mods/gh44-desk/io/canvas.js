@@ -22,7 +22,7 @@ import { withSideWish } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { countCall } from "./perf.js";
-import { readMemberPane, isMemberParked } from "./paneMember.js";
+import { readMemberPane, isMemberInSlot } from "./paneMember.js";
 
 // layout() may still show the old tree for a moment after layout.set: the same write within this
 // time is not sent again.
@@ -95,7 +95,7 @@ const refocusStage = ({ wish }) => {
   const id = wish.tab?.focus ?? wish.tab?.root ?? null;
   const member = wish.team.find((m) => m.id === id);
   if (!member) return;
-  if (!isMemberParked({ member })) run("agent.focus", { terminal: member.id });
+  if (!isMemberInSlot({ member })) run("agent.focus", { terminal: member.id });
   const pane = readMemberPane({ member });
   if (pane) run("pane.focus", { pane });
 };

@@ -230,12 +230,3 @@ test("omnia-row drops the links band with the lead group when no sub agent is le
   assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-links:t1/);
 });
 
-test("omnia-row counts a clean pane Desk put in a sub agent's place as its pane: no slot, kept in the row", () => {
-  const inPlace = { id: "p-clean", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t2", slot: true, isInPlace: true } } };
-  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), inPlace, block({ terminal: "t3" })] };
-  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
-  const r = runRow({ home, args: ["--slots", "t1"] });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
-  assert.equal(readRoot(docFile).children[0].children[1].children[0].id, "p-clean");
-});

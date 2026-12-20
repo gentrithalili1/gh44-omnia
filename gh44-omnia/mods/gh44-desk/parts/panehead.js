@@ -3,19 +3,18 @@
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
 // pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, Terminal / Clean,
 // ⋯ (the pane menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom)
-// and close. A child under its lead's pane draws the link to it (parts/head.js). Terminal / Clean switches only this pane, as herdr-over9k's chat view
-// (io/cleanPane.js): Clean splits a clean pane beside it and zooms that one, so the member's clean
-// view fills the tab (a sub agent's pane among others switches in place instead, round 7); the clean
-// pane gets this same head with Clean selected, and its Terminal closes it, so the terminal's pane is
-// there as it was. A slot stands for a child with no pane in the lead's
-// tab (omnia-row --slots): its Terminal brings the terminal here (gh44-omnia's omnia-pane). Demo mode
-// maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane commands.
+// and close. Terminal / Clean switches only this pane, in place (io/cleanPane.js): Clean puts the
+// member's slot (a gh44-desk pane drawing its clean view) in its terminal's place, one write of the
+// tab's document; the slot gets this same head with Clean selected, and its Terminal writes the
+// terminal back. A slot also stands for a child with no pane in the lead's tab (omnia-row --slots):
+// its Terminal brings the terminal here. Demo mode maps the render probes' panes to the demo team
+// (io/paneMember.js) and sends no pane commands.
 // Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
 // its head draws one tree from the lead down into the middle of each sub agent's pane.
 import { div } from "gpui-kit";
 import { props, checking, panes, run, home, layoutOptions, settings } from "herdr";
 import { teamHead, withHeadFit, getLinkColor, LINK_RADIUS } from "./head.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember, getLinksLead, getLinkXs } from "../model/paneHead.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksLead, getLinkXs } from "../model/paneHead.js";
 import { getRowMembers, getTeamGap, LINKS_BAND_PX } from "../model/arrange.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
@@ -24,10 +23,8 @@ import { getMember } from "../model/world.js";
 import { MENU_COPY, getPaneMenuKey } from "../model/menus.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
-import { readStore } from "../io/shared.js";
 import { readPaneMember } from "../io/paneMember.js";
-import { runOmnia } from "../io/omnia.js";
-import { enterCleanPane, leaveCleanPane } from "../io/cleanPane.js";
+import { switchPaneMode } from "../io/cleanPane.js";
 import { queueRowAction, openRowMenu } from "../io/rowActions.js";
 import { readContextTokens } from "../io/context.js";
 import { readDemoSession } from "../io/ask.js";
@@ -45,8 +42,6 @@ import { showToast } from "../io/toasts.js";
 // waiting agent's permission dialog is read from.
 const CONTEXT_MS = 10_000;
 const ASK_LINES = 40;
-// omnia-pane term (a slot's terminal) changes one block of the layout document in a few hc calls.
-const PANE_MODE_TIMEOUT_MS = 15_000;
 
 // The pane this copy heads. Under `herdr-app check` (no pane) a stand-in, so check runs the head.
 /** @returns {HeadPane | null} */
@@ -130,47 +125,26 @@ const handleAnswer = ({ world, m, choice, cx }) => {
   });
 };
 
-// A slot's Terminal gives it its terminal, moving it here from another tab (gh44-omnia's omnia-pane).
-/** @param {{ m: DeskMember, cx: any }} params */
-const handleSlotTerminal = ({ m, cx }) => {
-  cx.spawn(async () => {
-    const outcome = await runOmnia({ tool: "omnia-pane", args: ["term", m.id], timeoutMs: PANE_MODE_TIMEOUT_MS });
+// Terminal / Clean on this pane, one write of the tab's document either way (io/cleanPane.js). A
+// slot's Terminal also brings a terminal here from another tab (gh44-omnia's omnia-pane term).
+// Picking the mode the pane shows does nothing.
+/** @param {{ view: any, m: DeskMember, pane: HeadPane, mode: string, cx: any }} params */
+const handleMode = ({ view, m, pane, mode, cx }) => {
+  const kind = getSlotMember(pane) === null ? "term" : "clean";
+  if (mode === kind) return;
+  const acx = view.asyncCx ?? cx;
+  acx.spawn(async () => {
+    const outcome = await switchPaneMode({ kind: kind === "term" ? "clean" : "term", member: m.id, isZoomed: pane.zoomed === true, cx: acx });
     switch (outcome.status) {
       case "done":
         return;
       case "failed":
-        showToast({ text: `Could not show ${m.label} as Terminal: ${outcome.reason}` });
+        showToast({ text: `Could not show ${m.label} as ${kind === "term" ? "Clean" : "Terminal"}: ${outcome.reason}` });
         return;
       default:
         throw new Error(`unknown omnia-pane outcome: ${/** @type {any} */ (outcome).status}`);
     }
   });
-};
-
-// What a member's pane is: its terminal, its clean pane (Clean) or a slot (no pane in this tab).
-/** @param {HeadPane} pane @returns {"term" | "clean" | "slot"} */
-const readPaneKind = (pane) => {
-  if (getSlotMember(pane) !== null) return "slot";
-  return getCleanPaneMember({ pane, cleanPanes: readStore("cleanPanes") }) !== null ? "clean" : "term";
-};
-
-// Terminal / Clean on this pane. kind: what the pane is now. Picking the mode it shows does nothing.
-/** @param {{ view: any, m: DeskMember, pane: HeadPane, kind: "term" | "clean" | "slot", mode: string, cx: any }} params */
-const handleMode = ({ view, m, pane, kind, mode, cx }) => {
-  const isClean = mode === "clean";
-  switch (kind) {
-    case "term":
-      if (isClean) enterCleanPane({ member: m.id, pane: pane.pane, cx: view.asyncCx ?? cx });
-      return;
-    case "clean":
-      if (!isClean) leaveCleanPane({ cleanPane: pane.pane });
-      return;
-    case "slot":
-      if (!isClean) handleSlotTerminal({ m, cx });
-      return;
-    default:
-      throw new Error(`unknown pane kind: ${/** @type {any} */ (kind)}`);
-  }
 };
 
 // The links band's head (round 8, option C): one tree, an org chart's bracket. A trunk leaves the
@@ -276,13 +250,12 @@ export const render = ({ view, ui }) => {
   }
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
-  const kind = readPaneKind(pane);
   return root.child(teamHead({
     id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
-    mode: kind === "term" ? "term" : "clean",
-    onMode: isLive ? (mode, cx) => handleMode({ view, m, pane, kind, mode, cx }) : () => {},
+    mode: getSlotMember(pane) === null ? "term" : "clean",
+    onMode: isLive ? (mode, cx) => handleMode({ view, m, pane, mode, cx }) : () => {},
     onMenu, onZoom,
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,

@@ -27,8 +27,7 @@
 #            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
 #            gives it its terminal).
 # A slot (block id omnia-slot:<address>, also what `omnia-pane clean` leaves) counts as that sub
-# agent's pane; a slot whose sub agent ended goes. So does a clean pane Desk put in a sub agent's
-# place (a gh44-desk pane with props.isInPlace, its terminal parked while it shows the clean view).
+# agent's pane; a slot whose sub agent ended goes.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -45,9 +44,8 @@ LEAD_HEIGHT=0.5
 LAYOUT_JQ='
 def slot_prefix: "omnia-slot:";
 def is_slot: (.id? // "") | type == "string" and startswith(slot_prefix);
-# The terminal a block shows: its own, or the one a slot or an in-place clean pane stands for.
-def is_in_place: .content.mod? == "gh44-desk" and .content.props.isInPlace? == true;
-def term: .content.terminal? // (if is_slot or is_in_place then .content.props.member? // null else null end);
+# The terminal a block shows: its own, or the one a slot stands for.
+def term: .content.terminal? // (if is_slot then .content.props.member? // null else null end);
 def is_kid: term as $t | $t != null and ($kids | index($t)) != null;
 def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";

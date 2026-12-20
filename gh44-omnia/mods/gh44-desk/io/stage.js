@@ -12,7 +12,7 @@ import { isDemo, readWorld } from "./live.js";
 import { syncCanvas } from "./canvas.js";
 import { markSeenNow } from "./seen.js";
 import { applyStartMode } from "./settings.js";
-import { readMemberPane, isMemberParked } from "./paneMember.js";
+import { readMemberPane, isMemberInSlot } from "./paneMember.js";
 
 /** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
 
@@ -31,8 +31,9 @@ export const putOnStage = ({ id }) => {
   // The stage island first: agent.focus does not stick while it is hidden (io/canvas.js).
   syncCanvas({ hasTab: true });
   if (!isDemo() && !checking()) {
-    // In Clean in place, its clean pane takes the keyboard instead (agent.focus would unpark it).
-    if (!isMemberParked({ member })) run("agent.focus", { terminal: member.id });
+    // Shown through its slot (Clean), the slot takes the keyboard instead (agent.focus would give its
+    // terminal a pane beside it).
+    if (!isMemberInSlot({ member })) run("agent.focus", { terminal: member.id });
     const pane = readMemberPane({ member });
     if (pane) run("pane.focus", { pane });
   }

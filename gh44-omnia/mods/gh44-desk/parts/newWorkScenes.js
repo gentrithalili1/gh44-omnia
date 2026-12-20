@@ -102,6 +102,14 @@ const newWorkDrafts = (tools) => {
   openNewWork({ text: theme.text, name: theme.name });
 };
 
+// esc with an unsaved prompt: the footer asks "Close with an unsaved prompt?" (Discard, Keep
+// writing, Save draft).
+/** @param {SceneTools} tools */
+const newWorkClose = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the #171 review comments in the layout recipe", press: "close" });
+};
+
 // Start with a new worktree and no branch: the branch field marked, "Name the new worktree's branch
 // to start." under the line, the keyboard in the branch field.
 /** @param {SceneTools} tools */
@@ -170,6 +178,8 @@ export const NEW_WORK_SCENES = {
   "new-work-no-branch": newWorkNoBranch,
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
+  "new-work-close": newWorkClose,
+  "new-work-close-light": newWorkClose,
   "new-work-drafts-light": newWorkDrafts,
   "new-work-named-light": newWorkNamed,
   "new-work-no-branch-light": newWorkNoBranch,

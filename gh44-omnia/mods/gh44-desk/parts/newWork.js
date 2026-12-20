@@ -39,7 +39,7 @@ import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
   makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds, DIALOG_BOX,
-  readNwDrafts, writeNwDraft, deleteNwDraft,
+  readNwDrafts, writeNwDraft, deleteNwDraft, writeOpenPrompt, discardOpenPrompt,
 } from "../io/newWork.js";
 import { draftRail, RAIL_W } from "./newWorkDrafts.js";
 import { showToast } from "../io/toasts.js";
@@ -99,6 +99,7 @@ const NAME_CONTEXT = "DeskNwName";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
+const CONFIRM_CONTEXT = "DeskNwConfirm";
 const PLUS_FIELD_CONTEXT = "DeskNwPlusField";
 const PLUS_NOTE_CONTEXT = "DeskNwPlusNote";
 // ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR (the box's keys): in the dialog and its
@@ -155,6 +156,10 @@ const KEYS = [
   ...ESCAPE_KEYS,
   ...ATTACH_KEYS,
   ...SAVE_KEYS,
+  // The close bar: ↵ saves the draft, esc keeps writing (nw-close), ⌘⌫ discards.
+  { keystroke: "enter", action: "nw-confirm-save", context: CONFIRM_CONTEXT },
+  { keystroke: "escape", action: "nw-close", context: CONFIRM_CONTEXT },
+  { keystroke: "cmd-backspace", action: "nw-confirm-discard", context: CONFIRM_CONTEXT },
   { keystroke: "tab", action: "nw-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "nw-prev", context: DIALOG_CONTEXT },
 ];
@@ -171,7 +176,7 @@ const KEYS = [
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
- *   draftAt: number, isStarted: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
@@ -199,10 +204,10 @@ export const init = ({ view, cx }) => {
   /** @type {NwState} */
   const nw = {
     input, overlay: props()?.overlay ?? null,
-    handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu"].map((s) => [s, cx.focus_handle()])),
+    handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
-    draftAt: 0, isStarted: false, closedMenu: null, closedAt: 0,
+    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false, isTextFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
@@ -236,7 +241,7 @@ export const init = ({ view, cx }) => {
     if (nw.problem === "branch" && branch.value().trim()) nw.problem = null;
     nw.draftAt = Date.now();
     cx.timer.after(DRAFT_PAUSE_MS, () => {
-      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isStarted) return;
+      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
       keepOpenDraft(nw);
     });
     cx.notify();
@@ -244,7 +249,7 @@ export const init = ({ view, cx }) => {
   name.on("change", (_e, cx) => {
     nw.draftAt = Date.now();
     cx.timer.after(DRAFT_PAUSE_MS, () => {
-      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isStarted) return;
+      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
       writeStore({ name: "nwName", value: name.value() });
       keepOpenDraft(nw);
     });
@@ -277,6 +282,7 @@ export const init = ({ view, cx }) => {
     nw.search.focus();
   }
   if (props()?.press === "start") handleStart({ view, cx });
+  if (props()?.press === "close") handleCancel({ view, cx });
   cx.spawn(async (/** @type {any} */ cx) => {
     nw.sources = await loadNwSources();
     // A draft that ends in a / @ or # word opens its list, read once the repo is known.
@@ -286,14 +292,14 @@ export const init = ({ view, cx }) => {
   });
 };
 
-// The dialog went (Cancel, esc, a click away, Start): keep what was typed, unless it started or
-// another dialog replaced it (that one already read the draft, and a lead's menu may have set it).
+// The dialog went (Cancel, esc, Start, the close bar): keep what was typed, unless it was started,
+// saved or discarded (settled), or another dialog replaced it (that one already read the draft, and a lead's menu may have set it).
 /** @param {{ view: any }} params */
 export const close = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
   const current = readStore("nwOverlay");
-  if (!nw.isStarted && (current === null || current === nw.overlay)) {
+  if (!nw.isSettled && (current === null || current === nw.overlay)) {
     writePrompt(nw);
   }
   // A draft that keeps an image keeps its folder (the day-old sweep clears it); else it goes now.
@@ -506,7 +512,7 @@ const handleChange = ({ view, cx }) => {
   if (query) loadPickerSource({ view, trigger: query.trigger, cx });
   nw.draftAt = Date.now();
   cx.timer.after(DRAFT_PAUSE_MS, () => {
-    if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isStarted) return;
+    if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isSettled) return;
     writeStore({ name: "nwDraft", value: readDraft(nw) });
     keepOpenDraft(nw);
   });
@@ -555,6 +561,7 @@ const handleStart = ({ view, cx }) => {
   const tokens = /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.token).filter((t) => getTokenKind(t) !== "image")
     .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
   nw.isStarted = true;
+  nw.isSettled = true;
   requestStart({
     text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
     branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null, name: nw.name.value().trim() || null,
@@ -563,11 +570,55 @@ const handleStart = ({ view, cx }) => {
   closeDialog(nw);
 };
 
-/** @param {{ view: any }} params */
-const handleCancel = ({ view }) => {
+// esc, × or Cancel: closes, keeping the prompt for the next open; with unsaved words the footer
+// asks first (the close bar). esc again keeps writing.
+/** @param {{ view: any, cx?: any }} params */
+const handleCancel = ({ view, cx = null }) => {
   const nw = stateOf(view);
   if (!nw) return;
+  if (nw.isConfirm) {
+    handleKeepWriting({ view, cx });
+    return;
+  }
+  if (isOpenPromptChanged(nw)) {
+    nw.isConfirm = true;
+    nw.menu = null;
+    nw.handles.confirm?.focus();
+    cx?.notify();
+    return;
+  }
   writePrompt(nw);
+  closeDialog(nw);
+};
+
+/** @param {{ view: any, cx: any }} params */
+const handleKeepWriting = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.isConfirm = false;
+  nw.input.focus();
+  cx?.notify();
+};
+
+// Save draft in the close bar: the prompt goes to the rail and the next open starts blank.
+/** @param {{ view: any }} params */
+const handleSaveAndClose = ({ view }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  saveOpenPrompt(nw);
+  showToast({ text: NEW_WORK_COPY.draftSaved });
+  nw.isSettled = true;
+  writeOpenPrompt({ draft: "", name: "", branch: "", draftId: null });
+  closeDialog(nw);
+};
+
+// Discard in the close bar: the prompt's changes go (an open draft keeps what it last saved), with an Undo.
+/** @param {{ view: any }} params */
+const handleDiscard = ({ view }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.isSettled = true;
+  discardOpenPrompt({ draft: readDraft(nw), name: nw.name.value(), branch: nw.branch.value(), draftId: nw.draftId });
   closeDialog(nw);
 };
 
@@ -1467,6 +1518,22 @@ const focusable = ({ view, el, stop, onPress }) => {
   });
 };
 
+// The close bar in place of the footer: the question, Discard, Keep writing esc and Save draft ↵.
+/** @param {{ view: any, ui: Ui, hasRail: boolean }} params */
+const closeBar = ({ view, ui, hasRail }) => {
+  const { tokens, c } = ui;
+  const nw = /** @type {NwState} */ (stateOf(view));
+  return h_flex().id("nw-confirm").w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
+    .border_t(1).border_color(c.needsLine).bg(c.needsSubtle).rounded_br(tokens.radius.lg).when(!hasRail, (/** @type {any} */ el) => el.rounded_bl(tokens.radius.lg))
+    .key_context(CONFIRM_CONTEXT).track_focus(nw.handles.confirm)
+    .on_action("nw-confirm-save", () => handleSaveAndClose({ view }))
+    .on_action("nw-confirm-discard", () => handleDiscard({ view }))
+    .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.text).child(NEW_WORK_COPY.closeConfirm))
+    .child(button({ id: "nw-discard", ui, label: NEW_WORK_COPY.discard, variant: "ghost", kbdText: "⌘⌫", onClick: () => handleDiscard({ view }) }))
+    .child(button({ id: "nw-keep", ui, label: NEW_WORK_COPY.keepWriting, variant: "ghost", kbdText: "esc", onClick: (cx) => handleKeepWriting({ view, cx }) }))
+    .child(button({ id: "nw-save-close", ui, label: NEW_WORK_COPY.saveDraft, variant: "primary", kbdText: "↵", onClick: () => handleSaveAndClose({ view }) }));
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 const footer = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1483,8 +1550,8 @@ const footer = ({ view, ui }) => {
     }))
     .child(div().flex_1())
     .child(focusable({
-      view, stop: "cancel", onPress: () => handleCancel({ view }),
-      el: button({ id: "nw-cancel", ui, label: NEW_WORK_COPY.cancel, variant: "ghost", kbdText: "esc", isFocused: isFocused("cancel"), onClick: () => handleCancel({ view }) }),
+      view, stop: "cancel", onPress: (cx) => handleCancel({ view, cx }),
+      el: button({ id: "nw-cancel", ui, label: NEW_WORK_COPY.cancel, variant: "ghost", kbdText: "esc", isFocused: isFocused("cancel"), onClick: (cx) => handleCancel({ view, cx }) }),
     }))
     .child(focusable({
       view, stop: "start", onPress: (cx) => handleStart({ view, cx }),
@@ -1511,7 +1578,7 @@ export const render = ({ view, ui }) => {
         .child(icon({ name: "check", size: tokens.size.iconSm, color: c.done }))
         .child(NEW_WORK_COPY.draftStatus(getWaitText({ since: openDraft?.at ?? now, now })))))
       .child(div().flex_1())
-      .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
+      .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(div().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .child(v_flex().id("nw-well").w_full().rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
         .child(nameRow({ view, ui }))
@@ -1520,7 +1587,7 @@ export const render = ({ view, ui }) => {
     .child(sentence({ view, ui }))
     .when(nw?.problem === "branch", (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
       .text_size(tokens.type.sm).text_color(c.blockedText).child(NEW_WORK_COPY.branchMissing)))
-    .child(footer({ view, ui }))
+    .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list) })));
   // The rail of drafts on the left while there is one; the dialog grows by its width.
   const panelW = PANEL_W + (hasRail ? RAIL_W : 0);
@@ -1536,7 +1603,7 @@ export const render = ({ view, ui }) => {
     .on_action("nw-save-draft", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSaveDraft({ view, cx }))
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
-    .on_action("nw-close", () => handleCancel({ view }))
+    .on_action("nw-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleCancel({ view, cx }))
     .on_action("nw-attach-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => (nw?.menu === "plus" ? closePlus({ view, cx }) : openPlus({ view, cx })))
     .on_action("nw-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFiles({ view, cx }))
     .on_action("nw-attach-folder", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFolder({ view, cx }))

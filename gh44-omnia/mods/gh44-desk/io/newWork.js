@@ -78,9 +78,9 @@ let salt = 0;
 // space's menu; text: from a search without results; menu: a menu open at once (render-check
 // scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
 // picks live in the store.
-// A render-check scene opens it with a menu open, or as if Start was pressed (press: "start").
+// A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | null }} [params]
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | "close" | null }} [params]
  */
 export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null } = {}) => {
   if (checking()) return;
@@ -99,7 +99,8 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
   if (text) writeStore({ name: "nwDraft", value: text });
   if (name) writeStore({ name: "nwName", value: name });
   if (open) closeOverlay(String(open));
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}) } });
+  // Modal: a click beside it does nothing; esc, × and Cancel close it, and ask first with unsaved words.
+  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", modal: true, frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}) } });
   writeStore({ name: "nwOverlay", value: id });
 };
 
@@ -354,6 +355,22 @@ export const deleteNwDraft = (id) => {
   writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id }) });
   if (readStore("nwDraftId") === id) writeStore({ name: "nwDraftId", value: null });
   showToast({ text: NEW_WORK_COPY.draftDeleted, undo: { kind: "draftRestore", draft } });
+};
+
+// The prompt kept for the next open (words, name, branch, the open draft): empty clears it.
+/** @param {{ draft: unknown, name: string, branch: string, draftId: string | null }} prompt */
+export const writeOpenPrompt = ({ draft, name, branch, draftId }) => {
+  writeStore({ name: "nwDraft", value: draft });
+  writeStore({ name: "nwName", value: name });
+  writeStore({ name: "nwBranch", value: branch });
+  writeStore({ name: "nwDraftId", value: draftId });
+};
+
+// Discard in New work's close bar: the prompt goes, with an Undo that brings it back on the next open.
+/** @param {{ draft: unknown, name: string, branch: string, draftId: string | null }} prompt */
+export const discardOpenPrompt = (prompt) => {
+  writeOpenPrompt({ draft: "", name: "", branch: "", draftId: null });
+  showToast({ text: NEW_WORK_COPY.promptDiscarded, undo: { kind: "promptRestore", prompt } });
 };
 
 /** @param {import("../model/newWork.js").NwDraft} draft */

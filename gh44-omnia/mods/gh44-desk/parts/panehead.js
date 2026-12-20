@@ -1,8 +1,8 @@
 // The pane header (round 6): the stage's tab block draws one copy on every pane of the shown tab
 // (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
-// pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, Terminal / Clean,
-// ⋯ (the pane menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom)
+// pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, ⋯ (the pane
+// menu: Herdr's, with New sub agent… for the splits in a team tab), Terminal / Clean, zoom (pane.zoom)
 // and close. Terminal / Clean switches only this pane, in place (io/cleanPane.js): Clean puts the
 // member's slot (a gh44-desk pane drawing its clean view) in its terminal's place, one write of the
 // tab's document; the slot gets this same head with Clean selected, and its Terminal writes the
@@ -193,7 +193,10 @@ export const render = ({ view, ui }) => {
   const isFocused = pane.focused !== false;
   const onZoom = isLive ? () => run("pane.zoom", { pane: pane.pane }) : () => {};
   const terminal = pane.terminal;
-  const onMenu = isLive && terminal ? () => openRowMenu({ menuKey: getPaneMenuKey({ pane: pane.pane, terminal }), spot: null }) : null;
+  // A terminal pane's ⋯; in demo a stand-in, so render checks show it where it is live.
+  const onMenu = terminal ? () => {
+    if (isLive) openRowMenu({ menuKey: getPaneMenuKey({ pane: pane.pane, terminal }), spot: null });
+  } : null;
   const root = withHeadFit({ view, el: div().id(`${id}-root`).size_full() })
     .on_click(() => {
       if (isLive) run("pane.focus", { pane: pane.pane });

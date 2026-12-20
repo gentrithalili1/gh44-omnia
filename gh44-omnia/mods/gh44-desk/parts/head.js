@@ -1,7 +1,7 @@
 // One header for every pane Desk shows (round 6): a pane of the stage's tab block (parts/panehead.js)
 // and the clean or paneless card (parts/stagehead.js) draw the same 40px row, as gh44-omnia's pane header does: the status glyph, the name (a lead's with the
 // gold Lead pill, a child's as `n · name`), a quiet line (children · branch · ctx, or age · ctx),
-// then a permission's Allow once and Deny inline, Terminal / Clean, ⋯ (Herdr's pane menu), zoom
+// then a permission's Allow once and Deny inline, ⋯ (Herdr's pane menu), Terminal / Clean, zoom
 // and close. The lines from a lead to its sub agents are the links band's (parts/panehead.js),
 // which drops into the middle of each sub agent's top edge. A pane that waits on you is outlined
 // and washed in ochre. Narrow heads keep only the quiet
@@ -100,6 +100,11 @@ export const teamHead = ({
       .text_size(tokens.type.xs).text_color(c.textSubtle).font_family(ui.mono).child(meta[0])))
     .child(div().flex_1().min_w(tokens.space.s2))
     .when(ask !== null && onAnswer !== null, (el) => el.child(answerGroup({ id, ui, ask: /** @type {PendingAsk} */ (ask), fit, onAnswer: /** @type {any} */ (onAnswer) })))
+    // ⋯ sits left of the switch (round 8): ⋯, Terminal | Clean, zoom, close.
+    .when(onMenu !== null && (fit === "full" || fit === "compact"), (el) => el.child(iconButton({ id: `${id}-menu`, ui, iconName: "more", size: "sm", tooltip: "Pane menu", onClick: (cx) => {
+      cx.stop_propagation();
+      onMenu?.(cx);
+    } })))
     // A tight head keeps the switch as two icons, unless Allow once and Deny need the room.
     .when(mode !== null && onMode !== null && (fit === "full" || fit === "compact" || (fit === "tight" && ask === null)), (el) => el.child(seg({
       id: `${id}-mode`, ui, options: MODES, value: mode ?? "term", isLabelShown: fit === "full", groupLabel: "Show as",
@@ -109,10 +114,6 @@ export const teamHead = ({
       },
     })))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
-      .when(onMenu !== null && (fit === "full" || fit === "compact"), (el) => el.child(iconButton({ id: `${id}-menu`, ui, iconName: "more", size: "sm", tooltip: "Pane menu", onClick: (cx) => {
-        cx.stop_propagation();
-        onMenu?.(cx);
-      } })))
       // A mini head that waits on you gives zoom's room to Allow and Deny (⌘⇧↵ still zooms).
       .when(onZoom !== null && !(fit === "mini" && ask !== null), (el) => el.child(iconButton({ id: `${id}-zoom`, ui, iconName: isZoomed ? "collapse" : "expand", size: "sm", isPressed: isZoomed, tooltip: zoomTooltip, onClick: (cx) => {
         cx.stop_propagation();

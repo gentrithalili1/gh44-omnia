@@ -27,6 +27,7 @@ import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
+import { isUnseenDotsOn } from "../io/settings.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
@@ -331,7 +332,7 @@ const drawRow = ({ ctx, r }) => {
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
-        .when(r.isUnseen, (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)));
+        .when(r.isUnseen && isUnseenDotsOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)));
       const sub = r.sub
         ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s4).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
@@ -339,7 +340,7 @@ const drawRow = ({ ctx, r }) => {
         : null;
       return itemRow({
         ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.moreTip,
-        lead: glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion }),
+        lead: glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" }),
         name, sub,
         tail: [
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),

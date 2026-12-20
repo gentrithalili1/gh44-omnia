@@ -6,6 +6,7 @@ import { getStoreDefault } from "../store.js";
 import { closeTabWithUndo } from "../io/tabs.js";
 import { NEW_WORK_SCENES } from "./newWorkScenes.js";
 import { RIGHT_SCENES } from "./rightScenes.js";
+import { SETTINGS_SCENES } from "./settingsScenes.js";
 import { CANVAS_SCENES } from "./canvasScenes.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
@@ -172,5 +173,6 @@ export const SCENES = {
   "sidebar-merged-light": sidebarMerged,
   ...NEW_WORK_SCENES,
   ...RIGHT_SCENES,
+  ...SETTINGS_SCENES,
   ...CANVAS_SCENES,
 };

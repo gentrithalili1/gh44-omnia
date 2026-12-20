@@ -9,6 +9,7 @@ import { readStore, writeStore } from "./shared.js";
 import { isDemo, readWorld } from "./live.js";
 import { syncCanvas } from "./canvas.js";
 import { markSeenNow } from "./seen.js";
+import { applyStartMode } from "./settings.js";
 
 /** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
 
@@ -24,6 +25,8 @@ export const putOnStage = ({ id }) => {
   writeStore({ name: "active", value: next.active });
   // Opening an agent clears its not-seen dot (slice 2.2).
   markSeenNow({ ids: [member.id] });
+  // The first time on the stage it opens in Settings › Start mode (slice 6.2).
+  applyStartMode({ id: member.id });
   // The stage island first: agent.focus does not stick while it is hidden (io/canvas.js).
   syncCanvas({ hasTab: true });
   if (!isDemo() && !checking()) {

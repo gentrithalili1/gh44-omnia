@@ -196,7 +196,7 @@ const stepRow = ({ ui, key, state, title, owner = null, isYou = false, who = nul
   const { tokens, c } = ui;
   const chip = ownerChip({ ui, key, owner, isYou });
   return h_flex().w_full().items_start().gap(tokens.space.s4).py(tokens.space.s2)
-    .child(div().flex_none().mt(2).child(glyph({ id: `step-${key}`, state, tokens, motion: ui.motion, isLabelled: true })))
+    .child(div().flex_none().mt(2).child(glyph({ id: `step-${key}`, state, tokens, motion: ui.motion, isLabelled: true, isAgent: false })))
     .child(v_flex().flex_1().min_w(0)
       .child(div().w_full().text_size(tokens.type.base).line_height(LINE.step).text_color(state === "done" ? c.textMuted : c.text).child(title))
       .when(Boolean(chip) || Boolean(who), (el) => el.child(h_flex().items_center().gap(tokens.space.s3).mt(2).text_size(tokens.type.xs).text_color(c.textSubtle)

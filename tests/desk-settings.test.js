@@ -1,0 +1,169 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, STOP_COPY, DEFAULT_SETTINGS_TAB,
+  sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getStartMode, getModesWithStart, getOpenAtStart,
+  shouldAskToStop, setAppearanceText, getCrewState, isAstronauts,
+} from "../gh44-omnia/mods/gh44-desk/model/settings.js";
+import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
+
+test("sanitizeSettings fills every default from nothing", () => {
+  assert.deepEqual(sanitizeSettings(null), { ...SETTINGS_DEFAULTS });
+  assert.deepEqual(sanitizeSettings("x"), { ...SETTINGS_DEFAULTS });
+  assert.deepEqual(sanitizeSettings([]), { ...SETTINGS_DEFAULTS });
+});
+
+test("sanitizeSettings keeps the store's first shape (the comp's four keys and icons)", () => {
+  const stored = getStoreDefault("settings");
+  const out = sanitizeSettings(stored);
+  assert.equal(out.startMode, "last");
+  assert.equal(out.layout, "stage");
+  assert.equal(out.peek, true);
+  assert.equal(out.reports, true);
+  assert.equal(out.icons, "glyphs");
+  assert.equal(out.unseenDots, true);
+  assert.equal(out.renameWithHaiku, true);
+});
+
+test("sanitizeSettings drops bad values and unknown keys", () => {
+  const out = sanitizeSettings({ layout: "mosaic", peek: "yes", startMode: "clean", icons: "astronauts", other: 1, openAtStart: "needs" });
+  assert.equal(out.layout, "stage");
+  assert.equal(out.peek, true);
+  assert.equal(out.startMode, "clean");
+  assert.equal(out.icons, "astronauts");
+  assert.equal(out.openAtStart, "needs");
+  assert.equal("other" in out, false);
+});
+
+test("sanitizeSettings keeps a false switch", () => {
+  assert.equal(sanitizeSettings({ unseenDots: false }).unseenDots, false);
+  assert.equal(sanitizeSettings({ renameWithHaiku: false }).renameWithHaiku, false);
+});
+
+test("setSetting returns the whole value after a valid change, null otherwise", () => {
+  const next = setSetting({ settings: { layout: "grid" }, key: "peek", value: false });
+  assert.equal(next?.peek, false);
+  assert.equal(next?.layout, "grid");
+  assert.equal(setSetting({ settings: {}, key: "layout", value: "mosaic" }), null);
+  assert.equal(setSetting({ settings: {}, key: "nope", value: 1 }), null);
+  assert.equal(setSetting({ settings: {}, key: "peek", value: "off" }), null);
+  assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" })?.closeLeadTab, "ask");
+});
+
+test("isSwitchKey names the four switches", () => {
+  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["peek", "unseenDots", "renameWithHaiku", "reports"]);
+});
+
+test("the nav is the comp's seven sections, Factory hidden; Desk is the first shown", () => {
+  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Desk", "Sidebar", "New work", "Terminal and clean", "Keyboard", "Appearance"]);
+  assert.equal(DEFAULT_SETTINGS_TAB, "desk");
+  assert.equal(toSettingsTab("keyboard"), "keyboard");
+  assert.equal(toSettingsTab("factory"), "desk");
+  assert.equal(toSettingsTab(null), "desk");
+  for (const n of SETTINGS_NAV) assert.ok(SETTINGS_SECTIONS[n.id], n.id);
+});
+
+test("every select row has the options its value is checked against", () => {
+  for (const { rows } of Object.values(SETTINGS_SECTIONS)) {
+    for (const row of rows) {
+      if (row.control.kind !== "select") continue;
+      assert.ok(row.control.options.length >= 2, row.key);
+      assert.equal(row.control.options, SETTING_OPTIONS[row.key]);
+      if (row.key in SETTINGS_DEFAULTS) {
+        assert.ok(row.control.options.some((o) => o.value === SETTINGS_DEFAULTS[row.key]), `${row.key} default is an option`);
+      }
+    }
+  }
+});
+
+test("each section has the comp's rows and copy", () => {
+  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab"]);
+  assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "peek", "unseenDots"]);
+  assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "renameWithHaiku"]);
+  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "reports"]);
+  assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
+  assert.equal(SETTINGS_SECTIONS.desk.rows[0].description, "Stage puts the focused member big and the rest of the team as live tiles");
+  assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Plain glyphs", "Astronauts"]);
+});
+
+test("Keyboard is the comp's read-only list of 17 keys", () => {
+  assert.equal(KEYBOARD_ROWS.length, 17);
+  assert.deepEqual(KEYBOARD_ROWS[0], { keys: "⌘K", label: "Search the sidebar" });
+  assert.deepEqual(KEYBOARD_ROWS.at(-1), { keys: "esc", label: "Close one layer" });
+  assert.ok(SETTINGS_SECTIONS.keyboard.rows.every((r) => r.control.kind === "kbd" && r.description === ""));
+});
+
+test("getRowValue reads the sidebar layout and theme from where they live", () => {
+  const settings = sanitizeSettings({ layout: "grid" });
+  assert.equal(getRowValue({ key: "layout", settings, side: "sections", appearance: "dark" }), "grid");
+  assert.equal(getRowValue({ key: "side", settings, side: "merged", appearance: "dark" }), "merged");
+  assert.equal(getRowValue({ key: "side", settings, side: null, appearance: "dark" }), "sections");
+  assert.equal(getRowValue({ key: "theme", settings, side: null, appearance: "light" }), "light");
+  assert.equal(getRowValue({ key: "peek", settings, side: null, appearance: "light" }), true);
+});
+
+test("getStartMode: last used follows the last pick, a fixed mode wins", () => {
+  assert.equal(getStartMode({ settings: {}, lastMode: "clean" }), "clean");
+  assert.equal(getStartMode({ settings: {}, lastMode: "term" }), "term");
+  assert.equal(getStartMode({ settings: {}, lastMode: null }), "term");
+  assert.equal(getStartMode({ settings: { startMode: "term" }, lastMode: "clean" }), "term");
+  assert.equal(getStartMode({ settings: { startMode: "clean" }, lastMode: "term" }), "clean");
+});
+
+test("getModesWithStart records a mode only the first time", () => {
+  assert.deepEqual(getModesWithStart({ modes: {}, id: "t1", settings: { startMode: "clean" }, lastMode: "term" }), { t1: "clean" });
+  assert.equal(getModesWithStart({ modes: { t1: "term" }, id: "t1", settings: { startMode: "clean" }, lastMode: "term" }), null);
+  assert.deepEqual(getModesWithStart({ modes: { t2: "clean" }, id: "t1", settings: {}, lastMode: "clean" }), { t2: "clean", t1: "clean" });
+});
+
+test("getOpenAtStart: tabs from last time, or the oldest wait", () => {
+  const attention = [{ id: "t44" }, { id: "t53" }];
+  assert.deepEqual(getOpenAtStart({ settings: {}, attention }), { kind: "restore" });
+  assert.deepEqual(getOpenAtStart({ settings: { openAtStart: "needs" }, attention }), { kind: "attention", id: "t44" });
+  assert.deepEqual(getOpenAtStart({ settings: { openAtStart: "needs" }, attention: [] }), { kind: "restore" });
+});
+
+test("shouldAskToStop asks only with Ask and a lead that has agents", () => {
+  const lead = { id: "t1", root: "t1" };
+  const members = [lead, { id: "t2", root: "t1" }, { id: "t5", root: "t5" }];
+  const ask = { closeLeadTab: "ask" };
+  assert.equal(shouldAskToStop({ settings: ask, root: lead, members }), true);
+  assert.equal(shouldAskToStop({ settings: {}, root: lead, members }), false);
+  assert.equal(shouldAskToStop({ settings: ask, root: members[2], members }), false);
+  assert.equal(shouldAskToStop({ settings: ask, root: null, members }), false);
+});
+
+test("the stop question counts the agents", () => {
+  assert.equal(STOP_COPY.title("Omnia redesign"), "Stop Omnia redesign's team?");
+  assert.match(STOP_COPY.text({ name: "Omnia redesign", n: 1 }), /its agent keep/);
+  assert.match(STOP_COPY.text({ name: "Omnia redesign", n: 4 }), /its 4 agents keep/);
+});
+
+test("setAppearanceText changes only the appearance value", () => {
+  const text = '{\n  "zoom": 1,\n  "appearance": "dark",\n  "font": "Lilex"\n}\n';
+  assert.equal(setAppearanceText({ text, appearance: "light" }), '{\n  "zoom": 1,\n  "appearance": "light",\n  "font": "Lilex"\n}\n');
+  assert.equal(setAppearanceText({ text, appearance: "dark" }), text);
+});
+
+test("setAppearanceText adds appearance when missing, and refuses non-JSON", () => {
+  const out = setAppearanceText({ text: '{"zoom": 1}', appearance: "light" });
+  assert.deepEqual(JSON.parse(out ?? ""), { zoom: 1, appearance: "light" });
+  assert.deepEqual(JSON.parse(setAppearanceText({ text: null, appearance: "dark" }) ?? ""), { appearance: "dark" });
+  assert.equal(setAppearanceText({ text: "{ nope", appearance: "dark" }), null);
+  assert.equal(setAppearanceText({ text: "[1]", appearance: "dark" }), null);
+});
+
+test("getCrewState maps Desk states to the astronaut's, and leaves plan states plain", () => {
+  assert.equal(getCrewState("working"), "working");
+  assert.equal(getCrewState("quiet"), "working");
+  assert.equal(getCrewState("needs"), "needs");
+  assert.equal(getCrewState("blocked"), "error");
+  assert.equal(getCrewState("done"), "done");
+  assert.equal(getCrewState("idle"), "idle");
+  assert.equal(getCrewState("todo"), null);
+});
+
+test("isAstronauts follows Agent icons", () => {
+  assert.equal(isAstronauts({}), false);
+  assert.equal(isAstronauts({ icons: "astronauts" }), true);
+});

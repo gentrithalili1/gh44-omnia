@@ -25,6 +25,7 @@ import { startTaskWatch, readTask } from "../io/task.js";
 import { startChangesWatch, readChangeGroups } from "../io/changes.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
+import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
@@ -129,7 +130,7 @@ export const render = ({ view, ui }) => {
         tooltip: "Changes  ⌘⇧D", onClick: () => toggleRight({ pick: "changes" }),
       }))
       .child(separator({ ui }))
-      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘," })));
+      .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘,", onClick: () => openSettings() })));
 };
 
 // The tab row is always shown: it runs the one quiet tracker (Q26) and puts the right island in
@@ -140,6 +141,8 @@ export const init = ({ cx }) => {
   startTaskWatch({ cx });
   startChangesWatch({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
+  // Settings › Open at start (slice 6.2).
+  runOpenAtStart({ cx, putOnStage });
 };
 
 // demo: "on", "off", or no value to toggle.
@@ -204,6 +207,9 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "startWork":
       runQueuedStarts({ cx });
+      return;
+    case "settings":
+      openSettings();
       return;
     default:
       return;

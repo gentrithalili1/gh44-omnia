@@ -11,6 +11,8 @@ import { readWorld, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { showToast } from "./toasts.js";
 import { syncCanvas } from "./canvas.js";
+import { shouldAskToStop } from "../model/settings.js";
+import { askToStopTeam } from "./settings.js";
 
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 
@@ -67,6 +69,9 @@ export const closeTabWithUndo = ({ id }) => {
   if (tab.kind !== "team") return;
   const { title } = getTabInfo({ tab, members: world.members });
   showToast({ text: getClosedTabText(title), undo: { kind: "restoreTab", tab, index } });
+  // Settings › Closing a lead's tab on "Ask to stop the team" (slice 6.2).
+  const root = world.members.find((m) => m.id === tab.root) ?? null;
+  if (root && shouldAskToStop({ settings: readStore("settings"), root, members: world.members })) askToStopTeam({ lead: root.id, name: title });
 };
 
 // A layout button or ⌘⇧L on the shown team tab; the conductor (io/canvas.js) draws it.

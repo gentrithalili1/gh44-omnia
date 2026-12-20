@@ -73,6 +73,9 @@ export const STORE = {
   changes: { key: "omnia.desk.changes", initial: null },
   // Texts waiting for an agent's turn to end (io/changes.js sendToAgent): [{ terminal, text, label }]
   sendQueue: { key: "omnia.desk.sendQueue", initial: [] },
+  // Slice 6.2: the Settings section last shown (model/settings.js SETTINGS_NAV id), and the open dialog's overlay id
+  settingsTab: { key: "omnia.desk.settingsTab", initial: "desk" },
+  settingsOverlay: { key: "omnia.desk.settingsOverlay", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

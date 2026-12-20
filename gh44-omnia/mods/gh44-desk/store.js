@@ -49,6 +49,9 @@ export const STORE = {
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
   demo: { key: "omnia.desk.demo", initial: false },
+  // Round 5: bumped by gh44-desk.perf:poke, a shared write that re-renders every copy as an hc
+  // event does (io/perf.js measures what that costs)
+  perfPoke: { key: "omnia.desk.perfPoke", initial: 0 },
   // Working agents with no new output for 10 minutes (model/states.js quiet tracker, run by the tab row): [address]
   quiet: { key: "omnia.desk.quiet", initial: [] },
   // Counts the right island's openings, so its content fades in each time it opens (slice 1.3, A9)

@@ -70,6 +70,17 @@ export const readCleanSession = async ({ member, read }) => {
   if (!path) return read?.path === null ? read : empty;
   // A new transcript (a /clear, a resume): start over on it.
   const base = read && read.path === path ? read : { ...empty, path };
+  // Round 5: a transcript read before is read from its offset in one exec (the script prints the
+  // size first and reads only what was added), not a size exec and then a tail exec each second.
+  if (base.offset !== null) {
+    const tail = await readTail({ path, from: base.offset, isFirst: false });
+    if (!tail || tail.size === base.offset) return base === read ? read : base;
+    if (tail.size > base.offset) {
+      const entries = [...base.entries, ...getTranscriptEntries(tail.lines)];
+      return { path, offset: tail.size, entries: entries.slice(-MAX_ENTRIES) };
+    }
+    // The file shrank (rewritten): read it again from 2 MB before its end, below.
+  }
   const size = await readSize(path);
   if (size === null) return base === read ? read : base;
   const step = getTranscriptStep({ size, offset: base.offset });

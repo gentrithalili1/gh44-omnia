@@ -220,6 +220,7 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "perf":
       if (value === "reset") resetPerf();
+      else if (value === "poke") writeStore({ name: "perfPoke", value: Number(readStore("perfPoke")) + 1 });
       else setPerfOn(value !== "off");
       return;
     case "stage":

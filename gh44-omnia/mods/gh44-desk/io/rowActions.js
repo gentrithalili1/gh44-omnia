@@ -32,6 +32,9 @@ import {
 import { getSelectedRoots, getMoveView } from "../model/views.js";
 import { getActiveTab } from "../model/tabs.js";
 import { readPaneMember } from "./paneMember.js";
+import { getCleanPaneMenu, parseCleanMenuValue } from "../model/cleanMenu.js";
+import { leaveMemberSlot } from "./cleanPane.js";
+import { setMemberMode } from "./mode.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -96,6 +99,12 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
       return machines.includes(value) ? getMachineMenu({ machine: value, machines, fold: /** @type {Record<string, boolean>} */ (readStore("fold") ?? {}) }) : [];
+    }
+    // Round 8: a Clean pane's right-click (model/cleanMenu.js), the pane menu inside.
+    case "clean": {
+      const { pane, member, text } = parseCleanMenuValue(value);
+      if (!getMember({ world, id: member })) return [];
+      return getCleanPaneMenu({ member, text, paneMenu: isDemo() ? [] : readPaneMenu({ world, value: `${pane} ${member}` }) });
     }
     case "closed":
       return closed && closed.id === value ? getClosedMenu({ row: closed }) : [];
@@ -249,6 +258,15 @@ const runRowAction = async ({ action, cx }) => {
     case "renameTo":
       await renameAgent({ id: String(action.id), name: String(action.name ?? ""), isUndo: action.isUndo === true });
       return;
+    // Round 8: a Clean pane's Show as Terminal: its slot goes back to the terminal; the stage's
+    // clean view switches its mode.
+    case "cleanToTerminal": {
+      const id = String(action.id);
+      const outcome = await leaveMemberSlot({ member: id, cx });
+      if (outcome === null) setMemberMode({ id, mode: "term" });
+      else if (outcome.status === "failed") showToast({ text: outcome.reason });
+      return;
+    }
     case "newChild":
       openNewWork({ lead: String(action.id) });
       return;

@@ -44,7 +44,9 @@ import { readMany } from "../io/hc.js";
 import { showToast } from "../io/toasts.js";
 import { setMemberMode } from "../io/mode.js";
 import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, sendCleanAnswerSteps, readFocusAsk } from "../io/cleanAsk.js";
-import { readAddressMember } from "../io/paneMember.js";
+import { readAddressMember, readMemberPane } from "../io/paneMember.js";
+import { openRowMenu } from "../io/rowActions.js";
+import { getCleanMenuKey, getCleanBlockText } from "../model/cleanMenu.js";
 import { leaveMemberSlot } from "../io/cleanPane.js";
 import { loadCleanList, readCleanList, readCleanLinksStatus, readMemberFolder } from "../io/cleanInput.js";
 import { getCleanQuery, getSkillMatches, isLocalAddress, getLinksRepo } from "../model/cleanInput.js";
@@ -1345,7 +1347,20 @@ const syncFocusAsk = ({ view, m }) => {
   if (!box || !view.asyncCx || at <= box.focusAt || ask?.id !== m.id) return;
   box.focusAt = at;
   if (Date.now() - at >= FOCUS_FRESH_MS) return;
-  view.asyncCx.timer.after(FOCUS_DELAY_MS, () => box.input.focus());
+  // The right-click menu's Paste into the input (round 8) rides along: it goes in at the caret.
+  const paste = typeof ask?.paste === "string" ? ask.paste : "";
+  view.asyncCx.timer.after(FOCUS_DELAY_MS, () => {
+    box.input.focus();
+    if (paste) box.input.replace(paste);
+  });
+};
+
+// Round 8: a right-click opens the Clean pane's menu at the pointer (model/cleanMenu.js): the
+// message under it to copy, Paste into the input, Terminal, and the pane menu a terminal gets.
+/** @param {{ m: DeskMember, text: string }} params */
+const openCleanMenu = ({ m, text }) => {
+  if (checking()) return;
+  openRowMenu({ menuKey: getCleanMenuKey({ pane: readMemberPane({ member: m }) ?? "", member: m.id, text }), spot: null });
 };
 
 // Live only, before the first read lands or when no transcript is found here.
@@ -1376,7 +1391,13 @@ export const render = ({ view, ui }) => {
   const blocks = getCleanBlocks({ entries, state: m.state, wait: getWaitText({ since: m.since, now: world.now }), showReports: isReportsOn(), labels });
   const cleanAsk = readCleanAsk({ view, m });
   /** @type {any[]} */
-  const children = blocks.map((block, i) => blockView({ view, ui, block, isFirst: i === 0, memberId: m.id }));
+  // A right-click on a message offers to copy it.
+  const children = blocks.map((block, i) => div().id(`cl-menu-${block.id}`).w_full().min_w(0)
+    .on_mouse_down("right", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      openCleanMenu({ m, text: getCleanBlockText(block) });
+    })
+    .child(blockView({ view, ui, block, isFirst: i === 0, memberId: m.id })));
   if (isLive && !read) children.unshift(note({ ui, text: `Reading the transcript of ${m.label}…` }));
   else if (isLive && read?.path === null) children.unshift(note({ ui, text: `No transcript of ${m.label} on this machine. ⌘\\ shows its terminal.` }));
   if (cleanAsk) children.push(waitMarker({ ui, m }));
@@ -1386,7 +1407,10 @@ export const render = ({ view, ui }) => {
   followBottom({ view, id: m.id, count: blocks.length + (cleanAsk ? 1 : 0), handle });
   let area = v_flex().id(`clean-scroll-${m.id}`).size_full().overflow_y_scroll();
   if (handle) area = area.track_scroll(handle);
-  return root.child(v_flex().size_full()
+  return root.on_mouse_down("right", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+    cx.stop_propagation();
+    openCleanMenu({ m, text: "" });
+  }).child(v_flex().size_full()
     .child(div().relative().flex_1().min_h(0).child(area
       .child(v_flex().id("clean-col").w_full().max_w(READ_W).flex_none().pt(tokens.space.s5).px(tokens.space.s6).pb(tokens.space.s6)
         .font_family(ui.mono).text_size(TEXT).line_height(LINE_HEIGHT).text_color(c.text)

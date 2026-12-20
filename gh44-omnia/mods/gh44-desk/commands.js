@@ -29,6 +29,7 @@ export const COMMANDS = {
   undo: { owner: "status", area: "toast", about: "Run the last Undo (⌘Z)" },
   demo: { owner: "tabrow", area: "tabrow", about: "Demo world on, off or toggled (demo, demo:on, demo:off)" },
   scene: { owner: "tabrow", area: "tabrow", about: "Set up a render-check scene (scene:<name>)" },
+  stage: { owner: "tabrow", area: "tabrow", about: "Put an agent on the stage and open its team's tab (stage:<address>)" },
 };
 
 // Numbered commands: tab1 … tab9 and view1 … view9 are `tab` and `view` with the number as value.

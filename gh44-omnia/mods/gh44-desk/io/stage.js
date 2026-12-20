@@ -1,0 +1,26 @@
+// Putting an agent on the stage (05 slice 1.2, Q4, spike C4): open or show its team's tab with it
+// as the stage member (omnia.desk.tabs, .active), then show its terminal in the stage's
+// {agent:"focused"} block with agent.focus. A paned agent also takes the keyboard through its pane.
+// In demo mode nothing reaches Herdr: demo addresses are the comp's ids, not real terminals.
+import { run, checking } from "herdr";
+import { openTeam } from "../model/tabs.js";
+import { getMember } from "../model/world.js";
+import { readStore, writeStore } from "./shared.js";
+import { isDemo, readWorld } from "./live.js";
+
+/** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
+
+/** @param {{ id: string }} params @returns {StageOutcome} */
+export const putOnStage = ({ id }) => {
+  const world = readWorld();
+  const member = getMember({ world, id });
+  if (!member) return { status: "unknown" };
+  const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id });
+  writeStore({ name: "tabs", value: next.tabs });
+  writeStore({ name: "active", value: next.active });
+  if (!isDemo() && !checking()) {
+    run("agent.focus", { terminal: member.id });
+    if (member.pane) run("pane.focus", { pane: member.pane });
+  }
+  return { status: "shown", root: member.root };
+};

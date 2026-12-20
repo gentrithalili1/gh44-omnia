@@ -47,6 +47,8 @@ export const STORE = {
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
   demo: { key: "omnia.desk.demo", initial: false },
+  // Working agents with no new output for 10 minutes (model/states.js quiet tracker, run by the tab row): [address]
+  quiet: { key: "omnia.desk.quiet", initial: [] },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

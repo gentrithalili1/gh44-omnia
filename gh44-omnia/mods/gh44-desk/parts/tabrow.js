@@ -7,6 +7,8 @@ import { h_flex } from "gpui-base";
 import { run } from "herdr";
 import { iconButton, separator } from "../ui/kit.js";
 import { readStore, writeStore } from "../io/shared.js";
+import { putOnStage } from "../io/stage.js";
+import { startQuietTracker } from "../io/quiet.js";
 import { SCENES } from "./scenes.js";
 import { stubLabel } from "./stub.js";
 
@@ -32,6 +34,10 @@ export const render = ({ ui }) => {
       .child(separator({ ui }))
       .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘," })));
 };
+
+// The tab row is always shown: it runs the one quiet tracker (Q26).
+/** @param {{ view: any, cx: any }} params */
+export const init = ({ cx }) => startQuietTracker({ cx });
 
 // demo: "on", "off", or no value to toggle.
 /** @param {string | null} value */
@@ -59,6 +65,9 @@ export const handleCommand = ({ name, value }) => {
       return;
     case "scene":
       handleScene(value);
+      return;
+    case "stage":
+      if (value && putOnStage({ id: value }).status === "unknown") console.log(`gh44-desk: no agent ${value} to put on the stage`);
       return;
     default:
       return;

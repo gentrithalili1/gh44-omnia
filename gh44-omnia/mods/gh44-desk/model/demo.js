@@ -1,0 +1,94 @@
+// Pure, so tests/ can load it.
+// Desk's demo world (05 Q18): the prototype's agents, spaces and terminals (model/demoData.js) in
+// the shapes terminals(), agents(), spaces() and panes() return, so demo mode runs the same model
+// as live data. Leads and lone agents get a pane; children are paneless sub-agents that carry
+// herdr.space, as omnia-child starts them. Ages (6m, 1h) count back from `now`.
+// Never pass a demo address to agent.focus or hc: they are the comp's ids, not real terminals.
+import { DEMO_SHARED, DEMO_B } from "./demoData.js";
+import { MINUTE_MS, HOUR_MS } from "../lib/omnia/time.js";
+
+export { DEMO_SHARED, DEMO_B };
+
+// The comp's reason words → hc's report kind.
+const KIND_OF_REASON = { Permission: "permission", Question: "question" };
+// The comp's states → hc's status words.
+const STATUS_OF_STATE = { working: "working", needs: "blocked", blocked: "error", done: "done", idle: "idle" };
+const DEMO_APP = "claude-code";
+const UNIT_MS = { m: MINUTE_MS, h: HOUR_MS };
+
+// "6m", "1h" → ms; anything else 0.
+/** @param {string | undefined} since */
+export const getDemoAge = (since) => {
+  const m = /^(\d+)([mh])$/.exec(since ?? "");
+  return m ? Number(m[1]) * UNIT_MS[/** @type {"m" | "h"} */ (m[2])] : 0;
+};
+
+/** @param {any} a */
+const reportOf = (a) => {
+  switch (a.state) {
+    case "needs":
+      return { app: DEMO_APP, state: "blocked", kind: KIND_OF_REASON[/** @type {keyof typeof KIND_OF_REASON} */ (a.reason)] ?? null, msg: a.note };
+    case "blocked":
+      return { app: DEMO_APP, state: "error", msg: a.note };
+    case "working":
+    case "done":
+    case "idle":
+      return { app: DEMO_APP, state: a.state, msg: a.note };
+    default:
+      throw new Error(`demo agent ${a.id} has an unknown state ${a.state}`);
+  }
+};
+
+/** @param {any} a */
+const labelsOf = (a) => ({
+  "herdr.space": a.space,
+  "revive.agent": "claude",
+  "revive.session": `${a.id}-session`,
+  "omnia.task": a.task,
+  ...(a.n ? { "omnia.n": String(a.n) } : {}),
+  ...(a.role === "lead" ? { "omnia.role": "lead" } : {}),
+});
+
+// The demo world at `now`, as io/live.js reads the real one.
+/** @param {{ now: number }} params @returns {import("./world.js").LiveInput} */
+export const getDemoInput = ({ now }) => {
+  const agents = DEMO_SHARED.agents;
+  const paned = agents.filter((a) => !a.parent);
+  const terminals = [
+    ...agents.map((a) => ({
+      address: a.id,
+      name: a.name,
+      parent: a.parent,
+      state: "live",
+      status: STATUS_OF_STATE[/** @type {keyof typeof STATUS_OF_STATE} */ (a.state)],
+      report: reportOf(a),
+      status_ms: now - getDemoAge(a.since),
+      labels: labelsOf(a),
+      program: { agent: true },
+    })),
+    ...DEMO_SHARED.terminals.map((t) => ({
+      address: t.id,
+      name: t.name,
+      parent: null,
+      state: "live",
+      status: "idle",
+      report: null,
+      status_ms: null,
+      labels: { "herdr.space": t.space },
+      argv: t.cmd.split(" "),
+      program: { agent: false },
+    })),
+  ];
+  return {
+    terminals,
+    agents: paned.map((a) => ({ address: a.id, pane: `demo-p${a.id}`, space: a.space, tab: `demo-tab-${a.space}`, title: a.name, pane_name: null, pinned: false })),
+    spaces: DEMO_SHARED.spaces.map((s, i) => ({ id: s.id, index: i + 1, name: s.name, branch: s.branch, machine: s.machine === "local" ? null : s.machine })),
+    panes: [],
+    spaceColors: Object.fromEntries(DEMO_SHARED.spaces.map((s) => [s.id, s.color])),
+    quiet: agents.filter((a) => a.quiet).map((a) => a.id),
+    now,
+  };
+};
+
+// Every demo address (agents and plain terminals): agent.focus and hc must never get one.
+export const DEMO_ADDRESSES = [...DEMO_SHARED.agents.map((a) => a.id), ...DEMO_SHARED.terminals.map((t) => t.id)];

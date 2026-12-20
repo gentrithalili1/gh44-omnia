@@ -1,0 +1,32 @@
+// The world Desk shows (05 §3.3): Herdr's live lists, or the prototype's world in demo mode
+// (omnia.desk.demo). Every part reads it here; mods re-render when terminals, agents, spaces or
+// shared() change, so nothing polls. Thin: the model is in model/world.js.
+import { terminals, agents, spaces, panes, shared, checking } from "herdr";
+import { getDeskWorld } from "../model/world.js";
+import { getDemoInput } from "../model/demo.js";
+import { readStore } from "./shared.js";
+
+// gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
+const SPACE_COLORS_KEY = "space.colors";
+
+// `herdr-app check` renders every part with the demo world, so check runs every builder (05 §4).
+export const isDemo = () => checking() || readStore("demo") === true;
+
+// The model input: the demo world, or Herdr's lists plus the quiet tracker's result.
+/** @returns {import("../model/world.js").LiveInput} */
+export const readInput = () => {
+  const now = Date.now();
+  if (isDemo()) return getDemoInput({ now });
+  return {
+    terminals: /** @type {any} */ (terminals() ?? []),
+    agents: /** @type {any} */ (agents() ?? []),
+    spaces: /** @type {any} */ (spaces() ?? []),
+    panes: /** @type {any} */ (panes() ?? []),
+    spaceColors: /** @type {Record<string, string> | null} */ (shared(SPACE_COLORS_KEY) ?? null),
+    quiet: /** @type {string[]} */ (readStore("quiet")),
+    now,
+  };
+};
+
+// Built fresh on every call: a render follows each change, and a dozen terminals cost nothing.
+export const readWorld = () => getDeskWorld(readInput());

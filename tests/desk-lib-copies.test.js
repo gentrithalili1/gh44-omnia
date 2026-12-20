@@ -13,8 +13,11 @@ test("every DESK_COPIES file is byte-identical to its master (run node tools/syn
   }
 });
 
+// Herdr writes this typings file into mod folders; .gitignore keeps it out of the repo.
+const GENERATED = "gpui-kit.d.ts";
+
 // Every file under lib/, relative to it.
-const listLib = (dir = LIB, prefix = "") => readdirSync(dir).flatMap((name) => (statSync(`${dir}${name}`).isDirectory()
+const listLib = (dir = LIB, prefix = "") => readdirSync(dir).filter((name) => name !== GENERATED).flatMap((name) => (statSync(`${dir}${name}`).isDirectory()
   ? listLib(`${dir}${name}/`, `${prefix}${name}/`)
   : [`${prefix}${name}`]));
 

@@ -20,7 +20,12 @@
     sidebar: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
     indent: '<path d="M3 3.5h10M7 8h6M3 12.5h10M3 6.2 5 8l-2 1.8"/>',
     outdent: '<path d="M3 3.5h10M7 8h6M3 12.5h10M5 6.2 3 8l2 1.8"/>',
-    trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>',
+    // From direction A (round 3): trash, pencil, laptop, server
+    trash: '<path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8.5h4.8l.6-8.5"/>',
+    pencil: '<path d="M10.5 3.5l2 2L6 12H4v-2z"/>',
+    laptop: '<path d="M3.5 4h9v6.5h-9z"/><path d="M2 12.5h12"/>',
+    server: '<rect x="3" y="2.5" width="10" height="4.5" rx="1"/><rect x="3" y="9" width="10" height="4.5" rx="1"/><path d="M5.5 4.8h.01M5.5 11.2h.01"/>',
+    sections: '<rect x="2.5" y="2.5" width="11" height="3" rx="1"/><rect x="2.5" y="6.5" width="11" height="3" rx="1"/><rect x="2.5" y="10.5" width="11" height="3" rx="1"/>',
     views: '<rect x="2" y="2.5" width="12" height="3.5" rx="1"/><rect x="2" y="7.5" width="5.5" height="6" rx="1"/><rect x="9" y="7.5" width="5" height="6" rx="1"/>',
     restore: '<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.8v2.6h2.6"/>',
     more: '<circle cx="3.5" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r=".9" fill="currentColor" stroke="none"/>',
@@ -28,9 +33,7 @@
     pin: '<path d="M6 2.5h4M6.8 2.5v4L4.5 9h7L9.2 6.5v-4M8 9v4.5"/>',
     copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h.5"/>',
     stop: '<rect x="4" y="4" width="8" height="8" rx="1.5"/>',
-    pencil: '<path d="M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z"/>',
     move: '<path d="M2.5 5h8M8 2.5 10.5 5 8 7.5M13.5 11h-8M8 8.5 5.5 11 8 13.5"/>',
-    machine: '<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5"/>',
     filter: '<path d="M2.5 3.5h11l-4.2 5v4.3l-2.6 1.2V8.5z"/>',
   };
   function ic(name, cls) {
@@ -44,6 +47,11 @@
   const LAYOUT_NAME = { stage: "Stage", grid: "Grid", focus: "Focus" };
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+  const SIDE_KEY = "omnia-decision.b.sidebar";
+  function storedSide() {
+    try { return localStorage.getItem(SIDE_KEY) === "merged" ? "merged" : "sections"; } catch (e) { return "sections"; }
+  }
+
   const S = {
     tabs: [
       { id: "k1", kind: "team", root: "t41", focus: "t41", layout: "stage", diff: null },
@@ -53,8 +61,9 @@
     active: "k1",
     right: "overview",
     collapsed: false,
-    // Sidebar: "sections" (Spaces, Agents · view, Terminals, from ref-sidebar-sections.png) or "tree" (round 1)
-    side: "sections",
+    // Sidebar layout (round 3, the user's choice, kept between visits): "sections" (Spaces, Agents · view,
+    // Terminals, from ref-sidebar-sections.png) or "merged" (one tree of spaces, each with its teams and terminals)
+    side: storedSide(),
     lens: "week",
     mode: {},
     lastMode: "term",
@@ -64,8 +73,11 @@
     pinned: {},
     sel: {},
     selAnchor: null,
-    attnOpen: false,
     renaming: null,
+    // Review comments on a diff (round 3): pending per author until Submit sends them as one message
+    review: {},
+    composer: null,
+    reviewDraft: "",
     query: "",
     // Filter tokens in search (gap 7): the same { field, op, value } rules a view section holds
     tokens: [],
@@ -108,6 +120,33 @@
     const sp = O.space(spaceId);
     return sp ? '<span class="sp-chip" style="--c:var(--gh44-' + sp.color + ')">' + esc(shortSpace(sp)) + "</span>" : "";
   }
+  // A's space tile: a rounded square in the space's subtle color holding its dot
+  function spaceTile(sp) {
+    return '<span class="sp-tile" style="--c:var(--gh44-' + sp.color + ');--c-subtle:var(--gh44-' + sp.color + '-subtle)" aria-hidden="true"><i></i></span>';
+  }
+
+  // Round 3: the most urgent state of a group of agents. Error, then needs you, then working, then
+  // done until that agent has been opened. Open (its rows visible), a group shows only error and needs you.
+  const URGENT = ["blocked", "needs", "working", "done"];
+  function urgentGlyph(list, open) {
+    for (let i = 0; i < URGENT.length; i += 1) {
+      const st = URGENT[i];
+      if (open && (st === "working" || st === "done")) return "";
+      const hits = list.filter(function (a) { return a.state === st && (st !== "done" || S.unseen[a.id]); });
+      if (!hits.length) continue;
+      if (st === "working") return O.glyphFor(hits.find(function (a) { return !a.quiet; }) || hits[0]);
+      return st === "done" ? glyph("done").replace('aria-label="Done"', 'aria-label="Done, not opened yet"') : glyph(st);
+    }
+    return "";
+  }
+
+  function setSide(side) {
+    S.side = side === "merged" ? "merged" : "sections";
+    try { localStorage.setItem(SIDE_KEY, S.side); } catch (e) { /* private mode: the choice lasts this visit */ }
+    hidePeek(); closeMenu();
+    renderSide();
+  }
+  const merged = function () { return S.side === "merged"; };
 
   // ---------- Rules (V1) and filter tokens (gap 7) ----------
   // A rule is { field, op, value }: field status, space, lead, machine or name; op "is" or "not".
@@ -237,6 +276,10 @@
       '<div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>' +
       '<div class="brand"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="4.6" fill="var(--o-brand)"/><ellipse cx="9" cy="9" rx="8" ry="3.2" fill="none" stroke="var(--o-brand)" stroke-width="1.2" transform="rotate(-22 9 9)"/></svg><span>Omnia</span></div>' +
       '<span class="spacer"></span>' +
+      // Round 3: one quiet switch for the sidebar layout
+      '<div class="seg side-seg" id="sideSeg" role="group" aria-label="Sidebar layout">' +
+      '<button data-side="sections" aria-label="Sections" title="Sections: Spaces, Agents, Terminals">' + ic("sections") + "</button>" +
+      '<button data-side="merged" aria-label="Merged" title="Merged: one tree of spaces with their agents and terminals">' + ic("tree") + "</button></div>" +
       '<button class="icon-btn" id="collapseBtn" aria-label="Collapse sidebar" title="Collapse sidebar  ⌘B">' + ic("sidebar") + "</button>" +
       "</div>" +
       '<div class="side-full">' +
@@ -244,22 +287,16 @@
       '<input id="search" type="text" placeholder="Search" aria-label="Search agents, spaces and terminals. Filters: is:, space:, lead:, on:" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd>' +
       '<button class="icon-btn sm s-filter" id="filterBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Filter agents" title="Filter  is:needs  space:theme  lead:&quot;…&quot;  on:mini">' + ic("filter") + "</button></div>" +
       '<button class="side-new" id="newBtn">' + ic("plus") + "New work<kbd>⌘⇧N</kbd></button>" +
-      '<div class="attn-line" id="attnLine"></div>' +
-      '<div class="lens" data-drop-newview><button class="lens-btn" id="lensBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
-      '<span class="spacer"></span>' + newViewPill() + '<button class="icon-btn sm" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
       '<div class="tree" id="tree" role="tree" aria-label="Agents and terminals" aria-multiselectable="true"></div>' +
       '<div class="selbar" id="selBar" hidden></div>' +
-      '<div class="side-foot" id="sideFoot"></div>' +
       "</div>" +
       '<nav class="rail" id="rail" aria-label="Spaces"></nav>';
   }
 
   function lensName() {
-    const sec = S.side === "sections";
-    if (S.lens === "spaces") return sec ? "By space" : "Spaces";
-    if (S.lens === "status") return sec ? "By status" : "Status";
-    const v = view(S.lens);
-    return v ? v.name : sec ? "By space" : "Spaces";
+    if (S.lens === "status") return "By status";
+    const v = S.lens !== "spaces" ? view(S.lens) : null;
+    return v ? v.name : "By space";
   }
 
   // One agent row. Children keep round 1's look: number, tree line, and the reason line when they wait.
@@ -269,23 +306,15 @@
     const t = tab();
     const current = !!t && t.kind === "team" && t.focus === a.id && !t.diff;
     const attn = isAttention(a);
-    const sections = S.side === "sections";
-    const sub = attn ? '<span class="sub"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span><span>" + esc(a.note) + "</span></span>" : "";
-    let meta;
-    if (sections) {
-      // Reference: elapsed time only where something waits, a space chip where the view mixes spaces
-      meta = '<span class="tail">' + (attn ? '<span class="since ' + a.state + '">' + esc(a.since) + "</span>" : "") +
-        (o.space && !a.parent ? spaceChip(a.space) : "") + "</span>";
-    } else {
-      meta = n && !o.flat ? '<span class="meta" title="' + n + ' children">' + n + "</span>" : '<span class="meta">' + esc(a.since) + "</span>";
-      if (o.space) {
-        const sp = O.space(a.space);
-        meta = '<span class="spc"><span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(a.since) + "</span>";
-      }
-    }
+    // Round 3: an error shows as its icon only; the row keeps the reason line for needs you, the
+    // error text waits in the tooltip, the peek and the agent itself
+    const sub = a.state === "needs" ? '<span class="sub"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span><span>" + esc(a.note) + "</span></span>" : "";
+    // Elapsed time only where something waits, a space chip where the view mixes spaces
+    const meta = '<span class="tail">' + (attn ? '<span class="since ' + a.state + '">' + esc(a.since) + "</span>" : "") +
+      (o.space && !a.parent ? spaceChip(a.space) : "") + "</span>";
     const disc = n && o.disc ? '<button class="disc" data-fold="ld:' + a.id + '" aria-expanded="' + !S.fold["ld:" + a.id] + '" aria-label="Fold ' + esc(a.name) + '\'s team" tabindex="-1">' + ic("down") + "</button>" : "";
     const lead = a.parent ? O.agent(a.parent) : null;
-    const title = (o.flat && lead ? lead.name + " › " : "") + O.label(a) + " · " + O.STATE_WORD[a.state] + " · " + a.note + (S.unseen[a.id] ? " · not seen yet" : "");
+    const title = (o.flat && lead ? lead.name + " › " : "") + O.label(a) + " · " + O.STATE_WORD[a.state] + " · " + (a.reason && attn ? a.reason + ": " : "") + a.note + (S.unseen[a.id] ? " · not seen yet" : "");
     const cls = "row" + (n ? " lead" : "") + (o.child ? " child" : "") + (onDesk(a.id) ? " on-desk" : "") + (S.sel[a.id] ? " sel" : "");
     const unseen = S.unseen[a.id] ? '<span class="unseen-dot" aria-label="Not seen yet"></span>' : "";
     if (S.renaming === a.id) {
@@ -317,12 +346,26 @@
       '<button class="more" data-term-menu="' + tm.id + '" aria-label="Actions for ' + esc(tm.name) + '" title="Actions" tabindex="-1">' + ic("more") + "</button></div>";
   }
 
-  // A group header (space, custom section, status group) with an optional ⋯ menu
+  // A group header (machine, space, custom section, status group) with an optional ⋯ menu.
+  // As in A: the count sits by the name, the state on the right. A space has A's tile, a section its dot.
   function groupHead(o) {
+    const lead = o.space ? spaceTile(o.space) : o.icon ? ic(o.icon, "g-ico") : o.color ? '<span class="sp-dot" style="background:' + spaceColor(o.color) + '"></span>' : "";
     return '<div class="gh"><button class="grp-h' + (o.cls ? " " + o.cls : "") + '" data-fold="' + o.fold + '" aria-expanded="' + !S.fold[o.fold] + '"' + (o.attrs || "") + ">" +
-      ic("down", "chev") + (o.color ? '<span class="sp-dot" style="background:' + spaceColor(o.color) + '"></span>' : "") +
-      '<span class="g-name">' + esc(o.name) + "</span>" + (o.after || "") + '<span class="tail">' + (o.tail || "") + "</span></button>" +
+      ic("down", "chev") + lead + '<span class="g-name">' + esc(o.name) + "</span>" + (o.after || "") +
+      (o.count !== undefined ? '<span class="count">' + o.count + "</span>" : "") +
+      '<span class="tail">' + (o.tail || "") + "</span></button>" +
       (o.menu ? '<button class="more" data-group-menu="' + o.menu + '" aria-label="Actions for ' + esc(o.name) + '" title="Actions" tabindex="-1">' + ic("more") + "</button>" : "") + "</div>";
+  }
+  // A group: its header, then its rows indented under it (A's indentation)
+  function group(head, body, o) {
+    o = o || {};
+    return '<div class="grp' + (o.cls ? " " + o.cls : "") + '" role="group">' + groupHead(head) + (S.fold[head.fold] ? "" : '<div class="grp-body">' + body + "</div>") + "</div>";
+  }
+  function spaceHead(sp, list, key, extra) {
+    const h = { fold: key, name: sp.name, space: sp, count: list.length, tail: urgentGlyph(list, !S.fold[key]),
+      attrs: ' title="' + esc(sp.name + (sp.machine !== "local" ? " on " + sp.machine : "") + " · " + O.countsLine(O.spaceCounts(sp.id))) + '"' };
+    Object.keys(extra || {}).forEach(function (k) { h[k] = k === "attrs" ? h.attrs + extra.attrs : extra[k]; });
+    return h;
   }
 
   // ---------- Sections sidebar (ref-sidebar-sections.png) ----------
@@ -347,27 +390,31 @@
       '<button class="btn sm ghost" data-qv="discard">Discard</button><button class="btn sm" data-qv="keep">Keep</button></div>';
   }
 
-  function worstGlyph(list) {
-    const w = worst(list);
-    return w && isAttention(w) ? glyph(w.state, O.STATE_WORD[w.state]) : "";
-  }
-
+  // Spaces section, as in A: machine (laptop or server icon), its spaces as tiles, and the worktrees
+  // of a space that has more than one on tree lines under it
   function sectionSpaces() {
-    const machines = [];
-    D.spaces.forEach(function (sp) { if (machines.indexOf(sp.machine) < 0) machines.push(sp.machine); });
-    return machines.map(function (m) {
+    return machinesList().map(function (m) {
       const spaces = D.spaces.filter(function (sp) { return sp.machine === m; });
-      const key = "mc:" + m;
       const rows = spaces.map(function (sp) {
         const agents = D.agents.filter(function (a) { return a.space === sp.id; });
+        const wts = (B.worktrees || {})[sp.id] || [];
+        const behind = wts.find(function (w) { return w.behind; });
         const t = tab();
         const cur = t && t.kind === "team" && (O.agent(t.root) || {}).space === sp.id;
-        return '<div class="rw"><button class="row space-row" data-space="' + sp.id + '" data-drop-space="' + sp.id + '" role="treeitem"' + (cur ? ' aria-current="true"' : "") + ' title="' + esc(sp.name + " · " + O.countsLine(O.spaceCounts(sp.id))) + '">' +
-          '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span><span class="name">' + esc(sp.name) + ' <span class="branch">' + esc(sp.branch) + "</span></span>" +
-          '<span class="tail">' + worstGlyph(agents) + '<span class="count">' + agents.length + "</span></span></button></div>";
+        const tree = wts.length > 1;
+        const fk = "wt:" + sp.id;
+        const disc = tree ? '<button class="disc" data-fold="' + fk + '" aria-expanded="' + !S.fold[fk] + '" aria-label="Fold the worktrees of ' + esc(sp.name) + '" tabindex="-1">' + ic("down") + "</button>" : "";
+        const row = '<div class="rw">' + disc + '<button class="row space-row" data-space="' + sp.id + '" data-drop-space="' + sp.id + '" role="treeitem"' + (cur ? ' aria-current="true"' : "") +
+          (tree ? ' aria-expanded="' + !S.fold[fk] + '"' : "") + ' title="' + esc(sp.name + " · " + sp.branch + " · " + O.countsLine(O.spaceCounts(sp.id))) + '">' +
+          spaceTile(sp) + '<span class="name">' + esc(sp.name) + "</span>" +
+          '<span class="tail">' + urgentGlyph(agents, false) + (behind ? '<span title="' + behind.behind + ' commits behind its base">↓' + behind.behind + "</span>" : "") + '<span class="count">' + agents.length + "</span></span></button></div>";
+        if (!tree) return row;
+        return '<div class="team">' + row + (S.fold[fk] ? "" : wts.map(function (w) {
+          return '<div class="rw c"><button class="row child wt-row' + (w.cur ? " cur" : "") + '" data-space="' + sp.id + '" role="treeitem" title="' + esc(w.b + (w.cur ? " · checked out" : " · worktree")) + '">' + ic("branch") + '<span class="name">' + esc(w.b) + "</span></button></div>";
+        }).join("")) + "</div>";
       }).join("");
-      return '<div class="grp" role="group">' + groupHead({ fold: key, name: m === "local" ? "This computer" : m, cls: "machine-h", after: m === "local" ? "" : '<span class="g-sub">ssh</span>', tail: '<span class="online" title="Connected"></span>' }) +
-        (S.fold[key] ? "" : rows) + "</div>";
+      return group({ fold: "mc:" + m, name: m === "local" ? "This computer" : m, icon: m === "local" ? "laptop" : "server", cls: "machine-h",
+        after: m === "local" ? "" : '<span class="g-sub">ssh</span>', tail: '<span class="online" title="Connected"></span>' }, rows);
     }).join("");
   }
 
@@ -380,9 +427,7 @@
         const roots = O.roots(sp.id);
         if (!roots.length) return "";
         const all = D.agents.filter(function (a) { return a.space === sp.id; });
-        const key = "as:" + sp.id;
-        return '<div class="grp" role="group">' + groupHead({ fold: key, name: sp.name, color: sp.color, attrs: ' data-drop-space="' + sp.id + '"', tail: worstGlyph(all) + '<span class="count">' + all.length + "</span>", menu: "space:" + sp.id }) +
-          (S.fold[key] ? "" : roots.map(function (r) { return teamBlock(r); }).join("")) + "</div>";
+        return group(spaceHead(sp, all, "as:" + sp.id, { attrs: ' data-drop-space="' + sp.id + '"', menu: "space:" + sp.id }), roots.map(function (r) { return teamBlock(r); }).join(""));
       }).join("");
     }
     return html + closedGroup();
@@ -392,9 +437,7 @@
     return D.spaces.map(function (sp) {
       const terms = D.terminals.filter(function (t) { return t.space === sp.id; });
       if (!terms.length) return "";
-      const key = "tm:" + sp.id;
-      return '<div class="grp" role="group">' + groupHead({ fold: key, name: sp.name, color: sp.color, tail: '<span class="count">' + terms.length + "</span>" }) +
-        (S.fold[key] ? "" : terms.map(termRow).join("")) + "</div>";
+      return group(spaceHead(sp, terms, "tm:" + sp.id, { tail: "" }), terms.map(termRow).join(""));
     }).join("") || '<div class="tree-empty">No terminals. Programs started with <code>hc run --bg</code> show here with their ports.</div>';
   }
 
@@ -409,37 +452,22 @@
   function pinnedGroup() {
     const list = D.agents.filter(function (a) { return S.pinned[a.id]; });
     if (!list.length) return "";
-    return '<div class="grp" role="group">' + groupHead({ fold: "pn", name: "Pinned", cls: "state-h", tail: '<span class="count">' + list.length + "</span>" }) +
-      (S.fold.pn ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
+    return group({ fold: "pn", name: "Pinned", cls: "state-h", count: list.length }, list.map(function (a) { return agentRow(a, { flat: true, space: !merged() }); }).join(""));
   }
 
   function closedGroup() {
-    return '<div class="grp closed-grp" role="group">' + groupHead({ fold: "closed", name: "Recently closed", cls: "state-h", tail: '<span class="count">' + D.closed.length + "</span>" }) +
-      (S.fold.closed ? "" : D.closed.map(function (c) {
-        return '<div class="rw"><button class="closed-row" data-reopen="' + c.id + '" title="Reopen with claude --resume">' + ic("restore") + "<span>" + esc(c.name) + '</span><span class="meta">' + esc(c.ago) + "</span></button></div>";
-      }).join("")) + "</div>";
+    return group({ fold: "closed", name: "Recently closed", cls: "state-h", count: D.closed.length }, D.closed.map(function (c) {
+      return '<div class="rw"><button class="closed-row" data-reopen="' + c.id + '" title="Reopen with claude --resume">' + ic("restore") + "<span>" + esc(c.name) + '</span><span class="meta">' + esc(c.ago) + "</span></button></div>";
+    }).join(""), { cls: "closed-grp" });
   }
 
-  function spaceTail(spaceId, total) {
-    const c = O.spaceCounts(spaceId);
-    return '<span class="tail">' +
-      (c.needs ? '<span class="n-needs" title="' + c.needs + ' need you">' + c.needs + " need you</span>" : "") +
-      (c.blocked ? '<span class="n-blocked" title="' + c.blocked + ' blocked">' + c.blocked + " blocked</span>" : "") +
-      '<span title="' + total + ' agents">' + total + "</span></span>";
-  }
-
-  function treeSpaces() {
+  // Merged layout (round 3): one tree of spaces, each holding its teams and then its terminals
+  function treeMerged() {
     return D.spaces.map(function (sp) {
       const agents = D.agents.filter(function (a) { return a.space === sp.id; });
       const terms = D.terminals.filter(function (t) { return t.space === sp.id; });
-      const folded = S.fold["sp:" + sp.id];
-      const head = '<button class="grp-h" data-fold="sp:' + sp.id + '" data-drop-space="' + sp.id + '" aria-expanded="' + !folded + '">' +
-        ic("down", "chev") + '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span><span>' + esc(sp.name) + "</span>" +
-        '<span class="branch">' + esc(sp.branch) + "</span>" + (sp.machine !== "local" ? '<span class="machine">on ' + esc(sp.machine) + "</span>" : "") +
-        spaceTail(sp.id, agents.length) + "</button>";
-      if (folded) return '<div class="grp" role="group">' + head + "</div>";
       const body = O.roots(sp.id).map(function (r) { return teamBlock(r); }).join("") + terms.map(termRow).join("");
-      return '<div class="grp" role="group">' + head + (body || '<div class="tree-empty">No agents yet.</div>') + "</div>";
+      return group(spaceHead(sp, agents, "sp:" + sp.id, { attrs: ' data-drop-space="' + sp.id + '"', menu: "space:" + sp.id }), body || '<div class="tree-empty">No agents yet.</div>');
     }).join("");
   }
 
@@ -451,8 +479,7 @@
       else if (g[0] === "needs" || g[0] === "blocked") list = attention().filter(function (a) { return a.state === g[0]; });
       else list = D.agents.filter(function (a) { return a.state === g[0] && !(S.unseen[a.id] && a.state !== "working"); });
       if (!list.length) return "";
-      return '<div class="grp" role="group">' + groupHead({ fold: "st:" + g[0], name: g[1], cls: "state-h " + g[0], tail: '<span class="count">' + list.length + "</span>", menu: "status:" + g[0] }) +
-        (S.fold["st:" + g[0]] ? "" : list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("")) + "</div>";
+      return group({ fold: "st:" + g[0], name: g[1], cls: "state-h " + g[0], count: list.length, menu: "status:" + g[0] }, list.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join(""));
     }).join("");
   }
 
@@ -463,19 +490,15 @@
     function sectionHTML(sec, depth) {
       const mine = roots.filter(function (a) { return cl[a.id] === sec.id; });
       const subs = v.sections.filter(function (s) { return s.parentId === sec.id; });
-      const folded = S.fold["sc:" + sec.id];
-      const count = mine.reduce(function (n, a) { return n + 1 + O.children(a.id).length; }, 0);
+      const members = [];
+      mine.forEach(function (r) { members.push.apply(members, team(r.id)); });
       const rules = sec.rules && sec.rules.length ? sec.rules : null;
       const said = rules ? rules.map(ruleText).join(", ") : "";
-      const head = groupHead({ fold: "sc:" + sec.id, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"' + (rules ? ' title="' + esc(sec.name + " fills itself: " + said) + '"' : ""),
-        after: rules ? '<span class="g-rule" aria-label="Fills itself: ' + esc(said) + '">' + ic("filter") + "</span>" : "", tail: '<span class="count">' + count + "</span>", menu: "section:" + sec.id });
-      let body = "";
-      if (!folded) {
-        body = mine.map(function (r) { return teamBlock(r, { space: true }); }).join("");
-        body += subs.map(function (s) { return sectionHTML(s, depth + 1); }).join("");
-        if (!mine.length && !subs.length) body = '<div class="tree-empty" data-drop-section="' + sec.id + '">' + (rules ? "No team matches " + esc(said) + " right now." : "Drag agents here.") + "</div>";
-      }
-      return '<div class="grp' + (depth ? " sub" : "") + '" role="group">' + head + body + "</div>";
+      const key = "sc:" + sec.id;
+      let body = mine.map(function (r) { return teamBlock(r, { space: true }); }).join("") + subs.map(function (s) { return sectionHTML(s, depth + 1); }).join("");
+      if (!mine.length && !subs.length) body = '<div class="tree-empty" data-drop-section="' + sec.id + '">' + (rules ? "No team matches " + esc(said) + " right now." : "Drag agents here.") + "</div>";
+      return group({ fold: key, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"' + (rules ? ' title="' + esc(sec.name + " fills itself: " + said) + '"' : ""),
+        after: rules ? '<span class="g-rule" aria-label="Fills itself: ' + esc(said) + '">' + ic("filter") + "</span>" : "", count: members.length, tail: urgentGlyph(members, !S.fold[key]), menu: "section:" + sec.id }, body, { cls: depth ? "sub" : "" });
     }
     let html = v.sections.filter(function (s) { return !s.parentId; }).map(function (s) { return sectionHTML(s, 0); }).join("");
     const loose = roots.filter(function (a) { return !cl[a.id]; });
@@ -483,9 +506,10 @@
     if (loose.length && v.rest === "hide") {
       html += '<button class="rest-row" data-rest-show="' + v.id + '"><span>' + loose.length + (loose.length > 1 ? " other teams" : " other team") + '</span><span class="tail">Show</span></button>';
     } else if (loose.length) {
-      const folded = S.fold["sc:unsorted:" + v.id];
-      html += '<div class="grp" role="group">' + groupHead({ fold: "sc:unsorted:" + v.id, name: "Unsorted", cls: "state-h", tail: '<span class="count">' + loose.length + "</span>", menu: "unsorted:" + v.id }) +
-        (folded ? "" : loose.map(function (r) { return teamBlock(r, { space: true }); }).join("")) + "</div>";
+      const key = "sc:unsorted:" + v.id;
+      const all = [];
+      loose.forEach(function (r) { all.push.apply(all, team(r.id)); });
+      html += group({ fold: key, name: "Unsorted", cls: "state-h", count: loose.length, tail: urgentGlyph(all, !S.fold[key]), menu: "unsorted:" + v.id }, loose.map(function (r) { return teamBlock(r, { space: true }); }).join(""));
     }
     return html;
   }
@@ -503,10 +527,11 @@
     let html = "";
     if (toks.length) {
       // V2: what you filtered becomes a view in one click
+      // Views belong to the Sections layout, so Merged filters without offering to save
       html += '<div class="res-h"><span>' + (agents.length === 1 ? "1 agent matches" : agents.length + " agents match") + "</span>" +
-        '<button class="btn sm" data-save-filter title="A view with these rules: teams join and leave it as they match">' + ic("views") + "Save as view</button></div>";
+        (merged() ? "" : '<button class="btn sm" data-save-filter title="A view with these rules: teams join and leave it as they match">' + ic("views") + "Save as view</button>") + "</div>";
       html += agents.length ? '<div class="grp" role="group">' + agents.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("") + "</div>" :
-        '<div class="tree-empty">No agent matches right now. Saved as a view, it fills in when one does.</div>';
+        '<div class="tree-empty">' + (merged() ? "No agent matches right now." : "No agent matches right now. Saved as a view, it fills in when one does.") + "</div>";
       return html + unknownToken(q);
     }
     if (agents.length) html += '<div class="grp" role="group"><div class="grp-h state-h"><span>Agents</span><span class="tail"><span>' + agents.length + "</span></span></div>" +
@@ -533,10 +558,8 @@
     const focused = document.activeElement && tree.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     let html;
     if (S.query || S.tokens.length) html = treeSearch(S.query);
-    else if (S.side === "sections") html = treeSections();
-    else if (S.lens === "status") html = pinnedGroup() + treeStatus();
-    else if (S.lens !== "spaces" && view(S.lens)) html = quickBar() + pinnedGroup() + treeView(view(S.lens));
-    else html = pinnedGroup() + treeSpaces();
+    else if (merged()) html = pinnedGroup() + treeMerged() + closedGroup();
+    else html = treeSections();
     tree.innerHTML = html;
     tree.scrollTop = scroll;
     if (focused) { const el = $(focused, tree); if (el) el.focus({ preventScroll: true }); }
@@ -561,32 +584,6 @@
     return null;
   }
 
-  function renderFoot() {
-    $("#sideFoot").innerHTML = S.side === "sections" ? "" : closedGroup();
-  }
-
-  // ★1 in 04-sidebar-ideas: who waits on you, pinned under search in every view
-  function renderAttn() {
-    const list = attention();
-    const el = $("#attnLine");
-    if (!list.length) { el.innerHTML = ""; return; }
-    const oldest = list[0];
-    const head = '<div class="attn-h"><button class="attn-go" data-open="' + oldest.id + '" title="Open the oldest: ' + esc(O.label(oldest)) + '  ⌘⇧A">' + glyph("needs") +
-      "<span><b>" + list.length + " need you</b> · oldest " + esc(oldest.since) + "</span></button>" +
-      '<button class="icon-btn sm" data-attn-toggle aria-expanded="' + S.attnOpen + '" aria-label="' + (S.attnOpen ? "Hide" : "Show") + ' the list">' + ic("down", "chev") + "</button></div>";
-    const rows = S.attnOpen ? '<div class="attn-list">' + list.slice(0, 5).map(function (a) {
-      const ask = O.pendingAsk(a.id);
-      const lead = a.parent ? O.agent(a.parent) : null;
-      return '<div class="attn-item">' + O.glyphFor(a) +
-        '<button class="ai-main" data-open="' + a.id + '"><span class="ai-name">' + esc(O.label(a)) + (lead ? '<span class="ai-lead"> in ' + esc(lead.name) + "</span>" : "") + "</span>" +
-        '<span class="ai-what"><span class="reason ' + a.state + '">' + esc(a.reason) + "</span>" + esc(a.note) + "</span></button>" +
-        '<span class="since ' + a.state + '">' + esc(a.since) + "</span>" +
-        (ask ? '<div class="ai-act"><button class="btn sm primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn sm ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button></div>' : "") +
-        "</div>";
-    }).join("") + "</div>" : "";
-    el.innerHTML = head + rows;
-  }
-
   // Multi-select bar (★5)
   function renderSelBar() {
     const ids = Object.keys(S.sel).filter(function (id) { return S.sel[id] && O.agent(id); });
@@ -594,7 +591,7 @@
     bar.hidden = ids.length < 2;
     if (bar.hidden) return;
     bar.innerHTML = '<span class="n">' + ids.length + " selected</span>" +
-      '<button class="btn sm ghost" data-sel-act="move">' + ic("move") + "Move</button>" +
+      (merged() ? "" : '<button class="btn sm ghost" data-sel-act="move">' + ic("move") + "Move</button>") +
       '<button class="btn sm ghost" data-sel-act="pin">' + ic("pin") + "Pin</button>" +
       '<button class="btn sm ghost" data-sel-act="close">' + ic("x") + "Close</button>" +
       '<span class="spacer"></span><button class="icon-btn sm" data-sel-act="clear" aria-label="Clear selection" title="Clear  esc">' + ic("x") + "</button>";
@@ -603,18 +600,15 @@
   function renderRail() {
     const t = tab();
     const cur = t && t.kind === "team" ? (O.agent(t.root) || {}).space : null;
-    const list = attention();
+    // Each space tile carries its most urgent state, like a folded space in the sidebar
     $("#rail").innerHTML =
       '<button class="icon-btn" data-rail="search" aria-label="Search" title="Search  ⌘K">' + ic("search") + "</button>" +
       '<button class="icon-btn" data-rail="new" aria-label="New work" title="New work  ⌘⇧N">' + ic("plus") + "</button>" +
-      (list.length ? '<button class="rail-attn" data-open="' + list[0].id + '" aria-label="' + list.length + " need you, open the oldest" + '" title="' + list.length + ' need you · oldest ' + esc(list[0].since) + '  ⌘⇧A">' + glyph("needs") + "<span>" + list.length + "</span></button>" : "") +
       "<hr>" +
       D.spaces.map(function (sp) {
         const agents = D.agents.filter(function (a) { return a.space === sp.id; });
-        const w = worst(agents);
-        const badge = w && (w.state === "needs" || w.state === "blocked") ? glyph(w.state, O.STATE_WORD[w.state]) : "";
-        return '<button class="sp" data-rail-space="' + sp.id + '"' + (cur === sp.id ? ' aria-current="true"' : "") + ' title="' + esc(sp.name) + " · " + esc(O.countsLine(O.spaceCounts(sp.id))) + '" aria-label="' + esc(sp.name) + '">' +
-          '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>' + esc(sp.name.replace(/^gh44-/, "").slice(0, 2)) + badge + "</button>";
+        return '<button class="sp" data-rail-space="' + sp.id + '"' + (cur === sp.id ? ' aria-current="true"' : "") + ' title="' + esc(sp.name) + " · " + esc(O.countsLine(O.spaceCounts(sp.id))) + '" aria-label="' + esc(sp.name) + '" style="--c:var(--gh44-' + sp.color + ');--c-subtle:var(--gh44-' + sp.color + '-subtle)">' +
+          esc(sp.name.replace(/^gh44-/, "").slice(0, 2)) + urgentGlyph(agents, false) + "</button>";
       }).join("");
   }
 
@@ -622,12 +616,10 @@
     $("#desk").classList.toggle("collapsed", S.collapsed);
     $("#collapseBtn").setAttribute("aria-label", S.collapsed ? "Expand sidebar" : "Collapse sidebar");
     $("#collapseBtn").title = (S.collapsed ? "Expand sidebar" : "Collapse sidebar") + "  ⌘B";
-    $("#side").classList.toggle("sections", S.side === "sections");
-    $("#lensLabel").textContent = lensName();
+    $("#side").classList.toggle("sections", !merged());
+    $$("#sideSeg [data-side]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.side === S.side)); });
     renderSearchBox();
-    renderAttn();
     renderTree();
-    renderFoot();
     renderSelBar();
     renderRail();
   }
@@ -668,15 +660,18 @@
   }
 
   // ---------- Canvas ----------
+  // Round 3: the lead carries a mark wherever the team shows (stage, tile, grid island)
+  function leadMark(a) { return !a.parent && O.children(a.id).length ? '<span class="lead-mark">Lead</span>' : ""; }
+
   function island(a, focus) {
     const lead = a.parent ? O.agent(a.parent) : null;
     const n = O.children(a.id).length;
     const sp = O.space(a.space);
     const m = modeOf(a.id);
     const ask = O.pendingAsk(a.id);
-    const ctx = lead ? 'child of <button data-open="' + lead.id + '">' + esc(lead.name) + "</button>" : n ? "lead · " + n + " children" : "agent";
-    return '<section class="isl main-isl' + (focus ? " is-focus" : "") + '" data-member="' + a.id + '" style="view-transition-name:v-' + a.id + '" aria-label="' + esc(O.label(a)) + '">' +
-      '<header class="isl-head">' + O.glyphFor(a) + '<span class="title">' + esc(O.label(a)) + "</span>" +
+    const ctx = lead ? 'child of <button data-open="' + lead.id + '">' + esc(lead.name) + "</button>" : n ? n + " children" : "agent";
+    return '<section class="isl main-isl' + (focus ? " is-focus" : "") + '" data-member="' + a.id + '" style="view-transition-name:v-' + a.id + '" aria-label="' + esc(O.label(a)) + (n ? ", lead" : "") + '">' +
+      '<header class="isl-head">' + O.glyphFor(a) + '<span class="title">' + esc(O.label(a)) + "</span>" + leadMark(a) +
       '<span class="ctx">' + ctx + ' · <span class="mono">' + esc(sp.branch) + '</span> · <span class="mono">' + esc(a.ctx) + " ctx</span></span>" +
       '<span class="spacer"></span>' +
       '<div class="seg" role="group" aria-label="Presentation of ' + esc(O.label(a)) + '">' +
@@ -696,7 +691,8 @@
     const attention = st === "needs" || st === "blocked";
     return '<div class="tile' + (st === "needs" ? " needs" : "") + (st === "blocked" ? " blocked" : "") + '" role="listitem" data-tile="' + a.id + '" style="view-transition-name:v-' + a.id + '">' +
       '<div class="t-h">' + O.glyphFor(a) + '<button class="name" data-tile-open="' + a.id + '" title="Show ' + esc(O.label(a)) + ' on the stage">' + esc(O.label(a)) + '</button><span class="meta">' + esc(a.since) + "</span></div>" +
-      '<div class="t-note">' + (attention ? '<span class="reason ' + st + '">' + esc(a.reason) + "</span> " : "") + esc(a.note) + "</div>" +
+      // On a tile the lead mark sits where a child's reason tag sits, so the name keeps its room
+      '<div class="t-note">' + leadMark(a) + (attention ?'<span class="reason ' + st + '">' + esc(a.reason) + "</span> " : "") + esc(a.note) + "</div>" +
       '<div class="t-lines" aria-hidden="true">' + lines(a.id, 10).map(function (l) { return '<div class="l' + (l.w ? " w" : "") + '">' + esc(l.t) + "</div>"; }).join("") + "</div>" +
       (ask ? '<div class="t-act"><button class="btn primary" data-answer="once" data-agent="' + a.id + '">Allow once</button><button class="btn ghost" data-answer="deny" data-agent="' + a.id + '">Deny</button></div>' : "") +
       "</div>";
@@ -717,17 +713,86 @@
     if (!hit) { t.diff = null; return ""; }
     const a = O.agent(hit.group.agent);
     const f = hit.file;
-    const rows = (f.diff && D.diffs[f.diff]) || B.genericDiff(f.path, f.add, f.del);
-    const body = rows.map(function (r) {
-      return r[0] === "hunk" ? '<div class="hunk">' + esc(r[1]) + "</div>" : '<span class="ln ' + r[0] + '">' + esc(r[1]) + "</span>";
+    const lines = diffLines(f);
+    const pending = S.review[a.id] || [];
+    const comp = S.composer && S.composer.path === f.path ? S.composer : null;
+    const body = lines.map(function (r, i) {
+      if (r.kind === "hunk") return '<div class="hunk">' + esc(r.text) + "</div>";
+      const here = pending.filter(function (c) { return c.path === f.path && c.line === i; });
+      return '<div class="dl' + (here.length || (comp && comp.line === i) ? " has-c" : "") + '" data-dl="' + i + '" data-label="' + esc(r.label) + '">' +
+        '<button class="dl-c" data-cl="' + i + '" aria-label="Comment on ' + esc(r.label) + '" title="Comment on ' + esc(r.label) + '">' + ic("plus") + "</button>" +
+        '<span class="ln ' + r.kind + '">' + esc(r.text) + "</span></div>" +
+        here.map(function (c) {
+          return '<div class="rc"><div class="rc-h"><b>You</b><span>' + esc(r.label) + '</span><span class="spacer"></span><button class="icon-btn sm" data-rc-del="' + c.id + '" aria-label="Delete this comment" title="Delete">' + ic("x") + "</button></div>" +
+            '<div class="rc-t">' + esc(c.text) + "</div></div>";
+        }).join("") +
+        (comp && comp.line === i ? '<div class="rc rc-new"><textarea data-rc-text rows="2" placeholder="Comment on ' + esc(r.label) + '" aria-label="Comment on ' + esc(r.label) + '">' + esc(S.reviewDraft) + "</textarea>" +
+          '<div class="rc-act"><button class="btn sm ghost" data-rc-cancel>Cancel</button><button class="btn sm primary" data-rc-add>Add comment</button></div></div>' : "");
     }).join("");
+    const files = pending.reduce(function (out, c) { if (out.indexOf(c.path) < 0) out.push(c.path); return out; }, []);
+    // The review bar shows once a comment exists: Submit sends every comment to the author as one message
+    const bar = pending.length ? '<div class="rv-bar"><span>' + (pending.length === 1 ? "1 comment" : pending.length + " comments") + (files.length > 1 ? " on " + files.length + " files" : "") + " for " + esc(O.label(a)) + "</span>" +
+      '<span class="spacer"></span><button class="btn sm ghost" data-rv-discard>Discard</button><button class="btn sm primary" data-rv-submit="' + a.id + '">Submit review</button></div>' : "";
     return '<section class="isl main-isl is-focus diff-isl" style="view-transition-name:v-diff" aria-label="Diff of ' + esc(f.path) + '">' +
       '<header class="isl-head">' + ic("changes") + '<span class="title">' + esc(f.path) + "</span>" +
       '<span class="ctx">by <button data-open="' + a.id + '">' + esc(O.label(a)) + '</button> · <span class="add-n">+' + f.add + '</span> <span class="del-n">−' + f.del + "</span></span>" +
       '<span class="spacer"></span><button class="btn" data-stage-file>Stage</button><button class="btn ghost" data-discard-file>Discard</button>' +
       '<button class="icon-btn" data-close-diff aria-label="Close diff" title="Close diff  esc">' + ic("x") + "</button></header>" +
-      '<div class="diff">' + body + "</div>" +
-      '<label class="b-input"><span class="caret" aria-hidden="true">❯</span><input data-comment="' + a.id + '" placeholder="Comment to ' + esc(O.label(a)) + ' on this file" aria-label="Comment to ' + esc(O.label(a)) + '" autocomplete="off"></label></section>';
+      '<div class="diff" data-author="' + a.id + '" data-path="' + esc(f.path) + '">' + body + "</div>" + bar + "</section>";
+  }
+
+  // Diff rows with line numbers from the hunk headers: added and context lines count in the new file,
+  // removed lines in the old one
+  function diffLines(f) {
+    const rows = (f.diff && D.diffs[f.diff]) || B.genericDiff(f.path, f.add, f.del);
+    let oldN = 1;
+    let newN = 1;
+    return rows.map(function (r) {
+      if (r[0] === "hunk") {
+        const m = /-(\d+)(?:,\d+)? \+(\d+)/.exec(r[1]);
+        if (m) { oldN = Number(m[1]); newN = Number(m[2]); }
+        return { kind: "hunk", text: r[1] };
+      }
+      let label;
+      if (r[0] === "del") { label = "removed line " + oldN; oldN += 1; }
+      else { label = "line " + newN; newN += 1; if (r[0] === "ctx") oldN += 1; }
+      return { kind: r[0], text: r[1], label: label };
+    });
+  }
+
+  function openComposer(line, label) {
+    const t = tab();
+    if (!t || !t.diff) return;
+    S.composer = { path: t.diff.path, line: line, label: label };
+    S.reviewDraft = "";
+    renderCanvas();
+    const ta = $("[data-rc-text]");
+    if (ta) { ta.focus({ preventScroll: true }); ta.closest(".rc").scrollIntoView({ block: "nearest" }); }
+  }
+  function closeComposer() {
+    S.composer = null; S.reviewDraft = "";
+    renderCanvas();
+  }
+  function addComment() {
+    const ta = $("[data-rc-text]");
+    const box = ta && ta.closest(".diff");
+    const text = ta ? ta.value.trim() : "";
+    if (!box || !S.composer) return;
+    if (!text) { ta.focus(); return; }
+    const author = box.dataset.author;
+    (S.review[author] = S.review[author] || []).push({ id: uid("c"), path: S.composer.path, line: S.composer.line, label: S.composer.label, text: text });
+    closeComposer();
+  }
+  function submitReview(author) {
+    const list = S.review[author] || [];
+    const a = O.agent(author);
+    if (!list.length || !a) return;
+    const msg = "Review of your changes, " + list.length + (list.length === 1 ? " comment" : " comments") + ":\n" +
+      list.map(function (c) { return "- " + c.path + ", " + c.label + ": " + c.text; }).join("\n");
+    delete S.review[author];
+    S.composer = null;
+    O.send(author, msg);
+    toast("Sent " + list.length + (list.length === 1 ? " comment" : " comments") + " to " + O.label(a) + " as one message.");
   }
 
   function shellIsland(id) {
@@ -768,10 +833,13 @@
     const c = $("#canvas");
     const t = tab();
     const ae = document.activeElement;
-    const keep = ae && ae.closest && ae.closest("#canvas") ? (ae.dataset.input || ae.dataset.comment || ae.dataset.shell || ae.id || null) : null;
+    const keep = ae && ae.closest && ae.closest("#canvas") ? (ae.dataset.input || ae.dataset.shell || ae.id || null) : null;
     const keepSel = keep && typeof ae.selectionStart === "number" ? [ae.selectionStart, ae.selectionEnd] : null;
     const scrolls = {};
     $$("[data-session]", c).forEach(function (el) { scrolls[el.dataset.session] = el.scrollHeight - el.scrollTop - el.clientHeight; });
+    const diffEl = $(".diff-isl .diff", c);
+    const diffScroll = diffEl ? { path: diffEl.dataset.path, top: diffEl.scrollTop, left: diffEl.scrollLeft } : null;
+    const inComposer = !!(ae && ae.matches && ae.matches("[data-rc-text]"));
 
     if (!t) { c.dataset.layout = "focus"; c.innerHTML = emptyDesk(); return; }
     if (t.kind === "shell") { c.dataset.layout = "focus"; c.innerHTML = shellIsland(t.term); const sh = $(".shell", c); if (sh) sh.scrollTop = sh.scrollHeight; restore(); return; }
@@ -788,7 +856,9 @@
       html = diff || island(O.agent(t.focus), true);
       if (t.layout === "stage") {
         const rest = members.filter(function (m) { return diff || m.id !== t.focus; });
-        if (rest.length) html += '<div class="tiles" role="list" aria-label="Rest of the team">' + rest.map(tile).join("") + "</div>";
+        // With the lead on the stage, guide lines tie its children's tiles to it (the sidebar's tree lines)
+        const linked = !diff && t.focus === t.root;
+        if (rest.length) html += '<div class="tiles' + (linked ? " linked" : "") + '" role="list" aria-label="' + (linked ? "Children of " + esc(O.agent(t.root).name) : "Rest of the team") + '">' + rest.map(tile).join("") + "</div>";
       }
     }
     c.innerHTML = html;
@@ -800,11 +870,14 @@
       if (scrolls[id] > 40) el.scrollTop = el.scrollHeight - el.clientHeight - scrolls[id];
     });
     $$("[data-input]", c).forEach(function (el) { el.value = S.drafts[el.dataset.input] || ""; });
+    const newDiff = $(".diff-isl .diff", c);
+    if (newDiff && diffScroll && diffScroll.path === newDiff.dataset.path) { newDiff.scrollTop = diffScroll.top; newDiff.scrollLeft = diffScroll.left; }
+    if (inComposer) { const ta = $("[data-rc-text]", c); if (ta) { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); } }
     restore();
 
     function restore() {
       if (!keep) return;
-      const el = $('[data-input="' + keep + '"], [data-comment="' + keep + '"], [data-shell="' + keep + '"], #' + CSS.escape(keep), c);
+      const el = $('[data-input="' + keep + '"], [data-shell="' + keep + '"], #' + CSS.escape(keep), c);
       if (!el) return;
       el.focus({ preventScroll: true });
       if (keepSel && el.setSelectionRange) el.setSelectionRange(keepSel[0], keepSel[1]);
@@ -960,10 +1033,9 @@
   }
 
   function openMenu(anchor) {
-    const sec = S.side === "sections";
-    const items = [{ head: sec ? "Show agents" : "Group the sidebar by" },
-      { label: sec ? "By space" : "Spaces", icon: "folder", kbd: "⌥1", checked: S.lens === "spaces", act: function () { setLens("spaces"); } },
-      { label: sec ? "By status" : "Status", icon: "inbox", kbd: "⌥2", checked: S.lens === "status", act: function () { setLens("status"); } }];
+    const items = [{ head: "Show agents" },
+      { label: "By space", icon: "folder", kbd: "⌥1", checked: S.lens === "spaces", act: function () { setLens("spaces"); } },
+      { label: "By status", icon: "inbox", kbd: "⌥2", checked: S.lens === "status", act: function () { setLens("status"); } }];
     if (S.views.length) {
       items.push("-", { head: "Custom views" });
       S.views.forEach(function (v, i) { items.push({ label: v.name + (v.temp ? " · quick view" : ""), icon: "views", kbd: "⌥" + (i + 3), checked: S.lens === v.id, act: function () { setLens(v.id); } }); });
@@ -972,9 +1044,6 @@
     items.push("-", { label: "New view…", icon: "plus", act: function () { openViewEditor(null); } },
       { label: "New view from a filter", icon: "filter", act: function () { openFilter(); } });
     if (cur) items.push({ label: "Edit “" + cur.name + "”…", icon: "note", act: function () { openViewEditor(cur.id); } });
-    items.push("-", { head: "Sidebar" },
-      { label: "Sections", icon: "lines", checked: sec, act: function () { S.side = "sections"; renderSide(); } },
-      { label: "One tree", icon: "tree", checked: !sec, act: function () { S.side = "tree"; if (S.lens === "spaces") S.fold["sec:agents"] = false; renderSide(); } });
     showMenu(items, anchor);
   }
   // Leaving a quick view discards it: it was never saved
@@ -997,7 +1066,7 @@
       { label: "Status", icon: "inbox", kbd: "is:", act: step("status") },
       { label: "Space", icon: "folder", kbd: "space:", act: step("space") },
       { label: "Lead", icon: "tree", kbd: "lead:", act: step("lead") },
-      { label: "Machine", icon: "machine", kbd: "on:", act: step("machine") }];
+      { label: "Machine", icon: "laptop", kbd: "on:", act: step("machine") }];
     if (o.onName) items.push({ label: "Name contains…", icon: "search", act: o.onName });
     showMenu(items, anchor, { at: at });
   }
@@ -1010,7 +1079,7 @@
     if (field === "status") return [head].concat(STATUS_VALUES.map(function (s) { return item(s, s === "unseen" ? "Not seen" : O.STATE_WORD[s], s === "unseen" ? '<span class="unseen-dot"></span>' : glyph(s)); }));
     if (field === "space") return [head].concat(D.spaces.map(function (sp) { return item(sp.id, sp.name, '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>'); }));
     if (field === "lead") return [head].concat(leadsList().map(function (a) { return item(a.id, a.name, O.glyphFor(a)); }));
-    return [head].concat(machinesList().map(function (m) { return item(m, m === "local" ? "This computer" : m, null, "machine"); }));
+    return [head].concat(machinesList().map(function (m) { return item(m, m === "local" ? "This computer" : m, null, m === "local" ? "laptop" : "server"); }));
   }
 
   // Search filters (gap 7)
@@ -1100,7 +1169,7 @@
     dropTemp();
     S.lens = lensOrDefault(S.prevLens);
     renderSide();
-    const b = $("#viewMenuBtn") || $("#lensBtn");
+    const b = $("#viewMenuBtn");
     if (b) b.focus();
   }
 
@@ -1112,7 +1181,6 @@
     const mem = {};
     mem[root.id] = sec.id;
     showNewView(v, mem, { naming: true, toast: "New view with " + root.name + (O.children(root.id).length ? "'s team" : "") + ". Name it, then drag more teams in." });
-    if (S.side !== "sections") openViewEditor(v.id);
   }
   function finishViewName(input, keep, refocus) {
     const v = view(input.dataset.viewName);
@@ -1146,8 +1214,9 @@
       { label: "Rename", icon: "pencil", kbd: "F2", act: function () { startRename(a.id); } },
     ];
     if (!a.parent && n) items.push({ label: "New child of " + a.name + "…", icon: "plus", act: function () { newWork("", a.id); } });
-    if (!a.parent && n) items.push({ label: "Quick view of this team", icon: "views", act: function () { quickView("team", a.id); } });
-    if (!a.parent && v) {
+    // Views live in the Sections layout; Merged keeps the row menu to the agent itself
+    if (!a.parent && n && !merged()) items.push({ label: "Quick view of this team", icon: "views", act: function () { quickView("team", a.id); } });
+    if (!a.parent && v && !merged()) {
       const cl = claims(v);
       items.push("-", { head: "Move to section in " + v.name });
       v.sections.forEach(function (s) {
@@ -1207,8 +1276,11 @@
       items.push({ label: "Edit view…", icon: "note", act: function () { openViewEditor(S.lens); } });
     }
     if (kind === "unsorted" && v) items.push("-", { label: "Hide teams in no section", icon: "views", act: function () { v.rest = "hide"; renderSide(); } });
-    if (kind === "space") items.push("-", { label: "Quick view of this space", icon: "views", act: function () { quickView("space", val); } },
-      { label: "New work in " + O.space(val).name + "…", icon: "plus", act: function () { S.nw.space = val; newWork("", null, val); } });
+    if (kind === "space") {
+      items.push("-");
+      if (!merged()) items.push({ label: "Quick view of this space", icon: "views", act: function () { quickView("space", val); } });
+      items.push({ label: "New work in " + O.space(val).name + "…", icon: "plus", act: function () { S.nw.space = val; newWork("", null, val); } });
+    }
     showMenu(items, anchor, { at: at });
   }
 
@@ -1251,7 +1323,7 @@
       desk: '<h2>Desk</h2>' +
         row("Layout for new tabs", "Stage puts the focused member big and the rest of the team as live tiles", sel("layout", [["stage", "Stage"], ["grid", "Grid"], ["focus", "Focus"]])),
       sidebar: '<h2>Sidebar</h2>' +
-        row("Layout", "Sections: Spaces, Agents and Terminals. One tree: spaces with their teams and terminals", '<select class="field" data-side-set><option value="sections"' + (S.side === "sections" ? " selected" : "") + '>Sections</option><option value="tree"' + (S.side === "tree" ? " selected" : "") + ">One tree</option></select>") +
+        row("Layout", "Sections: Spaces, Agents and Terminals. Merged: one tree of spaces, each with its agents and terminals", '<select class="field" data-side-set><option value="sections"' + (merged() ? "" : " selected") + '>Sections</option><option value="merged"' + (merged() ? " selected" : "") + ">Merged</option></select>") +
         row("Peek on hover", "Hover an agent to see its last lines without opening it", sw("peek")) +
         row("Not seen dots", "Mark agents that finished or replied since you last had them on the stage", '<button class="switch" role="switch" aria-checked="true" aria-label="Not seen dots"></button>'),
       newwork: '<h2>New work</h2>' +
@@ -1638,6 +1710,7 @@
   function moveBetweenSections(a, dir) {
     const v = view(S.lens);
     const root = rootOf(a);
+    if (merged()) return;
     if (!v) { toast("Teams move between sections in a custom view. Pick one with ⌥3."); return; }
     const order = sectionOrder(v).map(function (x) { return x.s.id; });
     const mem = S.member[v.id] || (S.member[v.id] = {});
@@ -1748,7 +1821,7 @@
       if ((el = q("[data-group-menu]"))) { groupMenu(el.dataset.groupMenu, el); return; }
       if ((el = q("[data-lens-menu]"))) { openMenu(el); return; }
       if ((el = q("[data-sel-act]"))) { selAction(el.dataset.selAct, el); return; }
-      if ((el = q("[data-attn-toggle]"))) { S.attnOpen = !S.attnOpen; renderAttn(); $("[data-attn-toggle]").focus(); return; }
+      if ((el = q("#sideSeg [data-side]"))) { setSide(el.dataset.side); el.focus(); return; }
       if ((el = q("[data-fold]"))) {
         S.fold[el.dataset.fold] = !S.fold[el.dataset.fold];
         hidePeek(); renderSide();
@@ -1768,6 +1841,28 @@
       if ((el = q("[data-right]"))) { const w = el.dataset.right; S.right = S.right === w ? null : w; renderTabs(); renderRight(); return; }
       if ((el = q("[data-tile]"))) { if (!q(".t-act")) focusMember(el.dataset.tile); return; }
       if ((el = q("[data-file]"))) { const tb = tab(); if (tb && tb.kind === "team") morph(function () { tb.diff = { path: el.dataset.file }; }); return; }
+      // Review comments (round 3): click a line, add several, Submit sends them as one message
+      if ((el = q("[data-rc-add]"))) { addComment(); return; }
+      if ((el = q("[data-rc-cancel]"))) { closeComposer(); return; }
+      if ((el = q("[data-rc-del]"))) {
+        const box = el.closest(".diff");
+        const list = S.review[box.dataset.author] || [];
+        const i = list.findIndex(function (c) { return c.id === el.dataset.rcDel; });
+        if (i >= 0) list.splice(i, 1);
+        if (!list.length) delete S.review[box.dataset.author];
+        renderCanvas();
+        return;
+      }
+      if ((el = q("[data-rv-submit]"))) { submitReview(el.dataset.rvSubmit); return; }
+      if ((el = q("[data-rv-discard]"))) {
+        const author = $(".diff-isl .diff").dataset.author;
+        const prev = S.review[author];
+        delete S.review[author]; S.composer = null;
+        renderCanvas();
+        toast("Discarded the review.", function () { S.review[author] = prev; });
+        return;
+      }
+      if ((el = q(".diff-isl .dl")) && !q(".rc") && !String(window.getSelection() || "")) { openComposer(Number(el.dataset.dl), el.dataset.label); return; }
       if ((el = q("[data-close-diff]"))) { const tb = tab(); morph(function () { tb.diff = null; }); return; }
       if ((el = q("[data-stage-file]"))) { toast("Staged " + tab().diff.path + ".", function () {}); return; }
       if ((el = q("[data-discard-file]"))) { const p = tab().diff.path; toast("Discarded changes in " + p + ".", function () {}); return; }
@@ -1825,7 +1920,6 @@
 
       if (q("#collapseBtn")) { S.collapsed = !S.collapsed; hidePeek(); renderSide(); return; }
       if (q("#newBtn") || q("#tabNew")) { newWork(); return; }
-      if (q("#newViewBtn")) { openViewEditor(null); return; }
       if (q("#settingsBtn")) { openSettings(); return; }
       if (q("#nwStart")) { startNew(); return; }
     });
@@ -1908,7 +2002,7 @@
     document.addEventListener("change", function (e) {
       const t = e.target;
       if (t.dataset && t.dataset.set) { S.settings[t.dataset.set] = t.value; if (t.dataset.set === "startMode" && t.value !== "last") S.lastMode = t.value; return; }
-      if (t.matches && t.matches("[data-side-set]")) { S.side = t.value; renderSide(); return; }
+      if (t.matches && t.matches("[data-side-set]")) { setSide(t.value); return; }
       if (t.matches && t.matches("[data-theme-set]")) {
         document.documentElement.classList.remove("dark", "light");
         document.documentElement.classList.add(t.value);
@@ -1930,6 +2024,7 @@
       }
       if (t.dataset && t.dataset.input) S.drafts[t.dataset.input] = t.value;
       if (t.id === "nwText") S.nwDraft = t.value;
+      if (t.matches && t.matches("[data-rc-text]")) S.reviewDraft = t.value;
     });
 
     // Enter in inputs
@@ -1937,15 +2032,7 @@
       const t = e.target;
       if (e.key !== "Enter" || e.isComposing) return;
       if (t.dataset && t.dataset.input) { e.preventDefault(); sendInput(t.dataset.input, t); return; }
-      if (t.dataset && t.dataset.comment) {
-        e.preventDefault();
-        const text = t.value.trim(); if (!text) return;
-        const a = O.agent(t.dataset.comment);
-        O.send(a.id, "Review comment on " + tab().diff.path + ": " + text);
-        t.value = "";
-        toast("Sent to " + O.label(a) + " (hc send). It shows in its terminal.");
-        return;
-      }
+      if (t.matches && t.matches("[data-rc-text]") && !e.shiftKey) { e.preventDefault(); addComment(); return; }
       if (t.dataset && t.dataset.shell) { e.preventDefault(); t.value = ""; toast("Sent to the terminal."); return; }
       if (t.dataset && t.dataset.rename) { e.preventDefault(); finishRename(t, true); return; }
       if (t.dataset && t.dataset.viewName) { e.preventDefault(); finishViewName(t, true, true); return; }
@@ -1990,7 +2077,7 @@
       const inTree = e.target.closest && e.target.closest("#tree");
       if (!typing && !inTree && m("alt+arrowup")) { e.preventDefault(); stepRow(-1); return; }
       if (!typing && !inTree && m("alt+arrowdown")) { e.preventDefault(); stepRow(1); return; }
-      if (!typing) {
+      if (!typing && !merged()) {
         for (let i = 1; i <= 9; i += 1) {
           if (m("alt+" + i)) {
             e.preventDefault();
@@ -2009,6 +2096,7 @@
         if (e.target.id === "search" && (S.query || S.tokens.length)) { clearSearch(); e.target.focus(); return; }
         if (Object.keys(S.sel).length) { clearSel(); return; }
         const t = tab();
+        if (e.target.matches && e.target.matches("[data-rc-text]")) { closeComposer(); return; }
         if (t && t.kind === "team" && t.diff) { morph(function () { t.diff = null; }); return; }
         if (typing) e.target.blur();
       }
@@ -2036,7 +2124,8 @@
       const cur = items[i];
       const id = cur.dataset.open;
       const go = function (el) { if (el) { el.focus(); el.scrollIntoView({ block: "nearest" }); } };
-      const foldKey = cur.dataset.fold || (id && O.children(id).length ? "ld:" + id : null);
+      const foldKey = cur.dataset.fold || (id && O.children(id).length ? "ld:" + id : null) ||
+        (cur.dataset.space && cur.hasAttribute("aria-expanded") ? "wt:" + cur.dataset.space : null);
       if (e.key === "ArrowDown" && !e.altKey) { e.preventDefault(); go(items[i + 1]); return; }
       if (e.key === "ArrowUp" && !e.altKey) { e.preventDefault(); go(items[i - 1]); return; }
       if (e.key === "Home") { e.preventDefault(); go(items[0]); return; }

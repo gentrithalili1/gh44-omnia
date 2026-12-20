@@ -23,6 +23,14 @@ window.B_DATA = {
     week: { t41: "s-omnia", t46: "s-omnia", t62: "s-review", t61: "s-chores", t71: "s-chores" },
   },
 
+  // Worktrees per space, as in direction A: the Spaces section lists them under a space that has more than one
+  worktrees: {
+    omnia: [{ b: "omnia-v2", cur: true }, { b: "main" }],
+    theme: [{ b: "state-tokens", cur: true, behind: 3 }],
+    brain: [{ b: "main", cur: true }],
+    mods: [{ b: "pane-header-fix", cur: true }],
+  },
+
   // Plain terminals: what their screen shows
   shells: {
     t80: [

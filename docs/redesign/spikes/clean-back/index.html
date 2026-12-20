@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Back to the lead in Clean: variants</title>
+<meta name="description" content="Three ways to get back from a sub agent to the agent you came from in Omnia Desk's Clean view, with the feasibility check.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Back to where you came from</h1>
+    <p>The lead is full screen in Clean. Click a sub agent's name on a report card, or an agent link in a reply: Desk shows that agent and nothing leads back. Try each variant: click names and links, use the head, press <kbd>⌘[</kbd> and <kbd>⌘]</kbd> (or <kbd>⌥[</kbd> <kbd>⌥]</kbd> if the browser takes them).</p>
+  </div>
+  <div class="picker" role="tablist" aria-label="Variant" id="variants"></div>
+</header>
+
+<main class="stage">
+  <div class="window" aria-label="Desk window, one pane full screen">
+    <div class="tabrow" id="tabrow"></div>
+    <section class="pane" id="pane" aria-label="Clean view">
+      <div class="pane-head" id="head"></div>
+      <div class="body" id="body"></div>
+      <div class="input"><span id="input-name"></span></div>
+      <div id="overlay"></div>
+    </section>
+  </div>
+
+  <aside class="notes">
+    <section>
+      <h2 id="note-title"></h2>
+      <p id="note-lead"></p>
+      <ul id="note-points"></ul>
+    </section>
+    <section>
+      <h2>Keys</h2>
+      <dl class="keys">
+        <dt><kbd>⌘[</kbd></dt><dd>Back: the agent you were on before, full screen again if it was</dd>
+        <dt><kbd>⌘]</kbd></dt><dd>Forward, after a back</dd>
+        <dt><kbd>⌥←</kbd> <kbd>⌥→</kbd></dt><dd>Unchanged: along the team</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>History in this window <button class="link" id="reset" type="button">Start over</button></h2>
+      <ol class="history" id="history" aria-live="polite"></ol>
+    </section>
+    <section>
+      <h2>What Desk would run</h2>
+      <ol class="log" id="log"></ol>
+    </section>
+  </aside>
+</main>
+
+<section class="feas" aria-labelledby="feas-title">
+  <h2 id="feas-title">Is it possible? Yes, all of it.</h2>
+  <p>Checked against the code on <code class="mono">omnia-v2</code>. Every jump to an agent already goes through one function, so a history costs one store entry and a few lines there. ⌘[ and ⌘] are bound by Herdr, but a layout key wins over a global one, as Desk already does for ⌘1–⌘9, ⌘B and ⌘D.</p>
+  <table class="facts">
+    <tr><th>How a click on a name navigates today</th><td class="ans"><span class="yes">One door</span></td><td>A report card's name (<code>parts/clean.js reportCard</code>), an agent link in a reply (<code>clean.js handleLink</code>) and a link in a terminal (<code>link.js</code>) all call <code>putOnStage</code> (<code>io/stage.js</code>). It opens or shows the agent's team tab with it as <code>focus</code> (<code>model/tabs.js openTeam</code>), then <code>agent.focus</code> and <code>pane.focus</code>. The sidebar, peek, ⌥ keys, tab clicks and New work use it too (14 callers). Nothing records where you were: <code>openTeam</code> overwrites the tab's <code>focus</code>.</td></tr>
+    <tr><th>A per-window history</th><td class="ans"><span class="yes">Yes</span></td><td>Add <code>nav: { back: [], fwd: [] }</code> to <code>store.js</code> (shared, survives a reload, capped at 20). <code>putOnStage</code> pushes the agent on the stage before it, with its pane's <code>zoomed</code> from <code>panes()</code>, and clears forward. Back and forward call the same move without pushing, then <code>pane.zoom</code> when the entry was full screen (<code>io/cleanPane.js</code> already carries zoom this way). Plain pane clicks inside a visible team (<code>io/follow.js</code>) are not recorded: they are not jumps, and the lead is on screen anyway. Agents that are gone are skipped on the way back.</td></tr>
+    <tr><th>⌘[ / ⌘]</th><td class="ans"><span class="part">Taken, overridable</span></td><td>Herdr's <code>keys.json</code> binds them globally to <code>agent.prev</code> / <code>agent.next</code> (Herdr's own agents order, not Desk's sidebar). <code>layouts/gh44-desk.keys.json</code> can bind them under <code>layout:gh44-desk</code>, so only Desk changes. What Desk gives up is already covered by <code>⌥↑</code> / <code>⌥↓</code> (along Desk's sidebar). Neighbours stay: <code>⌘⇧[ ⌘⇧]</code> tabs, <code>⌘⌥[ ⌘⌥]</code> spaces. In a terminal pane ⌘ keys never reach the program, so nothing is lost there.</td></tr>
+    <tr><th>Where the controls go</th><td class="ans"><span class="yes">Pane head</span></td><td>Every pane has its own head (<code>parts/panehead.js</code> → <code>parts/head.js teamHead</code>). It already knows the role (<code>model/paneHead.js getPaneRole</code>: lead, sub agent, lone agent) and the width fit (<code>full / compact / tight / mini</code>), so the back control and the lead's name drop out on narrow sub agent panes, where the lead is visible above them anyway.</td></tr>
+    <tr><th>When it matters</th><td class="ans">2 cases</td><td>In the team layout the lead stays on top, so focus moves but nothing is lost. You lose the way back when the pane was <b>full screen</b> (the sub agent takes the screen) and when the link was to an agent of <b>another team</b> (Desk switches tabs; <code>⌘⇧[</code> goes to the tab to the left, not to where you were).</td></tr>
+    <tr><th>Files a build touches</th><td class="ans">5</td><td><code>store.js</code>, <code>io/stage.js</code> (record), a new <code>model/nav.js</code> (pure: push, back, forward, skip gone agents, with tests), <code>commands.js</code> + <code>layouts/gh44-desk.keys.json</code> (two commands, two keys), <code>parts/head.js</code> (the control). Not <code>parts/clean.js</code> or <code>model/cleanPane.js</code>, so no clash with peek-on-hover or the image view.</td></tr>
+  </table>
+
+  <div class="pick">
+    <h3>Pick: B · Path</h3>
+    <p>The lead's recommendation shows two controls that go to the same place in the common case: you came from the lead, so "‹ Omnia redesign" and "up to lead" both point at it. B folds "up" into the title as a path (<b>Omnia redesign / 3 · polish</b>), which also answers "whose sub agent is this" at a glance, and shows the named back button only when back goes somewhere the path does not: a sibling, or another team. ⌘[ / ⌘] work the same in every variant.</p>
+    <p>A is the safe second. C (arrows always there, a Recent menu) is the most powerful and the least Desk: two greyed arrows on every head, most of the time doing nothing.</p>
+  </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

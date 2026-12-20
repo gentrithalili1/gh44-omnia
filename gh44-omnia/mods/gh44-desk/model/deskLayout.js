@@ -10,13 +10,15 @@
 // - stage, right island open: a column, the stage over a 120px tiles strip (Q28, desk.css 900px block).
 // - stage, right island closed: a row, the stage beside a 272px tiles column (+ the 8px gap the
 //   tiles part draws itself).
+// - stage with the lead on the stage (slice 3.4): the tiles block grows 12px (desk.css .tiles.linked
+//   margin s5), where the tiles part draws the guide lines from the lead to its children's tiles.
 // - focus: the stage alone.
 // - grid (slice 3.2): one island per member in tree order, 2 columns with the right island open and
 //   3 closed (desk.css auto-fit minmax(360px, 1fr) at 1440), rows of equal height, 8px apart. Each
 //   island is its own head (part gridhead) over a stack of the member's terminal and clean view.
 //   With a diff on the stage, the stage island (showing the diff) is the first cell. The focused
 //   member's island has the focus line, so a focus change in Grid is a rewrite (about 30 ms).
-import { getTokens, SIZE } from "./tokens.js";
+import { getTokens, SIZE, SPACE } from "./tokens.js";
 import { getTeam } from "./team.js";
 import { TAB_LAYOUTS, DEFAULT_LAYOUT } from "./tabs.js";
 
@@ -41,6 +43,9 @@ const MOD = "gh44-desk";
 // The tiles block: the strip's 112px plus the 8px above it, the column's 272px plus the 8px beside it.
 export const TILES_STRIP_PX = SIZE.tilesH + SIZE.gap;
 export const TILES_COLUMN_PX = SIZE.tilesColW + SIZE.gap;
+// Linked tiles (the lead on the stage) keep 12px more between the stage and the tiles for the guide
+// lines (desk.css .tiles.linked margin s5): 20px in all, the lines drawn by the tiles part.
+export const TILES_LINK_PX = SPACE.s5;
 // Herdr's theme names for what a layout file cannot blend (06 change 20): the keyboard-focus line.
 const FOCUS_THEME_COLOR = "ansi5";
 // Grid columns (desk.css .canvas[data-layout="grid"]: 360px minimum, so 2 beside the right island
@@ -53,7 +58,7 @@ export const GRID_BODY_CHILDREN = ["term", "clean"];
 
 /**
  * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, layout?: string, diff?: unknown }} CanvasTab
- * @typedef {{ shape: "empty" | "stage" | "focus" | "grid", orientation: "strip" | "column" | null, hasTiles: boolean, columns: number }} CanvasShape
+ * @typedef {{ shape: "empty" | "stage" | "focus" | "grid", orientation: "strip" | "column" | null, hasTiles: boolean, isLinked: boolean, columns: number }} CanvasShape
  * @typedef {{ id: string, lead?: string | null }} CanvasMember
  */
 
@@ -65,19 +70,30 @@ export const getGridColumns = ({ isRightOpen }) => (isRightOpen ? GRID_COLUMNS_R
 /** @param {{ isRightOpen: boolean }} params @returns {"strip" | "column"} */
 export const getTileOrientation = ({ isRightOpen }) => (isRightOpen ? "strip" : "column");
 
+// The member on the stage: the tab's focus while it is in the team, else the lead (desk.js
+// renderCanvas resets a lost focus to the root).
+/** @param {{ tab: CanvasTab, team: { id: string }[] }} params @returns {string} */
+export const getStageFocus = ({ tab, team }) => {
+  const focus = tab.focus ?? tab.root ?? "";
+  return team.some((m) => m.id === focus) ? focus : tab.root ?? "";
+};
+
 // What the canvas shows. team: the shown tab's members (any order); one member leaves no tiles.
+// isLinked: guide lines tie the tiles to the stage, only with the lead on it and no diff (desk.js
+// renderCanvas `linked`; 03 §4.4).
 /** @param {{ tab: CanvasTab | null, team: { id: string }[], isRightOpen: boolean }} params @returns {CanvasShape} */
 export const getCanvasShape = ({ tab, team, isRightOpen }) => {
-  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty", orientation: null, hasTiles: false, columns: 0 };
+  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty", orientation: null, hasTiles: false, isLinked: false, columns: 0 };
   const layout = tab.layout ?? "stage";
   switch (layout) {
     case "focus":
-      return { shape: "focus", orientation: null, hasTiles: false, columns: 0 };
+      return { shape: "focus", orientation: null, hasTiles: false, isLinked: false, columns: 0 };
     case "grid":
-      return { shape: "grid", orientation: null, hasTiles: false, columns: getGridColumns({ isRightOpen }) };
+      return { shape: "grid", orientation: null, hasTiles: false, isLinked: false, columns: getGridColumns({ isRightOpen }) };
     case "stage": {
       const hasTiles = team.length > 1;
-      return { shape: "stage", orientation: hasTiles ? getTileOrientation({ isRightOpen }) : null, hasTiles, columns: 0 };
+      const isLinked = hasTiles && !tab.diff && getStageFocus({ tab, team }) === tab.root;
+      return { shape: "stage", orientation: hasTiles ? getTileOrientation({ isRightOpen }) : null, hasTiles, isLinked, columns: 0 };
     }
     default:
       throw new Error(`unknown tab layout: ${layout}`);
@@ -90,14 +106,16 @@ const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extr
 // The stage island: its head and the stack of terminal, clean view and diff (C1). Its line is the
 // comp's focus line (lavender 55% over border) in this appearance's hex, as the stage island is the
 // shown one in Stage and Focus; keyboard focus brightens it to the theme's lavender.
-/** @param {{ isHidden: boolean, stageBody: string, appearance: string }} params */
-const stageIsland = ({ isHidden, stageBody, appearance }) => ({
+// isHl: a plan owner or change author hovered in the right island is the stage member (desk.js
+// .isl.hl): the line turns lavender. The width stays 1px, so the terminal keeps its size.
+/** @param {{ isHidden: boolean, stageBody: string, appearance: string, isHl?: boolean }} params */
+const stageIsland = ({ isHidden, stageBody, appearance, isHl = false }) => ({
   id: NODE.stageIsland,
   type: "column",
   size: { weight: 1 },
   hidden: isHidden,
   radius: SIZE.islandRadius,
-  border: { width: 1, color: getTokens({ appearance }).color.focusLine },
+  border: { width: 1, color: isHl ? getTokens({ appearance }).color.focus : getTokens({ appearance }).color.focusLine },
   focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
   children: [
     { id: NODE.stageHead, type: "block", size: { px: SIZE.headH }, content: modContent({ part: "stagehead" }) },
@@ -114,11 +132,16 @@ const stageIsland = ({ isHidden, stageBody, appearance }) => ({
   ],
 });
 
-/** @param {{ isHidden: boolean, orientation: "strip" | "column" | null }} params */
-const tilesBlock = ({ isHidden, orientation }) => ({
+// The tiles block's size: the strip's height or the column's width, 12px more when linked.
+/** @param {{ orientation: "strip" | "column" | null, isLinked?: boolean }} params */
+export const getTilesBlockPx = ({ orientation, isLinked = false }) =>
+  (orientation === "column" ? TILES_COLUMN_PX : TILES_STRIP_PX) + (isLinked ? TILES_LINK_PX : 0);
+
+/** @param {{ isHidden: boolean, orientation: "strip" | "column" | null, isLinked?: boolean }} params */
+const tilesBlock = ({ isHidden, orientation, isLinked = false }) => ({
   id: NODE.tiles,
   type: "block",
-  size: { px: orientation === "column" ? TILES_COLUMN_PX : TILES_STRIP_PX },
+  size: { px: getTilesBlockPx({ orientation, isLinked }) },
   resizable: false,
   hidden: isHidden,
   content: modContent({ part: "tiles" }),
@@ -144,9 +167,10 @@ export const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
 const gridTermContent = ({ member, isDemo }) => (isDemo ? modContent({ part: "term", extra: { member } }) : { terminal: member });
 
 // One grid island (desk.js island): the head, then the member's terminal or clean view. Its line
-// is the focus line when it holds the tab's focus, else the island line (06 change 51).
-/** @param {{ member: string, isFocus: boolean, mode: string, appearance: string, isDemo: boolean }} params */
-const gridIsland = ({ member, isFocus, mode, appearance, isDemo }) => {
+// is the focus line when it holds the tab's focus, else the island line (06 change 51); lavender
+// while its member is the hovered owner (isHl, desk.js .isl.hl).
+/** @param {{ member: string, isFocus: boolean, mode: string, appearance: string, isDemo: boolean, isHl?: boolean }} params */
+const gridIsland = ({ member, isFocus, mode, appearance, isDemo, isHl = false }) => {
   const id = getGridIslandId(member);
   const { color } = getTokens({ appearance });
   return {
@@ -155,7 +179,7 @@ const gridIsland = ({ member, isFocus, mode, appearance, isDemo }) => {
     size: { weight: 1 },
     resizable: false,
     radius: SIZE.islandRadius,
-    border: { width: 1, color: isFocus ? color.focusLine : color.islandBorder },
+    border: { width: 1, color: isHl ? color.focus : isFocus ? color.focusLine : color.islandBorder },
     focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
     children: [
       { id: `${id}-head`, type: "block", size: { px: SIZE.headH }, content: modContent({ part: "gridhead", extra: { member } }) },
@@ -195,12 +219,12 @@ export const getGridRows = ({ cells, columns }) => {
 
 // The grid's rows: the diff island first when the tab has one, then one island per member.
 /**
- * @param {{ tab: CanvasTab, team: CanvasMember[], columns: number, modes: Record<string, string>, appearance: string, isDemo: boolean, stage: any }} params
+ * @param {{ tab: CanvasTab, team: CanvasMember[], columns: number, modes: Record<string, string>, appearance: string, isDemo: boolean, stage: any, hl: string | null }} params
  */
-const gridRows = ({ tab, team, columns, modes, appearance, isDemo, stage }) => {
+const gridRows = ({ tab, team, columns, modes, appearance, isDemo, stage, hl }) => {
   const order = getTeamOrder({ team, root: tab.root ?? "" });
   const focus = order.includes(tab.focus ?? "") ? tab.focus : tab.root;
-  const islands = order.map((member) => gridIsland({ member, isFocus: !tab.diff && member === focus, mode: modes[member] ?? NODE.term, appearance, isDemo }));
+  const islands = order.map((member) => gridIsland({ member, isFocus: !tab.diff && member === focus, mode: modes[member] ?? NODE.term, appearance, isDemo, isHl: member === hl }));
   const cells = tab.diff ? [stage, ...islands] : islands;
   return getGridRows({ cells, columns }).map((row, i) => ({
     id: `${GRID_PREFIX}row-${i}`,
@@ -228,12 +252,14 @@ export const getStageBodyChild = ({ tab, modes = null }) => {
 // The `#canvas` subtree for this state. stageBody: the stage body's active child when written (the
 // conductor passes the current one; layout.select changes it without a rewrite).
 // modes: Terminal or Clean per member (omnia.desk.modes), for the grid islands' stacks. isDemo:
-// grid islands draw the comp's sessions instead of terminals.
+// grid islands draw the comp's sessions instead of terminals. hl: the member a hovered owner in
+// the right island names (omnia.desk.hl); its island's line turns lavender (its tile is the tiles
+// part's to draw).
 /**
- * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean }} params
+ * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean, hl?: string | null }} params
  */
-export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false }) => {
-  const { shape, orientation, hasTiles, columns } = getCanvasShape({ tab, team, isRightOpen });
+export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false, hl = null }) => {
+  const { shape, orientation, hasTiles, isLinked, columns } = getCanvasShape({ tab, team, isRightOpen });
   const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
   if (shape === "grid" && tab) {
     // The stage island shows only to hold a diff; hidden, it stays in the tree (06 change 37).
@@ -246,7 +272,7 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
       gap: SIZE.gap,
       resizable: false,
       children: [
-        ...gridRows({ tab, team, columns, modes: modes ?? {}, appearance, isDemo, stage }),
+        ...gridRows({ tab, team, columns, modes: modes ?? {}, appearance, isDemo, stage, hl }),
         ...(hasDiff ? [] : [stage]),
         tilesBlock({ isHidden: true, orientation: null }),
         emptyBlock({ isHidden: true }),
@@ -258,12 +284,17 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
     type: orientation === "column" ? "row" : "column",
     size: { weight: 1 },
     children: [
-      stageIsland({ isHidden: shape === "empty", stageBody: body, appearance }),
-      tilesBlock({ isHidden: !hasTiles, orientation }),
+      stageIsland({ isHidden: shape === "empty", stageBody: body, appearance, isHl: isStageHl({ tab, team, hl }) }),
+      tilesBlock({ isHidden: !hasTiles, orientation, isLinked }),
       emptyBlock({ isHidden: shape !== "empty" }),
     ],
   };
 };
+
+// Is the hovered owner the member the stage island shows? Not with a diff on it (the diff island
+// names no member) or with no tab.
+/** @param {{ tab: CanvasTab | null, team: { id: string }[], hl: string | null }} params */
+const isStageHl = ({ tab, team, hl }) => Boolean(hl && tab && tab.kind === "team" && !tab.diff && getStageFocus({ tab, team }) === hl);
 
 // Every stack the conductor selects without a rewrite: the stage body, and in Grid each island's
 // terminal or clean view (layout.select {stack, child}).

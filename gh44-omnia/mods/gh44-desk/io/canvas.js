@@ -29,7 +29,7 @@ let lastWrite = null;
 
 /**
  * @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[], isRightOpen: boolean,
- *   appearance: string, stageBody: string, modes: Record<string, string>, isDemo: boolean }} CanvasWish
+ *   appearance: string, stageBody: string, modes: Record<string, string>, isDemo: boolean, hl: string | null }} CanvasWish
  */
 
 // What the canvas should show now, from the store and the world (io/tabs.js readTabs' rule: tabs
@@ -50,6 +50,8 @@ export const readCanvasWish = () => {
     stageBody: getStageBodyChild({ tab, modes }),
     modes,
     isDemo: isDemo(),
+    // A hovered owner in the right island lights its island's line (slice 3.4, desk.js .isl.hl).
+    hl: typeof readStore("hl") === "string" ? /** @type {string} */ (readStore("hl")) : null,
   };
 };
 

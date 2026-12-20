@@ -4,16 +4,20 @@
 // waits on you has the needs or blocked line. A click puts that member on the stage. With the
 // right island open the tiles run in a 112px strip under the stage, 8px below it; closed, in a
 // 272px column beside it, 8px from it (Q28). The conductor sizes the block (model/deskLayout.js).
+// With the lead on the stage the tiles are linked (slice 3.4): the block is 12px bigger and the
+// 20px band between the stage and the tiles carries guide lines from the lead's glyph to each
+// child's tile (model/tiles.js getGuideSegments). Hovering an owner in the right island
+// (omnia.desk.hl) rings its tile in lavender and lights its guide lines (desk.css .tile.hl, A11).
 // props().empty draws the empty desk ("No tabs open", slice 1.3) in its own block.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, checking } from "herdr";
-import { tag, trackHover, isHovered } from "../ui/kit.js";
+import { tag, trackHover, isHovered, ringLayer } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { emptyState } from "./stub.js";
-import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines } from "../model/tiles.js";
-import { getTileOrientation } from "../model/deskLayout.js";
+import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines, getGuideSegments, GUIDE_BAND } from "../model/tiles.js";
+import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
 import { getActiveTab, getStageMember } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getWaitText, isAttention } from "../model/states.js";
@@ -35,18 +39,66 @@ const NOTE_INDENT = 22;
 // Tile lines: mono xs at line-height 1.55 (desk.css .t-lines); a bare number is a multiple of the size.
 const LINE_HEIGHT = 1.55;
 
-// The shown team's tiles, in tree order without the stage member. Under `herdr-app check` (no tab)
-// the first team with children stands in, so check runs every tile builder.
-/** @param {{ world: DeskWorld }} params @returns {{ root: string, members: DeskMember[] } | null} */
+// The shown team's tiles, in tree order without the stage member, and whether guide lines tie them
+// to the stage (the conductor's rule, model/deskLayout.js getCanvasShape). Under `herdr-app check`
+// (no tab) the first team with children stands in, linked, so check runs every tile builder.
+/** @param {{ world: DeskWorld }} params @returns {{ root: string, members: DeskMember[], isLinked: boolean } | null} */
 const readTileTeam = ({ world }) => {
   const state = readTabs({ world });
   const tab = getActiveTab(state);
   if (tab?.kind === "team" && tab.root) {
-    return { root: tab.root, members: getTileMembers({ members: world.members, root: tab.root, focus: getStageMember(state) ?? tab.root }) };
+    const team = world.members.filter((m) => m.root === tab.root);
+    const { isLinked } = getCanvasShape({ tab, team, isRightOpen: isRightOpen(readStore("right")) });
+    return { root: tab.root, members: getTileMembers({ members: world.members, root: tab.root, focus: getStageMember(state) ?? tab.root }), isLinked };
   }
   if (!checking()) return null;
   const lead = world.members.find((m) => world.members.some((x) => x.lead === m.id));
-  return lead ? { root: lead.id, members: getTileMembers({ members: world.members, root: lead.id, focus: lead.id }) } : null;
+  return lead ? { root: lead.id, members: getTileMembers({ members: world.members, root: lead.id, focus: lead.id }), isLinked: true } : null;
+};
+
+// One guide line as a 1px div in its band slot (getGuideSegments: "across" runs from the stage to
+// the tiles, "along" the way the tiles run; the strip runs across downward, the column rightward).
+/** @param {{ seg: import("../model/tiles.js").GuideSegment, orientation: "strip" | "column", color: string, id: string }} params */
+const guideLine = ({ seg, orientation, color, id }) => {
+  const isVertical = (orientation === "strip") === (seg.dir === "across");
+  const el = div().id(id).absolute().bg(color);
+  // `at` sits on the cross axis of the line, start and end on its own axis.
+  if (isVertical) {
+    const line = el.left(seg.at).w(1).top(seg.start);
+    return seg.end === null ? line.bottom(0) : line.h(seg.end - seg.start);
+  }
+  const line = el.top(seg.at).h(1).left(seg.start);
+  return seg.end === null ? line.right(0) : line.w(seg.end - seg.start);
+};
+
+// The band between the stage and the linked tiles: its slots repeat the tiles row (equal tiles,
+// 8px gaps), so the lines meet each tile's glyph at any size. The lit tile's lines (hl) fade in
+// over the tree-line ones in lavender.
+/** @param {{ ui: Ui, count: number, orientation: "strip" | "column", hlIndex: number }} params */
+const guideBand = ({ ui, count, orientation, hlIndex }) => {
+  const { tokens, c } = ui;
+  const segments = getGuideSegments({ count, orientation });
+  /** @param {"tile" | "gap"} slot @param {number} index */
+  const slotLines = (slot, index) => segments.filter((s) => s.slot === slot && s.index === index).flatMap((seg, k) => {
+    const id = `guide-${slot}-${index}-${k}`;
+    return [
+      guideLine({ seg, orientation, color: c.treeLine, id }),
+      fadeIn(guideLine({ seg, orientation, color: c.focus, id: `${id}-hl` }), { isIn: seg.owner === hlIndex, motion: ui.motion }),
+    ];
+  });
+  const isStrip = orientation === "strip";
+  /** @type {any[]} */
+  const slots = [];
+  for (let i = 0; i < count; i += 1) {
+    slots.push(div().id(`guide-tile-${i}`).relative().flex_1().flex_basis(0).min_w(0).min_h(0).children(slotLines("tile", i)));
+    if (i < count - 1) {
+      const gap = div().id(`guide-gap-${i}`).relative().flex_none().children(slotLines("gap", i));
+      slots.push(isStrip ? gap.w(tokens.size.gap).h_full() : gap.h(tokens.size.gap).w_full());
+    }
+  }
+  return isStrip
+    ? div().id("guides").flex().flex_row().flex_none().w_full().h(GUIDE_BAND).children(slots)
+    : div().id("guides").flex().flex_col().flex_none().h_full().w(GUIDE_BAND).children(slots);
 };
 
 // A member's last lines: the comp's session in demo mode, else its screen as last read.
@@ -80,8 +132,8 @@ const linesBlock = ({ ui, lines, orientation }) => {
         .child(line.text || " "))));
 };
 
-/** @param {{ view: any, ui: Ui, m: DeskMember, world: DeskWorld, orientation: "strip" | "column" }} params */
-const tile = ({ view, ui, m, world, orientation }) => {
+/** @param {{ view: any, ui: Ui, m: DeskMember, world: DeskWorld, orientation: "strip" | "column", isHl: boolean }} params */
+const tile = ({ view, ui, m, world, orientation, isHl }) => {
   const { tokens, c } = ui;
   const id = `tile-${m.id}`;
   const isHover = isHovered({ ui, id });
@@ -109,6 +161,8 @@ const tile = ({ view, ui, m, world, orientation }) => {
         .child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(getWaitText({ since: m.since, now: world.now }))))
       .child(noteLine({ ui, m, world }))
       .when(n > 0, (el) => el.child(linesBlock({ ui, lines: readLines({ view, m, n }), orientation }))))
+    // A hovered owner in the right island (desk.css .tile.hl: the lavender line plus a 1px ring).
+    .child(ringLayer({ id: `${id}-hl`, ui, isOn: isHl, radius }))
     .tooltip(`Show ${m.label} on the stage`)
     .on_click((_e, cx) => {
       focusMember({ id: m.id });
@@ -131,12 +185,20 @@ export const render = ({ view, ui }) => {
     view.asyncCx.timer.after(0, (cx) => void readTails({ view, cx, members: view.tileMembers }));
   }
   const orientation = getTileOrientation({ isRightOpen: isRightOpen(readStore("right")) });
-  const tiles = (team?.members ?? []).map((m) => tile({ view, ui, m, world, orientation }));
+  const members = team?.members ?? [];
+  const hl = readStore("hl");
+  const tiles = members.map((m) => tile({ view, ui, m, world, orientation, isHl: m.id === hl }));
+  // Linked: the guide band takes the place of the 8px gap (8 + 12px, model/deskLayout.js).
+  const band = team?.isLinked && members.length > 0
+    ? guideBand({ ui, count: members.length, orientation, hlIndex: members.findIndex((m) => m.id === hl) })
+    : null;
   if (orientation === "strip") {
-    return v_flex().id("tiles").size_full().bg(c.chrome).pt(tokens.size.gap)
+    return v_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pt(tokens.size.gap))
+      .when(band !== null, (el) => el.child(band))
       .child(div().id("tiles-strip").flex().flex_row().flex_1().min_h(0).w_full().gap(tokens.size.gap).children(tiles));
   }
-  return h_flex().id("tiles").size_full().bg(c.chrome).pl(tokens.size.gap)
+  return h_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pl(tokens.size.gap))
+    .when(band !== null, (el) => el.child(band))
     .child(div().id("tiles-column").flex().flex_col().flex_1().min_w(0).h_full().gap(tokens.size.gap).children(tiles));
 };
 

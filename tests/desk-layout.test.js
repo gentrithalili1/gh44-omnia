@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
   getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
-  TILES_STRIP_PX, TILES_COLUMN_PX, NODE,
+  TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -15,7 +15,7 @@ const tab = (extra = {}) => ({ id: "team:t1", kind: "team", root: "t1", focus: "
 const shown = (tree) => tree.children.filter((c) => !c.hidden).map((c) => c.id);
 
 test("stage with the right island open: the stage over a 120px tiles strip", () => {
-  const tree = getCanvasTree({ tab: tab(), team, isRightOpen: true });
+  const tree = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: true });
   assert.equal(tree.id, "canvas");
   assert.equal(tree.type, "column");
   assert.deepEqual(shown(tree), ["stage-isl", "tiles"]);
@@ -26,7 +26,7 @@ test("stage with the right island open: the stage over a 120px tiles strip", () 
 });
 
 test("stage with the right island closed: the stage beside a 272px tiles column plus its gap", () => {
-  const tree = getCanvasTree({ tab: tab(), team, isRightOpen: false });
+  const tree = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: false });
   assert.equal(tree.type, "row");
   assert.deepEqual(shown(tree), ["stage-isl", "tiles"]);
   assert.equal(findNode(tree, "tiles").size.px, TILES_COLUMN_PX);
@@ -69,12 +69,53 @@ test("an unknown tab layout throws", () => {
   assert.throws(() => getCanvasShape({ tab: tab({ layout: "mosaic" }), team, isRightOpen: true }), /unknown tab layout/);
 });
 
-test("the shape key does not change with the stage member, the stage body or the team order", () => {
+test("the shape key does not change with the stage member among the children, the stage body or the team order", () => {
   const key = (t, extra = {}) => getShapeKey({ canvas: getCanvasTree({ tab: t, team, isRightOpen: true, ...extra }), isRightOpen: true });
-  const base = key(tab());
-  assert.equal(key(tab({ focus: "t2" })), base);
+  const base = key(tab({ focus: "t2" }));
+  assert.equal(key(tab({ focus: "t3" })), base);
   assert.equal(key(tab({ focus: "t3" }), { stageBody: "clean" }), base);
-  assert.equal(getShapeKey({ canvas: getCanvasTree({ tab: tab(), team: [...team].reverse(), isRightOpen: true }), isRightOpen: true }), base);
+  assert.equal(getShapeKey({ canvas: getCanvasTree({ tab: tab({ focus: "t2" }), team: [...team].reverse(), isRightOpen: true }), isRightOpen: true }), base);
+  // The lead on the stage links the tiles (slice 3.4): that one is a rewrite.
+  assert.notEqual(key(tab()), base);
+});
+
+test("the lead on the stage links the tiles: 12px more for the guide lines in both orientations (3.4)", () => {
+  assert.equal(TILES_LINK_PX, 12);
+  assert.equal(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "tiles").size.px, 132);
+  assert.equal(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: false }), "tiles").size.px, 292);
+  assert.equal(getTilesBlockPx({ orientation: "strip" }), 120);
+  assert.equal(getTilesBlockPx({ orientation: "column", isLinked: true }), 292);
+  assert.equal(getCanvasShape({ tab: tab(), team, isRightOpen: true }).isLinked, true);
+  // A focus that left the team falls back to the lead, as desk.js does.
+  assert.equal(getStageFocus({ tab: tab({ focus: "t9" }), team }), "t1");
+  assert.equal(getCanvasShape({ tab: tab({ focus: "t9" }), team, isRightOpen: true }).isLinked, true);
+});
+
+test("no guide lines with a child on the stage, a diff, in Grid or Focus, or with no tiles (3.4)", () => {
+  const linked = (t, members = team) => getCanvasShape({ tab: t, team: members, isRightOpen: true }).isLinked;
+  assert.equal(linked(tab({ focus: "t2" })), false);
+  assert.equal(linked(tab({ diff: { path: "a.js" } })), false);
+  assert.equal(linked(tab({ layout: "grid" })), false);
+  assert.equal(linked(tab({ layout: "focus" })), false);
+  assert.equal(linked(tab(), [{ id: "t1" }]), false);
+  assert.equal(linked(null, []), false);
+});
+
+test("a hovered owner turns its island's line lavender: the stage member's, or its grid island (3.4)", () => {
+  const { color } = getTokens({ appearance: "dark" });
+  const stageLine = (t, hl) => findNode(getCanvasTree({ tab: t, team, isRightOpen: true, hl }), "stage-isl").border.color;
+  assert.equal(stageLine(tab(), "t1"), color.focus);
+  assert.equal(stageLine(tab(), "t2"), color.focusLine);
+  assert.equal(stageLine(tab({ focus: "t2" }), "t2"), color.focus);
+  assert.equal(stageLine(tab({ diff: { path: "a.js" } }), "t1"), color.focusLine);
+  const grid = getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true, hl: "t3" });
+  assert.equal(findNode(grid, getGridIslandId("t3")).border.color, color.focus);
+  assert.equal(findNode(grid, getGridIslandId("t1")).border.color, color.focusLine);
+  assert.equal(findNode(grid, getGridIslandId("t2")).border.color, color.islandBorder);
+  // A lit island is a rewrite, an owner off the canvas is not.
+  const key = (hl) => getShapeKey({ canvas: getCanvasTree({ tab: tab(), team, isRightOpen: true, hl }), isRightOpen: true });
+  assert.notEqual(key("t1"), key(null));
+  assert.equal(key("t2"), key(null));
 });
 
 test("the shape key changes with the right island, the layout, the team size and the appearance", () => {

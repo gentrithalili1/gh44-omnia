@@ -7,7 +7,7 @@
 // omnia-slot:<member>) is a gh44-desk pane showing a member's clean view in place of its terminal.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
-import { getWaitText } from "./states.js";
+import { getWaitText, STATE_RANK } from "./states.js";
 import { getCleanPaneOf } from "./cleanPane.js";
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
@@ -95,6 +95,16 @@ export const getPaneRole = ({ members, member, tabMemberIds }) => {
   if (!member) return { role: "plain", isLinked: false };
   if (member.lead) return { role: "child", isLinked: tabMemberIds.includes(member.lead) };
   return { role: isLead({ members, id: member.id }) ? "lead" : "agent", isLinked: false };
+};
+
+// The glyph's state: a lead's head shows its team's most urgent state, as the team's tab and its
+// sidebar row do (round 7 item 13: a lead idle on `hc wait` showed ○ while its tab showed ✓);
+// any other head its member's own.
+/** @param {{ members: DeskMember[], member: DeskMember, role: PaneRole }} params @returns {string} */
+export const getHeadState = ({ members, member, role }) => {
+  if (role !== "lead") return member.state;
+  return members.filter((m) => m.root === member.id)
+    .reduce((worst, m) => (STATE_RANK[m.state] < STATE_RANK[worst] ? m.state : worst), member.state);
 };
 
 // The quiet line after the name: a lead's "n children · branch · ctx", a child's "age · ctx", a lone

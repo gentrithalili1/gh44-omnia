@@ -12,7 +12,7 @@
 import { div } from "gpui-kit";
 import { props, checking, panes, run, openOverlay, home } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
-import { getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember } from "../model/paneHead.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getCleanPaneMember } from "../model/paneHead.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
@@ -209,7 +209,7 @@ export const render = ({ view, ui }) => {
   const isNeeds = ask !== null || m.state === "needs";
   const kind = readPaneKind(pane);
   return root.child(teamHead({
-    id, ui, fit, state: m.state, title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
+    id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     // A zoomed pane (Clean fills the tab, or the person's zoom) hides the lead it would link to.
     link: isLinked && pane.zoomed !== true ? (isNeeds ? "needs" : isFocused ? "lit" : "line") : null,

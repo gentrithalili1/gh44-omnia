@@ -13,7 +13,7 @@ import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
 import { getMaximizeLayout } from "../model/deskLayout.js";
 import { getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
-import { getHeadFit, getPaneRole, getPaneMeta } from "../model/paneHead.js";
+import { getHeadFit, getPaneRole, getHeadState, getPaneMeta } from "../model/paneHead.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
@@ -105,7 +105,7 @@ export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximiz
   const { role } = getPaneRole({ members: world.members, member: m, tabMemberIds: [] });
   const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
   return teamHead({
-    id: idPrefix, ui, fit: view.headFit ?? "full", state: m.state, title: m.label, isLeadPill: role === "lead",
+    id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead",
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
     mode, onMode: (value) => setMemberMode({ id: m.id, mode: value }),

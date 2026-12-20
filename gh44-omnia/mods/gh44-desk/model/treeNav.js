@@ -256,7 +256,8 @@ export const getRowBox = ({ rows, key, heights, origin, padTop, padX, indent, wi
   if (at < 0) return null;
   const above = rows.slice(0, at).reduce((sum, r) => sum + (heights[r.key] ?? 0), 0);
   const row = rows[at];
-  const left = origin.x + (padX + row.depth * indent) * zoom;
+  // Round 5 item 5: a row on tree lines starts at its guide's inset.
+  const left = origin.x + (padX + (row.guide?.inset ?? row.depth * indent)) * zoom;
   return {
     left,
     top: origin.y + (padTop - scrollY) * zoom + above,

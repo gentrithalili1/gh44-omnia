@@ -5,6 +5,7 @@ import {
   getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
+import { withTreeGuides } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar, getDemoSeen } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
@@ -102,14 +103,14 @@ test("Spaces open: machines with laptop or server and ssh, tiles with count, ↓
   assert.equal(omnia.isCurrent, true);
   assert.equal(theme.hasTwisty, false);
   assert.deepEqual([spaces[2].isCurrent, spaces[3].isCurrent], [true, false]);
-  assert.equal(spaces[3].isLastChild, true);
+  assert.equal(withTreeGuides(rows).find((r) => r.key === spaces[3].key).guide.elbow.isLast, true);
   assert.equal(omnia.tooltip, "gh44-omnia · omnia-v2 · 1 need you · 3 working · 1 done · 1 idle");
 });
 
 test("indentation: group rows at depth 1, children flagged on tree lines with the last one marked", () => {
-  const rows = demoTree();
+  const rows = withTreeGuides(demoTree());
   const team = rows.filter((r) => r.kind === "agent" && (r.id === "t41" || r.id.startsWith("t4")) && r.id !== "t46");
-  assert.deepEqual(team.map((r) => [r.id, r.depth, r.isChild, r.isLastChild]), [
+  assert.deepEqual(team.map((r) => [r.id, r.depth, r.isChild, Boolean(r.guide.elbow?.isLast)]), [
     ["t41", 1, false, false], ["t42", 1, true, false], ["t43", 1, true, false], ["t44", 1, true, false], ["t45", 1, true, true],
   ]);
   const lead = rows.find((r) => r.key === "ag-t41");

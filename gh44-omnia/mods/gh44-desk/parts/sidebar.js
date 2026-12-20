@@ -28,6 +28,8 @@ import { fadeIn } from "../ui/motion.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { getSidebarTree, getDeskTerminals, getShownCount } from "../model/sidebar.js";
+import { TREE_GRID } from "../model/treeGuides.js";
+import { isAstronauts } from "../model/settings.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -86,11 +88,15 @@ import { closePeek } from "../io/peek.js";
 /** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
-// desk.css: rows start their glyph 20px in (children 40px), the tree line runs at 26px with an
-// 8px tick at 14px, a group's body is indented 18px, the twisty sits 2px in and 6px down, ⋯ sits
-// 2px in from the right and 2px down; a group head's state steps 22px left for it.
-const ROW_PAD = { y: 4, lead: 20, child: 40 };
-const TREE_LINE = { x: 26, tickY: 14, tickW: 8 };
+// desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down, ⋯ sits 2px in
+// from the right and 2px down; a group head's state steps 22px left for it. Round 5 item 5: where a
+// row starts and its tree lines come from model/treeGuides.js (row.guide).
+const ROW_PAD = { y: 4, lead: 20 };
+// A tree line's elbow: its rounded corner, and the line's width.
+const ELBOW_RADIUS = 6;
+const LINE_W = 1;
+// A lead's crown over its glyph (original Omnia): 10px, its base 1px into the glyph's top.
+const CROWN = { size: 10, top: -8 };
 const TWISTY = { x: 2, y: 6, size: 16 };
 const MORE = { right: 2, top: 2, stepLeft: 22 };
 // The tail's stand-in while ⋯ shows: ⋯ takes 26px from the row's right edge (24px, 2px in); the
@@ -253,21 +259,51 @@ const moreButton = ({ ctx, id, isShown, tooltip, menuKey }) => {
     }), { isIn: isShown || isHot, motion: ui.motion });
 };
 
-// The tree line of a child row: the vertical through it (to its middle when last) and its tick.
-/** @param {{ ui: Ui, isLast: boolean }} params */
-const treeLines = ({ ui, isLast }) => [
-  div().absolute().left(TREE_LINE.x).top(0).w(1).bg(ui.c.treeLine).when(isLast, (el) => el.h(TREE_LINE.tickY)).when(!isLast, (el) => el.bottom(0)),
-  div().absolute().left(TREE_LINE.x).top(TREE_LINE.tickY).w(TREE_LINE.tickW).h(1).bg(ui.c.treeLine),
-];
+// A row's tree lines (round 5 item 5, model/treeGuides.js), over the row so no fill covers them:
+// ancestor lines running past it, its elbow off its parent's line (the line runs on below unless
+// it is the last child), and its own line from under its icon to its bottom. padTop: the cell's
+// padding above the row.
+/** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, padTop: number }} params */
+const treeLines = ({ ui, guide, padTop }) => {
+  if (!guide) return [];
+  const color = ui.c.treeLine;
+  const half = LINE_W / 2;
+  /** @param {number} x */
+  const through = (x) => div().absolute().left(x - half).top(0).bottom(0).w(LINE_W).bg(color);
+  const { elbow, stub } = guide;
+  return [
+    ...guide.rails.map(through),
+    ...(elbow && !elbow.isLast ? [through(elbow.x)] : []),
+    ...(elbow ? [div().absolute().left(elbow.x - half).top(0).w(elbow.toX - elbow.x + half).h(padTop + TREE_GRID.midY + half)
+      .border_l(LINE_W).border_b(LINE_W).border_color(color).rounded_bl(ELBOW_RADIUS)] : []),
+    ...(stub ? [div().absolute().left(stub.x - half).top(padTop + stub.fromY).bottom(0).w(LINE_W).bg(color)] : []),
+  ];
+};
+
+// Where a row's box starts: its tree guide's inset, else one indent a level.
+/** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number }} params */
+const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size.indent;
+
+// An agent's glyph; a lead's wears a gold crown on top (original Omnia). The astronauts' lead suit
+// has its own crown.
+/** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
+const agentGlyph = ({ ui, r }) => {
+  const { tokens } = ui;
+  const mark = glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" });
+  if (!r.isLead || isAstronauts(readStore("settings"))) return mark;
+  return div().relative().size(tokens.size.glyph).flex_none().child(mark)
+    .child(div().absolute().top(CROWN.top).left((tokens.size.glyph - CROWN.size) / 2)
+      .child(icon({ name: "crown", size: CROWN.size, color: ui.c.crown })));
+};
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty, tree lines and ⋯ over it.
 /**
- * @param {{ ctx: Ctx, id: string, depth: number, isChild?: boolean, isLastChild?: boolean, lead: any, name: any, tail?: any[], sub?: any,
+ * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
  *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null,
  *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null }} params
  */
-const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -291,7 +327,7 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
     .when(dragId !== null && drag.settle?.id === dragId, (el) => el.child(settleLayer({ ui, id, settle: drag.settle, radius })))
     .role("tree_item").aria_selected(isSel)
     .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
-    .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(isChild ? ROW_PAD.child : ROW_PAD.lead).pr(tokens.space.s3)
+    .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(guide?.iconPad ?? ROW_PAD.lead).pr(tokens.space.s3)
       .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s4)
         .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
@@ -303,10 +339,9 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
   const tracked = withContextMenu(trackHover(tooltip ? box.tooltip(tooltip) : box, { ui, id }), { ctx, menuKey });
   // Round 4 item 6: the depth is padding on the outer box, so a row never grows past the tree's
   // width (a margin plus w_full did, by one indent a level: the ⋯ sat outside the row's fill and
-  // the tree scrolled sideways). Tree lines, the twisty and ⋯ sit on the inner box.
-  return div().id(`${id}-rw`).w_full().flex_none().pl(depth * tokens.size.indent)
+  // the tree scrolled sideways). The twisty and ⋯ sit on the inner box; tree lines on the cell.
+  return div().id(`${id}-rw`).w_full().flex_none().pl(insetOf({ ui, guide, depth }))
     .child(div().id(`${id}-in`).relative().w_full()
-      .when(isChild, (el) => el.children(treeLines({ ui, isLast: isLastChild })))
       .child(tracked)
       .when(twistyEl !== null, (el) => el.child(twistyEl))
       .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey }))));
@@ -1153,7 +1188,7 @@ const drawRow = ({ ctx, r }) => {
       });
     case "space":
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
         lead: tileOf({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
@@ -1167,7 +1202,7 @@ const drawRow = ({ ctx, r }) => {
       });
     case "worktree":
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isChild: true, isLastChild: r.isLastChild, tooltip: r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, tooltip: r.tooltip,
         lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
         onClick: (cx) => activateRow({ ctx, r, cx }),
@@ -1188,7 +1223,7 @@ const drawRow = ({ ctx, r }) => {
     // when rules fill it, the count, the urgent state; ⋯ opens its menu (rules, Edit view…).
     case "viewSection": {
       const hue = getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color;
-      return div().id(`${r.key}-at`).w_full().flex_none().pl(r.depth * tokens.size.indent)
+      return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
         .child(groupHead({
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           lead: dot({ color: hue, size: SECTION_DOT }),
@@ -1222,9 +1257,9 @@ const drawRow = ({ ctx, r }) => {
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       // Slice 2.11: the whole row, its ⋯ and twisty too, is the peek's hover target (desk.js .row[data-open]).
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
         menuTip: isRenaming ? null : COPY.moreTip, menuKey: isRenaming ? null : r.menuKey,
-        lead: glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" }),
+        lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
@@ -1240,7 +1275,7 @@ const drawRow = ({ ctx, r }) => {
     }
     case "terminal":
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuTip: COPY.termMoreTip, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
@@ -1251,7 +1286,7 @@ const drawRow = ({ ctx, r }) => {
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
       const color = isHot ? c.text : c.textSubtle;
-      return div().id(`${r.key}-rw`).w_full().flex_none().pl(r.depth * tokens.size.indent)
+      return div().id(`${r.key}-rw`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
         .child(row({
           id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
           onClick: (cx) => activateRow({ ctx, r, cx }),
@@ -1272,7 +1307,7 @@ const drawRow = ({ ctx, r }) => {
         .when(Boolean(r.runs), (el) => el.py(tokens.space.s4).child(hintWords({ ui, runs: r.runs ?? [], key: r.key })))
         .when(!r.runs, (el) => el.h(tokens.size.rowH).flex().items_center().child(div().relative().min_w(0).truncate().child(r.text)))
         .when(Boolean(r.tooltip), (el) => el.tooltip(r.tooltip ?? ""));
-      return div().id(`${r.key}-at`).w_full().flex_none().pl(r.depth * tokens.size.indent).child(box);
+      return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth })).child(box);
     }
     // Search (desk.css .res-h): "n agents match", and Save as view on the right in Sections (slice 2.10).
     case "resultHead":
@@ -1367,7 +1402,8 @@ const drawTree = ({ ctx, rows }) => {
     const prev = rows[i - 1];
     const isGroupStart = (r.kind === "group" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
     const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
-    const cell = div().id(`cell-${r.key}`).w_full().flex_none()
+    const padTop = isGroupStart ? tokens.space.s1 : 0;
+    const cell = div().id(`cell-${r.key}`).relative().w_full().flex_none()
       .when(r.kind === "section", (el) => el.pt(tokens.space.s3).when(!r.isFirst, (x) => x.border_t(1).border_color(c.hairline))
         .when(!isSectionEnd, (x) => x.pb(tokens.space.s1)))
       .when(isGroupStart, (el) => el.pt(tokens.space.s1))
@@ -1375,7 +1411,8 @@ const drawTree = ({ ctx, rows }) => {
       .on_size_change((/** @type {{ height: number }} */ size) => {
         heights[r.key] = size.height;
       })
-      .child(drawn);
+      .child(drawn)
+      .children(treeLines({ ui: ctx.ui, guide: r.guide, padTop }));
     return withDropTarget(cell, { drag: ctx.data.drag, held: ctx.held, row: r });
   });
 };

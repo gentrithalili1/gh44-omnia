@@ -372,7 +372,8 @@ test("quick view lifecycle: shown only while it is the lens, the bar above, Keep
   const tree = getSidebarTree({ world: w, fold: { "sec:spaces": true }, lens: "q1", views: withQuickView({ views: saved, quick, lens: "q1" }) });
   const at = tree.findIndex((r) => r.key === "sec-agents");
   assert.equal(tree[at].sub, "Omnia redesign");
-  assert.deepEqual(tree[at + 1], { kind: "quickBar", key: "quick-bar", depth: 0, viewId: "q1", text: QUICK_COPY.bar });
+  const { guide: _guide, ...bar } = tree[at + 1];
+  assert.deepEqual(bar, { kind: "quickBar", key: "quick-bar", depth: 0, viewId: "q1", text: QUICK_COPY.bar });
   assert.equal(tree[at + 2].id, "t41");
   // The menu marks it.
   assert.equal(getLensMenu({ lens: "q1", views: withQuickView({ views: saved, quick, lens: "q1" }) }).find((i) => i.key === "view-q1").label, "Omnia redesign · quick view");

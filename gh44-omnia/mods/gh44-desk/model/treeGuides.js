@@ -1,0 +1,154 @@
+// Pure, so tests/ can load it.
+// Round 5 item 5: the sidebar's tree lines as original Omnia draws them (gh44-agents kids(),
+// r5-tree-original-omnia.png). A parent's children hang off one line that drops from the middle of
+// the parent's icon; each child branches off it with a rounded elbow that ends just before the
+// child's first mark (its twisty or its icon), and the line stops at the last child. A row's box
+// (its hover and current fill) starts right of the line it hangs on, so no fill ever covers a line.
+// Every level does it: machine > space > worktree, space > lead > child > grandchild, section >
+// subsection > team. The rows stay one flat list (the keyboard tree and scroll_to_item need one
+// child per row), so each row carries the pieces of line that cross it: rails (an ancestor's line
+// running on past it), its elbow, and its stub (its own line, from under its icon to its bottom).
+
+// px at zoom 1, from a row's left edge. A row's box: the twisty glyph 4px in, the icon 20px in
+// behind it (desk.css .row); on a level of the tree where no row has a twisty, the icon starts
+// where a twisty would be. A group head: chevron 4px in, 12px, a 6px gap, then its mark (kit.js row, groupHead).
+export const TREE_GRID = {
+  mark: 4,
+  slotIcon: 20,
+  glyph: 14,
+  headMark: 22,
+  headMarkSize: 14,
+  sectionDot: 8,
+  // The box starts this far right of its parent's icon middle: the line (1px) clears it by 6.5px.
+  boxGap: 7,
+  // An elbow ends this far before the child's first mark.
+  elbowGap: 3,
+  // The middle of a row's first line (its icon's), from the row's top: 28px rows, 4px padding.
+  midY: 14,
+  // A parent's stub starts this far under its icon.
+  stubGap: 2,
+  // Rows under a head with no mark (Pinned, By status, Recently closed) keep the 18px indent.
+  indent: 18,
+};
+
+/**
+ * @typedef {{ x: number, toX: number, isLast: boolean }} TreeElbow
+ * @typedef {{ x: number, fromY: number }} TreeStub
+ * inset: where the row's box starts. iconPad: where its first mark sits in the box (a slot row's
+ * icon, behind its twisty; else the icon itself). rails: x of each ancestor line running past it.
+ * @typedef {{ inset: number, iconPad: number, rails: number[], elbow: TreeElbow | null, stub: TreeStub | null }} TreeGuide
+ * @typedef {{ kind: string, depth: number, key: string, nest?: number, hasTwisty?: boolean }} GuideRow
+ */
+
+const HEAD_KINDS = ["machine", "group", "stateGroup"];
+// Rows whose children hang on its line: the ones with an icon or mark to drop it from.
+const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent"];
+
+// Its level in the tree: a section resets the tree; heads start it; a worktree sits under its
+// space; a team member under its lead, one level per generation.
+/** @param {GuideRow} r */
+const levelOf = (r) => {
+  switch (r.kind) {
+    case "section": return -1;
+    case "machine":
+    case "group":
+    case "stateGroup":
+      return 0;
+    case "worktree": return 2;
+    case "agent": return r.depth + (r.nest ?? 0);
+    default: return r.depth;
+  }
+};
+
+// The middle of a row's mark, from the row's left edge.
+/** @param {{ r: GuideRow, inset: number, iconPad: number }} params */
+const markMidOf = ({ r, inset, iconPad }) => {
+  if (HEAD_KINDS.includes(r.kind)) return inset + TREE_GRID.headMark + TREE_GRID.headMarkSize / 2;
+  if (r.kind === "viewSection") return inset + TREE_GRID.headMark + TREE_GRID.sectionDot / 2;
+  return inset + iconPad + TREE_GRID.glyph / 2;
+};
+
+// The mark's half height, for where a stub starts under it.
+/** @param {GuideRow} r */
+const markHalfOf = (r) => (r.kind === "viewSection" ? TREE_GRID.sectionDot / 2 : TREE_GRID.glyph / 2);
+
+// Each row with its tree guide. Rows of a search, or a flat list under a head with no mark, keep
+// the 18px indent and draw no lines.
+/** @template {GuideRow} R @param {R[]} rows @returns {(R & { guide: TreeGuide })[]} */
+export const withTreeGuides = (rows) => {
+  const levels = rows.map(levelOf);
+  // Backward: whether a sibling follows (the same level, before any row of a lower level), and
+  // whether a child follows right under it.
+  const hasNext = rows.map(() => false);
+  /** @type {boolean[]} */
+  let seen = [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const level = levels[i];
+    if (level < 0) {
+      seen = [];
+      continue;
+    }
+    hasNext[i] = Boolean(seen[level]) && rows[i].kind !== "empty";
+    seen = seen.slice(0, level + 1);
+    if (rows[i].kind !== "empty") seen[level] = true;
+  }
+  // The parent of each row: the nearest row above one level up (none across a section).
+  /** @type {number[]} */
+  const parentOf = rows.map(() => -1);
+  /** @type {number[]} */
+  let chain = [];
+  rows.forEach((_r, i) => {
+    const level = levels[i];
+    if (level < 0) {
+      chain = [];
+      return;
+    }
+    parentOf[i] = level > 0 && chain[level - 1] !== undefined ? chain[level - 1] : -1;
+    chain = chain.slice(0, level);
+    chain[level] = i;
+  });
+  const isGuided = (/** @type {number} */ p) => p >= 0 && GUIDE_KINDS.includes(rows[p].kind);
+  // A level of a section reserves the twisty slot when one of its rows has a twisty, so every icon
+  // of that level lines up, across spaces too.
+  /** @type {Set<string>} */
+  const slots = new Set();
+  let section = 0;
+  const slotKeys = rows.map((r, i) => {
+    if (levels[i] < 0) section += 1;
+    const key = `${section}:${levels[i]}`;
+    if (r.hasTwisty) slots.add(key);
+    return key;
+  });
+
+  /** @type {TreeGuide[]} */
+  const guides = [];
+  // Per level, the x of a line that runs on past the rows under it (null: none).
+  /** @type {(number | null)[]} */
+  let open = [];
+  rows.forEach((r, i) => {
+    const level = levels[i];
+    const p = parentOf[i];
+    if (level < 0) {
+      open = [];
+      guides.push({ inset: 0, iconPad: TREE_GRID.slotIcon, rails: [], elbow: null, stub: null });
+      return;
+    }
+    const isUnder = isGuided(p);
+    const pg = isUnder ? guides[p] : null;
+    const lineX = pg ? markMidOf({ r: rows[p], inset: pg.inset, iconPad: pg.iconPad }) : null;
+    const inset = lineX !== null ? lineX + TREE_GRID.boxGap : r.depth * TREE_GRID.indent;
+    const iconPad = !isUnder || slots.has(slotKeys[i]) ? TREE_GRID.slotIcon : TREE_GRID.mark;
+    open = open.slice(0, Math.max(level - 1, 0));
+    const rails = open.filter((x) => typeof x === "number");
+    const hasElbow = lineX !== null && r.kind !== "empty";
+    // The elbow meets the row's first mark: its twisty, else its icon.
+    const firstMark = inset + (r.hasTwisty ? TREE_GRID.mark : iconPad);
+    const elbow = hasElbow ? { x: lineX, toX: firstMark - TREE_GRID.elbowGap, isLast: !hasNext[i] } : null;
+    if (level > 0) open[level - 1] = hasElbow && hasNext[i] ? lineX : null;
+    const next = rows[i + 1];
+    const hasChild = Boolean(next) && GUIDE_KINDS.includes(r.kind) && levels[i + 1] === level + 1 && next.kind !== "empty";
+    const stub = hasChild ? { x: markMidOf({ r, inset, iconPad }), fromY: TREE_GRID.midY + markHalfOf(r) + TREE_GRID.stubGap } : null;
+    guides.push({ inset, iconPad, rails, elbow, stub });
+  });
+  return rows.map((r, i) => ({ ...r, guide: guides[i] }));
+};

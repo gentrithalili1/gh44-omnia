@@ -109,6 +109,8 @@ export const ROLES = {
   hairline: { from: "borderSubtle" },
   border: { from: "border" },
   treeLine: { from: "border" },
+  // Round 5 item 5: a lead's crown, gold as original Omnia's.
+  crown: { from: "ochre" },
   text: { from: "fg" },
   textCode: { from: "fgCode" },
   textMuted: { from: "fgMuted" },

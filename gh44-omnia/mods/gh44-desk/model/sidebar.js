@@ -15,6 +15,7 @@ import { getTerminalRows } from "../lib/running/running.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./views.js";
+import { withTreeGuides } from "./treeGuides.js";
 
 const SPACE_LABEL = "herdr.space";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
@@ -97,7 +98,7 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean }} MachineRow
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
- * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, isLastChild: boolean, tooltip: string }} WorktreeRow
+ * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string }} WorktreeRow
  * @typedef {{ kind: "group", key: string, depth: 0, space: string, name: string, hue: string | null, count: number, urgent: string | null,
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null }} GroupRow
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
@@ -105,7 +106,7 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
- * @typedef {{ kind: "agent", key: string, depth: number, id: string, lead: string | null, label: string, state: string, isLead: boolean, isChild: boolean, isLastChild: boolean,
+ * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, isLead: boolean, isChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
@@ -116,8 +117,9 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
  * @typedef {{ kind: "quickBar", key: string, depth: 0, viewId: string, text: string }} QuickBarRow
- * @typedef {SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
- *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow} SidebarRow
+ * guide: its tree lines and inset (model/treeGuides.js), set by getSidebarTree.
+ * @typedef {(SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
+ *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide }} SidebarRow
  */
 
 // A space's short name in chips (desk.js shortSpace): "gh44-theme" → "theme".
@@ -206,9 +208,9 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
         tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: `space:${sp.id}`,
       });
       if (!hasTree || fold[wtKey]) continue;
-      wts.forEach((w, i) => rows.push({
+      wts.forEach((w) => rows.push({
         kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: sp.id, branch: w.branch, isCurrent: w.isCurrent,
-        isChild: true, isLastChild: i === wts.length - 1, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
+        isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
       }));
     }
     return rows;
@@ -220,18 +222,18 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
 // Pinned, desk.js pinnedGroup).
 /**
  * @param {{ world: import("./world.js").DeskWorld, m: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
- *   unseen: ReadonlySet<string> | null, isChild?: boolean, isLastChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, hasChip?: boolean, keyPrefix?: string }} params
+ *   unseen: ReadonlySet<string> | null, isChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, hasChip?: boolean, keyPrefix?: string, nest?: number }} params
  * @returns {AgentRow}
  */
-const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastChild = false, hasTwisty = false, isFlat = false, hasChip = isFlat, keyPrefix = "ag" }) => {
+const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwisty = false, isFlat = false, hasChip = isFlat, keyPrefix = "ag", nest = 0 }) => {
   const isUnseen = Boolean(unseen?.has(m.id));
   const lead = m.lead ? world.members.find((x) => x.id === m.lead) ?? null : null;
   const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
   const isAttn = isAttention(m.state);
   const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
   return {
-    kind: "agent", key: `${keyPrefix}-${m.id}`, depth, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
-    isLead: world.members.some((x) => x.lead === m.id), isChild, isLastChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
+    kind: "agent", key: `${keyPrefix}-${m.id}`, depth, nest, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
+    isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
     isUnseen,
@@ -254,13 +256,26 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastC
  */
 const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) => {
   const byId = new Map(world.members.map((m) => [m.id, m]));
-  const below = getTeam({ members: world.members, root: root.id }).slice(1)
-    .map((t) => byId.get(t.id))
-    .filter((m) => m !== undefined);
+  const team = getTeam({ members: world.members, root: root.id });
+  const below = team.slice(1).filter((t) => byId.has(t.id));
   if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, unseen, hasChip })];
   const head = agentRow({ world, m: root, depth, tab, fold, unseen, hasTwisty: true, hasChip });
   if (!head.isOpen) return [head];
-  return [head, ...below.map((m, i) => agentRow({ world, m, depth, tab, fold, unseen, isChild: true, isLastChild: i === below.length - 1 }))];
+  // Round 5 item 5: each child sits one level under its own lead (nest), so a child's children
+  // hang off its icon; a child with children folds them with its own twisty.
+  const parents = new Set(team.map((t) => t.lead));
+  /** @type {AgentRow[]} */
+  const rows = [head];
+  let hideBelow = Infinity;
+  below.forEach((t) => {
+    if (t.depth > hideBelow) return;
+    hideBelow = Infinity;
+    const m = /** @type {import("./world.js").DeskMember} */ (byId.get(t.id));
+    const row = agentRow({ world, m, depth, tab, fold, unseen, isChild: true, hasTwisty: parents.has(t.id), nest: t.depth });
+    rows.push(row);
+    if (row.hasTwisty && !row.isOpen) hideBelow = t.depth;
+  });
+  return rows;
 };
 
 /**
@@ -599,8 +614,8 @@ export const getShownCount = ({ count, isOpen }) => (count === null || count ===
 // Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
 /** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
 export const getSidebarTree = ({ side = SIDE.sections, search = null, ...input }) => {
-  if (search && isSearching(search)) return getSearchTree({ ...input, side, search });
-  return isMerged(side) ? getMergedTree(input) : getSectionsTree(input);
+  if (search && isSearching(search)) return withTreeGuides(getSearchTree({ ...input, side, search }));
+  return withTreeGuides(isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
 };
 
 // Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else

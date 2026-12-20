@@ -66,8 +66,31 @@ const treeMenu = (tools) => {
   askTreeFocus({ key: "ag-t42", isMenu: true });
 };
 
+// Round 5 item 5: a child of 2 · clean-view, so the demo team shows three generations on lines.
+const GRANDCHILD = {
+  address: "t49", name: "readview", parent: "t43", state: "live", status: "working", report: null, status_ms: null, turn: 1,
+  labels: { "omnia.n": "1" }, program: { agent: true },
+};
+
+// Round 5 item 5 (r5-tree-original-omnia.png): Merged with a grandchild, 1 · readview on the stage
+// (its row current) and 3 · task-doc under the pointer: the fills start right of the lines.
+/** @param {SceneTools} tools @param {{ side?: string }} [opts] */
+const treeLines = (tools, { side = "merged" } = {}) => {
+  base(tools, { side });
+  const next = openTeam({ tabs: [], active: null, root: "t41", focus: "t49" });
+  tools.writeStore({ name: "tabs", value: next.tabs });
+  tools.writeStore({ name: "active", value: next.active });
+  tools.writeStore({ name: "nwDemo", value: [GRANDCHILD] });
+  tools.writeStore({ name: "hoverDemo", value: "ag-t44" });
+  if (side === "sections") tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "sec:spaces": false } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const TREE_SCENES = {
+  "tree-lines": treeLines,
+  "tree-lines-light": treeLines,
+  "tree-lines-sections": (tools) => treeLines(tools, { side: "sections" }),
+  "tree-lines-sections-light": (tools) => treeLines(tools, { side: "sections" }),
   "tree-focus": treeFocus,
   "tree-focus-light": treeFocus,
   "tree-focus-head": treeFocusHead,

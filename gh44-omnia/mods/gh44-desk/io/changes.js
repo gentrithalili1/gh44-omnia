@@ -211,13 +211,18 @@ const readShownRoot = () => {
 
 // ---------- sending to an agent: now, or at the end of its turn ----------
 
-/** @param {{ terminal: string, text: string, label: string }} params */
-const sendNow = async ({ terminal, text, label }) => {
+// A queued item may carry `what` (the short name its toasts use, slice 5.5: "3 comments") and
+// `sent` (its own toast once sent: "Sent 3 comments to X as one message.").
+/** @param {{ text: string, what?: string }} item */
+const toastName = (item) => item.what ?? item.text;
+
+/** @param {{ terminal: string, text: string, label: string, what?: string, sent?: string }} params */
+const sendNow = async ({ terminal, text, label, what, sent }) => {
   try {
     await send({ terminal, text });
-    showToast({ text: getSentText({ text, label }) });
+    showToast({ text: sent ?? getSentText({ text: toastName({ text, what }), label }) });
   } catch (error) {
-    showToast({ text: getSendFailedText({ text, label, reason: error instanceof Error ? error.message : String(error) }) });
+    showToast({ text: getSendFailedText({ text: toastName({ text, what }), label, reason: error instanceof Error ? error.message : String(error) }) });
   }
 };
 
@@ -228,19 +233,20 @@ const flushQueue = async () => {
   const step = getQueueStep({ queue, members: readWorld().members });
   if (!step.send.length && !step.failed.length) return;
   writeStore({ name: "sendQueue", value: step.keep });
-  for (const q of step.failed) showToast({ text: getSendFailedText({ ...q, reason: "it closed" }) });
+  for (const q of step.failed) showToast({ text: getSendFailedText({ ...q, text: toastName(q), reason: "it closed" }) });
   for (const q of step.send) await sendNow(q);
 };
 
 /**
  * Send a text to an agent (hc send), or queue it while the agent is mid-turn (05 §8 5.3, getSendStep).
- * Demo mode sends nothing: demo addresses are the comp's ids. The toasts are the outcome.
- * @param {{ member: DeskMember, text: string, cx: any }} params
+ * Demo mode sends nothing: demo addresses are the comp's ids. The toasts are the outcome. what and
+ * sent: a long text's short name and its own sent toast (slice 5.5's review).
+ * @param {{ member: DeskMember, text: string, cx: any, what?: string, sent?: string }} params
  */
-export const sendToAgent = ({ member, text, cx }) => {
-  const item = { terminal: member.id, text, label: member.label };
+export const sendToAgent = ({ member, text, cx, what, sent }) => {
+  const item = { terminal: member.id, text, label: member.label, ...(what ? { what } : {}), ...(sent ? { sent } : {}) };
   if (isDemo() || checking()) {
-    showToast({ text: getSentText(item) });
+    showToast({ text: sent ?? getSentText({ text: toastName(item), label: item.label }) });
     return;
   }
   const step = getSendStep({ state: member.state });
@@ -250,10 +256,10 @@ export const sendToAgent = ({ member, text, cx }) => {
       return;
     case "queue":
       writeStore({ name: "sendQueue", value: [.../** @type {any[]} */ (readStore("sendQueue")), item] });
-      showToast({ text: getQueuedText(item) });
+      showToast({ text: getQueuedText({ text: toastName(item), label: item.label }) });
       return;
     case "fail":
-      showToast({ text: getSendFailedText({ ...item, reason: "it closed" }) });
+      showToast({ text: getSendFailedText({ text: toastName(item), label: item.label, reason: "it closed" }) });
       return;
     default:
       throw new Error(`unknown send step: ${step}`);

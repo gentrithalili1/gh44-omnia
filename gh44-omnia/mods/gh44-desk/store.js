@@ -35,8 +35,12 @@ export const STORE = {
   drag: { key: "omnia.desk.drag", initial: null },
   // The highlighted member (owner highlight from a diff, guide lines): address | null
   hl: { key: "omnia.desk.hl", initial: null },
-  // Review comments not yet sent, per author: { [author]: [{ file, line, text }] }
+  // Review comments not yet sent, per author: { [author]: [{ id, path, label, text }] } (model/reviewDraft.js)
   review: { key: "omnia.desk.review", initial: {} },
+  // Slice 5.5: demo mode's review comments, kept apart (demo ids can match real addresses)
+  reviewDemo: { key: "omnia.desk.reviewDemo", initial: {} },
+  // Slice 5.5: the comment being written: { open: { author, path, label } | null, closedAt }
+  reviewComposer: { key: "omnia.desk.reviewComposer", initial: { open: null, closedAt: 0 } },
   // New work dialog choices: { space, checkout, type, machine }
   nw: { key: "omnia.desk.nw", initial: { space: null, checkout: "new", type: "agent", machine: "local" } },
   // New work text not yet started

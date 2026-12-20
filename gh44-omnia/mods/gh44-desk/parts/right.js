@@ -25,6 +25,7 @@ import { readTask } from "../io/task.js";
 import { readChildReports, readFirstPrompt } from "../io/overview.js";
 import { answerMember } from "../io/answer.js";
 import { readChangeGroups, openFileDiff, sendToAgent } from "../io/changes.js";
+import { readReviewStore } from "../io/review.js";
 import { getChangesSummary, getGroupViews, getNoChanges, getDiffPath, fitPath, NO_TEAM, READING, PR_COMMAND } from "../model/changes.js";
 import { emptyState } from "./stub.js";
 
@@ -440,7 +441,8 @@ const changesBody = ({ view, ui, root }) => {
   if (!read.groups.length) return [emptyState({ ui, ...getNoChanges({ name: root.name }) })];
   const { tabs, active } = readTabs({ world });
   const current = getDiffPath(tabs.find((t) => t.id === active));
-  const groups = getGroupViews({ groups: read.groups, current });
+  // Slice 5.5: review comments not sent yet, as "n pending" on the author and a count per file.
+  const groups = getGroupViews({ groups: read.groups, current, pending: readReviewStore() });
   return [
     div().w_full().mb(tokens.space.s6).text_size(tokens.type.sm).line_height(LINE.text).text_color(c.textMuted).child(getChangesSummary({ groups: read.groups })),
     ...groups.flatMap((group) => {

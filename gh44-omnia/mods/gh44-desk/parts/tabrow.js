@@ -32,6 +32,7 @@ import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
 import { closeShownDiff } from "../io/diff.js";
+import { escapeComposer } from "../io/review.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -226,6 +227,8 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     // Slice 5.4: esc closes the diff on the stage (one layer; later slices add theirs before it).
     case "escape":
+      // Slice 5.5: a review comment being written closes first, then the diff.
+      if (escapeComposer()) return;
       closeShownDiff();
       return;
     default:

@@ -1,4 +1,4 @@
-// Render-check scenes of the right island (slices 5.2, 5.3, 5.4), spread into parts/scenes.js. All on the demo
+// Render-check scenes of the right island (slices 5.2, 5.3, 5.4, 5.5), spread into parts/scenes.js. All on the demo
 // world: the comp's three tabs (Omnia redesign, State tokens, learn tidy), the sidebar open, the
 // stage on its terminal, and one team shown with Overview or Factory in the right island.
 import { openTeam } from "../model/tabs.js";
@@ -60,6 +60,21 @@ const diffStage = (tools) => {
   tools.run("layout.select", { stack: "stage-body", child: "diff" });
 };
 
+// Slice 5.5: the same diff with review comments: two notes on bin/omnia-task, one on its test
+// file (so the bar says "3 comments on 2 files"), and the field open under line 7. Changes shows
+// "3 pending" on 3 · task-doc and the per-file counts.
+/** @param {SceneTools} tools */
+const reviewComments = (tools) => {
+  diffStage(tools);
+  const path = "gh44-omnia/bin/omnia-task";
+  tools.writeStore({ name: "reviewDemo", value: { t44: [
+    { id: "s1", path, label: "line 3", text: "The usage line should name init and step add too." },
+    { id: "s2", path, label: "line 6", text: "What if the lead has no omnia.task label yet?\nSay so instead of failing on hc." },
+    { id: "s3", path: "tests/omnia-task.test.js", label: "line 4", text: "Test a version conflict here." },
+  ] } });
+  tools.writeStore({ name: "reviewComposer", value: { open: { author: "t44", path, label: "line 7" }, closedAt: 0 } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const RIGHT_SCENES = {
   overview,
@@ -75,4 +90,6 @@ export const RIGHT_SCENES = {
   "changes-empty": changesEmpty,
   "diff-stage": diffStage,
   "diff-stage-light": diffStage,
+  "review-comments": reviewComments,
+  "review-comments-light": reviewComments,
 };

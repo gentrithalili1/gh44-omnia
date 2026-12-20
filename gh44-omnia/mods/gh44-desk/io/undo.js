@@ -6,6 +6,13 @@ import { readStore, writeStore } from "./shared.js";
 import { stageTab } from "./tabs.js";
 import { dismissToast } from "./toasts.js";
 import { restoreSnapshot, restoreDemo } from "./diff.js";
+import { restoreReviewComments } from "./review.js";
+
+// Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
+/** @param {any} comments */
+const restoreFileComments = (comments) => {
+  if (comments) restoreReviewComments(comments);
+};
 
 /** @param {import("../model/toasts.js").UndoAction} action */
 export const runUndo = (action) => {
@@ -21,9 +28,15 @@ export const runUndo = (action) => {
     // Slice 5.4: Stage, Unstage and Discard on a diff put their git snapshot back (io/diff.js).
     case "diffRestore":
       restoreSnapshot({ snapshot: /** @type {any} */ (action.snapshot), reopen: /** @type {any} */ (action.reopen ?? null) });
+      restoreFileComments(action.comments);
       return;
     case "diffDemo":
       restoreDemo({ state: action.state ?? {}, reopen: /** @type {any} */ (action.reopen ?? null) });
+      restoreFileComments(action.comments);
+      return;
+    // Slice 5.5: Discard comments puts the author's review comments back (io/review.js).
+    case "reviewRestore":
+      restoreReviewComments({ author: String(action.author ?? ""), comments: /** @type {any} */ (action.comments ?? []), isDemoMode: action.isDemoMode === true });
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

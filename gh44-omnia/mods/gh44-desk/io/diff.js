@@ -16,6 +16,7 @@ import { syncCanvas } from "./canvas.js";
 import { putOnStage } from "./stage.js";
 import { showToast } from "./toasts.js";
 import { READ_FILE, RUN_OP, RESTORE, EXIT_CONFLICT } from "./diffScripts.js";
+import { takeReviewFile } from "./review.js";
 
 /** @typedef {import("../model/diff.js").FileDiffs} FileDiffs */
 /** @typedef {import("../model/diff.js").HunkAction} HunkAction */
@@ -170,8 +171,10 @@ export const discardFile = ({ diff }) => {
     const next = copyDemo(before);
     next.discarded = { ...next.discarded, [path]: true };
     writeStore({ name: "diffDemo", value: next });
+    // Slice 5.5: the file's review comments go with it, and come back with its Undo.
+    const comments = takeReviewFile({ author: diff.author, path });
     closeShownDiff();
-    showToast({ text: getDiscardedText({ path }), undo: { kind: "diffDemo", state: before, reopen } });
+    showToast({ text: getDiscardedText({ path }), undo: { kind: "diffDemo", state: before, reopen, comments } });
     return;
   }
   const root = diff.worktree;
@@ -182,9 +185,10 @@ export const discardFile = ({ diff }) => {
       toastFailure({ verb: "discard the file", path, result });
       return;
     }
+    const comments = takeReviewFile({ author: diff.author, path });
     if (readShownDiff()?.diff.path === path) closeShownDiff();
     bumpDiff();
-    toastWithUndo({ text: getDiscardedText({ path }), snapshot: result.snapshot, reopen });
+    showToast({ text: getDiscardedText({ path }), undo: { kind: "diffRestore", snapshot: result.snapshot, reopen, comments } });
   })();
 };
 

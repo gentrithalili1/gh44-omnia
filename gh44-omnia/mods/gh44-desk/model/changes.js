@@ -312,7 +312,7 @@ export const getSendStep = ({ state }) => {
   return getGroupStatus(state) === "ready" ? "send" : "queue";
 };
 
-/** @typedef {{ terminal: string, text: string, label: string }} QueuedSend */
+/** @typedef {{ terminal: string, text: string, label: string, what?: string, sent?: string }} QueuedSend */
 
 // The queue after one look at the world: what to send now, what stays, what failed (agent gone).
 /**

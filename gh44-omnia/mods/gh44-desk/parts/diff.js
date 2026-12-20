@@ -6,11 +6,17 @@
 // shows). The lines scroll in an area named after the file, so each file keeps its own scroll.
 // Live, the part reads the file's diffs (io/diff.js) when the diff changes, after each action and
 // every 2 s while it shows, and leaves a summary in omnia.desk.diffInfo for the head.
-// Slice 5.5 adds review comments on the lines.
+// Slice 5.5: review comments (desk.js openComposer, addComment, submitReview). A click on a line,
+// or its + in the gutter (shown on hover, and on the line the keyboard is on: Tab, ↑↓ walk the
+// lines, ↵ or space comment), opens a field under it: ↵ adds, ⇧↵ breaks the line, esc cancels.
+// Comments show under their line as notes with Delete; once the author has one, a bar under the
+// lines says "n comments on m files for <author>" with Discard comments (Undo) and Submit review,
+// which sends them all as one message (queued while the author works).
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, TextareaState, Textarea } from "gpui-base";
 import { checking } from "herdr";
-import { islandHead, button, iconButton, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { islandHead, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered } from "../ui/kit.js";
+import { fadeIn } from "../ui/motion.js";
 import { icon } from "../ui/icons.js";
 import {
   getDiffRows, getDemoDiffRows, getHunkStages, getFileStage, getStageAction, getStageLabel, getHunkLine, dropGoneHunks,
@@ -24,6 +30,13 @@ import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { focusMember } from "../io/nav.js";
 import { readFileDiff, readShownDiff, closeShownDiff, toggleFileStage, discardFile, runHunkAction } from "../io/diff.js";
+import {
+  getAuthorComments, getLineComments, isComposerAt, getReviewBar, getNextLineRow, getCommentOnText, getDeleteCommentText,
+  REVIEW_COPY,
+} from "../model/reviewDraft.js";
+import {
+  readReviewStore, readComposerStore, openComposer, closeComposer, addReviewComment, deleteReviewComment, discardReview, submitReview,
+} from "../io/review.js";
 import { emptyState } from "./stub.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -31,6 +44,7 @@ import { emptyState } from "./stub.js";
 /** @typedef {import("../model/diff.js").StageState} StageState */
 /** @typedef {import("../model/diff.js").FileDiffs} FileDiffs */
 /** @typedef {import("../io/diff.js").TabDiff} TabDiff */
+/** @typedef {import("../model/world.js").DeskMember} DeskMember */
 
 // How often a shown diff is read again (the author may still be editing), and how often the part
 // looks for a new diff or an action between reads.
@@ -43,11 +57,32 @@ const LINE_HEIGHT = 1.55;
 const LINE_HOVER_OPACITY = 0.07;
 const MARKS = { add: "+ ", del: "- ", ctx: "  " };
 const TAB_SPACES = "    ";
+// Review comments (desk.css .dl-c, .rc, .rc-new, .rv-bar): the gutter's + (16px, 12px icon, 1px
+// down), a note's widest (560px), its lavender rule (2px), the field's least height (2 rows, 44px)
+// and the most it grows to, the note text's line height.
+const PLUS_SIZE = 16;
+const PLUS_TOP = 1;
+const NOTE_MAX_W = 560;
+const NOTE_RULE_W = 2;
+const FIELD_MIN_H = 44;
+const FIELD_ROWS = { min: 2, max: 8 };
+const NOTE_LINE_HEIGHT = 1.5;
+// The composer's own keys (newWork.js does the same for its field).
+const RC_CONTEXT = "DeskRc";
+const RC_KEYS = [
+  { keystroke: "enter", action: "rc-add" },
+  { keystroke: "shift-enter", action: "rc-newline" },
+  { keystroke: "escape", action: "rc-cancel" },
+].map((k) => ({ ...k, context: `${RC_CONTEXT} > Input` }));
 
 // Under `herdr-app check` no tab is open: the comp's omnia-task diff stands in, so check runs the
 // island and its head (the member head still runs in parts/gridhead.js).
 /** @type {TabDiff} */
 const CHECK_DIFF = { path: "gh44-omnia/bin/omnia-task", author: "t44", worktree: null };
+
+// And one comment on its first line, so check runs the notes and the bar (the field shows there too).
+/** @type {import("../model/reviewDraft.js").Review} */
+const CHECK_REVIEW = { t44: [{ id: "check", path: CHECK_DIFF.path, label: "line 1", text: "Check this.\nTwo lines." }] };
 
 /** @returns {{ tabId: string, diff: TabDiff } | null} */
 const readDiffShown = () => readShownDiff() ?? (checking() ? { tabId: "check", diff: CHECK_DIFF } : null);
@@ -138,25 +173,191 @@ const hunkRow = ({ ui, row, i, diff, state, rows, diffs }) => {
 };
 
 // One line (desk.css .diff-isl .dl): the tint spans the gutter; the gutter holds the old and new
-// numbers right-aligned in fg-subtle; then the mark and the text in fg-code.
-/** @param {{ ui: Ui, row: Exclude<DiffRow, { kind: "hunk" }>, i: number }} params */
-const lineRow = ({ ui, row, i }) => {
+// numbers right-aligned in fg-subtle, and the + to comment over them (hover, or the keyboard's
+// line); then the mark and the text in fg-code. A click comments on the line. A line with notes or
+// the open field keeps the hover tint (.dl.has-c).
+/** @param {{ ui: Ui, row: Exclude<DiffRow, { kind: "hunk" }>, i: number, hasNotes: boolean, isKey: boolean, onComment: ((cx: any) => void) | null }} params */
+const lineRow = ({ ui, row, i, hasNotes, isKey, onComment }) => {
   const { tokens, c } = ui;
   const id = `diff-line-${i}`;
   const isHover = isHovered({ ui, id });
+  const isLit = isHover || hasNotes;
   const tint = row.kind === "add" ? c.addSubtle : row.kind === "del" ? c.delSubtle : null;
   const markColor = row.kind === "add" ? c.add : row.kind === "del" ? c.del : c.textSubtle;
   const num = (/** @type {number | null} */ n) => div().flex_1().flex().justify_end().child(n === null ? "" : String(n));
+  const plusId = `${id}-c`;
+  const plus = fadeIn(div().id(plusId).absolute().top(PLUS_TOP).left(tokens.space.s3).size(PLUS_SIZE).rounded(tokens.radius.sm)
+    .flex().items_center().justify_center().bg(c.actionSolid)
+    .child(ringLayer({ id: `${plusId}-ring`, ui, isOn: isKey, radius: tokens.radius.sm }))
+    .child(icon({ name: "plus", size: tokens.size.iconSm, color: c.onSolid }))
+    .tooltip(getCommentOnText({ label: row.label }))
+    .when(onComment !== null, (el) => el.cursor_pointer().on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      onComment?.(cx);
+    })), { isIn: isHover || isKey, motion: ui.motion });
   return trackHover(h_flex().id(id).relative().w_full().items_start()
     .when(tint !== null, (el) => el.bg(tint ?? ""))
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.text, radius: 0 }).opacity(isHover ? LINE_HOVER_OPACITY : 0))
+    .when(onComment !== null, (el) => el.cursor_pointer().on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onComment?.(cx)))
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit, color: c.text, radius: 0 }).opacity(isLit ? LINE_HOVER_OPACITY : 0))
     .child(h_flex().relative().flex_none().w(GUTTER_W).gap(tokens.space.s3).pl(tokens.space.s4).pr(tokens.space.s3)
       .font_family(ui.mono).text_size(tokens.type.sm).line_height(LINE_HEIGHT).text_color(c.textSubtle)
       .child(num(row.o)).child(num(row.n)))
     .child(h_flex().relative().flex_1().min_w(0).pl(tokens.space.s3).overflow_hidden().whitespace_nowrap()
       .font_family(ui.mono).text_size(tokens.type.sm).line_height(LINE_HEIGHT)
       .child(div().flex_none().text_color(markColor).child(MARKS[row.kind]))
-      .child(div().flex_none().text_color(c.textCode).child(toShownText(row.text)))), { ui, id });
+      .child(div().flex_none().text_color(c.textCode).child(toShownText(row.text))))
+    .when(onComment !== null, (el) => el.child(plus)), { ui, id });
+};
+
+// ---------- review comments ----------
+
+// A note under its line (desk.css .rc): a lavender rule and a quiet tint, no card; from the end
+// of the gutter, at most 560 wide; its label in xs fg-subtle over the text.
+/** @param {{ ui: Ui, id: string, label: string, right?: any, children: any[] }} params */
+const noteBox = ({ ui, id, label, right = null, children }) => {
+  const { tokens, c } = ui;
+  return div().id(id).w_full().flex_none().pl(GUTTER_W).pr(tokens.space.s6).pt(tokens.space.s2).pb(tokens.space.s3)
+    .child(v_flex().relative().w_full().max_w(NOTE_MAX_W).pl(tokens.space.s5).pr(tokens.space.s3).py(tokens.space.s3)
+      .bg(c.chrome).rounded_r(tokens.radius.sm)
+      .child(div().absolute().top(0).left(0).bottom(0).w(NOTE_RULE_W).bg(c.action))
+      .child(h_flex().w_full().min_h(tokens.size.ctlHSm).items_center().gap(tokens.space.s3).text_size(tokens.type.xs).text_color(c.textSubtle)
+        .child(div().flex_1().min_w(0).truncate().child(label))
+        .when(right !== null, (el) => el.child(right)))
+      .children(children));
+};
+
+// The note's text, line by line (desk.css .rc-t: base, 1.5, fg, pre-wrap).
+/** @param {{ ui: Ui, text: string }} params */
+const noteText = ({ ui, text }) => v_flex().w_full().pr(ui.tokens.space.s3).text_size(ui.tokens.type.base).line_height(NOTE_LINE_HEIGHT)
+  .text_color(ui.c.text).font_family(ui.tokens.font.sans)
+  .children(text.split("\n").map((line) => div().w_full().child(line.length ? line : " ")));
+
+/** @param {{ ui: Ui, author: string, comment: import("../model/reviewDraft.js").ReviewComment }} params */
+const commentNote = ({ ui, author, comment }) => noteBox({
+  ui, id: `rc-${comment.id}`, label: comment.label,
+  right: iconButton({ id: `rc-${comment.id}-del`, ui, iconName: "x", size: "sm", tooltip: REVIEW_COPY.delete, onClick: (cx) => {
+    cx.stop_propagation();
+    deleteReviewComment({ author, id: comment.id });
+  } }),
+  children: [noteText({ ui, text: comment.text })],
+});
+
+// The field under the line (desk.css .rc-new): the label, the text (↵ adds, ⇧↵ breaks the line,
+// esc cancels), Cancel and Add comment. Under check (no text state) an empty box stands in.
+/** @param {{ view: any, ui: Ui, author: string, path: string, label: string }} params */
+const composerNote = ({ view, ui, author, path, label }) => {
+  const { tokens, c } = ui;
+  const rc = view.rc ?? null;
+  const placeholder = getCommentOnText({ label });
+  const isEmpty = !rc || rc.input.value() === "";
+  const handleAdd = (/** @type {any} */ cx) => {
+    if (!rc) return;
+    if (addReviewComment({ author, path, label, text: rc.input.value() })) {
+      rc.input.set_value("");
+      rc.openKey = null;
+      rc.focus.focus();
+    } else {
+      rc.input.focus();
+    }
+    cx.notify();
+  };
+  const handleCancel = (/** @type {any} */ cx) => {
+    closeComposer();
+    if (rc) {
+      rc.openKey = null;
+      rc.focus.focus();
+    }
+    cx.notify();
+  };
+  const field = div().id("rc-field").relative().w_full().min_h(FIELD_MIN_H).py(tokens.space.s2)
+    .text_size(tokens.type.base).line_height(NOTE_LINE_HEIGHT).font_family(tokens.font.sans)
+    .when(isEmpty, (el) => el.child(div().absolute().top(tokens.space.s2).left(0).text_color(c.textSubtle).child(placeholder)))
+    .when(rc !== null, (el) => el.key_context(RC_CONTEXT)
+      .on_action("rc-add", (/** @type {any} */ _e, /** @type {any} */ cx) => handleAdd(cx))
+      .on_action("rc-newline", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+        rc.input.replace("\n");
+        cx.notify();
+      })
+      .on_action("rc-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => handleCancel(cx))
+      .child(Textarea.new(rc.input).w_full().min_h(FIELD_MIN_H).text_size(tokens.type.base).text_color(c.text)));
+  return noteBox({ ui, id: "rc-new", label, children: [
+    field,
+    h_flex().w_full().justify_end().gap(tokens.space.s2).mt(tokens.space.s2)
+      .child(button({ id: "rc-cancel", ui, label: REVIEW_COPY.cancel, variant: "ghost", size: "sm", onClick: (cx) => {
+        cx.stop_propagation();
+        handleCancel(cx);
+      } }))
+      .child(button({ id: "rc-add", ui, label: REVIEW_COPY.add, variant: "primary", size: "sm", onClick: (cx) => {
+        cx.stop_propagation();
+        handleAdd(cx);
+      } })),
+  ] }).on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation());
+};
+
+// The bar under the lines once the author has a comment (desk.css .rv-bar).
+/** @param {{ ui: Ui, author: DeskMember, list: import("../model/reviewDraft.js").ReviewComment[] }} params */
+const reviewBar = ({ ui, author, list }) => {
+  const { tokens, c } = ui;
+  const bar = getReviewBar({ list, label: author.label });
+  if (!bar) return null;
+  return h_flex().id("rv-bar").flex_none().items_center().gap(tokens.space.s3).mx(tokens.space.s6).mb(tokens.space.s4).pt(tokens.space.s4)
+    .border_t(1).border_color(c.hairline).text_size(tokens.type.sm).text_color(c.textMuted)
+    .child(div().flex_shrink(1).min_w(0).truncate().child(bar.text))
+    .child(div().flex_1())
+    .child(button({ id: "rv-discard", ui, label: REVIEW_COPY.discard, variant: "ghost", size: "sm", onClick: (cx) => {
+      cx.stop_propagation();
+      discardReview({ author: author.id });
+    } }))
+    .child(button({ id: "rv-submit", ui, label: REVIEW_COPY.submit, variant: "primary", size: "sm", onClick: (cx) => {
+      cx.stop_propagation();
+      submitReview({ member: author, cx });
+    } }));
+};
+
+// Opens the field under a line and gives it the keyboard (a new line starts an empty draft, as
+// desk.js openComposer does).
+/** @param {{ view: any, author: string, path: string, label: string, i: number, cx: any }} params */
+const handleComment = ({ view, author, path, label, i, cx }) => {
+  openComposer({ author, path, label });
+  const rc = view.rc ?? null;
+  if (rc) {
+    rc.keyRow = i;
+    rc.input.set_value("");
+    rc.openKey = `${author}\0${path}\0${label}`;
+    rc.input.focus();
+  }
+  cx.notify();
+};
+
+// The keyboard on the lines (desk.js: each line's + is a Tab stop): Tab and ↓ the next line, ⇧Tab
+// and ↑ the one before; Tab past either end leaves the diff; ↵ or space comments.
+/** @param {{ view: any, rows: DiffRow[], e: any, cx: any, onComment: (i: number, cx: any) => void }} params */
+const handleLineKey = ({ view, rows, e, cx, onComment }) => {
+  const rc = view.rc;
+  if (!rc?.focus.is_focused()) return;
+  const from = rc.keyRow ?? null;
+  const at = from ?? getNextLineRow({ rows, from: null, step: 1 });
+  switch (e.keystroke) {
+    case "tab":
+    case "down":
+    case "shift-tab":
+    case "up": {
+      const step = e.keystroke === "tab" || e.keystroke === "down" ? 1 : -1;
+      const next = from === null && step > 0 ? at : getNextLineRow({ rows, from: at, step });
+      if (next === null) return;
+      rc.keyRow = next;
+      break;
+    }
+    case "enter":
+    case "space":
+      if (at === null) return;
+      onComment(at, cx);
+      break;
+    default:
+      return;
+  }
+  cx.stop_propagation();
+  cx.notify();
 };
 
 /** @param {{ ui: Ui, title: string, text?: string | null }} params */
@@ -183,18 +384,49 @@ export const render = ({ view, ui }) => {
   if (got.isBinary || !got.rows.length) return note({ ui, title: DIFF_COPY.binary });
   const d = /** @type {TabDiff} */ (diff);
   const { rows, hunks, diffs } = got;
+  const world = readWorld();
+  const author = getMember({ world, id: d.author });
+  const review = checking() ? CHECK_REVIEW : readReviewStore();
+  const composer = readComposerStore();
+  const list = getAuthorComments({ review, author: d.author });
+  const rc = view.rc ?? null;
+  const isKeyOn = Boolean(rc?.focus.is_focused());
+  const keyRow = isKeyOn ? (rc.keyRow ?? getNextLineRow({ rows, from: null, step: 1 })) : null;
+  const firstLine = getNextLineRow({ rows, from: null, step: 1 });
+  const commentAt = (/** @type {number} */ i, /** @type {any} */ cx) => {
+    const row = rows[i];
+    if (!row || row.kind === "hunk") return;
+    handleComment({ view, author: d.author, path: d.path, label: row.label, i, cx });
+  };
+  /** @param {Exclude<DiffRow, { kind: "hunk" }>} row @param {number} i */
+  const lineWithNotes = (row, i) => {
+    const notes = getLineComments({ review, author: d.author, path: d.path, label: row.label });
+    const isOpen = isComposerAt({ composer, author: d.author, path: d.path, label: row.label }) || (checking() && i === firstLine);
+    return [
+      lineRow({ ui, row, i, hasNotes: notes.length > 0 || isOpen, isKey: keyRow === i, onComment: author ? (cx) => commentAt(i, cx) : null }),
+      ...notes.map((comment) => commentNote({ ui, author: d.author, comment })),
+      ...(isOpen ? [composerNote({ view, ui, author: d.author, path: d.path, label: row.label })] : []),
+    ];
+  };
   const isCut = got.total > rows.length;
   // Named after the file: a scroll area keeps its position under its id, so each file keeps its own
   // scroll (brief). Not GPUI's lazy list: its rows may hold no handlers, and the hunk buttons,
   // the line hover and 5.5's comments need them, so rows stop at MAX_ROWS instead.
   const scrollId = `diff-scroll-${hashLines([keyOf(d)])}`;
+  const bar = author ? reviewBar({ ui, author, list }) : null;
+  let lines = v_flex().id(scrollId).flex_1().min_h(0).w_full().overflow_y_scroll().pb(tokens.space.s4)
+    .children(rows.flatMap((row, i) => (row.kind === "hunk"
+      ? [hunkRow({ ui, row, i, diff: d, state: hunks[row.hunk] ?? "unstaged", rows, diffs })]
+      : lineWithNotes(row, i))))
+    .when(isCut, (el) => el.child(div().id("diff-cut").w_full().px(tokens.space.s4).py(tokens.space.s3).text_size(tokens.type.xs)
+      .text_color(c.textSubtle).child(getCutText({ total: got.total }))));
+  if (rc) {
+    lines = lines.track_focus(rc.focus).tab_index(0)
+      .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => handleLineKey({ view, rows, e, cx, onComment: commentAt }));
+  }
   return v_flex().id("diff").size_full().bg(c.island)
-    .child(v_flex().id(scrollId).flex_1().min_h(0).w_full().overflow_y_scroll().pb(tokens.space.s4)
-      .children(rows.map((row, i) => (row.kind === "hunk"
-        ? hunkRow({ ui, row, i, diff: d, state: hunks[row.hunk] ?? "unstaged", rows, diffs })
-        : lineRow({ ui, row, i }))))
-      .when(isCut, (el) => el.child(div().id("diff-cut").w_full().px(tokens.space.s4).py(tokens.space.s3).text_size(tokens.type.xs)
-        .text_color(c.textSubtle).child(getCutText({ total: got.total })))));
+    .child(lines)
+    .when(bar !== null, (el) => el.child(bar));
 };
 
 // ---------- the head (drawn by parts/stagehead.js) ----------
@@ -286,7 +518,14 @@ const refresh = async ({ view, cx, diff }) => {
 // Read the shown diff when it changes, after an action (diffTick) and every 2 s while it shows.
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
-  if (checking()) return;
+  if (checking() || view.part !== "diff") return;
+  // Slice 5.5: the comment field and the lines' keyboard stop, kept on the view.
+  const input = TextareaState.new({ rows: FIELD_ROWS.min });
+  input.set_soft_wrap(true);
+  input.set_auto_grow(FIELD_ROWS.min, FIELD_ROWS.max);
+  view.rc = { input, focus: cx.focus_handle(), keyRow: null, openKey: null };
+  cx.bind_keys(RC_KEYS);
+  input.on("change", (_e, cx) => cx.notify());
   cx.spawn(async (cx) => {
     /** @type {string | null} */
     let lastKey = null;
@@ -294,6 +533,13 @@ export const init = ({ view, cx }) => {
     let lastAt = 0;
     for (;;) {
       try {
+        // The composer closed from elsewhere (esc in the tab row, Submit, Discard, another tab):
+        // the field gives the keyboard back to the lines.
+        if (view.rc.openKey && readComposerStore().open === null) {
+          view.rc.openKey = null;
+          view.rc.input.blur();
+          cx.notify();
+        }
         const shown = isDemo() ? null : readShownDiff();
         const tick = Number(readStore("diffTick"));
         if (shown?.diff.worktree) {

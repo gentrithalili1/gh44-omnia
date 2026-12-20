@@ -211,7 +211,8 @@ export const render = ({ view, ui }) => {
   return root.child(teamHead({
     id, ui, fit, state: m.state, title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
-    link: isLinked ? (isNeeds ? "needs" : isFocused ? "lit" : "line") : null,
+    // A zoomed pane (Clean fills the tab, or the person's zoom) hides the lead it would link to.
+    link: isLinked && pane.zoomed !== true ? (isNeeds ? "needs" : isFocused ? "lit" : "line") : null,
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
     mode: kind === "term" ? "term" : "clean",
     onMode: isLive ? (mode, cx) => handleMode({ view, m, pane, kind, mode, cx }) : () => {},

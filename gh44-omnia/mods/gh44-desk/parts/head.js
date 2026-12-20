@@ -67,7 +67,8 @@ const link = ({ id, ui, tone }) => {
 /** @param {{ id: string, ui: Ui, ask: PendingAsk, fit: HeadFit, onAnswer: (choice: "once" | "deny", cx: any) => void }} params */
 const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
   const { tokens, c } = ui;
-  const detail = [ask.tool, ask.command].filter(Boolean).join(" · ");
+  // One line, so it truncates inside the 40 px head: a command's `\` line breaks become spaces.
+  const detail = [ask.tool, ask.command].filter(Boolean).join(" · ").replace(/\s*\\?\s*\n\s*/g, " ");
   return h_flex().id(`${id}-ask`).flex_shrink(fit === "full" ? 1 : 0).min_w(0).items_center().gap(tokens.space.s3)
     .on_click((_e, cx) => cx.stop_propagation())
     .when(fit === "full", (el) => el

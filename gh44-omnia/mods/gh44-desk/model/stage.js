@@ -1,23 +1,11 @@
 // Pure, so tests/ can load it.
-// The stage island's head (desk.js island, 03 §4.2): where the member sits in its team ("child of
-// <lead>", "n children" or "agent") and how full its context is ("83k ctx").
-import { getChildren } from "./team.js";
+// The heads' words (desk.js island, 03 §4.2): a lead's "n children" and how full a context is
+// ("83k ctx"), the head width where the diff and shell heads drop pieces, and Focus's zoom.
 
 const THOUSAND = 1000;
 // The comp hides the head's context line and the mode labels below this island width (desk.css
 // @container max-width 560px).
 export const NARROW_HEAD_W = 560;
-
-/** @typedef {{ kind: "child", lead: string } | { kind: "lead", n: number } | { kind: "agent" }} StagePlace */
-
-// A member's place in its team: a child of its lead, a lead of n children, or a lone agent.
-/** @param {{ members: { id: string, lead: string | null }[], id: string }} params @returns {StagePlace} */
-export const getStagePlace = ({ members, id }) => {
-  const member = members.find((m) => m.id === id);
-  if (member?.lead && members.some((m) => m.id === member.lead)) return { kind: "child", lead: member.lead };
-  const n = getChildren({ members: /** @type {any[]} */ (members), id }).length;
-  return n > 0 ? { kind: "lead", n } : { kind: "agent" };
-};
 
 // "1 child", "3 children".
 /** @param {number} n */
@@ -34,24 +22,22 @@ export const getContextText = (tokens) => {
 /** @param {string | null | undefined} ctx */
 export const getDemoContextText = (ctx) => (ctx ? `${ctx} ctx` : null);
 
-// Layouts whose stage shows one member at full size (Grid gives each member its own island).
-const ZOOM_LAYOUTS = ["stage", "focus"];
-
-// Should Desk zoom the stage member's pane (round 4, round 5)? On Stage or Focus, when its Herdr tab
-// holds other panes, all of them its team's (the cards show those), and the tab is not zoomed yet.
-// Herdr's zoom is the tab's and follows its focused pane (a zoomed tab shows whichever pane
-// pane.focus picks), so a zoomed tab needs nothing. A pane that is not the team's (a split the person
-// made, a mod pane) leaves the tab as Herdr arranges it: the stage then shows the stock panes, each
-// in its frame. A lone pane needs no zoom, and Herdr refuses one.
+// Round 6: the stage shows the team's own panes, the lead on top and its children in a row under
+// it, so Stage never zooms. Focus is the stage member alone: Desk zooms its pane, and when the tab
+// leaves Focus it ends the zoom it made (deskZoom: the tab it zoomed; the zoom follows the focused
+// pane, so the pane may differ by then), never one the person made with a pane head's
+// zoom or ⌘⇧↵. Herdr's zoom is the tab's and follows its focused pane, so a zoomed tab needs
+// nothing more; a lone pane needs no zoom, and Herdr refuses one.
 /** @typedef {{ pane: string, tab: string, zoomed?: boolean }} StagePane */
-/** @param {{ pane: string, layout: string | null, panes: StagePane[], teamPanes: string[] }} params */
-export const shouldZoomStagePane = ({ pane, layout, panes, teamPanes }) => {
-  if (!ZOOM_LAYOUTS.includes(layout ?? "stage")) return false;
+/** @typedef {{ kind: "zoom" | "unzoom", pane: string } | null} ZoomStep */
+/** @param {{ pane: string, layout: string | null, panes: StagePane[], deskZoom: string | null }} params @returns {ZoomStep} */
+export const getZoomStep = ({ pane, layout, panes, deskZoom }) => {
   const own = panes.find((p) => p.pane === pane);
-  if (!own) return false;
+  if (!own) return null;
   const tabPanes = panes.filter((p) => p.tab === own.tab);
-  if (tabPanes.length < 2 || tabPanes.some((p) => p.zoomed === true)) return false;
-  return tabPanes.every((p) => p.pane === pane || teamPanes.includes(p.pane));
+  const zoomed = tabPanes.find((p) => p.zoomed === true) ?? null;
+  if ((layout ?? "stage") === "focus") return tabPanes.length >= 2 && !zoomed ? { kind: "zoom", pane } : null;
+  return zoomed && own.tab === deskZoom ? { kind: "unzoom", pane: zoomed.pane } : null;
 };
 
 // What the stage's zoom depends on: the member's pane, the layout and the panes its tab holds. A

@@ -8,7 +8,7 @@
 // flight (it cannot draw a terminal), so every tab, member and layout switch blinked: new content,
 // then blank shells, then the content again. The canvas now switches at once, as stock Herdr does.
 import { checking } from "herdr";
-import { readCanvasWish, getWishKey, syncCanvas } from "../io/canvas.js";
+import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_MS } from "../io/canvas.js";
 import { followFocus } from "../io/follow.js";
 import { followZoom } from "../io/zoom.js";
 import { timeCall } from "../io/perf.js";
@@ -20,10 +20,12 @@ export const followStore = ({ view }) => {
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
   const wish = readCanvasWish();
-  // The stage shows its member alone while its tab holds only the team's panes (round 5).
+  // Focus zooms the stage member's pane; Stage shows the team's own panes (round 6).
   followZoom({ view, wish });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
-  if (view.canvasWish === key) return;
+  // Same wish: sync again only when the layout still lags it once a write had time to land (round 6).
+  if (view.canvasWish === key && (Date.now() - (view.canvasSyncAt ?? 0) < CANVAS_SETTLE_MS || !isCanvasBehind(wish))) return;
   view.canvasWish = key;
+  view.canvasSyncAt = Date.now();
   cx.timer.after(0, () => syncCanvas());
 };

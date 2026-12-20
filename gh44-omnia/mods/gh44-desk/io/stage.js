@@ -1,9 +1,9 @@
 // Putting an agent on the stage (05 slice 1.2, Q4, spike C4): open or show its team's tab with it
 // as the stage member (omnia.desk.tabs, .active), then show it with agent.focus: the stage's tab
 // block follows the window's selected tab (round 4), a paneless agent's block the focused agent.
-// A paned agent also takes the keyboard through its pane, and on Stage or Focus its pane is zoomed
-// when its tab holds only its team's other panes (shown as cards), so the stage shows it alone
-// (io/zoom.js). A split ends the zoom, as in stock Herdr.
+// A paned agent also takes the keyboard through its pane. Stage shows its team's panes, each with
+// its own head (round 6); on Focus its pane is zoomed (io/zoom.js). A split ends the zoom, as in
+// stock Herdr.
 // In demo mode nothing reaches Herdr: demo addresses are the comp's ids, not real terminals.
 import { run, checking } from "herdr";
 import { openTeam } from "../model/tabs.js";
@@ -36,7 +36,7 @@ export const putOnStage = ({ id }) => {
   if (!isDemo() && !checking()) {
     run("agent.focus", { terminal: member.id });
     if (member.pane) run("pane.focus", { pane: member.pane });
-    // The conductor zooms it alone on the stage when its tab holds only the team's panes (io/zoom.js).
+    // On Focus the conductor zooms it alone (io/zoom.js).
     askZoomAgain();
   }
   return { status: "shown", root: member.root };

@@ -102,14 +102,20 @@ const refocusStage = ({ wish }) => {
 // terminals and mod copies too, spike C9). onDone runs once the write was sent or landed.
 /** @param {{ next: any, onDone: () => void }} params */
 const writeLayout = ({ next, onDone }) => {
+  writeSeq += 1;
   if (getNestingDepth({ layout: next }) <= HOST_ARG_MAX_DEPTH) {
     countCall("layout.set");
     run("layout.set", { layout: next });
     onDone();
     return;
   }
-  void writeLayoutFile({ next, onDone });
+  void writeLayoutFile({ next, onDone, seq: writeSeq });
 };
+
+// Each write's number: a file write (about 107 ms, off the UI thread) that a later write overtook
+// is dropped, else it would land after it and put the older canvas back (round 6 item 5: Grid's
+// file write landing after a Stage layout.set left Grid's islands on screen, and nothing wrote again).
+let writeSeq = 0;
 
 // What Desk last wrote to a layout file, so the next write can name it as the expected snapshot
 // without reading the file first (round 5). A click, a layout.set or another writer changes the
@@ -130,10 +136,11 @@ const writeOverFile = async ({ path, text }) => {
   await writeTextFile(path, text, await readTextFile(path));
 };
 
-/** @param {{ next: any, onDone: () => void }} params */
-const writeLayoutFile = async ({ next, onDone }) => {
+/** @param {{ next: any, onDone: () => void, seq: number }} params */
+const writeLayoutFile = async ({ next, onDone, seq }) => {
   const name = shared("layout");
   if (typeof name !== "string" || !name) return;
+  if (seq !== writeSeq) return;
   const path = `${appHome()}/layouts/${name}.json`;
   const text = `${JSON.stringify(next, null, 2)}\n`;
   try {
@@ -201,6 +208,28 @@ export const syncCanvas = () => {
   }
   if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
 };
+
+// Does the shown layout lag the wish (round 6 item 5, "sometimes the style doesn't change")? The
+// conductor syncs only when the wish changes, so a write Herdr dropped or an older write that landed
+// last left the canvas stale until the next change of tab, member or layout. The tab row checks this
+// on its renders, at most once a PENDING_WRITE_MS, and syncs again when the shape or a stack's
+// shown child differs from the wish.
+/** @param {CanvasWish} wish */
+export const isCanvasBehind = (wish) => {
+  if (checking()) return false;
+  const current = layout();
+  const canvasNow = findNode(current, NODE.canvas);
+  if (!canvasNow) return false;
+  const canvas = getCanvasTree(wish);
+  if (getShapeKey({ canvas, isRightOpen: wish.isRightOpen }) !== getShapeKey({ canvas: canvasNow, isRightOpen: isRightShown(current) })) return true;
+  return getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }).some(({ stack, child }) => {
+    const node = findNode(current, stack);
+    return (node?.active ?? node?.children?.[0]?.id ?? null) !== child;
+  });
+};
+
+// How long the conductor trusts a sync before it checks the layout caught up (isCanvasBehind).
+export const CANVAS_SETTLE_MS = PENDING_WRITE_MS;
 
 // Keep the agent the stage's block shows before it goes, for demo mode's way back (06 change 37).
 // Not right after a stage body select: layout() may still show the terminal there.

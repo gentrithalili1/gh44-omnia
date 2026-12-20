@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
-  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish,
+  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -194,7 +194,8 @@ test("terminals: paned ones take their tab's space and pane name, paneless ones 
   const termsAt = rows.findIndex((r) => r.key === "sec-terms");
   assert.deepEqual(rows.slice(termsAt).map(line), ["Terminals · By space", "web 1", "  $ dev server :3000,5173", "api 1", "  $ watch", "Other spaces 1", "  $ lost"]);
   const empty = getSectionsTree({ world, terminals: [], fold: {} });
-  assert.equal(empty.at(-1).text, SIDEBAR_COPY.noTerminals);
+  assert.equal(empty.at(-1).text, "No terminals yet.");
+  assert.equal(empty.at(-1).tooltip, SIDEBAR_COPY.noTerminalsTip);
   assert.equal(empty.find((r) => r.key === "empty-agents").text, "No agents yet.");
 });
 
@@ -474,4 +475,11 @@ test("a canvas write keeps the side stack as the store wishes it, without changi
   assert.deepEqual([expanded.children[0].active, expanded.children[0].size.px], ["sidebar", 300]);
   // Already as wished: the sidebar keeps the width it was dragged to.
   assert.deepEqual(withSideWish({ layout, isCollapsed: false, sidebarPx: 272 }).children[0], layout.children[0]);
+});
+
+test("a group's count shows only while it is folded, and never 0 (round 4 item 7)", () => {
+  assert.equal(getShownCount({ count: 5, isOpen: false }), 5);
+  assert.equal(getShownCount({ count: 5, isOpen: true }), null);
+  assert.equal(getShownCount({ count: 0, isOpen: false }), null);
+  assert.equal(getShownCount({ count: null, isOpen: false }), null);
 });

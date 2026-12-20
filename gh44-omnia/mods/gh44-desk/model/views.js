@@ -70,6 +70,7 @@ export const VIEW_COPY = {
   show: "Show",
   /** @param {string} said */
   noMatch: (said) => `No team matches ${said} right now.`,
+  noMatchShort: "No team matches right now.",
   dragHere: "Drag agents here.",
   nothingHere: "Nothing here right now.",
   /** @param {{ name: string, said: string }} p */

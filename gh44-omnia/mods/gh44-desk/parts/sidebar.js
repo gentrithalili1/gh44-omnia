@@ -27,7 +27,7 @@ import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSidebarTree, getDeskTerminals } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getShownCount } from "../model/sidebar.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -104,8 +104,6 @@ const RULE_ICON = 12;
 const NV_ICON = 12;
 // The Agents section's head row (model/sidebar.js getSectionsTree).
 const AGENTS_KEY = "sec-agents";
-// The empty hint's line height: sm text at 1.5 (desk.css .tree-empty).
-const EMPTY_LINE_H = 18;
 const MACHINE_KEY = "omnia.machine.names";
 const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
@@ -329,6 +327,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
   const moreId = `${id}-more`;
   const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
   const color = { text: c.text, muted: c.textMuted, needs: c.needsText, blocked: c.blockedText }[tone];
+  const shown = getShownCount({ count, isOpen });
   const head = row({
     id, ui, indent: tokens.space.s2, gap: tokens.space.s3, tooltip, isFocused: ctx.keyRow === id,
     onClick: () => {
@@ -340,7 +339,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       ...(lead ? [lead] : []),
       div().min_w(0).truncate().text_size(textSize ?? tokens.type.base).text_color(color).child(name),
       ...(after ? [after] : []),
-      ...(count !== null ? [badge({ ui, n: count, color: isHot ? c.textMuted : c.textSubtle })] : []),
+      ...(shown !== null ? [badge({ ui, n: shown, color: isHot ? c.textMuted : c.textSubtle })] : []),
       div().flex_1(),
       h_flex().flex_none().items_center().gap(tokens.space.s3).mr(menuKey && isHot ? MORE.stepLeft : 0).children(tail ? [tail] : []),
     ],
@@ -1156,7 +1155,7 @@ const drawRow = ({ ctx, r }) => {
         lead: tileOf({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
-          .child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) })),
+          .when(r.count > 0, (el) => el.child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }))),
         tail: [
           ...(r.behind > 0 ? [mono({ ui, text: `↓${r.behind}`, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }).id(`${r.key}-behind`).tooltip(COPY.behindTip(r.behind))] : []),
           ...(r.urgent ? [urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` })] : []),
@@ -1260,10 +1259,18 @@ const drawRow = ({ ctx, r }) => {
           ],
         }));
     }
-    case "empty":
-      return div().id(`${r.key}-at`).relative().w_full().ml(r.depth * tokens.size.indent)
-        .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: r.key, isLit: isDropLit({ held: ctx.held, key: r.key }), radius: tokens.radius.sm }))).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
-        .text_color(c.textSubtle).child(r.runs ? hintWords({ ui, runs: r.runs, key: r.key }) : r.text.replaceAll("`", ""));
+    // Round 4 item 7: a tree hint is one quiet line at row height, its text where a row's glyph
+    // starts, the rest in its tooltip (an empty section's "Drag agents here" is a drop target too).
+    // Search's hints keep their wrapped words. A bare line_height is a multiple of the text size
+    // (06 change 53): the 18 this row had drew a 216px block.
+    case "empty": {
+      const box = div().id(`${r.key}-in`).relative().w_full().min_w(0).pl(ROW_PAD.lead).pr(tokens.space.s3).text_size(tokens.type.sm).text_color(c.textSubtle)
+        .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: r.key, isLit: isDropLit({ held: ctx.held, key: r.key }), radius: tokens.radius.sm })))
+        .when(Boolean(r.runs), (el) => el.py(tokens.space.s4).child(hintWords({ ui, runs: r.runs ?? [], key: r.key })))
+        .when(!r.runs, (el) => el.h(tokens.size.rowH).flex().items_center().child(div().relative().min_w(0).truncate().child(r.text)))
+        .when(Boolean(r.tooltip), (el) => el.tooltip(r.tooltip ?? ""));
+      return div().id(`${r.key}-at`).w_full().flex_none().pl(r.depth * tokens.size.indent).child(box);
+    }
     // Search (desk.css .res-h): "n agents match", and Save as view on the right in Sections (slice 2.10).
     case "resultHead":
       return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(tokens.space.s2).items_center().gap(tokens.space.s3)
@@ -1438,7 +1445,8 @@ export const render = ({ view, ui }) => {
     if (handleTreeKey({ ctx, keystroke, cx })) cx.stop_propagation();
   };
   // role tree, one Tab stop (desk.js renderTree): the keyboard's row is kept in tree.stop.
-  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
+  // Round 4 item 7: the sidebar's one scroll area, vertical only, with the stock scrollbar.
+  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
     .role("tree").accessibility_label(TREE_COPY.treeLabel)
     .on_size_change((/** @type {{ width: number }} */ size) => {
       tree.width = size.width;

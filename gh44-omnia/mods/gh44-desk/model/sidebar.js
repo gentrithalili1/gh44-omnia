@@ -75,7 +75,9 @@ export const SIDEBAR_COPY = {
   pinned: "Pinned",
   closed: "Recently closed",
   noAgents: "No agents yet.",
-  noTerminals: "No terminals. Programs started with `hc run --bg` show here with their ports.",
+  // Round 4 item 7: one line in the tree; the how-to in its tooltip.
+  noTerminals: "No terminals yet.",
+  noTerminalsTip: "Programs started with hc run --bg show here with their ports.",
   ssh: "ssh",
   reopenTip: "Reopen with claude --resume",
   online: "Connected",
@@ -109,7 +111,7 @@ export const SIDEBAR_COPY = {
  *   tooltip: string, menuKey: string }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
  * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string }} ClosedItemRow
- * @typedef {{ kind: "empty", key: string, depth: number, text: string, runs?: import("./search.js").TextRun[] }} EmptyRow
+ * @typedef {{ kind: "empty", key: string, depth: number, text: string, tooltip?: string, runs?: import("./search.js").TextRun[] }} EmptyRow
  * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
@@ -419,7 +421,7 @@ const terminalRows = ({ world, terminals = [], ports = {}, fold, tab = null }) =
     if (fold[foldKey]) continue;
     for (const t of terms) rows.push(terminalRow({ t, ports, tab }));
   }
-  if (rows.length === 0) rows.push({ kind: "empty", key: "empty-terms", depth: 0, text: SIDEBAR_COPY.noTerminals });
+  if (rows.length === 0) rows.push({ kind: "empty", key: "empty-terms", depth: 0, text: SIDEBAR_COPY.noTerminals, tooltip: SIDEBAR_COPY.noTerminalsTip });
   return rows;
 };
 
@@ -472,7 +474,12 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
     };
     if (!isOpen) return [head];
     const body = [...teams(mine, depth + 1), ...subs.flatMap((s) => sectionRows(s, depth + 1))];
-    if (body.length === 0) body.push({ kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: said ? VIEW_COPY.noMatch(said) : VIEW_COPY.dragHere });
+    // Round 4 item 7: one line; a rule's whole sentence goes in the tooltip.
+    if (body.length === 0) {
+      body.push(said
+        ? { kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: VIEW_COPY.noMatchShort, tooltip: VIEW_COPY.noMatch(said) }
+        : { kind: "empty", key: `empty-sc-${sec.id}`, depth: depth + 1, text: VIEW_COPY.dragHere });
+    }
     return [head, ...body];
   };
   const rows = order.filter((x) => x.depth === 0).flatMap((x) => sectionRows(x.section, 0));
@@ -581,6 +588,11 @@ const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
   if (res.start) rows.push({ kind: "start", key: "res-start", depth: 0, text: res.start.text, query: res.start.query });
   return rows;
 };
+
+// Round 4 item 7: a group's count shows only while the group is folded, and never 0: open, its
+// rows say it already (stock Herdr's groups carry no counts at all).
+/** @param {{ count: number | null, isOpen: boolean }} params @returns {number | null} */
+export const getShownCount = ({ count, isOpen }) => (count === null || count === 0 || isOpen ? null : count);
 
 // The tree for the chosen layout: a search while one is typed or filtered, else Merged, or
 // Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.

@@ -109,15 +109,16 @@ test("view tree: rest hide shows n other teams · Show in place of Unsorted", ()
   assert.ok(rest && rest.kind === "rest" && rest.text === "1 other team" && rest.action === "Show");
 });
 
-test("view tree: an empty section says why", () => {
+test("view tree: an empty section says why in one line, a rule's sentence in the tooltip", () => {
   const view = { id: "v", name: "V", rest: "show", sections: [
     { id: "a", name: "A", color: "sky", parentId: null },
     { id: "b", name: "B", color: "sky", parentId: null, rules: [{ field: "name", op: "is", value: "zzz" }] },
   ] };
   const rows = getViewTree({ view, world: demoWorld(), fold: {}, tab: null, unseen: null });
-  const empties = rows.filter((r) => r.kind === "empty").map((r) => r.kind === "empty" ? r.text : "");
-  assert.deepEqual(empties, ["Drag agents here.", "No team matches name contains “zzz” right now."].map((t, i) => (i === 0 ? t : empties[1])));
-  assert.ok(empties[1].startsWith("No team matches ") && empties[1].endsWith(" right now."));
+  const empties = rows.flatMap((r) => (r.kind === "empty" ? [r] : []));
+  assert.deepEqual(empties.map((r) => r.text), ["Drag agents here.", "No team matches right now."]);
+  assert.equal(empties[0].tooltip, undefined);
+  assert.ok(empties[1].tooltip?.startsWith("No team matches ") && empties[1].tooltip.includes("zzz") && empties[1].tooltip.endsWith(" right now."));
 });
 
 test("view tree: a folded section hides its body and keeps its count", () => {

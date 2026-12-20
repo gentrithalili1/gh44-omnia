@@ -5,14 +5,15 @@
 // replied since last opened carry the not-seen dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
-// polled from init; demo mode takes them from the comp's world. New work opens the dialog; the view
-// menu (2.8) arrives later: its control is drawn, not yet wired.
+// polled from init; demo mode takes them from the comp's world. New work opens the dialog.
 // Slice 2.5: ⋯ and a right-click open the row, terminal and group menus (io/rowActions.js), and
 // Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps.
 // Slice 2.6: the tree is one Tab stop with the keyboard on a row (04 ★4, desk.js treeKey; rules in
 // model/treeNav.js), and ⌘-click, ⇧-click and Space select agents for the bar under it (★5).
 // Slice 2.7: the search field finds agents and terminals in place of the tree, and turns finished
 // `is: space: lead: on:` tokens into chips (F38, F39; desk.js treeSearch, takeTokens, renderSearchBox).
+// Slice 2.8: the view menu on the Agents header (By space, By status, custom views), a custom
+// view's nested sections with their rules, Unsorted or "n other teams · Show" (desk.js treeView).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -49,12 +50,15 @@ import { readSearchState, writeSearchState, clearSearch } from "../io/search.js"
 import { isSearching, SEARCH_COPY } from "../model/search.js";
 import { getRunWords } from "../model/clean.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
+import { readViewList, setRest } from "../io/views.js";
+import { VIEW_COPY } from "../model/views.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
- *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi }} SideData */
+ *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi,
+ *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /**
@@ -76,11 +80,16 @@ const TREE_LINE = { x: 26, tickY: 14, tickW: 8 };
 const TWISTY = { x: 2, y: 6, size: 16 };
 const MORE = { right: 2, top: 2, stepLeft: 22 };
 const PORT_CHIP = { px: 5, py: 1 };
+// desk.css .sp-dot (8px) on a section head, .g-rule .ico (12px) for its funnel.
+const SECTION_DOT = 8;
+const RULE_ICON = 12;
 // The empty hint's line height: sm text at 1.5 (desk.css .tree-empty).
 const EMPTY_LINE_H = 18;
 const MACHINE_KEY = "omnia.machine.names";
 const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
+  /** @param {string} lens */
+  viewLabel: (lens) => `Agents view: ${lens}`,
   moreTip: "Actions  ⇧F10",
   termMoreTip: "Actions",
   /** @param {number} n */
@@ -100,7 +109,7 @@ const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, ro
   menuBox: null, rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
-  search: { input: null, isFocused: false, ask: 0, filterBox: null } });
+  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -427,6 +436,7 @@ const SEARCH_KEYS = [
 const HINT_LINE = 1.5;
 const SEARCH_BOX = { line: 20, padY: 3, closeW: 18, closeIcon: 10, inputMinW: 64 };
 const FILTER_MENU = "filter:pick";
+const LENS_MENU = "lens:";
 
 /** @param {{ data: SideData }} params */
 const initSearch = ({ data }) => {
@@ -704,7 +714,12 @@ const activateRow = ({ ctx, r, cx }) => {
     case "machine":
     case "group":
     case "stateGroup":
+    case "viewSection":
       toggleFold({ fold: ctx.fold, key: r.foldKey });
+      return;
+    // Slice 2.8: "n other teams · Show" shows Unsorted in this view (desk.js data-rest-show).
+    case "rest":
+      setRest({ viewId: r.viewId, rest: "show" });
       return;
     case "space":
     case "worktree":
@@ -942,13 +957,19 @@ const syncTreeAsks = ({ view, ctx }) => {
 };
 
 // The bar under the tree at two or more selected agents (desk.js renderSelBar, desk.css .selbar).
-/** @param {{ ui: Ui, count: number, side: string }} params */
-const selBar = ({ ui, count, side }) => {
+/** @param {{ ui: Ui, count: number, side: string, data: SideData }} params */
+const selBar = ({ ui, count, side, data }) => {
   const { tokens, c } = ui;
   const bar = getSelBar({ count, side });
   if (!bar.isShown) return null;
   /** @param {"move" | "pin" | "close"} act @param {string} label */
-  const act = (act, label) => button({ id: `sel-${act}`, ui, label, variant: "ghost", size: "sm", onClick: () => runSelAction(act) });
+  const act = (act, label) => {
+    const el = button({ id: `sel-${act}`, ui, label, variant: "ghost", size: "sm", onClick: () => runSelAction(act, { spot: getMenuSpot({ box: data.moveBox, pointer: null }) }) });
+    // Move's menu opens under it (slice 2.8, desk.js selAction move).
+    return act === "move" ? div().id("sel-move-box").flex_none().on_mouse_down("left", (/** @type {any} */ e) => {
+      data.moveBox = boxOf(e);
+    }).child(el) : el;
+  };
   return h_flex().id("selbar").flex_none().w_full().items_center().gap(tokens.space.s1).py(tokens.space.s3).px(tokens.space.s4)
     .border_t(1).border_color(c.hairline).bg(c.chrome)
     .child(div().flex_none().pl(tokens.space.s2).pr(tokens.space.s3).whitespace_nowrap().text_size(tokens.type.xs).font_weight(600).text_color(c.text).child(bar.text))
@@ -1005,7 +1026,30 @@ const drawRow = ({ ctx, r }) => {
       // desk.css .state-h: muted, Needs you and Blocked in their state's text color.
       return groupHead({
         ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
-        mt: r.isClosed ? tokens.space.s3 : 0,
+        mt: r.isClosed ? tokens.space.s3 : 0, tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
+      });
+    // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): its color dot, the funnel
+    // when rules fill it, the count, the urgent state; ⋯ opens its menu (rules, Edit view…).
+    case "viewSection": {
+      const hue = getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color;
+      return div().id(`${r.key}-at`).w_full().flex_none().ml(r.depth * tokens.size.indent).pr(r.depth * tokens.size.indent)
+        .child(groupHead({
+          ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
+          lead: dot({ color: hue, size: SECTION_DOT }),
+          after: r.rules ? div().id(`${r.key}-rule`).flex_none().flex().items_center().accessibility_label(VIEW_COPY.fillsLabel(r.rules))
+            .child(icon({ name: "filter", size: RULE_ICON, color: c.textSubtle })) : null,
+          tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
+        }));
+    }
+    // desk.css .rest-row: "n other teams" subtle, "Show" in the action color on the right.
+    case "rest":
+      return row({
+        id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, isFocused: ctx.keyRow === r.key,
+        onClick: (cx) => activateRow({ ctx, r, cx }),
+        children: [
+          div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(isHovered({ ui, id: r.key }) ? c.text : c.textSubtle).child(r.text),
+          div().flex_none().text_size(tokens.type.xs).text_color(c.action).child(r.action),
+        ],
       });
     case "agent": {
       const isSel = ctx.sel.has(r.id);
@@ -1102,7 +1146,19 @@ const sectionHead = ({ ctx, r }) => {
         ...(r.sub ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textSubtle).child(`· ${r.sub}`)] : []),
       ],
     })))
-    .when(r.hasViewMenu, (el) => el.child(iconButton({ id: "view-menu", ui, iconName: "lines", size: "sm", tooltip: COPY.viewTip })));
+    // Slice 2.8: the view menu (desk.js openMenu), under its button.
+    .when(r.hasViewMenu, (el) => el.child(div().id("view-menu-box").flex_none()
+      .on_mouse_down("left", (/** @type {any} */ e) => {
+        ctx.data.viewBox = boxOf(e);
+      })
+      .child(iconButton({
+        id: "view-menu", ui, iconName: "lines", size: "sm", tooltip: COPY.viewTip,
+        onClick: (cx) => {
+          cx.stop_propagation();
+          ctx.data.tree.pointerMenuAt = Date.now();
+          openRowMenu({ menuKey: LENS_MENU, spot: getMenuSpot({ box: ctx.data.viewBox, pointer: null }) });
+        },
+      }).accessibility_label(COPY.viewLabel(r.sub ?? "")))));
 };
 
 // Rows into cells, one per row, so the keyboard's row is the scroll area's child of the same index
@@ -1120,7 +1176,7 @@ const drawTree = ({ ctx, rows }) => {
     const next = rows[i + 1];
     const isSectionEnd = isSections && (!next || next.kind === "section");
     const prev = rows[i - 1];
-    const isGroupStart = (r.kind === "group" || r.kind === "machine") && Boolean(prev) && prev.kind !== "section";
+    const isGroupStart = (r.kind === "group" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
     const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
     return div().id(`cell-${r.key}`).w_full().flex_none()
       .when(r.kind === "section", (el) => el.pt(tokens.space.s3).when(!r.isFirst, (x) => x.border_t(1).border_color(c.hairline))
@@ -1158,14 +1214,18 @@ export const render = ({ view, ui }) => {
   // Under check, a search with a chip and text, so check builds the field's chips and the results too.
   const search = checking() ? { query: "clean", tokens: [{ field: /** @type {const} */ ("status"), op: /** @type {const} */ ("not"), value: "done" }] } : readSearchState();
   syncSearch({ view, data, search });
-  /** @param {import("../model/search.js").SearchState | null} s */
-  const treeFor = (s) => getSidebarTree({
+  const views = readViewList();
+  /** @param {import("../model/search.js").SearchState | null} s @param {string} [lens] */
+  const treeFor = (s, lens = String(readStore("lens"))) => getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
-    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")), search: s,
+    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views,
   });
   // Check draws the tree and the search rows under it (their keys differ), so it builds both.
-  const rows = checking() ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] })] : treeFor(search);
+  // Check also draws the comp's custom view (slice 2.8), whose section rows have their own keys.
+  const rows = checking()
+    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-"))]
+    : treeFor(search);
   const tree = data.tree;
   tree.rows = rows;
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
@@ -1219,7 +1279,7 @@ export const render = ({ view, ui }) => {
       ] })))
     .child(list)
     .when(sel.ids.length > 0, (el) => {
-      const bar = selBar({ ui, count: sel.ids.length, side });
+      const bar = selBar({ ui, count: sel.ids.length, side, data });
       return bar ? el.child(bar) : el;
     }), { view, motion: ui.motion, isShown: readStore("collapsed") !== true });
 };

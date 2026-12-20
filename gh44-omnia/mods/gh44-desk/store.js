@@ -116,6 +116,13 @@ export const STORE = {
   search: { key: "omnia.desk.search", initial: { query: "", tokens: [] } },
   // Slice 2.7: put the keyboard in the search field (⌘K, the rail, the filter picker): { at, isSelect } | null
   searchAsk: { key: "omnia.desk.searchAsk", initial: null },
+  // Slice 2.8: the omnia.views doc as last read (io/views.js, watched by the tab row): { version, value } | null
+  views: { key: "omnia.desk.views", initial: null },
+  // Slice 2.8: demo mode's views and team sections, kept apart (demo ids can match real addresses):
+  // { views: DeskView[] | null (null: the comp's), member: { [viewId]: { [root]: sectionId | "" } } }
+  viewsDemo: { key: "omnia.desk.viewsDemo", initial: { views: null, member: {} } },
+  // Slice 2.8: the open view editor's overlay id, so a second open replaces it: string | null
+  viewEditOverlay: { key: "omnia.desk.viewEditOverlay", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

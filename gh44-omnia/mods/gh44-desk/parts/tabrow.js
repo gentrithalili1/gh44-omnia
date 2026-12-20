@@ -38,6 +38,7 @@ import { closeShownDiff } from "../io/diff.js";
 import { escapeComposer } from "../io/review.js";
 import { toggleStageMode } from "../io/mode.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
+import { startViewsWatch } from "../io/views.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -152,6 +153,8 @@ export const init = ({ cx }) => {
   startQuietTracker({ cx });
   startTaskWatch({ cx });
   startChangesWatch({ cx });
+  // Slice 2.8: the omnia.views doc, kept in omnia.desk.views.
+  startViewsWatch({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
   // The side stack as omnia.desk.collapsed remembers it: sidebar or rail (slice 2.4).
   syncSide();

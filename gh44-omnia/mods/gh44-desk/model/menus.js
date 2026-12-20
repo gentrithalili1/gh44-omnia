@@ -5,7 +5,9 @@
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
 import { getTeam } from "./team.js";
-import { isMerged } from "./sidebar.js";
+import { isMerged, LENS } from "./sidebar.js";
+import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
+import { VIEW_COPY } from "./views.js";
 
 // revive.session: the Claude session Reopen resumes, and Copy session id copies.
 export const SESSION_LABEL = "revive.session";
@@ -44,7 +46,30 @@ export const MENU_COPY = {
   markSeen: "Mark all seen",
   /** @param {string} space */
   newWorkIn: (space) => `New work in ${space}…`,
+  // Slice 2.8: custom views (desk.js openMenu, rowMenu, groupMenu, selAction).
+  showAgents: "Show agents",
+  bySpace: "By space",
+  byStatus: "By status",
+  customViews: "Custom views",
+  newView: "New view…",
+  newViewFromFilter: "New view from a filter",
+  /** @param {string} name */
+  editView: (name) => `Edit “${name}”…`,
+  /** @param {string} view */
+  moveTo: (view) => `Move to section in ${view}`,
+  /** @param {{ n: number, view: string }} p */
+  moveTeamsTo: ({ n, view }) => `Move ${n} teams to a section in ${view}`,
+  addRule: "Add a rule…",
+  /** @param {number} n */
+  removeRules: (n) => (n > 1 ? `Remove its ${n} rules` : "Remove the rule"),
+  editViewItem: "Edit view…",
+  hideRest: "Hide teams in no section",
 };
+
+/**
+ * A custom view as the menus need it, with the section each team shows in (model/views.js).
+ * @typedef {{ view: import("./views.js").DeskView, claims: Record<string, string> }} MenuView
+ */
 
 // Toasts from comps/b/desk.js, verbatim (the stop toast's Undo is Desk's: see io/rowActions.js).
 export const ROW_TOASTS = {
@@ -90,10 +115,11 @@ const countBelow = ({ members, id }) => getTeamIds({ members, id }).length - 1;
 /**
  * The row menu of one agent (desk.js rowMenu). canQuickView: quick views exist (slice 2.10); they
  * live in the Sections layout only, as everything view-related does.
- * @param {{ member: MenuMember, members: MenuMember[], side: string, canQuickView?: boolean }} params
+ * moveView: the view Move to section files into (the shown one, else the first; slice 2.8).
+ * @param {{ member: MenuMember, members: MenuMember[], side: string, canQuickView?: boolean, moveView?: MenuView | null }} params
  * @returns {MenuEntry[]}
  */
-export const getRowMenu = ({ member, members, side, canQuickView = false }) => {
+export const getRowMenu = ({ member, members, side, canQuickView = false, moveView = null }) => {
   const n = countBelow({ members, id: member.id });
   const isTop = !member.lead;
   const isLeadRow = isTop && (n > 0 || Boolean(member.isLeadRole));
@@ -106,6 +132,17 @@ export const getRowMenu = ({ member, members, side, canQuickView = false }) => {
   if (isLeadRow) items.push(item({ key: "newChild", label: MENU_COPY.newChild(member.name), icon: "plus", action: { kind: "newChild", id } }));
   if (isTop && n > 0 && canQuickView && !isMerged(side)) {
     items.push(item({ key: "quickTeam", label: MENU_COPY.quickTeam, icon: "views", action: { kind: "quickView", scope: "team", id } }));
+  }
+  // Slice 2.8 (desk.js rowMenu): a top agent files its team into a section of the view; views live in Sections only.
+  if (isTop && moveView && !isMerged(side)) {
+    const { view, claims } = moveView;
+    items.push(rule("rm"), { kind: "head", key: "moveHead", label: MENU_COPY.moveTo(view.name) });
+    for (const s of view.sections.length ? getSectionOrder(view).map((x) => x.section) : []) {
+      items.push(item({
+        key: `move-${s.id}`, label: `${s.parentId ? "  " : ""}${s.name}`, icon: "move", isChecked: claims[id] === s.id,
+        action: { kind: "fileInto", viewId: view.id, sectionId: s.id, id },
+      }));
+    }
   }
   const session = member.labels?.[SESSION_LABEL] ?? "";
   items.push(
@@ -138,13 +175,22 @@ export const getTermMenu = ({ terminal, ports, canOpen = true }) => {
 
 /**
  * The agents a group menu acts on (desk.js groupMenu): a space's agents, or a status group's
- * (`unseen` for "Done, not seen"). Views' sections arrive in 2.8.
- * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null }} params
+ * (`unseen` for "Done, not seen"), a custom view's section or its Unsorted (slice 2.8, with the
+ * view's claims): the teams it shows, whole.
+ * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
  * @returns {MenuMember[]}
  */
-export const getGroupMembers = ({ menuKey, members, unseen }) => {
+export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
   switch (kind) {
+    case "section":
+    case "unsorted": {
+      if (!menuView) return [];
+      const sectionId = kind === "section" ? value.slice(value.indexOf("/") + 1) : null;
+      const roots = members.filter((m) => !m.lead && (sectionId ? menuView.claims[m.id] === sectionId : !menuView.claims[m.id]));
+      const ids = new Set(roots.flatMap((r) => getTeamIds({ members, id: r.id })));
+      return members.filter((m) => ids.has(m.id));
+    }
     case "space":
       return members.filter((m) => m.space === value);
     case "status":
@@ -157,12 +203,14 @@ export const getGroupMembers = ({ menuKey, members, unseen }) => {
 /**
  * A group's menu (desk.js groupMenu): Close done (n), Mark all seen; a space adds its quick view
  * (Sections only) and New work in it.
- * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, spaceName?: string | null, canQuickView?: boolean }} params
+ * A view's section adds its rule items and Edit view…; its Unsorted, Hide teams in no section (slice 2.8).
+ * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, spaceName?: string | null, canQuickView?: boolean,
+ *   menuView?: MenuView | null }} params
  * @returns {MenuEntry[]}
  */
-export const getGroupMenu = ({ menuKey, members, unseen, side, spaceName = null, canQuickView = false }) => {
+export const getGroupMenu = ({ menuKey, members, unseen, side, spaceName = null, canQuickView = false, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
-  const group = getGroupMembers({ menuKey, members, unseen });
+  const group = getGroupMembers({ menuKey, members, unseen, menuView });
   const done = group.filter((m) => m.state === "done").map((m) => m.id);
   const notSeen = group.filter((m) => unseen?.has(m.id)).map((m) => m.id);
   /** @type {MenuEntry[]} */
@@ -175,7 +223,79 @@ export const getGroupMenu = ({ menuKey, members, unseen, side, spaceName = null,
     if (canQuickView && !isMerged(side)) items.push(item({ key: "quickSpace", label: MENU_COPY.quickSpace, icon: "views", action: { kind: "quickView", scope: "space", id: value } }));
     items.push(item({ key: "newWork", label: MENU_COPY.newWorkIn(spaceName ?? value), icon: "plus", action: { kind: "newWork", space: value } }));
   }
+  if (kind === "section" && menuView) {
+    const viewId = menuView.view.id;
+    const sectionId = value.slice(value.indexOf("/") + 1);
+    const n = menuView.view.sections.find((s) => s.id === sectionId)?.rules?.length ?? 0;
+    items.push(rule("rv"), item({ key: "addRule", label: MENU_COPY.addRule, icon: "filter", action: { kind: "sectionRulePick", viewId, sectionId } }));
+    if (n > 0) items.push(item({ key: "removeRules", label: MENU_COPY.removeRules(n), icon: "x", action: { kind: "removeRules", viewId, sectionId } }));
+    items.push(item({ key: "editView", label: MENU_COPY.editViewItem, icon: "note", action: { kind: "editView", viewId } }));
+  }
+  if (kind === "unsorted" && menuView) {
+    items.push(rule("rv"), item({ key: "hideRest", label: MENU_COPY.hideRest, icon: "views", action: { kind: "setRest", viewId: menuView.view.id, rest: "hide" } }));
+  }
   return items;
+};
+
+// ── Custom views (slice 2.8) ──
+
+/**
+ * The view menu on the Agents header (desk.js openMenu): By space ⌥1, By status ⌥2, the custom
+ * views ⌥3…, New view…, New view from a filter, and Edit "…"… for the shown view.
+ * @param {{ lens: string, views: import("./views.js").DeskView[] }} params
+ * @returns {MenuEntry[]}
+ */
+export const getLensMenu = ({ lens, views }) => {
+  /** @type {MenuEntry[]} */
+  const items = [
+    { kind: "head", key: "show", label: MENU_COPY.showAgents },
+    item({ key: "spaces", label: MENU_COPY.bySpace, icon: "folder", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
+    item({ key: "status", label: MENU_COPY.byStatus, icon: "inbox", kbd: "⌥2", isChecked: lens === LENS.status, action: { kind: "setLens", lens: LENS.status } }),
+  ];
+  if (views.length > 0) {
+    items.push(rule("r1"), { kind: "head", key: "custom", label: MENU_COPY.customViews });
+    views.forEach((v, i) => items.push(item({
+      key: `view-${v.id}`, label: `${v.name}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
+      isChecked: lens === v.id, action: { kind: "setLens", lens: v.id },
+    })));
+  }
+  const shown = views.find((v) => v.id === lens) ?? null;
+  items.push(
+    rule("r2"),
+    item({ key: "newView", label: MENU_COPY.newView, icon: "plus", action: { kind: "editView", viewId: null } }),
+    item({ key: "fromFilter", label: MENU_COPY.newViewFromFilter, icon: "filter", action: { kind: "filterView" } }),
+  );
+  if (shown) items.push(item({ key: "editView", label: MENU_COPY.editView(shown.name), icon: "note", action: { kind: "editView", viewId: shown.id } }));
+  return items;
+};
+
+/**
+ * Move on the selection bar (desk.js selAction move): one item per section of the view.
+ * @param {{ view: import("./views.js").DeskView, roots: string[] }} params
+ * @returns {MenuEntry[]}
+ */
+export const getSelMoveMenu = ({ view, roots }) => [
+  { kind: "head", key: "h", label: MENU_COPY.moveTeamsTo({ n: roots.length, view: view.name }) },
+  ...getSectionOrder(view).map(({ section: s }) => item({
+    key: `move-${s.id}`, label: s.name, icon: "move", action: { kind: "moveTeams", viewId: view.id, sectionId: s.id, ids: roots },
+  })),
+];
+
+/**
+ * Add a rule… on a section (desk.js rulePicker with onName): step one names the field, step two
+ * its value; Name contains… opens the editor with a new name rule on the section.
+ * @param {{ viewId: string, sectionId: string, sectionName: string, field: string | null, world: any }} params
+ * @returns {MenuEntry[]}
+ */
+export const getSectionRuleMenu = ({ viewId, sectionId, sectionName, field, world }) => {
+  const target = `${viewId}/${sectionId}`;
+  if (!field) {
+    const fields = /** @type {MenuEntry[]} */ (getRuleFieldItems({ head: VIEW_COPY.fillHead(sectionName) }))
+      .map((e) => (e.kind === "item" ? { ...e, action: { kind: "ruleField", field: e.action.field, menuKey: `secrule:${target}/${e.action.field}` } } : e));
+    return [...fields, item({ key: "name", label: VIEW_COPY.nameContainsItem, icon: "search", action: { kind: "editView", viewId, nameRuleFor: sectionId } })];
+  }
+  return /** @type {MenuEntry[]} */ (getRuleValueItems({ field, world }))
+    .map((e) => (e.kind === "item" ? { ...e, action: { kind: "addSectionRule", viewId, sectionId, rule: e.action.rule } } : e));
 };
 
 // "agent:t41" → { kind: "agent", value: "t41" }. The sidebar's menu keys (model/sidebar.js).

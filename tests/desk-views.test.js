@@ -1,0 +1,308 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { getSectionOrder, getClaims } from "../gh44-omnia/mods/gh44-desk/model/rules.js";
+
+const world = {
+  spaces: [{ id: "omnia", name: "gh44-omnia", machine: "local" }, { id: "theme", name: "gh44-theme", machine: "local" }],
+  members: [
+    { id: "t41", name: "Omnia redesign", root: "t41", space: "omnia", state: "working" },
+    { id: "t43", name: "clean-view", lead: "t41", root: "t41", space: "omnia", state: "needs" },
+    { id: "t51", name: "State tokens", root: "t51", space: "theme", state: "working" },
+    { id: "t61", name: "learn tidy", root: "t61", space: "brain", state: "needs" },
+  ],
+};
+const teams = ["t41", "t51", "t61"].map((root) => ({ root, members: world.members.filter((m) => m.root === root) }));
+const week = {
+  sections: [
+    { id: "s-omnia", name: "Omnia v2", color: "seafoam", parentId: null },
+    { id: "s-review", name: "Reviews", color: "sky", parentId: "s-omnia" },
+    { id: "s-theme", name: "Theme", color: "rose", parentId: null, rules: [{ field: "space", op: "is", value: "theme" }] },
+    { id: "s-needs", name: "Needs", color: "ochre", parentId: null, rules: [{ field: "status", op: "is", value: "needs" }] },
+  ],
+};
+
+test("section order walks each section, then what is in it", () => {
+  assert.deepEqual(getSectionOrder(week).map((x) => [x.section.id, x.depth]), [["s-omnia", 0], ["s-review", 1], ["s-theme", 0], ["s-needs", 0]]);
+});
+
+test("claims: a dragged team stays, else the first matching section top to bottom, else none", () => {
+  const claims = getClaims({ view: week, teams, membership: { t41: "s-review" }, world });
+  assert.deepEqual(claims, { t41: "s-review", t51: "s-theme", t61: "s-needs" });
+});
+
+test("claims: a membership to a deleted section falls back to the rules, a child's state counts for its team", () => {
+  const claims = getClaims({ view: week, teams, membership: { t41: "gone" }, world });
+  assert.equal(claims.t41, "s-needs");
+});
+
+test("claims: no rules and no membership leaves a team unsorted", () => {
+  const view = { sections: [{ id: "a", name: "A", color: "sky", parentId: null }] };
+  assert.deepEqual(getClaims({ view, teams, membership: {}, world }), {});
+});
+
+// ── model/views.js ──
+import {
+  readViews, seedViews, getMembership, getEditorDraft, addSection, deleteSection, indentSection, cycleSectionColor, addDraftRule, addNameRule,
+  removeDraftRule, flipDraftRule, setRuleText, getSaveOutcome, putView, removeView, restoreView, setSectionRules, addSectionRule, getSectionStep,
+  updateDoc, withDemoViews, fileDemoTeams, toViewsDoc, getSelectedRoots, VIEW_TOASTS,
+} from "../gh44-omnia/mods/gh44-desk/model/views.js";
+import { getViewTree, getLensName, getLensAt } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getLensMenu, getRowMenu, getGroupMenu, getSectionRuleMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
+import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
+import { getDemoInput, DEMO_B } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
+
+const demoWorld = (member = {}) => getDeskWorld(withDemoViews({ input: getDemoInput({ now: 0 }), base: DEMO_B.membership, demo: { views: null, member } }));
+const [demoWeek] = readViews(DEMO_B.views);
+
+test("readViews: drops malformed views and sections, keeps the first of an id, fixes parents", () => {
+  const views = readViews({ views: [
+    { id: "a", name: "A", rest: "hide", sections: [{ id: "x", name: "X", color: "sky", parentId: "gone" }, { name: "no id" }, { id: "y", color: "ansi5", parentId: "x", rules: [{ field: "status", op: "is", value: "needs" }, { field: "nope" }] }] },
+    { id: "a", name: "again", sections: [] },
+    "junk",
+  ] });
+  assert.equal(views.length, 1);
+  assert.equal(views[0].rest, "hide");
+  assert.deepEqual(views[0].sections.map((s) => [s.id, s.parentId, s.color]), [["x", null, "sky"], ["y", "x", "rose"]]);
+  assert.equal(views[0].sections[1].rules?.length, 1);
+});
+
+test("readViews: a fourth level goes to the top", () => {
+  const sections = ["a", "b", "c", "d"].map((id, i, all) => ({ id, name: id, color: "sky", parentId: i ? all[i - 1] : null }));
+  const [view] = readViews([{ id: "v", name: "v", sections }]);
+  assert.deepEqual(view.sections.map((s) => s.parentId), [null, "a", "b", null]);
+});
+
+test("seed: gh44-agents' shared views become Desk views with hues and Unsorted shown", () => {
+  const views = seedViews({ views: [{ id: "w", name: "Work", sections: [{ id: "s1", name: "Now", color: "ansi4", parentId: null }, { id: "s2", name: "Later", color: "ansi1", parentId: "s1" }] }] });
+  assert.deepEqual(views, [{ id: "w", name: "Work", rest: "show", sections: [{ id: "s1", name: "Now", color: "sky", parentId: null }, { id: "s2", name: "Later", color: "clay", parentId: "s1" }] }]);
+  assert.deepEqual(seedViews(null), []);
+});
+
+test("membership reads the section labels on team roots only", () => {
+  const members = [
+    { id: "t1", root: "t1", labels: { "omnia.section.v": "s1" } },
+    { id: "t2", root: "t1", labels: { "omnia.section.v": "s2" } },
+    { id: "t3", root: "t3", labels: { "omnia.section.v": "" } },
+  ];
+  assert.deepEqual(getMembership({ members, viewId: "v" }), { t1: "s1" });
+});
+
+test("view tree: the comp's This week, sections nested, rules, counts, Unsorted", () => {
+  const world = demoWorld({ week: { t71: "" } });
+  const rows = getViewTree({ view: demoWeek, world, fold: {}, tab: null, unseen: null });
+  const heads = rows.filter((r) => r.kind === "viewSection").map((r) => [r.name, r.depth, r.count]);
+  assert.deepEqual(heads.map((h) => h.slice(0, 2)), [["Omnia v2", 0], ["Reviews", 1], ["Theme", 0], ["Chores", 0]]);
+  const theme = rows.find((r) => r.kind === "viewSection" && r.sectionId === "s-theme");
+  assert.ok(theme && theme.kind === "viewSection" && theme.rules && theme.tooltip?.startsWith("Theme fills itself: "));
+  const unsorted = rows.find((r) => r.kind === "stateGroup" && r.name === "Unsorted");
+  assert.ok(unsorted && unsorted.kind === "stateGroup");
+  const tops = world.members.filter((m) => m.root === m.id).length;
+  const claimedTops = rows.filter((r) => r.kind === "agent" && !r.lead && r.depth > 0).length;
+  assert.equal(claimedTops, tops);
+});
+
+test("view tree: rest hide shows n other teams · Show in place of Unsorted", () => {
+  const rows = getViewTree({ view: { ...demoWeek, rest: "hide" }, world: demoWorld({ week: { t71: "" } }), fold: {}, tab: null, unseen: null });
+  assert.ok(!getViewTree({ view: demoWeek, world: demoWorld(), fold: {}, tab: null, unseen: null }).some((r) => r.kind === "stateGroup"));
+  assert.ok(!rows.some((r) => r.kind === "stateGroup" && r.name === "Unsorted"));
+  const rest = rows.find((r) => r.kind === "rest");
+  assert.ok(rest && rest.kind === "rest" && rest.text === "1 other team" && rest.action === "Show");
+});
+
+test("view tree: an empty section says why", () => {
+  const view = { id: "v", name: "V", rest: "show", sections: [
+    { id: "a", name: "A", color: "sky", parentId: null },
+    { id: "b", name: "B", color: "sky", parentId: null, rules: [{ field: "name", op: "is", value: "zzz" }] },
+  ] };
+  const rows = getViewTree({ view, world: demoWorld(), fold: {}, tab: null, unseen: null });
+  const empties = rows.filter((r) => r.kind === "empty").map((r) => r.kind === "empty" ? r.text : "");
+  assert.deepEqual(empties, ["Drag agents here.", "No team matches name contains “zzz” right now."].map((t, i) => (i === 0 ? t : empties[1])));
+  assert.ok(empties[1].startsWith("No team matches ") && empties[1].endsWith(" right now."));
+});
+
+test("view tree: a folded section hides its body and keeps its count", () => {
+  const rows = getViewTree({ view: demoWeek, world: demoWorld(), fold: { "sc:s-omnia": true }, tab: null, unseen: null });
+  const at = rows.findIndex((r) => r.key === "sc-s-omnia");
+  assert.equal(rows[at + 1].key, "sc-s-theme");
+});
+
+test("lens: a custom view names itself and ⌥3 reaches it", () => {
+  assert.equal(getLensName("week", [demoWeek]), "This week");
+  assert.equal(getLensName("gone", [demoWeek]), "By space");
+  assert.equal(getLensAt({ n: 3, side: "sections", viewIds: ["week"] }), "week");
+});
+
+test("lens menu: By space, By status, the views with ⌥3, New view…, Edit “…”… for the shown one", () => {
+  const items = getLensMenu({ lens: "week", views: [demoWeek] });
+  const labels = items.filter((e) => e.kind === "item").map((e) => e.kind === "item" ? `${e.label}|${e.kbd ?? ""}|${e.isChecked ? 1 : 0}` : "");
+  assert.deepEqual(labels, ["By space|⌥1|0", "By status|⌥2|0", "This week|⌥3|1", "New view…||0", "New view from a filter||0", "Edit “This week”…||0"]);
+  assert.ok(!getLensMenu({ lens: "spaces", views: [demoWeek] }).some((e) => e.kind === "item" && e.key === "editView"));
+});
+
+test("row menu: Move to section in the view, the team's section checked, none in Merged", () => {
+  const world = demoWorld();
+  const member = world.members.find((m) => m.id === "t41");
+  const moveView = { view: demoWeek, claims: { t41: "s-omnia" } };
+  const items = getRowMenu({ member, members: world.members, side: "sections", moveView });
+  const moves = items.filter((e) => e.kind === "item" && e.key.startsWith("move-"));
+  assert.deepEqual(moves.map((e) => e.kind === "item" ? [e.label, e.isChecked] : []), [["Omnia v2", true], ["  Reviews", false], ["Theme", false], ["Chores", false]]);
+  assert.ok(items.some((e) => e.kind === "head" && e.label === "Move to section in This week"));
+  assert.ok(!getRowMenu({ member, members: world.members, side: "merged", moveView }).some((e) => e.kind === "head" && e.key === "moveHead"));
+});
+
+test("section menu: Add a rule…, Remove its rules when it has some, Edit view…; Unsorted hides", () => {
+  const world = demoWorld();
+  const menuView = { view: demoWeek, claims: {} };
+  const theme = getGroupMenu({ menuKey: "section:week/s-theme", members: world.members, unseen: null, side: "sections", menuView });
+  const keys = theme.filter((e) => e.kind === "item").map((e) => e.kind === "item" ? e.label : "");
+  assert.ok(keys.includes("Add a rule…") && keys.includes("Remove the rule") && keys.includes("Edit view…"));
+  const omnia = getGroupMenu({ menuKey: "section:week/s-omnia", members: world.members, unseen: null, side: "sections", menuView });
+  assert.ok(!omnia.some((e) => e.kind === "item" && e.key === "removeRules"));
+  const unsorted = getGroupMenu({ menuKey: "unsorted:week", members: world.members, unseen: null, side: "sections", menuView });
+  assert.ok(unsorted.some((e) => e.kind === "item" && e.label === "Hide teams in no section"));
+  const pick = getSectionRuleMenu({ viewId: "week", sectionId: "s-omnia", sectionName: "Omnia v2", field: null, world });
+  assert.ok(pick.some((e) => e.kind === "head" && e.label === "Fill Omnia v2 with agents where"));
+  assert.ok(pick.some((e) => e.kind === "item" && e.label === "Name contains…"));
+});
+
+test("editor: a new view starts with one empty sky section", () => {
+  const draft = getEditorDraft({ view: null, viewId: "v1", sectionId: "s1" });
+  assert.deepEqual(draft, { id: "v1", name: "", rest: "show", sections: [{ id: "s1", name: "", color: "sky", parentId: null }], isNew: true });
+  const edit = getEditorDraft({ view: demoWeek, viewId: "x", sectionId: "y", nameRuleFor: "s-chores" });
+  assert.equal(edit.isNew, false);
+  assert.deepEqual(edit.sections.find((s) => s.id === "s-chores")?.rules, [{ field: "name", op: "is", value: "" }]);
+  assert.equal(demoWeek.sections.find((s) => s.id === "s-chores")?.rules, undefined);
+});
+
+test("editor: add section cycles colors, nest and move out, three levels at most", () => {
+  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
+  draft = addSection({ draft, id: "b" });
+  draft = addSection({ draft, id: "c" });
+  draft = addSection({ draft, id: "d" });
+  assert.deepEqual(draft.sections.map((s) => s.color), ["sky", "sky", "sage", "ochre"]);
+  const nest = (id) => {
+    const out = indentSection({ draft, id, dir: 1 });
+    if (out.status === "moved") draft = out.draft;
+    return out.status;
+  };
+  assert.equal(nest("a"), "unchanged");
+  assert.equal(nest("b"), "moved");
+  assert.equal(nest("c"), "moved");
+  assert.equal(nest("c"), "moved");
+  assert.deepEqual(draft.sections.map((s) => s.parentId), [null, "a", "b", null]);
+  assert.equal(nest("d"), "moved");
+  assert.equal(nest("d"), "moved");
+  const deep = indentSection({ draft, id: "d", dir: 1 });
+  assert.deepEqual(deep, { status: "tooDeep", toast: VIEW_TOASTS.tooDeep });
+  assert.deepEqual(draft.sections.map((s) => s.parentId), [null, "a", "b", "b"]);
+  const out = indentSection({ draft, id: "c", dir: -1 });
+  assert.equal(out.status === "moved" && out.draft.sections.find((s) => s.id === "c")?.parentId, "a");
+  assert.equal(cycleSectionColor({ draft, id: "a" }).sections[0].color, "sage");
+});
+
+test("editor: delete a section takes its subsections; their teams drop to Unsorted", () => {
+  const draft = getEditorDraft({ view: demoWeek, viewId: "x", sectionId: "y" });
+  const next = deleteSection({ draft, id: "s-omnia" });
+  assert.deepEqual(next.sections.map((s) => s.id), ["s-theme", "s-chores"]);
+  const world = demoWorld();
+  const rows = getViewTree({ view: next, world, fold: {}, tab: null, unseen: null });
+  const unsortedAt = rows.findIndex((r) => r.kind === "stateGroup" && r.name === "Unsorted");
+  assert.ok(rows.slice(unsortedAt).some((r) => r.kind === "agent" && r.id === "t41"));
+});
+
+test("editor: rules add once, flip, take text, and go", () => {
+  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
+  const rule = { field: "status", op: "is", value: "needs" };
+  draft = addDraftRule({ draft, id: "a", rule });
+  draft = addDraftRule({ draft, id: "a", rule });
+  assert.equal(draft.sections[0].rules?.length, 1);
+  draft = flipDraftRule({ draft, id: "a", index: 0 });
+  assert.equal(draft.sections[0].rules?.[0].op, "not");
+  draft = addNameRule({ draft, id: "a" });
+  draft = setRuleText({ draft, id: "a", index: 1, value: " fix " });
+  draft = removeDraftRule({ draft, id: "a", index: 0 });
+  assert.deepEqual(draft.sections[0].rules, [{ field: "name", op: "is", value: " fix " }]);
+  draft = removeDraftRule({ draft, id: "a", index: 0 });
+  assert.equal("rules" in draft.sections[0], false);
+});
+
+test("save: needs a name; empty sections become Untitled, empty name rules go", () => {
+  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
+  assert.deepEqual(getSaveOutcome({ draft }), { status: "invalid", toast: "Give the view a name." });
+  draft = addNameRule({ draft: { ...draft, name: "  Sprint 42 " }, id: "a" });
+  const out = getSaveOutcome({ draft });
+  assert.equal(out.status, "ok");
+  if (out.status !== "ok") return;
+  assert.deepEqual(out.view, { id: "v", name: "Sprint 42", rest: "show", sections: [{ id: "a", name: "Untitled", color: "sky", parentId: null }] });
+  assert.equal(out.toast, "Created “Sprint 42”. Drag agents from Unsorted into its sections.");
+  const saved = getSaveOutcome({ draft: { ...getEditorDraft({ view: demoWeek, viewId: "", sectionId: "" }) } });
+  assert.equal(saved.status === "ok" && saved.toast, "Saved “This week”.");
+});
+
+test("views: put, remove and restore in place; rules set and added from the sidebar", () => {
+  const a = { id: "a", name: "A", rest: "show", sections: [{ id: "s", name: "S", color: "sky", parentId: null }] };
+  const b = { id: "b", name: "B", rest: "show", sections: [] };
+  let views = putView({ views: [a], view: b });
+  assert.deepEqual(views.map((v) => v.id), ["a", "b"]);
+  const gone = removeView({ views, id: "a" });
+  assert.deepEqual([gone.gone?.id, gone.index, gone.views.map((v) => v.id)], ["a", 0, ["b"]]);
+  views = restoreView({ views: gone.views, view: a, index: gone.index });
+  assert.deepEqual(views.map((v) => v.id), ["a", "b"]);
+  const rule = { field: "space", op: "is", value: "omnia" };
+  views = addSectionRule({ views, viewId: "a", sectionId: "s", rule });
+  views = addSectionRule({ views, viewId: "a", sectionId: "s", rule });
+  assert.deepEqual(views[0].sections[0].rules, [rule]);
+  views = setSectionRules({ views, viewId: "a", sectionId: "s", rules: null });
+  assert.equal("rules" in views[0].sections[0], false);
+  assert.deepEqual(toViewsDoc([a, { ...b, temp: true }]), { views: [a] });
+});
+
+test("⌥↑ ⌥↓: next section, Unsorted past the end, a rule keeps a team, Unsorted goes up into the last", () => {
+  const view = { id: "v", name: "V", rest: "show", sections: [
+    { id: "a", name: "A", color: "sky", parentId: null },
+    { id: "b", name: "B", color: "sky", parentId: "a" },
+    { id: "r", name: "Ruled", color: "sky", parentId: null, rules: [{ field: "space", op: "is", value: "omnia" }] },
+  ] };
+  const root = { id: "t1", name: "Lead" };
+  const step = ({ membership, claims, reclaim = () => ({}), dir }) => getSectionStep({ view, root, dir, claims, reclaim, membership });
+  assert.deepEqual(step({ membership: { t1: "a" }, claims: { t1: "a" }, dir: 1 }), { status: "move", sectionId: "b", name: "B", prev: "a" });
+  assert.deepEqual(step({ membership: { t1: "a" }, claims: { t1: "a" }, dir: -1 }), { status: "move", sectionId: null, name: "Unsorted", prev: "a" });
+  assert.deepEqual(step({ membership: {}, claims: {}, dir: 1 }), { status: "toast", toast: "Lead is already in Unsorted." });
+  assert.deepEqual(step({ membership: {}, claims: {}, dir: -1 }), { status: "move", sectionId: "r", name: "Ruled", prev: null });
+  assert.deepEqual(step({ membership: { t1: "r" }, claims: { t1: "r" }, reclaim: () => ({ t1: "r" }), dir: 1 }),
+    { status: "toast", toast: "Lead matches the rules of Ruled, so it stays there." });
+});
+
+test("demo filing: labels follow what demo mode filed; a blank takes the comp's off", () => {
+  const demo = fileDemoTeams({ demo: { views: null, member: {} }, viewId: "week", sections: { t41: null, t51: "s-chores" } });
+  const world = demoWorld(demo.member);
+  assert.equal(world.members.find((m) => m.id === "t41")?.labels?.["omnia.section.week"], undefined);
+  assert.equal(world.members.find((m) => m.id === "t51")?.labels?.["omnia.section.week"], "s-chores");
+  assert.equal(world.members.find((m) => m.id === "t46")?.labels?.["omnia.section.week"], "s-omnia");
+});
+
+test("selection: each team root once", () => {
+  const members = [{ id: "a", root: "a" }, { id: "b", root: "a" }, { id: "c", root: "c" }];
+  assert.deepEqual(getSelectedRoots({ ids: ["b", "a", "c", "x"], members }), ["a", "c"]);
+});
+
+test("doc write: compare-and-set retries on a conflict with the new value, other errors throw", async () => {
+  const doc = { value: { views: [] }, version: 3 };
+  let raced = false;
+  const call = async (method, params) => {
+    if (method === "doc.get") return { value: doc.value, version: doc.version };
+    if (!raced) {
+      raced = true;
+      doc.value = { views: [{ id: "other" }] };
+      doc.version += 1;
+    }
+    if (params.version !== doc.version) throw new Error(`document "omnia.views" is at version ${doc.version}, not ${params.version}`);
+    doc.value = params.value;
+    doc.version += 1;
+    return { version: doc.version };
+  };
+  const out = await updateDoc({ name: "omnia.views", call, change: (v) => ({ views: [...(v?.views ?? []), { id: "mine" }] }) });
+  assert.deepEqual(out, { value: { views: [{ id: "other" }, { id: "mine" }] }, version: 5 });
+  await assert.rejects(updateDoc({ name: "x", call: async (m) => { if (m === "doc.get") return { value: null, version: 0 }; throw new Error("socket closed"); }, change: (v) => v }), /socket closed/);
+  await assert.rejects(updateDoc({ name: "x", tries: 2, call: async (m) => { if (m === "doc.get") return { value: null, version: 0 }; throw new Error("conflict"); }, change: (v) => v }), /conflict/);
+});

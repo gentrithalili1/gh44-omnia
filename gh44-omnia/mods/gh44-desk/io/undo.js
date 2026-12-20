@@ -8,6 +8,7 @@ import { dismissToast } from "./toasts.js";
 import { restoreSnapshot, restoreDemo } from "./diff.js";
 import { queueRowAction } from "./rowActions.js";
 import { restoreReviewComments } from "./review.js";
+import { runViewUndo } from "./views.js";
 
 // Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
 /** @param {any} comments */
@@ -42,6 +43,10 @@ export const runUndo = (action) => {
     // Slice 2.5: a row action's Undo is another row action (rename back, resume, reopen), run by the tab row.
     case "rowAct":
       queueRowAction(/** @type {any} */ (action.action));
+      return;
+    // Slice 2.8: custom views put back what a delete, a rule change or a move changed (io/views.js).
+    case "view":
+      runViewUndo(action.op);
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

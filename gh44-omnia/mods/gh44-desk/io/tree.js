@@ -5,7 +5,8 @@ import { readStore, writeStore } from "./shared.js";
 import { readWorld } from "./live.js";
 import { showToast } from "./toasts.js";
 import { readSelection as cleanSelection, getSectionMove, getSelMove, getPinAll, NO_SELECTION } from "../model/treeNav.js";
-import { queueRowAction } from "./rowActions.js";
+import { queueRowAction, openRowMenu } from "./rowActions.js";
+import { readViewIds, stepTeamSection } from "./views.js";
 
 /** @typedef {import("../model/treeNav.js").TreeSelection} TreeSelection */
 
@@ -41,11 +42,11 @@ export const askTreeFocus = ({ key = null, isMenu = false } = {}) => writeStore(
 /** @param {string} id */
 export const revealRow = (id) => writeStore({ name: "treeReveal", value: { id, at: Date.now() } });
 
-// ⌥↑ ⌥↓ on a row (desk.js moveBetweenSections). Until custom views (2.8) it only explains; 2.8
-// moves the team of `id` one section in `dir` (-1 up, 1 down).
-/** @param {{ id: string, dir: number }} _move */
-export const moveTeamSection = (_move) => {
-  const move = getSectionMove({ side: String(readStore("side")), lens: String(readStore("lens")) });
+// ⌥↑ ⌥↓ on a row (desk.js moveBetweenSections): in a custom view the team of `id` moves one section
+// in `dir` (-1 up, 1 down; io/views.js); elsewhere a toast explains, Merged does nothing.
+/** @param {{ id: string, dir: number }} move */
+export const moveTeamSection = ({ id, dir }) => {
+  const move = getSectionMove({ side: String(readStore("side")), lens: String(readStore("lens")), viewIds: readViewIds() });
   switch (move.kind) {
     case "none":
       return;
@@ -53,16 +54,16 @@ export const moveTeamSection = (_move) => {
       showToast({ text: move.text });
       return;
     case "move":
-      // 2.8 moves the team a section here.
+      void stepTeamSection({ id, dir: dir > 0 ? 1 : -1 });
       return;
     default:
       throw new Error(`unknown section move ${JSON.stringify(move)}`);
   }
 };
 
-// The selection bar's buttons (desk.js selAction).
-/** @param {"move" | "pin" | "close" | "clear"} act */
-export const runSelAction = (act) => {
+// The selection bar's buttons (desk.js selAction). spot: under Move, where its menu opens.
+/** @param {"move" | "pin" | "close" | "clear"} act @param {{ spot?: { x: number, y: number } | null }} [params] */
+export const runSelAction = (act, { spot = null } = {}) => {
   const { ids } = readSelection();
   switch (act) {
     case "clear":
@@ -76,8 +77,9 @@ export const runSelAction = (act) => {
       if (ids.length) queueRowAction({ kind: "close", ids });
       return;
     case "move": {
-      const move = getSelMove({});
+      const move = getSelMove({ viewIds: readViewIds() });
       if (move.kind === "toast") showToast({ text: move.text });
+      else openRowMenu({ menuKey: "selmove:", spot });
       return;
     }
     default:

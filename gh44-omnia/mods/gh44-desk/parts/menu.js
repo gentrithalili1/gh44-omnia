@@ -111,6 +111,9 @@ const handlePick = ({ view, entry, cx }) => {
       return;
     // Slice 2.7: the filter picker's second step opens where this one was.
     case "ruleField":
+    // Slice 2.8: a section's rule picker and the filter picker of New view from a filter open here too.
+    case "sectionRulePick":
+    case "filterView":
       queueRowAction({ ...action, spot: menu.spot });
       return;
     default:

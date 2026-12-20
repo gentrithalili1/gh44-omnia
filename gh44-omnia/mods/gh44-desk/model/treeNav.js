@@ -9,9 +9,9 @@ import { isMerged, LENS } from "./sidebar.js";
 
 // The row kinds the keyboard lands on (desk.js TREE_ITEMS: .sec-t, .grp-h, .row, .closed-row,
 // .start-row). Search's "n agents match" and its Agents and Terminals heads are not buttons.
-export const TREE_KINDS = ["section", "machine", "space", "worktree", "group", "stateGroup", "agent", "terminal", "closed", "start"];
+export const TREE_KINDS = ["section", "machine", "space", "worktree", "group", "stateGroup", "agent", "terminal", "closed", "start", "viewSection", "rest"];
 // Heads a ← climbs to (desk.js: ".grp-h, .sec-t").
-const HEAD_KINDS = ["section", "machine", "group", "stateGroup"];
+const HEAD_KINDS = ["section", "machine", "group", "stateGroup", "viewSection"];
 // Type-ahead forgets what was typed after this long (desk.js typeTimer).
 export const TYPE_AHEAD_MS = 700;
 // The selection bar shows from this many selected agents (desk.js renderSelBar).
@@ -53,8 +53,10 @@ export const getRowName = (r) => {
     case "stateGroup":
     case "terminal":
     case "closed":
+    case "viewSection":
       return r.name.toLowerCase();
     case "start":
+    case "rest":
       return r.text.toLowerCase();
     case "empty":
     case "resultHead":
@@ -140,6 +142,11 @@ export const getLeftMove = ({ rows, key }) => {
     const space = above.find((r) => r.kind === "space" && r.space === row.space);
     if (space) return { kind: "go", key: space.key };
   }
+  // A nested section climbs to the section it sits in (slice 2.8).
+  if (row.kind === "viewSection" && row.depth > 0) {
+    const parent = above.find((r) => r.kind === "viewSection" && r.depth < row.depth);
+    if (parent) return { kind: "go", key: parent.key };
+  }
   const head = above.find((r) => HEAD_KINDS.includes(r.kind));
   return head ? { kind: "go", key: head.key } : { kind: "none" };
 };
@@ -216,12 +223,12 @@ export const getPinAll = ({ ids, members }) => {
   return ids.some((id) => !byId.get(id)?.isPinned);
 };
 
-// The custom views a lens can be (2.8 fills these in); the built-in lenses are not views.
+// The custom views a lens can be; the built-in lenses are not views.
 /** @param {string} lens */
 const isCustomLens = (lens) => lens !== LENS.spaces && lens !== LENS.status;
 
-// ⌥↑ ⌥↓ on a row (desk.js moveBetweenSections) before custom views exist: Merged does nothing;
-// By space and By status explain where teams move. 2.8 adds the move inside a custom view.
+// ⌥↑ ⌥↓ on a row (desk.js moveBetweenSections): Merged does nothing; By space and By status
+// explain where teams move; a custom view moves the team (io/tree.js, model/views.js getSectionStep).
 /** @param {{ side: string, lens: string, viewIds?: string[] }} params @returns {{ kind: "none" } | { kind: "toast", text: string } | { kind: "move" }} */
 export const getSectionMove = ({ side, lens, viewIds = [] }) => {
   if (isMerged(side)) return { kind: "none" };
@@ -229,7 +236,7 @@ export const getSectionMove = ({ side, lens, viewIds = [] }) => {
   return { kind: "move" };
 };
 
-// Move on the selection bar (desk.js selAction move) before custom views exist.
+// Move on the selection bar (desk.js selAction move): a menu of sections, or a toast with no view.
 /** @param {{ viewIds?: string[] }} params @returns {{ kind: "toast", text: string } | { kind: "menu" }} */
 export const getSelMove = ({ viewIds = [] }) => (viewIds.length === 0 ? { kind: "toast", text: TREE_COPY.noView } : { kind: "menu" });
 

@@ -1,0 +1,512 @@
+// Pure, so tests/ can load it.
+// Custom views (slice 2.8, 04 V1; desk.js treeView, openViewEditor, saveView, deleteView, indent,
+// fileInto, moveBetweenSections, addRule): the views in the hc doc omnia.views, a team's section in
+// a view as the omnia.section.<view> label on its root, the view editor's draft and its edits, and
+// moving teams between sections. Every function returns new values; inputs are never changed.
+import { readRules, getSectionOrder, getClaims, isSameRule, ruleText } from "./rules.js";
+import { readAgentViews } from "../lib/agents/views.js";
+
+/**
+ * @typedef {import("./rules.js").Rule} Rule
+ * @typedef {import("./rules.js").ViewSection} ViewSection
+ * @typedef {import("./rules.js").RuleWorld} RuleWorld
+ * @typedef {"show" | "hide"} ViewRest
+ * @typedef {{ id: string, name: string, rest: ViewRest, temp?: boolean, sections: ViewSection[] }} DeskView
+ * @typedef {DeskView & { isNew: boolean }} ViewDraft
+ */
+
+// desk.js SECTION_COLORS: a new section's color in turn, and what the color button cycles through.
+export const SECTION_COLORS = ["seafoam", "sky", "sage", "ochre", "clay", "rose"];
+// Sections nest three levels deep (a section, its subsection, and theirs).
+export const MAX_SECTION_DEPTH = 3;
+export const SECTION_LABEL_PREFIX = "omnia.section.";
+export const REST = { show: "show", hide: "hide" };
+// gh44-agents' sections are colored with theme ansi names: the nearest Desk hue.
+const ANSI_HUE = { ansi1: "clay", ansi2: "sage", ansi3: "ochre", ansi4: "sky", ansi5: "rose", ansi6: "seafoam" };
+const HUES = [...SECTION_COLORS, "lavender", "red"];
+// A doc write retries this often when another writer got there first.
+export const DOC_WRITE_TRIES = 4;
+
+// Copy from comps/b/desk.js, verbatim.
+export const VIEW_COPY = {
+  newTitle: "New view",
+  editTitle: "Edit view",
+  sub: "Sections group agents your way. Leads bring their children.",
+  name: "Name",
+  namePlaceholder: "Sprint 42",
+  sections: "Sections",
+  sectionPlaceholder: "Section name",
+  addSection: "Add section",
+  rest: "Teams in no section",
+  restShow: "Show in Unsorted",
+  restHide: "Hide",
+  note: "Drag teams from the sidebar onto a section, or give it rules and matching teams join and leave on their own. A team shows once: where you dragged it, else in the first section that matches. Sections nest three levels deep.",
+  deleteView: "Delete view",
+  cancel: "Cancel",
+  create: "Create view",
+  save: "Save",
+  colorTip: "Change color",
+  /** @param {string} color */
+  colorLabel: (color) => `Color: ${color}`,
+  ruleAddLabel: "Add a rule to this section",
+  ruleAddTip: "Add a rule: matching teams join on their own",
+  indentLabel: "Nest under the section above",
+  indentTip: "Nest  ⌘]",
+  outdentLabel: "Move out a level",
+  outdentTip: "Move out  ⌘[",
+  deleteSection: "Delete section",
+  opTip: "Switch between is and is not",
+  nameContains: "name contains",
+  nameContainsLabel: "Name contains",
+  nameContainsItem: "Name contains…",
+  textPlaceholder: "text",
+  /** @param {string} rule */
+  removeRule: (rule) => `Remove rule ${rule}`,
+  untitled: "Untitled",
+  unsorted: "Unsorted",
+  /** @param {number} n */
+  otherTeams: (n) => `${n}${n > 1 ? " other teams" : " other team"}`,
+  show: "Show",
+  /** @param {string} said */
+  noMatch: (said) => `No team matches ${said} right now.`,
+  dragHere: "Drag agents here.",
+  nothingHere: "Nothing here right now.",
+  /** @param {{ name: string, said: string }} p */
+  fillsItself: ({ name, said }) => `${name} fills itself: ${said}`,
+  /** @param {string} said */
+  fillsLabel: (said) => `Fills itself: ${said}`,
+  /** @param {string} name */
+  fillHead: (name) => `Fill ${name || "this section"} with agents where`,
+  quickView: " · quick view",
+};
+
+// Toasts from comps/b/desk.js, verbatim.
+export const VIEW_TOASTS = {
+  needsName: "Give the view a name.",
+  /** @param {string} name */
+  created: (name) => `Created “${name}”. Drag agents from Unsorted into its sections.`,
+  /** @param {string} name */
+  saved: (name) => `Saved “${name}”.`,
+  /** @param {string} name */
+  deleted: (name) => `Deleted “${name}”. Agents keep running.`,
+  tooDeep: "Sections nest three levels deep.",
+  /** @param {{ section: string, rule: string }} p */
+  ruleAdded: ({ section, rule }) => `${section || "The section"} now fills itself: ${rule}.`,
+  /** @param {string} section */
+  rulesRemoved: (section) => `${section} no longer fills itself. Teams you dragged in stay.`,
+  /** @param {{ name: string, hasTeam: boolean, section: string }} p */
+  filed: ({ name, hasTeam, section }) => `Filed ${name}${hasTeam ? " and its team" : ""} under ${section}.`,
+  /** @param {{ name: string, section: string }} p */
+  moved: ({ name, section }) => `Moved ${name} to ${section}.`,
+  /** @param {{ n: number, section: string }} p */
+  movedMany: ({ n, section }) => `Moved ${n} teams to ${section}.`,
+  /** @param {string} name */
+  alreadyUnsorted: (name) => `${name} is already in Unsorted.`,
+  /** @param {{ name: string, section: string }} p */
+  stays: ({ name, section }) => `${name} matches the rules of ${section}, so it stays there.`,
+  /** @param {string} reason */
+  writeFailed: (reason) => `Could not save the views: ${reason}`,
+};
+
+/** @param {unknown} x @returns {x is Record<string, any>} */
+const isRecord = (x) => typeof x === "object" && x !== null;
+
+/** @param {unknown} x */
+const text = (x) => (typeof x === "string" ? x : "");
+
+/** @param {string} color */
+const toHue = (color) => (HUES.includes(color) ? color : ANSI_HUE[/** @type {keyof typeof ANSI_HUE} */ (color)] ?? SECTION_COLORS[1]);
+
+// Each section's depth, or null when its parents do not lead to the top (one is gone, or they loop).
+/** @param {ViewSection[]} sections @returns {Map<string, number | null>} */
+const getDepths = (sections) => {
+  const byId = new Map(sections.map((s) => [s.id, s]));
+  return new Map(sections.map((s) => {
+    const seen = new Set([s.id]);
+    let depth = 0;
+    for (let id = s.parentId; id !== null; id = byId.get(id)?.parentId ?? null) {
+      if (!byId.has(id) || seen.has(id)) return [s.id, null];
+      seen.add(id);
+      depth += 1;
+    }
+    return [s.id, depth];
+  }));
+};
+
+// A parent that is gone, a loop or a level too deep: the section goes to the top level.
+// Fixed from the top down, so a section under a fixed one keeps its parent.
+/** @param {ViewSection[]} sections @returns {ViewSection[]} */
+const withValidParents = (sections) => {
+  let list = sections;
+  for (let round = 0; round <= sections.length; round += 1) {
+    const depths = getDepths(list);
+    const bad = list.find((s) => {
+      const depth = depths.get(s.id);
+      return s.parentId !== null && (depth === null || depth === undefined || depth >= MAX_SECTION_DEPTH);
+    });
+    if (!bad) return list;
+    // A broken parent first: fixing it can mend what sits under it.
+    const broken = list.find((s) => s.parentId !== null && !list.some((p) => p.id === s.parentId)) ?? bad;
+    list = list.map((s) => (s.id === broken.id ? { ...s, parentId: null } : s));
+  }
+  return list;
+};
+
+/** @param {unknown} x @returns {ViewSection | null} */
+const readSection = (x) => {
+  if (!isRecord(x) || typeof x.id !== "string" || !x.id) return null;
+  const rules = readRules(x.rules);
+  return {
+    id: x.id, name: text(x.name), color: toHue(text(x.color)), parentId: text(x.parentId) || null,
+    ...(rules.length > 0 ? { rules } : {}),
+  };
+};
+
+/** @param {unknown} x @returns {DeskView | null} */
+const readView = (x) => {
+  if (!isRecord(x) || typeof x.id !== "string" || !x.id) return null;
+  const sections = (Array.isArray(x.sections) ? x.sections : []).map(readSection).filter((s) => s !== null);
+  return {
+    id: x.id, name: text(x.name), rest: x.rest === REST.hide ? "hide" : "show",
+    ...(x.temp === true ? { temp: true } : {}),
+    sections: withValidParents(/** @type {ViewSection[]} */ (sections)),
+  };
+};
+
+// The views a doc or store holds ({ views: [...] } or the array); anything malformed is dropped,
+// and an id met twice keeps its first view.
+/** @param {unknown} raw @returns {DeskView[]} */
+export const readViews = (raw) => {
+  const list = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.views) ? raw.views : [];
+  const seen = new Set();
+  return list.map(readView).filter((v) => {
+    if (!v || seen.has(v.id)) return false;
+    seen.add(v.id);
+    return true;
+  });
+};
+
+// The doc's stored shape.
+/** @param {DeskView[]} views */
+export const toViewsDoc = (views) => ({ views: views.filter((v) => !v.temp) });
+
+// omnia.views is seeded once from gh44-agents' shared("agents.views") (its sections, names and
+// nesting; colors to the nearest hue).
+/** @param {unknown} shared @returns {DeskView[]} */
+export const seedViews = (shared) => readViews(readAgentViews(shared).map((v) => ({ ...v, rest: "show" })));
+
+/** @param {{ views: DeskView[], id: string | null | undefined }} params */
+export const getView = ({ views, id }) => (id ? views.find((v) => v.id === id) ?? null : null);
+
+// The view the row menu's Move to section and the selection bar's Move use: the shown one, else the first.
+/** @param {{ views: DeskView[], lens: string }} params */
+export const getMoveView = ({ views, lens }) => getView({ views, id: lens }) ?? views[0] ?? null;
+
+// A team's section in each view (the omnia.section.<view> label on its root): root → section.
+/** @param {{ members: { id: string, root?: string, labels?: Record<string, string> }[], viewId: string }} params @returns {Record<string, string>} */
+export const getMembership = ({ members, viewId }) => Object.fromEntries(members
+  .filter((m) => (m.root ?? m.id) === m.id)
+  .map((m) => [m.id, m.labels?.[`${SECTION_LABEL_PREFIX}${viewId}`] ?? ""])
+  .filter(([, s]) => s));
+
+// The label that files a team (null: Unsorted, an empty value takes it off).
+/** @param {{ viewId: string, sectionId: string | null }} params @returns {Record<string, string>} */
+export const getSectionLabel = ({ viewId, sectionId }) => ({ [`${SECTION_LABEL_PREFIX}${viewId}`]: sectionId ?? "" });
+
+// Every team of a world as getClaims takes them: a root and every agent under it.
+/** @param {{ members: { id: string, root: string }[] }} world */
+export const getTeams = (world) => world.members.filter((m) => m.root === m.id)
+  .map((r) => ({ root: r.id, members: world.members.filter((m) => m.root === r.id) }));
+
+// A view's claims over the world (model/rules.js getClaims with the membership from labels).
+/** @param {{ view: DeskView, world: RuleWorld & { members: any[] }, unseen?: ReadonlySet<string> | null }} params */
+export const getViewClaims = ({ view, world, unseen = null }) => getClaims({
+  view, teams: getTeams(/** @type {any} */ (world)), membership: getMembership({ members: world.members, viewId: view.id }), world, unseen,
+});
+
+// "status is needs you, space is gh44-theme": a section's rules in words.
+/** @param {{ section: ViewSection, world: RuleWorld }} params */
+export const getRulesText = ({ section, world }) => (section.rules ?? []).map((rule) => ruleText({ rule, world })).join(", ");
+
+// ── The view editor's draft (desk.js openViewEditor, renderViewEditor, the data-ve-* handlers) ──
+
+/** @param {ViewDraft} draft @param {(sections: ViewSection[]) => ViewSection[]} change @returns {ViewDraft} */
+const withSections = (draft, change) => ({ ...draft, sections: change(draft.sections) });
+
+/** @param {ViewDraft} draft @param {string} id @param {(s: ViewSection) => ViewSection} change @returns {ViewDraft} */
+const withSection = (draft, id, change) => withSections(draft, (list) => list.map((s) => (s.id === id ? change(s) : s)));
+
+// A new view's draft: no name, one empty sky section (desk.js openViewEditor). nameRuleFor: open an
+// existing view with a new "name contains" rule on that section (the group menu's Name contains…).
+/**
+ * @param {{ view: DeskView | null, viewId: string, sectionId: string, nameRuleFor?: string | null }} params
+ * @returns {ViewDraft}
+ */
+export const getEditorDraft = ({ view, viewId, sectionId, nameRuleFor = null }) => {
+  /** @type {ViewDraft} */
+  const draft = view
+    ? { ...JSON.parse(JSON.stringify(view)), isNew: false }
+    : { id: viewId, name: "", rest: "show", sections: [{ id: sectionId, name: "", color: "sky", parentId: null }], isNew: true };
+  if (!nameRuleFor || !draft.sections.some((s) => s.id === nameRuleFor)) return draft;
+  return withSection(draft, nameRuleFor, (s) => ({ ...s, rules: [...(s.rules ?? []), { field: "name", op: "is", value: "" }] }));
+};
+
+/** @param {{ draft: ViewDraft, name: string }} params */
+export const setDraftName = ({ draft, name }) => ({ ...draft, name });
+
+/** @param {{ draft: ViewDraft, rest: ViewRest }} params */
+export const setDraftRest = ({ draft, rest }) => ({ ...draft, rest });
+
+/** @param {{ draft: ViewDraft, id: string, name: string }} params */
+export const setSectionName = ({ draft, id, name }) => withSection(draft, id, (s) => ({ ...s, name }));
+
+// + Add section: last, at the top level, the next color in turn.
+/** @param {{ draft: ViewDraft, id: string }} params @returns {ViewDraft} */
+export const addSection = ({ draft, id }) => withSections(draft, (list) => [
+  ...list, { id, name: "", color: SECTION_COLORS[list.length % SECTION_COLORS.length], parentId: null },
+]);
+
+// The trash: a section and everything nested in it go. Teams filed there drop to Unsorted, since
+// claims ignore a section the view no longer has.
+/** @param {{ draft: ViewDraft, id: string }} params @returns {ViewDraft} */
+export const deleteSection = ({ draft, id }) => {
+  const gone = new Set([id]);
+  let isGrown = true;
+  while (isGrown) {
+    isGrown = false;
+    for (const s of draft.sections) {
+      if (s.parentId && gone.has(s.parentId) && !gone.has(s.id)) {
+        gone.add(s.id);
+        isGrown = true;
+      }
+    }
+  }
+  return withSections(draft, (list) => list.filter((s) => !gone.has(s.id)));
+};
+
+// The color dot: the next of SECTION_COLORS.
+/** @param {{ draft: ViewDraft, id: string }} params */
+export const cycleSectionColor = ({ draft, id }) => withSection(draft, id, (s) => ({
+  ...s, color: SECTION_COLORS[(SECTION_COLORS.indexOf(s.color) + 1) % SECTION_COLORS.length],
+}));
+
+// How many levels a section takes with what is in it: 1 alone, 2 with subsections, ...
+/** @param {ViewSection[]} sections @param {string} id @returns {number} */
+const getLevels = (sections, id) => 1 + Math.max(0, ...sections.filter((s) => s.parentId === id).map((s) => getLevels(sections, s.id)));
+
+/**
+ * ⌘] nests a section under the section above at its level; ⌘[ moves it out a level (desk.js indent).
+ * Nesting past three levels (what is in it counted) refuses with the comp's toast.
+ * @param {{ draft: ViewDraft, id: string, dir: 1 | -1 }} params
+ * @returns {{ status: "moved", draft: ViewDraft } | { status: "unchanged" } | { status: "tooDeep", toast: string }}
+ */
+export const indentSection = ({ draft, id, dir }) => {
+  const order = getSectionOrder(draft);
+  const at = order.findIndex((x) => x.section.id === id);
+  if (at < 0) return { status: "unchanged" };
+  const me = order[at];
+  if (dir > 0) {
+    if (me.depth + getLevels(draft.sections, id) >= MAX_SECTION_DEPTH) return { status: "tooDeep", toast: VIEW_TOASTS.tooDeep };
+    for (let j = at - 1; j >= 0; j -= 1) {
+      if (order[j].depth === me.depth) {
+        const parentId = order[j].section.id;
+        return { status: "moved", draft: withSection(draft, id, (s) => ({ ...s, parentId })) };
+      }
+      if (order[j].depth < me.depth) break;
+    }
+    return { status: "unchanged" };
+  }
+  if (!me.section.parentId) return { status: "unchanged" };
+  const parent = draft.sections.find((s) => s.id === me.section.parentId);
+  return { status: "moved", draft: withSection(draft, id, (s) => ({ ...s, parentId: parent?.parentId ?? null })) };
+};
+
+// A rule picked for a section joins unless the same field and value is there.
+/** @param {{ draft: ViewDraft, id: string, rule: Rule }} params */
+export const addDraftRule = ({ draft, id, rule }) => withSection(draft, id, (s) => ((s.rules ?? []).some((r) => isSameRule(r, rule))
+  ? s
+  : { ...s, rules: [...(s.rules ?? []), rule] }));
+
+// A new "name contains" rule, its text typed next.
+/** @param {{ draft: ViewDraft, id: string }} params */
+export const addNameRule = ({ draft, id }) => withSection(draft, id, (s) => ({ ...s, rules: [...(s.rules ?? []), { field: "name", op: "is", value: "" }] }));
+
+/** @param {{ draft: ViewDraft, id: string, index: number }} params */
+export const removeDraftRule = ({ draft, id, index }) => withSection(draft, id, (s) => {
+  const rules = (s.rules ?? []).filter((_r, i) => i !== index);
+  const { rules: _old, ...rest } = s;
+  return rules.length > 0 ? { ...rest, rules } : rest;
+});
+
+// The rule's "status is" button flips it to "is not" and back.
+/** @param {{ draft: ViewDraft, id: string, index: number }} params */
+export const flipDraftRule = ({ draft, id, index }) => withSection(draft, id, (s) => ({
+  ...s, rules: (s.rules ?? []).map((r, i) => (i === index ? { ...r, op: r.op === "not" ? "is" : "not" } : r)),
+}));
+
+/** @param {{ draft: ViewDraft, id: string, index: number, value: string }} params */
+export const setRuleText = ({ draft, id, index, value }) => withSection(draft, id, (s) => ({
+  ...s, rules: (s.rules ?? []).map((r, i) => (i === index ? { ...r, value } : r)),
+}));
+
+/**
+ * Save or Create (desk.js saveView): a view needs a name; an unnamed section becomes Untitled and a
+ * "name contains" left empty matches nothing, so it goes.
+ * @param {{ draft: ViewDraft }} params
+ * @returns {{ status: "invalid", toast: string } | { status: "ok", view: DeskView, isNew: boolean, toast: string }}
+ */
+export const getSaveOutcome = ({ draft }) => {
+  const name = draft.name.trim();
+  if (!name) return { status: "invalid", toast: VIEW_TOASTS.needsName };
+  const sections = draft.sections.map((s) => {
+    const { rules: raw, ...rest } = s;
+    const rules = (raw ?? []).map((r) => ({ ...r, value: r.value.trim() })).filter((r) => r.field !== "name" || r.value);
+    return { ...rest, name: s.name.trim() || VIEW_COPY.untitled, ...(rules.length > 0 ? { rules } : {}) };
+  });
+  /** @type {DeskView} */
+  const view = { id: draft.id, name, rest: draft.rest, sections };
+  return { status: "ok", view, isNew: draft.isNew, toast: draft.isNew ? VIEW_TOASTS.created(name) : VIEW_TOASTS.saved(name) };
+};
+
+// The saved view replaces its old self, or goes last when new.
+/** @param {{ views: DeskView[], view: DeskView }} params @returns {DeskView[]} */
+export const putView = ({ views, view }) => (views.some((v) => v.id === view.id) ? views.map((v) => (v.id === view.id ? view : v)) : [...views, view]);
+
+// Delete view: it goes, with where it was for Undo.
+/** @param {{ views: DeskView[], id: string }} params @returns {{ views: DeskView[], gone: DeskView | null, index: number }} */
+export const removeView = ({ views, id }) => {
+  const index = views.findIndex((v) => v.id === id);
+  return { views: views.filter((v) => v.id !== id), gone: index >= 0 ? views[index] : null, index };
+};
+
+// Undo of Delete view: back where it was.
+/** @param {{ views: DeskView[], view: DeskView, index: number }} params @returns {DeskView[]} */
+export const restoreView = ({ views, view, index }) => {
+  const rest = views.filter((v) => v.id !== view.id);
+  return [...rest.slice(0, Math.max(0, index)), view, ...rest.slice(Math.max(0, index))];
+};
+
+// A section's rules set from the sidebar (Add a rule…, Remove the rule, their Undo); null takes them off.
+/** @param {{ views: DeskView[], viewId: string, sectionId: string, rules: Rule[] | null }} params @returns {DeskView[]} */
+export const setSectionRules = ({ views, viewId, sectionId, rules }) => views.map((v) => (v.id !== viewId ? v : {
+  ...v,
+  sections: v.sections.map((s) => {
+    if (s.id !== sectionId) return s;
+    const { rules: _old, ...rest } = s;
+    return rules && rules.length > 0 ? { ...rest, rules } : rest;
+  }),
+}));
+
+// Add a rule… from a section's menu: the rule joins unless it is there already.
+/** @param {{ views: DeskView[], viewId: string, sectionId: string, rule: Rule }} params */
+export const addSectionRule = ({ views, viewId, sectionId, rule }) => {
+  const section = getView({ views, id: viewId })?.sections.find((s) => s.id === sectionId);
+  const prev = section?.rules ?? [];
+  return setSectionRules({ views, viewId, sectionId, rules: prev.some((r) => isSameRule(r, rule)) ? prev : [...prev, rule] });
+};
+
+// Show or hide the teams in no section (the rest row's Show, Unsorted's Hide teams in no section).
+/** @param {{ views: DeskView[], viewId: string, rest: ViewRest }} params */
+export const setViewRest = ({ views, viewId, rest }) => views.map((v) => (v.id === viewId ? { ...v, rest } : v));
+
+// ── Moving teams (desk.js fileInto, moveBetweenSections) ──
+
+/**
+ * ⌥↑ ⌥↓ on a row: the team goes to the section above or below in the view's order, or to Unsorted
+ * past either end. A team in Unsorted goes up into the last section; down it is already there. A
+ * team a rule still claims cannot drop to Unsorted.
+ * @param {{ view: DeskView, root: { id: string, name: string }, dir: 1 | -1, claims: Record<string, string>,
+ *   reclaim: (membership: Record<string, string>) => Record<string, string>, membership: Record<string, string> }} params
+ * @returns {{ status: "toast", toast: string } | { status: "move", sectionId: string | null, name: string, prev: string | null }}
+ */
+export const getSectionStep = ({ view, root, dir, claims, reclaim, membership }) => {
+  const order = getSectionOrder(view).map((x) => x.section);
+  const at = order.findIndex((s) => s.id === claims[root.id]);
+  if (at < 0 && dir > 0) return { status: "toast", toast: VIEW_TOASTS.alreadyUnsorted(root.name) };
+  const next = at < 0 ? order[order.length - 1] ?? null : order[at + dir] ?? null;
+  const prev = membership[root.id] ?? null;
+  if (!next) {
+    const { [root.id]: _gone, ...without } = membership;
+    const still = reclaim(without)[root.id];
+    if (still) return { status: "toast", toast: VIEW_TOASTS.stays({ name: root.name, section: order.find((s) => s.id === still)?.name ?? "" }) };
+  }
+  return { status: "move", sectionId: next?.id ?? null, name: next?.name ?? VIEW_COPY.unsorted, prev };
+};
+
+// The top agents of a selection, each once (desk.js selAction move: rootOf).
+/** @param {{ ids: string[], members: { id: string, root: string }[] }} params */
+export const getSelectedRoots = ({ ids, members }) => [...new Set(ids.map((id) => members.find((m) => m.id === id)?.root).filter((r) => typeof r === "string"))];
+
+// ── The doc write (compare-and-set, spike C3) ──
+
+/**
+ * Change a doc and write it with its version; when another writer got there first (a conflict),
+ * read it again and redo the change, up to `tries` times. `call` is the JSON-RPC call (io/hc.js
+ * rpc), so tests pass a fake. Returns the written value and version.
+ * @param {{ name: string, change: (value: unknown) => unknown, call: (method: string, params: Record<string, unknown>) => Promise<any>, tries?: number }} params
+ * @returns {Promise<{ value: unknown, version: number }>}
+ */
+export const updateDoc = async ({ name, change, call, tries = DOC_WRITE_TRIES }) => {
+  /** @type {unknown} */
+  let last = null;
+  for (let i = 0; i < tries; i += 1) {
+    const read = await call("doc.get", { name });
+    const version = Number(read?.version ?? 0);
+    const value = change(read?.value ?? null);
+    try {
+      const written = await call("doc.set", { name, value, version });
+      return { value, version: Number(written?.version ?? version + 1) };
+    } catch (error) {
+      last = error;
+      if (!/conflict|is at version/i.test(String(error instanceof Error ? error.message : error))) throw error;
+    }
+  }
+  throw last instanceof Error ? last : new Error(`doc ${name}: too many conflicting writes`);
+};
+
+// ── Demo mode (omnia.desk.viewsDemo): the comp's views and sections, never hc ──
+
+/**
+ * @typedef {{ views: DeskView[] | null, member: Record<string, Record<string, string>> }} ViewsDemo
+ */
+
+/** @param {unknown} value @returns {ViewsDemo} */
+export const readViewsDemo = (value) => {
+  const v = isRecord(value) ? value : {};
+  return {
+    views: Array.isArray(v.views) ? readViews(v.views) : null,
+    member: isRecord(v.member) ? /** @type {Record<string, Record<string, string>>} */ (v.member) : {},
+  };
+};
+
+// The demo world with each root's omnia.section.<view> label: the comp's membership (desk-data.js),
+// then what demo mode filed since ("" takes a label off), so membership reads labels as live does.
+/**
+ * @param {{ input: import("./world.js").LiveInput, base: Record<string, Record<string, string>>, demo: unknown }} params
+ * @returns {import("./world.js").LiveInput}
+ */
+export const withDemoViews = ({ input, base, demo }) => {
+  const own = readViewsDemo(demo).member;
+  const viewIds = [...new Set([...Object.keys(base), ...Object.keys(own)])];
+  if (viewIds.length === 0) return input;
+  const terminals = input.terminals.map((t) => {
+    /** @type {Record<string, string>} */
+    const labels = {};
+    for (const viewId of viewIds) {
+      const mine = own[viewId] ?? {};
+      const sectionId = t.address in mine ? mine[t.address] : base[viewId]?.[t.address] ?? "";
+      if (sectionId) labels[`${SECTION_LABEL_PREFIX}${viewId}`] = sectionId;
+    }
+    return Object.keys(labels).length > 0 ? { ...t, labels: { ...(t.labels ?? {}), ...labels } } : t;
+  });
+  return { ...input, terminals };
+};
+
+// Demo filing: each root's section in a view ("" or null: Unsorted).
+/** @param {{ demo: unknown, viewId: string, sections: Record<string, string | null> }} params @returns {ViewsDemo} */
+export const fileDemoTeams = ({ demo, viewId, sections }) => {
+  const d = readViewsDemo(demo);
+  const mine = { ...(d.member[viewId] ?? {}) };
+  for (const [root, sectionId] of Object.entries(sections)) mine[root] = sectionId ?? "";
+  return { ...d, member: { ...d.member, [viewId]: mine } };
+};

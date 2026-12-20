@@ -7,6 +7,7 @@
 import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
 import {
   getRowMenu, getTermMenu, getGroupMenu, getMenuSize, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
+  getLensMenu, getSelMoveMenu, getSectionRuleMenu,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
@@ -23,6 +24,11 @@ import { setLabels, interrupt, keys, send } from "./hc.js";
 import { readClosed, reopenClosed } from "./closed.js";
 import * as tabsIo from "./tabs.js";
 import { addFilter } from "./search.js";
+import {
+  readViewList, readView, readMoveView, withClaims, setLens, openViewEditor, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
+  fileIntoWithUndo, moveTeamsWithUndo,
+} from "./views.js";
+import { getSelectedRoots, getMoveView } from "../model/views.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -58,7 +64,7 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
   switch (kind) {
     case "agent": {
       const member = getMember({ world, id: value });
-      return member ? getRowMenu({ member, members: world.members, side }) : [];
+      return member ? getRowMenu({ member, members: world.members, side, moveView: readMoveView() }) : [];
     }
     case "term": {
       const terminal = getDeskTerminals(readInput()).find((t) => t.id === value);
@@ -71,6 +77,24 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
     }
     case "filter":
       return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems() : getRuleValueItems({ field: value, world }));
+    // Slice 2.8: the view menu, a section's or Unsorted's menu, the selection bar's Move, a section's rule picker.
+    case "lens":
+      return getLensMenu({ lens: String(readStore("lens")), views: readViewList() });
+    case "section":
+    case "unsorted": {
+      const menuView = withClaims(readView(kind === "section" ? value.split("/")[0] : value));
+      return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, menuView });
+    }
+    case "selmove": {
+      const view = getMoveView({ views: readViewList(), lens: String(readStore("lens")) });
+      const ids = /** @type {{ ids?: string[] } | null} */ (readStore("sel"))?.ids ?? [];
+      return view ? getSelMoveMenu({ view, roots: getSelectedRoots({ ids, members: world.members }) }) : [];
+    }
+    case "secrule": {
+      const [viewId, sectionId, field = null] = value.split("/");
+      const section = readView(viewId)?.sections.find((s) => s.id === sectionId);
+      return section ? getSectionRuleMenu({ viewId, sectionId, sectionName: section.name, field, world }) : [];
+    }
     default:
       return [];
   }
@@ -196,7 +220,41 @@ export const runRowAction = async ({ action, cx }) => {
       return;
     // Slice 2.7: the search funnel's picker, step two at the same spot, then the chip.
     case "ruleField":
-      openRowMenu({ menuKey: `filter:${String(action.field)}`, spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      openRowMenu({
+        menuKey: typeof action.menuKey === "string" ? action.menuKey : `filter:${String(action.field)}`,
+        spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null),
+      });
+      return;
+    // Slice 2.8: custom views (io/views.js).
+    case "setLens":
+      setLens(String(action.lens));
+      return;
+    case "editView":
+      openViewEditor({ viewId: typeof action.viewId === "string" ? action.viewId : null, nameRuleFor: typeof action.nameRuleFor === "string" ? action.nameRuleFor : null });
+      return;
+    case "filterView":
+      startFilterView();
+      openRowMenu({ menuKey: "filter:pick", spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      return;
+    case "sectionRulePick":
+      openRowMenu({ menuKey: `secrule:${String(action.viewId)}/${String(action.sectionId)}`, spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      return;
+    case "addSectionRule": {
+      const [rule] = readRules([action.rule]);
+      if (rule) addRuleWithUndo({ viewId: String(action.viewId), sectionId: String(action.sectionId), rule });
+      return;
+    }
+    case "removeRules":
+      removeRulesWithUndo({ viewId: String(action.viewId), sectionId: String(action.sectionId) });
+      return;
+    case "setRest":
+      setRest({ viewId: String(action.viewId), rest: action.rest === "hide" ? "hide" : "show" });
+      return;
+    case "fileInto":
+      await fileIntoWithUndo({ id: String(action.id), viewId: String(action.viewId), sectionId: String(action.sectionId) });
+      return;
+    case "moveTeams":
+      await moveTeamsWithUndo({ ids: /** @type {string[]} */ (action.ids ?? []), viewId: String(action.viewId), sectionId: String(action.sectionId) });
       return;
     case "addFilter": {
       const [rule] = readRules([action.rule]);

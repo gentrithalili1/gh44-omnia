@@ -278,3 +278,49 @@ export const getRuleValueItems = ({ field, world }) => {
       return [];
   }
 };
+
+// ── Custom views (slice 2.8, 04 V1; desk.js claims, sectionOrder) ──
+
+/**
+ * A view's section: rules, when it has them, fill it by themselves.
+ * @typedef {{ id: string, name: string, color: string, parentId: string | null, rules?: Rule[] }} ViewSection
+ */
+
+// A view's sections top to bottom as the sidebar and the editor show them: each one, then what is
+// in it (desk.js sectionOrder). Sections whose parent is gone are not reached.
+/** @param {{ sections: ViewSection[] }} view @returns {{ section: ViewSection, depth: number }[]} */
+export const getSectionOrder = (view) => {
+  /** @param {string | null} parentId @param {number} depth @param {Set<string>} seen @returns {{ section: ViewSection, depth: number }[]} */
+  const walk = (parentId, depth, seen) => view.sections
+    .filter((s) => (s.parentId ?? null) === parentId && !seen.has(s.id))
+    .flatMap((section) => {
+      seen.add(section.id);
+      return [{ section, depth }, ...walk(section.id, depth + 1, seen)];
+    });
+  return walk(null, 0, new Set());
+};
+
+// Which section shows each team in a view (desk.js claims): a team you put in a section stays there;
+// otherwise the first section, top to bottom, whose rules match any of its agents takes it. A team
+// in no section is not in the result (Unsorted). membership: root id → section id (omnia.section.<view>).
+/**
+ * @param {{ view: { sections: ViewSection[] }, teams: { root: string, members: RuleMember[] }[], membership: Record<string, string>,
+ *   world: RuleWorld, unseen?: ReadonlySet<string> | null }} params
+ * @returns {Record<string, string>}
+ */
+export const getClaims = ({ view, teams, membership, world, unseen = null }) => {
+  const order = getSectionOrder(view).map((x) => x.section);
+  const known = new Set(order.map((s) => s.id));
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const team of teams) {
+    const kept = membership[team.root];
+    if (kept && known.has(kept)) {
+      out[team.root] = kept;
+      continue;
+    }
+    const hit = order.find((s) => (s.rules?.length ?? 0) > 0 && team.members.some((member) => matches({ member, rules: s.rules ?? [], world, unseen })));
+    if (hit) out[team.root] = hit.id;
+  }
+  return out;
+};

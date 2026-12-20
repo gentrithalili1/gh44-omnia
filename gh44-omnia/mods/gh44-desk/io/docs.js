@@ -4,6 +4,7 @@
 // under `herdr-app check`.
 import { exec, appHome, checking } from "herdr";
 import { rpc } from "./hc.js";
+import { updateDoc } from "../model/views.js";
 
 // A wait ends after this long even when nothing changed, so a waiter nobody needs goes soon.
 export const DOC_WAIT_MS = 30_000;
@@ -38,4 +39,12 @@ export const waitDoc = async ({ name, version, ms = DOC_WAIT_MS }) => {
     console.log(`gh44-desk: doc wait on ${name} failed: ${error}`);
     return "failed";
   }
+};
+
+// Change a doc with compare-and-set (doc.set with the version read), retrying when another writer
+// got there first (slice 2.8, model/views.js updateDoc). Returns the written value and version.
+/** @param {{ name: string, change: (value: unknown) => unknown }} params */
+export const writeDoc = async ({ name, change }) => {
+  if (checking()) return { value: null, version: 0 };
+  return updateDoc({ name, change, call: rpc });
 };

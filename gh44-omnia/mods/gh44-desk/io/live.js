@@ -7,6 +7,8 @@ import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
 import { withDemoMenu } from "../model/menus.js";
+import { withDemoViews } from "../model/views.js";
+import { DEMO_B } from "../model/demo.js";
 import { readStore } from "./shared.js";
 
 // gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
@@ -26,7 +28,8 @@ export const readInput = () => {
     const input = withDemoAnswers({ input: withDemoStarts({ input: getDemoInput({ now }), started: readStore("nwDemo") }), answers: /** @type {any} */ (readStore("answerDemo")) });
     // Questions and messages from clean mode play out there too (slice 4.2).
     const asked = withDemoAsks({ input, questions: /** @type {any} */ (readStore("questionDemo")), sends: /** @type {any} */ (readStore("sendDemo")), now });
-    return withDemoMenu({ input: asked, menu: readStore("menuDemo") });
+    // Slice 2.8: teams carry their sections as omnia.section.<view> labels, as live.
+    return withDemoViews({ input: withDemoMenu({ input: asked, menu: readStore("menuDemo") }), base: DEMO_B.membership, demo: readStore("viewsDemo") });
   }
   return {
     terminals: /** @type {any} */ (terminals() ?? []),
@@ -40,4 +43,12 @@ export const readInput = () => {
 };
 
 // Built fresh on every call: a render follows each change, and a dozen terminals cost nothing.
-export const readWorld = () => getDeskWorld(readInput());
+// Under `herdr-app check` the store never changes, so the demo world is built once: every part
+// reads it many times, and rebuilding it each time ran past check's time budget (slice 2.8).
+/** @type {import("../model/world.js").DeskWorld | null} */
+let checkWorld = null;
+export const readWorld = () => {
+  if (!checking()) return getDeskWorld(readInput());
+  checkWorld ??= getDeskWorld(readInput());
+  return checkWorld;
+};

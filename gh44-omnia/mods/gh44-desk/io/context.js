@@ -40,16 +40,23 @@ const runScript = async ({ script, args }) => {
   }
 };
 
-// Tokens in the agent's context, or null when unknown.
-/** @param {{ terminal: string, session?: string | null }} params @returns {Promise<number | null>} */
-export const readContextTokens = async ({ terminal, session = null }) => {
+// The agent's transcript path, or null (looked up again after TRANSCRIPT_FIND_MS). Clean mode
+// (slice 4.1, io/transcript.js) reads the same file.
+/** @param {{ terminal: string, session?: string | null }} params @returns {Promise<string | null>} */
+export const findTranscript = async ({ terminal, session = null }) => {
   if (checking() || !terminal || terminal.includes("/")) return null;
   const now = Date.now();
   const kept = found.get(terminal);
-  const path = kept && now - kept.foundAt < TRANSCRIPT_FIND_MS
-    ? kept.path
-    : (await runScript({ script: FIND_TRANSCRIPT, args: [terminal, session ?? ""] }))?.trim().split("\n")[0] || null;
-  if (!kept || now - kept.foundAt >= TRANSCRIPT_FIND_MS) found.set(terminal, { path, foundAt: now });
+  if (kept && now - kept.foundAt < TRANSCRIPT_FIND_MS) return kept.path;
+  const path = (await runScript({ script: FIND_TRANSCRIPT, args: [terminal, session ?? ""] }))?.trim().split("\n")[0] || null;
+  found.set(terminal, { path, foundAt: now });
+  return path;
+};
+
+// Tokens in the agent's context, or null when unknown.
+/** @param {{ terminal: string, session?: string | null }} params @returns {Promise<number | null>} */
+export const readContextTokens = async ({ terminal, session = null }) => {
+  const path = await findTranscript({ terminal, session });
   if (!path) return null;
   const tail = await runScript({ script: READ_TAIL, args: [path] });
   return tail === null ? null : getContextTokens(tail.split("\n"));

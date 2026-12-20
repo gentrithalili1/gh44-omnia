@@ -13,7 +13,7 @@
 import { run, checking, layout, focused, settings, terminals, shared, appHome, readTextFile, writeTextFile } from "herdr";
 import {
   getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown, getNestingDepth,
-  isAgentOnStage, getStageTerminal, HOST_ARG_MAX_DEPTH, NODE,
+  isAgentDrawn, getStageTerminal, HOST_ARG_MAX_DEPTH, NODE,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
@@ -27,6 +27,10 @@ import { readWorld, isDemo } from "./live.js";
 const PENDING_WRITE_MS = 1000;
 /** @type {{ key: string, at: number } | null} */
 let lastWrite = null;
+// The stage body's last select, so a layout() that still shows the terminal right after it is
+// not taken for the agent block still drawn (it would save the fallback agent, slice 4.1).
+/** @type {{ child: string, at: number } | null} */
+let lastBodySelect = null;
 
 /**
  * @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[], isRightOpen: boolean,
@@ -63,8 +67,8 @@ export const getWishKey = (wish) => {
   return `${getShapeKey({ canvas, isRightOpen: wish.isRightOpen })}|${JSON.stringify(getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }))}`;
 };
 
-// The stage shows its agent again (Grid, the empty desk or a shell tab → Stage or Focus): put the
-// tab's stage member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
+// The stage shows its agent again (Grid, the empty desk, a shell tab, the clean view or a diff →
+// its terminal): put the tab's stage member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
 // pane, io/stage.js); in demo mode, the real agent the stage showed before it hid (06 change 37).
 /** @param {{ wish: CanvasWish }} params */
 const refocusStage = ({ wish }) => {
@@ -125,13 +129,12 @@ export const syncCanvas = (_params = {}) => {
   if (key !== getShapeKey({ canvas: canvasNow, isRightOpen: isRightShown(current) })) {
     const now = Date.now();
     if (lastWrite?.key === key && now - lastWrite.at < PENDING_WRITE_MS) return;
-    // The stage's agent block goes (hidden island, or a shell tab's terminal in its place, slice 3.6).
-    const isAgentShownNow = isAgentOnStage(canvasNow);
-    const isAgentShown = isAgentOnStage(canvas);
-    // Only while the body shows the terminal: with a diff on it the window already shows a fallback,
-    // and the diff saved the stage's agent when it opened (06 change 103).
-    const isTermShownNow = (findNode(current, NODE.stageBody)?.active ?? NODE.term) === NODE.term;
-    if (isAgentShownNow && !isAgentShown && isTermShownNow) writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
+    // The stage's agent block goes (hidden island, a shell tab's terminal in its place, slice 3.6, or
+    // the body on the clean view or a diff, 4.1). Saved only while it is drawn: with a diff or the
+    // clean view showing, the window already reports a fallback (06 change 103).
+    const isAgentShownNow = isAgentDrawn(canvasNow);
+    const isAgentShown = isAgentDrawn(canvas);
+    if (isAgentShownNow && !isAgentShown) saveStageAgent({ now });
     // A shell tab's terminal that just came onto the stage takes the keyboard (live only; pane.focus
     // by terminal reaches a visible layout terminal block, 06 change 75).
     const shellTerm = getStageTerminal(canvas);
@@ -147,11 +150,27 @@ export const syncCanvas = (_params = {}) => {
     } });
     return;
   }
-  // Same shape: only the stacks move (the stage body, Grid's terminal or clean per member).
+  // Same shape: only the stacks move (the stage body, Grid's terminal or clean per member). The
+  // stage body leaving the terminal hides the agent block, coming back draws it (slice 4.1).
+  const now = Date.now();
+  const isAgentShownNow = isAgentDrawn(canvasNow);
+  const isAgentShown = isAgentDrawn(canvas);
+  if (isAgentShownNow && !isAgentShown) saveStageAgent({ now });
   for (const { stack, child } of getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes })) {
     const node = findNode(current, stack);
     // A stack read back without `active` shows its first child.
     const activeNow = node?.active ?? node?.children?.[0]?.id ?? null;
-    if (activeNow !== child) run("layout.select", { stack, child });
+    if (activeNow === child) continue;
+    run("layout.select", { stack, child });
+    if (stack === NODE.stageBody) lastBodySelect = { child, at: now };
   }
+  if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
+};
+
+// Keep the agent the stage's block shows before it goes, for demo mode's way back (06 change 37).
+// Not right after a stage body select: layout() may still show the terminal there.
+/** @param {{ now: number }} params */
+const saveStageAgent = ({ now }) => {
+  if (lastBodySelect && lastBodySelect.child !== NODE.term && now - lastBodySelect.at < PENDING_WRITE_MS) return;
+  writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
 };

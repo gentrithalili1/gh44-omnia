@@ -325,6 +325,13 @@ export const isAgentOnStage = (canvas) => {
   return Boolean(island) && island.hidden !== true && findNode(island, NODE.term)?.content?.agent === AGENT_CONTENT.agent;
 };
 
+// The stage's agent block is drawn: on the stage (above) and the stage body showing the terminal,
+// not the clean view or a diff (slice 4.1). A stage body read back without `active` shows its
+// first child, the terminal. While it is not drawn the window reports a fallback agent (06 change 103).
+/** @param {any} canvas @returns {boolean} */
+export const isAgentDrawn = (canvas) => isAgentOnStage(canvas)
+  && (findNode(canvas, NODE.stageBody)?.active ?? NODE.term) === NODE.term;
+
 // The live terminal a shell tab shows on the stage, else null (demo shells draw a part).
 /** @param {any} canvas @returns {string | null} */
 export const getStageTerminal = (canvas) => {

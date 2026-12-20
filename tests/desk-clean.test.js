@@ -1,0 +1,140 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  getTranscriptEntries, getCleanBlocks, getWorkingLine, parseChildReport, getInlineRuns, getReplyParts, getRunWords,
+  getTranscriptStep, getModeToggle, getMemberMode, MAX_BLOCKS,
+} from "../gh44-omnia/mods/gh44-desk/model/clean.js";
+import { DEMO_SHARED } from "../gh44-omnia/mods/gh44-desk/model/demoData.js";
+
+// Claude Code 2.1.353 transcript lines in their real shapes (keys, meta, sidechain, tool results,
+// hc-wrapped messages, slash commands), with made-up text.
+const LINES = readFileSync(new URL("./fixtures/desk-clean/transcript.jsonl", import.meta.url), "utf8").split("\n").filter(Boolean);
+
+test("transcript entries: string prompts, not tool results, meta or Claude Code's own notes", () => {
+  const entries = getTranscriptEntries(LINES);
+  const users = entries.filter((e) => e.k === "user").map((e) => e.text);
+  assert.deepEqual(users, [
+    "Spike clean mode: render the transcript in a mod pane",
+    "Lead here: keep the reports short.",
+    "/clear",
+    "Look at this layout\n[Image #1]",
+  ]);
+});
+
+test("transcript entries: assistant text, not tool_use, thinking or sidechains", () => {
+  const says = getTranscriptEntries(LINES).filter((e) => e.k === "say").map((e) => e.text);
+  assert.equal(says.length, 2);
+  assert.equal(says[0], "I'll read the session id from the `revive.session` label first.");
+  assert.match(says[1], /^\*\*1 · audit\*\* is done/);
+});
+
+test("transcript entries: child reports, wrapped in <hc> or plain, are reports", () => {
+  const reports = getTranscriptEntries(LINES).filter((e) => e.k === "report").map((e) => e.text);
+  assert.equal(reports.length, 2);
+  assert.match(reports[0], /^\[omnia\] child audit \(t42\) done/);
+  assert.match(reports[1], /needs-permission/);
+});
+
+test("transcript entries: a bad line or an api-request blob is skipped", () => {
+  assert.deepEqual(getTranscriptEntries(["{not json", JSON.stringify({ type: "api-request-blob", message: { role: "user", content: "x" } })]), []);
+});
+
+test("parseChildReport: name, address, state and result", () => {
+  assert.deepEqual(parseChildReport("[omnia] child audit (t42) done: written,\n  253 lines.</hc>"), {
+    name: "audit", address: "t42", state: "done", word: "done", result: "written, 253 lines.",
+  });
+  assert.equal(parseChildReport("[omnia] child x (mini/t9z) needs-permission: run it")?.state, "needs");
+  assert.equal(parseChildReport("[omnia] child x (t9) blocked")?.result, "");
+  assert.equal(parseChildReport("hello"), null);
+});
+
+test("blocks: prompts, replies and reports in order, reports named by label", () => {
+  const blocks = getCleanBlocks({ entries: getTranscriptEntries(LINES), state: "done", labels: { t42: "1 · audit" } });
+  assert.deepEqual(blocks.map((b) => b.kind), ["prompt", "reply", "report", "prompt", "prompt", "prompt", "reply", "report"]);
+  const report = blocks[2];
+  assert.equal(report.kind, "report");
+  assert.equal(report.kind === "report" && report.label, "1 · audit");
+  assert.equal(report.kind === "report" && report.word, "done");
+  const last = blocks[7];
+  assert.equal(last.kind === "report" && last.label, "clean-view");
+  assert.equal(last.kind === "report" && last.word, "needs permission");
+  assert.deepEqual(blocks[5].kind === "prompt" && blocks[5].lines, ["Look at this layout", "[Image #1]"]);
+});
+
+test("blocks: hiding reports (Settings › Child reports in clean mode)", () => {
+  const blocks = getCleanBlocks({ entries: getTranscriptEntries(LINES), state: "done", showReports: false });
+  assert.equal(blocks.some((b) => b.kind === "report"), false);
+});
+
+test("blocks: the working line follows the member's state", () => {
+  const entries = [{ k: "user", text: "go" }];
+  assert.deepEqual(getCleanBlocks({ entries, state: "working", wait: "6m" }).at(-1), { kind: "working", id: "working", state: "working", text: "Working · 6m" });
+  assert.deepEqual(getCleanBlocks({ entries, state: "quiet", wait: "12m" }).at(-1), { kind: "working", id: "working", state: "quiet", text: "Working, no output for 12m" });
+  assert.equal(getCleanBlocks({ entries, state: "needs", wait: "6m" }).at(-1)?.kind, "prompt");
+  assert.equal(getWorkingLine({ state: "working", wait: "" })?.text, "Working");
+  assert.equal(getWorkingLine({ state: "idle", wait: "1m" }), null);
+});
+
+test("blocks: the comp's demo sessions (tools, thinking, asks and status dropped)", () => {
+  const blocks = getCleanBlocks({ entries: DEMO_SHARED.sessions.t43, state: "needs" });
+  assert.deepEqual(blocks.map((b) => b.kind), ["prompt", "reply", "reply"]);
+  const lead = getCleanBlocks({ entries: DEMO_SHARED.sessions.t41, state: "working", wait: "4m", labels: { t42: "1 · audit" } });
+  assert.deepEqual(lead.map((b) => b.kind), ["prompt", "reply", "report", "reply", "working"]);
+});
+
+test("blocks: only the newest MAX_BLOCKS, with stable ids", () => {
+  const entries = Array.from({ length: MAX_BLOCKS + 5 }, (_, i) => ({ k: "say", text: `r${i}` }));
+  const blocks = getCleanBlocks({ entries, state: "idle" });
+  assert.equal(blocks.length, MAX_BLOCKS);
+  assert.equal(blocks[0].id, "b5");
+});
+
+test("inline runs: strong, em and code, code inside strong stays code", () => {
+  assert.deepEqual(getInlineRuns("run `readview.py` now"), [
+    { text: "run ", style: "plain" }, { text: "readview.py", style: "code" }, { text: " now", style: "plain" },
+  ]);
+  assert.deepEqual(getInlineRuns("**2 · clean-view**: *soon*"), [
+    { text: "2 · clean-view", style: "strong" }, { text: ": ", style: "plain" }, { text: "soon", style: "em" },
+  ]);
+  assert.deepEqual(getInlineRuns("**`x` done**"), [{ text: "x", style: "code" }, { text: " done", style: "strong" }]);
+  assert.deepEqual(getInlineRuns("a * b * c"), [{ text: "a * b * c", style: "plain" }]);
+});
+
+test("reply parts: paragraphs, lists, fences and headings", () => {
+  const parts = getReplyParts("## Plan\nFirst line\nsecond\n\n- one\n- `two`\n\n```js\nconst a = 1;\n\nb();\n```\nafter");
+  assert.deepEqual(parts.map((p) => p.kind), ["p", "list", "code", "p"]);
+  assert.deepEqual(parts[0].kind === "p" && parts[0].lines[0], [{ text: "Plan", style: "strong" }]);
+  assert.equal(parts[0].kind === "p" && parts[0].lines.length, 3);
+  assert.deepEqual(parts[1].kind === "list" && parts[1].items[1], [{ text: "two", style: "code" }]);
+  assert.deepEqual(parts[2].kind === "code" && parts[2].lines, ["const a = 1;", "", "b();"]);
+});
+
+test("run words: words keep style and the space after them", () => {
+  assert.deepEqual(getRunWords([{ text: "run ", style: "plain" }, { text: "a.py", style: "code" }, { text: ", ok", style: "plain" }]), [
+    { text: "run", style: "plain", isSpaced: true },
+    { text: "a.py", style: "code", isSpaced: false },
+    { text: ",", style: "plain", isSpaced: true },
+    { text: "ok", style: "plain", isSpaced: false },
+  ]);
+});
+
+test("transcript step: the first read starts 2 MB before the end, then from the offset", () => {
+  assert.deepEqual(getTranscriptStep({ size: 3_000_000, offset: null }), { from: 3_000_000 - 2_097_152, isFirst: true });
+  assert.deepEqual(getTranscriptStep({ size: 100, offset: null }), { from: 0, isFirst: true });
+  assert.deepEqual(getTranscriptStep({ size: 500, offset: 400 }), { from: 400, isFirst: false });
+  // A shorter file is a new one (a rewrite): read it again from its tail.
+  assert.deepEqual(getTranscriptStep({ size: 50, offset: 400 }), { from: 0, isFirst: true });
+  assert.equal(getTranscriptStep({ size: 400, offset: 400 }), null);
+});
+
+test("⌘\\ flips the stage member's mode on a team tab without a diff", () => {
+  const tab = { kind: "team", root: "t41", focus: "t43", diff: null };
+  assert.deepEqual(getModeToggle({ tab, modes: {} }), { id: "t43", mode: "clean" });
+  assert.deepEqual(getModeToggle({ tab, modes: { t43: "clean" } }), { id: "t43", mode: "term" });
+  assert.deepEqual(getModeToggle({ tab: { ...tab, focus: null }, modes: null }), { id: "t41", mode: "clean" });
+  assert.equal(getModeToggle({ tab: { ...tab, diff: { path: "a" } }, modes: {} }), null);
+  assert.equal(getModeToggle({ tab: { kind: "shell", term: "t80" }, modes: {} }), null);
+  assert.equal(getModeToggle({ tab: null, modes: {} }), null);
+  assert.equal(getMemberMode({ modes: { t1: "weird" }, id: "t1" }), "term");
+});

@@ -5,6 +5,7 @@ import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
   getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
   TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus, isAgentOnStage, getStageTerminal,
+  isAgentDrawn,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -82,6 +83,17 @@ test("the stage shows its agent on Stage and Focus, not in Grid or with no tab",
   assert.equal(isAgentOnStage(getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true })), false);
   assert.equal(isAgentOnStage(getCanvasTree({ tab: null, team: [], isRightOpen: true })), false);
   assert.equal(getStageTerminal(getCanvasTree({ tab: tab(), team, isRightOpen: true })), null);
+});
+
+test("the stage's agent block is drawn only while the stage body shows the terminal (slice 4.1)", () => {
+  assert.equal(isAgentDrawn(getCanvasTree({ tab: tab(), team, isRightOpen: true })), true);
+  assert.equal(isAgentDrawn(getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" })), false);
+  assert.equal(isAgentDrawn(getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "diff" })), false);
+  assert.equal(isAgentDrawn(getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true })), false);
+  // Read back from Herdr without `active`: the first child, the terminal.
+  const canvas = getCanvasTree({ tab: tab(), team, isRightOpen: true });
+  delete findNode(canvas, NODE.stageBody).active;
+  assert.equal(isAgentDrawn(canvas), true);
 });
 
 test("a lone agent has no tiles, and Focus shows the stage alone", () => {

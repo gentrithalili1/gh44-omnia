@@ -35,6 +35,7 @@ import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
 import { closeShownDiff } from "../io/diff.js";
 import { escapeComposer } from "../io/review.js";
+import { toggleStageMode } from "../io/mode.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -204,6 +205,10 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "cycleLayout":
       cycleActiveLayout();
+      return;
+    // Slice 4.1: ⌘\ flips the stage member between Terminal and Clean (io/mode.js).
+    case "toggleMode":
+      toggleStageMode();
       return;
     // Slice 3.3: team navigation (io/nav.js).
     case "memberPrev":

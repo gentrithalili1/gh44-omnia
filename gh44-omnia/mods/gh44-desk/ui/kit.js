@@ -230,13 +230,14 @@ export const switchControl = ({ id, ui, isOn, isDisabled = false, onChange = nul
 };
 
 // The field look every select and text input shares: 28px, radius md, border-subtle on bg, border
-// on hover, the focus line while focused. Put an Input (or a label) inside as children.
-/** @param {{ id: string, ui: Ui, children: any[], isFocused?: boolean, width?: number | null, onClick?: Handler | null }} params */
-export const field = ({ id, ui, children, isFocused = false, width = null, onClick = null }) => {
+// on hover, the focus line while focused, the blocked line while its value is missing or wrong. Put
+// an Input (or a label) inside as children.
+/** @param {{ id: string, ui: Ui, children: any[], isFocused?: boolean, isInvalid?: boolean, width?: number | null, onClick?: Handler | null }} params */
+export const field = ({ id, ui, children, isFocused = false, isInvalid = false, width = null, onClick = null }) => {
   const { tokens, c } = ui;
   const radius = tokens.radius.md;
   const isHover = isHovered({ ui, id });
-  const el = div().id(id).relative().flex_none().h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(c.hairline)
+  const el = div().id(id).relative().flex_none().h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(isInvalid ? c.blockedLine : c.hairline)
     .when(width !== null, (b) => b.w(width ?? 0))
     .child(fadeIn(div().id(`${id}-hover`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.border), { isIn: isHover && !isFocused, motion: ui.motion }))
     .child(fadeIn(div().id(`${id}-focus`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.focusLine), { isIn: isFocused, motion: ui.motion }))

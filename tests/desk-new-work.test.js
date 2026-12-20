@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeGroups, getTypeLabel, getMachineOptions, getOptionLabel,
-  fitChoice, getStartName, getHcName, getBranchName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
+  fitChoice, getStartName, getHcName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
   findStarted, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
-  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getSuggestedWorktree, getBranchPlaceholder, getLinkMatches,
+  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
   readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -257,17 +257,20 @@ test("a machine pick keeps a space there, else a new space; this computer keeps 
   assert.deepEqual(pickMachine({ world, choice: { ...choice, space: "sp3", machine: "mini" }, machine: "mini" }).space, "sp3");
 });
 
-test("a new worktree's branch: typed and cleaned, a ticket's, a PR's, else named from the words", () => {
+test("a new worktree's branch is typed and cleaned, never guessed: Start waits for it", () => {
   assert.equal(cleanBranch("  my new feature!! "), "my-new-feature");
   assert.equal(cleanBranch("feat/THU-12 fix"), "feat/THU-12-fix");
   assert.equal(cleanBranch("/-x-/"), "x");
-  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448 created by", isChild: false }), "THU-5448");
-  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448", isChild: true }), "thu-5448");
-  assert.equal(getSuggestedWorktree({ text: "Fix the login", isChild: false }), "");
-  assert.equal(getBranchPlaceholder({ text: "Fix the login redirect", repo: "auto", isChild: false }), "fix-the-login-redirect");
-  assert.equal(getBranchPlaceholder({ text: "https://github.com/o/web/pull/51", repo: "web", isChild: false }), "PR #51's branch");
-  assert.equal(getBranchPlaceholder({ text: "https://github.com/o/web/pull/51", repo: "api", isChild: false }), "branch (auto)");
-  assert.equal(getBranchPlaceholder({ text: "", repo: "auto", isChild: false }), "branch (auto)");
+  const start = (extra) => getStartProblem({ text: "Fix THU-5448 https://github.com/o/web/pull/51", checkout: "new", branch: "", isLocal: true, ...extra });
+  // A ticket or PR in the prompt names no branch.
+  assert.equal(start({}), "branch");
+  assert.equal(start({ branch: " !! " }), "branch");
+  assert.equal(start({ branch: "fix login" }), null);
+  assert.equal(start({ checkout: "main" }), null);
+  assert.equal(start({ checkout: "wt:/w/x" }), null);
+  // Another machine has no checkout to pick.
+  assert.equal(start({ isLocal: false }), null);
+  assert.equal(start({ text: "  " }), "empty");
 });
 
 test("# lists the repo's PRs and issues by number or title, and a bare #number it does not have", () => {
@@ -297,8 +300,6 @@ test("names: the prompt's first words, an hc name, a branch, a nonce", () => {
   assert.equal(getStartName("Fix the #171 review comments in the layout recipe"), "Fix the #171 review");
   assert.equal(getHcName("Fix the #171 review"), "fix-the-171-review");
   assert.equal(getHcName("!!!"), "");
-  assert.equal(getBranchName({ text: "Fix the login redirect https://x.io/a now please", fallback: "w" }), "fix-the-login-redirect-now");
-  assert.equal(getBranchName({ text: "!!", fallback: "work-n1" }), "work-n1");
   assert.match(getStartNonce({ now: NOW, salt: 12345 }), /^n[a-z0-9]+$/);
   assert.notEqual(getStartNonce({ now: NOW, salt: 1 }), getStartNonce({ now: NOW, salt: 2 }));
 });
@@ -328,8 +329,8 @@ test("a child: omnia-child from its lead, in the lead's folder or a new worktree
   assert.deepEqual(getCliArgs({ plan: current, hasLabels: true }), [
     "--name", "fix-the-tests", "--label", "omnia.start=n3", "--label", "omnia.name=Fix the tests", "--", "Fix the tests",
   ]);
-  const fresh = getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "new", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3" });
-  assert.deepEqual(fresh.args.slice(0, 3), ["--worktree", "/w/omnia-v2", "fix-the-tests"]);
+  const fresh = getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "new", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3", branch: "tests" });
+  assert.deepEqual(fresh.args.slice(0, 3), ["--worktree", "/w/omnia-v2", "tests"]);
 });
 
 test("a repo start runs the New agent box's plan: main checkout, a worktree, a typed branch, a PR, a ticket on Auto", () => {
@@ -353,12 +354,11 @@ test("a repo start runs the New agent box's plan: main checkout, a worktree, a t
   assert.deepEqual(lead.kind === "work" ? lead.args : null, ["--repo", "frontend", "--lead"]);
 });
 
-test("a child: the repo's main checkout or worktree (--folder), a typed branch or the ticket's for a new worktree", () => {
+test("a child: the repo's main checkout or worktree (--folder), a typed branch for a new worktree", () => {
   const child = { space: "sp1", repo: null, checkout: "main", type: "child", machine: "local" };
   const plan = (choice, extra = {}) => getStartPlan({ text: "Fix THU-9 now", choice, space: SP1, lead: LEAD, nonce: "n1", spaceRepos: SPACE_REPOS, ...extra });
   assert.deepEqual(plan(child).args.slice(0, 2), ["--folder", "/c/gh44-omnia"]);
   assert.deepEqual(plan({ ...child, checkout: "wt:/w/x" }).args.slice(0, 2), ["--folder", "/w/x"]);
-  assert.deepEqual(plan({ ...child, checkout: "new" }).args.slice(0, 3), ["--worktree", "/c/gh44-omnia", "thu-9"]);
   assert.deepEqual(plan({ ...child, checkout: "new" }, { branch: "Own name" }).args.slice(0, 3), ["--worktree", "/c/gh44-omnia", "Own-name"]);
   assert.equal(plan({ ...child, checkout: "current" }).args[0], "--name");
 });

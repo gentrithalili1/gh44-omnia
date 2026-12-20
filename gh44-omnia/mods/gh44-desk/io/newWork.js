@@ -77,8 +77,9 @@ let salt = 0;
 // space's menu; text: from a search without results; menu: a menu open at once (render-check
 // scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
 // picks live in the store.
-/** @param {{ text?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null }} [params] */
-export const openNewWork = ({ text = null, lead = null, space = null, menu = null } = {}) => {
+// A render-check scene opens it with a menu open, or as if Start was pressed (press: "start").
+/** @param {{ text?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | null }} [params] */
+export const openNewWork = ({ text = null, lead = null, space = null, menu = null, press = null } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -94,7 +95,7 @@ export const openNewWork = ({ text = null, lead = null, space = null, menu = nul
   }
   if (text) writeStore({ name: "nwDraft", value: text });
   if (open) closeOverlay(String(open));
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}) } });
+  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}) } });
   writeStore({ name: "nwOverlay", value: id });
 };
 

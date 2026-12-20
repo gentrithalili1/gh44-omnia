@@ -22,7 +22,7 @@ import { props, closeOverlay, exec, spaces, checking, home, pickFiles, pickFolde
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
-  getSuggestedWorktree, getBranchPlaceholder, getPickerQuery, insertPick, getLinkMatches,
+  getStartProblem, getPickerQuery, insertPick, getLinkMatches,
   getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
 } from "../model/newWork.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -149,7 +149,7 @@ const KEYS = [
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
- *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
+ *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, problem: "branch" | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
@@ -178,7 +178,7 @@ export const init = ({ view, cx }) => {
   const nw = {
     input, overlay: props()?.overlay ?? null,
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu"].map((s) => [s, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, isBranchFocused: false,
+    stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, isStarted: false, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
@@ -208,8 +208,8 @@ export const init = ({ view, cx }) => {
     cx.notify();
   });
   branch.on("change", (_e, cx) => {
-    const value = branch.value();
-    nw.isBranchEdited = value !== "" && value !== nw.branchSuggested;
+    // A typed branch clears "Name the new worktree's branch".
+    if (nw.problem === "branch" && branch.value().trim()) nw.problem = null;
     cx.notify();
   });
   branch.on("focus", (_e, cx) => {
@@ -220,7 +220,6 @@ export const init = ({ view, cx }) => {
     nw.isBranchFocused = false;
     cx.notify();
   });
-  syncBranch(nw);
   input.focus();
   const len = input.value().length;
   input.set_selected_range({ start: len, end: len });
@@ -231,6 +230,7 @@ export const init = ({ view, cx }) => {
     nw.menu = sceneMenu;
     nw.search.focus();
   }
+  if (props()?.press === "start") handleStart({ view, cx });
   cx.spawn(async (/** @type {any} */ cx) => {
     nw.sources = await loadNwSources();
     // A draft that ends in a / @ or # word opens its list, read once the repo is known.
@@ -344,22 +344,12 @@ const handleChange = ({ view, cx }) => {
     nw.pickIndex = 0;
   }
   if (query) loadPickerSource({ view, trigger: query.trigger, cx });
-  syncBranch(nw);
   nw.draftAt = Date.now();
   cx.timer.after(DRAFT_PAUSE_MS, () => {
     if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isStarted) return;
     writeStore({ name: "nwDraft", value: readDraft(nw) });
   });
   cx.notify();
-};
-
-// The branch field follows the task's ticket until you type in it (the New agent box's syncBranch).
-/** @param {NwState} nw */
-const syncBranch = (nw) => {
-  const suggested = getSuggestedWorktree({ text: nw.input.value(), isChild: readWhere(nw).isChild });
-  if (nw.isBranchEdited || suggested === nw.branchSuggested) return;
-  nw.branchSuggested = suggested;
-  nw.branch.set_value(suggested);
 };
 
 // Where the field's tokens sit in its text.
@@ -369,22 +359,31 @@ const readTokenRanges = (nw) => /** @type {import("gpui-base").InlineTokenSpan[]
 /** @param {NwState} nw */
 const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end, taken: readTokenRanges(nw) });
 
-// Start ↵ (desk.js startNew): an empty field only says so; else the start is queued for the tab
-// row and the dialog closes.
+// Start ↵ (desk.js startNew): an empty field only says so, a new worktree with no branch marks its
+// field and takes the keyboard there; else the start is queued for the tab row and the dialog closes.
 /** @param {{ view: any, cx: any }} params */
 const handleStart = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
   const value = nw.input.value();
   const { text, prompt } = getStartTexts(value);
-  if (!text) {
+  const lead = readLeadId();
+  const { choice, spaceRepos, repo, isChild, isLocal } = readWhere(nw);
+  const worktrees = readWorktreesSeen({ nw, repo });
+  const checkout = fitCheckout({ checkout: choice.checkout, options: readCheckoutOptions({ nw, choice, repo, isChild, worktrees }) });
+  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal });
+  if (problem === "empty") {
     showToast({ text: NEW_WORK_COPY.empty });
     nw.input.focus();
     cx.notify();
     return;
   }
-  const lead = readLeadId();
-  const { choice, spaceRepos, repo, isChild, isLocal } = readWhere(nw);
+  if (problem === "branch") {
+    nw.problem = "branch";
+    nw.branch.focus();
+    cx.notify();
+    return;
+  }
   // Pasted images are this computer's files: another machine's agent can't read them.
   if (!isLocal && hasPastedImage(value)) {
     showToast({ text: NEW_WORK_COPY.imagesRemote });
@@ -392,8 +391,6 @@ const handleStart = ({ view, cx }) => {
     cx.notify();
     return;
   }
-  const worktrees = readWorktreesSeen({ nw, repo });
-  const checkout = fitCheckout({ checkout: choice.checkout, options: readCheckoutOptions({ nw, choice, repo, isChild, worktrees }) });
   const tokens = /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.token).filter((t) => getTokenKind(t) !== "image")
     .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
   nw.isStarted = true;
@@ -554,7 +551,6 @@ const handlePick = ({ view, item, cx }) => {
     nw.input.set_selected_range({ start: next.cursor, end: next.cursor });
   }
   nw.input.focus();
-  syncBranch(nw);
   cx.notify();
 };
 
@@ -574,7 +570,6 @@ const insertToken = ({ nw, token, range = null }) => {
   if (!/^\s/.test(input.value().slice(input.selected_range().end))) input.replace(" ");
   nw.lastValue = input.value();
   input.focus();
-  syncBranch(nw);
 };
 
 // Types a trigger at the cursor (after a space where text touches it), so its list opens.
@@ -828,6 +823,8 @@ const handlePlusAdd = ({ view, cx }) => {
 const writeChoice = ({ key, value, nw }) => {
   const world = readWorld();
   const choice = readChoice();
+  // A new pick may need no branch (another checkout or machine): Start says again if one is missing.
+  nw.problem = null;
   switch (key) {
     case "where":
       writeStore({ name: "nw", value: pickWhere({ world, choice, value, spaceRepos: readSpaceRepos(nw) }) });
@@ -841,8 +838,6 @@ const writeChoice = ({ key, value, nw }) => {
       const leadSpace = lead ? getMember({ world, id: lead })?.space ?? null : null;
       if (lead) writeStore({ name: "nwLead", value: lead });
       writeStore({ name: "nw", value: leadSpace ? { ...pickSpace({ world, choice, space: leadSpace }), type } : { ...choice, type } });
-      nw.isBranchEdited = false;
-      syncBranch(nw);
       return;
     }
     case "checkout":
@@ -897,9 +892,9 @@ const closeMenu = ({ view, key, value, cx }) => {
  * A select in the sentence: the field look sized to its value, a 12px chevron; its menu pops under
  * it (Popup, parts/newWorkSelect.js). children: what the field shows in place of the value's label.
  * @param {{ view: any, ui: Ui, key: PickerKey, groups: NwGroup[], value: string | null, isSearchable?: boolean, searchPlaceholder?: string,
- *   children?: any[] | null, iconName?: string | null, label?: string | null }} params
+ *   children?: any[] | null, iconName?: string | null, label?: string | null, isInvalid?: boolean }} params
  */
-const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlaceholder = "", children = null, iconName = null, label = null }) => {
+const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlaceholder = "", children = null, iconName = null, label = null, isInvalid = false }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
   const isOpen = nw?.menu === key;
@@ -917,7 +912,7 @@ const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlac
   };
   const shown = label ?? getOptionLabel({ options, value });
   let trigger = field({
-    id, ui, isFocused,
+    id, ui, isFocused, isInvalid,
     onClick: children ? null : toggle,
     children: children ?? [
       ...(iconName ? [icon({ name: iconName, size: tokens.size.iconSm, color: c.textMuted })] : []),
@@ -1110,10 +1105,10 @@ const handleExpand = ({ view, cx }) => {
 /** @param {NwState | null} nw */
 const getTextH = (nw) => (nw?.isExpanded ? TEXT_H_EXPANDED : TEXT_H);
 
-// A new worktree's checkout: its branch typed in place (the New agent box's checkout part), the
-// name it will get shown while empty, and the chevron that opens the checkout menu.
-/** @param {{ view: any, ui: Ui, text: string, repo: string, isChild: boolean, groups: NwGroup[] }} params */
-const branchChildren = ({ view, ui, text, repo, isChild, groups }) => {
+// A new worktree's checkout: its branch typed in place (the New agent box's checkout part), required
+// and never guessed, and the chevron that opens the checkout menu.
+/** @param {{ view: any, ui: Ui, groups: NwGroup[] }} params */
+const branchChildren = ({ view, ui, groups }) => {
   const { tokens, c } = ui;
   const nw = /** @type {NwState} */ (stateOf(view));
   const chevronId = "nw-checkout-open";
@@ -1123,8 +1118,8 @@ const branchChildren = ({ view, ui, text, repo, isChild, groups }) => {
     div().id("nw-branch").relative().w(BRANCH_W).key_context(BRANCH_CONTEXT)
       .on_action("nw-start", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStart({ view, cx }))
       .on_action("nw-branch-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => openMenu({ view, key: "checkout", groups, value: NEW_WORKTREE, isSearchable: false, cx }))
-      .when(nw.branch.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm).text_color(c.textSubtle)
-        .child(getBranchPlaceholder({ text, repo, isChild }))))
+      .when(nw.branch.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm)
+        .text_color(nw.problem === "branch" ? c.blockedText : c.textSubtle).child(NEW_WORK_COPY.branchPlaceholder)))
       .child(Input.new(nw.branch).w_full().text_size(tokens.type.sm).text_color(c.text))
       .tooltip(NEW_WORK_COPY.branchTip),
     trackHover(div().id(chevronId).relative().flex_none().size(tokens.size.ctlHSm - 4).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
@@ -1286,7 +1281,8 @@ const sentence = ({ view, ui }) => {
       .child(picker({
         view, ui, key: "checkout", groups: checkoutGroups, value: checkout,
         iconName: checkout === NEW_WORKTREE ? null : "branch",
-        children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, text: nw.input.value(), repo, isChild, groups: checkoutGroups }) : null,
+        children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, groups: checkoutGroups }) : null,
+        isInvalid: checkout === NEW_WORKTREE && nw?.problem === "branch",
       })))
     .child(sep("→"))
     .child(picker({
@@ -1343,6 +1339,8 @@ export const render = ({ view, ui }) => {
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))
+    .when(nw?.problem === "branch", (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
+      .text_size(tokens.type.sm).text_color(c.blockedText).child(NEW_WORK_COPY.branchMissing)))
     .child(footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list) })));
   return div().id("nw-root").size_full().key_context(DIALOG_CONTEXT)

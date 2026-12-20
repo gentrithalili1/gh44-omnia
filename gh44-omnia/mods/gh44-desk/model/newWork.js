@@ -13,8 +13,8 @@
 // instructions, the repo's recent tokens), pasted images (each a file, named by path in the prompt:
 // lib/agents/handover.js), and pinned repos in [where] (hub/new-agent.json, shared with the box).
 import {
-  getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getSuggestedBranch, getRepoGroups, getRepoFolder,
-  AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, PR, toWorktreeValue, readWorktreeValue,
+  getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getRepoGroups, getRepoFolder,
+  AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, toWorktreeValue, readWorktreeValue,
 } from "../lib/agents/newAgent.js";
 import { getLeadPrompt } from "../lib/agents/leads.js";
 import { getTriggerQuery, getTriggerMatches, overlaps, getShownText } from "../lib/agents/triggers.js";
@@ -47,8 +47,9 @@ export const NEW_WORK_COPY = {
   searchWhere: "Search repos and spaces",
   searchType: "Search lead agents",
   noMatch: "No match",
-  branchAuto: "branch (auto)",
-  branchTip: "The new worktree's branch: empty names it for you",
+  branchPlaceholder: "branch name",
+  branchTip: "The new worktree's branch",
+  branchMissing: "Name the new worktree's branch to start.",
   open: "open",
   linksLoading: "Loading PRs and issues…",
   linksFailed: "gh could not list them: type #number",
@@ -99,12 +100,8 @@ export const LEAD_ROLE = "lead";
 export const RECENT_WHERE_MAX = 4;
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).
 const HC_NAME_MAX = 32;
-// A branch named from the task's first words, as omnia-work's branch_from_task does.
-const BRANCH_WORDS = 5;
-const BRANCH_MAX = 40;
 // A typed branch name: git's forbidden characters and runs go to "-".
 const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
-const URL = /https?:\/\/\S+/g;
 
 /**
  * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string }} NwChoice
@@ -439,30 +436,17 @@ export const getStartName = (text) => getQuickName(text.trim());
 /** @param {string} name */
 export const getHcName = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, HC_NAME_MAX).replace(/-+$/, "");
 
-// A branch from the task's first words ("Fix the login redirect" → fix-the-login-redirect), as
-// omnia-work names one; `fallback` when no word is left.
-/** @param {{ text: string, fallback: string }} params */
-export const getBranchName = ({ text, fallback }) => {
-  const words = text.replace(URL, " ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, BRANCH_WORDS).join("-");
-  return words.slice(0, BRANCH_MAX).replace(/-+$/, "") || fallback;
-};
-
 // A typed branch name git takes: spaces and other characters to "-", no "-" or "/" at the ends.
 /** @param {string} typed */
 export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").replace(/-{2,}/g, "-").replace(/^[-/.]+|[-/.]+$/g, "");
 
-// The branch a new worktree's field fills in until you type in it: a ticket's ID in the task (as
-// the New agent box did; lowercase under a lead, as omnia-child names it); "" for none.
-/** @param {{ text: string, isChild: boolean }} params */
-export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
-
-// What an empty branch field says it will get: a PR's own branch (a link in the task to the picked
-// repo), else the name omnia-work makes from the words, else "branch (auto)".
-/** @param {{ text: string, repo: string, isChild: boolean }} params */
-export const getBranchPlaceholder = ({ text, repo, isChild }) => {
-  const pr = text.match(PR);
-  if (pr && !isChild && (repo === AUTO_REPO || repo === pr[1])) return `PR #${pr[2]}'s branch`;
-  return getBranchName({ text, fallback: NEW_WORK_COPY.branchAuto });
+// Why Start cannot go yet: no words, or a new worktree on this computer with no branch typed (a
+// branch is never guessed from the prompt). null: it can start.
+/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean }} params @returns {"empty" | "branch" | null} */
+export const getStartProblem = ({ text, checkout, branch, isLocal }) => {
+  if (!text.trim()) return "empty";
+  if (isLocal && checkout === NEW_WORKTREE && !cleanBranch(branch)) return "branch";
+  return null;
 };
 
 // A nonce for omnia.start: short, unique enough within a session, a valid label value.
@@ -490,8 +474,8 @@ const getRepoCheckout = ({ checkout, branch, worktrees }) => {
 
 // What Start runs (desk.js startNew, 03 §2.5):
 // - a child: omnia-child as if from the lead's terminal, in the lead's folder (current), the repo's
-//   main checkout or a worktree of it (--folder), or a new worktree (--worktree, its branch typed,
-//   else the ticket's, else named from the words); it joins its lead's space and tab.
+//   main checkout or a worktree of it (--folder), or a new worktree (--worktree, its branch typed:
+//   getStartProblem keeps Start from going without one); it joins its lead's space and tab.
 // - another machine: a tab in the picked space when it lives there, else a new space there.
 // - the space's current checkout: a tab in that space.
 // - else the New agent box's plan on the repo: a tab in the open space of the main checkout or a
@@ -514,9 +498,8 @@ export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, 
   const typed = branch ? cleanBranch(branch) : "";
   if (choice.type === "child" && lead) {
     const main = getRepoMain({ repo, spaceRepos }) ?? (repo === AUTO_REPO ? lead.cwd : null);
-    const newBranch = typed || getSuggestedWorktree({ text: task, isChild: true }) || getBranchName({ text: task, fallback: `work-${nonce}` });
     const checkout = choice.checkout === CURRENT_CHECKOUT ? "lead" : choice.checkout;
-    const where = getChildArgs({ checkout, repo: repo === AUTO_REPO ? lead.cwd ?? "" : repo, mainFolder: main, branch: newBranch }) ?? [];
+    const where = getChildArgs({ checkout, repo: repo === AUTO_REPO ? lead.cwd ?? "" : repo, mainFolder: main, branch: typed || null }) ?? [];
     const hcName = getHcName(name);
     return {
       kind: "child", command: "omnia-child", lead: lead.id, cwd: lead.cwd,

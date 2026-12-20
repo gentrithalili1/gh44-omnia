@@ -60,12 +60,21 @@ const startedAgent = (tools) => {
 };
 
 // Round 6: a repo of the repos folder with no open space, a ticket in the task: the new worktree's
-// branch field holds the ticket.
+// branch field stays empty (a ticket names no branch).
 /** @param {SceneTools} tools */
 const newWorkRepo = (tools) => {
   base(tools);
   openNewWork({ text: "Show who created a job, THU-5448" });
   tools.writeStore({ name: "nw", value: { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" } });
+};
+
+// Start with a new worktree and no branch: the branch field marked, "Name the new worktree's branch
+// to start." under the line, the keyboard in the branch field.
+/** @param {SceneTools} tools */
+const newWorkNoBranch = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "nw", value: { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" } });
+  openNewWork({ text: "Fix the THU-5448 review comments", press: "start" });
 };
 
 // Round 6: an open worktree space on its own checkout, as a lead, a # token in the task.
@@ -124,4 +133,6 @@ export const NEW_WORK_SCENES = {
   "new-work-repo": newWorkRepo,
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,
+  "new-work-no-branch": newWorkNoBranch,
+  "new-work-no-branch-light": newWorkNoBranch,
 };

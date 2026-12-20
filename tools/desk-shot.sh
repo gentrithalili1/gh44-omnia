@@ -27,6 +27,12 @@
 #                       a scene ending in -light means light)
 #   --live              fallback (C8 b): use the person's window, switch to the
 #                       layout, shoot and switch back on exit (trap)
+#   --kids <n>          Desk scenes, round 6: start n probe children under the probe
+#                       lead (desk-shot-kid-1..n, hc parent the probe) in its tab and
+#                       lay the tab out with omnia-row (the lead on top, the children
+#                       in a row); the scene's team shows them as its children
+#   --split             also start a probe with no parent in that tab (desk-shot-split):
+#                       a split the person made
 #   --stop              close the probe space and the scratch window, and exit
 #
 # Every run ends by closing its probe space (it shows in every Herdr window's
@@ -59,6 +65,8 @@ live=false
 scene=""
 appearance=""
 pre_actions=()
+kids=0
+split=false
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
 # The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
 PROBE_NAME="desk-shot-probe"
@@ -82,6 +90,8 @@ while [[ $# -gt 0 ]]; do
     --wait) wait_s="$2"; shift 2 ;;
     --appearance) appearance="$2"; shift 2 ;;
     --live) live=true; shift ;;
+    --kids) kids="$2"; shift 2 ;;
+    --split) split=true; shift ;;
     --stop) stop=true; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     -*) die "unknown option $1" ;;
@@ -186,6 +196,26 @@ ensure_probe_pane() {
   echo "$found"
 }
 
+# Round 6: the probe lead's team as real panes in its tab. Each probe is a core terminal with the
+# probe space's labels (Herdr gives it a pane there) and reports agent probe, so the guard passes;
+# the space's close at the end ends them all.
+start_team() {
+  local lead="$1" tab="$2" space i address=""
+  space="$(app ls | jq -r --arg n "$PROBE_SPACE" 'first(.spaces[] | select(.name == $n) | .id) // empty')"
+  [[ -n "$space" ]] || die "no probe space $PROBE_SPACE"
+  for ((i = 1; i <= kids; i++)); do
+    address="$(hc run --json --bg --keep --no-notify --parent "$lead" --cwd "$ROOT" --name "desk-shot-kid-$i" \
+      --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" "desk-shot-kid-$i" | jq -r .address)"
+  done
+  # Wait for the last child's pane, then the lead on top and the children in one row.
+  if [[ -n "$address" ]]; then "$ROOT/gh44-omnia/bin/omnia-row" "$lead" "$address" || die "omnia-row could not lay out the probe tab"; fi
+  if [[ "$split" == true ]]; then
+    hc run --json --bg --keep --no-parent --cwd "$ROOT" --name desk-shot-split \
+      --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" desk-shot-split > /dev/null
+    sleep 1
+  fi
+}
+
 start_scratch() {
   if scratch_pid >/dev/null; then return 0; fi
   open -n -g --env "HERDR_APP_HOME=$SHOT_HOME" "$APP"
@@ -236,6 +266,7 @@ fi
 if [[ "$desk_scene" == true ]]; then
   read -r probe probe_tab <<<"$(ensure_probe_pane)"
   pre_actions=("agent.focus {\"terminal\":\"$probe\"}")
+  if [[ "$kids" -gt 0 || "$split" == true ]]; then start_team "$probe" "$probe_tab"; fi
 fi
 
 # Before the layout shows, so neither its agent block nor its tab block draws a real agent.
@@ -266,10 +297,11 @@ sleep "$wait_s"
 if [[ -n "${probe:-}" ]]; then
   for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
   shown_agent="$(app status | jq -r '.agent // empty')"
-  stage_hidden="$(jq -r '.nodes["stage-isl"].hidden // false' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
+  # Round 6: on Stage the stage body sits in the canvas itself (no stage-isl); in Grid inside it.
+  stage_hidden="$(jq -r '[.nodes["stage-isl"].hidden, .nodes["stage-body"].hidden] | any' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
   # From slice 3.1 the conductor writes hidden into the layout itself (layout.set).
   if [[ "$stage_hidden" != true ]]; then
-    stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-isl") | .hidden][0] // false' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
+    stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-isl" or .id? == "stage-body") | .hidden == true] | any' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
   fi
   # The same holds when the stage body shows its diff or clean view (slice 5.4): the agent block
   # is an inactive stack child, not drawn, and the window reports a fallback agent.

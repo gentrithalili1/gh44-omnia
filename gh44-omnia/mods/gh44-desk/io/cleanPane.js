@@ -3,7 +3,9 @@
 // document, a second sends the core calls and the doc.set (round 8: ~110 ms in Herdr, where
 // omnia-pane's twenty hc and jq processes took ~175 ms). Herdr shows an outside write to its
 // document only on its next read of it, every ~520 ms, so a switch lands 0-520 ms after the
-// write. Once Herdr lists the pane that shows the member now, it takes the keyboard, and full
+// write. A Herdr command that writes the document (pane.rename) makes it read at once (~40 ms),
+// but Herdr then shows its "Layout changed elsewhere" toast every time, so Desk does not nudge;
+// re-selecting the tab, space or pane does not make it read. Once Herdr lists the pane that shows the member now, it takes the keyboard, and full
 // screen if the pane before had it.
 import { run, panes, focused } from "herdr";
 import { getPaneModeStep, getSwitchedPane, getPaneModeWrite } from "../model/cleanPane.js";

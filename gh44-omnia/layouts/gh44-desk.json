@@ -1,0 +1,169 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Omnia Desk",
+  "theme": {
+    "light": "gh44-light",
+    "dark": "gh44-dark"
+  },
+  "titlebar": "none",
+  "traffic_lights": [16, 20],
+  "background": "chrome",
+  "divider": {
+    "width": 1,
+    "color": "hover",
+    "hover": "ansi5",
+    "active": "ansi5"
+  },
+  "children": [
+    {
+      "id": "side",
+      "type": "stack",
+      "size": { "px": 272 },
+      "min": 56,
+      "max": 480,
+      "active": "sidebar",
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "column",
+          "children": [
+            {
+              "id": "sidehead",
+              "type": "block",
+              "size": { "px": 40 },
+              "window_drag": true,
+              "content": { "mod": "gh44-desk", "props": { "part": "sidehead" } }
+            },
+            {
+              "id": "sidebar-list",
+              "type": "block",
+              "content": { "mod": "gh44-desk", "props": { "part": "sidebar" } }
+            }
+          ]
+        },
+        {
+          "id": "rail",
+          "type": "column",
+          "children": [
+            {
+              "id": "railhead",
+              "type": "block",
+              "size": { "px": 40 },
+              "window_drag": true,
+              "content": { "mod": "gh44-desk", "props": { "part": "sidehead", "variant": "rail" } }
+            },
+            {
+              "id": "rail-list",
+              "type": "block",
+              "content": { "mod": "gh44-desk", "props": { "part": "rail" } }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "floating": [
+        {
+          "id": "toast",
+          "content": { "mod": "gh44-desk", "props": { "part": "toast" } },
+          "edge": "bottom",
+          "align": "start"
+        }
+      ],
+      "children": [
+        {
+          "id": "tabrow",
+          "type": "block",
+          "size": { "px": 40 },
+          "window_drag": true,
+          "content": { "mod": "gh44-desk", "props": { "part": "tabrow" } }
+        },
+        {
+          "id": "desk",
+          "type": "row",
+          "gap": 8,
+          "padding": [0, 8],
+          "divider": {
+            "width": 1,
+            "color": "#00000000",
+            "hover": "ansi5",
+            "active": "ansi5"
+          },
+          "children": [
+            {
+              "id": "canvas",
+              "type": "column",
+              "size": { "weight": 1 },
+              "children": [
+                {
+                  "id": "stage-isl",
+                  "type": "column",
+                  "size": { "weight": 1 },
+                  "radius": 8,
+                  "border": { "width": 1, "color": "hover" },
+                  "focus": { "border": { "width": 1, "color": "ansi5" } },
+                  "children": [
+                    {
+                      "id": "stagehead",
+                      "type": "block",
+                      "size": { "px": 40 },
+                      "content": { "mod": "gh44-desk", "props": { "part": "stagehead" } }
+                    },
+                    {
+                      "id": "stage-body",
+                      "type": "stack",
+                      "active": "term",
+                      "children": [
+                        {
+                          "id": "term",
+                          "type": "block",
+                          "content": { "agent": "focused" }
+                        },
+                        {
+                          "id": "clean",
+                          "type": "block",
+                          "content": { "mod": "gh44-desk", "props": { "part": "clean" } }
+                        },
+                        {
+                          "id": "diff",
+                          "type": "block",
+                          "content": { "mod": "gh44-desk", "props": { "part": "diff" } }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "tiles",
+                  "type": "block",
+                  "size": { "px": 120 },
+                  "resizable": false,
+                  "content": { "mod": "gh44-desk", "props": { "part": "tiles" } }
+                }
+              ]
+            },
+            {
+              "id": "right",
+              "type": "block",
+              "size": { "px": 344 },
+              "min": 240,
+              "max": 600,
+              "radius": 8,
+              "border": { "width": 1, "color": "hover" },
+              "content": { "mod": "gh44-desk", "props": { "part": "right" } }
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "size": { "px": 28 },
+          "content": { "mod": "gh44-desk", "props": { "part": "status" } }
+        }
+      ]
+    }
+  ]
+}

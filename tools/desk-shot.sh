@@ -12,16 +12,26 @@
 #
 #   tools/desk-shot.sh [options] <scene>     shot to .shots/<scene>.png
 #
+# Desk scenes (slice 1.1 on): with no --mod and no --layout, the scene is an
+# Omnia Desk scene. The gh44-desk mod and layout from this checkout are copied
+# in, the demo world is turned on and `gh44-desk.scene:<scene>` sets it up
+# (parts/scenes.js lists the scenes). A scene name ending in -light shows the
+# light appearance (or pass --appearance).
+#
 #   --layout <file>     layout JSON to copy in and show (repeatable; the last one is shown)
 #   --mod <dir>         mod folder to copy in (repeatable)
 #   --do '<json>'       run an app command first, e.g. '{"command":"layout.select","args":{...}}'
 #                       or 'layout.toggle {"id":"right"}' (repeatable, in order)
 #   --wait <seconds>    settle time before the shot (default 1.5)
+#   --appearance <a>    dark or light for the scratch window (default dark;
+#                       a scene ending in -light means light)
 #   --live              fallback (C8 b): use the person's window, switch to the
 #                       layout, shoot and switch back on exit (trap)
 #   --stop              close the scratch window and exit
 #
 # Examples:
+#   tools/desk-shot.sh frame                 Desk frame, dark
+#   tools/desk-shot.sh frame-light           the same, light
 #   tools/desk-shot.sh --mod docs/redesign/spikes/probe/desk-probe \
 #     --layout docs/redesign/spikes/probe/layouts/desk-probe.json c7-islands
 #   tools/desk-shot.sh --do desk-probe.swap --do 'agent.focus {"terminal":"t13k"}' c1-swap
@@ -34,6 +44,7 @@ APP="/Applications/Herdr.app"
 ZOOM=0.8889
 START_TIMEOUT_S=20
 RESTORE_LAYOUT="gh44-omnia"
+BLANK_LAYOUT="desk-shot-blank"
 
 layouts=()
 mods=()
@@ -41,6 +52,13 @@ actions=()
 wait_s=1.5
 live=false
 scene=""
+appearance=""
+pre_actions=()
+DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
+# The stage's {agent:"focused"} block must show a probe agent, never a real one (06 change 9).
+PROBE_NAME="desk-shot-probe"
+PROBE_AGENT="$ROOT/docs/redesign/spikes/c4/probe-agent.sh"
+DESK_LAYOUT="$ROOT/gh44-omnia/layouts/gh44-desk.json"
 
 die() { echo "desk-shot: $*" >&2; exit 1; }
 
@@ -50,6 +68,7 @@ while [[ $# -gt 0 ]]; do
     --mod) mods+=("$2"); shift 2 ;;
     --do) actions+=("$2"); shift 2 ;;
     --wait) wait_s="$2"; shift 2 ;;
+    --appearance) appearance="$2"; shift 2 ;;
     --live) live=true; shift ;;
     --stop) stop=true; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -70,12 +89,44 @@ scratch_pid() {
   return 1
 }
 
+# The live probe agent's address, if one runs.
+probe_address() {
+  hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" '[.terminals[] | select(.name == $n and .state == "live")][0].address // empty'
+}
+
+# A probe agent for the stage block: reports working and prints a line a second.
+ensure_probe() {
+  local address
+  address="$(probe_address)"
+  if [[ -z "$address" ]]; then
+    hc run --bg --no-notify --outlive-parent --name "$PROBE_NAME" -- "$PROBE_AGENT" "$PROBE_NAME" >/dev/null
+    sleep 0.5
+    address="$(probe_address)"
+  fi
+  [[ -n "$address" ]] || die "could not start the probe agent $PROBE_NAME"
+  echo "$address"
+}
+
 if [[ "${stop:-false}" == true ]]; then
   if pid="$(scratch_pid)"; then kill "$pid" && echo "desk-shot: closed scratch window $pid"; else echo "desk-shot: no scratch window"; fi
+  if probe="$(probe_address)" && [[ -n "$probe" ]]; then hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe"; fi
   exit 0
 fi
 
 [[ -n "$scene" ]] || die "give a scene name (see --help)"
+
+# A Desk scene: this checkout's mod and layout, the demo world, then the scene.
+if [[ ${#mods[@]} -eq 0 && ${#layouts[@]} -eq 0 ]]; then
+  mods=("$DESK_MOD")
+  layouts=("$DESK_LAYOUT")
+  actions=("gh44-desk.demo:on" "gh44-desk.scene:$scene" ${actions[@]+"${actions[@]}"})
+  probe="$(ensure_probe)"
+  pre_actions=("agent.focus {\"terminal\":\"$probe\"}")
+fi
+if [[ -z "$appearance" ]]; then
+  if [[ "$scene" == *-light ]]; then appearance=light; else appearance=dark; fi
+fi
+[[ "$appearance" == dark || "$appearance" == light ]] || die "--appearance is dark or light"
 
 # First run: a home that skips the welcome, looks like the person's window
 # (fonts, appearance, gh44 themes), stays silent, and lays out like the
@@ -90,6 +141,12 @@ seed_home() {
   cp -n "$LIVE_HOME"/themes/gh44-*.json "$SHOT_HOME/themes/" 2>/dev/null || true
   # Notes already seen, so no "Updated to" toast lands in the first shots.
   cp -n "$LIVE_HOME/update-notes.json" "$SHOT_HOME/" 2>/dev/null || true
+  # A layout with no blocks: the window parks on it between shots, so no agent block ever falls
+  # back to a real agent (the first in navigation order) when the probe is gone.
+  echo "{\"id\":\"root\",\"type\":\"row\",\"background\":\"chrome\",\"children\":[]}" >"$SHOT_HOME/layouts/$BLANK_LAYOUT.json"
+  if ! scratch_pid >/dev/null; then
+    jq --arg l "$BLANK_LAYOUT" '.layout = $l' "$SHOT_HOME/shared.json" >"$SHOT_HOME/shared.json.tmp" && mv "$SHOT_HOME/shared.json.tmp" "$SHOT_HOME/shared.json"
+  fi
 }
 
 app() { HERDR_APP_HOME="$home" herdr-app "$@"; }
@@ -134,9 +191,15 @@ if [[ "$live" == true ]]; then
 else
   home="$SHOT_HOME"
   seed_home
+  # The scratch window follows its own settings.json live.
+  jq --arg a "$appearance" '.appearance = $a' "$home/settings.json" >"$home/settings.json.tmp" && mv "$home/settings.json.tmp" "$home/settings.json"
   for m in ${mods[@]+"${mods[@]}"}; do rsync -a --delete "$m/" "$home/mods/$(basename "$m")/"; done
   start_scratch
+  trap 'app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true' EXIT
 fi
+
+# Before the layout shows, so its agent block never draws a real agent.
+for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
 
 shown=""
 for l in ${layouts[@]+"${layouts[@]}"}; do
@@ -146,11 +209,20 @@ for l in ${layouts[@]+"${layouts[@]}"}; do
 done
 if [[ -n "$shown" ]]; then
   app do layout.switch "{\"name\":\"$shown\"}" >/dev/null
+  # A switch puts the agent block back on the focused pane's agent: focus the probe again at once.
+  for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
   sleep 1
 fi
 
 for a in ${actions[@]+"${actions[@]}"}; do run_action "$a"; sleep 0.3; done
 sleep "$wait_s"
+
+# Never shoot a real agent: the window's agent must be the probe.
+if [[ -n "${probe:-}" ]]; then
+  for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
+  shown_agent="$(app status | jq -r '.agent // empty')"
+  [[ "$shown_agent" == "$probe" ]] || die "the stage shows $shown_agent, not the probe $probe: no shot taken"
+fi
 
 errors="$(app status | jq -c '.errors')"
 [[ "$errors" == "[]" ]] || echo "desk-shot: window errors: $errors" >&2

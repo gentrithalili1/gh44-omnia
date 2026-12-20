@@ -1,0 +1,93 @@
+// Pure, so tests/ can load it.
+// Every place Desk keeps state (05 Q6): UI state that survives a restart in shared() under
+// omnia.desk.*, and the hc docs for views and tasks (decision T). Parts read and write through
+// io/shared.js, which applies these defaults; a change in one part re-renders the others.
+
+export const SHARED_PREFIX = "omnia.desk.";
+
+// name → { key, initial }. `initial` is what a fresh install reads; never mutate it.
+export const STORE = {
+  // Open Desk tabs, one per team or shell: [{ id, kind: "team" | "shell", root?, term?, focus?, layout, diff? }]
+  tabs: { key: "omnia.desk.tabs", initial: [] },
+  // The shown tab's id
+  active: { key: "omnia.desk.active", initial: null },
+  // The right island: "overview" | "changes" | "factory" | "closed"
+  right: { key: "omnia.desk.right", initial: "overview" },
+  // Sidebar collapsed to the 56px rail
+  collapsed: { key: "omnia.desk.collapsed", initial: false },
+  // Sidebar layout: "sections" | "merged" (03 §4.18 item 3)
+  side: { key: "omnia.desk.side", initial: "sections" },
+  // Agents view in the Sections layout: "spaces" (By space, the default), "status" or a custom view id
+  lens: { key: "omnia.desk.lens", initial: "spaces" },
+  // Terminal or Clean per agent address: { [address]: "term" | "clean" }
+  modes: { key: "omnia.desk.modes", initial: {} },
+  // The mode last picked, for Settings › Start in "last"
+  lastMode: { key: "omnia.desk.lastMode", initial: "term" },
+  // Folded groups by key ("sp:<space>", "sec:<section>", "closed")
+  fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true, closed: true } },
+  // Agents opened since their last finish or reply: { [address]: turn }
+  seen: { key: "omnia.desk.seen", initial: {} },
+  // Multi-selection in the sidebar: [address]
+  sel: { key: "omnia.desk.sel", initial: [] },
+  // Toasts waiting or shown: [{ id, text, undo?, at }]
+  toasts: { key: "omnia.desk.toasts", initial: [] },
+  // A drag in progress across parts: { kind, id, from } | null (publish start and end only)
+  drag: { key: "omnia.desk.drag", initial: null },
+  // The highlighted member (owner highlight from a diff, guide lines): address | null
+  hl: { key: "omnia.desk.hl", initial: null },
+  // Review comments not yet sent, per author: { [author]: [{ file, line, text }] }
+  review: { key: "omnia.desk.review", initial: {} },
+  // New work dialog choices: { space, checkout, type, machine }
+  nw: { key: "omnia.desk.nw", initial: { space: null, checkout: "new", type: "agent", machine: "local" } },
+  // New work text not yet started
+  nwDraft: { key: "omnia.desk.nwDraft", initial: "" },
+  // Recent New work sentences, newest first
+  nwRecent: { key: "omnia.desk.nwRecent", initial: [] },
+  // Settings dialog values (comp S.settings)
+  settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
+  // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
+  demo: { key: "omnia.desk.demo", initial: false },
+};
+
+export const STORE_NAMES = Object.keys(STORE);
+
+// hc docs (spike 0.2: 1 to 32 of a-z 0-9 - _ . , starting with a letter or digit).
+export const DOCS = { views: "omnia.views", taskPrefix: "omnia.task." };
+export const DOC_NAME_MAX = 32;
+const DOC_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** @param {string} name */
+export const isDocName = (name) => typeof name === "string" && name.length >= 1 && name.length <= DOC_NAME_MAX && DOC_NAME.test(name);
+
+// The hc doc of one task. Throws when the id would make an invalid doc name.
+/** @param {string} id */
+export const getTaskDocName = (id) => {
+  const name = `${DOCS.taskPrefix}${id}`;
+  if (!isDocName(name)) throw new Error(`task id "${id}" makes an invalid hc doc name "${name}"`);
+  return name;
+};
+
+// A deep copy of a JSON value, so a caller never edits a default in place.
+const copy = (value) => (value === null || typeof value !== "object" ? value : JSON.parse(JSON.stringify(value)));
+
+/** @param {string} name */
+const entryOf = (name) => {
+  const entry = STORE[name];
+  if (!entry) throw new Error(`unknown Desk store name: ${name}`);
+  return entry;
+};
+
+/** @param {string} name */
+export const getStoreKey = (name) => entryOf(name).key;
+
+/** @param {string} name */
+export const getStoreDefault = (name) => copy(entryOf(name).initial);
+
+// A stored value, or the default when nothing is stored (undefined or null for non-null defaults).
+/** @param {{ name: string, value: unknown }} params */
+export const withStoreDefault = ({ name, value }) => {
+  const initial = entryOf(name).initial;
+  if (value === undefined) return copy(initial);
+  if (value === null && initial !== null) return copy(initial);
+  return value;
+};

@@ -1,0 +1,124 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { COMMANDS, ALWAYS_SHOWN_PARTS, parseCommand, getCommandOwner, isOwnCommand, getCommandNames } from "../gh44-omnia/mods/gh44-desk/commands.js";
+import { STORE, STORE_NAMES, SHARED_PREFIX, DOCS, getTaskDocName, isDocName, getStoreDefault, withStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
+import { GLYPH_STATES, GLYPH_LAYERS, getGlyphLayers, getGlyphLabel } from "../gh44-omnia/mods/gh44-desk/model/glyphs.js";
+import { ROLES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
+
+const DESK = new URL("../gh44-omnia/mods/gh44-desk/", import.meta.url);
+const KEYS = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-desk.keys.json", import.meta.url), "utf8"));
+const LAYOUT = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-desk.json", import.meta.url), "utf8"));
+
+test("commands parse with an optional value; tab and view numbers fold into their base command", () => {
+  assert.deepEqual(parseCommand("demo"), { name: "demo", value: null });
+  assert.deepEqual(parseCommand("demo:on"), { name: "demo", value: "on" });
+  assert.deepEqual(parseCommand("scene:frame-light"), { name: "scene", value: "frame-light" });
+  assert.deepEqual(parseCommand("tab3"), { name: "tab", value: "3" });
+  assert.deepEqual(parseCommand("view9"), { name: "view", value: "9" });
+  assert.deepEqual(parseCommand("tab10"), { name: "tab10", value: null });
+});
+
+test("every command is owned by an always-shown part, and only the owner runs it", () => {
+  for (const [name, entry] of Object.entries(COMMANDS)) assert.ok(ALWAYS_SHOWN_PARTS.includes(entry.owner), `${name} owned by ${entry.owner}`);
+  assert.equal(getCommandOwner("demo"), "tabrow");
+  assert.equal(getCommandOwner("nope"), null);
+  assert.equal(isOwnCommand({ part: "tabrow", name: "demo" }), true);
+  assert.equal(isOwnCommand({ part: "sidebar", name: "demo" }), false);
+  assert.equal(isOwnCommand({ part: "status", name: "undo" }), true);
+  assert.equal(isOwnCommand({ part: "tabrow", name: "focus" }), false);
+});
+
+test("the plan's full command table exists (05 §8, slice 1.1)", () => {
+  const names = getCommandNames();
+  for (const name of ["new", "search", "toggleMode", "toggleSidebar", "tab1", "tab9", "memberPrev", "memberNext", "rowPrev", "rowNext",
+    "view1", "view9", "cycleLayout", "attention", "overview", "changes", "settings", "escape", "undo", "demo", "scene"]) {
+    assert.ok(names.includes(name), name);
+  }
+});
+
+test("every key binds a known gh44-desk command, in the sections Q19 names", () => {
+  assert.deepEqual(Object.keys(KEYS).sort(), ["layout:gh44-desk", "mod:gh44-desk"]);
+  const names = new Set(getCommandNames());
+  for (const [section, bindings] of Object.entries(KEYS)) {
+    for (const [key, action] of Object.entries(bindings)) {
+      assert.match(action, /^gh44-desk\./, `${section} ${key}`);
+      assert.ok(names.has(action.slice("gh44-desk.".length)), `${section} ${key} → ${action}`);
+    }
+  }
+  // Keys a focused terminal needs stay in the mod section (Q19)
+  for (const key of ["alt-left", "alt-right", "alt-up", "alt-down", "alt-1", "escape"]) assert.ok(key in KEYS["mod:gh44-desk"], key);
+  for (const key of ["cmd-1", "cmd-9", "cmd-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-shift-l", "cmd-shift-a", "cmd-shift-o", "cmd-shift-d", "cmd-shift-n"]) {
+    assert.ok(key in KEYS["layout:gh44-desk"], key);
+  }
+});
+
+test("every store key lives under omnia.desk.* and reads its default when unset", () => {
+  for (const name of STORE_NAMES) assert.ok(STORE[name].key.startsWith(SHARED_PREFIX), name);
+  for (const name of ["tabs", "active", "right", "collapsed", "side", "lens", "modes", "lastMode", "fold", "seen", "sel", "toasts", "drag", "hl",
+    "review", "nw", "nwDraft", "nwRecent", "settings", "demo"]) {
+    assert.ok(STORE_NAMES.includes(name), name);
+  }
+  assert.equal(withStoreDefault({ name: "right", value: undefined }), "overview");
+  assert.equal(withStoreDefault({ name: "right", value: "closed" }), "closed");
+  assert.equal(withStoreDefault({ name: "active", value: null }), null);
+  assert.deepEqual(withStoreDefault({ name: "tabs", value: null }), []);
+  const fold = getStoreDefault("fold");
+  fold.extra = true;
+  assert.equal("extra" in getStoreDefault("fold"), false, "defaults are copies");
+  assert.throws(() => getStoreDefault("nope"));
+});
+
+test("hc doc names stay valid: 1 to 32 of a-z 0-9 - _ .", () => {
+  assert.equal(DOCS.views, "omnia.views");
+  assert.ok(isDocName(DOCS.views));
+  assert.equal(getTaskDocName("k3"), "omnia.task.k3");
+  assert.equal(getTaskDocName("a".repeat(21)).length, 32);
+  assert.throws(() => getTaskDocName("a".repeat(22)));
+  assert.throws(() => getTaskDocName("Upper"));
+});
+
+test("seven glyphs, each layer an SVG in ui/icons tinted by a known role", () => {
+  assert.deepEqual(GLYPH_STATES, ["working", "quiet", "needs", "blocked", "done", "todo", "idle"]);
+  for (const state of GLYPH_STATES) {
+    for (const layer of GLYPH_LAYERS[state]) {
+      assert.ok(layer.role in ROLES, `${state} ${layer.role}`);
+      assert.ok(existsSync(new URL(`ui/icons/${layer.file}.svg`, DESK)), `${state} ${layer.file}.svg`);
+    }
+  }
+  assert.equal(GLYPH_LAYERS.working.filter((l) => l.isSpinning).length, 1, "only the arc spins");
+  assert.deepEqual(getGlyphLayers("nope"), GLYPH_LAYERS.idle);
+  assert.equal(getGlyphLabel("needs"), "Needs you");
+});
+
+// Every node of the layout tree, depth first.
+const walk = (node) => [node, ...(node.children ?? []).flatMap(walk), ...(node.floating ?? [])];
+
+test("the layout is the §3.2 frame at comp sizes, every mod block a known part", () => {
+  const nodes = walk(LAYOUT);
+  const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const ids = nodes.map((n) => n.id);
+  assert.equal(new Set(ids).size, ids.length, "ids are unique");
+  assert.equal(LAYOUT.titlebar, "none");
+  assert.equal(byId.side.size.px, 272);
+  assert.equal(byId.side.type, "stack");
+  assert.deepEqual(byId.side.children.map((c) => c.id), ["sidebar", "rail"]);
+  assert.equal(byId.tabrow.size.px, 40);
+  assert.equal(byId.tabrow.window_drag, true);
+  assert.equal(byId.sidehead.window_drag, true);
+  assert.equal(byId.stagehead.size.px, 40);
+  assert.equal(byId["stage-body"].type, "stack");
+  assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "clean", "diff"]);
+  assert.deepEqual(byId.term.content, { agent: "focused" });
+  assert.equal(byId.tiles.size.px, 120);
+  assert.equal(byId.right.size.px, 344);
+  assert.equal(byId.status.size.px, 28);
+  assert.equal(byId.desk.gap, 8);
+  assert.equal(byId["stage-isl"].radius, 8);
+  for (const node of nodes) {
+    const mod = node.content?.mod;
+    if (!mod) continue;
+    assert.equal(mod, "gh44-desk", node.id);
+    assert.ok(existsSync(new URL(`parts/${node.content.props.part}.js`, DESK)), `${node.id} → part ${node.content.props.part}`);
+  }
+});

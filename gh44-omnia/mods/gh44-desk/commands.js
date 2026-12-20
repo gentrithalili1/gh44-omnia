@@ -1,0 +1,60 @@
+// Pure, so tests/ can load it.
+// Every gh44-desk command, the part that owns it, and the slice that builds its handler.
+// A `gh44-desk.<command>` reaches every shown copy of the mod (spike 0.1, change 10): each copy
+// runs only the commands its part owns. Copies in an inactive stack child or a hidden node get
+// nothing, so every owner is a part that is always shown: the tab row, or the status bar.
+// Keys send `<command>` or `<command>:<value>` (keys.json shorthand); `parseCommand` splits them.
+
+export const ALWAYS_SHOWN_PARTS = ["tabrow", "status"];
+
+// area: the module that handles it once built (parts/<area>.js); until then the owner drops it.
+/** @type {Record<string, { owner: string, area: string, about: string }>} */
+export const COMMANDS = {
+  new: { owner: "tabrow", area: "newWork", about: "New work dialog (⌘⇧N)" },
+  search: { owner: "tabrow", area: "sidebar", about: "Search in the sidebar (⌘K)" },
+  toggleMode: { owner: "tabrow", area: "stagehead", about: "Terminal or Clean for the stage member (⌘\\)" },
+  toggleSidebar: { owner: "tabrow", area: "sidebar", about: "Collapse the sidebar to the rail, or show it (⌘B)" },
+  tab: { owner: "tabrow", area: "tabrow", about: "Tab n, from tab1 … tab9 (⌘1 … ⌘9)" },
+  memberPrev: { owner: "tabrow", area: "tiles", about: "Previous team member onto the stage (⌥←)" },
+  memberNext: { owner: "tabrow", area: "tiles", about: "Next team member onto the stage (⌥→)" },
+  rowPrev: { owner: "tabrow", area: "sidebar", about: "Previous agent in the sidebar (⌥↑)" },
+  rowNext: { owner: "tabrow", area: "sidebar", about: "Next agent in the sidebar (⌥↓)" },
+  view: { owner: "tabrow", area: "sidebar", about: "Agents view n, from view1 … view9 (⌥1 … ⌥9)" },
+  cycleLayout: { owner: "tabrow", area: "conductor", about: "Cycle layout: Stage, Grid, Focus (⌘⇧L)" },
+  attention: { owner: "tabrow", area: "sidebar", about: "Open the oldest wait, then the next (⌘⇧A)" },
+  overview: { owner: "tabrow", area: "right", about: "Right island on Overview (⌘⇧O)" },
+  changes: { owner: "tabrow", area: "right", about: "Right island on Changes (⌘⇧D)" },
+  settings: { owner: "tabrow", area: "settings", about: "Settings dialog (⌘,)" },
+  escape: { owner: "tabrow", area: "tabrow", about: "Close one layer (esc)" },
+  undo: { owner: "status", area: "toast", about: "Run the last Undo (⌘Z)" },
+  demo: { owner: "tabrow", area: "tabrow", about: "Demo world on, off or toggled (demo, demo:on, demo:off)" },
+  scene: { owner: "tabrow", area: "tabrow", about: "Set up a render-check scene (scene:<name>)" },
+};
+
+// Numbered commands: tab1 … tab9 and view1 … view9 are `tab` and `view` with the number as value.
+const NUMBERED = /^(tab|view)([1-9])$/;
+
+// "<command>" or "<command>:<value>" → { name, value }. Numbered forms fold into their base command.
+/** @param {string} text @returns {{ name: string, value: string | null }} */
+export const parseCommand = (text) => {
+  const raw = String(text ?? "").trim();
+  const cut = raw.indexOf(":");
+  const head = cut < 0 ? raw : raw.slice(0, cut);
+  const value = cut < 0 ? null : raw.slice(cut + 1);
+  const numbered = NUMBERED.exec(head);
+  if (numbered) return { name: numbered[1], value: numbered[2] };
+  return { name: head, value };
+};
+
+// The part that runs a command, or null for a command Desk does not know.
+/** @param {string} name */
+export const getCommandOwner = (name) => COMMANDS[name]?.owner ?? null;
+
+// Should this part run this command? Only the owner does; every other copy drops it.
+/** @param {{ part: string, name: string }} params */
+export const isOwnCommand = ({ part, name }) => getCommandOwner(name) === part;
+
+// Every command name a keys section may bind, numbered forms spelled out.
+export const getCommandNames = () => Object.keys(COMMANDS).flatMap((name) => (name === "tab" || name === "view"
+  ? Array.from({ length: 9 }, (_, i) => `${name}${i + 1}`)
+  : [name]));

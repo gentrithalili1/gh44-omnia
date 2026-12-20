@@ -1,0 +1,64 @@
+// gh44-desk: Omnia Desk, one mod in many layout blocks (05 Q1). props().part picks what this copy
+// draws (parts/index.js); overlays of the same mod draw menus, peek and dialogs. Every copy gets
+// every gh44-desk.<command>; it runs only the ones its part owns (commands.js, spike 0.1 change 10).
+// Under `herdr-app check` one copy draws every part stacked, so check validates every builder.
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { props, checking, nextCommand } from "herdr";
+import { PARTS, CHECK_HEIGHTS } from "./parts/index.js";
+import { parseCommand, isOwnCommand } from "./commands.js";
+import { getMotion } from "./model/motion.js";
+import { createPointer, makeUi } from "./ui/kit.js";
+import { readReducedMotion } from "./io/system.js";
+
+const UNKNOWN_PART = "unknown";
+
+export default class Desk extends View {
+  init(_props, cx) {
+    // props() rather than init's argument: that one came back empty in a live window (spike 0.1).
+    const p = props() ?? {};
+    this.isCheck = checking();
+    this.part = typeof p.part === "string" && p.part in PARTS ? p.part : UNKNOWN_PART;
+    this.requestedPart = p.part ?? null;
+    this.pointer = createPointer();
+    this.motion = getMotion();
+    // Enter and leave stages of animated pieces (ui/motion.js), by key.
+    this.stages = {};
+    if (this.isCheck) {
+      for (const part of Object.values(PARTS)) part.init?.({ view: this, cx });
+      return;
+    }
+    PARTS[this.part]?.init?.({ view: this, cx });
+    cx.spawn(async (cx) => {
+      if (!(await readReducedMotion())) return;
+      this.motion = getMotion({ isReduced: true });
+      cx.notify();
+    });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const { name, value } = parseCommand(await nextCommand());
+        if (!isOwnCommand({ part: this.part, name })) continue;
+        try {
+          await PARTS[this.part]?.handleCommand?.({ view: this, name, value, cx });
+        } catch (error) {
+          console.log(`gh44-desk: ${this.part} failed on ${name}: ${error}`);
+        }
+        cx.notify();
+      }
+    });
+  }
+
+  render() {
+    const ui = makeUi({ pointer: this.pointer, motion: this.motion });
+    if (this.isCheck) {
+      return v_flex().id("check").w(1440).children(Object.entries(PARTS).map(([name, part]) => div().id(`check-${name}`)
+        .h(CHECK_HEIGHTS[name] ?? 40).w_full().overflow_hidden().child(part.render({ view: this, ui }))));
+    }
+    const part = PARTS[this.part];
+    if (!part) {
+      return div().id("unknown").size_full().p(ui.tokens.space.s4).bg(ui.c.chrome).text_size(ui.tokens.type.xs).text_color(ui.c.blockedText)
+        .child(`gh44-desk: no part "${this.requestedPart}"`);
+    }
+    return part.render({ view: this, ui });
+  }
+}

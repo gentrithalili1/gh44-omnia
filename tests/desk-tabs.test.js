@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, setTabLayout, getTabAt, getLiveTabs, getTabInfo,
-  openShell, getShellTabId, getShellTerm, SHELL_LAYOUT,
+  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, getTabAt, getLiveTabs, getTabInfo,
+  openShell, getShellTabId, getShellTerm,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
 
 test("opening a team adds its tab after the active one and puts the member on its stage", () => {
   let state = openTeam({ tabs: [], active: null, root: "t1", focus: "t2" });
-  assert.deepEqual(state, { tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t2", layout: "stage" }], active: "team:t1" });
+  assert.deepEqual(state, { tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t2" }], active: "team:t1" });
   state = openTeam({ ...state, root: "t9" });
   state = openTeam({ ...state, active: "team:t1", root: "t5" });
   assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "team:t5", "team:t9"]);
@@ -25,10 +25,9 @@ test("opening an open team shows the same tab with the new stage member", () => 
   assert.equal(openTeam({ ...again, root: "t1" }).tabs[0].focus, "t1");
 });
 
-test("no active tab, a shell tab or an unknown layout", () => {
+test("no active tab, or a shell tab", () => {
   assert.equal(getStageMember({ tabs: [], active: null }), null);
-  assert.equal(getStageMember({ tabs: [{ id: "shell:t8", kind: "shell", term: "t8", layout: "stage" }], active: "shell:t8" }), null);
-  assert.equal(openTeam({ tabs: [], active: null, root: "t1", layout: "nope" }).tabs[0].layout, "stage");
+  assert.equal(getStageMember({ tabs: [{ id: "shell:t8", kind: "shell", term: "t8" }], active: "shell:t8" }), null);
   assert.equal(openTeam({ tabs: [], active: "gone", root: "t1" }).tabs.length, 1);
 });
 
@@ -72,12 +71,8 @@ test("reorder moves a tab to an index; out-of-range indexes clamp", () => {
   assert.equal(reorderTab({ tabs, id: "nope", index: 0 }), tabs);
 });
 
-test("layout and ⌘n", () => {
+test("⌘n", () => {
   const { tabs } = tabsOf(["t1", "t2"]);
-  const focus = setTabLayout({ tabs, id: "team:t1", layout: "focus" })[0];
-  assert.deepEqual([focus.layout, focus.prevLayout], ["focus", "stage"]);
-  // Round 7 removed Grid.
-  assert.throws(() => setTabLayout({ tabs, id: "team:t1", layout: "grid" }), /unknown tab layout/);
   assert.equal(getTabAt({ tabs, n: 2 })?.root, "t2");
   assert.equal(getTabAt({ tabs, n: 3 }), null);
 });
@@ -100,16 +95,29 @@ test("a tab whose root closed or joined another team drops out; the neighbour sh
   assert.deepEqual(getLiveTabs({ tabs: state.tabs, active: null, members: [] }), { tabs: [], active: null });
 });
 
-test("round 7: a tab stored on Grid shows Stage", () => {
+test("round 8: a tab stored on a layout (Grid, Focus) still shows; the layout is not read", () => {
   const { tabs } = tabsOf(["t1"]);
-  const live = getLiveTabs({ tabs: [{ ...tabs[0], layout: "grid" }], active: "team:t1", members });
-  assert.equal(live.tabs[0].layout, "stage");
+  const live = getLiveTabs({ tabs: [{ ...tabs[0], layout: "grid" }, { ...tabs[0], id: "team:t5", root: "t5", focus: "t5", layout: "focus" }], active: "team:t1", members });
+  assert.deepEqual(live.tabs.map((t) => t.id), ["team:t1", "team:t5"]);
+});
+
+test("round 8 item 4: a shell tab whose terminal turned into an agent is that agent's team tab, never a tab named terminal", () => {
+  const shell = { id: "shell:t3", kind: /** @type {const} */ ("shell"), term: "t3" };
+  const other = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30" };
+  // Its team has no tab yet: the shell tab becomes it, in place, and stays shown.
+  const alone = getLiveTabs({ tabs: [other, shell], active: shell.id, members, terminalIds: ["t3", "t30"] });
+  assert.deepEqual(alone, { tabs: [other, { id: "team:t1", kind: "team", root: "t1", focus: "t3" }], active: "team:t1" });
+  // Its team's tab is open already: the shell tab goes, and the team's tab shows instead.
+  const { tabs } = tabsOf(["t1"]);
+  const both = getLiveTabs({ tabs: [tabs[0], shell], active: shell.id, members, terminalIds: ["t3"] });
+  assert.deepEqual(both, { tabs: [tabs[0]], active: "team:t1" });
+  assert.equal(getTabInfo({ tab: both.tabs[0], members }).title, "Omnia redesign");
 });
 
 test("a stage member that left the team falls back to its root; shell tabs follow their terminal", () => {
   const team = openTeam({ tabs: [], active: null, root: "t1", focus: "t8" });
   assert.equal(getLiveTabs({ ...team, members }).tabs[0].focus, "t1");
-  const shell = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30", layout: "stage" };
+  const shell = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30" };
   assert.equal(getLiveTabs({ tabs: [shell], active: shell.id, members }).tabs.length, 1);
   assert.deepEqual(getLiveTabs({ tabs: [shell], active: shell.id, members, terminalIds: [] }), { tabs: [], active: null });
 });
@@ -119,7 +127,7 @@ test("tab info: worst glyph, the lead's name, the member count", () => {
   assert.deepEqual(getTabInfo({ tab: tabs[0], members }), { kind: "team", title: "Omnia redesign", state: "needs", count: 3 });
   assert.deepEqual(getTabInfo({ tab: tabs[1], members }), { kind: "team", title: "State tokens", state: "idle", count: null });
   assert.deepEqual(getTabInfo({ tab: tabs[2], members }), { kind: "team", title: "closed", state: null, count: null });
-  const shell = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30", layout: "stage" };
+  const shell = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30" };
   assert.equal(getTabInfo({ tab: shell, members, terminals: [{ address: "t30", name: "dev server" }] }).title, "dev server");
   assert.equal(getTabInfo({ tab: shell, members }).title, "terminal");
 });
@@ -129,7 +137,7 @@ test("a terminal opens as a shell tab after the active one; opening it again sho
   const other = openTeam({ ...team, root: "t51" });
   const shell = openShell({ ...other, active: "team:t41", term: "t80" });
   assert.deepEqual(shell.tabs.map((t) => t.id), ["team:t41", getShellTabId("t80"), "team:t51"]);
-  assert.deepEqual(getActiveTab(shell), { id: "shell:t80", kind: "shell", term: "t80", layout: SHELL_LAYOUT });
+  assert.deepEqual(getActiveTab(shell), { id: "shell:t80", kind: "shell", term: "t80" });
   assert.equal(getShellTerm(shell), "t80");
   assert.equal(getStageMember(shell), null);
   const again = openShell({ ...shell, active: "team:t51", term: "t80" });

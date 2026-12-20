@@ -14,8 +14,8 @@
 import { div } from "gpui-kit";
 import { props, checking, panes, run, home, settings } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
-import { readTeamLines, getRowTones, bandLines, spineLines } from "./teamLines.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksPane } from "../model/paneHead.js";
+import { readTeamLines, getRowTones, bandLines, bracketLines, spineLines } from "./teamLines.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
 import { LINKS_BAND_PX } from "../model/arrange.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
@@ -155,8 +155,11 @@ const linksHead = ({ view, ui, pane, links }) => {
   const { tones, leadPane } = readTeamLines({ tab: pane.tab, lead: links.lead });
   const width = view.linksWidth ?? 0;
   const id = `links-${pane.pane}`;
+  // A band with no spine beside it is a lone row's: the bracket from the middle of the lead.
+  const hasSpine = (panes() ?? []).some((p) => p.tab === pane.tab && p.pane.startsWith(`${SPINE_PREFIX}${links.lead}/`));
+  const rowLines = hasSpine ? bandLines : bracketLines;
   const lines = links.kind === "band"
-    ? bandLines({ id, ui, width, count: links.count ?? tones.length, tones: tones.slice(links.from, links.count === null ? undefined : links.from + links.count) })
+    ? rowLines({ id, ui, width, count: links.count ?? tones.length, tones: tones.slice(links.from, links.count === null ? undefined : links.from + links.count) })
     : spineLines({
       id, ui, width, top: 0, height: LINKS_BAND_PX, rowTones: getRowTones({ tones, counts: links.counts }),
       // Only the first branch is in the head; the others are further down (the body draws them).

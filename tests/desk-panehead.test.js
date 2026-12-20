@@ -91,9 +91,13 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   // No tab size read (render checks): a 1140 × 850 tab, 8 side by side, 690px for the rows.
   const grid = ["--row-height", "230", "--cols", "8", "--fit-height", "690"];
   assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|8|230|t2:here,t3:here,t5:away", args: ["--gap", "8", "--links", "40", ...grid, "--slots", "t1"], isLaidOut: false });
-  // Desk's layout is in the tab once its spine is, with these rows: one row of 3.
-  assert.equal(ask({ panes: [...panes, { pane: "omnia-spine:t1/3", tab: "A" }] })?.isLaidOut, true);
-  assert.equal(ask({ panes: [...panes, { pane: "omnia-spine:t1/2,1", tab: "A" }] })?.isLaidOut, false);
+  // Desk's layout is in the tab: one row of 3 under its band, and no spine (that is 2 rows or more).
+  assert.equal(ask({ panes: [...panes, { pane: "omnia-links:t1/0/0/3", tab: "A" }] })?.isLaidOut, true);
+  assert.equal(ask({ panes: [...panes, { pane: "omnia-links:t1/0/0/3", tab: "A" }, { pane: "omnia-spine:t1/2,1", tab: "A" }] })?.isLaidOut, false);
+  // Two rows: the spine with their counts.
+  const narrow = { tabSize: { width: 300, height: 600 } };
+  assert.equal(ask({ ...narrow, panes: [...panes, { pane: "omnia-spine:t1/2,1", tab: "A" }] })?.isLaidOut, true);
+  assert.equal(ask({ ...narrow, panes: [...panes, { pane: "omnia-spine:t1/3", tab: "A" }] })?.isLaidOut, false);
   // A split the person made (p50) changes nothing; a child's pane leaving the tab or a slot coming does.
   assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
   assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);

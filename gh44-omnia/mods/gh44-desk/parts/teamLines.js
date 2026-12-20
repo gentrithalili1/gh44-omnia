@@ -1,5 +1,8 @@
-// The lines from a lead to its sub agents (round 8): one tree, as a file tree draws one. A trunk
-// leaves the lead's bottom edge at its left, runs down the spine beside the sub agents' rows
+// The lines from a lead to its sub agents (round 8): one tree. With one row of sub agents, an org
+// chart's bracket: a line drops from the middle of the lead's bottom edge to a rail with rounded
+// ends, and from the rail into the middle of each sub agent's head, all in the row's band. With
+// more rows, as a file tree draws one: a trunk leaves the lead's bottom edge at its left, runs
+// down the spine beside the sub agents' rows
 // (omnia-row --links --cols: block omnia-spine:<lead>/<counts>) and branches into each row; over
 // each row a band (omnia-links:<lead>/<row>/<from>/<count>) carries the branch on to the last sub
 // agent of that row and drops into the middle of each one's top edge. The tree is the faint line
@@ -70,6 +73,43 @@ export const bandLines = ({ id, ui, width, count, tones }) => {
   const lit = ["lit", "needs"].flatMap((tone) => xs.flatMap((x, i) => (tones[i] === tone
     ? [route(`route-${i}`, x, getLinkColor({ ui, tone: /** @type {LinkTone} */ (tone) }))] : [])));
   return [route("branch", xs[last], line), ...xs.slice(0, last).map((x, i) => drop(`drop-${i}`, x, line)), ...lit];
+};
+
+// The band of a lone row: the bracket from the middle of the lead (the band spans the lead's width)
+// to each sub agent. One sub agent gets one straight line in its tone.
+/** @param {{ id: string, ui: Ui, width: number, count: number, tones: LinkTone[] }} params */
+export const bracketLines = ({ id, ui, width, count, tones }) => {
+  const xs = getLinkXs({ width, count, gap: getTeamGap(layoutOptions()?.pane_gaps) });
+  if (xs.length === 0) return [];
+  const midX = Math.round(width / 2);
+  const railY = LINKS_BAND_PX / 2;
+  /** @param {{ key: string, x: number, top: number, color: string }} params */
+  const drop = ({ key, x, top, color }) => div().id(`${id}-${key}`).absolute().left(x).top(top).bottom(0).w(1).bg(color);
+  /** @param {LinkTone} tone */
+  const colorOf = (tone) => getLinkColor({ ui, tone });
+  if (xs.length === 1) return [drop({ key: "only", x: xs[0], top: 0, color: colorOf(tones[0] ?? "line") })];
+  const line = colorOf("line");
+  const first = xs[0];
+  const last = xs[xs.length - 1];
+  const trunkTone = tones.includes("needs") ? "needs" : tones.includes("lit") ? "lit" : "line";
+  const base = [
+    drop({ key: "trunk", x: midX, top: 0, color: line }).bottom(LINKS_BAND_PX - railY),
+    div().id(`${id}-rail`).absolute().left(first).top(railY).bottom(0).w(last - first + 1)
+      .border_t(1).border_l(1).border_r(1).rounded_tl(LINK_RADIUS).rounded_tr(LINK_RADIUS).border_color(line),
+    ...xs.slice(1, -1).map((x, i) => drop({ key: `drop-${i + 1}`, x, top: railY, color: line })),
+  ];
+  // The route to a lit sub agent, then to one that waits on you, over the rest.
+  const routes = ["lit", "needs"].flatMap((tone) => xs.flatMap((x, i) => {
+    if (tones[i] !== tone) return [];
+    const color = colorOf(/** @type {LinkTone} */ (tone));
+    if (Math.abs(x - midX) < LINK_RADIUS) return [drop({ key: `route-${i}`, x, top: railY, color })];
+    const isLeft = x < midX;
+    const route = div().id(`${id}-route-${i}`).absolute().left(isLeft ? x : midX).top(railY).bottom(0).w(Math.abs(x - midX) + 1)
+      .border_t(1).border_color(color);
+    return [isLeft ? route.border_l(1).rounded_tl(LINK_RADIUS) : route.border_r(1).rounded_tr(LINK_RADIUS)];
+  }));
+  const trunk = trunkTone === "line" ? [] : [drop({ key: "trunk-lit", x: midX, top: 0, color: colorOf(trunkTone) }).bottom(LINKS_BAND_PX - railY)];
+  return [...base, ...routes, ...trunk];
 };
 
 // A stretch of the spine, `top` px below its top edge and `height` tall: the trunk down its middle

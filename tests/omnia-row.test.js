@@ -190,11 +190,11 @@ test("omnia-row --gap spaces the lead group, --links puts the links band between
   assert.equal(runRow({ home, args: ["--gap", "8", "t1"] }).status, 0);
   assert.equal(readRoot(docFile).children[0].gap, 8);
   assert.equal(readRoot(docFile).children[0].children[1].gap, 8);
-  // Round 8: under the lead, the strip: the spine beside the rows, a band over each row. The bands
-  // are the gaps between the lead and a row, so the group and the rows' column have none.
+  // Round 8: under the lead, the strip: a band over each row, the spine beside them only with two
+  // rows or more. The bands are the gaps between the lead and a row, so the group and the rows'
+  // column have none. Neither moves: a drag on the lead's edge must not carry one beside it.
   assert.equal(runRow({ home, args: ["--gap", "8", "--links", "40", "t1"] }).status, 0);
-  const band = { id: "omnia-links:t1/0/0/2", type: "block", size: { px: 40 }, content: { mod: "gh44-desk", props: { part: "links", lead: "t1", row: 0, from: 0, count: 2 } } };
-  const spine = { id: "omnia-spine:t1/2", type: "block", size: { px: 24 }, content: { mod: "gh44-desk", props: { part: "spine", lead: "t1", counts: [2] } } };
+  const band = { id: "omnia-links:t1/0/0/2", type: "block", movable: false, size: { px: 40 }, content: { mod: "gh44-desk", props: { part: "links", lead: "t1", row: 0, from: 0, count: 2 } } };
   const check = () => {
     const group = readRoot(docFile).children[0];
     assert.equal(group.gap, 0);
@@ -202,8 +202,8 @@ test("omnia-row --gap spaces the lead group, --links puts the links band between
     assert.equal(lead.content.terminal, "t1");
     assert.equal(strip.id, "omnia-strip:t1");
     assert.equal(strip.resizable, false);
-    assert.deepEqual(strip.children[0], spine);
-    const rows = strip.children[1];
+    assert.equal(strip.children.length, 1);
+    const rows = strip.children[0];
     assert.equal(rows.resizable, false);
     assert.deepEqual(rows.children[0], band);
     assert.equal(rows.children[1].gap, 8);
@@ -257,11 +257,14 @@ test("omnia-row --cols wraps the sub agents into rows of even panes, each under 
   // Never under 100px a row: the lead gives up the rest.
   assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "--fit-height", "200", "t1"] }).status, 0);
   assert.deepEqual(strip().size, { px: 420 });
-  // The watcher keeps the rows as they are; a wider tab puts them back in one row.
+  assert.deepEqual(strip().children[0], { id: "omnia-spine:t1/3,2,2", type: "block", movable: false, size: { px: 24 }, content: { mod: "gh44-desk", props: { part: "spine", lead: "t1", counts: [3, 2, 2] } } });
+  // The watcher keeps the rows as they are; a wider tab puts them back in one row, with no spine.
   assert.equal(runRow({ home, args: ["t1"] }).status, 0);
   assert.deepEqual(strip().children[0].content.props.counts, [3, 2, 2]);
   assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "8", "t1"] }).status, 0);
-  assert.deepEqual(strip().children[0].content.props.counts, [7]);
+  assert.deepEqual(strip().children.map((n) => n.id), ["omnia-rows:t1"]);
+  assert.deepEqual(strip().children[0].children.map((n) => n.id), ["omnia-links:t1/0/0/7", "omnia-kids:t1"]);
+  assert.doesNotMatch(JSON.stringify(readRoot(docFile)), /omnia-spine/);
   assert.equal(JSON.stringify(readRoot(docFile)).split("omnia-links:t1").length, 2);
   assert.notEqual(runRow({ home, args: ["--cols", "0", "t1"] }).status, 0);
 });
@@ -273,9 +276,29 @@ test("omnia-row drops the links band with the lead group when no sub agent is le
   assert.match(JSON.stringify(readRoot(docFile)), /omnia-links:t1/);
   // t2 ended: Herdr closed its pane, the row is empty.
   const left = readRoot(docFile);
-  left.children[0].children[1].children[1].children[1].children = [];
+  left.children[0].children[1].children[0].children[1].children = [];
   const { home: home2, docFile: docFile2 } = setup({ root: left, terminals: KIDS.slice(0, 1) });
   assert.equal(runRow({ home: home2, args: ["t1"] }).status, 0);
   assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-links:t1/);
 });
 
+
+test("omnia-row clears a line pane dragged beside the lead: no layout keeps an empty block next to it", () => {
+  const kids = [KIDS[0], ...Array.from({ length: 7 }, (_, i) => ({ address: `t${i + 2}`, parent: "t1" }))];
+  const root = { id: "tb1", type: "row", children: kids.map((k) => block({ terminal: k.address })) };
+  const { home, docFile } = setup({ root, terminals: kids });
+  assert.equal(runRow({ home, args: ["--links", "40", "--row-height", "230", "--cols", "3", "t1"] }).status, 0);
+  // Herdr's drag put the spine and a band beside the lead, in a row of their own.
+  const dragged = readRoot(docFile);
+  const group = dragged.children[0];
+  const strip = group.children[1];
+  const spine = strip.children.shift();
+  const band = strip.children[0].children.shift();
+  group.children[0] = { id: "drag-row", type: "row", children: [spine, band, group.children[0]] };
+  const { home: home2, docFile: docFile2 } = setup({ root: dragged, terminals: kids });
+  assert.equal(runRow({ home: home2, args: ["--links", "40", "--row-height", "230", "--cols", "8", "t1"] }).status, 0);
+  const lead = readRoot(docFile2).children[0].children[0];
+  assert.equal(lead.content.terminal, "t1");
+  assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-spine|drag-row/);
+  assert.equal(JSON.stringify(readRoot(docFile2)).split("omnia-links:t1").length, 2);
+});

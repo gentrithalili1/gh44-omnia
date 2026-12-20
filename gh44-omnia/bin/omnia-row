@@ -115,16 +115,18 @@ def lay_out:
        ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
        ({id: row_id, type: "row", size: (if $row_h == null then {weight: $heights[1]} else {px: $row_h} end)} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
         + {children: ($kid_panes | map(.size = {weight: 1}))})]}
-     # With the band: the lead, then the strip: the spine (the trunk down the side, a gh44-desk
-     # pane) beside the rows, each under its own band. Inside the strip nothing resizes, so every
-     # band and row keeps its share and the lines meet the panes; a drag on the lead resizes the
-     # strip as a whole.
+     # With the band: the lead, then the strip: the rows, each under its own band, and with two
+     # rows or more the spine beside them (the trunk down the side, a gh44-desk pane); a lone
+     # row has its band draw the line from the middle of the lead. Inside the strip nothing
+     # resizes, so every band and row keeps its share and the lines meet the panes; a drag on the
+     # lead resizes the strip as a whole. The spine and the bands never move: their grips sit on
+     # the edge of the lead, where a drag meant to resize the lead would carry one beside it.
      else {id: group_id, type: "column", gap: 0, children: [
        ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
        {id: strip_id, type: "row", resizable: false, gap: 0, size: (if $row_h == null then {weight: $heights[1]} else {px: ($rows * ($band + $row_h))} end), children: [
-         {id: "\(spine_id)/\($counts | map(tostring) | join(","))", type: "block", size: {px: $spine_px}, content: {mod: "gh44-desk", props: {part: "spine", lead: $lead, counts: $counts}}},
+         (if $rows < 2 then empty else {id: "\(spine_id)/\($counts | map(tostring) | join(","))", type: "block", movable: false, size: {px: $spine_px}, content: {mod: "gh44-desk", props: {part: "spine", lead: $lead, counts: $counts}}} end),
          {id: rows_id, type: "column", resizable: false, gap: 0, size: {weight: 1}, children: [range(0; $rows) as $k | ($froms[$k]) as $f | ($counts[$k]) as $c
-           | {id: "\(links_id)/\($k)/\($f)/\($c)", type: "block", size: {px: $band}, content: {mod: "gh44-desk", props: {part: "links", lead: $lead, row: $k, from: $f, count: $c}}},
+           | {id: "\(links_id)/\($k)/\($f)/\($c)", type: "block", movable: false, size: {px: $band}, content: {mod: "gh44-desk", props: {part: "links", lead: $lead, row: $k, from: $f, count: $c}}},
              ({id: (if $k == 0 then row_id else "\(row_id)/\($k)" end), type: "row", resizable: false, size: {weight: 1}} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
               + {children: ($kid_panes[$f:($f + $c)] | map(.size = {weight: 1}))})]}]}]}
      end) as $group

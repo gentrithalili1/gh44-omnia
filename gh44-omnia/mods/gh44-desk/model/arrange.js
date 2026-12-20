@@ -6,7 +6,7 @@
 // team whose watcher never ran (started before it, or its children moved in) gets the same layout.
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
 // the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
-import { getSlotPaneIds, SPINE_PREFIX } from "./paneHead.js";
+import { getSlotPaneIds, SPINE_PREFIX, LINKS_PREFIX } from "./paneHead.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {{ pane: string, tab: string }} ArrangePane */
@@ -116,10 +116,14 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = nu
   const { cols, fit } = getTeamGrid({ tabSize, paneGaps });
   const counts = getRowCounts({ n: kids.length, cols });
   const rows = counts.length;
-  // The tab holds Desk's layout: its spine with these rows. Another omnia-row (an older install's
-  // omnia-child) may lay the tab out its own way after Desk did, with the same key.
-  const spine = `${SPINE_PREFIX}${lead.id}/${counts.join(",")}`;
-  const isLaidOut = panes.some((p) => p.tab === leadPane.tab && p.pane === spine);
+  // The tab holds Desk's layout: its spine with these rows, or with one row its band and no spine.
+  // Another omnia-row (an older install's omnia-child) may lay the tab out its own way after Desk
+  // did, with the same key.
+  const tabPanes = panes.filter((p) => p.tab === leadPane.tab).map((p) => p.pane);
+  const spines = tabPanes.filter((p) => p.startsWith(`${SPINE_PREFIX}${lead.id}/`));
+  const isLaidOut = rows > 1
+    ? spines.length === 1 && spines[0] === `${SPINE_PREFIX}${lead.id}/${counts.join(",")}`
+    : spines.length === 0 && tabPanes.includes(`${LINKS_PREFIX}${lead.id}/0/0/${kids.length}`);
   const rowH = Math.max(MIN_ROW_PX, Math.min(ROW_HEIGHT_PX, Math.floor(fit / rows) - LINKS_BAND_PX));
   return {
     lead: lead.id,

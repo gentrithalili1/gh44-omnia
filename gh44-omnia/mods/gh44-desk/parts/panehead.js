@@ -12,10 +12,11 @@
 // Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
 // its head draws one tree from the lead down into the middle of each sub agent's pane.
 import { div } from "gpui-kit";
-import { props, checking, panes, run, home, layoutOptions, settings } from "herdr";
-import { teamHead, withHeadFit, getLinkColor, LINK_RADIUS } from "./head.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksLead, getLinkXs } from "../model/paneHead.js";
-import { getRowMembers, getTeamGap, LINKS_BAND_PX } from "../model/arrange.js";
+import { props, checking, panes, run, home, settings } from "herdr";
+import { teamHead, withHeadFit } from "./head.js";
+import { readTeamLines, getRowTones, bandLines, spineLines } from "./teamLines.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksPane } from "../model/paneHead.js";
+import { LINKS_BAND_PX } from "../model/arrange.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
@@ -36,7 +37,6 @@ import { showToast } from "../io/toasts.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/paneHead.js").HeadPane} HeadPane */
-/** @typedef {import("./head.js").LinkTone} LinkTone */
 
 // How often a head reads its agent's context size (gh44-pane's pace), and the screen lines a
 // waiting agent's permission dialog is read from.
@@ -147,82 +147,41 @@ const handleMode = ({ view, m, pane, mode, cx }) => {
   });
 };
 
-// The links band's head (round 8, option C): one tree, an org chart's bracket. A trunk leaves the
-// middle of the lead's bottom edge (the band's top) and meets a rail halfway down that runs from the
-// first sub agent to the last, with rounded ends; a drop leaves the rail into the middle of each sub
-// agent's top edge (the band's bottom). With one sub agent it is one straight line. The tree is the
-// faint line grey; the route from the lead to a sub agent with the keyboard draws over it in lavender,
-// to one that waits on you in ochre (and the trunk with it, ochre first). A click hands the keyboard
-// to the lead.
-/** @param {{ view: any, ui: Ui, pane: HeadPane, lead: string }} params */
-const linksHead = ({ view, ui, pane, lead }) => {
-  const world = readWorld();
-  const all = /** @type {HeadPane[]} */ (panes() ?? []);
-  const team = all.filter((p) => p.tab === pane.tab)
-    .map((p) => ({ p, m: readPaneMember({ world, pane: p }) }))
-    .filter((x) => x.m !== null)
-    .map(({ p, m }) => ({ id: /** @type {DeskMember} */ (m).id, lead: /** @type {DeskMember} */ (m).lead, pane: p.pane, focused: p.focused, state: /** @type {DeskMember} */ (m).state }));
-  const leadId = isDemo() || checking() ? team.find((m) => m.lead === null)?.id ?? lead : lead;
-  const row = getRowMembers({ lead: leadId, tab: pane.tab, team, panes: all });
+// The head of a pane of the team's lines (parts/teamLines.js): a band's head is the whole band; the
+// spine's head draws the trunk's first 40px, its branch into the first row, and the trunk going on
+// down when there are more rows. A click hands the keyboard to the lead.
+/** @param {{ view: any, ui: Ui, pane: HeadPane, links: import("../model/paneHead.js").LinksPane }} params */
+const linksHead = ({ view, ui, pane, links }) => {
+  const { tones, leadPane } = readTeamLines({ tab: pane.tab, lead: links.lead });
   const width = view.linksWidth ?? 0;
-  const xs = getLinkXs({ width, count: row.length, gap: getTeamGap(layoutOptions()?.pane_gaps) });
-  const tones = row.map((m) => {
-    const own = team.find((t) => t.id === m.id);
-    return /** @type {LinkTone} */ (own?.state === "needs" ? "needs" : own?.focused ? "lit" : "line");
-  });
-  const leadPane = team.find((m) => m.id === leadId)?.pane ?? null;
-  return div().id(`links-${pane.pane}`).relative().size_full().bg(ui.c.chrome)
-    .on_size_change(({ width }, cx) => {
+  const id = `links-${pane.pane}`;
+  const lines = links.kind === "band"
+    ? bandLines({ id, ui, width, count: links.count ?? tones.length, tones: tones.slice(links.from, links.count === null ? undefined : links.from + links.count) })
+    : spineLines({
+      id, ui, width, top: 0, height: LINKS_BAND_PX, rowTones: getRowTones({ tones, counts: links.counts }),
+      // Only the first branch is in the head; the others are further down (the body draws them).
+      ys: links.counts.map((_, k) => (k === 0 ? LINKS_BAND_PX / 2 : Number.MAX_SAFE_INTEGER)),
+    });
+  return div().id(id).relative().size_full().bg(ui.c.chrome)
+    .on_size_change(({ width: w }, cx) => {
       // Window points → layout units (spike 0.3).
-      const w = width / (Number(settings()?.zoom ?? 1) || 1);
-      if (w === view.linksWidth) return;
-      view.linksWidth = w;
+      const units = w / (Number(settings()?.zoom ?? 1) || 1);
+      if (units === view.linksWidth) return;
+      view.linksWidth = units;
       cx.notify();
     })
     .on_click(() => {
       if (leadPane && !isDemo() && !checking()) run("pane.focus", { pane: leadPane });
     })
-    .children(getLinkTree({ id: `links-${pane.pane}`, ui, width, xs, tones }));
-};
-
-// The tree's pieces, base first and lit routes over it (lavender, then ochre on top).
-/** @param {{ id: string, ui: Ui, width: number, xs: number[], tones: LinkTone[] }} params */
-const getLinkTree = ({ id, ui, width, xs, tones }) => {
-  if (xs.length === 0 || width <= 0) return [];
-  const line = getLinkColor({ ui, tone: "line" });
-  const midX = Math.round(width / 2);
-  const railY = LINKS_BAND_PX / 2;
-  const trunkTone = tones.includes("needs") ? "needs" : tones.includes("lit") ? "lit" : "line";
-  /** @param {{ key: string, x: number, top: number, color: string }} params */
-  const drop = ({ key, x, top, color }) => div().id(`${id}-${key}`).absolute().left(x).top(top).bottom(0).w(1).bg(color);
-  if (xs.length === 1) return [drop({ key: "only", x: xs[0], top: 0, color: getLinkColor({ ui, tone: tones[0] }) })];
-  const first = xs[0];
-  const last = xs[xs.length - 1];
-  const base = [
-    drop({ key: "trunk", x: midX, top: 0, color: line }).bottom(LINKS_BAND_PX - railY),
-    div().id(`${id}-rail`).absolute().left(first).top(railY).bottom(0).w(last - first + 1)
-      .border_t(1).border_l(1).border_r(1).rounded_tl(LINK_RADIUS).rounded_tr(LINK_RADIUS).border_color(line),
-    ...xs.slice(1, -1).map((x, i) => drop({ key: `drop-${i + 1}`, x, top: railY, color: line })),
-  ];
-  const routes = ["lit", "needs"].flatMap((tone) => xs.flatMap((x, i) => {
-    if (tones[i] !== tone) return [];
-    const color = getLinkColor({ ui, tone });
-    if (Math.abs(x - midX) < LINK_RADIUS) return [drop({ key: `route-${i}`, x, top: railY, color })];
-    const isLeft = x < midX;
-    const route = div().id(`${id}-route-${i}`).absolute().left(isLeft ? x : midX).top(railY).bottom(0).w(Math.abs(x - midX) + 1)
-      .border_t(1).border_color(color);
-    return [isLeft ? route.border_l(1).rounded_tl(LINK_RADIUS) : route.border_r(1).rounded_tr(LINK_RADIUS)];
-  }));
-  const trunk = trunkTone === "line" ? [] : [drop({ key: "trunk-lit", x: midX, top: 0, color: getLinkColor({ ui, tone: trunkTone }) }).bottom(LINKS_BAND_PX - railY)];
-  return [...base, ...routes, ...trunk];
+    .children(lines);
 };
 
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const pane = readPane();
   if (!pane) return div();
-  const lead = getLinksLead(pane);
-  if (lead !== null) return linksHead({ view, ui, pane, lead });
+  const links = getLinksPane(pane);
+  if (links !== null) return linksHead({ view, ui, pane, links });
   const world = readWorld();
   const m = readPaneMember({ world, pane });
   const isLive = !isDemo() && !checking();

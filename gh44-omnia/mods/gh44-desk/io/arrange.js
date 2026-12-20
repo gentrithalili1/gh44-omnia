@@ -7,8 +7,9 @@
 // writes the tab only when its layout differs, retries when Herdr writes in between, and keeps a
 // height the person dragged the lead to. One run at a time; a change during a run asks again
 // after it. Off the UI thread. Live only (demo addresses are the comp's ids). Thin.
-import { checking, panes, layoutOptions } from "herdr";
-import { getArrangeAsk } from "../model/arrange.js";
+import { checking, panes, layoutOptions, layout, settings } from "herdr";
+import { getArrangeAsk, getTabBlockId } from "../model/arrange.js";
+import { getRegionBoxes } from "../model/deskLayout.js";
 import { isDemo } from "./live.js";
 import { runOmnia } from "./omnia.js";
 
@@ -17,6 +18,20 @@ const ARRANGE_TIMEOUT_MS = 15_000;
 
 /** @type {string | null} */
 let lastKey = null;
+
+// The size of the tab the team shows in (Herdr's tab block in Desk's layout), in layout units, or
+// null when there is no window to read it from: the rows wrap and shorten to fit it.
+/** @returns {import("../model/arrange.js").TabSize | null} */
+const readTabSize = () => {
+  if (typeof window === "undefined") return null;
+  const tree = layout();
+  const id = getTabBlockId(tree);
+  if (!id) return null;
+  const zoom = Number(settings()?.zoom ?? 1) || 1;
+  const { width, height } = window.viewport_size();
+  const box = getRegionBoxes({ layout: tree, width: Number(width) / zoom, height: Number(height) / zoom })[id];
+  return box && box.width > 0 && box.height > 0 ? { width: box.width, height: box.height } : null;
+};
 let isRunning = false;
 
 /** @param {{ view: any, wish: import("./canvas.js").CanvasWish }} params */
@@ -24,7 +39,7 @@ export const followArrange = ({ view, wish }) => {
   if (checking() || isDemo() || !view.asyncCx || isRunning) return;
   const { tab, team } = wish;
   if (!tab || tab.kind !== "team") return;
-  const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null });
+  const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null, tabSize: readTabSize() });
   if (!ask || ask.key === lastKey) return;
   lastKey = ask.key;
   isRunning = true;

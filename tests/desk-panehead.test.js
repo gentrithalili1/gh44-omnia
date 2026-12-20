@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getHeadFit, getHeadState, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress, getMemberPane, getLinksLead, getLinkXs,
+  getHeadFit, getHeadState, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress, getMemberPane, getLinksPane, getLinkXs, getBranchYs,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
-import { getArrangeAsk, getTeamGap, getRowMembers, getArrangeFlags } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
+import { getArrangeAsk, getTeamGap, getRowMembers, getArrangeFlags, getTeamGrid, getTabBlockId } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
 import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
 import { isProbeTerminal } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -88,13 +88,17 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   const panes = [{ pane: "p1", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "p50", tab: "A" }];
   const ask = (extra = {}) => getArrangeAsk({ root: "t1", team: members, panes, ...extra });
   // t5 has no pane: omnia-row --slots gives it a slot, so it counts as away until it has one.
-  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|t2:here,t3:here,t5:away", args: ["--gap", "8", "--links", "40", "--row-height", "230", "--slots", "t1"] });
+  // No tab size read (render checks): a 1140 × 850 tab, 4 side by side, 690px for the rows.
+  const grid = ["--row-height", "230", "--cols", "4", "--fit-height", "690"];
+  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|4|230|t2:here,t3:here,t5:away", args: ["--gap", "8", "--links", "40", ...grid, "--slots", "t1"] });
   // A split the person made (p50) changes nothing; a child's pane leaving the tab or a slot coming does.
   assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
   assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);
-  assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|8|t2:here,t3:here,t5:here");
+  assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|8|4|230|t2:here,t3:here,t5:here");
   // The gaps follow Pane gaps, and Desk asks again when it changes.
-  assert.deepEqual(ask({ paneGaps: "12" })?.args, ["--gap", "12", "--links", "40", "--row-height", "230", "--slots", "t1"]);
+  assert.deepEqual(ask({ paneGaps: "12" })?.args, ["--gap", "12", "--links", "40", ...grid, "--slots", "t1"]);
+  // A narrow, short tab: 2 side by side, so 2 rows, each shortened so the lead keeps 160px.
+  assert.deepEqual(ask({ tabSize: { width: 640, height: 600 } })?.key, "t1|A|8|2|180|t2:here,t3:here,t5:away");
   assert.deepEqual(ask({ paneGaps: "4" })?.args, getArrangeFlags("4").concat(["--slots", "t1"]));
   assert.notEqual(ask({ paneGaps: "4" })?.key, ask()?.key);
   // A sub agent in Clean: its terminal has no pane, its slot keeps it here.
@@ -104,7 +108,6 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   // A lead in Clean: its slot is the lead's pane.
   const leadInSlot = [{ pane: "omnia-slot:t1", tab: "A" }, ...panes.filter((p) => p.pane !== "p1")];
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)), panes: leadInSlot })?.key, ask()?.key);
-
   // A paneless lead, no root, a lead with no children: nothing to lay out.
   assert.equal(ask({ team: members.filter((m) => m.lead !== "t1") }), null);
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);
@@ -177,6 +180,20 @@ test("round 8: the links band's lines: the lead's sub agents in its tab in pane 
   assert.deepEqual(getLinkXs({ width: 316, count: 1, gap: 8 }), [158]);
   assert.deepEqual(getLinkXs({ width: 0, count: 3, gap: 8 }), []);
   assert.deepEqual(getLinkXs({ width: 316, count: 0, gap: 8 }), []);
-  assert.equal(getLinksLead({ pane: "omnia-links:t1", terminal: null, tab: "A", mod: "gh44-desk" }), "t1");
-  assert.equal(getLinksLead({ pane: "p1", terminal: "t1", tab: "A" }), null);
+  const mod = { terminal: null, tab: "A", mod: "gh44-desk" };
+  assert.deepEqual(getLinksPane({ ...mod, pane: "omnia-links:t1/1/4/3" }), { kind: "band", lead: "t1", row: 1, from: 4, count: 3 });
+  assert.deepEqual(getLinksPane({ ...mod, pane: "omnia-links:t1" }), { kind: "band", lead: "t1", row: 0, from: 0, count: null });
+  assert.deepEqual(getLinksPane({ ...mod, pane: "omnia-spine:t1/4,3" }), { kind: "spine", lead: "t1", counts: [4, 3] });
+  assert.equal(getLinksPane({ pane: "p1", terminal: "t1", tab: "A" }), null);
+  // Two rows under 40px bands in a 540px spine: each row 230px, its branch 20px into its band.
+  assert.deepEqual(getBranchYs({ height: 540, rows: 2, band: 40 }), [20, 290]);
+  assert.deepEqual(getBranchYs({ height: 0, rows: 2, band: 40 }), []);
+});
+
+test("round 8: sub agents wrap into rows at 260px each, and the rows leave the lead 160px", () => {
+  assert.deepEqual(getTeamGrid({ tabSize: { width: 1320, height: 940 }, paneGaps: "8" }), { cols: 4, fit: 780 });
+  assert.deepEqual(getTeamGrid({ tabSize: { width: 1000, height: 940 }, paneGaps: "8" }), { cols: 3, fit: 780 });
+  assert.deepEqual(getTeamGrid({ tabSize: { width: 300, height: 200 }, paneGaps: "8" }), { cols: 1, fit: 40 });
+  assert.equal(getTabBlockId({ id: "root", children: [{ id: "x" }, { id: "term", content: { tab: "active" } }] }), "term");
+  assert.equal(getTabBlockId({ id: "root", children: [] }), null);
 });

@@ -25,10 +25,10 @@ import * as links from "./links.js";
  *   close?: (p: { view: any, cx: any }) => void | Promise<void>, handleFocus?: (p: { view: any, cx: any }) => void }} Part */
 
 /** @type {Record<string, Part>} */
-export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, panehead, empty, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor, shell, links };
+export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, panehead, empty, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor, shell, links, spine: links };
 
 // How tall each part draws under `herdr-app check`, where main.js stacks them all.
 export const CHECK_HEIGHTS = {
   sidehead: 40, sidebar: 160, rail: 80, tabrow: 40, stagehead: 40, panehead: 40, empty: 120, clean: 80, diff: 80,
-  right: 160, status: 28, toast: 8, menu: 60, peek: 60, newWork: 60, settings: 60, viewEditor: 60, shell: 160, links: 24,
+  right: 160, status: 28, toast: 8, menu: 60, peek: 60, newWork: 60, settings: 60, viewEditor: 60, shell: 160, links: 24, spine: 24,
 };

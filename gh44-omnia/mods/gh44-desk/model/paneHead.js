@@ -136,11 +136,44 @@ export const getFolderText = ({ cwd, home }) => {
   return home && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd;
 };
 
-// The lead whose links band this pane is, or null for any other pane.
-/** @param {HeadPane} pane @returns {string | null} */
-export const getLinksLead = (pane) => (pane.terminal === null && pane.mod === SLOT_MOD && pane.pane.startsWith(LINKS_PREFIX)
-  ? pane.pane.slice(LINKS_PREFIX.length) || null
-  : null);
+// The spine beside a lead's rows of sub agents (omnia-row --links --cols): omnia-spine:<lead>/<counts>.
+export const SPINE_PREFIX = "omnia-spine:";
+
+/**
+ * @typedef {{ kind: "band", lead: string, row: number, from: number, count: number | null }
+ *   | { kind: "spine", lead: string, counts: number[] }} LinksPane
+ */
+
+// What a pane of the team's lines is, from its id (a pane head gets only the id): a band over a row
+// (omnia-links:<lead>/<row>/<from>/<count>, the sub agents from-th to from+count-th; a bare
+// omnia-links:<lead> is one row of all), or the spine (its rows' counts), else null.
+/** @param {HeadPane} pane @returns {LinksPane | null} */
+export const getLinksPane = (pane) => {
+  if (pane.terminal !== null || pane.mod !== SLOT_MOD) return null;
+  if (pane.pane.startsWith(LINKS_PREFIX)) {
+    const parts = pane.pane.slice(LINKS_PREFIX.length).split("/");
+    if (parts.length < 4) return parts[0] ? { kind: "band", lead: parts.join("/"), row: 0, from: 0, count: null } : null;
+    const [row, from, count] = parts.slice(-3).map(Number);
+    const lead = parts.slice(0, -3).join("/");
+    return lead ? { kind: "band", lead, row, from, count } : null;
+  }
+  if (pane.pane.startsWith(SPINE_PREFIX)) {
+    const parts = pane.pane.slice(SPINE_PREFIX.length).split("/");
+    const counts = (parts.length > 1 ? parts[parts.length - 1] : "").split(",").filter(Boolean).map(Number);
+    const lead = parts.length > 1 ? parts.slice(0, -1).join("/") : parts[0];
+    return lead ? { kind: "spine", lead, counts } : null;
+  }
+  return null;
+};
+
+// Where each row's branch leaves the spine, from the spine's top: every row sits under a band of
+// `band` px, and the rows share what the bands leave (omnia-row gives each the same weight).
+/** @param {{ height: number, rows: number, band: number }} params @returns {number[]} */
+export const getBranchYs = ({ height, rows, band }) => {
+  if (rows <= 0 || height <= 0) return [];
+  const rowH = Math.max(0, (height - rows * band) / rows);
+  return Array.from({ length: rows }, (_, k) => Math.round(k * (band + rowH) + band / 2));
+};
 
 // Where each sub agent's line meets its pane (round 8 item 1): the row under the links band splits
 // the band's width into `count` equal panes `gap` apart (omnia-row), and each line drops into the

@@ -19,9 +19,45 @@ import { SIZE } from "./tokens.js";
 export const DEFAULT_TEAM_GAP = 8;
 // As tall as a pane head: Herdr gives a pane no less (its head fills the band).
 export const LINKS_BAND_PX = SIZE.headH;
-// The sub agents' row keeps this height and the lead takes the rest of the window, so a small
-// window still shows the whole row (omnia-row keeps a height the person dragged the row to).
+// omnia-row's MIN_ROW_PX: --fit-height never makes a row shorter.
+const MIN_ROW_PX = 100;
+// Each row of sub agents keeps this height and the lead takes the rest of the window.
 export const ROW_HEIGHT_PX = 230;
+// Sub agents wrap into another row when they would get narrower than this, so each stays readable
+// (a full-screen laptop still fits four in a row).
+export const MIN_PANE_W = 260;
+// The lead keeps at least this much: below it the rows get shorter instead (omnia-row --fit-height).
+export const LEAD_MIN_PX = 160;
+// The spine beside the rows, where the trunk runs down (omnia-row's SPINE_PX).
+export const SPINE_PX = 24;
+// The tab's size when Desk cannot read it (render checks): about tools/desk-shot.sh's window's.
+const DEFAULT_TAB_SIZE = { width: 1140, height: 850 };
+
+/** @typedef {{ width: number, height: number }} TabSize */
+
+// How the team's rows fit the tab: at most `cols` sub agents side by side, each at least
+// MIN_PANE_W wide, and `fit` px for the rows and their bands so the lead keeps LEAD_MIN_PX.
+/** @param {{ tabSize: TabSize | null, paneGaps: unknown }} params @returns {{ cols: number, fit: number }} */
+export const getTeamGrid = ({ tabSize, paneGaps }) => {
+  const gap = getTeamGap(paneGaps);
+  const { width, height } = tabSize ?? DEFAULT_TAB_SIZE;
+  return {
+    cols: Math.max(1, Math.floor((width - SPINE_PX + gap) / (MIN_PANE_W + gap))),
+    fit: Math.max(0, Math.floor(height - LEAD_MIN_PX)),
+  };
+};
+
+// The id of the node in Desk's layout that shows the tab (Herdr's tab block), else null.
+/** @param {any} node @returns {string | null} */
+export const getTabBlockId = (node) => {
+  if (!node || typeof node !== "object") return null;
+  if (node.content?.tab !== undefined && typeof node.id === "string") return node.id;
+  for (const child of Array.isArray(node.children) ? node.children : []) {
+    const id = getTabBlockId(child);
+    if (id) return id;
+  }
+  return null;
+};
 
 // The gap between the team's panes: the Pane gaps choice, else the default.
 /** @param {unknown} paneGaps @returns {number} */
@@ -53,10 +89,10 @@ export const getRowMembers = ({ lead, tab, team, panes }) => {
 // slot there, round 6), or the Pane gaps choice changes. --gap spaces every pane of the group,
 // --links puts the band with the lines between the lead and the row (round 8 item 1).
 /**
- * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown }} params
+ * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown, tabSize?: TabSize | null }} params
  * @returns {{ lead: string, key: string, args: string[] } | null}
  */
-export const getArrangeAsk = ({ root, team, panes, paneGaps = null }) => {
+export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = null }) => {
   const lead = team.find((m) => m.id === root);
   // A lead in Clean is in its tab through its slot (its terminal has no pane).
   const leadPane = lead ? panes.find((p) => p.pane === lead.pane || p.pane === `${SLOT_PREFIX}${lead.id}`) ?? null : null;
@@ -66,14 +102,24 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null }) => {
   const here = new Set(getRowMembers({ lead: lead.id, tab: leadPane.tab, team, panes }).map((m) => m.id));
   const places = kids.map((m) => `${m.id}:${here.has(m.id) ? "here" : "away"}`).sort();
   const gap = getTeamGap(paneGaps);
+  // The tab's size counts only through what omnia-row does with it: the columns and the rows'
+  // height, so resizing the window lays the tab out again only when one of them changes.
+  const { cols, fit } = getTeamGrid({ tabSize, paneGaps });
+  const rows = Math.ceil(kids.length / cols);
+  const rowH = Math.max(MIN_ROW_PX, Math.min(ROW_HEIGHT_PX, Math.floor(fit / rows) - LINKS_BAND_PX));
   return {
     lead: lead.id,
-    key: `${lead.id}|${leadPane.tab}|${gap}|${places.join(",")}`,
-    args: getArrangeFlags(paneGaps).concat(["--slots", lead.id]),
+    key: `${lead.id}|${leadPane.tab}|${gap}|${cols}|${rowH}|${places.join(",")}`,
+    args: getArrangeFlags(paneGaps, tabSize).concat(["--slots", lead.id]),
   };
 };
 
-// omnia-row's flags for Desk's look: the gap around every pane, the links band, the row's height
-// (tools/desk-shot.sh lays its probe team out with them too).
-/** @param {unknown} paneGaps @returns {string[]} */
-export const getArrangeFlags = (paneGaps) => ["--gap", String(getTeamGap(paneGaps)), "--links", String(LINKS_BAND_PX), "--row-height", String(ROW_HEIGHT_PX)];
+// omnia-row's flags for Desk's look: the gap around every pane, the links band, the rows' height,
+// how many fit side by side and the height they may take (tools/desk-shot.sh lays its probe team out
+// with them too, for a tab of DEFAULT_TAB_SIZE).
+/** @param {unknown} paneGaps @param {TabSize | null} [tabSize] @returns {string[]} */
+export const getArrangeFlags = (paneGaps, tabSize = null) => {
+  const { cols, fit } = getTeamGrid({ tabSize, paneGaps });
+  return ["--gap", String(getTeamGap(paneGaps)), "--links", String(LINKS_BAND_PX), "--row-height", String(ROW_HEIGHT_PX),
+    "--cols", String(cols), "--fit-height", String(fit)];
+};

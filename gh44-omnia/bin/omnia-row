@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# omnia-row [--watch] [--gap <px>] [--links <px>] [--row-height <px>] [--slots] <lead> [<sub-agent>]
+# omnia-row [--watch] [--gap <px>] [--links <px>] [--row-height <px>] [--cols <n>] [--fit-height <px>]
+#           [--slots] <lead> [<sub-agent>]
 #
 # Lays out a lead agent's tab: the lead on top at full width, and its sub agents in one row below
 # it, each the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4)
@@ -19,10 +20,15 @@
 #                 omnia-links:<lead>, a gh44-desk pane whose head draws a line from the lead down
 #                 to each sub agent: a pane cannot draw over a gap). A run without it keeps the
 #                 band it finds.
-#   --row-height <px>  the sub agents' row that tall, the lead taking the rest of the group's
-#                 height (Desk). A height the row already has (a drag) is kept. A run without it
-#                 keeps a row height it finds, else shares the height by weight. The lead gets no
-#                 `min`: a second window showing the tab drops a layout with one on a pane.
+#   --row-height <px>  each row of sub agents that tall, the lead taking the rest of the group's
+#                 height (Desk). A run without it keeps the height the rows have, else shares the
+#                 height by weight. The lead gets no `min`: a second window showing the tab drops
+#                 a layout with one on a pane.
+#   --cols <n>    with --links: at most n sub agents side by side; more wrap into further rows of
+#                 even panes, each under its own band, a spine beside them for the trunk (Desk).
+#                 A run without it keeps the row width it finds.
+#   --fit-height <px>  with --links: the rows and their bands take at most this much (the rest of
+#                 the tab minus the lead's least height), so each row may get shorter.
 #   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
 #            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
 #            gives it its terminal).
@@ -38,6 +44,10 @@ WATCH_CHECK_SECONDS=30
 
 # The lead's share of its group's height; its children's row gets the rest.
 LEAD_HEIGHT=0.5
+# The spine's width: the trunk runs down its middle, beside the sub agents' rows (Desk's SPINE_PX).
+SPINE_PX=24
+# --fit-height never makes a row shorter than this.
+MIN_ROW_PX=100
 
 # The lead's tab, rebuilt: the lead group is a column with ids from the lead, so a second run finds
 # it and gives the same document. Herdr counts a missing weight as 1.
@@ -51,6 +61,11 @@ def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";
 def row_id: "omnia-kids:\($lead)";
 def links_id: "omnia-links:\($lead)";
+def strip_id: "omnia-strip:\($lead)";
+def rows_id: "omnia-rows:\($lead)";
+def spine_id: "omnia-spine:\($lead)";
+# A node of this lead with that id, or a numbered one (a row or band after the first: <id>/<k>...).
+def is_own($p): (.id? // "") | type == "string" and (. == $p or startswith("\($p)/"));
 def with_size($s): if $s == null then del(.size) else .size = $s end;
 # Only the tab that holds the lead pane changes.
 def has_lead: any(.. | objects; term == $lead);
@@ -69,22 +84,47 @@ def lay_out:
   | (first(.. | objects | select(.id? == group_id) | .children | map(select(.size.px? == null) | .size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
   # Gaps and the links band: --gap and --links set them, else the lead group keeps its own.
   | (first(.. | objects | select(.id? == group_id)) // null) as $old_group
-  | (first(.. | objects | select(.id? == row_id)) // null) as $old_row
-  | (first(.. | objects | select(.id? == links_id)) // null) as $old_links
+  | ([.. | objects | select(type == "object" and .type? == "row" and is_own(row_id))]) as $old_rows
+  | ($old_rows[0] // null) as $old_row
+  | (first(.. | objects | select(is_own(links_id))) // null) as $old_links
+  | (first(.. | objects | select(.id? == strip_id)) // null) as $old_strip
   | (if $links_px != null then $links_px else ($old_links.size.px? // null) end) as $band
   # The band is the gap between the lead and the row, so its lines meet both.
   | (if $band != null then 0 elif $gap_px != null then $gap_px else ($old_group.gap? // null) end) as $gap
   | (if $gap_px != null then $gap_px else ($old_row.gap? // null) end) as $kids_gap
-  # A row with a px height (--row-height, or one it has) keeps it; the lead takes the rest.
-  | (($old_row.size.px? // null) // $row_px) as $row_h
-  # del(.min): no lead keeps one (see --row-height), even one an earlier run gave it.
+  | ($kid_panes | length) as $n
+  # With the band: as many rows as --cols needs (else the widest row it has), the panes shared out
+  # evenly, the first rows taking one more.
+  | ([if $cols != null then $cols elif ($old_rows | length) > 0 then ($old_rows | map(.children | length) | max) else $n end, 1] | max) as $per_row
+  | (if $band == null then 1 else ([(($n + $per_row - 1) / $per_row | floor), 1] | max) end) as $rows
+  | ([range(0; $rows)] | map(($n / $rows | floor) + (if . < ($n % $rows) then 1 else 0 end))) as $counts
+  | ([foreach $counts[] as $c (0; . + $c; . - $c)]) as $froms
+  # Each row'"'"'s height: --row-height, else the one it has (a drag); --fit-height caps the rows and
+  # bands together (the lead keeps the rest), never under MIN_ROW_PX a row.
+  | (if $band == null then (($old_row.size.px? // null) // $row_px)
+     else ($row_px // (if $old_strip.size.px? != null then ($old_strip.size.px / ([($old_rows | length), 1] | max) - $band) else null end)) end) as $row_base
+  | (if $row_base == null or $band == null or $fit_px == null then $row_base
+     else [[$row_base, (($fit_px / $rows | floor) - $band)] | min, $min_row] | max end) as $row_h
+  # del(.min): no lead keeps one (Herdr'"'"'s min on a pane makes a second window drop the layout),
+  # even one an earlier run gave it.
   | ($lead_pane | del(.size) | del(.min)) as $bare_lead
-  | (if ($kid_panes | length) == 0 then $bare_lead
-     else {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: ([
-       ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end)]
-       + (if $band == null then [] else [{id: links_id, type: "block", size: {px: $band}, content: {mod: "gh44-desk", props: {part: "links", lead: $lead}}}] end)
-       + [({id: row_id, type: "row", size: (if $row_h == null then {weight: $heights[1]} else {px: $row_h} end)} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
-        + {children: ($kid_panes | map(.size = {weight: 1}))})])}
+  | (if $n == 0 then $bare_lead
+     elif $band == null then {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: [
+       ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
+       ({id: row_id, type: "row", size: (if $row_h == null then {weight: $heights[1]} else {px: $row_h} end)} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
+        + {children: ($kid_panes | map(.size = {weight: 1}))})]}
+     # With the band: the lead, then the strip: the spine (the trunk down the side, a gh44-desk
+     # pane) beside the rows, each under its own band. Inside the strip nothing resizes, so every
+     # band and row keeps its share and the lines meet the panes; a drag on the lead resizes the
+     # strip as a whole.
+     else {id: group_id, type: "column", gap: 0, children: [
+       ($bare_lead | if $row_h == null then .size = {weight: $heights[0]} else .size = {weight: 1} end),
+       {id: strip_id, type: "row", resizable: false, gap: 0, size: (if $row_h == null then {weight: $heights[1]} else {px: ($rows * ($band + $row_h))} end), children: [
+         {id: "\(spine_id)/\($counts | map(tostring) | join(","))", type: "block", size: {px: $spine_px}, content: {mod: "gh44-desk", props: {part: "spine", lead: $lead, counts: $counts}}},
+         {id: rows_id, type: "column", resizable: false, gap: 0, size: {weight: 1}, children: [range(0; $rows) as $k | ($froms[$k]) as $f | ($counts[$k]) as $c
+           | {id: "\(links_id)/\($k)/\($f)/\($c)", type: "block", size: {px: $band}, content: {mod: "gh44-desk", props: {part: "links", lead: $lead, row: $k, from: $f, count: $c}}},
+             ({id: (if $k == 0 then row_id else "\(row_id)/\($k)" end), type: "row", resizable: false, size: {weight: 1}} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
+              + {children: ($kid_panes[$f:($f + $c)] | map(.size = {weight: 1}))})]}]}]}
      end) as $group
   # Drop the old lead group, the children and a stray links band; the lead pane (or its old group)
   # becomes $group.
@@ -94,7 +134,7 @@ def lay_out:
       | if is_kid then null
         elif is_slot then null
         elif .id? == group_id then .
-        elif .id? == links_id then null
+        elif is_own(links_id) or is_own(spine_id) or .id? == strip_id or .id? == rows_id then null
         elif is_split then
           (.children | map(place(false))) as $c
           | ($c | map(select(. != null))) as $kept
@@ -139,6 +179,7 @@ lay_out() {
     version=$(jq .version <<< "$doc")
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
       --argjson gap_px "$GAP" --argjson links_px "$LINKS" --argjson row_px "$ROW_HEIGHT" \
+      --argjson cols "$COLS" --argjson fit_px "$FIT_HEIGHT" --argjson spine_px "$SPINE_PX" --argjson min_row "$MIN_ROW_PX" \
       --argjson slots "$IS_SLOTS" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
@@ -192,6 +233,8 @@ IS_SLOTS=false
 GAP=null
 LINKS=null
 ROW_HEIGHT=null
+COLS=null
+FIT_HEIGHT=null
 while [ $# -gt 0 ]; do
   case $1 in
     --watch) is_watch=1; shift ;;
@@ -208,6 +251,14 @@ while [ $# -gt 0 ]; do
       need_value "$@"
       [[ $2 =~ ^[0-9]+$ ]] || fail "--row-height takes a number of px, like 230"
       ROW_HEIGHT=$2; shift 2 ;;
+    --cols)
+      need_value "$@"
+      [[ $2 =~ ^[1-9][0-9]*$ ]] || fail "--cols takes a number of panes, like 4"
+      COLS=$2; shift 2 ;;
+    --fit-height)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--fit-height takes a number of px, like 600"
+      FIT_HEIGHT=$2; shift 2 ;;
     -h | --help) print_help; exit 0 ;;
     *) break ;;
   esac

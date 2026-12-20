@@ -87,8 +87,20 @@ const viewEditorNameRule = (tools) => {
   openViewEditor({ viewId: "week", nameRuleFor: "s-chores" });
 };
 
+// Round 4 items 6 and 7 (r4-icons-off.png, r4-sidebar-broken.png): pane header context and Omnia
+// redesign pinned, the pointer on the long-named pinned row (its ⋯ inside the row's fill, the name
+// cut before it), Chores emptied (one quiet "Drag agents here." line), counts only on folded groups.
+/** @param {SceneTools} tools */
+const sidebarRound4 = (tools) => {
+  base(tools, { member: { week: { t61: "s-omnia", t71: "s-omnia" } } });
+  tools.writeStore({ name: "menuDemo", value: { pinned: { t71: true, t41: true } } });
+  tools.writeStore({ name: "hoverDemo", value: "pin-t71" });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const VIEW_SCENES = {
+  "sidebar-r4": sidebarRound4,
+  "sidebar-r4-light": sidebarRound4,
   "view-week": viewWeek,
   "view-week-light": viewWeek,
   "view-unsorted": viewUnsorted,

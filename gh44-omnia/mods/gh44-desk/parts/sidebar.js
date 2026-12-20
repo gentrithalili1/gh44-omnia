@@ -93,6 +93,9 @@ const ROW_PAD = { y: 4, lead: 20, child: 40 };
 const TREE_LINE = { x: 26, tickY: 14, tickW: 8 };
 const TWISTY = { x: 2, y: 6, size: 16 };
 const MORE = { right: 2, top: 2, stepLeft: 22 };
+// The tail's stand-in while ⋯ shows: ⋯ takes 26px from the row's right edge (24px, 2px in); the
+// row's 6px padding and the 8px gap before the tail come off, 2px of air go on.
+const MORE_ROOM = 14;
 const PORT_CHIP = { px: 5, py: 1 };
 // desk.css .sp-dot (8px) on a section head, .g-rule .ico (12px) for its funnel.
 const SECTION_DOT = 8;
@@ -292,14 +295,21 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
       .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s4)
         .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
-        .when(tail.length > 0, (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).opacity(hasMore && isHot ? 0 : 1).children(tail))))
+        // Round 4 item 6: while ⋯ shows, the tail gives its place to ⋯'s, so the name truncates
+        // before ⋯ instead of running under it.
+        .when(hasMore && isHot, (el) => el.child(div().flex_none().w(MORE_ROOM)))
+        .when(tail.length > 0 && !(hasMore && isHot), (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail))))
       .when(sub !== null, (el) => el.child(sub)));
   const tracked = withContextMenu(trackHover(tooltip ? box.tooltip(tooltip) : box, { ui, id }), { ctx, menuKey });
-  return div().id(`${id}-rw`).relative().w_full().flex_none().ml(depth * tokens.size.indent).pr(depth * tokens.size.indent)
-    .when(isChild, (el) => el.children(treeLines({ ui, isLast: isLastChild })))
-    .child(tracked)
-    .when(twistyEl !== null, (el) => el.child(twistyEl))
-    .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey })));
+  // Round 4 item 6: the depth is padding on the outer box, so a row never grows past the tree's
+  // width (a margin plus w_full did, by one indent a level: the ⋯ sat outside the row's fill and
+  // the tree scrolled sideways). Tree lines, the twisty and ⋯ sit on the inner box.
+  return div().id(`${id}-rw`).w_full().flex_none().pl(depth * tokens.size.indent)
+    .child(div().id(`${id}-in`).relative().w_full()
+      .when(isChild, (el) => el.children(treeLines({ ui, isLast: isLastChild })))
+      .child(tracked)
+      .when(twistyEl !== null, (el) => el.child(twistyEl))
+      .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey }))));
 };
 
 // Secondary text steps up on raised rows (desk.css:33-34, light contrast): fg-subtle reads as
@@ -1177,7 +1187,7 @@ const drawRow = ({ ctx, r }) => {
     // when rules fill it, the count, the urgent state; ⋯ opens its menu (rules, Edit view…).
     case "viewSection": {
       const hue = getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color;
-      return div().id(`${r.key}-at`).w_full().flex_none().ml(r.depth * tokens.size.indent).pr(r.depth * tokens.size.indent)
+      return div().id(`${r.key}-at`).w_full().flex_none().pl(r.depth * tokens.size.indent)
         .child(groupHead({
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           lead: dot({ color: hue, size: SECTION_DOT }),
@@ -1239,7 +1249,7 @@ const drawRow = ({ ctx, r }) => {
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
       const color = isHot ? c.text : c.textSubtle;
-      return div().id(`${r.key}-rw`).w_full().flex_none().ml(r.depth * tokens.size.indent).pr(r.depth * tokens.size.indent)
+      return div().id(`${r.key}-rw`).w_full().flex_none().pl(r.depth * tokens.size.indent)
         .child(row({
           id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
           onClick: (cx) => activateRow({ ctx, r, cx }),
@@ -1405,6 +1415,9 @@ export const render = ({ view, ui }) => {
     : treeFor(search);
   const tree = data.tree;
   tree.rows = rows;
+  // A scene's pointer (round 4, demo only): the row it names draws as hovered.
+  const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
+  if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
   // The window's height, for where a peek opens (slice 2.11; measurements are legal in render).
   if (!checking() && typeof window !== "undefined") data.viewportH = window.viewport_size().height;
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.

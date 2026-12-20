@@ -30,7 +30,7 @@ const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEdit
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",
   "toasts", "modes", "lastMode", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",
-  "dropDemo", "viewsDemo", "reviewDemo", "diffDemo", "nwDemo", "seenDemo", "settings",
+  "dropDemo", "viewsDemo", "reviewDemo", "diffDemo", "nwDemo", "seenDemo", "settings", "hoverDemo",
 ];
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */

@@ -17,6 +17,11 @@ test("status bar: a remote space names its machine; no stage member shows counts
   assert.deepEqual(getStatusLine({ world, stage: null }), { machine: "This computer", place: null, counts: "12 agents · 6 working" });
 });
 
+test("status bar: a shell tab names its terminal's space (slice 3.6)", () => {
+  assert.deepEqual(getStatusLine({ world, stage: null, shellSpace: "theme" }), { machine: "This computer", place: "gh44-theme · state-tokens", counts: "12 agents · 6 working" });
+  assert.equal(getStatusLine({ world, stage: null, shellSpace: "nope" }).place, null);
+});
+
 test("right island: its icon tab toggles it, another one switches to it", () => {
   assert.equal(getNextRight({ right: "overview", pick: "overview" }), "closed");
   assert.equal(getNextRight({ right: "overview", pick: "changes" }), "changes");

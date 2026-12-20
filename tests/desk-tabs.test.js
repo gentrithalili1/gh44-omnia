@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, setFocus, setTabLayout, getTabAt, getLiveTabs, getTabInfo,
+  openShell, getShellTabId, getShellTerm, SHELL_LAYOUT,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
+import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
 
 test("opening a team adds its tab after the active one and puts the member on its stage", () => {
   let state = openTeam({ tabs: [], active: null, root: "t1", focus: "t2" });
@@ -114,4 +116,56 @@ test("tab info: worst glyph, the lead's name, the member count", () => {
   const shell = { id: "shell:t30", kind: /** @type {const} */ ("shell"), term: "t30", layout: "stage" };
   assert.equal(getTabInfo({ tab: shell, members, terminals: [{ address: "t30", name: "dev server" }] }).title, "dev server");
   assert.equal(getTabInfo({ tab: shell, members }).title, "terminal");
+});
+
+test("a terminal opens as a shell tab after the active one; opening it again shows the same tab", () => {
+  const team = openTeam({ tabs: [], active: null, root: "t41" });
+  const other = openTeam({ ...team, root: "t51" });
+  const shell = openShell({ ...other, active: "team:t41", term: "t80" });
+  assert.deepEqual(shell.tabs.map((t) => t.id), ["team:t41", getShellTabId("t80"), "team:t51"]);
+  assert.deepEqual(getActiveTab(shell), { id: "shell:t80", kind: "shell", term: "t80", layout: SHELL_LAYOUT });
+  assert.equal(getShellTerm(shell), "t80");
+  assert.equal(getStageMember(shell), null);
+  const again = openShell({ ...shell, active: "team:t51", term: "t80" });
+  assert.equal(again.tabs.length, 3);
+  assert.equal(again.active, "shell:t80");
+  assert.equal(openShell({ tabs: [], active: null, term: "t81" }).tabs.length, 1);
+  assert.equal(getShellTerm(team), null);
+});
+
+test("closing a shell tab shows its neighbour, and its info names the terminal", () => {
+  const state = openShell({ ...openTeam({ tabs: [], active: null, root: "t41" }), term: "t80" });
+  const closed = closeTab({ ...state, id: "shell:t80" });
+  assert.equal(closed.active, "team:t41");
+  assert.equal(closed.closed?.tab.kind, "shell");
+  const info = getTabInfo({ tab: state.tabs[1], members: [], terminals: [{ address: "t80", name: "omnia-decision" }] });
+  assert.deepEqual(info, { kind: "shell", title: "omnia-decision", state: null, count: null });
+});
+
+const terminals = [
+  { id: "t80", name: "omnia-decision", cmd: "python3 -m http.server 4444", space: "omnia" },
+  { id: "t81", name: "theme-watch", cmd: "node scripts/build.mjs --watch", space: "theme" },
+  { id: "t90", name: "loose", cmd: "", space: null },
+];
+const spaces = [{ id: "omnia", name: "gh44-omnia" }, { id: "theme", name: "gh44-theme" }];
+
+test("a shell tab's head: name, terminal in <space>, command, first port and its localhost page", () => {
+  assert.deepEqual(getShellHead({ term: "t80", terminals, spaces, ports: { t80: [4444, 4445] } }), {
+    name: "omnia-decision", place: "terminal in gh44-omnia", cmd: "python3 -m http.server 4444", port: 4444, url: "http://localhost:4444/",
+  });
+  assert.deepEqual(getShellHead({ term: "t81", terminals, spaces }), {
+    name: "theme-watch", place: "terminal in gh44-theme", cmd: "node scripts/build.mjs --watch", port: null, url: null,
+  });
+  assert.equal(getShellHead({ term: "t90", terminals, spaces }).place, "terminal");
+  assert.deepEqual(getShellHead({ term: "t99", terminals, spaces, ports: { t99: [0] } }), { name: "t99", place: "terminal", cmd: "", port: null, url: null });
+  assert.equal(getShellPlace(null), "terminal");
+  assert.equal(getLocalUrl(3000), "http://localhost:3000/");
+});
+
+test("demo shell output: the first line is the command; the status bar finds the terminal's space", () => {
+  assert.deepEqual(getShellLines(["$ make", "ok"]), [{ text: "$ make", isCommand: true }, { text: "ok", isCommand: false }]);
+  assert.deepEqual(getShellLines(undefined), []);
+  assert.equal(getShellSpace({ term: "t81", terminals }), "theme");
+  assert.equal(getShellSpace({ term: null, terminals }), null);
+  assert.equal(getShellSpace({ term: "t99", terminals }), null);
 });

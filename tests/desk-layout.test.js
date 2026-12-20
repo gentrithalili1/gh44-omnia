@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
   getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
-  TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus,
+  TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus, isAgentOnStage, getStageTerminal,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -52,7 +52,36 @@ test("no tab: the empty desk shows and the stage island stays in the tree, hidde
   assert.deepEqual(shown(tree), ["empty"]);
   assert.equal(findNode(tree, "stage-isl").hidden, true);
   assert.deepEqual(findNode(tree, "empty").content.props, { part: "tiles", empty: true });
-  assert.equal(getCanvasShape({ tab: { id: "shell:t9", kind: "shell", term: "t9" }, team: [], isRightOpen: true }).shape, "empty");
+  assert.equal(getCanvasShape({ tab: { id: "shell:t9", kind: "shell" }, team: [], isRightOpen: true }).shape, "empty");
+});
+
+test("a shell tab: the stage alone with the terminal in its term block, demo mode drawing the comp's shell", () => {
+  const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "focus" };
+  assert.deepEqual(getCanvasShape({ tab: shell, team: [], isRightOpen: true }), { shape: "shell", orientation: null, hasTiles: false, isLinked: false, columns: 0 });
+  const live = getCanvasTree({ tab: shell, team: [], isRightOpen: true });
+  assert.deepEqual(shown(live), ["stage-isl"]);
+  assert.deepEqual(findNode(live, "term").content, { terminal: "t9" });
+  assert.equal(findNode(live, "stage-body").active, "term");
+  assert.equal(getStageTerminal(live), "t9");
+  assert.equal(isAgentOnStage(live), false);
+  const demo = getCanvasTree({ tab: shell, team: [], isRightOpen: false, isDemo: true });
+  assert.deepEqual(findNode(demo, "term").content, { mod: "gh44-desk", props: { part: "shell", term: "t9" } });
+  assert.equal(getStageTerminal(demo), null);
+  // Another terminal or a team tab is a rewrite; the right island alone keeps the canvas the same.
+  const other = getCanvasTree({ tab: { ...shell, id: "shell:t8", term: "t8" }, team: [], isRightOpen: true });
+  const teamTree = getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true });
+  assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: other, isRightOpen: true }));
+  assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: teamTree, isRightOpen: true }));
+  assert.deepEqual(getCanvasTree({ tab: shell, team: [], isRightOpen: false }), live);
+  assert.ok(getNestingDepth(replaceCanvas({ layout: LAYOUT, canvas: live, isRightOpen: true })) <= HOST_ARG_MAX_DEPTH);
+});
+
+test("the stage shows its agent on Stage and Focus, not in Grid or with no tab", () => {
+  assert.equal(isAgentOnStage(getCanvasTree({ tab: tab(), team, isRightOpen: true })), true);
+  assert.equal(isAgentOnStage(getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true })), true);
+  assert.equal(isAgentOnStage(getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true })), false);
+  assert.equal(isAgentOnStage(getCanvasTree({ tab: null, team: [], isRightOpen: true })), false);
+  assert.equal(getStageTerminal(getCanvasTree({ tab: tab(), team, isRightOpen: true })), null);
 });
 
 test("a lone agent has no tiles, and Focus shows the stage alone", () => {

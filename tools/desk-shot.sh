@@ -235,6 +235,10 @@ if [[ -n "${probe:-}" ]]; then
     stage_body="$(jq -r '[.. | objects | select(.id? == "stage-body") | .active][0] // empty' "$home/layouts/gh44-desk.json" 2>/dev/null || true)"
   fi
   if [[ -n "$stage_body" && "$stage_body" != term ]]; then stage_hidden=true; fi
+  # And on a shell tab (slice 3.6): the term block shows a terminal or, in demo mode, a part, not
+  # {agent:"focused"}, so no agent block is drawn.
+  term_agent="$(jq -r '[.. | objects | select(.id? == "term") | .content.agent // "none"][0] // empty' "$home/layouts/gh44-desk.json" 2>/dev/null || true)"
+  if [[ -n "$term_agent" && "$term_agent" != focused ]]; then stage_hidden=true; fi
   if [[ "$shown_agent" != "$probe" && "$stage_hidden" != true ]]; then
     die "the stage shows $shown_agent, not the probe $probe: no shot taken"
   fi

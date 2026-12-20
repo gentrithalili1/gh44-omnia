@@ -17,13 +17,14 @@ import { openNewWork, runQueuedStarts } from "../io/newWork.js";
 import { RIGHT_KINDS } from "../model/right.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "../io/shared.js";
-import { readWorld } from "../io/live.js";
+import { readWorld, readInput } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch, readTask } from "../io/task.js";
 import { startChangesWatch, readChangeGroups } from "../io/changes.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
+import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight, openShellTab } from "../io/tabs.js";
+import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, setCollapsed, syncSide } from "../io/side.js";
 import { openSettings, runOpenAtStart } from "../io/settings.js";
@@ -73,11 +74,12 @@ const closeButton = ({ ui, tab, title, isShown }) => {
 };
 
 // One tab (desk.css .tab): 28px, radius md, the selected one on the island color with a hairline.
-/** @param {{ ui: Ui, tab: DeskTab, index: number, isActive: boolean, world: import("../model/world.js").DeskWorld }} params */
-const tabButton = ({ ui, tab, index, isActive, world }) => {
+// A shell tab is named after its terminal (slice 3.6): terminals, the plain ones by address.
+/** @param {{ ui: Ui, tab: DeskTab, index: number, isActive: boolean, world: import("../model/world.js").DeskWorld, terminals: { address: string, name: string }[] }} params */
+const tabButton = ({ ui, tab, index, isActive, world, terminals }) => {
   const { tokens, c } = ui;
   const id = `tab-${tab.id}`;
-  const info = getTabInfo({ tab, members: world.members });
+  const info = getTabInfo({ tab, members: world.members, terminals });
   const isHover = isHovered({ ui, id });
   const radius = tokens.radius.md;
   const textColor = isActive || isHover ? c.text : c.textMuted;
@@ -107,6 +109,7 @@ export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const world = readWorld();
   const { tabs, active } = readTabs({ world });
+  const terminals = getDeskTerminals(readInput()).map((t) => ({ address: t.id, name: t.name }));
   followStore({ view });
   const right = readStore("right");
   const shown = tabs.find((t) => t.id === active) ?? null;
@@ -116,7 +119,7 @@ export const render = ({ view, ui }) => {
   const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
   return h_flex().id("tabrow").size_full().min_w(0).items_center().gap(tokens.space.s2).pl(inset).pr(tokens.space.s4).bg(c.chrome)
     .child(h_flex().id("tabs").flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
-      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world }))))
+      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals }))))
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
@@ -183,6 +186,10 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "stage":
       if (value && putOnStage({ id: value }).status === "unknown") console.log(`gh44-desk: no agent ${value} to put on the stage`);
+      return;
+    // Slice 3.6: a plain terminal as a shell tab (the terminal menu's Open, scripts, scenes).
+    case "shell":
+      if (value) openShellTab({ term: value });
       return;
     case "tab":
       showTabAt({ n: Number(value) });

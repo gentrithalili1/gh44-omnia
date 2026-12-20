@@ -2,7 +2,7 @@
 // Desk tabs (05 Q7, 03 §4.2): a tab is a team, stored in omnia.desk.tabs as
 // { id, kind: "team" | "shell", root?, term?, focus?, layout, diff? }, the shown one's id in
 // omnia.desk.active. Slice 1.2 opens a team's tab and puts a member on its stage; slice 1.3 adds
-// closing, reordering and the tab row's info.
+// closing, reordering and the tab row's info; slice 3.6 opens plain terminals as shell tabs.
 import { STATE_RANK } from "./states.js";
 
 export const TAB_LAYOUTS = ["stage", "grid", "focus"];
@@ -16,6 +16,12 @@ export const DEFAULT_LAYOUT = "stage";
 // A team tab's id: one tab per team root.
 /** @param {string} root */
 export const getTeamTabId = (root) => `team:${root}`;
+
+// A shell tab's id: one tab per plain terminal (slice 3.6).
+/** @param {string} term */
+export const getShellTabId = (term) => `shell:${term}`;
+// A shell tab shows its terminal alone (desk.js renderCanvas: data-layout "focus"); it has no layouts to pick.
+export const SHELL_LAYOUT = "focus";
 
 /** @param {TabState} state @returns {DeskTab | null} */
 export const getActiveTab = ({ tabs, active }) => tabs.find((t) => t.id === active) ?? null;
@@ -41,6 +47,25 @@ export const openTeam = ({ tabs, active, root, focus = null, layout = DEFAULT_LA
   const tab = { id, kind: "team", root, focus: stage, layout: TAB_LAYOUTS.includes(layout) ? layout : DEFAULT_LAYOUT };
   const at = tabs.findIndex((t) => t.id === active);
   return { tabs: at < 0 ? [...tabs, tab] : [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)], active: id };
+};
+
+// Open a plain terminal's shell tab, or show it when it is open (desk.js openShell): a new one goes
+// right after the active tab, as a team's does.
+/** @param {TabState & { term: string }} params @returns {TabState} */
+export const openShell = ({ tabs, active, term }) => {
+  const id = getShellTabId(term);
+  if (tabs.some((t) => t.id === id)) return { tabs, active: id };
+  /** @type {DeskTab} */
+  const tab = { id, kind: "shell", term, layout: SHELL_LAYOUT };
+  const at = tabs.findIndex((t) => t.id === active);
+  return { tabs: at < 0 ? [...tabs, tab] : [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)], active: id };
+};
+
+// The shown shell tab's terminal, else null.
+/** @param {TabState} state @returns {string | null} */
+export const getShellTerm = (state) => {
+  const tab = getActiveTab(state);
+  return tab?.kind === "shell" ? tab.term ?? null : null;
 };
 
 // Close a tab (desk.js closeTab). When it was the shown one, its right neighbour shows, else its

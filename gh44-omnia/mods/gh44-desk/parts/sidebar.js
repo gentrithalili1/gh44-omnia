@@ -21,6 +21,7 @@ import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { putOnStage } from "../io/stage.js";
+import { openShellTab } from "../io/tabs.js";
 import { openSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
@@ -333,8 +334,8 @@ const drawRow = ({ ctx, r }) => {
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
           .font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textMuted).child(`:${port}`)),
-        // Opening a shell tab arrives with slice 3.6.
-        onClick: null,
+        // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell).
+        onClick: () => openShellTab({ term: r.id }),
       });
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });

@@ -2,7 +2,8 @@
 // its place in the team ("child of <lead>" as a link, "n children" or "agent") · branch · context
 // size ("83k ctx", read every 10s), then the Terminal / Clean switch and ⤢ for the Focus layout.
 // Below 560px the place line and the switch's labels go (desk.css @container). Slice 4.1 fills the
-// clean view the switch shows; the switch already keeps the mode per agent.
+// clean view the switch shows; the switch already keeps the mode per agent. A shell tab draws its
+// terminal's head instead (slice 3.6, parts/shell.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { focused, checking, settings } from "herdr";
@@ -21,6 +22,7 @@ import { readTabs, setActiveLayout } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { readContextTokens } from "../io/context.js";
 import { diffHead } from "./diff.js";
+import { shellHead, startShellPorts } from "./shell.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -164,6 +166,9 @@ export const render = ({ view, ui }) => {
   const world = readWorld();
   const m = readStageMember({ world });
   const root = headRoot({ view, ui, id: "stagehead-root" });
+  // A shell tab (slice 3.6): the terminal's head, no switch and no ⤢ (parts/shell.js).
+  const shell = shellHead({ view, ui });
+  if (shell) return root.child(shell);
   // A diff on the stage (slice 5.4): the head is the diff island's (parts/diff.js).
   const diff = diffHead({ view, ui });
   if (diff) return root.child(diff);
@@ -180,6 +185,7 @@ export const render = ({ view, ui }) => {
 export const init = ({ view, cx }) => {
   if (checking()) return;
   startContextReads({ view, cx, readMember: () => readStageMember({ world: readWorld() }) });
+  startShellPorts({ view, cx });
 };
 
 /** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */

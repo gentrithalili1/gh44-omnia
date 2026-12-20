@@ -2,7 +2,8 @@
 // Omnia redesign's team on the Stage layout with the lead on the stage, so guide lines tie its four
 // children's tiles to it, and a hovered owner (omnia.desk.hl) lit on its tile or island. Slice 3.5:
 // 2 · clean-view's tile waits on a permission with Allow once and Deny, and after each answer.
-import { openTeam } from "../model/tabs.js";
+// Slice 3.6: the comp's two plain terminals open as shell tabs after Omnia redesign's.
+import { openTeam, openShell } from "../model/tabs.js";
 import { pushToast } from "../model/toasts.js";
 import { getStoreDefault } from "../store.js";
 
@@ -61,8 +62,22 @@ const tileAnswered = ({ choice, ...tools }) => {
   tools.writeStore({ name: "toasts", value: pushToast({ id: `toast-scene-${now}`, text: `Sent ${key} to 2 · clean-view (hc keys, same terminal).`, now }) });
 };
 
+// A terminal row clicked with Omnia redesign's tab shown: its shell tab opens after it (desk.js
+// openShell). t80 omnia-decision serves the comps on :4444 (chip and Open); t81 theme-watch has no port.
+/** @param {SceneTools & { term: string, isRightOpen: boolean }} params */
+const shellTab = ({ term, isRightOpen, ...tools }) => {
+  showLead({ ...tools, isRightOpen });
+  const state = openShell({ ...openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }), term });
+  tools.writeStore({ name: "tabs", value: state.tabs });
+  tools.writeStore({ name: "active", value: state.active });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const CANVAS_SCENES = {
+  "shell-tab": (tools) => shellTab({ ...tools, term: "t80", isRightOpen: true }),
+  "shell-tab-light": (tools) => shellTab({ ...tools, term: "t80", isRightOpen: true }),
+  "shell-tab-closed": (tools) => shellTab({ ...tools, term: "t80", isRightOpen: false }),
+  "shell-tab-watch": (tools) => shellTab({ ...tools, term: "t81", isRightOpen: false }),
   "guides-strip": guidesStrip,
   "guides-strip-light": guidesStrip,
   "guides-column": guidesColumn,

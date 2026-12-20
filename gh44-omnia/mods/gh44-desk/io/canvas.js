@@ -13,7 +13,7 @@
 import { run, checking, layout, focused, settings, terminals, shared, appHome, readTextFile, writeTextFile } from "herdr";
 import {
   getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown, getNestingDepth,
-  HOST_ARG_MAX_DEPTH, NODE,
+  isAgentOnStage, getStageTerminal, HOST_ARG_MAX_DEPTH, NODE,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
@@ -63,8 +63,8 @@ export const getWishKey = (wish) => {
   return `${getShapeKey({ canvas, isRightOpen: wish.isRightOpen })}|${JSON.stringify(getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }))}`;
 };
 
-// The stage island shows again (Grid or the empty desk → Stage or Focus): put the tab's stage
-// member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
+// The stage shows its agent again (Grid, the empty desk or a shell tab → Stage or Focus): put the
+// tab's stage member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
 // pane, io/stage.js); in demo mode, the real agent the stage showed before it hid (06 change 37).
 /** @param {{ wish: CanvasWish }} params */
 const refocusStage = ({ wish }) => {
@@ -125,16 +125,25 @@ export const syncCanvas = (_params = {}) => {
   if (key !== getShapeKey({ canvas: canvasNow, isRightOpen: isRightShown(current) })) {
     const now = Date.now();
     if (lastWrite?.key === key && now - lastWrite.at < PENDING_WRITE_MS) return;
-    const isStageShownNow = findNode(current, NODE.stageIsland)?.hidden !== true;
-    const isStageShown = findNode(canvas, NODE.stageIsland)?.hidden !== true;
-    if (isStageShownNow && !isStageShown) writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
+    // The stage's agent block goes (hidden island, or a shell tab's terminal in its place, slice 3.6).
+    const isAgentShownNow = isAgentOnStage(canvasNow);
+    const isAgentShown = isAgentOnStage(canvas);
+    // Only while the body shows the terminal: with a diff on it the window already shows a fallback,
+    // and the diff saved the stage's agent when it opened (06 change 103).
+    const isTermShownNow = (findNode(current, NODE.stageBody)?.active ?? NODE.term) === NODE.term;
+    if (isAgentShownNow && !isAgentShown && isTermShownNow) writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
+    // A shell tab's terminal that just came onto the stage takes the keyboard (live only; pane.focus
+    // by terminal reaches a visible layout terminal block, 06 change 75).
+    const shellTerm = getStageTerminal(canvas);
+    const isNewShell = shellTerm !== null && shellTerm !== getStageTerminal(canvasNow);
     const replaced = replaceCanvas({ layout: current, canvas, isRightOpen: wish.isRightOpen });
     if (!replaced) return;
     // The side stack as omnia.desk.collapsed wishes it (slice 2.4): layout() may lag a ⌘B just sent.
     const next = withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
     lastWrite = { key, at: now };
     writeLayout({ next, onDone: () => {
-      if (!isStageShownNow && isStageShown) refocusStage({ wish });
+      if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
+      if (isNewShell && !isDemo()) run("pane.focus", { terminal: shellTerm });
     } });
     return;
   }

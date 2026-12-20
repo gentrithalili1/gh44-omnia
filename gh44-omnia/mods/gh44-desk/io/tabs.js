@@ -2,7 +2,7 @@
 // one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
 import { run, checking, terminals } from "herdr";
-import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout, setFocus } from "../model/tabs.js";
+import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout, setFocus, openShell } from "../model/tabs.js";
 import { getNextLayout, getMaximizeLayout } from "../model/deskLayout.js";
 import { getNextRight, isRightOpen } from "../model/right.js";
 import { getClosedTabText } from "../model/toasts.js";
@@ -31,10 +31,16 @@ const writeTabs = ({ tabs, active }) => {
   writeStore({ name: "active", value: active });
 };
 
-// The tab's member onto the stage block (a team tab's focus; shell tabs arrive in slice 3.6).
+// The tab's member onto the stage block (a team tab's focus). A shell tab's terminal is part of the
+// canvas tree, so the conductor puts it there and hands it the keyboard (io/canvas.js).
 /** @param {DeskTab | null} tab */
 export const stageTab = (tab) => {
-  if (!tab || tab.kind !== "team") return;
+  if (!tab) return;
+  if (tab.kind === "shell") {
+    syncCanvas();
+    return;
+  }
+  if (tab.kind !== "team") return;
   const outcome = putOnStage({ id: tab.focus ?? tab.root ?? "" });
   if (outcome.status === "unknown" && tab.root) putOnStage({ id: tab.root });
 };
@@ -46,6 +52,15 @@ export const showTab = ({ id }) => {
   if (!tab) return;
   writeTabs({ tabs: state.tabs, active: id });
   stageTab(tab);
+};
+
+// A terminal row's click or its menu's Open (desk.js openShell): the terminal's shell tab, opened
+// after the active tab or shown when it is open. Demo terminals are drawn, never sent to Herdr.
+/** @param {{ term: string }} params */
+export const openShellTab = ({ term }) => {
+  const state = readTabs();
+  writeTabs(openShell({ ...state, term }));
+  syncCanvas();
 };
 
 // ⌘1 … ⌘9.

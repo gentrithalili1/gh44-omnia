@@ -31,6 +31,7 @@ export const COMMANDS = {
   scene: { owner: "tabrow", area: "tabrow", about: "Set up a render-check scene (scene:<name>)" },
   stage: { owner: "tabrow", area: "tabrow", about: "Put an agent on the stage and open its team's tab (stage:<address>)" },
   startWork: { owner: "tabrow", area: "newWork", about: "Run the starts the New work dialog queued (omnia.desk.nwStart)" },
+  shell: { owner: "tabrow", area: "tabrow", about: "Open a plain terminal as a shell tab, the terminal menu's Open (shell:<address>)" },
 };
 
 // new's value: "lead:<address>" (a lead's menu), "space:<id>" (a space's menu), "text:<text>" (a

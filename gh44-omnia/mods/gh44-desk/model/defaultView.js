@@ -9,8 +9,6 @@ import { getSlotMember } from "./paneHead.js";
 
 /** @typedef {import("./cleanPane.js").CleanPanePane} CleanPanePane */
 
-export const DEFAULT_VIEW = /** @type {const} */ ({ term: "term", clean: "clean" });
-
 /**
  * The agents seen after this pass, and those whose terminal pane is new (seen null: Desk's first
  * pass, which only records).

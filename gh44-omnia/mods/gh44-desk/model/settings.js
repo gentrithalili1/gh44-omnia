@@ -16,7 +16,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultType: "agent",
   defaultCheckout: "new",
   renameWithHaiku: true,
-  startMode: "last",
   defaultView: "term",
   reports: true,
   icons: "glyphs",
@@ -34,19 +33,25 @@ export const SETTING_OPTIONS = {
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
-  startMode: [{ value: "last", label: "Last used" }, { value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }],
-  defaultView: [{ value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }],
+  defaultView: [{ value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }, { value: "last", label: "Last used" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
   icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
 const SWITCH_KEYS = /** @type {const} */ (["peek", "unseenDots", "renameWithHaiku", "reports"]);
 
+// Round 8: Start mode became Default view. A saved Terminal or Clean carries over; its "Last used"
+// was the default every store held, so it does not (Default view starts on Terminal).
+/** @param {Record<string, unknown>} raw @returns {Record<string, unknown>} */
+const withDefaultView = (raw) => (raw.defaultView === undefined && (raw.startMode === "term" || raw.startMode === "clean")
+  ? { ...raw, defaultView: raw.startMode }
+  : raw);
+
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
 /** @param {unknown} stored @returns {DeskSettings} */
 export const sanitizeSettings = (stored) => {
-  const raw = stored && typeof stored === "object" && !Array.isArray(stored) ? /** @type {Record<string, unknown>} */ (stored) : {};
+  const raw = withDefaultView(stored && typeof stored === "object" && !Array.isArray(stored) ? /** @type {Record<string, unknown>} */ (stored) : {});
   /** @type {Record<string, unknown>} */
   const out = {};
   for (const [key, initial] of Object.entries(SETTINGS_DEFAULTS)) {
@@ -165,7 +170,6 @@ export const SETTINGS_SECTIONS = {
   terminal: {
     title: "Terminal and clean",
     rows: [
-      selectRow("startMode", "Start mode", "For an agent you open for the first time"),
       selectRow("defaultView", "Default view", "How a new agent pane opens: top agent, lead or sub agent"),
       switchRow("reports", "Child reports in clean mode", "Show a lead's child reports as one line"),
     ],
@@ -193,20 +197,13 @@ export const getRowValue = ({ key, settings, side, appearance }) => {
 
 // ── Choices the desk makes from settings ──
 
-// The mode an agent opens in the first time (desk.js startMode): the last mode picked, or the setting.
+// The view a new agent pane opens in (Settings › Default view, round 8): Terminal, Clean, or
+// with Last used the view last picked with a pane's switch or ⌘\.
 /** @param {{ settings: unknown, lastMode: unknown }} params @returns {"term" | "clean"} */
-export const getStartMode = ({ settings, lastMode }) => {
-  const { startMode } = sanitizeSettings(settings);
-  if (startMode === "term" || startMode === "clean") return startMode;
+export const getDefaultView = ({ settings, lastMode }) => {
+  const { defaultView } = sanitizeSettings(settings);
+  if (defaultView === "term" || defaultView === "clean") return defaultView;
   return lastMode === "clean" ? "clean" : "term";
-};
-
-// The mode to record for an agent put on the stage: none when it already has one.
-/** @param {{ modes: unknown, id: string, settings: unknown, lastMode: unknown }} params @returns {Record<string, string> | null} */
-export const getModesWithStart = ({ modes, id, settings, lastMode }) => {
-  const known = modes && typeof modes === "object" ? /** @type {Record<string, string>} */ (modes) : {};
-  if (known[id]) return null;
-  return { ...known, [id]: getStartMode({ settings, lastMode }) };
 };
 
 /** @typedef {{ kind: "restore" } | { kind: "attention", id: string }} StartPlan */

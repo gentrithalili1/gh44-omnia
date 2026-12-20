@@ -28,7 +28,7 @@ const SWITCH_TRIES = 90;
 
 const readPanes = () => /** @type {CleanPanePane[]} */ (panes() ?? []);
 
-// Clean's input takes the keyboard (parts/clean.js), and Start mode "Last used" follows.
+// Clean's input takes the keyboard (parts/clean.js), and Default view "Last used" follows.
 /** @param {{ member: string, kind: "clean" | "term" }} params */
 const rememberMode = ({ member, kind }) => {
   writeStore({ name: "lastMode", value: kind === "clean" ? MODE.clean : MODE.term });

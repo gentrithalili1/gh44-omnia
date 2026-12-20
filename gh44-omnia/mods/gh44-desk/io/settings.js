@@ -3,7 +3,7 @@
 // Herdr's settings.json (Q23), and stopping a team when its lead's tab closes. Thin.
 import { run, openOverlay, closeOverlay, settings as herdrSettings, terminals, appHome, readTextFile, writeTextFile, checking } from "herdr";
 import {
-  sanitizeSettings, setSetting, getModesWithStart, getOpenAtStart, setAppearanceText, toSettingsTab, STOP_COPY,
+  sanitizeSettings, setSetting, getOpenAtStart, setAppearanceText, toSettingsTab, STOP_COPY,
 } from "../model/settings.js";
 import { getAppearance } from "../model/tokens.js";
 import { getAttention } from "../model/attention.js";
@@ -92,15 +92,6 @@ export const closeSettings = () => {
 /** @param {string | null} id */
 export const forgetSettings = (id) => {
   if (id && readStore("settingsOverlay") === id) writeStore({ name: "settingsOverlay", value: null });
-};
-
-// ── Terminal and clean › Start mode ──
-
-// An agent put on the stage for the first time opens in the start mode (desk.js openAgent).
-/** @param {{ id: string }} params */
-export const applyStartMode = ({ id }) => {
-  const next = getModesWithStart({ modes: readStore("modes"), id, settings: readStore("settings"), lastMode: readStore("lastMode") });
-  if (next) writeStore({ name: "modes", value: next });
 };
 
 // ── General › Open at start ──

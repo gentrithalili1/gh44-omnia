@@ -498,14 +498,6 @@ const waitForAgent = async ({ match, cx }) => {
   return address;
 };
 
-// Terminal or Clean for a new agent: Settings › Start in (the last mode picked, or a fixed one).
-/** @param {string} address */
-const setStartMode = (address) => {
-  const settings = /** @type {Record<string, unknown>} */ (readStore("settings") ?? {});
-  const mode = settings.startMode === "clean" || settings.startMode === "term" ? settings.startMode : readStore("lastMode");
-  writeStore({ name: "modes", value: { ...readStore("modes"), [address]: mode } });
-};
-
 const isHaikuOn = () => (/** @type {Record<string, unknown>} */ (readStore("settings") ?? {})).renameWithHaiku !== false;
 
 /** @param {{ request: StartRequest, cx: any }} params */
@@ -521,7 +513,6 @@ const startLive = async ({ request, cx }) => {
   }
   // Labels the CLI could not set (an older install, or tab.new and space.new, which take none).
   if (!match.hasLabels) await setLabels({ terminal: address, labels: plan.labels });
-  setStartMode(address);
   putOnStage({ id: address });
   cx.notify();
   if (isHaikuNaming(request)) await nameWithHaiku({ address, text: request.text });
@@ -550,7 +541,6 @@ const startDemo = async ({ request, cx }) => {
   const space = plan.kind === "child" ? getMember({ world: readWorld(), id: plan.lead })?.space ?? null : request.choice.space;
   const terminal = getDemoStartTerminal({ address, nonce: request.id, name, plan, space, lead: plan.kind === "child" ? plan.lead : null, now: Date.now() });
   writeStore({ name: "nwDemo", value: [...started, terminal] });
-  setStartMode(address);
   putOnStage({ id: address });
   showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });
   cx.notify();

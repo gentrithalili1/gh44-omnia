@@ -236,9 +236,9 @@
         { "value": "12", "label": "12" }
       ],
       "set": {
-        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "corners": { "radii": [10, 10, 10, 10], "outside": "chrome" }, "border": null, "focus": { "width": 1, "color": "ansi5" } } } } }
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "#00000000" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "#00000000" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "corners": { "radii": [10, 10, 10, 10], "outside": "chrome" }, "border": { "width": 1, "color": "#00000000" }, "focus": { "width": 1, "color": "ansi5" } } } } }
       }
     }
   }

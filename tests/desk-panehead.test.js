@@ -132,6 +132,11 @@ test("round 6: the needs outline asks for the waiting agents in this appearance'
   assert.deepEqual(light.args, ["outline", "--clear", getOutlineColor("dark"), getOutlineColor("light"), "t3"]);
   assert.notEqual(dark.key, light.key);
   assert.deepEqual(getOutlineAsk({ members: [], appearance: "dark" }).args, ["outline", "--clear", getOutlineColor("light"), getOutlineColor("dark")]);
+  // Round 8: a new pane asks again, so it gets its unseen outline at once.
+  const before = getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] });
+  assert.equal(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }] }).key, before.key);
+  assert.notEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).key, before.key);
+  assert.deepEqual(getOutlineAsk({ members, appearance: "dark", panes: [{ pane: "p1" }, { pane: "p2" }] }).args, dark.args);
 });
 
 test("round 6: a member's pane is its own while Herdr has it, else its slot, else none", () => {

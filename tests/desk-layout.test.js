@@ -217,12 +217,13 @@ test("nesting depth: every canvas fits a host argument, so layout.set writes it"
   assert.ok(clean <= HOST_ARG_MAX_DEPTH);
 });
 
-test("every Pane gaps choice makes real gaps: no frame, the focus line, and no off (round 8)", () => {
+test("every Pane gaps choice makes real gaps: an unseen frame the focus line takes, and no off (round 8)", () => {
   const gaps = LAYOUT.options.pane_gaps;
   for (const { value } of gaps.choices) {
     const pane = gaps.set[value]?.term?.content?.pane;
     // Round 8: each pane a window of its own on the chrome, no frame but the keyboard's focus line.
-    assert.equal(pane?.border, null, value);
+    // The frame is there unseen at the focus line's width, so focus never resizes a pane.
+    assert.deepEqual(pane?.border, { width: 1, color: "#00000000" }, value);
     assert.ok(Number(pane?.gap) >= 4, value);
     assert.deepEqual(pane?.focus, { width: 1, color: "ansi5" }, value);
   }

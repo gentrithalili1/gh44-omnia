@@ -2,9 +2,9 @@
 // frame's look is one for all the tab block's panes, but a block of hc core's layout document can
 // carry its own border, so gh44-omnia's `omnia-pane outline` gives those panes (or their slots) a
 // 1px border in the needs ochre and takes it off the others. Run by the conductor on each tab row
-// render, when the set of waiting agents or the appearance changed. One run at a time; a change
+// render, when the set of waiting agents, the panes or the appearance changed. One run at a time; a change
 // during a run asks again after it. Live only: demo agents are the comp's. Thin.
-import { checking, settings } from "herdr";
+import { checking, settings, panes } from "herdr";
 import { getOutlineAsk } from "../model/outline.js";
 import { getAppearance } from "../model/tokens.js";
 import { readWorld, isDemo } from "./live.js";
@@ -19,7 +19,7 @@ let isRunning = false;
 /** @param {{ view: any }} params */
 export const followOutline = ({ view }) => {
   if (checking() || isDemo() || !view.asyncCx || isRunning) return;
-  const ask = getOutlineAsk({ members: readWorld().members, appearance: getAppearance(settings()) });
+  const ask = getOutlineAsk({ members: readWorld().members, appearance: getAppearance(settings()), panes: panes() ?? [] });
   if (ask.key === lastKey) return;
   lastKey = ask.key;
   isRunning = true;

@@ -9,14 +9,15 @@ const APPEARANCES = /** @type {const} */ (["dark", "light"]);
 /** @param {"dark" | "light"} appearance */
 export const getOutlineColor = (appearance) => getTokens({ appearance }).color.needs;
 
-// `omnia-pane outline` arguments and the key of what they draw.
-/** @param {{ members: { id: string, state: string }[], appearance: "dark" | "light" }} params @returns {{ key: string, args: string[] }} */
-export const getOutlineAsk = ({ members, appearance }) => {
+// `omnia-pane outline` arguments and the key of what they draw. The panes count too: a new one gets
+// its unseen outline at once, so a later outline never resizes it (round 8).
+/** @param {{ members: { id: string, state: string }[], appearance: "dark" | "light", panes?: { pane: string }[] }} params @returns {{ key: string, args: string[] }} */
+export const getOutlineAsk = ({ members, appearance, panes = [] }) => {
   const color = getOutlineColor(appearance);
   const clears = APPEARANCES.filter((a) => a !== appearance).map(getOutlineColor).filter((c) => c !== color);
   const ids = members.filter((m) => m.state === "needs").map((m) => m.id).sort();
   return {
-    key: `${color}|${ids.join(",")}`,
+    key: `${color}|${ids.join(",")}|${panes.map((p) => p.pane).sort().join(",")}`,
     args: ["outline", ...clears.flatMap((c) => ["--clear", c]), color, ...ids],
   };
 };

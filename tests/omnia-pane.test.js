@@ -86,7 +86,7 @@ test("omnia-pane: a terminal with no pane or slot fails without writing", () => 
   assert.deepEqual(h.calls(), []);
 });
 
-test("omnia-pane outline: the waiting panes and slots get the border, other outlines in its or a cleared color go", () => {
+test("omnia-pane outline: the waiting panes and slots get the border, the others keep it unseen in its place", () => {
   const other = { width: 1, color: "#123456" };
   const h = setup({ tabs: [{ id: "tb1", root: { id: "r", type: "row", children: [
     term("t1", { border: { width: 1, color: "#d4b25e" } }), term("t2"), slot("t3"), term("t4", { border: { width: 1, color: "#916913" } }), term("t5", { border: other }),
@@ -94,7 +94,9 @@ test("omnia-pane outline: the waiting panes and slots get the border, other outl
   const r = h.run(["outline", "--clear", "#916913", "#d4b25e", "t2", "t3"]);
   assert.equal(r.status, 0, r.stderr);
   const kids = h.tabs()[0].root.children;
-  assert.deepEqual(kids.map((k) => k.border ?? null), [null, { width: 1, color: "#d4b25e" }, { width: 1, color: "#d4b25e" }, null, other]);
+  // Round 8: an outline coming or going never resizes a pane, so every other pane has it unseen.
+  const unseen = { width: 1, color: "#00000000" };
+  assert.deepEqual(kids.map((k) => k.border ?? null), [unseen, { width: 1, color: "#d4b25e" }, { width: 1, color: "#d4b25e" }, unseen, other]);
   // The same ask again writes nothing.
   h.run(["outline", "--clear", "#916913", "#d4b25e", "t2", "t3"]);
   assert.deepEqual(h.calls(), ["doc.set"]);

@@ -5,7 +5,7 @@ import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
   getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
   TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus, isAgentOnStage, getStageTerminal,
-  isAgentDrawn,
+  isAgentDrawn, TAB_CONTENT,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -34,13 +34,25 @@ test("stage with the right island closed: the stage beside a 272px tiles column 
   assert.equal(TILES_COLUMN_PX, 280);
 });
 
-test("the stage island keeps the agent block, the clean and diff blocks and its head", () => {
+test("the stage island keeps Herdr's tab block, the clean and diff blocks and its head (round 4)", () => {
   const isl = findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-isl");
   assert.equal(isl.radius, 8);
-  assert.deepEqual(findNode(isl, "term").content, { agent: "focused" });
+  assert.deepEqual(findNode(isl, "term").content, TAB_CONTENT);
+  assert.equal(TAB_CONTENT.tab, "active");
+  assert.equal(TAB_CONTENT.pane.header.content.mod, "sheet-pane");
+  assert.equal(TAB_CONTENT.pane.lone, false);
   assert.deepEqual(findNode(isl, "stagehead").content, { mod: "gh44-desk", props: { part: "stagehead" } });
   assert.deepEqual(findNode(isl, "stage-body").children.map((c) => c.id), ["term", "clean", "diff"]);
   assert.equal(isl.border.color, getTokens({ appearance: "dark" }).color.focusLine);
+});
+
+test("a paneless stage member keeps the agent block; the switch is a rewrite (round 4)", () => {
+  const paned = getCanvasTree({ tab: tab(), team, isRightOpen: true });
+  const paneless = getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false });
+  assert.deepEqual(findNode(paneless, "term").content, { agent: "focused" });
+  assert.notEqual(getShapeKey({ canvas: paned, isRightOpen: true }), getShapeKey({ canvas: paneless, isRightOpen: true }));
+  assert.equal(isAgentOnStage(paneless), true);
+  assert.equal(isAgentOnStage(paned), true);
 });
 
 test("the stage island's line follows the appearance", () => {
@@ -59,7 +71,9 @@ test("no tab: the empty desk shows and the stage island stays in the tree, hidde
 test("a shell tab: the stage alone with the terminal in its term block, demo mode drawing the comp's shell", () => {
   const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "focus" };
   assert.deepEqual(getCanvasShape({ tab: shell, team: [], isRightOpen: true }), { shape: "shell", orientation: null, hasTiles: false, isLinked: false, columns: 0 });
-  const live = getCanvasTree({ tab: shell, team: [], isRightOpen: true });
+  // A paned shell shows its Herdr tab; a paneless one its own terminal block.
+  assert.deepEqual(findNode(getCanvasTree({ tab: shell, team: [], isRightOpen: true }), "term").content, TAB_CONTENT);
+  const live = getCanvasTree({ tab: shell, team: [], isRightOpen: true, isStageInTab: false });
   assert.deepEqual(shown(live), ["stage-isl"]);
   assert.deepEqual(findNode(live, "term").content, { terminal: "t9" });
   assert.equal(findNode(live, "stage-body").active, "term");
@@ -69,12 +83,12 @@ test("a shell tab: the stage alone with the terminal in its term block, demo mod
   assert.deepEqual(findNode(demo, "term").content, { mod: "gh44-desk", props: { part: "shell", term: "t9" } });
   assert.equal(getStageTerminal(demo), null);
   // Another terminal or a team tab is a rewrite; the right island alone keeps the canvas the same.
-  const other = getCanvasTree({ tab: { ...shell, id: "shell:t8", term: "t8" }, team: [], isRightOpen: true });
+  const other = getCanvasTree({ tab: { ...shell, id: "shell:t8", term: "t8" }, team: [], isRightOpen: true, isStageInTab: false });
   const teamTree = getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true });
   assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: other, isRightOpen: true }));
   assert.notEqual(getShapeKey({ canvas: live, isRightOpen: true }), getShapeKey({ canvas: teamTree, isRightOpen: true }));
-  assert.deepEqual(getCanvasTree({ tab: shell, team: [], isRightOpen: false }), live);
-  assert.ok(getNestingDepth(replaceCanvas({ layout: LAYOUT, canvas: live, isRightOpen: true })) <= HOST_ARG_MAX_DEPTH);
+  assert.deepEqual(getCanvasTree({ tab: shell, team: [], isRightOpen: false, isStageInTab: false }), live);
+  assert.ok(getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: live, isRightOpen: true }) }) <= HOST_ARG_MAX_DEPTH);
 });
 
 test("the stage shows its agent on Stage and Focus, not in Grid or with no tab", () => {
@@ -337,13 +351,14 @@ test("⤢ goes to Focus and back to the layout before it", () => {
   assert.equal(getMaximizeLayout({ layout: "focus" }), "stage");
 });
 
-test("nesting depth: Stage and Focus fit a host argument, Grid needs the file write", () => {
+test("nesting depth: the tab block's pane frame and Grid need the file write; a paneless stage fits a host argument", () => {
   assert.equal(getNestingDepth({ a: [{ b: 1 }] }), 3);
   assert.equal(getNestingDepth("x"), 0);
-  const depth = (t) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true }), isRightOpen: true }) });
-  assert.ok(depth(tab()) <= HOST_ARG_MAX_DEPTH);
-  assert.ok(depth(tab({ layout: "focus" })) <= HOST_ARG_MAX_DEPTH);
-  assert.ok(depth(null) <= HOST_ARG_MAX_DEPTH);
+  const depth = (t, isStageInTab = true) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true, isStageInTab }), isRightOpen: true }) });
+  // Round 4: content.pane.header.content puts Stage and Focus 2 levels over (io/canvas.js writes the file).
+  assert.ok(depth(tab()) > HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(tab({ layout: "focus" })) > HOST_ARG_MAX_DEPTH);
+  assert.ok(depth(tab(), false) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab({ layout: "grid" })) > HOST_ARG_MAX_DEPTH);
 });
 

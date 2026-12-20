@@ -1,7 +1,7 @@
 // Desk tabs at work (model/tabs.js, 05 Q7): read the tabs that still hold a team, show one, close
 // one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
-import { run, checking, terminals } from "herdr";
+import { run, checking, terminals, panes } from "herdr";
 import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout, setFocus, openShell } from "../model/tabs.js";
 import { getNextLayout, getMaximizeLayout } from "../model/deskLayout.js";
 import { getNextRight, isRightOpen } from "../model/right.js";
@@ -38,6 +38,7 @@ export const stageTab = (tab) => {
   if (!tab) return;
   if (tab.kind === "shell") {
     syncCanvas();
+    focusShell({ term: tab.term ?? "" });
     return;
   }
   if (tab.kind !== "team") return;
@@ -61,6 +62,16 @@ export const openShellTab = ({ term }) => {
   const state = readTabs();
   writeTabs(openShell({ ...state, term }));
   syncCanvas();
+  focusShell({ term });
+};
+
+// A paned shell's tab onto the stage's tab block, with the keyboard (round 4): pane.focus by
+// terminal selects its model pane (a paneless one is the canvas's own terminal block, io/canvas.js).
+/** @param {{ term: string }} params */
+const focusShell = ({ term }) => {
+  if (!term || isDemo() || checking()) return;
+  if (!(/** @type {any[]} */ (panes() ?? [])).some((p) => p.terminal === term)) return;
+  run("pane.focus", { terminal: term });
 };
 
 // ⌘1 … ⌘9.

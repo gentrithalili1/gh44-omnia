@@ -109,7 +109,9 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId.stagehead.size.px, 40);
   assert.equal(byId["stage-body"].type, "stack");
   assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "clean", "diff"]);
-  assert.deepEqual(byId.term.content, { agent: "focused" });
+  assert.equal(byId.term.content.tab, "active");
+  assert.equal(byId.term.content.pane.header.content.mod, "sheet-pane");
+  assert.deepEqual(LAYOUT.terminal_padding, [6, 18]);
   assert.equal(byId.tiles.size.px, 120);
   assert.equal(byId.right.size.px, 344);
   assert.equal(byId.status.size.px, 28);

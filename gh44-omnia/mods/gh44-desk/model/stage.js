@@ -33,3 +33,17 @@ export const getContextText = (tokens) => {
 // The demo world's context as the comp writes it ("61k") → "61k ctx".
 /** @param {string | null | undefined} ctx */
 export const getDemoContextText = (ctx) => (ctx ? `${ctx} ctx` : null);
+
+// Layouts whose stage shows one member at full size (Grid gives each member its own island).
+const ZOOM_LAYOUTS = ["stage", "focus"];
+
+// Should Desk zoom the stage member's pane (round 4)? On Stage or Focus, when its Herdr tab holds
+// other panes (its team's, which the tiles show) and it is not zoomed already. A lone pane needs no
+// zoom, and Herdr refuses one.
+/** @param {{ pane: string, layout: string | null, panes: { pane: string, tab: string, zoomed?: boolean }[] }} params */
+export const shouldZoomStagePane = ({ pane, layout, panes }) => {
+  if (!ZOOM_LAYOUTS.includes(layout ?? "stage")) return false;
+  const own = panes.find((p) => p.pane === pane);
+  if (!own || own.zoomed) return false;
+  return panes.some((p) => p.tab === own.tab && p.pane !== pane);
+};

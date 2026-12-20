@@ -1,9 +1,13 @@
 // Putting an agent on the stage (05 slice 1.2, Q4, spike C4): open or show its team's tab with it
-// as the stage member (omnia.desk.tabs, .active), then show its terminal in the stage's
-// {agent:"focused"} block with agent.focus. A paned agent also takes the keyboard through its pane.
+// as the stage member (omnia.desk.tabs, .active), then show it with agent.focus: the stage's tab
+// block follows the window's selected tab (round 4), a paneless agent's block the focused agent.
+// A paned agent also takes the keyboard through its pane, and on Stage or Focus its pane is zoomed
+// when its tab holds other panes (its team's, shown as tiles), so the stage shows it alone. A split
+// ends the zoom, as in stock Herdr.
 // In demo mode nothing reaches Herdr: demo addresses are the comp's ids, not real terminals.
-import { run, checking } from "herdr";
+import { run, checking, panes } from "herdr";
 import { openTeam } from "../model/tabs.js";
+import { shouldZoomStagePane } from "../model/stage.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { isDemo, readWorld } from "./live.js";
@@ -32,6 +36,10 @@ export const putOnStage = ({ id }) => {
   if (!isDemo() && !checking()) {
     run("agent.focus", { terminal: member.id });
     if (member.pane) run("pane.focus", { pane: member.pane });
+    const layout = next.tabs.find((t) => t.id === next.active)?.layout ?? null;
+    if (member.pane && shouldZoomStagePane({ pane: member.pane, layout, panes: /** @type {any[]} */ (panes() ?? []) })) {
+      run("pane.zoom", { pane: member.pane });
+    }
   }
   return { status: "shown", root: member.root };
 };

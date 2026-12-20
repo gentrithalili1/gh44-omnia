@@ -9,6 +9,7 @@
   "titlebar": "none",
   "traffic_lights": [16, 20],
   "background": "chrome",
+  "terminal_padding": [6, 18],
   "divider": {
     "width": 1,
     "color": "hover",
@@ -120,7 +121,20 @@
                         {
                           "id": "term",
                           "type": "block",
-                          "content": { "agent": "focused" }
+                          "background": "border",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 1,
+                              "background": "background",
+                              "border": { "width": 1, "color": "background" },
+                              "focus": { "width": 1, "color": "ansi5" },
+                              "focus_lone": false,
+                              "veil": 0.15,
+                              "lone": false,
+                              "header": { "content": { "mod": "sheet-pane" }, "height": 32, "program_background": true, "reveal": "hover" }
+                            }
+                          }
                         },
                         {
                           "id": "clean",

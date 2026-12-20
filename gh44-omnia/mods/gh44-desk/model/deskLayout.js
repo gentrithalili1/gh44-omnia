@@ -101,8 +101,29 @@ export const getCanvasShape = ({ tab, team, isRightOpen }) => {
   }
 };
 
-// The stage's term block in a team tab: the window's focused agent (agent.focus moves it).
+// The stage's term block (round 4, native parity): Herdr's own tab block, so the stage is the stock
+// terminal: real panes that split, zoom, close, swap and take the pane menu, each framed as in
+// Herdr's flat main layout (1px lines between panes, the keyboard's pane lined in lavender, the
+// others veiled) with the shipped sheet-pane header on hover. agent.focus and pane.focus pick the
+// tab it shows; Desk zooms the stage member's pane when its tab holds other panes (io/stage.js).
+// The look fields here are what the layout's options patch (Pane gaps, Pane headers).
+// Herdr's pane header height in its main layout.
+const PANE_HEAD_PX = 32;
+export const STAGE_PANE = {
+  gap: 1,
+  background: "background",
+  border: { width: 1, color: "background" },
+  focus: { width: 1, color: FOCUS_THEME_COLOR },
+  focus_lone: false,
+  veil: 0.15,
+  lone: false,
+  header: { content: { mod: "sheet-pane" }, height: PANE_HEAD_PX, program_background: true, reveal: "hover" },
+};
+export const TAB_CONTENT = { tab: "active", pane: STAGE_PANE };
+// A paneless sub-agent on the stage (06 change 2): the agent block, as a tab cannot show it.
 const AGENT_CONTENT = { agent: "focused" };
+// Behind the panes: what shows in the 1px gap between them.
+const STAGE_TERM_BACKGROUND = "border";
 
 /** @param {{ part: string, extra?: Record<string, unknown> }} params */
 const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extra } });
@@ -112,9 +133,10 @@ const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extr
 // shown one in Stage and Focus; keyboard focus brightens it to the theme's lavender.
 // isHl: a plan owner or change author hovered in the right island is the stage member (desk.js
 // .isl.hl): the line turns lavender. The width stays 1px, so the terminal keeps its size.
-// termContent: what the term block shows, the stage member's agent block, or a shell tab's terminal.
+// termContent: what the term block shows, Herdr's tab block, a paneless agent's block, or a paneless
+// shell tab's terminal.
 /** @param {{ isHidden: boolean, stageBody: string, appearance: string, isHl?: boolean, termContent?: Record<string, unknown> }} params */
-const stageIsland = ({ isHidden, stageBody, appearance, isHl = false, termContent = AGENT_CONTENT }) => ({
+const stageIsland = ({ isHidden, stageBody, appearance, isHl = false, termContent = TAB_CONTENT }) => ({
   id: NODE.stageIsland,
   type: "column",
   size: { weight: 1 },
@@ -129,7 +151,7 @@ const stageIsland = ({ isHidden, stageBody, appearance, isHl = false, termConten
       type: "stack",
       active: stageBody,
       children: [
-        { id: NODE.term, type: "block", content: termContent },
+        { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: termContent },
         { id: NODE.clean, type: "block", content: modContent({ part: "clean" }) },
         { id: NODE.diff, type: "block", content: modContent({ part: "diff" }) },
       ],
@@ -166,10 +188,14 @@ export const getGridIslandId = (member) => `${GRID_PREFIX}${member}`;
 /** @param {string} member */
 const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
 
-// A shell tab's terminal on the stage: the real terminal, or in demo mode the comp's output (the
-// demo ids can match real terminals, 06 change 30).
-/** @param {{ term: string, isDemo: boolean }} params */
-const shellContent = ({ term, isDemo }) => (isDemo ? modContent({ part: "shell", extra: { term } }) : { terminal: term });
+// A shell tab's terminal on the stage: its tab when it has a pane (pane.focus picks it), a paneless
+// terminal's own block, or in demo mode the comp's output (the demo ids can match real terminals,
+// 06 change 30).
+/** @param {{ term: string, isDemo: boolean, isStageInTab: boolean }} params */
+const shellContent = ({ term, isDemo, isStageInTab }) => {
+  if (isDemo) return modContent({ part: "shell", extra: { term } });
+  return isStageInTab ? TAB_CONTENT : { terminal: term };
+};
 
 // A member's terminal in a grid island. Demo members are the comp's ids, which can match real
 // terminals (06 change 30), so in demo mode a look-alike part draws the comp's session instead.
@@ -266,9 +292,9 @@ export const getStageBodyChild = ({ tab, modes = null }) => {
 // the right island names (omnia.desk.hl); its island's line turns lavender (its tile is the tiles
 // part's to draw).
 /**
- * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean, hl?: string | null }} params
+ * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean, hl?: string | null, isStageInTab?: boolean }} params
  */
-export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false, hl = null }) => {
+export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false, hl = null, isStageInTab = true }) => {
   const { shape, orientation, hasTiles, isLinked, columns } = getCanvasShape({ tab, team, isRightOpen });
   const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
   if (shape === "grid" && tab) {
@@ -295,7 +321,7 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
       type: "column",
       size: { weight: 1 },
       children: [
-        stageIsland({ isHidden: false, stageBody: NODE.term, appearance, termContent: shellContent({ term: tab.term, isDemo }) }),
+        stageIsland({ isHidden: false, stageBody: NODE.term, appearance, termContent: shellContent({ term: tab.term, isDemo, isStageInTab }) }),
         tilesBlock({ isHidden: true, orientation: null }),
         emptyBlock({ isHidden: true }),
       ],
@@ -306,20 +332,23 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
     type: orientation === "column" ? "row" : "column",
     size: { weight: 1 },
     children: [
-      stageIsland({ isHidden: shape === "empty", stageBody: body, appearance, isHl: isStageHl({ tab, team, hl }) }),
+      stageIsland({ isHidden: shape === "empty", stageBody: body, appearance, isHl: isStageHl({ tab, team, hl }), termContent: isStageInTab ? TAB_CONTENT : AGENT_CONTENT }),
       tilesBlock({ isHidden: !hasTiles, orientation, isLinked }),
       emptyBlock({ isHidden: shape !== "empty" }),
     ],
   };
 };
 
-// Does the stage show the window's focused agent (a team tab on Stage or Focus)? Not while the
-// stage island is hidden (Grid, no tab) or holds a shell tab's terminal: the window then falls back
-// to another agent, so the conductor puts the stage member back when this turns true (06 change 37).
+// Does the stage follow the window's focus (its tab block, or a paneless agent's block)? Not while
+// the stage island is hidden (Grid, no tab) or holds a paneless shell's terminal: the conductor puts
+// the stage member back when this turns true (06 change 37).
 /** @param {any} canvas */
 export const isAgentOnStage = (canvas) => {
   const island = findNode(canvas, NODE.stageIsland);
-  return Boolean(island) && island.hidden !== true && findNode(island, NODE.term)?.content?.agent === AGENT_CONTENT.agent;
+  if (!island || island.hidden === true) return false;
+  const content = findNode(island, NODE.term)?.content;
+  // A shell tab's tab block counts too: its refocus finds no team member and sends nothing.
+  return content?.agent === AGENT_CONTENT.agent || content?.tab === TAB_CONTENT.tab;
 };
 
 // The stage's agent block is drawn: on the stage (above) and the stage body showing the terminal,

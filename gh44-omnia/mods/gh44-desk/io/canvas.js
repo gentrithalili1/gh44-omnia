@@ -10,10 +10,10 @@
 // - The no-tab shape keeps the stage island in the tree, hidden, with the empty desk shown.
 // - The tree is the live layout() with only #canvas replaced and the right island set from the
 //   store, so the sidebar, its size and other clicks stay as they are.
-import { run, checking, layout, focused, settings, terminals, shared, appHome, readTextFile, writeTextFile } from "herdr";
+import { run, checking, layout, focused, settings, terminals, panes, shared, appHome, readTextFile, writeTextFile } from "herdr";
 import {
   getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown, getNestingDepth,
-  isAgentDrawn, getStageTerminal, HOST_ARG_MAX_DEPTH, NODE,
+  isAgentDrawn, getStageTerminal, getStageFocus, HOST_ARG_MAX_DEPTH, NODE,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
@@ -34,7 +34,7 @@ let lastBodySelect = null;
 
 /**
  * @typedef {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[], isRightOpen: boolean,
- *   appearance: string, stageBody: string, modes: Record<string, string>, isDemo: boolean, hl: string | null }} CanvasWish
+ *   appearance: string, stageBody: string, modes: Record<string, string>, isDemo: boolean, hl: string | null, isStageInTab: boolean }} CanvasWish
  */
 
 // What the canvas should show now, from the store and the world (io/tabs.js readTabs' rule: tabs
@@ -57,7 +57,19 @@ export const readCanvasWish = () => {
     isDemo: isDemo(),
     // A hovered owner in the right island lights its island's line (slice 3.4, desk.js .isl.hl).
     hl: typeof readStore("hl") === "string" ? /** @type {string} */ (readStore("hl")) : null,
+    isStageInTab: readStageInTab({ tab, team }),
   };
+};
+
+// Can the stage show Herdr's tab block (round 4)? Yes when the stage member, or a shell tab's
+// terminal, owns a pane; a paneless one keeps its own block. Demo members always use the tab block,
+// which shows the render probe's tab (tools/desk-shot.sh).
+/** @param {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[] }} params */
+const readStageInTab = ({ tab, team }) => {
+  if (isDemo() || !tab) return true;
+  if (tab.kind === "shell") return /** @type {any[]} */ (panes() ?? []).some((p) => p.terminal === tab.term);
+  const id = getStageFocus({ tab, team });
+  return Boolean(team.find((m) => m.id === id)?.pane);
 };
 
 // The wish as one string: the tab row re-syncs when it changes (parts/conductor.js).

@@ -29,6 +29,8 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/gent
 
 Or from a clone: `./setup.sh`. Then add a Linear API key and pick skills in the panel's ⚙ settings. Skills from [gh44-brain](https://github.com/gentrithalili1/gh44-brain) and themes from [gh44-theme](https://github.com/gentrithalili1/gh44-theme) are optional.
 
+Claude Code keeps its stock look in the terminal. The optional Agent session mod draws the conversation as bands, set in ⚙ › Agent session. Setup adds it but leaves it off. Turn it on with `claude plugin install gh44-agent-session@gh44-omnia --scope user` (or `claude plugin enable` if it was installed before), off with `claude plugin disable gh44-agent-session@gh44-omnia --scope user`. Open Claude sessions pick a change up after `/reload-plugins` or a restart.
+
 ## Omnia Desk
 
 A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Each team gets a tab: its lead on the stage and its agents as tiles under it, in Stage, Grid or Focus. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.

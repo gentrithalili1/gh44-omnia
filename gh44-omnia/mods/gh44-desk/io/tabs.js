@@ -68,13 +68,14 @@ export const closeTabWithUndo = ({ id }) => {
   showToast({ text: getClosedTabText(title), undo: { kind: "restoreTab", tab, index } });
 };
 
-// A layout button or ⌘⇧L on the shown team tab. The conductor (slice 3.1) draws it.
+// A layout button or ⌘⇧L on the shown team tab; the conductor (io/canvas.js) draws it.
 /** @param {{ layout: string }} params */
 export const setActiveLayout = ({ layout }) => {
   const state = readTabs();
   const tab = state.tabs.find((t) => t.id === state.active);
   if (!tab || tab.kind !== "team") return;
   writeTabs({ tabs: setTabLayout({ tabs: state.tabs, id: tab.id, layout }), active: state.active });
+  syncCanvas();
 };
 
 // Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.
@@ -84,6 +85,8 @@ export const toggleRight = ({ pick }) => {
   if (isRightOpen(right) && !isRightOpen(readStore("right"))) writeStore({ name: "rightOpened", value: Number(readStore("rightOpened")) + 1 });
   writeStore({ name: "right", value: right });
   syncRight({ right });
+  // The tiles move with the right island: under the stage while it is open, beside it when closed.
+  syncCanvas();
 };
 
 // The right island block follows omnia.desk.right (show and hide do not animate: spike C2, so the

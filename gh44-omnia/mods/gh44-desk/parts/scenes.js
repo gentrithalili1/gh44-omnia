@@ -69,6 +69,30 @@ const sidebarSpacesOpen = (tools) => {
   tools.writeStore({ name: "fold", value: {} });
 };
 
+// Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, the right island
+// open: its four children in a strip under the stage (the comp's default at 1440).
+/** @param {SceneTools} tools */
+const stageStrip = (tools) => {
+  tabs(tools);
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs });
+  tools.writeStore({ name: "active", value: "team:t41" });
+};
+
+// Slice 3.1: the same team with the right island closed: the tiles in a 272px column beside the stage.
+/** @param {SceneTools} tools */
+const stageColumn = (tools) => {
+  stageStrip(tools);
+  tools.writeStore({ name: "right", value: "closed" });
+  tools.run("layout.hide", { id: "right" });
+};
+
+// Slice 3.1: a child on the stage ("child of Omnia redesign"), its lead first among the tiles.
+/** @param {SceneTools} tools */
+const stageChild = (tools) => {
+  stageStrip(tools);
+  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t43" }).tabs });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SCENES = {
   frame,
@@ -81,6 +105,12 @@ export const SCENES = {
   "empty-desk-light": emptyDesk,
   "toast-undo": toastUndo,
   "toast-undo-light": toastUndo,
+  "stage-strip": stageStrip,
+  "stage-strip-light": stageStrip,
+  "stage-column": stageColumn,
+  "stage-column-light": stageColumn,
+  "stage-child": stageChild,
+  "stage-child-light": stageChild,
   "sidebar-sections": sidebarSections,
   "sidebar-sections-light": sidebarSections,
   "sidebar-spaces-open": sidebarSpacesOpen,

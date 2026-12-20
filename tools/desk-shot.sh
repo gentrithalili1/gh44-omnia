@@ -224,6 +224,10 @@ if [[ -n "${probe:-}" ]]; then
   for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
   shown_agent="$(app status | jq -r '.agent // empty')"
   stage_hidden="$(jq -r '.nodes["stage-isl"].hidden // false' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
+  # From slice 3.1 the conductor writes hidden into the layout itself (layout.set).
+  if [[ "$stage_hidden" != true ]]; then
+    stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-isl") | .hidden][0] // false' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
+  fi
   if [[ "$shown_agent" != "$probe" && "$stage_hidden" != true ]]; then
     die "the stage shows $shown_agent, not the probe $probe: no shot taken"
   fi

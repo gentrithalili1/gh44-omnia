@@ -22,6 +22,7 @@ import { startQuietTracker } from "../io/quiet.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
 import { SCENES } from "./scenes.js";
+import { followStore } from "./conductor.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -97,7 +98,7 @@ export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const world = readWorld();
   const { tabs, active } = readTabs({ world });
-  syncWithStore({ view, cx: view.asyncCx, hasTab: active !== null });
+  followStore({ view });
   const right = readStore("right");
   const shown = tabs.find((t) => t.id === active) ?? null;
   const layout = shown?.kind === "team" ? shown.layout : null;
@@ -126,17 +127,6 @@ export const render = ({ view, ui }) => {
       .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Settings  ⌘," })));
 };
 
-// The canvas shows the empty desk exactly when no tab is open. The paths that change tabs sync it
-// at once (io/stage.js, io/tabs.js, scenes); this catches any other writer: the tab row sees every
-// change and follows the store one timer tick after the render that noticed it (layout commands
-// are not for render time). syncCanvas sends nothing when the layout already matches.
-/** @param {{ view: any, cx: any, hasTab: boolean }} params */
-const syncWithStore = ({ view, cx, hasTab }) => {
-  if (checking() || !cx || view.hasTab === hasTab) return;
-  view.hasTab = hasTab;
-  cx.timer.after(0, () => syncCanvas({ hasTab }));
-};
-
 // The tab row is always shown: it runs the one quiet tracker (Q26) and puts the right island in
 // the state the store remembers.
 /** @param {{ view: any, cx: any }} params */
@@ -161,7 +151,7 @@ const handleScene = (value) => {
   }
   scene({ run, writeStore });
   syncRight({ right: readStore("right") });
-  syncCanvas({ hasTab: readTabs().active !== null });
+  syncCanvas();
 };
 
 // ⌘⇧L: the next layout of the shown team tab (desk.js: Stage, Grid, Focus, round).

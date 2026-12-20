@@ -106,7 +106,11 @@ test("desk-shot: the guard runs before the capture, and every run and --stop clo
   const guardAt = script.indexOf('if ! HERDR_APP_HOME="$home" "$GUARD"; then');
   const shotAt = script.indexOf('app shot "$ROOT/.shots/$scene.png"');
   assert.ok(guardAt > 0 && shotAt > guardAt, "the guard comes right before app shot");
-  assert.equal(script.split("app shot").length - 1, 1, "one capture only");
+  // The warm-up shots (thrown away) check the guard first too.
+  const captures = script.split("app shot").slice(0, -1);
+  assert.equal(captures.length, 2, "the real capture and the warm-up one");
+  const warm = script.slice(script.indexOf("warm_shot() {"), script.indexOf('app shot "$ROOT/.shots/.warm-$scene.png"'));
+  assert.match(warm, /"\$GUARD" >\/dev\/null 2>&1 \|\| return 0/, "a warm-up shot only while the guard passes");
   const traps = script.split("\n").filter((l) => /^\s*trap /.test(l));
   assert.ok(traps.length >= 2 && traps.every((l) => l.includes('cleanup_probe "$home"')), "each EXIT trap closes the probe space");
   const stop = script.slice(script.indexOf('if [[ "${stop:-false}" == true ]]; then'));

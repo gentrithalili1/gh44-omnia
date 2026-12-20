@@ -142,6 +142,13 @@
                   "size": { "px": 120 },
                   "resizable": false,
                   "content": { "mod": "gh44-desk", "props": { "part": "tiles" } }
+                },
+                {
+                  "id": "empty",
+                  "type": "block",
+                  "size": { "weight": 1 },
+                  "hidden": true,
+                  "content": { "mod": "gh44-desk", "props": { "part": "tiles", "empty": true } }
                 }
               ]
             },

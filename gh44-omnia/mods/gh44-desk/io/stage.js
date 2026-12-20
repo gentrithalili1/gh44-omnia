@@ -7,6 +7,7 @@ import { openTeam } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { isDemo, readWorld } from "./live.js";
+import { syncCanvas } from "./canvas.js";
 
 /** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
 
@@ -18,6 +19,8 @@ export const putOnStage = ({ id }) => {
   const next = openTeam({ tabs: readStore("tabs"), active: readStore("active"), root: member.root, focus: member.id });
   writeStore({ name: "tabs", value: next.tabs });
   writeStore({ name: "active", value: next.active });
+  // The stage island first: agent.focus does not stick while it is hidden (io/canvas.js).
+  syncCanvas({ hasTab: true });
   if (!isDemo() && !checking()) {
     run("agent.focus", { terminal: member.id });
     if (member.pane) run("pane.focus", { pane: member.pane });

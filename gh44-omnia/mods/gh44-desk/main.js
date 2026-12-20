@@ -24,6 +24,9 @@ export default class Desk extends View {
     this.motion = getMotion();
     // Enter and leave stages of animated pieces (ui/motion.js), by key.
     this.stages = {};
+    // init's AsyncContext, for timers a part starts while it renders: a timer started from
+    // render's own cx never fires (06 change 39). An AsyncContext is made to be kept.
+    this.asyncCx = cx;
     if (this.isCheck) {
       for (const part of Object.values(PARTS)) part.init?.({ view: this, cx });
       return;

@@ -49,6 +49,10 @@ export const STORE = {
   demo: { key: "omnia.desk.demo", initial: false },
   // Working agents with no new output for 10 minutes (model/states.js quiet tracker, run by the tab row): [address]
   quiet: { key: "omnia.desk.quiet", initial: [] },
+  // Counts the right island's openings, so its content fades in each time it opens (slice 1.3, A9)
+  rightOpened: { key: "omnia.desk.rightOpened", initial: 0 },
+  // The agent the stage block showed when the empty desk hid it (io/canvas.js): a real address
+  stageAgent: { key: "omnia.desk.stageAgent", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

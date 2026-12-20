@@ -1,0 +1,95 @@
+// Desk tabs at work (model/tabs.js, 05 Q7): read the tabs that still hold a team, show one, close
+// one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
+// member on the stage (io/stage.js), so the terminal follows the tab. Thin.
+import { run, checking, terminals } from "herdr";
+import { closeTab, getLiveTabs, getTabInfo, getTabAt, setTabLayout } from "../model/tabs.js";
+import { getNextRight, isRightOpen } from "../model/right.js";
+import { getClosedTabText } from "../model/toasts.js";
+import { readStore, writeStore } from "./shared.js";
+import { readWorld, isDemo } from "./live.js";
+import { putOnStage } from "./stage.js";
+import { showToast } from "./toasts.js";
+import { syncCanvas } from "./canvas.js";
+
+/** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
+
+// Plain terminals' addresses, for shell tabs (slice 3.6); null in demo mode, where shells stay.
+const readTerminalIds = () => (isDemo() ? null : /** @type {any[]} */ (terminals() ?? []).filter((t) => t.state === "live").map((t) => t.address));
+
+// The tabs to draw and act on: stored tabs minus those whose team is gone (model/tabs.js).
+/** @param {{ world?: import("../model/world.js").DeskWorld }} [params] */
+export const readTabs = ({ world = readWorld() } = {}) => getLiveTabs({
+  tabs: readStore("tabs"), active: readStore("active"), members: world.members, terminalIds: readTerminalIds(),
+});
+
+/** @param {import("../model/tabs.js").TabState} state */
+const writeTabs = ({ tabs, active }) => {
+  writeStore({ name: "tabs", value: tabs });
+  writeStore({ name: "active", value: active });
+};
+
+// The tab's member onto the stage block (a team tab's focus; shell tabs arrive in slice 3.6).
+/** @param {DeskTab | null} tab */
+export const stageTab = (tab) => {
+  if (!tab || tab.kind !== "team") return;
+  const outcome = putOnStage({ id: tab.focus ?? tab.root ?? "" });
+  if (outcome.status === "unknown" && tab.root) putOnStage({ id: tab.root });
+};
+
+/** @param {{ id: string }} params */
+export const showTab = ({ id }) => {
+  const state = readTabs();
+  const tab = state.tabs.find((t) => t.id === id) ?? null;
+  if (!tab) return;
+  writeTabs({ tabs: state.tabs, active: id });
+  stageTab(tab);
+};
+
+// ⌘1 … ⌘9.
+/** @param {{ n: number }} params */
+export const showTabAt = ({ n }) => {
+  const tab = getTabAt({ tabs: readTabs().tabs, n });
+  if (tab) showTab({ id: tab.id });
+};
+
+// × on a tab: close it, show its neighbour, and offer Undo (desk.js closeTab: team tabs only).
+/** @param {{ id: string }} params */
+export const closeTabWithUndo = ({ id }) => {
+  const world = readWorld();
+  const state = readTabs({ world });
+  const next = closeTab({ ...state, id });
+  if (!next.closed) return;
+  writeTabs(next);
+  if (next.active === null) syncCanvas({ hasTab: false });
+  stageTab(next.tabs.find((t) => t.id === next.active) ?? null);
+  const { tab, index } = next.closed;
+  if (tab.kind !== "team") return;
+  const { title } = getTabInfo({ tab, members: world.members });
+  showToast({ text: getClosedTabText(title), undo: { kind: "restoreTab", tab, index } });
+};
+
+// A layout button or ⌘⇧L on the shown team tab. The conductor (slice 3.1) draws it.
+/** @param {{ layout: string }} params */
+export const setActiveLayout = ({ layout }) => {
+  const state = readTabs();
+  const tab = state.tabs.find((t) => t.id === state.active);
+  if (!tab || tab.kind !== "team") return;
+  writeTabs({ tabs: setTabLayout({ tabs: state.tabs, id: tab.id, layout }), active: state.active });
+};
+
+// Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.
+/** @param {{ pick: string }} params */
+export const toggleRight = ({ pick }) => {
+  const right = getNextRight({ right: readStore("right"), pick });
+  if (isRightOpen(right) && !isRightOpen(readStore("right"))) writeStore({ name: "rightOpened", value: Number(readStore("rightOpened")) + 1 });
+  writeStore({ name: "right", value: right });
+  syncRight({ right });
+};
+
+// The right island block follows omnia.desk.right (show and hide do not animate: spike C2, so the
+// island's content fades in instead, parts/right.js).
+/** @param {{ right: string }} params */
+export const syncRight = ({ right }) => {
+  if (checking()) return;
+  run(isRightOpen(right) ? "layout.show" : "layout.hide", { id: "right" });
+};

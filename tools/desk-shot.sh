@@ -217,11 +217,16 @@ fi
 for a in ${actions[@]+"${actions[@]}"}; do run_action "$a"; sleep 0.3; done
 sleep "$wait_s"
 
-# Never shoot a real agent: the window's agent must be the probe.
+# Never shoot a real agent: the window's agent must be the probe. The one exception is a Desk
+# scene whose stage island is hidden (the empty desk, slice 1.3): no agent block is drawn then, and
+# the window reports a fallback agent that agent.focus cannot change while the block is hidden.
 if [[ -n "${probe:-}" ]]; then
   for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
   shown_agent="$(app status | jq -r '.agent // empty')"
-  [[ "$shown_agent" == "$probe" ]] || die "the stage shows $shown_agent, not the probe $probe: no shot taken"
+  stage_hidden="$(jq -r '.nodes["stage-isl"].hidden // false' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
+  if [[ "$shown_agent" != "$probe" && "$stage_hidden" != true ]]; then
+    die "the stage shows $shown_agent, not the probe $probe: no shot taken"
+  fi
 fi
 
 errors="$(app status | jq -c '.errors')"

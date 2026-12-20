@@ -3,6 +3,7 @@
 // same scene; desk-shot.sh switches the scratch window to light first.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
+import { closeTabWithUndo } from "../io/tabs.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -27,10 +28,43 @@ const firstPath = (tools) => {
   tools.writeStore({ name: "active", value: next.active });
 };
 
+// Slice 1.3: the comp's three tabs (Omnia redesign shown, State tokens, learn tidy), Overview open.
+/** @param {SceneTools} tools */
+const tabs = (tools) => {
+  frame(tools);
+  const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
+  tools.writeStore({ name: "fold", value: getStoreDefault("fold") });
+  tools.writeStore({ name: "tabs", value: state.tabs });
+  tools.writeStore({ name: "active", value: "team:t41" });
+  tools.writeStore({ name: "toasts", value: [] });
+};
+
+// Slice 1.3: no tab open, the canvas shows the empty desk.
+/** @param {SceneTools} tools */
+const emptyDesk = (tools) => {
+  frame(tools);
+  tools.writeStore({ name: "tabs", value: [] });
+  tools.writeStore({ name: "active", value: null });
+  tools.writeStore({ name: "toasts", value: [] });
+};
+
+// Slice 1.3: the three tabs, then × on State tokens: its toast with Undo shows.
+/** @param {SceneTools} tools */
+const toastUndo = (tools) => {
+  tabs(tools);
+  closeTabWithUndo({ id: "team:t51" });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SCENES = {
   frame,
   "frame-light": frame,
   "first-path": firstPath,
   "first-path-light": firstPath,
+  tabs,
+  "tabs-light": tabs,
+  "empty-desk": emptyDesk,
+  "empty-desk-light": emptyDesk,
+  "toast-undo": toastUndo,
+  "toast-undo-light": toastUndo,
 };

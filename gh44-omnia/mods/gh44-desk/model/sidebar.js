@@ -46,7 +46,17 @@ export const FOLD = {
   termSpace: (space) => `tm:${space}`,
   /** @param {string} group */
   status: (group) => `st:${group}`,
+  /** @param {string} space */
+  mergedSpace: (space) => `sp:${space}`,
 };
+
+// The sidebar's layout (omnia.desk.side, round 3 item 3): Sections (Spaces, Agents, Terminals) or
+// Merged (one tree of spaces, each with its teams then its terminals). Merged has no lens: the view
+// menu, ⌥n and everything view-related (Move to section, Save as view, quick views) ask isMerged.
+export const SIDE = { sections: "sections", merged: "merged" };
+
+/** @param {unknown} side */
+export const isMerged = (side) => side === SIDE.merged;
 
 // The Agents section's lens (omnia.desk.lens): By space, By status, or a custom view's id (2.8).
 export const LENS = { spaces: "spaces", status: "status" };
@@ -191,13 +201,14 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
 };
 
 // One agent row. flat: a mixed view where the row does not sit under its lead (Pinned): the tooltip
-// names the lead and a lead or lone agent carries its space chip.
+// names the lead and a lead or lone agent carries its space chip, unless hasChip is off (Merged's
+// Pinned, desk.js pinnedGroup).
 /**
  * @param {{ world: import("./world.js").DeskWorld, m: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
- *   unseen: ReadonlySet<string> | null, isChild?: boolean, isLastChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, keyPrefix?: string }} params
+ *   unseen: ReadonlySet<string> | null, isChild?: boolean, isLastChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, hasChip?: boolean, keyPrefix?: string }} params
  * @returns {AgentRow}
  */
-const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastChild = false, hasTwisty = false, isFlat = false, keyPrefix = "ag" }) => {
+const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastChild = false, hasTwisty = false, isFlat = false, hasChip = isFlat, keyPrefix = "ag" }) => {
   const isUnseen = Boolean(unseen?.has(m.id));
   const lead = m.lead ? world.members.find((x) => x.id === m.lead) ?? null : null;
   const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
@@ -211,7 +222,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastC
     isUnseen,
     since: isAttn && m.since !== null ? getWaitText({ since: m.since, now: world.now }) : null,
     sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
-    chip: isFlat && !m.lead && space ? getShortSpaceName(space.name) : null,
+    chip: hasChip && !m.lead && space ? getShortSpaceName(space.name) : null,
     // Round 3: needs you keeps a second line with the reason and the agent's words; an error shows its icon and time only.
     sub: m.state === "needs" ? { reason: m.reason, msg: m.msg ?? "" } : null,
     tooltip: getAgentTooltip({ member: m, leadName: isFlat ? lead?.name ?? null : null, isUnseen }),
@@ -300,20 +311,50 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
   return [head, ...g.members.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: `st-${g.key}` }))];
 });
 
+// Pinned (desk.js pinnedGroup): flat rows with the lead in the tooltip; a space chip only where the
+// tree does not already sit under the space (hasChip off in Merged).
+/**
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null, hasChip: boolean }} params
+ * @returns {SidebarRow[]}
+ */
+const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
+  const pinned = world.members.filter((m) => m.isPinned);
+  if (pinned.length === 0) return [];
+  /** @type {SidebarRow} */
+  const head = {
+    kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
+    isClosed: false, tone: null, menuKey: null,
+  };
+  if (fold[FOLD.pinned]) return [head];
+  return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, hasChip, keyPrefix: "pin" }))];
+};
+
+// Recently closed (desk.js closedGroup): only when something closed, folded by default.
+/** @param {{ closed: ClosedRow[], fold: Record<string, boolean> }} params @returns {SidebarRow[]} */
+const closedRows = ({ closed, fold }) => {
+  if (closed.length === 0) return [];
+  /** @type {SidebarRow} */
+  const head = {
+    kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
+    isClosed: true, tone: null, menuKey: null,
+  };
+  if (fold[FOLD.closed]) return [head];
+  return [head, ...closed.map((c) => /** @type {SidebarRow} */ ({ kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip }))];
+};
+
+// One plain terminal (desk.js termRow) with its port chips.
+/** @param {{ t: DeskTerminal, ports: Record<string, number[]>, tab: ActiveTab }} params @returns {TerminalRow} */
+const terminalRow = ({ t, ports, tab }) => ({
+  kind: "terminal", key: `term-${t.id}`, depth: 1, id: t.id, name: t.name, cmd: t.cmd, ports: ports[t.id] ?? [],
+  isCurrent: tab?.kind === "shell" && tab.term === t.id, menuKey: `term:${t.id}`,
+});
+
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
 // By status, then Recently closed.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
 const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces }) => {
   /** @type {SidebarRow[]} */
-  const rows = [];
-  const pinned = world.members.filter((m) => m.isPinned);
-  if (pinned.length > 0) {
-    rows.push({
-      kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
-      isClosed: false, tone: null, menuKey: null,
-    });
-    if (!fold[FOLD.pinned]) for (const m of pinned) rows.push(agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: "pin" }));
-  }
+  const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: true })];
   if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab, unseen }));
   const spaceIds = lens === LENS.status ? [] : [...world.spaces.map((s) => s.id), null];
   for (const id of spaceIds) {
@@ -332,16 +373,7 @@ const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens =
     for (const root of roots) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
-  if (closed.length > 0) {
-    rows.push({
-      kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
-      isClosed: true, tone: null, menuKey: null,
-    });
-    if (!fold[FOLD.closed]) {
-      for (const c of closed) rows.push({ kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip });
-    }
-  }
-  return rows;
+  return [...rows, ...closedRows({ closed, fold })];
 };
 
 // Terminals · By space (desk.js sectionTerminals): a group per space with terminals, rows with port chips.
@@ -362,12 +394,7 @@ const terminalRows = ({ world, terminals = [], ports = {}, fold, tab = null }) =
       tooltip: sp ? `${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}` : "Terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    for (const t of terms) {
-      rows.push({
-        kind: "terminal", key: `term-${t.id}`, depth: 1, id: t.id, name: t.name, cmd: t.cmd, ports: ports[t.id] ?? [],
-        isCurrent: tab?.kind === "shell" && tab.term === t.id, menuKey: `term:${t.id}`,
-      });
-    }
+    for (const t of terms) rows.push(terminalRow({ t, ports, tab }));
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-terms", depth: 0, text: SIDEBAR_COPY.noTerminals });
   return rows;
@@ -381,7 +408,7 @@ export const getLensName = (lens) => (lens === LENS.status ? SIDEBAR_COPY.byStat
 // null when there is none. Merged has no lens, so no ⌥n.
 /** @param {{ n: number, side: string, viewIds?: string[] }} params @returns {string | null} */
 export const getLensAt = ({ n, side, viewIds = [] }) => {
-  if (side === "merged") return null;
+  if (isMerged(side)) return null;
   return [LENS.spaces, LENS.status, ...viewIds][n - 1] ?? null;
 };
 
@@ -403,6 +430,42 @@ export const getSectionsTree = (input) => {
     ...(fold[FOLD.terms] ? [] : terminalRows(full)),
   ];
 };
+
+// The Merged sidebar (round 3 item 3, desk.js treeMerged): Pinned on top, then every space of the
+// window as a group holding its teams and then its terminals ("No agents yet." when it has
+// neither), then Recently closed. No sections, so no lens. Agents and terminals whose space this
+// window does not show close the list under Other spaces, as in Sections.
+/** @param {SectionsInput} input @returns {SidebarRow[]} */
+export const getMergedTree = (input) => {
+  const fold = input.fold ?? {};
+  const { world, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
+  /** @type {SidebarRow[]} */
+  const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: false })];
+  for (const id of [...world.spaces.map((s) => s.id), null]) {
+    const all = world.members.filter((m) => m.space === id);
+    const terms = terminals.filter((t) => t.space === id);
+    if (id === null && all.length === 0 && terms.length === 0) continue;
+    const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
+    const space = id ?? OTHER_SPACE;
+    const foldKey = FOLD.mergedSpace(space);
+    rows.push(groupRow({
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
+      hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "sp",
+      tooltip: sp ? spaceTooltip({ world, sp, members: all }) : "Agents and terminals whose space this window does not show",
+    }));
+    if (fold[foldKey]) continue;
+    const roots = all.filter((m) => m.root === m.id);
+    for (const root of roots) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
+    for (const t of terms) rows.push(terminalRow({ t, ports, tab }));
+    if (roots.length === 0 && terms.length === 0) rows.push({ kind: "empty", key: `empty-${space}`, depth: 1, text: SIDEBAR_COPY.noAgents });
+  }
+  if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
+  return [...rows, ...closedRows({ closed, fold })];
+};
+
+// The tree for the chosen layout: Merged, or Sections with its lens.
+/** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
+export const getSidebarTree = ({ side = SIDE.sections, ...input }) => (isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
 
 // Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else
 // New work in that space.

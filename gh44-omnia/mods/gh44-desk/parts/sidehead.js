@@ -1,20 +1,21 @@
 // The sidebar head (40px, a window_drag block): room for the traffic lights, the Omnia brand, the
-// Sections or Merged switch (desk.js buildSide: round 3, one quiet two-icon control) and the
-// collapse button. Slice 2.3 draws Merged and 2.4 the rail; until then the switch keeps the
-// choice in omnia.desk.side and collapse is drawn only. props().variant "rail" is the collapsed
-// head (the rail's top: traffic lights only).
+// Sections or Merged switch (desk.js buildSide: round 3, one quiet two-icon control; the choice
+// lives in omnia.desk.side, so it holds between visits) and the collapse button (wired in 2.4).
+// props().variant "rail" is the collapsed head (the rail's top: traffic lights only).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props } from "herdr";
 import { icon } from "../ui/icons.js";
 import { seg, iconButton } from "../ui/kit.js";
 import { readStore, writeStore } from "../io/shared.js";
+import { SIDE } from "../model/sidebar.js";
 
 // Copy from comps/b/desk.js buildSide, verbatim.
 const SIDE_OPTIONS = [
-  { value: "sections", iconName: "sections", tooltip: "Sections: Spaces, Agents, Terminals" },
-  { value: "merged", iconName: "tree", tooltip: "Merged: one tree of spaces with their agents and terminals" },
+  { value: SIDE.sections, iconName: "sections", tooltip: "Sections: Spaces, Agents, Terminals", ariaLabel: "Sections" },
+  { value: SIDE.merged, iconName: "tree", tooltip: "Merged: one tree of spaces with their agents and terminals", ariaLabel: "Merged" },
 ];
+const SIDE_GROUP_LABEL = "Sidebar layout";
 const COLLAPSE_TIP = "Collapse sidebar  ⌘B";
 
 /** @param {{ view: any, ui: import("../ui/kit.js").Ui }} params */
@@ -29,7 +30,7 @@ export const render = ({ ui }) => {
         .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child("Omnia")))
       .child(div().flex_1())
       .child(seg({
-        id: "side-seg", ui, options: SIDE_OPTIONS, value: String(readStore("side")), isLabelShown: false,
+        id: "side-seg", ui, options: SIDE_OPTIONS, value: String(readStore("side")), isLabelShown: false, groupLabel: SIDE_GROUP_LABEL,
         onChange: (value) => writeStore({ name: "side", value }),
       }))
       .child(iconButton({ id: "collapse", ui, iconName: "sidebar", tooltip: COLLAPSE_TIP })));

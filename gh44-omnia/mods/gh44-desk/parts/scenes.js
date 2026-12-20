@@ -81,6 +81,15 @@ const sidebarStatus = (tools) => {
   tools.writeStore({ name: "lens", value: "status" });
 };
 
+// Slice 2.3: the Merged layout (round 3 item 3): each space with its teams, then its terminals;
+// herdr-mods folded as in the comp's default (desk.js S.fold).
+/** @param {SceneTools} tools */
+const sidebarMerged = (tools) => {
+  sidebarSections(tools);
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "sp:mods": true } });
+  tools.writeStore({ name: "side", value: "merged" });
+};
+
 // Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, the right island
 // open: its four children in a strip under the stage (the comp's default at 1440).
 /** @param {SceneTools} tools */
@@ -158,6 +167,8 @@ export const SCENES = {
   "sidebar-spaces-open-light": sidebarSpacesOpen,
   "sidebar-status": sidebarStatus,
   "sidebar-status-light": sidebarStatus,
+  "sidebar-merged": sidebarMerged,
+  "sidebar-merged-light": sidebarMerged,
   ...NEW_WORK_SCENES,
   ...RIGHT_SCENES,
 };

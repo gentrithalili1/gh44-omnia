@@ -167,15 +167,18 @@ export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, i
 };
 
 // A segmented control: 28 outside (1px padding and border on bg-subtle), 24 buttons inside.
-// options: [{ value, label?, iconName?, tooltip? }]; isLabelShown false keeps icons only.
+// options: [{ value, label?, iconName?, tooltip?, ariaLabel? }]; isLabelShown false keeps icons only.
+// groupLabel names the group for a screen reader; each option announces its ariaLabel (else its
+// label) and whether it is the chosen one.
 /**
- * @param {{ id: string, ui: Ui, options: { value: string, label?: string, iconName?: string, tooltip?: string }[], value: string,
- *   onChange: (value: string, cx: any) => void, isLabelShown?: boolean }} params
+ * @param {{ id: string, ui: Ui, options: { value: string, label?: string, iconName?: string, tooltip?: string, ariaLabel?: string }[], value: string,
+ *   onChange: (value: string, cx: any) => void, isLabelShown?: boolean, groupLabel?: string | null }} params
  */
-export const seg = ({ id, ui, options, value, onChange, isLabelShown = true }) => {
+export const seg = ({ id, ui, options, value, onChange, isLabelShown = true, groupLabel = null }) => {
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
   return h_flex().id(id).flex_none().p(1).gap(tokens.space.s1).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(c.hairline)
+    .when(groupLabel !== null, (el) => el.role("group").accessibility_label(groupLabel ?? ""))
     .children(options.map((option) => {
       const optionId = `${id}-${option.value}`;
       const isOn = option.value === value;
@@ -189,7 +192,8 @@ export const seg = ({ id, ui, options, value, onChange, isLabelShown = true }) =
           .when(isLabelShown && Boolean(option.label), (b) => b.child(div().child(option.label ?? ""))))
         .on_click((_e, cx) => {
           if (!isOn) onChange(option.value, cx);
-        });
+        })
+        .when(Boolean(option.ariaLabel ?? option.label), (b) => b.role("button").accessibility_label(option.ariaLabel ?? option.label ?? "").aria_selected(isOn));
       const tracked = trackHover(el, { ui, id: optionId });
       return option.tooltip ? tracked.tooltip(option.tooltip) : tracked;
     }));

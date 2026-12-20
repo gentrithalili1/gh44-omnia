@@ -1,7 +1,8 @@
 // The sidebar (272px, chrome): search, New work, then the Sections tree of round 3
 // (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space or By status (⌥1, ⌥2;
-// slice 2.2), Terminals · By space. Rows finished or replied since last opened carry the not-seen
-// dot (io/seen.js).
+// slice 2.2), Terminals · By space; or, with the head's switch on Merged (slice 2.3, desk.js
+// treeMerged), one tree of spaces, each with its teams then its terminals. Rows finished or
+// replied since last opened carry the not-seen dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
 // polled from init; demo mode takes them from the comp's world. Search (2.7), the view menu (2.8),
@@ -14,7 +15,7 @@ import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { field, kbd, row, iconButton, hoverLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSectionsTree, getDeskTerminals, getSpaceTarget } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getSpaceTarget, isMerged } from "../model/sidebar.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -373,7 +374,7 @@ const drawRow = ({ ctx, r }) => {
         }));
     }
     case "empty":
-      return div().w_full().pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
+      return div().w_full().ml(r.depth * tokens.size.indent).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
         .text_color(c.textSubtle).child(r.text.replaceAll("`", ""));
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);
@@ -398,10 +399,20 @@ const sectionHead = ({ ctx, r }) => {
     .when(r.hasViewMenu, (el) => el.child(iconButton({ id: "view-menu", ui, iconName: "lines", size: "sm", tooltip: COPY.viewTip })));
 };
 
+// A run of rows: a group's rows end with 2px before the next group (desk.css .grp margin-bottom).
+/** @param {{ ctx: Ctx, body: SidebarRow[] }} params */
+const drawRows = ({ ctx, body }) => body.map((r, i) => {
+  const drawn = drawRow({ ctx, r });
+  const isGroupEnd = i > 0 && (r.kind === "group" || r.kind === "machine");
+  return isGroupEnd ? div().w_full().pt(ctx.ui.tokens.space.s1).child(drawn) : drawn;
+});
+
 // Rows into sections: each section a block with its head, its body under it, a hairline between.
+// Merged has no section rows: its groups stand in the tree as they are.
 /** @param {{ ctx: Ctx, rows: SidebarRow[] }} params */
 const drawTree = ({ ctx, rows }) => {
   const { tokens, c } = ctx.ui;
+  if (rows[0]?.kind !== "section") return drawRows({ ctx, body: rows });
   /** @type {{ head: import("../model/sidebar.js").SectionRow, body: SidebarRow[] }[]} */
   const sections = [];
   for (const r of rows) {
@@ -411,12 +422,7 @@ const drawTree = ({ ctx, rows }) => {
   return sections.map(({ head, body }) => v_flex().id(`${head.key}-sec`).w_full().py(tokens.space.s3)
     .when(!head.isFirst, (el) => el.border_t(1).border_color(c.hairline))
     .child(sectionHead({ ctx, r: head }))
-    .when(body.length > 0, (el) => el.child(v_flex().w_full().pt(tokens.space.s1).children(body.map((r, i) => {
-      const drawn = drawRow({ ctx, r });
-      // A group's rows end with 2px before the next group (desk.css .grp margin-bottom).
-      const isGroupEnd = i > 0 && (r.kind === "group" || r.kind === "machine") && body[i - 1].kind !== "section";
-      return isGroupEnd ? div().w_full().pt(tokens.space.s1).child(drawn) : drawn;
-    })))));
+    .when(body.length > 0, (el) => el.child(v_flex().w_full().pt(tokens.space.s1).children(drawRows({ ctx, body })))));
 };
 
 // The sidebar's extras: polled ones live, the comp's in demo mode.
@@ -433,8 +439,9 @@ export const render = ({ view, ui }) => {
   const fold = /** @type {Record<string, boolean>} */ (readStore("fold"));
   const extras = readExtras(data);
   syncSeen({ view });
-  const rows = getSectionsTree({
-    world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
+  const side = String(readStore("side"));
+  const rows = getSidebarTree({
+    side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
     machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")),
   });
@@ -453,6 +460,7 @@ export const render = ({ view, ui }) => {
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
         kbd({ ui, text: "⌘⇧N" }),
       ] })))
-    .child(v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(tokens.space.s2).pb(tokens.space.s6)
+    // desk.css: Merged has no section heads, so its tree starts 12px down (.side:not(.sections) .tree).
+    .child(v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(isMerged(side) ? tokens.space.s5 : tokens.space.s2).pb(tokens.space.s6)
       .children(drawTree({ ctx, rows })));
 };

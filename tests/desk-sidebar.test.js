@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
-  getStatusGroups, getLensAt, getLensName, LENS,
+  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -324,4 +324,88 @@ test("the lens: ⌥1 By space, ⌥2 By status, ⌥3 on custom views, none in Mer
   assert.equal(getLensName(LENS.status), "By status");
   assert.equal(getLensName(LENS.spaces), "By space");
   assert.equal(getLensName(undefined), "By space");
+});
+
+// Slice 2.3: Merged (round 3 item 3, desk.js treeMerged).
+const demoMerged = ({ fold = { ...getStoreDefault("fold"), [FOLD.mergedSpace("mods")]: true }, world = null } = {}) => {
+  const input = getDemoInput({ now: NOW });
+  const extras = getDemoSidebar();
+  return getMergedTree({
+    world: world ?? getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
+    tab: openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0], unseen: demoUnseen(),
+  });
+};
+
+test("the Merged tree on the demo world matches the comp: each space with its teams then its terminals, Recently closed last", () => {
+  assert.deepEqual(demoMerged().map(line), [
+    "gh44-omnia 6 !needs",
+    "  Omnia redesign",
+    "  └ 1 · audit",
+    "  └ 2 · clean-view",
+    "  └ 3 · task-doc",
+    "  └ 4 · directions",
+    "  fix new-agent focus",
+    "  $ omnia-decision :4444",
+    "gh44-theme 3 !blocked",
+    "  State tokens",
+    "  └ 1 · build-states",
+    "  └ 2 · herdr-theme",
+    "  $ theme-watch",
+    "gh44-brain 2 !needs",
+    "  learn tidy",
+    "  address-review #171",
+    "herdr-mods 1 !quiet",
+    "Recently closed 2",
+  ]);
+});
+
+test("Merged: no section rows and no lens; space heads keep the space menu, tile, tooltip and urgent state; folds use sp:", () => {
+  const rows = demoMerged();
+  assert.equal(rows.some((r) => r.kind === "section" || r.kind === "machine" || r.kind === "space"), false);
+  const omnia = rows.find((r) => r.key === "sp-omnia");
+  assert.equal(omnia.kind, "group");
+  assert.equal(omnia.menuKey, "space:omnia");
+  assert.equal(omnia.foldKey, "sp:omnia");
+  assert.equal(omnia.hue, "seafoam");
+  assert.match(omnia.tooltip, /^gh44-omnia · /);
+  assert.equal(rows.find((r) => r.key === "sp-mods").tooltip.startsWith("herdr-mods on mini · "), true);
+  const termRow = rows.find((r) => r.key === "term-t80");
+  assert.equal(termRow.depth, 1);
+  assert.deepEqual(termRow.ports, [4444]);
+  assert.equal(rows.find((r) => r.key === "ag-t43").sub.reason, "Permission");
+  assert.equal(rows.find((r) => r.key === "ag-t41").isCurrent, true);
+  const open = demoMerged({ fold: {} });
+  assert.deepEqual(open.slice(open.findIndex((r) => r.key === "sp-mods")).map(line), [
+    "herdr-mods 1", "  pane header context", "Recently closed 2", "  ↺ spike read-view 3h", "  ↺ oncall triage 6h",
+  ]);
+});
+
+test("Merged: Pinned on top without space chips; an empty space says No agents yet.; Other spaces last; nothing at all says it once", () => {
+  const input = getDemoInput({ now: NOW });
+  const world = getDeskWorld(input);
+  world.members = world.members.map((m) => (m.id === "t41" || m.id === "t43" ? { ...m, isPinned: true } : m));
+  world.spaces = [...world.spaces, { ...world.spaces[0], id: "empty", name: "gh44-empty" }];
+  world.members = [...world.members, { ...world.members.find((m) => m.id === "t46"), id: "t99", root: "t99", space: null, isPinned: false }];
+  const rows = demoMerged({ world, fold: {} });
+  assert.deepEqual(rows.slice(0, 3).map(line), ["Pinned 2", "  Omnia redesign", "  2 · clean-view"]);
+  assert.deepEqual(rows.filter((r) => r.key.startsWith("pin-")).map((r) => r.chip), [null, null]);
+  assert.match(rows[2].tooltip, /^Omnia redesign › 2 · clean-view/);
+  const emptyAt = rows.findIndex((r) => r.key === "sp-empty");
+  assert.deepEqual(rows.slice(emptyAt, emptyAt + 4).map(line), ["gh44-empty 0", "(No agents yet.)", "Other spaces 1", "  fix new-agent focus"]);
+  assert.equal(rows[emptyAt + 1].depth, 1);
+  const none = getMergedTree({ world: { ...world, spaces: [], members: [] }, fold: {} });
+  assert.deepEqual(none.map(line), ["(No agents yet.)"]);
+});
+
+test("the layout switch: Merged picks the merged tree, anything else Sections; Merged has no lens", () => {
+  const input = getDemoInput({ now: NOW });
+  const world = getDeskWorld(input);
+  assert.equal(isMerged(SIDE.merged), true);
+  assert.equal(isMerged("sections"), false);
+  assert.equal(isMerged(null), false);
+  assert.equal(getSidebarTree({ world, side: SIDE.merged, fold: {} })[0].kind, "group");
+  assert.equal(getSidebarTree({ world, side: SIDE.sections, fold: {} })[0].kind, "section");
+  assert.equal(getSidebarTree({ world, fold: {} })[0].kind, "section");
+  assert.equal(getLensAt({ n: 1, side: SIDE.merged }), null);
+  assert.equal(getStoreDefault("side"), SIDE.sections);
 });

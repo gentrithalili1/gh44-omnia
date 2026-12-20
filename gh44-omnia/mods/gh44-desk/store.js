@@ -52,6 +52,8 @@ export const STORE = {
   // New work's saved prompts, newest first (model/newWork.js NwDraft), and the one open in the dialog
   nwDrafts: { key: "omnia.desk.nwDrafts", initial: [] },
   nwDraftId: { key: "omnia.desk.nwDraftId", initial: null },
+  // The New work prompt column's width, dragged from its sides (null: 760)
+  nwWidth: { key: "omnia.desk.nwWidth", initial: null },
   // Settings dialog values (comp S.settings)
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)

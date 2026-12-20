@@ -7,7 +7,7 @@ import {
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
-  getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged,
+  getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -486,4 +486,18 @@ test("a prompt is changed once it has words that differ from what it opened with
   assert.equal(isPromptChanged({ name: "CI", text: "Fix it", branch: "ci", opened: draft }), true);
   assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it now", branch: "ci", opened: draft }), true);
   assert.equal(isPromptChanged({ name: "Flaky CI", text: "Fix it", branch: "flaky-ci", opened: draft }), true);
+});
+
+test("the dialog's width: 760 by default, dragged from either side, held between 600 and 1400 and inside the window", () => {
+  assert.equal(getDialogWidth({ width: null, viewport: 1600, railW: 0 }), 760);
+  assert.equal(getDialogWidth({ width: 1100, viewport: 1600, railW: 0 }), 1100);
+  assert.equal(getDialogWidth({ width: 300, viewport: 1600, railW: 0 }), 600);
+  assert.equal(getDialogWidth({ width: 2000, viewport: null, railW: 0 }), 1400);
+  // The window and the rail cap it.
+  assert.equal(getDialogWidth({ width: 2000, viewport: 1440, railW: 220 }), 1172);
+  // Near 760 it snaps back.
+  assert.equal(getDialogWidth({ width: 770, viewport: 1600, railW: 0 }), 760);
+  // The right edge dragged 50 right, the left edge 50 left: both grow it by 100.
+  assert.equal(getDraggedWidth({ startW: 760, startX: 1000, x: 1050, side: 1 }), 860);
+  assert.equal(getDraggedWidth({ startW: 760, startX: 400, x: 350, side: -1 }), 860);
 });

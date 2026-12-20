@@ -787,3 +787,22 @@ export const getDraftRows = ({ drafts, spaces, now }) => [...drafts].sort((a, b)
 /** @param {NwPrompt & { opened: NwPrompt }} params */
 export const isPromptChanged = ({ name, text, branch, opened }) => text.trim() !== ""
   && (text !== opened.text || name.trim() !== opened.name.trim() || branch.trim() !== opened.branch.trim());
+
+// ── The dialog's width ──
+
+// The prompt column's width (the rail is beside it): 760 by default, dragged between min and max,
+// never closer than margin to the window's sides, snapping to 760 when near it.
+export const NW_WIDTH = { base: 760, min: 600, max: 1400, margin: 24, snap: 12 };
+
+// A width for the dialog: the dragged or kept one, held to the window (viewport null: unknown).
+/** @param {{ width: number | null, viewport: number | null, railW: number }} params */
+export const getDialogWidth = ({ width, viewport, railW }) => {
+  const max = viewport === null ? NW_WIDTH.max : Math.min(NW_WIDTH.max, viewport - 2 * NW_WIDTH.margin - railW);
+  const wanted = typeof width === "number" && Number.isFinite(width) ? width : NW_WIDTH.base;
+  const held = Math.round(Math.max(NW_WIDTH.min, Math.min(Math.max(NW_WIDTH.min, max), wanted)));
+  return Math.abs(held - NW_WIDTH.base) <= NW_WIDTH.snap ? NW_WIDTH.base : held;
+};
+
+// A drag on either side: the dialog stays centered, so it grows by twice the pointer's move.
+/** @param {{ startW: number, startX: number, x: number, side: -1 | 1 }} params */
+export const getDraggedWidth = ({ startW, startX, x, side }) => startW + side * (x - startX) * 2;

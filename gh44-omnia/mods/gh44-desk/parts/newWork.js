@@ -24,7 +24,7 @@ import {
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getStartProblem, getPickerQuery, insertPick, getLinkMatches,
   getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
-  getDraftId, getDraftRows, isPromptChanged,
+  getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -55,11 +55,10 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 /** @typedef {"where" | "checkout" | "type" | "machine"} PickerKey */
 /** @typedef {"list" | "docs" | "note"} PlusMode */
 
-// desk.css #nwDlg: 760 wide, the field 200 tall, 15px text; the bar under it (+ and /). The Name row,
+// desk.css #nwDlg: 760 wide (NW_WIDTH, dragged wider from its sides), the field 200 tall, 15px text; the bar under it (+ and /). The Name row,
 // the field and its bar sit in an inset well (bg-subtle, a hairline, lavender while typing); the
 // bar's buttons keep the same gap to the well's left and bottom edges. The Name row is one line with
 // a hairline under it.
-const PANEL_W = 760;
 const TEXT_H = 200;
 const NAME_ROW_H = 36;
 const NAME_LABEL_W = 40;
@@ -67,6 +66,9 @@ const NAME_LABEL_W = 40;
 // the field (head, Name row, bar, the line of picks, footer), for where the / @ # list goes.
 const FULL_INSET = 24;
 const FULL_CHROME_H = 300;
+// The side grips that widen the dialog: their width, how far they hang past the edge, the line shown
+// on hover or while dragging, and the gap they keep from the top and bottom corners.
+const GRIP = { w: 8, out: 4, line: 2, lineH: 36, inset: 12 };
 // The + menu: its width, the Instructions field's height.
 const PLUS_W = 280;
 const NOTE_H = 64;
@@ -193,7 +195,8 @@ const KEYS = [
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
- *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, isFull: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   draftAt: number, isStarted: boolean, isSettled: boolean, isConfirm: boolean, isFull: boolean,
+ *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
@@ -224,7 +227,8 @@ export const init = ({ view, cx }) => {
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
-    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, isFull: props()?.full === true, closedMenu: null, closedAt: 0,
+    draftAt: 0, isStarted: false, isSettled: false, isConfirm: false, isFull: props()?.full === true,
+    widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false, isTextFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
@@ -1564,6 +1568,25 @@ const focusable = ({ view, el, stop, onPress }) => {
   });
 };
 
+// A side grip: drag it to widen or narrow the dialog from the center; a line shows on hover and
+// while dragging.
+/** @param {{ view: any, ui: Ui, side: -1 | 1, width: number }} params */
+const widthGrip = ({ view, ui, side, width }) => {
+  const { c } = ui;
+  const nw = /** @type {NwState} */ (stateOf(view));
+  const id = side < 0 ? "nw-grip-left" : "nw-grip-right";
+  const isOn = isHovered({ ui, id }) || nw.widthDrag?.side === side;
+  const el = div().id(id).absolute().top(GRIP.inset).bottom(GRIP.inset).w(GRIP.w).cursor_ew_resize().flex().items_center().justify_center()
+    .child(div().w(GRIP.line).h(GRIP.lineH).rounded(GRIP.line).bg(c.focusLine).opacity(isOn ? 1 : 0))
+    .on_mouse_down("left", (/** @type {any} */ e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      nw.widthDrag = { startW: width, startX: e.position.x, side };
+      nw.dragW = width;
+      cx.notify();
+    });
+  return trackHover(side < 0 ? el.left(-GRIP.out) : el.right(-GRIP.out), { ui, id });
+};
+
 // The close bar in place of the footer: the question, Discard, Keep writing esc and Save draft ↵.
 /** @param {{ view: any, ui: Ui, hasRail: boolean }} params */
 const closeBar = ({ view, ui, hasRail }) => {
@@ -1617,14 +1640,17 @@ export const render = ({ view, ui }) => {
   const openDraft = nw?.draftId ? drafts.find((d) => d.id === nw.draftId) ?? null : null;
   const hasRail = rows.length > 0;
   const isFull = Boolean(nw?.isFull);
-  // The main column's box: 760 by the overlay's height, or in full screen what the window leaves.
-  const size = isFull && !checking() && typeof window !== "undefined" ? window.viewport_size() : null;
-  const area = size
-    ? { width: size.width - 2 * FULL_INSET - (hasRail ? RAIL_W : 0), height: size.height - 2 * FULL_INSET }
-    : { width: PANEL_W, height: DIALOG_BOX.height };
+  const railW = hasRail ? RAIL_W : 0;
+  // The prompt column: its kept or dragged width held to the window, or in full screen what the
+  // window leaves (measurements are legal in render).
+  const size = !checking() && typeof window !== "undefined" ? window.viewport_size() : null;
+  const mainW = getDialogWidth({ width: nw?.dragW ?? /** @type {number | null} */ (readStore("nwWidth")), viewport: size?.width ?? null, railW });
+  const area = isFull && size
+    ? { width: size.width - 2 * FULL_INSET - railW, height: size.height - 2 * FULL_INSET }
+    : { width: mainW, height: DIALOG_BOX.height };
   const main = v_flex().id("nw-main").relative()
     .when(isFull, (/** @type {any} */ el) => el.flex_1().min_w(0).h_full())
-    .when(!isFull, (/** @type {any} */ el) => el.flex_none().w(PANEL_W))
+    .when(!isFull, (/** @type {any} */ el) => el.flex_none().w(mainW))
     .child(h_flex().id("nw-head").h(tokens.size.headH).w_full().items_center().gap(tokens.space.s4).pl(tokens.space.s6).pr(tokens.space.s5)
       .border_b(1).border_color(c.hairline)
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(NEW_WORK_COPY.title))
@@ -1645,7 +1671,7 @@ export const render = ({ view, ui }) => {
     .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list), area })));
   // The rail of drafts on the left while there is one; the dialog grows by its width.
-  const panelW = PANEL_W + (hasRail ? RAIL_W : 0);
+  const panelW = mainW + railW;
   const panel = h_flex().id("nw-panel").relative().items_start().bg(c.surface)
     .when(isFull, (/** @type {any} */ el) => el.size_full())
     .when(!isFull, (/** @type {any} */ el) => el.w(panelW)).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_2xl()
@@ -1658,6 +1684,18 @@ export const render = ({ view, ui }) => {
     .child(main);
   return h_flex().id("nw-root").size_full().items_start().justify_center().key_context(DIALOG_CONTEXT)
     .when(isFull, (/** @type {any} */ el) => el.p(FULL_INSET))
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (!nw?.widthDrag) return;
+      nw.dragW = getDialogWidth({ width: getDraggedWidth({ ...nw.widthDrag, x: e.position.x }), viewport: size?.width ?? null, railW });
+      cx.notify();
+    })
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (!nw?.widthDrag) return;
+      nw.widthDrag = null;
+      // Kept for the next open; 760 is no width of its own.
+      writeStore({ name: "nwWidth", value: nw.dragW === NW_WIDTH.base ? null : nw.dragW });
+      cx.notify();
+    })
     .on_action("nw-save-draft", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSaveDraft({ view, cx }))
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
@@ -1672,5 +1710,7 @@ export const render = ({ view, ui }) => {
       insertTrigger({ view, trigger: "#", cx });
     })
     .child(pop(div().id("nw-pop").relative().when(isFull, (/** @type {any} */ el) => el.size_full()).when(!isFull, (/** @type {any} */ el) => el.w(panelW))
-      .child(panel), { isIn, motion: ui.motion }));
+      .child(panel)
+      .when(!isFull && nw !== null, (/** @type {any} */ el) => el.child(widthGrip({ view, ui, side: -1, width: mainW })).child(widthGrip({ view, ui, side: 1, width: mainW }))),
+    { isIn, motion: ui.motion }));
 };

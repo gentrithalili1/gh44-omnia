@@ -32,6 +32,7 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "nwBranch", value: "" });
   writeStore({ name: "nwDrafts", value: [] });
   writeStore({ name: "nwDraftId", value: null });
+  writeStore({ name: "nwWidth", value: null });
   writeStore({ name: "nw", value: getStoreDefault("nw") });
 };
 
@@ -106,6 +107,14 @@ const newWorkDrafts = (tools, { isFull = false } = {}) => {
 // taking what the window leaves; the bar says ⌘↵ start · ↵ new line.
 /** @param {SceneTools} tools */
 const newWorkFull = (tools) => newWorkDrafts(tools, { isFull: true });
+
+// The dialog dragged to 1100 wide (kept in omnia.desk.nwWidth), centered, its prompt column wider.
+/** @param {SceneTools} tools */
+const newWorkWide = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "nwWidth", value: 1100 });
+  openNewWork({ text: "Fix the #171 review comments in the layout recipe, then run the desk tests and shoot every New work scene" });
+};
 
 // esc with an unsaved prompt: the footer asks "Close with an unsaved prompt?" (Discard, Keep
 // writing, Save draft).
@@ -184,6 +193,8 @@ export const NEW_WORK_SCENES = {
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
   "new-work-close": newWorkClose,
+  "new-work-wide": newWorkWide,
+  "new-work-wide-light": newWorkWide,
   "new-work-full": newWorkFull,
   "new-work-full-light": newWorkFull,
   "new-work-close-light": newWorkClose,

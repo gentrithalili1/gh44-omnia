@@ -34,11 +34,12 @@ import { showToast } from "./toasts.js";
  *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
  */
 
-// The dialog: 760 wide (desk.css #nwDlg), 980 with its drafts rail (220). Herdr centers a dialog,
-// and the comp puts it 14vh from the top of a 922px window, so the overlay is taller than the panel
-// and the panel sits at its top, centered across the box; the room below holds the / and @ picker.
-// Its own frame, so the whole panel pops (A5).
-export const DIALOG_BOX = { width: 980, height: 694 };
+// The dialog: 760 wide (desk.css #nwDlg), dragged wider from its sides, plus its drafts rail (220).
+// Herdr centers a dialog, and the comp puts it 14vh from the top of a 922px window, so the overlay
+// is taller than the panel and the panel sits at its top; the room below holds the / and @ picker.
+// The overlay spans the window's width (a share of 1) and the panel is centered in it, so a drag
+// widens it without opening it again. Its own frame, so the whole panel pops (A5).
+export const DIALOG_BOX = { width: 1, height: 694 };
 // Full screen: the whole window (a share of 1); the dialog draws its own inset.
 export const FULL_BOX = { width: 1, height: 1 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).

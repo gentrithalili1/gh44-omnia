@@ -111,6 +111,9 @@ export const ROLES = {
   treeLine: { from: "border" },
   // Round 5 item 5: a lead's crown, gold as original Omnia's.
   crown: { from: "ochre" },
+  // Round 6: the gold Lead pill on a lead's pane header.
+  crownSubtle: { from: "ochreSubtle" },
+  crownText: { dark: { from: "ochre" }, light: { mix: ["ochre", "fg"], amount: 0.6 } },
   text: { from: "fg" },
   textCode: { from: "fgCode" },
   textMuted: { from: "fgMuted" },
@@ -171,9 +174,6 @@ export const SIZE = {
   ctlHSm: 24,
   tagH: 18,
   statusH: 28,
-  tilesH: 112,
-  tilesBlockH: 120,
-  tilesColW: 272,
   tabMaxW: 220,
   iconLg: 16,
   icon: 14,

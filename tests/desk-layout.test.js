@@ -2,10 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, getTileOrientation, replaceCanvas, findNode, isRightShown,
+  getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, replaceCanvas, findNode, isRightShown,
   getGridColumns, getGridRows, getTeamOrder, getStackSelections, getNextLayout, getMaximizeLayout, getGridIslandId, getNestingDepth, HOST_ARG_MAX_DEPTH,
-  TILES_STRIP_PX, TILES_COLUMN_PX, TILES_LINK_PX, NODE, getTilesBlockPx, getStageFocus, isAgentOnStage, getStageTerminal,
-  isAgentDrawn, TAB_CONTENT,
+  NODE, getStageFocus, isAgentOnStage, getStageTerminal, isAgentDrawn, TAB_CONTENT,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -15,67 +14,70 @@ const tab = (extra = {}) => ({ id: "team:t1", kind: "team", root: "t1", focus: "
 /** @param {any} tree */
 const shown = (tree) => tree.children.filter((c) => !c.hidden).map((c) => c.id);
 
-test("stage with the right island open: the stage over a 120px tiles strip", () => {
-  const tree = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: true });
-  assert.equal(tree.id, "canvas");
-  assert.equal(tree.type, "column");
-  assert.deepEqual(shown(tree), ["stage-isl", "tiles"]);
-  const tiles = findNode(tree, "tiles");
-  assert.equal(tiles.size.px, TILES_STRIP_PX);
-  assert.equal(TILES_STRIP_PX, 120);
-  assert.deepEqual(tiles.content, { mod: "gh44-desk", props: { part: "tiles" } });
+test("round 6: Stage is the tab's own panes, no card, no head above them and no tiles", () => {
+  for (const isRightOpen of [true, false]) {
+    const tree = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen });
+    assert.equal(tree.id, "canvas");
+    assert.equal(tree.type, "column");
+    assert.deepEqual(shown(tree), ["stage-body"]);
+    assert.equal(tree.border, undefined);
+    assert.equal(findNode(tree, "stagehead").hidden, true);
+    assert.equal(findNode(tree, "tiles"), null);
+    assert.equal(findNode(tree, "stage-isl"), null);
+  }
 });
 
-test("stage with the right island closed: the stage beside a 272px tiles column plus its gap", () => {
-  const tree = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: false });
-  assert.equal(tree.type, "row");
-  assert.deepEqual(shown(tree), ["stage-isl", "tiles"]);
-  assert.equal(findNode(tree, "tiles").size.px, TILES_COLUMN_PX);
-  assert.equal(TILES_COLUMN_PX, 280);
-});
-
-test("the stage island keeps Herdr's tab block with no pane header, the clean and diff blocks and its one head (rounds 4, 5)", () => {
-  const isl = findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-isl");
-  assert.equal(isl.radius, 8);
-  assert.deepEqual(findNode(isl, "term").content, TAB_CONTENT);
+test("round 6: every pane of the tab block has its own Desk head, a lone pane too", () => {
+  const term = findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "term");
+  assert.deepEqual(term.content, TAB_CONTENT);
   assert.equal(TAB_CONTENT.tab, "active");
-  // Round 5: the stage head is the card's only header; panes get the frame only.
-  assert.equal("header" in TAB_CONTENT.pane, false);
-  assert.equal(TAB_CONTENT.pane.lone, false);
-  assert.deepEqual(findNode(isl, "stagehead").content, { mod: "gh44-desk", props: { part: "stagehead" } });
-  assert.deepEqual(findNode(isl, "stage-body").children.map((c) => c.id), ["term", "clean", "diff"]);
-  assert.equal(isl.border.color, getTokens({ appearance: "dark" }).color.focusLine);
+  // The header's content names no part: main.js picks panehead from its { pane } props.
+  assert.deepEqual(TAB_CONTENT.pane.header, { content: { mod: "gh44-desk" }, height: 40 });
+  assert.equal(TAB_CONTENT.pane.lone, true);
+  assert.deepEqual(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-body").children.map((c) => c.id), ["term", "clean", "diff"]);
 });
 
-test("a paneless stage member keeps the agent block; the switch is a rewrite (round 4)", () => {
+test("the clean view and a diff are one card: the stage head over the body, in the focus line", () => {
+  for (const stageBody of ["clean", "diff"]) {
+    const tree = getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody });
+    assert.deepEqual(shown(tree), ["stagehead", "stage-body"]);
+    assert.equal(tree.radius, 8);
+    assert.equal(tree.border.color, getTokens({ appearance: "dark" }).color.focusLine);
+    assert.deepEqual(findNode(tree, "stagehead").content, { mod: "gh44-desk", props: { part: "stagehead" } });
+    assert.equal(findNode(tree, "stage-body").active, stageBody);
+  }
+  const light = getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean", appearance: "light" });
+  assert.equal(light.border.color, getTokens({ appearance: "light" }).color.focusLine);
+});
+
+test("a paneless stage member keeps the agent block in a card; the switch is a rewrite (round 4)", () => {
   const paned = getCanvasTree({ tab: tab(), team, isRightOpen: true });
   const paneless = getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false });
   assert.deepEqual(findNode(paneless, "term").content, { agent: "focused" });
+  assert.deepEqual(shown(paneless), ["stagehead", "stage-body"]);
   assert.notEqual(getShapeKey({ canvas: paned, isRightOpen: true }), getShapeKey({ canvas: paneless, isRightOpen: true }));
   assert.equal(isAgentOnStage(paneless), true);
   assert.equal(isAgentOnStage(paned), true);
 });
 
-test("the stage island's line follows the appearance", () => {
-  const light = findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true, appearance: "light" }), "stage-isl");
-  assert.equal(light.border.color, getTokens({ appearance: "light" }).color.focusLine);
-});
-
-test("no tab: the empty desk shows and the stage island stays in the tree, hidden (06 change 37)", () => {
+test("no tab: the empty desk shows and the stage body stays in the tree, hidden (06 change 37)", () => {
   const tree = getCanvasTree({ tab: null, team: [], isRightOpen: true });
   assert.deepEqual(shown(tree), ["empty"]);
-  assert.equal(findNode(tree, "stage-isl").hidden, true);
-  assert.deepEqual(findNode(tree, "empty").content.props, { part: "tiles", empty: true });
+  assert.equal(findNode(tree, "stage-body").hidden, true);
+  assert.equal(tree.border, undefined);
+  assert.deepEqual(findNode(tree, "empty").content.props, { part: "empty" });
   assert.equal(getCanvasShape({ tab: { id: "shell:t9", kind: "shell" }, team: [], isRightOpen: true }).shape, "empty");
 });
 
-test("a shell tab: the stage alone with the terminal in its term block, demo mode drawing the comp's shell", () => {
+test("a shell tab: its panes with their heads, or a paneless terminal in a card, demo mode drawing the comp's shell", () => {
   const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "focus" };
-  assert.deepEqual(getCanvasShape({ tab: shell, team: [], isRightOpen: true }), { shape: "shell", orientation: null, hasTiles: false, isLinked: false, columns: 0 });
+  assert.deepEqual(getCanvasShape({ tab: shell, team: [], isRightOpen: true }), { shape: "shell", columns: 0 });
   // A paned shell shows its Herdr tab; a paneless one its own terminal block.
-  assert.deepEqual(findNode(getCanvasTree({ tab: shell, team: [], isRightOpen: true }), "term").content, TAB_CONTENT);
+  const paned = getCanvasTree({ tab: shell, team: [], isRightOpen: true });
+  assert.deepEqual(findNode(paned, "term").content, TAB_CONTENT);
+  assert.deepEqual(shown(paned), ["stage-body"]);
   const live = getCanvasTree({ tab: shell, team: [], isRightOpen: true, isStageInTab: false });
-  assert.deepEqual(shown(live), ["stage-isl"]);
+  assert.deepEqual(shown(live), ["stagehead", "stage-body"]);
   assert.deepEqual(findNode(live, "term").content, { terminal: "t9" });
   assert.equal(findNode(live, "stage-body").active, "term");
   assert.equal(getStageTerminal(live), "t9");
@@ -111,79 +113,54 @@ test("the stage's agent block is drawn only while the stage body shows the termi
   assert.equal(isAgentDrawn(canvas), true);
 });
 
-test("a lone agent has no tiles, and Focus shows the stage alone", () => {
-  assert.deepEqual(shown(getCanvasTree({ tab: tab(), team: [{ id: "t1" }], isRightOpen: true })), ["stage-isl"]);
-  assert.deepEqual(shown(getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: false })), ["stage-isl"]);
-});
-
-test("tiles sit under the stage with the right island open, beside it when closed (Q28)", () => {
-  assert.equal(getTileOrientation({ isRightOpen: true }), "strip");
-  assert.equal(getTileOrientation({ isRightOpen: false }), "column");
+test("round 6: Stage and Focus are the same canvas (Focus zooms the member's pane), whatever the team's size", () => {
+  const key = (t, members = team) => getShapeKey({ canvas: getCanvasTree({ tab: t, team: members, isRightOpen: true }), isRightOpen: true });
+  assert.equal(key(tab({ layout: "focus" })), key(tab()));
+  assert.equal(key(tab(), [{ id: "t1" }]), key(tab()));
 });
 
 test("an unknown tab layout throws", () => {
   assert.throws(() => getCanvasShape({ tab: tab({ layout: "mosaic" }), team, isRightOpen: true }), /unknown tab layout/);
 });
 
-test("the shape key does not change with the stage member among the children, the stage body or the team order", () => {
+test("the shape key does not change with the stage member, the team order or the terminal's stage body read back", () => {
   const key = (t, extra = {}) => getShapeKey({ canvas: getCanvasTree({ tab: t, team, isRightOpen: true, ...extra }), isRightOpen: true });
   const base = key(tab({ focus: "t2" }));
   assert.equal(key(tab({ focus: "t3" })), base);
-  assert.equal(key(tab({ focus: "t3" }), { stageBody: "clean" }), base);
+  assert.equal(key(tab()), base);
   assert.equal(getShapeKey({ canvas: getCanvasTree({ tab: tab({ focus: "t2" }), team: [...team].reverse(), isRightOpen: true }), isRightOpen: true }), base);
-  // The lead on the stage links the tiles (slice 3.4): that one is a rewrite.
-  assert.notEqual(key(tab()), base);
-});
-
-test("the lead on the stage links the tiles: 12px more for the guide lines in both orientations (3.4)", () => {
-  assert.equal(TILES_LINK_PX, 12);
-  assert.equal(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "tiles").size.px, 132);
-  assert.equal(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: false }), "tiles").size.px, 292);
-  assert.equal(getTilesBlockPx({ orientation: "strip" }), 120);
-  assert.equal(getTilesBlockPx({ orientation: "column", isLinked: true }), 292);
-  assert.equal(getCanvasShape({ tab: tab(), team, isRightOpen: true }).isLinked, true);
+  // The clean view makes the stage a card: a rewrite. Clean to diff stays a card: a select.
+  assert.notEqual(key(tab(), { stageBody: "clean" }), base);
+  assert.equal(key(tab(), { stageBody: "clean" }), key(tab(), { stageBody: "diff" }));
   // A focus that left the team falls back to the lead, as desk.js does.
   assert.equal(getStageFocus({ tab: tab({ focus: "t9" }), team }), "t1");
-  assert.equal(getCanvasShape({ tab: tab({ focus: "t9" }), team, isRightOpen: true }).isLinked, true);
 });
 
-test("no guide lines with a child on the stage, a diff, in Grid or Focus, or with no tiles (3.4)", () => {
-  const linked = (t, members = team) => getCanvasShape({ tab: t, team: members, isRightOpen: true }).isLinked;
-  assert.equal(linked(tab({ focus: "t2" })), false);
-  assert.equal(linked(tab({ diff: { path: "a.js" } })), false);
-  assert.equal(linked(tab({ layout: "grid" })), false);
-  assert.equal(linked(tab({ layout: "focus" })), false);
-  assert.equal(linked(tab(), [{ id: "t1" }]), false);
-  assert.equal(linked(null, []), false);
-});
-
-test("a hovered owner turns its island's line lavender: the stage member's, or its grid island (3.4)", () => {
+test("a hovered owner turns the card's line lavender: the stage member's, or its grid island (3.4)", () => {
   const { color } = getTokens({ appearance: "dark" });
-  const stageLine = (t, hl) => findNode(getCanvasTree({ tab: t, team, isRightOpen: true, hl }), "stage-isl").border.color;
-  assert.equal(stageLine(tab(), "t1"), color.focus);
-  assert.equal(stageLine(tab(), "t2"), color.focusLine);
-  assert.equal(stageLine(tab({ focus: "t2" }), "t2"), color.focus);
-  assert.equal(stageLine(tab({ diff: { path: "a.js" } }), "t1"), color.focusLine);
+  const cardLine = (t, hl) => getCanvasTree({ tab: t, team, isRightOpen: true, hl, stageBody: "clean" }).border.color;
+  assert.equal(cardLine(tab(), "t1"), color.focus);
+  assert.equal(cardLine(tab(), "t2"), color.focusLine);
+  assert.equal(cardLine(tab({ focus: "t2" }), "t2"), color.focus);
+  assert.equal(getCanvasTree({ tab: tab({ diff: { path: "a.js" } }), team, isRightOpen: true, hl: "t1", stageBody: "diff" }).border.color, color.focusLine);
   const grid = getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true, hl: "t3" });
   assert.equal(findNode(grid, getGridIslandId("t3")).border.color, color.focus);
   assert.equal(findNode(grid, getGridIslandId("t1")).border.color, color.focusLine);
   assert.equal(findNode(grid, getGridIslandId("t2")).border.color, color.islandBorder);
-  // A lit island is a rewrite, an owner off the canvas is not.
+  // The team's panes have no card line: a hovered owner there is no rewrite.
   const key = (hl) => getShapeKey({ canvas: getCanvasTree({ tab: tab(), team, isRightOpen: true, hl }), isRightOpen: true });
-  assert.notEqual(key("t1"), key(null));
-  assert.equal(key("t2"), key(null));
+  assert.equal(key("t1"), key(null));
 });
 
-test("the shape key changes with the right island, the layout, the team size and the appearance", () => {
-  const key = ({ t = tab(), members = team, isRightOpen = true, appearance = "dark" } = {}) => getShapeKey({
-    canvas: getCanvasTree({ tab: t, team: members, isRightOpen, appearance }), isRightOpen,
+test("the shape key changes with the right island, the layout, a card's appearance and no tab", () => {
+  const key = ({ t = tab(), members = team, isRightOpen = true, appearance = "dark", stageBody = "term" } = {}) => getShapeKey({
+    canvas: getCanvasTree({ tab: t, team: members, isRightOpen, appearance, stageBody }), isRightOpen,
   });
   const base = key();
   assert.notEqual(key({ isRightOpen: false }), base);
-  assert.notEqual(key({ t: tab({ layout: "focus" }) }), base);
-  assert.notEqual(key({ members: [{ id: "t1" }] }), base);
+  assert.notEqual(key({ t: tab({ layout: "grid" }) }), base);
   assert.notEqual(key({ t: null, members: [] }), base);
-  assert.notEqual(key({ appearance: "light" }), base);
+  assert.notEqual(key({ appearance: "light", stageBody: "clean" }), key({ stageBody: "clean" }));
 });
 
 test("the key of a tree read back with Herdr's extra fields matches the key written", () => {
@@ -191,8 +168,7 @@ test("the key of a tree read back with Herdr's extra fields matches the key writ
   const readBack = JSON.parse(JSON.stringify(canvas));
   readBack.gap = 0;
   findNode(readBack, "stage-body").active = "clean";
-  findNode(readBack, "stage-isl").size = { weight: 2 };
-  findNode(readBack, "tiles").hidden = undefined;
+  findNode(readBack, "stage-body").size = { weight: 2 };
   findNode(readBack, "empty").hidden = true;
   readBack.children[1].hidden = false;
   assert.equal(getShapeKey({ canvas: readBack, isRightOpen: true }), getShapeKey({ canvas, isRightOpen: true }));
@@ -209,19 +185,21 @@ test("the stage body shows the diff, else the member's clean view, else its term
 test("replacing the canvas keeps the rest of the layout and sets the right island", () => {
   const canvas = getCanvasTree({ tab: tab(), team, isRightOpen: false });
   const next = replaceCanvas({ layout: LAYOUT, canvas, isRightOpen: false });
-  assert.equal(findNode(next, "canvas").type, "row");
+  assert.equal(findNode(next, "stagehead").hidden, true);
   assert.equal(findNode(next, "right").hidden, true);
   assert.equal(isRightShown(next), false);
   assert.deepEqual(findNode(next, "sidebar"), findNode(LAYOUT, "sidebar"));
   assert.deepEqual(findNode(next, "toast"), findNode(LAYOUT, "toast"));
-  assert.equal(findNode(LAYOUT, "canvas").type, "column", "the layout passed in is not changed");
+  assert.equal(findNode(LAYOUT, "right").hidden, undefined, "the layout passed in is not changed");
   assert.equal(isRightShown(replaceCanvas({ layout: LAYOUT, canvas, isRightOpen: true })), true);
   assert.equal(replaceCanvas({ layout: { id: "root", type: "row", children: [] }, canvas, isRightOpen: true }), null);
 });
 
 test("the layout file's canvas holds the nodes the conductor writes", () => {
   const ids = new Set(findNode(LAYOUT, "canvas").children.map((c) => c.id));
-  for (const id of [NODE.stageIsland, NODE.tiles, NODE.empty]) assert.ok(ids.has(id), id);
+  for (const id of [NODE.stageHead, NODE.stageBody, NODE.empty]) assert.ok(ids.has(id), id);
+  // Round 6: the file opens on the team's panes, the shape the conductor writes for a team tab.
+  assert.deepEqual(findNode(LAYOUT, "canvas"), getCanvasTree({ tab: tab(), team, isRightOpen: true }));
 });
 
 // Slice 3.2: Grid and Focus.
@@ -236,7 +214,6 @@ test("grid columns: 2 beside the right island, 3 without it", () => {
   assert.equal(getGridColumns({ isRightOpen: false }), 3);
   assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: true }).columns, 2);
   assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: false }).columns, 3);
-  assert.equal(getCanvasShape({ tab: tab({ layout: "grid" }), team, isRightOpen: false }).hasTiles, false);
 });
 
 test("grid rows: one row stretches, later rows keep the column width with fillers", () => {
@@ -259,7 +236,6 @@ test("grid, right island open: every member an island in 2 columns, the stage is
   assert.equal(tree.gap, 8);
   assert.deepEqual(rows(tree).map(cells), [["grid-t1", "grid-t3"], ["grid-t2", "grid-t4"], ["grid-t5", "grid-fill-2-0"]]);
   assert.equal(findNode(tree, "stage-isl").hidden, true);
-  assert.equal(findNode(tree, "tiles").hidden, true);
   assert.equal(findNode(tree, "empty").hidden, true);
 });
 
@@ -329,10 +305,10 @@ test("stack selections: the stage body, and each grid island's terminal or clean
   assert.deepEqual(getStackSelections({ canvas: getCanvasTree({ tab: tab(), team, isRightOpen: true }), stageBody: "clean" }), [{ stack: "stage-body", child: "clean" }]);
 });
 
-test("Focus: the stage alone, whatever the right island", () => {
+test("Focus: the tab's panes, whatever the right island (io/zoom.js zooms the member's pane)", () => {
   for (const isRightOpen of [true, false]) {
     const tree = getCanvasTree({ tab: tab({ layout: "focus" }), team: bigTeam, isRightOpen });
-    assert.deepEqual(shown(tree), ["stage-isl"]);
+    assert.deepEqual(shown(tree), ["stage-body"]);
     assert.equal(tree.type, "column");
   }
 });
@@ -357,10 +333,13 @@ test("nesting depth: Stage and Focus fit a host argument (layout.set), Grid need
   assert.equal(getNestingDepth("x"), 0);
   const depth = (t, isStageInTab = true) => getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: t, team: bigTeam, isRightOpen: true, isStageInTab }), isRightOpen: true }) });
   // Round 5: the pane frame's border and focus objects live in the Pane gaps option, so the tab
-  // block's pane is flat and Stage and Focus go through layout.set (about 30 ms, not 107).
+  // block's pane is flat and Stage and Focus go through layout.set (about 30 ms, not 107). Round 6:
+  // the pane header fits too (its content names no part), as do the clean and paneless cards.
   assert.ok(depth(tab()) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab({ layout: "focus" })) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab(), false) <= HOST_ARG_MAX_DEPTH);
+  const clean = getNestingDepth({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab(), team: bigTeam, isRightOpen: true, stageBody: "clean" }), isRightOpen: true }) });
+  assert.ok(clean <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab({ layout: "grid" })) > HOST_ARG_MAX_DEPTH);
 });
 
@@ -391,22 +370,24 @@ test("region boxes lay the Desk layout out over the window: side, tab row, canva
   assert.equal(boxes.right.width, 344);
   // Canvas, gap 8 plus the row's 1px divider, right island, 8px padding.
   assert.equal(boxes.canvas.width + 9 + boxes.right.width, 1167 - 16);
-  // The stage over the 120px tiles strip; the hidden empty desk has no box.
-  assert.equal(boxes.tiles.height, TILES_STRIP_PX);
-  assert.equal(boxes["stage-isl"].height + TILES_STRIP_PX, 850);
+  // Round 6: the team's panes take the whole canvas; no head above them, no tiles, no empty desk.
+  assert.equal(boxes["stage-body"].height, 850);
+  assert.equal(boxes.stagehead, undefined);
+  assert.equal(boxes.tiles, undefined);
   assert.equal(boxes.empty, undefined);
-  // Inside the stage island's 1px border: the head, then the body showing the terminal.
-  assert.deepEqual(boxes.stagehead, { x: 282, y: 41, width: boxes.canvas.width - 2, height: 40 });
   assert.ok(boxes.term);
   assert.equal(boxes.clean, undefined);
+  // The clean card: inside its 1px border, the head, then the body.
+  const card = getRegionBoxes({ layout: replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" }), isRightOpen: true }), width: 1440, height: 922 });
+  assert.deepEqual(card.stagehead, { x: 282, y: 41, width: card.canvas.width - 2, height: 40 });
+  assert.ok(card.clean);
 });
 
-test("region boxes: the right island closed puts the tiles column beside the stage, Grid gives each island a box", () => {
+test("region boxes: the right island closed gives the canvas its width, Grid gives each island a box", () => {
   const closed = replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: false }), isRightOpen: false });
   const a = getRegionBoxes({ layout: closed, width: 1440, height: 922 });
   assert.equal(a.right, undefined);
-  assert.equal(a.tiles.width, TILES_COLUMN_PX);
-  assert.equal(a["stage-isl"].x + a["stage-isl"].width, a.tiles.x);
+  assert.equal(a.canvas.width, 1167 - 16);
   const grid = replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true }), isRightOpen: true });
   const b = getRegionBoxes({ layout: grid, width: 1440, height: 922 });
   assert.equal(b["stage-isl"], undefined);

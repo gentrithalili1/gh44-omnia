@@ -1,0 +1,95 @@
+// Pure, so tests/ can load it.
+// The pane header (round 6, parts/panehead.js): Herdr draws one copy on each pane of the stage's tab
+// block, lead, child or a split the person made, as gh44-omnia's gh44-pane does. This file decides
+// what a header shows: which member its pane holds, its role in the team (the lead, a child linked
+// to a lead pane above it, a lone agent, or a plain pane), the quiet line after the name, and what
+// fits at its width.
+import { getTeam, isLead, getChildren } from "./team.js";
+import { getChildrenText } from "./stage.js";
+import { getWaitText } from "./states.js";
+
+/** @typedef {import("./world.js").DeskMember} DeskMember */
+/** @typedef {{ pane: string, terminal: string | null, tab: string, mod?: string, title?: string, name?: string | null, cwd?: string | null, branch?: string | null, focused?: boolean, zoomed?: boolean }} HeadPane */
+/** @typedef {"lead" | "child" | "agent" | "plain"} PaneRole */
+
+// Render checks (tools/desk-shot.sh --kids, --split) start probe terminals under these names in the
+// probe tab: kid i stands for the shown team's i-th child, the split for a pane the person made.
+export const DEMO_KID_PREFIX = "desk-shot-kid-";
+export const DEMO_SPLIT_NAME = "desk-shot-split";
+
+// Header widths (layout units) where pieces drop out, widest first: all but the quiet line's first
+// piece and the switch's labels below `full`, that piece and ⋯ below `compact`, the switch below
+// `tight` (parts/head.js).
+export const HEAD_FULL_W = 520;
+export const HEAD_COMPACT_W = 340;
+export const HEAD_TIGHT_W = 240;
+/** @typedef {"full" | "compact" | "tight" | "mini"} HeadFit */
+
+/** @param {number} width @returns {HeadFit} */
+export const getHeadFit = (width) => {
+  if (width >= HEAD_FULL_W) return "full";
+  if (width >= HEAD_COMPACT_W) return "compact";
+  return width >= HEAD_TIGHT_W ? "tight" : "mini";
+};
+
+// The member a live pane holds: by its pane id, else by its terminal (a sub-agent given a pane).
+/** @param {{ members: DeskMember[], pane: HeadPane }} params @returns {DeskMember | null} */
+export const getPaneMember = ({ members, pane }) => members.find((m) => m.pane === pane.pane)
+  ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
+
+// The member a demo probe pane stands for: kid i is the team's i-th child in tree order, the split
+// probe none (a plain pane), any other probe the team's root (the probe space's first pane).
+/** @param {{ members: DeskMember[], root: string, terminalName: string | null | undefined }} params @returns {DeskMember | null} */
+export const getDemoPaneMember = ({ members, root, terminalName }) => {
+  if (terminalName === DEMO_SPLIT_NAME) return null;
+  const team = getTeam({ members, root });
+  if (typeof terminalName === "string" && terminalName.startsWith(DEMO_KID_PREFIX)) {
+    const i = Number(terminalName.slice(DEMO_KID_PREFIX.length));
+    return Number.isInteger(i) && i >= 1 ? team.slice(1)[i - 1] ?? null : null;
+  }
+  return team[0] ?? null;
+};
+
+// The pane's role: a child is linked when its lead's pane sits in the same tab (omnia-row puts the
+// lead on top and its children in the row under it), so its header draws the link up to the lead.
+// tabMemberIds: the member each pane of this pane's tab holds (null for a plain pane).
+/** @param {{ members: DeskMember[], member: DeskMember | null, tabMemberIds: (string | null)[] }} params @returns {{ role: PaneRole, isLinked: boolean }} */
+export const getPaneRole = ({ members, member, tabMemberIds }) => {
+  if (!member) return { role: "plain", isLinked: false };
+  if (member.lead) return { role: "child", isLinked: tabMemberIds.includes(member.lead) };
+  return { role: isLead({ members, id: member.id }) ? "lead" : "agent", isLinked: false };
+};
+
+// The quiet line after the name: a lead's "n children · branch · ctx", a child's "age · ctx", a lone
+// agent's "branch · ctx", a plain pane's folder. Empty parts drop out.
+/**
+ * @param {{ members: DeskMember[], member: DeskMember | null, role: PaneRole, contextText: string | null, folder?: string | null, now: number }} params
+ * @returns {string[]}
+ */
+export const getPaneMeta = ({ members, member, role, contextText, folder = null, now }) => {
+  if (!member) return folder ? [folder] : [];
+  switch (role) {
+    case "lead":
+      return [getChildrenText(getChildren({ members, id: member.id }).length), member.branch ?? "", contextText ?? ""].filter(Boolean);
+    case "child":
+      return [getWaitText({ since: member.since, now }), contextText ?? ""].filter(Boolean);
+    case "agent":
+      return [member.branch ?? "", contextText ?? ""].filter(Boolean);
+    case "plain":
+      return folder ? [folder] : [];
+    default:
+      throw new Error(`unknown pane role: ${/** @type {any} */ (role)}`);
+  }
+};
+
+// A plain pane's name: the name someone gave it, else its program's title (Herdr falls back to the
+// terminal's bare address, which is never shown), else its mod's name.
+/** @param {HeadPane} pane */
+export const getPlainTitle = (pane) => pane.name || (pane.title && pane.title !== pane.terminal ? pane.title : "") || pane.mod || "Terminal";
+
+// A folder as ~/path (gh44-pane's header shows the same).
+/** @param {{ cwd: string | null | undefined, home: string | null | undefined }} params */
+export const getFolderText = ({ cwd, home }) => {
+  if (!cwd) return null;
+  return home && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd;
+};

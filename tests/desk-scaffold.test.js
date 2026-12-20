@@ -112,16 +112,18 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId["stage-body"].type, "stack");
   assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "clean", "diff"]);
   assert.equal(byId.term.content.tab, "active");
-  assert.equal("header" in byId.term.content.pane, false);
+  // Round 6: every pane draws its own Desk head (main.js: a copy with a { pane } prop is panehead).
+  assert.deepEqual(byId.term.content.pane.header, { content: { mod: "gh44-desk" }, height: 40 });
+  assert.equal(byId.term.content.pane.lone, true);
   assert.deepEqual(LAYOUT.terminal_padding, [6, 18]);
   assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps"]);
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.deepEqual(byId.railfoot.content, { mod: "sheet-side", props: { part: "foot" } });
-  assert.equal(byId.tiles.size.px, 120);
   assert.equal(byId.right.size.px, 344);
   assert.equal(byId.status.size.px, 32);
   assert.equal(byId.desk.gap, 8);
-  assert.equal(byId["stage-isl"].radius, 8);
+  assert.equal(byId.tiles, undefined);
+  assert.equal(byId["stage-isl"], undefined);
   for (const node of nodes) {
     const mod = node.content?.mod;
     // Herdr's shipped sidebar footer sits under the sidebar and the rail (round 4).

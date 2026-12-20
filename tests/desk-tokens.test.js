@@ -85,7 +85,6 @@ test("the 03 §4.17 sizes and the base.css scales", () => {
   assert.equal(SIZE.rightW, 344);
   assert.equal(SIZE.statusH, 28);
   assert.equal(SIZE.gap, 8);
-  assert.equal(SIZE.tilesH + SIZE.gap, SIZE.tilesBlockH);
   assert.deepEqual([SIZE.switchW, SIZE.ctlHSm, SIZE.switchKnob], [40, 24, 20]);
   assert.deepEqual(TYPE, { xs: 11, sm: 12, base: 13, md: 15, lg: 18 });
   assert.deepEqual(Object.values(SPACE), [2, 4, 6, 8, 12, 16, 24, 32]);

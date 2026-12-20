@@ -109,69 +109,89 @@
             {
               "id": "canvas",
               "type": "column",
-              "size": { "weight": 1 },
+              "size": {
+                "weight": 1
+              },
               "children": [
                 {
-                  "id": "stage-isl",
-                  "type": "column",
-                  "size": { "weight": 1 },
-                  "radius": 8,
-                  "border": { "width": 1, "color": "hover" },
-                  "focus": { "border": { "width": 1, "color": "ansi5" } },
+                  "id": "stagehead",
+                  "type": "block",
+                  "size": {
+                    "px": 40
+                  },
+                  "hidden": true,
+                  "content": {
+                    "mod": "gh44-desk",
+                    "props": {
+                      "part": "stagehead"
+                    }
+                  }
+                },
+                {
+                  "id": "stage-body",
+                  "type": "stack",
+                  "size": {
+                    "weight": 1
+                  },
+                  "hidden": false,
+                  "active": "term",
                   "children": [
                     {
-                      "id": "stagehead",
+                      "id": "term",
                       "type": "block",
-                      "size": { "px": 40 },
-                      "content": { "mod": "gh44-desk", "props": { "part": "stagehead" } }
+                      "background": "border",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "gap": 1,
+                          "background": "background",
+                          "focus_lone": false,
+                          "veil": 0.15,
+                          "lone": true,
+                          "header": {
+                            "content": {
+                              "mod": "gh44-desk"
+                            },
+                            "height": 40
+                          }
+                        }
+                      }
                     },
                     {
-                      "id": "stage-body",
-                      "type": "stack",
-                      "active": "term",
-                      "children": [
-                        {
-                          "id": "term",
-                          "type": "block",
-                          "background": "border",
-                          "content": {
-                            "tab": "active",
-                            "pane": {
-                              "gap": 1,
-                              "background": "background",
-                              "focus_lone": false,
-                              "veil": 0.15,
-                              "lone": false
-                            }
-                          }
-                        },
-                        {
-                          "id": "clean",
-                          "type": "block",
-                          "content": { "mod": "gh44-desk", "props": { "part": "clean" } }
-                        },
-                        {
-                          "id": "diff",
-                          "type": "block",
-                          "content": { "mod": "gh44-desk", "props": { "part": "diff" } }
+                      "id": "clean",
+                      "type": "block",
+                      "content": {
+                        "mod": "gh44-desk",
+                        "props": {
+                          "part": "clean"
                         }
-                      ]
+                      }
+                    },
+                    {
+                      "id": "diff",
+                      "type": "block",
+                      "content": {
+                        "mod": "gh44-desk",
+                        "props": {
+                          "part": "diff"
+                        }
+                      }
                     }
                   ]
                 },
                 {
-                  "id": "tiles",
-                  "type": "block",
-                  "size": { "px": 120 },
-                  "resizable": false,
-                  "content": { "mod": "gh44-desk", "props": { "part": "tiles" } }
-                },
-                {
                   "id": "empty",
                   "type": "block",
-                  "size": { "weight": 1 },
+                  "size": {
+                    "weight": 1
+                  },
                   "hidden": true,
-                  "content": { "mod": "gh44-desk", "props": { "part": "tiles", "empty": true } }
+                  "content": {
+                    "mod": "gh44-desk",
+                    "props": {
+                      "part": "empty"
+                    }
+                  }
                 }
               ]
             },
@@ -200,8 +220,8 @@
     "pane_gaps": {
       "kind": "choice",
       "label": "Pane gaps",
-      "description": "Space between split terminal panes on the stage.",
-      "default": "off",
+      "description": "Space between the panes on the stage: off draws 1px lines, 4 and 8 make each pane a rounded card.",
+      "default": "4",
       "choices": [
         { "value": "off", "label": "Off" },
         { "value": "4", "label": "4" },
@@ -209,8 +229,8 @@
       ],
       "set": {
         "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } }
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "ansi5" } } } } }
       }
     }
   }

@@ -1,0 +1,199 @@
+// The pane header (round 6): the stage's tab block draws one copy on every pane of the shown tab
+// (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
+// each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
+// pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, Terminal / Clean,
+// ⋯ (Herdr's pane menu), zoom (pane.zoom) and close. A child under its lead's pane draws the link
+// to it (parts/head.js). Clean shows that member's clean view on the stage until Terminal brings
+// the panes back (06 R6-H2). Demo mode maps the render probes' panes to the demo team
+// (model/paneHead.js getDemoPaneMember) and sends no pane commands.
+import { div } from "gpui-kit";
+import { props, checking, panes, terminals, run, openOverlay, home } from "herdr";
+import { teamHead, withHeadFit } from "./head.js";
+import { getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText } from "../model/paneHead.js";
+import { getContextText, getDemoContextText } from "../model/stage.js";
+import { getPendingAsk, getDemoAsk } from "../model/permission.js";
+import { readTaskDoc } from "../model/taskDoc.js";
+import { getActiveTab } from "../model/tabs.js";
+import { getMember } from "../model/world.js";
+import { MENU_COPY } from "../model/menus.js";
+import { DEMO_SHARED } from "../model/demo.js";
+import { readWorld, isDemo } from "../io/live.js";
+import { readStore } from "../io/shared.js";
+import { readTabs } from "../io/tabs.js";
+import { putOnStage } from "../io/stage.js";
+import { setMemberMode } from "../io/mode.js";
+import { queueRowAction } from "../io/rowActions.js";
+import { readContextTokens } from "../io/context.js";
+import { readDemoSession } from "../io/ask.js";
+import { answerMember } from "../io/answer.js";
+import { readTask } from "../io/task.js";
+import { readMany } from "../io/hc.js";
+import { showToast } from "../io/toasts.js";
+
+/** @typedef {import("../ui/kit.js").Ui} Ui */
+/** @typedef {import("../model/world.js").DeskMember} DeskMember */
+/** @typedef {import("../model/paneHead.js").HeadPane} HeadPane */
+
+// How often a head reads its agent's context size (gh44-pane's pace), and the screen lines a
+// waiting agent's permission dialog is read from.
+const CONTEXT_MS = 10_000;
+const ASK_LINES = 40;
+// Herdr's pane menu (gh44-pane's width).
+const MENU_WIDTH = 200;
+
+// The pane this copy heads. Under `herdr-app check` (no pane) a stand-in, so check runs the head.
+/** @returns {HeadPane | null} */
+const readPane = () => {
+  const id = props()?.pane;
+  const all = /** @type {HeadPane[]} */ (panes() ?? []);
+  const own = all.find((p) => p.pane === id) ?? null;
+  if (own || !checking()) return own;
+  return { pane: "check", terminal: null, tab: "check", focused: true, zoomed: false };
+};
+
+// The member a pane holds: the demo team's stand-in for a render probe, else the live member.
+/** @param {{ world: import("../model/world.js").DeskWorld, pane: HeadPane }} params @returns {DeskMember | null} */
+const readPaneMember = ({ world, pane }) => {
+  if (checking()) return world.members.find((m) => m.lead !== null) ?? null;
+  if (!isDemo()) return getPaneMember({ members: world.members, pane });
+  const tab = getActiveTab(readTabs({ world }));
+  if (tab?.kind !== "team" || !tab.root) return null;
+  const name = /** @type {any[]} */ (terminals() ?? []).find((t) => t.address === pane.terminal)?.name ?? null;
+  return getDemoPaneMember({ members: world.members, root: tab.root, terminalName: name });
+};
+
+// The member ids of the panes in this pane's tab: a child is linked when its lead is among them.
+/** @param {{ world: import("../model/world.js").DeskWorld, pane: HeadPane }} params */
+const readTabMemberIds = ({ world, pane }) => /** @type {HeadPane[]} */ (panes() ?? [])
+  .filter((p) => p.tab === pane.tab)
+  .map((p) => readPaneMember({ world, pane: p })?.id ?? null);
+
+/** @param {{ view: any, m: DeskMember }} params */
+const readContextText = ({ view, m }) => {
+  if (isDemo()) return getDemoContextText(DEMO_SHARED.agents.find((a) => a.id === m.id)?.ctx);
+  return view.context?.id === m.id ? getContextText(view.context.tokens) : null;
+};
+
+// The context size of this head's agent, now and every 10s (live only).
+/** @param {{ view: any, cx: any }} params */
+const refreshContext = async ({ view, cx }) => {
+  if (checking() || isDemo() || view.isReadingContext) return;
+  const pane = readPane();
+  const m = pane ? readPaneMember({ world: readWorld(), pane }) : null;
+  if (!m) return;
+  view.isReadingContext = true;
+  try {
+    const tokens = await readContextTokens({ terminal: m.id, session: m.labels["revive.session"] ?? null });
+    if (view.context?.id === m.id && view.context.tokens === tokens) return;
+    view.context = { id: m.id, tokens };
+    cx.notify();
+  } finally {
+    view.isReadingContext = false;
+  }
+};
+
+// A waiting agent's dialog, read once each time it starts waiting (live only).
+/** @param {{ view: any, cx: any, m: DeskMember }} params */
+const refreshScreen = async ({ view, cx, m }) => {
+  try {
+    const texts = await readMany({ terminals: [m.id], lines: ASK_LINES });
+    view.screen = { key: `${m.id}:${m.since}`, text: texts[m.id] ?? "" };
+    cx.notify();
+  } catch (error) {
+    console.log(`gh44-desk: the permission of ${m.label} was not read: ${error}`);
+  }
+};
+
+// The permission this pane's agent waits on, or null.
+/** @param {{ view: any, m: DeskMember }} params */
+const readAsk = ({ view, m }) => {
+  if (m.state !== "needs") return null;
+  if (isDemo()) return getDemoAsk(readDemoSession(m.id));
+  const key = `${m.id}:${m.since}`;
+  if (view.screenFor !== key && view.asyncCx) {
+    view.screenFor = key;
+    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => void refreshScreen({ view, cx, m }));
+  }
+  return getPendingAsk({ status: m, screen: view.screen?.key === key ? view.screen.text : null });
+};
+
+// Allow once or Deny, then the comp's toast; an open decision the member raised in its team's task
+// doc is recorded with the answer (as the tiles did, slice 3.5).
+/** @param {{ world: import("../model/world.js").DeskWorld, m: DeskMember, choice: "once" | "deny", cx: any }} params */
+const handleAnswer = ({ world, m, choice, cx }) => {
+  const shown = readTask({ root: getMember({ world, id: m.root }) });
+  const docName = shown.status === "ready" ? shown.name : null;
+  const decisions = shown.status === "ready" ? readTaskDoc(shown.doc)?.decisions ?? [] : [];
+  const decision = decisions.find((d) => d.state === "open" && d.from === m.id)?.q ?? null;
+  cx.spawn(async (/** @type {any} */ acx) => {
+    const outcome = await answerMember({ terminal: m.id, choice, docName, decision, cx: acx });
+    switch (outcome.status) {
+      case "sent":
+        showToast({ text: `Sent ${outcome.key} to ${m.label} (hc keys, same terminal).` });
+        return;
+      case "failed":
+        showToast({ text: `Could not answer ${m.label}: ${outcome.reason}` });
+        return;
+      default:
+        throw new Error(`unknown answer outcome: ${/** @type {any} */ (outcome).status}`);
+    }
+  });
+};
+
+// Clean puts this member on the stage and shows its clean view there (06 R6-H2); Terminal brings
+// the panes back.
+/** @param {{ m: DeskMember, mode: string }} params */
+const handleMode = ({ m, mode }) => {
+  putOnStage({ id: m.id });
+  setMemberMode({ id: m.id, mode });
+};
+
+/** @param {{ view: any, ui: Ui }} params */
+export const render = ({ view, ui }) => {
+  const pane = readPane();
+  if (!pane) return div();
+  const world = readWorld();
+  const m = readPaneMember({ world, pane });
+  const isLive = !isDemo() && !checking();
+  const fit = view.headFit ?? "full";
+  const id = `panehead-${pane.pane}`;
+  const isFocused = pane.focused !== false;
+  const onZoom = isLive ? () => run("pane.zoom", { pane: pane.pane }) : () => {};
+  const onMenu = isLive && pane.terminal ? () => openOverlay({ mod: "menu", kind: "popup", width: MENU_WIDTH, props: { tab: "pane", target: { pane: pane.pane, terminal: pane.terminal } } }) : null;
+  const root = withHeadFit({ view, el: div().id(`${id}-root`).size_full() })
+    .on_click(() => {
+      if (isLive) run("pane.focus", { pane: pane.pane });
+    });
+  if (!m) {
+    // A split the person made, a plain terminal or a mod pane: its name and folder, ⋯, zoom, close.
+    return root.child(teamHead({
+      id, ui, fit, state: null, title: getPlainTitle(pane), isFocused, isZoomed: pane.zoomed === true,
+      meta: getPaneMeta({ members: world.members, member: null, role: "plain", contextText: null, folder: getFolderText({ cwd: pane.cwd, home: home() }), now: world.now }),
+      onMenu, onZoom, onClose: isLive ? () => run("pane.close", { pane: pane.pane }) : () => {},
+    }));
+  }
+  if (view.contextFor !== m.id && view.asyncCx && !checking()) {
+    view.contextFor = m.id;
+    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => void refreshContext({ view, cx }));
+  }
+  const { role, isLinked } = getPaneRole({ members: world.members, member: m, tabMemberIds: readTabMemberIds({ world, pane }) });
+  const ask = readAsk({ view, m });
+  const isNeeds = ask !== null || m.state === "needs";
+  return root.child(teamHead({
+    id, ui, fit, state: m.state, title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true,
+    meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
+    link: isLinked ? (isNeeds ? "needs" : isFocused ? "lit" : "line") : null,
+    ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
+    // The panes show terminals: the switch reads Terminal until Clean takes the stage.
+    mode: "term", onMode: (mode) => handleMode({ m, mode }),
+    onMenu, onZoom,
+    onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
+    closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
+  }));
+};
+
+/** @param {{ view: any, cx: any }} params */
+export const init = ({ view, cx }) => {
+  if (checking()) return;
+  cx.timer.every(CONTEXT_MS, (/** @type {any} */ cx) => void refreshContext({ view, cx }));
+};

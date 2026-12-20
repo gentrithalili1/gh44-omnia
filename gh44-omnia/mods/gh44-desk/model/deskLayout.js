@@ -4,49 +4,43 @@
 // changes (spike 0.1 change 12). The stage shows its member through {agent:"focused"}, so a member
 // change is an agent.focus, never a rewrite: the tree does not depend on the stage member.
 //
-// Shapes (the tiles block keeps its id and props in all of them, so its mod copy lives on, C9):
-// - empty: no tab. The empty desk shows; the stage island stays in the tree, hidden, because
+// Shapes (round 6: no stage card and no tiles; the team is the tab's own panes):
+// - empty: no tab. The empty desk shows; the stage body stays in the tree, hidden, because
 //   agent.focus does not stick while it is gone (06 change 37).
-// - stage, right island open: a column, the stage over a 120px tiles strip (Q28, desk.css 900px block).
-// - stage, right island closed: a row, the stage beside a 272px tiles column (+ the 8px gap the
-//   tiles part draws itself).
-// - stage with the lead on the stage (slice 3.4): the tiles block grows 12px (desk.css .tiles.linked
-//   margin s5), where the tiles part draws the guide lines from the lead to its children's tiles.
-// - focus: the stage alone.
-// - shell (slice 3.6): a plain terminal's tab, the stage alone (desk.js data-layout "focus") with
-//   the terminal in the stage body's term block in place of {agent:"focused"}. Demo terminals are
-//   the comp's ids, so demo mode draws the comp's shell output there (part shell).
+// - stage and focus: the stage body's term block is Herdr's tab block, every pane framed with its
+//   own Desk header (`pane.header`, part panehead), the lead on top and its children in one row of
+//   equal widths under it (omnia-row arranges the tab, io/arrange.js). No card around them, and no
+//   head above them. Focus zooms the stage member's pane (io/zoom.js).
+// - a card (the clean view, a diff, a paneless agent's or shell's terminal): the canvas is one
+//   island, the stage head (part stagehead) over the stage body.
+// - shell (slice 3.6): a plain terminal's tab. With a pane it is the tab block as above; paneless,
+//   the terminal in the term block, as a card. Demo terminals are the comp's ids, so demo mode draws
+//   the comp's shell output there (part shell).
 // - grid (slice 3.2): one island per member in tree order, 2 columns with the right island open and
 //   3 closed (desk.css auto-fit minmax(360px, 1fr) at 1440), rows of equal height, 8px apart. Each
 //   island is its own head (part gridhead) over a stack of the member's terminal and clean view.
 //   With a diff on the stage, the stage island (showing the diff) is the first cell. The focused
 //   member's island has the focus line, so a focus change in Grid is a rewrite (about 30 ms).
-import { getTokens, SIZE, SPACE } from "./tokens.js";
+import { getTokens, SIZE } from "./tokens.js";
 import { getTeam } from "./team.js";
 import { TAB_LAYOUTS, DEFAULT_LAYOUT } from "./tabs.js";
 
 const CANVAS_ID = "canvas";
 export const NODE = {
   canvas: CANVAS_ID,
+  // Grid only: the card that holds a diff as the grid's first cell (hidden without one).
   stageIsland: "stage-isl",
   stageHead: "stagehead",
   stageBody: "stage-body",
   term: "term",
   clean: "clean",
   diff: "diff",
-  tiles: "tiles",
   empty: "empty",
   right: "right",
 };
 const STAGE_BODY_CHILDREN = [NODE.term, NODE.clean, NODE.diff];
 
 const MOD = "gh44-desk";
-// The tiles block: the strip's 112px plus the 8px above it, the column's 272px plus the 8px beside it.
-export const TILES_STRIP_PX = SIZE.tilesH + SIZE.gap;
-export const TILES_COLUMN_PX = SIZE.tilesColW + SIZE.gap;
-// Linked tiles (the lead on the stage) keep 12px more between the stage and the tiles for the guide
-// lines (desk.css .tiles.linked margin s5): 20px in all, the lines drawn by the tiles part.
-export const TILES_LINK_PX = SPACE.s5;
 // Herdr's theme names for what a layout file cannot blend (06 change 20): the keyboard-focus line.
 const FOCUS_THEME_COLOR = "ansi5";
 // Grid columns (desk.css .canvas[data-layout="grid"]: 360px minimum, so 2 beside the right island
@@ -58,17 +52,13 @@ export const GRID_PREFIX = "grid-";
 
 /**
  * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, layout?: string, diff?: unknown }} CanvasTab
- * @typedef {{ shape: "empty" | "stage" | "focus" | "grid" | "shell", orientation: "strip" | "column" | null, hasTiles: boolean, isLinked: boolean, columns: number }} CanvasShape
+ * @typedef {{ shape: "empty" | "stage" | "focus" | "grid" | "shell", columns: number }} CanvasShape
  * @typedef {{ id: string, lead?: string | null }} CanvasMember
  */
 
 // Grid columns: fewer beside the right island.
 /** @param {{ isRightOpen: boolean }} params */
 export const getGridColumns = ({ isRightOpen }) => (isRightOpen ? GRID_COLUMNS_RIGHT_OPEN : GRID_COLUMNS_RIGHT_CLOSED);
-
-// Stage: tiles under the stage with the right island open, beside it when closed (Q28).
-/** @param {{ isRightOpen: boolean }} params @returns {"strip" | "column"} */
-export const getTileOrientation = ({ isRightOpen }) => (isRightOpen ? "strip" : "column");
 
 // The member on the stage: the tab's focus while it is in the team, else the lead (desk.js
 // renderCanvas resets a lost focus to the root).
@@ -78,24 +68,19 @@ export const getStageFocus = ({ tab, team }) => {
   return team.some((m) => m.id === focus) ? focus : tab.root ?? "";
 };
 
-// What the canvas shows. team: the shown tab's members (any order); one member leaves no tiles.
-// isLinked: guide lines tie the tiles to the stage, only with the lead on it and no diff (desk.js
-// renderCanvas `linked`; 03 §4.4).
+// What the canvas shows. team: the shown tab's members (any order).
 /** @param {{ tab: CanvasTab | null, team: { id: string }[], isRightOpen: boolean }} params @returns {CanvasShape} */
 export const getCanvasShape = ({ tab, team, isRightOpen }) => {
-  if (tab?.kind === "shell" && tab.term) return { shape: "shell", orientation: null, hasTiles: false, isLinked: false, columns: 0 };
-  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty", orientation: null, hasTiles: false, isLinked: false, columns: 0 };
+  if (tab?.kind === "shell" && tab.term) return { shape: "shell", columns: 0 };
+  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty", columns: 0 };
   const layout = tab.layout ?? "stage";
   switch (layout) {
     case "focus":
-      return { shape: "focus", orientation: null, hasTiles: false, isLinked: false, columns: 0 };
+      return { shape: "focus", columns: 0 };
     case "grid":
-      return { shape: "grid", orientation: null, hasTiles: false, isLinked: false, columns: getGridColumns({ isRightOpen }) };
-    case "stage": {
-      const hasTiles = team.length > 1;
-      const isLinked = hasTiles && !tab.diff && getStageFocus({ tab, team }) === tab.root;
-      return { shape: "stage", orientation: hasTiles ? getTileOrientation({ isRightOpen }) : null, hasTiles, isLinked, columns: 0 };
-    }
+      return { shape: "grid", columns: getGridColumns({ isRightOpen }) };
+    case "stage":
+      return { shape: "stage", columns: 0 };
     default:
       throw new Error(`unknown tab layout: ${layout}`);
   }
@@ -104,19 +89,20 @@ export const getCanvasShape = ({ tab, team, isRightOpen }) => {
 // The stage's term block (round 4, native parity): Herdr's own tab block, so the stage is the stock
 // terminal: real panes that split, zoom, close, swap and take the pane menu (right-click), each
 // framed as in Herdr's flat main layout (1px lines between panes, the keyboard's pane lined in
-// lavender, the others veiled). agent.focus and pane.focus pick the tab it shows; Desk zooms the
-// stage member's pane when its tab holds only its team's other panes (io/zoom.js). No pane header
-// (round 5, items 2 and 3): the stage head is the card's one header, so a pane in it, split or not,
-// gets the frame only. Round 5: the frame's border and focus line come from the layout's Pane gaps
-// option (gh44-desk.json `options.pane_gaps.set`, one of its choices is always selected), not from
-// here: as objects they made Stage and Focus 17 levels deep as a `run` argument, one over the limit,
-// so every Stage and Focus write took the layout file (about 107 ms) instead of layout.set (30 ms).
+// lavender, the others veiled). agent.focus and pane.focus pick the tab it shows.
+// Round 6: every pane has its own Desk header (part panehead, the mod picks it from the header's
+// { pane } props), as gh44-omnia's panes do: lead, children and splits alike. The frame's border and
+// focus line come from the layout's Pane gaps option (gh44-desk.json `options.pane_gaps.set`, one of
+// its choices is always selected), not from here, and the header's content names no part: either
+// would put Stage and Focus over the 16 levels a `run` argument may nest (R5-P3), and every write
+// would take the layout file (about 107 ms) instead of layout.set (30 ms).
 export const STAGE_PANE = {
   gap: 1,
   background: "background",
   focus_lone: false,
   veil: 0.15,
-  lone: false,
+  lone: true,
+  header: { content: { mod: MOD }, height: SIZE.headH },
 };
 export const TAB_CONTENT = { tab: "active", pane: STAGE_PANE };
 // A paneless sub-agent on the stage (06 change 2): the agent block, as a tab cannot show it.
@@ -127,51 +113,53 @@ const STAGE_TERM_BACKGROUND = "border";
 /** @param {{ part: string, extra?: Record<string, unknown> }} params */
 const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extra } });
 
-// The stage island: its head and the stack of terminal, clean view and diff (C1). Its line is the
-// comp's focus line (lavender 55% over border) in this appearance's hex, as the stage island is the
-// shown one in Stage and Focus; keyboard focus brightens it to the theme's lavender.
-// isHl: a plan owner or change author hovered in the right island is the stage member (desk.js
-// .isl.hl): the line turns lavender. The width stays 1px, so the terminal keeps its size.
-// termContent: what the term block shows, Herdr's tab block, a paneless agent's block, or a paneless
+// The stage body: the stack of terminal, clean view and diff (C1). termContent: what the term block
+// shows, Herdr's tab block (every pane with its own head), a paneless agent's block, or a paneless
 // shell tab's terminal.
-/** @param {{ isHidden: boolean, stageBody: string, appearance: string, isHl?: boolean, termContent?: Record<string, unknown> }} params */
-const stageIsland = ({ isHidden, stageBody, appearance, isHl = false, termContent = TAB_CONTENT }) => ({
+/** @param {{ isHidden: boolean, stageBody: string, termContent: Record<string, unknown> }} params */
+const stageBodyNode = ({ isHidden, stageBody, termContent }) => ({
+  id: NODE.stageBody,
+  type: "stack",
+  size: { weight: 1 },
+  hidden: isHidden,
+  active: stageBody,
+  children: [
+    { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: termContent },
+    { id: NODE.clean, type: "block", content: modContent({ part: "clean" }) },
+    { id: NODE.diff, type: "block", content: modContent({ part: "diff" }) },
+  ],
+});
+
+// A card's line: the comp's focus line (lavender 55% over border) in this appearance's hex; isHl (a
+// plan owner or change author hovered in the right island is the stage member, desk.js .isl.hl)
+// turns it lavender. The width stays 1px, so the terminal keeps its size.
+/** @param {{ appearance: string, isHl: boolean }} params */
+const cardLook = ({ appearance, isHl }) => ({
+  radius: SIZE.islandRadius,
+  border: { width: 1, color: isHl ? getTokens({ appearance }).color.focus : getTokens({ appearance }).color.focusLine },
+  focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
+});
+
+/** @param {{ isHidden: boolean }} params */
+const stageHeadNode = ({ isHidden }) => ({ id: NODE.stageHead, type: "block", size: { px: SIZE.headH }, hidden: isHidden, content: modContent({ part: "stagehead" }) });
+
+// Grid's stage card: the head over the stage body, the grid's first cell while it holds a diff,
+// else hidden (06 change 37).
+/** @param {{ isHidden: boolean, stageBody: string, appearance: string }} params */
+const stageCard = ({ isHidden, stageBody, appearance }) => ({
   id: NODE.stageIsland,
   type: "column",
   size: { weight: 1 },
   hidden: isHidden,
-  radius: SIZE.islandRadius,
-  border: { width: 1, color: isHl ? getTokens({ appearance }).color.focus : getTokens({ appearance }).color.focusLine },
-  focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
-  children: [
-    { id: NODE.stageHead, type: "block", size: { px: SIZE.headH }, content: modContent({ part: "stagehead" }) },
-    {
-      id: NODE.stageBody,
-      type: "stack",
-      active: stageBody,
-      children: [
-        { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: termContent },
-        { id: NODE.clean, type: "block", content: modContent({ part: "clean" }) },
-        { id: NODE.diff, type: "block", content: modContent({ part: "diff" }) },
-      ],
-    },
-  ],
+  ...cardLook({ appearance, isHl: false }),
+  children: [stageHeadNode({ isHidden: false }), stageBodyNode({ isHidden: false, stageBody, termContent: TAB_CONTENT })],
 });
 
-// The tiles block's size: the strip's height or the column's width, 12px more when linked.
-/** @param {{ orientation: "strip" | "column" | null, isLinked?: boolean }} params */
-export const getTilesBlockPx = ({ orientation, isLinked = false }) =>
-  (orientation === "column" ? TILES_COLUMN_PX : TILES_STRIP_PX) + (isLinked ? TILES_LINK_PX : 0);
-
-/** @param {{ isHidden: boolean, orientation: "strip" | "column" | null, isLinked?: boolean }} params */
-const tilesBlock = ({ isHidden, orientation, isLinked = false }) => ({
-  id: NODE.tiles,
-  type: "block",
-  size: { px: getTilesBlockPx({ orientation, isLinked }) },
-  resizable: false,
-  hidden: isHidden,
-  content: modContent({ part: "tiles" }),
-});
+// Is the stage a card (its head over one view) rather than the tab's own panes, each with its head?
+// A card: the clean view, a diff, or a term block that is not the tab block (a paneless agent or
+// shell, the demo shell part).
+/** @param {{ stageBody: string, termContent: Record<string, unknown> }} params */
+const isStageCard = ({ stageBody, termContent }) => stageBody !== NODE.term || termContent.tab !== TAB_CONTENT.tab;
 
 /** @param {{ isHidden: boolean }} params */
 const emptyBlock = ({ isHidden }) => ({
@@ -179,7 +167,7 @@ const emptyBlock = ({ isHidden }) => ({
   type: "block",
   size: { weight: 1 },
   hidden: isHidden,
-  content: modContent({ part: "tiles", extra: { empty: true } }),
+  content: modContent({ part: "empty" }),
 });
 
 /** @param {string} member */
@@ -285,21 +273,21 @@ export const getStageBodyChild = ({ tab, modes = null }) => {
 };
 
 // The `#canvas` subtree for this state. stageBody: the stage body's active child when written (the
-// conductor passes the current one; layout.select changes it without a rewrite).
-// modes: Terminal or Clean per member (omnia.desk.modes), for the grid islands' stacks. isDemo:
-// grid islands draw the comp's sessions instead of terminals. hl: the member a hovered owner in
-// the right island names (omnia.desk.hl); its island's line turns lavender (its tile is the tiles
-// part's to draw).
+// conductor passes the current one; layout.select changes it without a rewrite while the canvas
+// stays a card or stays the tab's panes). modes: Terminal or Clean per member (omnia.desk.modes),
+// for the grid islands' stacks. isDemo: grid islands draw the comp's sessions instead of
+// terminals. hl: the member a hovered owner in the right island names (omnia.desk.hl); its card's
+// or island's line turns lavender.
 /**
  * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean, hl?: string | null, isStageInTab?: boolean }} params
  */
 export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false, hl = null, isStageInTab = true }) => {
-  const { shape, orientation, hasTiles, isLinked, columns } = getCanvasShape({ tab, team, isRightOpen });
+  const { shape, columns } = getCanvasShape({ tab, team, isRightOpen });
   const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
   if (shape === "grid" && tab) {
-    // The stage island shows only to hold a diff; hidden, it stays in the tree (06 change 37).
+    // The stage card shows only to hold a diff; hidden, it stays in the tree (06 change 37).
     const hasDiff = Boolean(tab.diff);
-    const stage = stageIsland({ isHidden: !hasDiff, stageBody: body, appearance });
+    const stage = stageCard({ isHidden: !hasDiff, stageBody: body, appearance });
     return {
       id: NODE.canvas,
       type: "column",
@@ -309,43 +297,40 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
       children: [
         ...gridRows({ tab, team, columns, modes: modes ?? {}, appearance, isDemo, stage, hl }),
         ...(hasDiff ? [] : [stage]),
-        tilesBlock({ isHidden: true, orientation: null }),
         emptyBlock({ isHidden: true }),
       ],
     };
   }
-  if (shape === "shell" && tab?.term) {
-    return {
-      id: NODE.canvas,
-      type: "column",
-      size: { weight: 1 },
-      children: [
-        stageIsland({ isHidden: false, stageBody: NODE.term, appearance, termContent: shellContent({ term: tab.term, isDemo, isStageInTab }) }),
-        tilesBlock({ isHidden: true, orientation: null }),
-        emptyBlock({ isHidden: true }),
-      ],
-    };
-  }
+  const isShell = shape === "shell" && Boolean(tab?.term);
+  const termContent = isShell
+    ? shellContent({ term: tab?.term ?? "", isDemo, isStageInTab })
+    : isStageInTab ? TAB_CONTENT : AGENT_CONTENT;
+  const stageAt = isShell ? NODE.term : body;
+  const isEmpty = shape === "empty";
+  const isCard = !isEmpty && isStageCard({ stageBody: stageAt, termContent });
   return {
     id: NODE.canvas,
-    type: orientation === "column" ? "row" : "column",
+    type: "column",
     size: { weight: 1 },
+    ...(isCard ? cardLook({ appearance, isHl: isStageHl({ tab, team, hl }) }) : {}),
     children: [
-      stageIsland({ isHidden: shape === "empty", stageBody: body, appearance, isHl: isStageHl({ tab, team, hl }), termContent: isStageInTab ? TAB_CONTENT : AGENT_CONTENT }),
-      tilesBlock({ isHidden: !hasTiles, orientation, isLinked }),
-      emptyBlock({ isHidden: shape !== "empty" }),
+      stageHeadNode({ isHidden: !isCard }),
+      stageBodyNode({ isHidden: isEmpty, stageBody: stageAt, termContent }),
+      emptyBlock({ isHidden: !isEmpty }),
     ],
   };
 };
 
 // Does the stage follow the window's focus (its tab block, or a paneless agent's block)? Not while
-// the stage island is hidden (Grid, no tab) or holds a paneless shell's terminal: the conductor puts
-// the stage member back when this turns true (06 change 37).
+// the stage body is hidden (no tab), or its Grid card is (no diff), or it holds a paneless shell's
+// terminal: the conductor puts the stage member back when this turns true (06 change 37).
 /** @param {any} canvas */
 export const isAgentOnStage = (canvas) => {
-  const island = findNode(canvas, NODE.stageIsland);
-  if (!island || island.hidden === true) return false;
-  const content = findNode(island, NODE.term)?.content;
+  const card = findNode(canvas, NODE.stageIsland);
+  if (card?.hidden === true) return false;
+  const body = findNode(canvas, NODE.stageBody);
+  if (!body || body.hidden === true) return false;
+  const content = findNode(body, NODE.term)?.content;
   // A shell tab's tab block counts too: its refocus finds no team member and sends nothing.
   return content?.agent === AGENT_CONTENT.agent || content?.tab === TAB_CONTENT.tab;
 };
@@ -360,13 +345,13 @@ export const isAgentDrawn = (canvas) => isAgentOnStage(canvas)
 // The live terminal a shell tab shows on the stage, else null (demo shells draw a part).
 /** @param {any} canvas @returns {string | null} */
 export const getStageTerminal = (canvas) => {
-  const island = findNode(canvas, NODE.stageIsland);
-  if (!island || island.hidden === true) return null;
-  const terminal = findNode(island, NODE.term)?.content?.terminal;
+  const body = findNode(canvas, NODE.stageBody);
+  if (!body || body.hidden === true || findNode(canvas, NODE.stageIsland)?.hidden === true) return null;
+  const terminal = findNode(body, NODE.term)?.content?.terminal;
   return typeof terminal === "string" ? terminal : null;
 };
 
-// Is the hovered owner the member the stage island shows? Not with a diff on it (the diff island
+// Is the hovered owner the member the stage card shows? Not with a diff on it (the diff card
 // names no member) or with no tab.
 /** @param {{ tab: CanvasTab | null, team: { id: string }[], hl: string | null }} params */
 const isStageHl = ({ tab, team, hl }) => Boolean(hl && tab && tab.kind === "team" && !tab.diff && getStageFocus({ tab, team }) === hl);

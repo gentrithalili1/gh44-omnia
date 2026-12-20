@@ -1,29 +1,28 @@
-// The stage island's head (40px, desk.js island): the member's glyph, `n · name`, the Lead mark,
-// its place in the team ("child of <lead>" as a link, "n children" or "agent") · branch · context
-// size ("83k ctx", read every 10s), then the Terminal / Clean switch, ⤢ for the Focus layout and ×
-// to close the agent (round 5). It is the stage card's only header: the panes under it have none.
-// Below 560px the place line and the switch's labels go (desk.css @container). The switch keeps the
-// mode per agent (io/mode.js) and the conductor shows the clean view (slice 4.1). A shell tab draws its
-// terminal's head instead (slice 3.6, parts/shell.js).
+// The stage card's head (40px): shown only while the stage is one card, the member's clean view, a
+// diff, or a paneless agent's or shell's terminal (round 6). The team's panes each draw their own
+// head (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
+// (parts/head.js): glyph, `n · name`, the gold Lead pill, its quiet line (children · branch · ctx,
+// or age · ctx, the context size read every 10s), Terminal / Clean, ⤢ for the Focus layout and ×.
+// The switch keeps the mode per agent (io/mode.js) and the conductor shows the clean view (slice
+// 4.1). A shell tab draws its terminal's head instead (slice 3.6, parts/shell.js), a diff the diff's.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex } from "gpui-base";
 import { focused, checking, settings } from "herdr";
-import { islandHead, tag, trackHover, isHovered, seg, iconButton } from "../ui/kit.js";
-import { glyph } from "../ui/glyphs.js";
-import { isLead } from "../model/team.js";
+import { islandHead } from "../ui/kit.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
 import { getMaximizeLayout } from "../model/deskLayout.js";
-import { getStagePlace, getChildrenText, getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
+import { getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
+import { getHeadFit, getPaneRole, getPaneMeta } from "../model/paneHead.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
-import { putOnStage } from "../io/stage.js";
 import { readTabs, setActiveLayout } from "../io/tabs.js";
 import { readContextTokens } from "../io/context.js";
 import { setMemberMode } from "../io/mode.js";
 import { queueRowAction } from "../io/rowActions.js";
 import { MENU_COPY } from "../model/menus.js";
+import { teamHead } from "./head.js";
 import { diffHead } from "./diff.js";
 import { shellHead, startShellPorts } from "./shell.js";
 
@@ -32,10 +31,6 @@ import { shellHead, startShellPorts } from "./shell.js";
 
 // How often the head reads the stage member's context size (gh44-pane's pace).
 const CONTEXT_MS = 10_000;
-const MODES = [
-  { value: "term", label: "Terminal", iconName: "terminal", tooltip: "Terminal  ⌘\\" },
-  { value: "clean", label: "Clean", iconName: "clean", tooltip: "Clean  ⌘\\" },
-];
 
 // The member the stage shows: the active tab's, else (live) the agent the stage block shows now.
 /** @param {{ world: import("../model/world.js").DeskWorld }} params */
@@ -72,37 +67,6 @@ const refreshContext = async ({ view, cx, readMember }) => {
   }
 };
 
-// "child of <lead>" with the lead as a link that puts it on the stage.
-/** @param {{ ui: Ui, lead: DeskMember, idPrefix: string }} params */
-const leadLink = ({ ui, lead, idPrefix }) => {
-  const id = `${idPrefix}-lead`;
-  const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).flex_none().cursor_pointer().underline().text_color(isHover ? ui.c.text : ui.c.textMuted).child(lead.name)
-    .tooltip(`Show ${lead.label} on the stage`)
-    .on_click((_e, cx) => {
-      // A grid head under it takes clicks too (parts/gridhead.js).
-      cx.stop_propagation();
-      putOnStage({ id: lead.id });
-      cx.notify();
-    }), { ui, id });
-};
-
-// The place line: "child of <lead>" or "n children" or "agent", then · branch · context.
-/** @param {{ ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, contextText: string | null, idPrefix: string }} params */
-const placeLine = ({ ui, world, m, contextText, idPrefix }) => {
-  const { tokens, c } = ui;
-  const place = getStagePlace({ members: world.members, id: m.id });
-  const lead = place.kind === "child" ? getMember({ world, id: place.lead }) : null;
-  const dot = () => div().flex_none().child("·");
-  return h_flex().flex_shrink(1).min_w(0).items_center().gap(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle)
-    .whitespace_nowrap().overflow_hidden()
-    .when(lead !== null, (el) => el.child(div().flex_none().child("child of")).child(leadLink({ ui, lead: /** @type {DeskMember} */ (lead), idPrefix })))
-    .when(place.kind === "lead", (el) => el.child(div().flex_none().child(getChildrenText(place.kind === "lead" ? place.n : 0))))
-    .when(place.kind === "agent", (el) => el.child(div().flex_none().child("agent")))
-    .when(Boolean(m.branch), (el) => el.child(dot()).child(div().min_w(0).truncate().font_family(ui.mono).child(m.branch ?? "")))
-    .when(contextText !== null, (el) => el.child(dot()).child(div().flex_none().font_family(ui.mono).child(contextText ?? "")));
-};
-
 // ⤢: Focus, or back to the layout before it (desk.js data-maximize).
 const handleMaximize = () => {
   const { tabs, active } = readTabs();
@@ -111,54 +75,45 @@ const handleMaximize = () => {
   setActiveLayout({ layout: getMaximizeLayout(tab) });
 };
 
-// The head's root: island color, and it notes when its island is narrower than the comp's 560px.
+// The head's root: island color. It notes when it is narrower than the comp's 560px (the diff and
+// shell heads drop pieces then) and its fit for the member head (parts/head.js).
 /** @param {{ view: any, ui: Ui, id: string }} params */
 export const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.island)
   .on_size_change(({ width }, cx) => {
     // Window points → layout units (spike 0.3).
     const zoom = Number(settings()?.zoom ?? 1) || 1;
     const isNarrow = width / zoom < NARROW_HEAD_W;
-    if (isNarrow === view.isNarrow) return;
+    const fit = getHeadFit(width / zoom);
+    if (isNarrow === view.isNarrow && fit === view.headFit) return;
     view.isNarrow = isNarrow;
+    view.headFit = fit;
     cx.notify();
   });
 
-// A member's island head (desk.js island): glyph, `n · name`, Lead mark, place line, the Terminal /
-// Clean switch and ⤢. The stage head and every grid island head draw it; idPrefix keeps their ids
-// apart, onMaximize is ⤢.
+// A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
+// Lead pill, its quiet line, Terminal / Clean, ⤢ and ×. The clean or paneless card and every grid
+// island head draw it; idPrefix keeps their ids apart, onMaximize is ⤢.
 /**
  * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
- *   readMember: () => DeskMember | null, onMaximize: () => void }} params
+ *   readMember: () => DeskMember | null, onMaximize: () => void, maximizeTooltip?: string }} params
  */
-export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize }) => {
-  const { tokens, c } = ui;
+export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize, maximizeTooltip = "Focus on this agent  ⌘⌥L" }) => {
   if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
     view.contextFor = m.id;
     view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
   }
-  const isNarrow = view.isNarrow === true;
+  const { role } = getPaneRole({ members: world.members, member: m, tabMemberIds: [] });
   const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
-  return islandHead({ id: idPrefix, ui, children: [
-    glyph({ id: `${idPrefix}-glyph`, state: m.state, tokens, motion: ui.motion, isLabelled: true }),
-    div().flex_shrink(1).min_w(0).max_w(tokens.size.tabMaxW * 2).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(m.label),
-    ...(isLead({ members: world.members, id: m.id }) ? [tag({ ui, label: "Lead", tone: "lead" })] : []),
-    ...(isNarrow ? [] : [placeLine({ ui, world, m, contextText: readContextText({ view, m }), idPrefix })]),
-    div().flex_1().min_w(tokens.space.s3),
-    seg({ id: `${idPrefix}-mode`, ui, options: MODES, value: mode, isLabelShown: !isNarrow, onChange: (value, cx) => {
-      cx.stop_propagation();
-      // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
-      setMemberMode({ id: m.id, mode: value });
-    } }),
-    iconButton({ id: `${idPrefix}-max`, ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⌥L", onClick: (cx) => {
-      cx.stop_propagation();
-      onMaximize();
-    } }),
+  return teamHead({
+    id: idPrefix, ui, fit: view.headFit ?? "full", state: m.state, title: m.label, isLeadPill: role === "lead",
+    meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
+    // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
+    mode, onMode: (value) => setMemberMode({ id: m.id, mode: value }),
+    onZoom: () => onMaximize(), zoomTooltip: maximizeTooltip,
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
-    iconButton({ id: `${idPrefix}-close`, ui, iconName: "x", size: "sm", tooltip: isLead({ members: world.members, id: m.id }) ? MENU_COPY.closeTeam : MENU_COPY.close, onClick: (cx) => {
-      cx.stop_propagation();
-      queueRowAction({ kind: "close", ids: [m.id] });
-    } }),
-  ] });
+    onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
+    closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
+  });
 };
 
 /** @param {{ view: any, ui: Ui }} params */

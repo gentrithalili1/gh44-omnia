@@ -14,6 +14,7 @@ import { readStore, writeStore } from "./io/shared.js";
 import { timeRender } from "./io/perf.js";
 
 const UNKNOWN_PART = "unknown";
+const PANE_HEAD_PART = "panehead";
 // What Herdr sends a focusable mod copy that gets the keyboard (herdr.d.ts nextCommand).
 const HERDR_FOCUS = "focus";
 
@@ -22,8 +23,11 @@ export default class Desk extends View {
     // props() rather than init's argument: that one came back empty in a live window (spike 0.1).
     const p = props() ?? {};
     this.isCheck = checking();
-    this.part = typeof p.part === "string" && p.part in PARTS ? p.part : UNKNOWN_PART;
-    this.requestedPart = p.part ?? null;
+    // A pane header copy (the tab block's `pane.header`, round 6) gets only { pane, terminal }: the
+    // layout gives it no part, so its props stay one level shallower (16 deep, the `run` limit).
+    const requested = typeof p.part === "string" ? p.part : typeof p.pane === "string" ? PANE_HEAD_PART : null;
+    this.part = requested !== null && requested in PARTS ? requested : UNKNOWN_PART;
+    this.requestedPart = requested;
     this.pointer = createPointer();
     // Reduce motion as the last copy read it (an overlay's pop starts at init, before its own read).
     this.motion = getMotion({ isReduced: readStore("reducedMotion") === true });

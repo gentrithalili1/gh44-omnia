@@ -6,7 +6,8 @@ import * as rail from "./rail.js";
 import * as tabrow from "./tabrow.js";
 import * as stagehead from "./stagehead.js";
 import * as gridhead from "./gridhead.js";
-import * as tiles from "./tiles.js";
+import * as panehead from "./panehead.js";
+import * as empty from "./empty.js";
 import * as clean from "./clean.js";
 import * as diff from "./diff.js";
 import * as right from "./right.js";
@@ -25,10 +26,10 @@ import * as shell from "./shell.js";
  *   close?: (p: { view: any, cx: any }) => void | Promise<void>, handleFocus?: (p: { view: any, cx: any }) => void }} Part */
 
 /** @type {Record<string, Part>} */
-export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, gridhead, tiles, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor, term, shell };
+export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, gridhead, panehead, empty, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor, term, shell };
 
 // How tall each part draws under `herdr-app check`, where main.js stacks them all.
 export const CHECK_HEIGHTS = {
-  sidehead: 40, sidebar: 160, rail: 80, tabrow: 40, stagehead: 40, gridhead: 40, tiles: 120, clean: 80, diff: 80,
+  sidehead: 40, sidebar: 160, rail: 80, tabrow: 40, stagehead: 40, gridhead: 40, panehead: 40, empty: 120, clean: 80, diff: 80,
   right: 160, status: 28, toast: 8, menu: 60, peek: 60, newWork: 60, settings: 60, viewEditor: 60, term: 160, shell: 160,
 };

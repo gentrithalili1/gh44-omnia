@@ -269,12 +269,13 @@ const TAG_LOOK = {
   needs: { text: "needsText", bg: "needsSubtle" },
   blocked: { text: "blockedText", bg: "blockedSubtle" },
   lead: { text: "text", bg: "selected" },
+  crown: { text: "crownText", bg: "crownSubtle" },
   neutral: { text: "textMuted", bg: "surface" },
 };
 
 // A tag: 18px label, not a control. needs and blocked (reason tags), lead (the Lead mark), neutral
 // (space and port chips).
-/** @param {{ ui: Ui, label: string, tone?: "needs" | "blocked" | "lead" | "neutral", color?: string | null }} params */
+/** @param {{ ui: Ui, label: string, tone?: "needs" | "blocked" | "lead" | "crown" | "neutral", color?: string | null }} params */
 export const tag = ({ ui, label, tone = "neutral", color = null }) => {
   const { tokens, c } = ui;
   const look = TAG_LOOK[tone] ?? TAG_LOOK.neutral;

@@ -92,3 +92,20 @@ export const getDemoInput = ({ now }) => {
 
 // Every demo address (agents and plain terminals): agent.focus and hc must never get one.
 export const DEMO_ADDRESSES = [...DEMO_SHARED.agents.map((a) => a.id), ...DEMO_SHARED.terminals.map((t) => t.id)];
+
+// Agents finished or replied since they were last on the stage, as the comp starts (desk.js
+// S.unseen). Slice 2.2 tracks the real ones in omnia.desk.seen.
+export const DEMO_UNSEEN = ["t42", "t46", "t62"];
+
+// The sidebar's extras in demo mode (slice 2.1): port chips, each space's checkouts and how far it
+// is behind, Recently closed, and the not-seen set, from the comp's world.
+/** @returns {{ ports: Record<string, number[]>, git: Record<string, import("./sidebar.js").SpaceGit>, closed: import("./sidebar.js").ClosedRow[], unseen: Set<string> }} */
+export const getDemoSidebar = () => ({
+  ports: Object.fromEntries(DEMO_SHARED.terminals.filter((t) => t.port).map((t) => [t.id, [t.port]])),
+  git: Object.fromEntries(Object.entries(DEMO_B.worktrees).map(([space, wts]) => [space, {
+    worktrees: wts.map((w) => ({ branch: w.b, isCurrent: Boolean(w.cur) })),
+    behind: wts.find((w) => w.behind)?.behind ?? 0,
+  }])),
+  closed: DEMO_SHARED.closed.map((c) => ({ id: c.id, name: c.name, space: c.space, ago: c.ago })),
+  unseen: new Set(DEMO_UNSEEN),
+});

@@ -1,0 +1,53 @@
+// A space's git for the Spaces section: its repo's checkouts (worktree rows under a space with more
+// than one) and how far its branch is behind its upstream (`↓n`). Ref-only reads, as gh44-spaces
+// does, at the space's first terminal's folder on its machine (lib/spaces/spaceGit.js where). Thin.
+import { exec, checking } from "herdr";
+import { where } from "../lib/spaces/spaceGit.js";
+import { parseCheckouts } from "../lib/spaces/worktreeList.js";
+import { getWorktrees } from "../model/sidebar.js";
+
+// How often the sidebar looks again (git changes slowly; a checkout added shows within this).
+export const GIT_EVERY_MS = 30_000;
+
+/** @param {{ cwd: string, on: string | null, args: string[] }} params */
+const git = ({ cwd, on, args }) => exec("git", args, { cwd, on });
+
+/**
+ * One space's checkouts and behind count; null when its folder is not in a repo.
+ * @param {{ cwd: string, on: string | null, branch: string | null }} params
+ * @returns {Promise<import("../model/sidebar.js").SpaceGit | null>}
+ */
+const readPlace = async ({ cwd, on, branch }) => {
+  const [list, refs, counts] = await Promise.all([
+    git({ cwd, on, args: ["worktree", "list", "--porcelain"] }),
+    git({ cwd, on, args: ["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"] }),
+    git({ cwd, on, args: ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"] }),
+  ]);
+  if (list.code !== 0) return null;
+  const checkouts = parseCheckouts({ listText: String(list.stdout ?? ""), refsText: refs.code === 0 ? String(refs.stdout ?? "") : "" });
+  const behind = counts.code === 0 ? Number(String(counts.stdout ?? "").trim().split(/\s+/)[1]) || 0 : 0;
+  return { worktrees: getWorktrees({ checkouts, branch }), behind };
+};
+
+/**
+ * Every space's git, by space id. A space whose git cannot be read is left out (no worktrees, no ↓).
+ * @param {{ spaces: any[], panes: any[] }} params
+ * @returns {Promise<Record<string, import("../model/sidebar.js").SpaceGit>>}
+ */
+export const readSpacesGit = async ({ spaces, panes }) => {
+  if (checking()) return {};
+  /** @type {Record<string, import("../model/sidebar.js").SpaceGit>} */
+  const out = {};
+  await Promise.all(spaces.map(async (s) => {
+    const [on, cwd] = JSON.parse(where(s, panes));
+    if (!cwd) return;
+    try {
+      const got = await readPlace({ cwd, on, branch: s.branch ?? null });
+      if (got) out[s.id] = got;
+    } catch (error) {
+      // A machine that is away or a folder that is gone: no worktrees this round, the next look tries again.
+      console.log(`gh44-desk: git for ${s.name}: ${error}`);
+    }
+  }));
+  return out;
+};

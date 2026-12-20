@@ -55,6 +55,20 @@ const toastUndo = (tools) => {
   closeTabWithUndo({ id: "team:t51" });
 };
 
+// Slice 2.1: the comp's sidebar, Sections layout (r3-sectioned-view.png): the three tabs, Spaces folded.
+/** @param {SceneTools} tools */
+const sidebarSections = (tools) => {
+  tabs(tools);
+  tools.writeStore({ name: "side", value: "sections" });
+};
+
+// Slice 2.1: the same with Spaces open (machines, space tiles, worktrees) and Recently closed open.
+/** @param {SceneTools} tools */
+const sidebarSpacesOpen = (tools) => {
+  sidebarSections(tools);
+  tools.writeStore({ name: "fold", value: {} });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SCENES = {
   frame,
@@ -67,4 +81,8 @@ export const SCENES = {
   "empty-desk-light": emptyDesk,
   "toast-undo": toastUndo,
   "toast-undo-light": toastUndo,
+  "sidebar-sections": sidebarSections,
+  "sidebar-sections-light": sidebarSections,
+  "sidebar-spaces-open": sidebarSpacesOpen,
+  "sidebar-spaces-open-light": sidebarSpacesOpen,
 };

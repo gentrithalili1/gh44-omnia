@@ -1,0 +1,350 @@
+// Pure, so tests/ can load it.
+// The Sections sidebar as a flat row model (03 §4.4, §4.5, §4.18; desk.js treeSections): Spaces
+// (machines, their spaces, the worktrees of a space with more than one checkout), Agents · By space
+// (Pinned, one group per space with its teams, Recently closed) and Terminals · By space. Each row
+// carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
+// parts/sidebar.js only draws, and the keyboard tree (2.6) walks the same list.
+import { getTeam } from "./team.js";
+import { getUrgentState } from "./urgent.js";
+import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
+import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
+import { getMachineLabel } from "../lib/spaces/machineNames.js";
+import { getTerminalRows } from "../lib/running/running.js";
+
+const SPACE_LABEL = "herdr.space";
+// The group of rows whose space this window does not show.
+export const OTHER_SPACE = "elsewhere";
+export const OTHER_SPACE_NAME = "Other spaces";
+
+// Fold keys (omnia.desk.fold): true is folded. Spaces and Recently closed start folded (store.js).
+export const FOLD = {
+  spaces: "sec:spaces",
+  agents: "sec:agents",
+  terms: "sec:terms",
+  closed: "closed",
+  pinned: "pn",
+  /** @param {string} machine */
+  machine: (machine) => `mc:${machine}`,
+  /** @param {string} space */
+  worktrees: (space) => `wt:${space}`,
+  /** @param {string} space */
+  agentSpace: (space) => `as:${space}`,
+  /** @param {string} id */
+  lead: (id) => `ld:${id}`,
+  /** @param {string} space */
+  termSpace: (space) => `tm:${space}`,
+};
+
+// Copy from comps/b/desk.js, verbatim.
+export const SIDEBAR_COPY = {
+  spaces: "Spaces",
+  agents: "Agents",
+  terminals: "Terminals",
+  bySpace: "By space",
+  pinned: "Pinned",
+  closed: "Recently closed",
+  noAgents: "No agents yet.",
+  noTerminals: "No terminals. Programs started with `hc run --bg` show here with their ports.",
+  ssh: "ssh",
+  reopenTip: "Reopen with claude --resume",
+  online: "Connected",
+};
+
+/**
+ * A plain terminal (not an agent) as the sidebar lists it.
+ * @typedef {{ id: string, name: string, cmd: string, space: string | null, machine: string | null }} DeskTerminal
+ * @typedef {{ id: string, name: string, space: string | null, ago: string }} ClosedRow
+ * @typedef {{ branch: string, isCurrent: boolean }} Worktree
+ * @typedef {{ worktrees?: Worktree[], behind?: number }} SpaceGit
+ * @typedef {{ kind: string, root?: string | null, focus?: string | null, term?: string | null, diff?: unknown } | null} ActiveTab
+ */
+
+/**
+ * @typedef {{ kind: "section", key: string, depth: 0, title: string, sub: string | null, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
+ * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean }} MachineRow
+ * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
+ *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
+ * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, isLastChild: boolean, tooltip: string }} WorktreeRow
+ * @typedef {{ kind: "group", key: string, depth: 0, space: string, name: string, hue: string | null, count: number, urgent: string | null,
+ *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null }} GroupRow
+ * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean }} StateGroupRow
+ * @typedef {{ kind: "agent", key: string, depth: number, id: string, label: string, state: string, isLead: boolean, isChild: boolean, isLastChild: boolean,
+ *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
+ *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
+ *   tooltip: string, menuKey: string }} AgentRow
+ * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
+ * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string }} ClosedItemRow
+ * @typedef {{ kind: "empty", key: string, depth: number, text: string }} EmptyRow
+ * @typedef {SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow} SidebarRow
+ */
+
+// A space's short name in chips (desk.js shortSpace): "gh44-theme" → "theme".
+/** @param {string} name */
+export const getShortSpaceName = (name) => name.replace(/^gh44-/, "");
+
+// "Omnia redesign › 2 · clean-view · Needs you · Permission: Bash · python3 readview.py · not seen yet"
+// (desk.js agentRow title). leadName: only in flat views, where the row does not sit under its lead.
+/**
+ * @param {{ member: { label: string, state: string, reason: string | null, msg: string | null }, leadName?: string | null, isUnseen?: boolean }} params
+ */
+export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) => {
+  const reason = member.reason && isAttention(member.state) ? `${member.reason}: ` : "";
+  return `${leadName ? `${leadName} › ` : ""}${member.label} · ${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (member.state)] ?? member.state}`
+    + ` · ${reason}${member.msg ?? ""}${isUnseen ? " · not seen yet" : ""}`;
+};
+
+// Every plain terminal (not an agent): a pane's terminal takes its space from its tab and its name
+// from lib/running (the pane's name, a telling title, its folder); a paneless one (hc run --bg) its
+// herdr.space label and hc name. Space order, then input order.
+/**
+ * @param {{ terminals: any[], panes?: any[], spaces: { id: string, name: string, machine?: string | null, tabs?: { id: string, name: string }[] }[] }} params
+ * @returns {DeskTerminal[]}
+ */
+export const getDeskTerminals = ({ terminals, panes = [], spaces }) => {
+  const plain = terminals.filter((t) => (t.state ?? "live") === "live" && !isAgentTerminal(t));
+  const spaceById = new Map(spaces.map((s) => [s.id, s]));
+  const paned = new Map(getTerminalRows({ panes, spaces: spaces.map((s) => ({ ...s, machine: s.machine ?? null, tabs: s.tabs ?? [] })) })
+    .map((r) => [r.terminal, r]));
+  const out = plain.map((t) => {
+    const row = paned.get(t.address);
+    const labelSpace = t.labels?.[SPACE_LABEL] ?? null;
+    const space = row?.space ?? (labelSpace && spaceById.has(labelSpace) ? labelSpace : null);
+    const argv = Array.isArray(t.argv) ? t.argv.join(" ") : "";
+    return {
+      id: t.address,
+      name: row?.title || t.name || argv || t.address,
+      cmd: argv || row?.title || "",
+      space,
+      machine: space ? spaceById.get(space)?.machine ?? null : null,
+    };
+  });
+  const order = new Map(spaces.map((s, i) => [s.id, i]));
+  return out.map((t, i) => ({ t, i }))
+    .sort((a, b) => (order.get(a.t.space ?? "") ?? Infinity) - (order.get(b.t.space ?? "") ?? Infinity) || a.i - b.i)
+    .map(({ t }) => t);
+};
+
+/** @param {{ world: import("./world.js").DeskWorld, tab: ActiveTab }} params */
+const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null);
+
+/**
+ * @typedef {{ world: import("./world.js").DeskWorld, terminals?: DeskTerminal[], ports?: Record<string, number[]>, closed?: ClosedRow[],
+ *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab, unseen?: ReadonlySet<string> | null,
+ *   machineNames?: unknown, offline?: string[] }} SectionsInput
+ */
+
+// Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
+// count, ↓behind and urgent state; a space with more than one checkout lists them on tree lines.
+/** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
+const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineNames = null, offline = [] }) => {
+  const deskRoot = getDeskRoot({ world, tab });
+  const deskSpace = deskRoot ? world.members.find((m) => m.id === deskRoot)?.space ?? null : null;
+  const machines = [...new Set(world.spaces.map((s) => s.machine))];
+  return machines.flatMap((machine) => {
+    const isLocal = machine === LOCAL_MACHINE;
+    const foldKey = FOLD.machine(machine);
+    /** @type {SidebarRow[]} */
+    const rows = [{
+      kind: "machine", key: `mc-${machine}`, depth: 0, machine,
+      name: getMachineLabel({ names: machineNames, machine: isLocal ? null : machine }).name,
+      icon: isLocal ? "laptop" : "server", sub: isLocal ? null : SIDEBAR_COPY.ssh, isOnline: !offline.includes(machine),
+      foldKey, isOpen: !fold[foldKey],
+    }];
+    if (fold[foldKey]) return rows;
+    for (const sp of world.spaces.filter((s) => s.machine === machine)) {
+      const all = world.members.filter((m) => m.space === sp.id);
+      const wts = git[sp.id]?.worktrees ?? [];
+      const hasTree = wts.length > 1;
+      const wtKey = FOLD.worktrees(sp.id);
+      rows.push({
+        kind: "space", key: `sp-${sp.id}`, depth: 1, space: sp.id, name: sp.name, hue: sp.hue, count: all.length,
+        behind: git[sp.id]?.behind ?? 0, urgent: getUrgentState({ members: all, isOpen: false, unseen }),
+        isCurrent: deskSpace === sp.id, hasTwisty: hasTree, foldKey: hasTree ? wtKey : null, isOpen: hasTree && !fold[wtKey],
+        tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: `space:${sp.id}`,
+      });
+      if (!hasTree || fold[wtKey]) continue;
+      wts.forEach((w, i) => rows.push({
+        kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: sp.id, branch: w.branch, isCurrent: w.isCurrent,
+        isChild: true, isLastChild: i === wts.length - 1, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
+      }));
+    }
+    return rows;
+  });
+};
+
+// One agent row. flat: a mixed view where the row does not sit under its lead (Pinned): the tooltip
+// names the lead and a lead or lone agent carries its space chip.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, m: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
+ *   unseen: ReadonlySet<string> | null, isChild?: boolean, isLastChild?: boolean, hasTwisty?: boolean, isFlat?: boolean, keyPrefix?: string }} params
+ * @returns {AgentRow}
+ */
+const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastChild = false, hasTwisty = false, isFlat = false, keyPrefix = "ag" }) => {
+  const isUnseen = Boolean(unseen?.has(m.id));
+  const lead = m.lead ? world.members.find((x) => x.id === m.lead) ?? null : null;
+  const space = m.space ? world.spaces.find((s) => s.id === m.space) ?? null : null;
+  const isAttn = isAttention(m.state);
+  const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
+  return {
+    kind: "agent", key: `${keyPrefix}-${m.id}`, depth, id: m.id, label: m.label, state: m.state,
+    isLead: world.members.some((x) => x.lead === m.id), isChild, isLastChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
+    isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
+    isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
+    isUnseen,
+    since: isAttn && m.since !== null ? getWaitText({ since: m.since, now: world.now }) : null,
+    sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
+    chip: isFlat && !m.lead && space ? getShortSpaceName(space.name) : null,
+    // Round 3: needs you keeps a second line with the reason and the agent's words; an error shows its icon and time only.
+    sub: m.state === "needs" ? { reason: m.reason, msg: m.msg ?? "" } : null,
+    tooltip: getAgentTooltip({ member: m, leadName: isFlat ? lead?.name ?? null : null, isUnseen }),
+    menuKey: `agent:${m.id}`,
+  };
+};
+
+// A team (desk.js teamBlock): the lead with a twisty, then everyone under it on tree lines; a lone
+// agent is one row.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, root: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
+ *   unseen: ReadonlySet<string> | null }} params
+ * @returns {AgentRow[]}
+ */
+const teamRows = ({ world, root, depth, tab, fold, unseen }) => {
+  const byId = new Map(world.members.map((m) => [m.id, m]));
+  const below = getTeam({ members: world.members, root: root.id }).slice(1)
+    .map((t) => byId.get(t.id))
+    .filter((m) => m !== undefined);
+  if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, unseen })];
+  const head = agentRow({ world, m: root, depth, tab, fold, unseen, hasTwisty: true });
+  if (!head.isOpen) return [head];
+  return [head, ...below.map((m, i) => agentRow({ world, m, depth, tab, fold, unseen, isChild: true, isLastChild: i === below.length - 1 }))];
+};
+
+/**
+ * @param {{ world: import("./world.js").DeskWorld, space: string, name: string, hue: string | null, members: { id: string, state: string }[],
+ *   count: number, foldKey: string, fold: Record<string, boolean>, unseen: ReadonlySet<string> | null, hasUrgent: boolean, menuKey: string | null, keyPrefix: string, tooltip: string }} params
+ * @returns {GroupRow}
+ */
+const groupRow = ({ space, name, hue, members, count, foldKey, fold, unseen, hasUrgent, menuKey, keyPrefix, tooltip }) => ({
+  kind: "group", key: `${keyPrefix}-${space}`, depth: 0, space, name, hue, count,
+  urgent: hasUrgent ? getUrgentState({ members, isOpen: !fold[foldKey], unseen }) : null,
+  foldKey, isOpen: !fold[foldKey], tooltip, menuKey,
+});
+
+/** @param {{ world: import("./world.js").DeskWorld, sp: import("./world.js").DeskSpace, members: { state: string }[] }} params */
+const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}`, getCountsLine({ members })].filter(Boolean).join(" · ");
+
+// Agents · By space (desk.js sectionAgents): Pinned, the spaces with agents, Other spaces, Recently closed.
+/** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
+const agentRows = ({ world, closed = [], fold, tab = null, unseen = null }) => {
+  /** @type {SidebarRow[]} */
+  const rows = [];
+  const pinned = world.members.filter((m) => m.isPinned);
+  if (pinned.length > 0) {
+    rows.push({ kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned], isClosed: false });
+    if (!fold[FOLD.pinned]) for (const m of pinned) rows.push(agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: "pin" }));
+  }
+  const spaceIds = [...world.spaces.map((s) => s.id), null];
+  for (const id of spaceIds) {
+    const roots = world.members.filter((m) => m.root === m.id && m.space === id);
+    if (roots.length === 0) continue;
+    const all = world.members.filter((m) => m.space === id);
+    const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
+    const space = id ?? OTHER_SPACE;
+    const foldKey = FOLD.agentSpace(space);
+    rows.push(groupRow({
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
+      hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "as",
+      tooltip: sp ? spaceTooltip({ world, sp, members: all }) : "Agents whose space this window does not show",
+    }));
+    if (fold[foldKey]) continue;
+    for (const root of roots) rows.push(...teamRows({ world, root, depth: 1, tab, fold, unseen }));
+  }
+  if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
+  if (closed.length > 0) {
+    rows.push({ kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed], isClosed: true });
+    if (!fold[FOLD.closed]) {
+      for (const c of closed) rows.push({ kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip });
+    }
+  }
+  return rows;
+};
+
+// Terminals · By space (desk.js sectionTerminals): a group per space with terminals, rows with port chips.
+/** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
+const terminalRows = ({ world, terminals = [], ports = {}, fold, tab = null }) => {
+  /** @type {SidebarRow[]} */
+  const rows = [];
+  const spaceIds = [...world.spaces.map((s) => s.id), null];
+  for (const id of spaceIds) {
+    const terms = terminals.filter((t) => t.space === id);
+    if (terms.length === 0) continue;
+    const sp = id ? world.spaces.find((s) => s.id === id) ?? null : null;
+    const space = id ?? OTHER_SPACE;
+    const foldKey = FOLD.termSpace(space);
+    rows.push(groupRow({
+      world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: [], count: terms.length, foldKey, fold, unseen: null,
+      hasUrgent: false, menuKey: null, keyPrefix: "tm",
+      tooltip: sp ? `${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}` : "Terminals whose space this window does not show",
+    }));
+    if (fold[foldKey]) continue;
+    for (const t of terms) {
+      rows.push({
+        kind: "terminal", key: `term-${t.id}`, depth: 1, id: t.id, name: t.name, cmd: t.cmd, ports: ports[t.id] ?? [],
+        isCurrent: tab?.kind === "shell" && tab.term === t.id, menuKey: `term:${t.id}`,
+      });
+    }
+  }
+  if (rows.length === 0) rows.push({ kind: "empty", key: "empty-terms", depth: 0, text: SIDEBAR_COPY.noTerminals });
+  return rows;
+};
+
+// The whole Sections sidebar, top to bottom (desk.js treeSections). A folded section keeps its head.
+/** @param {SectionsInput} input @returns {SidebarRow[]} */
+export const getSectionsTree = (input) => {
+  const fold = input.fold ?? {};
+  const full = { ...input, fold };
+  /** @param {{ key: string, title: string, sub: string | null, foldKey: string, isFirst: boolean, hasViewMenu?: boolean }} p @returns {SectionRow} */
+  const section = ({ key, title, sub, foldKey, isFirst, hasViewMenu = false }) => ({
+    kind: "section", key, depth: 0, title, sub, foldKey, isOpen: !fold[foldKey], isFirst, hasViewMenu,
+  });
+  return [
+    section({ key: "sec-spaces", title: SIDEBAR_COPY.spaces, sub: null, foldKey: FOLD.spaces, isFirst: true }),
+    ...(fold[FOLD.spaces] ? [] : spacesRows(full)),
+    section({ key: "sec-agents", title: SIDEBAR_COPY.agents, sub: SIDEBAR_COPY.bySpace, foldKey: FOLD.agents, isFirst: false, hasViewMenu: true }),
+    ...(fold[FOLD.agents] ? [] : agentRows(full)),
+    section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, sub: SIDEBAR_COPY.bySpace, foldKey: FOLD.terms, isFirst: false }),
+    ...(fold[FOLD.terms] ? [] : terminalRows(full)),
+  ];
+};
+
+// Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else
+// New work in that space.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, tabs: { id: string, kind: string, root?: string | null }[], space: string }} params
+ * @returns {{ kind: "tab", id: string } | { kind: "agent", id: string } | { kind: "new", space: string }}
+ */
+export const getSpaceTarget = ({ world, tabs, space }) => {
+  const spaceOf = (/** @type {string | null | undefined} */ id) => world.members.find((m) => m.id === id)?.space ?? null;
+  const tab = tabs.find((t) => t.kind === "team" && spaceOf(t.root) === space);
+  if (tab) return { kind: "tab", id: tab.id };
+  const root = world.members.find((m) => m.root === m.id && m.space === space);
+  if (root) return { kind: "agent", id: root.id };
+  return { kind: "new", space };
+};
+
+// Recently closed rows from lib/agents/closed.js's model: one row per close (a lead counts once,
+// its team comes back with it), newest first, "3h ago" shortened to the comp's "3h".
+/**
+ * @param {{ agents: { address: string, name: string, space: string, finishedAt: number, lead: string | null }[] }} model
+ * @param {{ now: number, formatAgo: (p: { finishedAt: number, now: number }) => string }} params
+ * @returns {ClosedRow[]}
+ */
+export const getClosedRows = (model, { now, formatAgo }) => model.agents
+  .filter((a) => a.lead === null)
+  .map((a) => ({ id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, "") }));
+
+// The checkouts of a space's repo as worktree rows: the space's own branch is the current one.
+/** @param {{ checkouts: { branch: string | null }[], branch: string | null }} params @returns {Worktree[]} */
+export const getWorktrees = ({ checkouts, branch }) => checkouts
+  .filter((c) => c.branch)
+  .map((c) => ({ branch: /** @type {string} */ (c.branch), isCurrent: c.branch === branch }));

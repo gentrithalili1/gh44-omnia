@@ -78,6 +78,11 @@ export const CANVAS_SCENES = {
   "team-4-split": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
   "team-4-split-light": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
   "team-4-child": (tools) => showTeam({ ...tools, root: "t41", focus: "t44", isRightOpen: false }),
+  // The pane states come from the harness: --clean-kid, --paneless-kid, --away-kid, --outline-kid.
+  "team-4-clean": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
+  "team-4-clean-light": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
+  "team-4-slots": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
+  "team-4-slots-light": (tools) => showTeam({ ...tools, root: "t41", isRightOpen: false }),
   "team-needs-allowed": (tools) => teamAnswered({ ...tools, choice: "once" }),
   "team-clean": teamClean,
   "team-clean-light": teamClean,

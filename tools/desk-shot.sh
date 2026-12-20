@@ -33,6 +33,11 @@
 #                       in a row); the scene's team shows them as its children
 #   --split             also start a probe with no parent in that tab (desk-shot-split):
 #                       a split the person made
+#   --paneless-kid <i>  kid i starts with no pane (a sub-agent): omnia-row --slots gives it
+#                       a slot in the row (repeatable, as the three below)
+#   --away-kid <i>      kid i lives in a second tab of the probe space: it gets a slot too
+#   --clean-kid <i>     kid i's pane shows its clean view (omnia-pane clean)
+#   --outline-kid <i>   kid i's pane gets the needs outline (omnia-pane outline)
 #   --stop              close the probe space and the scratch window, and exit
 #
 # Every run ends by closing its probe space (it shows in every Herdr window's
@@ -67,6 +72,10 @@ appearance=""
 pre_actions=()
 kids=0
 split=false
+paneless_kids=()
+away_kids=()
+clean_kids=()
+outline_kids=()
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
 # The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
 PROBE_NAME="desk-shot-probe"
@@ -92,6 +101,10 @@ while [[ $# -gt 0 ]]; do
     --live) live=true; shift ;;
     --kids) kids="$2"; shift 2 ;;
     --split) split=true; shift ;;
+    --paneless-kid) paneless_kids+=("$2"); shift 2 ;;
+    --away-kid) away_kids+=("$2"); shift 2 ;;
+    --clean-kid) clean_kids+=("$2"); shift 2 ;;
+    --outline-kid) outline_kids+=("$2"); shift 2 ;;
     --stop) stop=true; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
     -*) die "unknown option $1" ;;
@@ -126,7 +139,7 @@ cleanup_probe() {
   # Without that window (--stop after it closed) the space's probes end through hc, which takes
   # the emptied space with them; only terminals that report agent "probe" are ever ended.
   for probe in $(hc ls --json 2>/dev/null | jq -r --arg n "$PROBE_NAME" --arg s "$PROBE_SPACE / " \
-    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.where // "") | startswith($s)))) | .address'); do
+    '.terminals[] | select(.state == "live" and .agent == "probe" and (.name == $n or ((.name // "") | startswith("desk-shot-kid-")) or ((.where // "") | startswith($s)))) | .address'); do
     hc kill "$probe" >/dev/null && echo "desk-shot: ended probe agent $probe" >&2
   done
   return 0
@@ -198,17 +211,37 @@ ensure_probe_pane() {
 
 # Round 6: the probe lead's team as real panes in its tab. Each probe is a core terminal with the
 # probe space's labels (Herdr gives it a pane there) and reports agent probe, so the guard passes;
-# the space's close at the end ends them all.
+# the space's close at the end ends them all, and cleanup_probe ends a paneless kid by its name.
+# omnia-row lays the tab out as Desk does live (--joined --slots), then omnia-pane sets the
+# states asked for. Both are this checkout's.
+is_in() { local x="$1" y; shift; for y in "$@"; do [[ "$y" == "$x" ]] && return 0; done; return 1; }
 start_team() {
-  local lead="$1" tab="$2" space i address=""
+  local lead="$1" tab="$2" space i address="" away_tab="" labels addr
+  local -a addresses=()
   space="$(app ls | jq -r --arg n "$PROBE_SPACE" 'first(.spaces[] | select(.name == $n) | .id) // empty')"
   [[ -n "$space" ]] || die "no probe space $PROBE_SPACE"
+  if [[ ${#away_kids[@]} -gt 0 ]]; then
+    away_tab="$(app do tab.new "$(jq -cn --arg s "$space" --arg f "$ROOT" --arg a "$PROBE_AGENT" '{space: $s, folder: $f, argv: [$a, "desk-shot-away"], focus: false}')" | jq -r .tab)"
+  fi
   for ((i = 1; i <= kids; i++)); do
-    address="$(hc run --json --bg --keep --no-notify --parent "$lead" --cwd "$ROOT" --name "desk-shot-kid-$i" \
-      --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" "desk-shot-kid-$i" | jq -r .address)"
+    labels=(--label "herdr.space=$space" --label "herdr.tab=$tab")
+    if is_in "$i" ${paneless_kids[@]+"${paneless_kids[@]}"}; then labels=()
+    elif is_in "$i" ${away_kids[@]+"${away_kids[@]}"}; then labels=(--label "herdr.space=$space" --label "herdr.tab=$away_tab")
+    fi
+    addr="$(hc run --json --bg --no-notify --parent "$lead" --cwd "$ROOT" --name "desk-shot-kid-$i" \
+      ${labels[@]+"${labels[@]}"} $([[ ${#labels[@]} -gt 0 ]] && echo --keep) -- "$PROBE_AGENT" "desk-shot-kid-$i" | jq -r .address)"
+    addresses+=("$addr")
+    [[ ${#labels[@]} -gt 0 && "${labels[3]}" == "herdr.tab=$tab" ]] && address="$addr"
   done
-  # Wait for the last child's pane, then the lead on top and the children in one row.
-  if [[ -n "$address" ]]; then "$ROOT/gh44-omnia/bin/omnia-row" "$lead" "$address" || die "omnia-row could not lay out the probe tab"; fi
+  # Wait for the last child's pane here, then the lead on top and the children in one row.
+  "$ROOT/gh44-omnia/bin/omnia-row" --joined --slots "$lead" ${address:+"$address"} || die "omnia-row could not lay out the probe tab"
+  for i in ${clean_kids[@]+"${clean_kids[@]}"}; do "$ROOT/gh44-omnia/bin/omnia-pane" clean "${addresses[$((i - 1))]}" || die "omnia-pane clean kid $i failed"; done
+  if [[ ${#outline_kids[@]} -gt 0 ]]; then
+    local color outlined=()
+    color="$(node -e 'import(process.argv[1]).then((m) => console.log(m.getOutlineColor(process.argv[2])))' "$DESK_MOD/model/outline.js" "${appearance:-dark}")"
+    for i in "${outline_kids[@]}"; do outlined+=("${addresses[$((i - 1))]}"); done
+    "$ROOT/gh44-omnia/bin/omnia-pane" outline "$color" "${outlined[@]}" || die "omnia-pane outline failed"
+  fi
   if [[ "$split" == true ]]; then
     hc run --json --bg --keep --no-parent --cwd "$ROOT" --name desk-shot-split \
       --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" desk-shot-split > /dev/null

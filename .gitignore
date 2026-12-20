@@ -12,3 +12,6 @@
 .impeccable/
 .opencode/
 PRODUCT.md
+
+# Render check shots (tools/desk-shot.sh)
+.shots/

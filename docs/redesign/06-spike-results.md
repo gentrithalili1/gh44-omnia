@@ -14,6 +14,16 @@ From slice 0.2 (data spikes). Each line names the plan item it changes and the s
 6. **Quiet state uses a screen hash (Q26; slice 1.2).** hc has no output timestamp: `status_ms` moves only when the state word changes. Hash the batched `terminal.read` (`lines: 3`) of working agents every 30 s; a new `report.msg` also counts as output.
 7. **Blocked (red) reads `terminals()` (Q9; slice 1.2).** hc's `error` state is in `terminals()[].status` and `report.state`; `agents()` has no `error`. The `omnia.report` label reaches `terminals()[].labels` within about 120 ms.
 
+From slice 0.1 (render harness and layout spikes):
+
+8. **Render checks run in a second window, at zoom 0.8889 (Q12, §4; every UI slice).** `tools/desk-shot.sh` opens Herdr with its own `HERDR_APP_HOME` on the same herdr-core. That window opens at 1280×820 whatever `window.json` says and has no resize command, so its settings use zoom 0.8889 and it lays out like a 1440×922 window. Shots are 2560×1640 px. Compare with the comp at 1440 wide.
+9. **The scratch window is a Herdr client (§4; 1.1, 8.2).** A real agent it shows that is `done` turns `idle` for every client, the person's window included, and its sounds would double the person's (the harness turns them off). Render scenes run Desk in demo mode, and when an `{agent:"focused"}` block must show a live terminal, the scene first focuses a probe agent (`--do 'agent.focus {"terminal":"tN"}'`).
+10. **A `<mod>.<command>` reaches every shown copy of the mod (Q1; 1.1 `main.js`, `commands.js`).** With one mod in many blocks, each part receives every `gh44-desk.<command>`. The `commands.js` table names one owning part per command; the router in every copy drops commands its part does not own. Copies in an inactive stack child or a hidden node get nothing, so the owner must be a part that is always shown (`tabrow` or `status`).
+11. **Show, hide and resize do not animate (A8, A9; 1.3, 2.4, 7.1).** `layout.toggle|show|hide|resize` apply in one frame and take no duration. Desk uses the planned fallback: the incoming content fades in (opacity 0→1, 180 ms), the width changes at once.
+12. **The conductor writes with `layout.set` (§3.2 C9; 3.1).** `layout.set` applies in about 30 ms (and saves the file); a file write applies in about 107 ms. Both keep terminals and mod copies. A mod copy survives a move to another parent as long as its block keeps its id and props; changed props restart it, so per-member parts keep their own state in `store.js`, not in the instance.
+13. **Bordered islands use `radius`, not `corners` (C7; 1.1 layout).** `corners` is ignored on a container with its own visible border or focus border. The stage island is a column with `radius 8`, `border` and `focus.border` (it clips the terminal to the curve); borderless islands (tiles, right) may use `corners {radii:[8,8,8,8], outside:"chrome"}` or `radius` alike.
+14. **Mod runtime notes (1.1).** Read `props()` inside `init`: its first argument came back without the props in a live window. Write files with `writeTextFile` (`fs/promises` writes did not land in a live window). `herdr-app check` prints no `console.log`.
+
 ---
 
 ## Slice 0.2 · Data spikes (C3, C5, C6, C10)
@@ -139,3 +149,61 @@ Probes and evidence: [spikes/data/](spikes/data/) (README there). Run on 2026-12
   → {"jsonrpc":"2.0","id":3,"method":"terminal.read","params":{"terminal":"t13h","lines":3}}
   ← {"id":3,"jsonrpc":"2.0","result":{"complete":true,"how":"screen","why":"blocked","text":"…"}}
   ```
+
+---
+
+## Slice 0.1 · Render harness and layout spikes (C8, C7, C1, C2, C4, C9)
+
+Probe mod and layouts: [spikes/probe/](spikes/probe/) (README there); shots and one README per check in `spikes/c1`, `c2`, `c4`, `c7`, `c8`, `c9`. Run on 2026-12-20 with Herdr 0.1.21 in a second window (C8 a). The person's window stayed on `gh44-omnia` throughout; its layout, space, tab and focus were the same before and after. Probe agents `desk-probe-1..3` (`spikes/c4/probe-agent.sh`) stood in for real ones on screen.
+
+### C8 render harness · pass (a)
+
+- **Tried:** (a) `open -n -g --env HERDR_APP_HOME=~/.config/herdr-app-desk-shot /Applications/Herdr.app`, then `HERDR_APP_HOME=… herdr-app status|do|shot`. (b) was not run: (a) passed, and (b) switches the person's window.
+- **Result:** the second window starts in 2 to 4 s and shows the same herdr-core spaces and terminals; its layout, selection and agent focus are its own. `herdr-app shot` captures it. A fresh home shows the welcome dialog (`overlay.close` does not close it; `shared.json` `{"frame.welcomed":"skipped"}` before the start skips it) and an "Updated to" toast (copying `update-notes.json` skips it). The window opens at 1280×820 logical (2560×1640 px) whatever `window.json` holds, and accessibility scripting cannot reach it; zoom 0.8889 in its `settings.json` lays it out as 1440×922. It is a client like any other: a `done` agent it shows turns `idle` everywhere (three real agents it showed while the spike ran, t97, t11r and t12g, did).
+- **Evidence:** `spikes/c8/c8-fresh.png` (a run from an empty home, 4.4 s).
+- **Choice:** primary (a), in `tools/desk-shot.sh`. `--live` keeps (b) as written in the plan (switch, shoot, switch back in a trap), untested.
+- **API:**
+
+  ```sh
+  tools/desk-shot.sh [--mod <dir>]... [--layout <file>]... [--do '<command> <json>']... [--wait <s>] <scene>   # → .shots/<scene>.png
+  tools/desk-shot.sh --stop      # close the scratch window
+  DESK_SHOT_HOME=<dir>           # another scratch home
+  ```
+
+  Mods and layouts are copied, not linked, into the scratch home on each run, so the window reloads them. `<mod>.<command>` works in `--do`.
+
+### C7 islands · pass
+
+- **Tried:** `spikes/probe/layouts/desk-probe.json`: root `background chrome`, rows with `gap 8` and `padding [0,8]`, the stage island as a column with `radius 8`, `border {width 1, color border}` and `focus {border {width 1, color accent}}`, the tiles and right islands with `corners {radii:[8,8,8,8], outside:"chrome"}`.
+- **Result:** rounded panels with 8 px gaps on chrome, like `ref-layout-islands.png`. The bordered island clips the `{agent:"focused"}` terminal and the mod header to its curve. `corners` must not be combined with a border on the same container (AGENTS.md: ignored), so `radius` is the way for bordered islands.
+- **Evidence:** `spikes/c7/c7-islands.png`.
+- **Choice:** primary. Change 13.
+
+### C1 clean swap · pass
+
+- **Tried:** `stack #stage-body` with `block #term {agent:"focused"}` and `block #clean {mod}`; 10 swaps by the mod (`run("layout.select", {stack:"stage-body", child})` on `desk-probe.swap`) and 10 by `herdr-app do layout.select` (the dispatcher a key uses). A `layout:desk-probe` section with `desk-probe.swap`, `layout.toggle` and `layout.select` bindings loaded with no `keys.error`; pressing those keys was not automated (no accessibility access to the second window).
+- **Result:** the terminal kept running and showed its full scrollback after every swap; the mod copy in the other child kept its age (one start for all 20 swaps). Copies in the inactive child do not receive `<mod>.<command>`.
+- **Evidence:** `spikes/c1/c1-clean.png`, `spikes/c1/c1-after.png`.
+- **Choice:** primary. `run("layout.select", {stack: "stage-body", child: "term" | "clean" | "diff"})`.
+
+### C2 show, hide, resize · partial (no animation)
+
+- **Tried:** `layout.toggle|show|hide {id}` on `right-isl` and on the `side` stack, `layout.select {stack:"side", child:"rail"}` with `layout.resize {id:"side", px:56}`, `layout.resize {id:"right-isl", px}`, each from the probe's `run()` and from commands. A shot right after a resize (107 ms) to catch an animation.
+- **Result:** all work from both paths and keep the hidden copies alive. None animates: the shot 107 ms after `layout.resize {px:200}` already measures 200 px; the commands take no duration. An unknown id answers `{"error":"no node \"nope\" in the shown layout"}`.
+- **Evidence:** `spikes/c2/c2-right-hidden-run.png`, `c2-side-hidden.png`, `c2-rail.png`.
+- **Choice:** primary for the mechanics; the A8/A9 fallback for motion (change 11).
+- **API:** `run("layout.toggle", {id: "right"})`, `run("layout.select", {stack: "side", child: "rail"})` plus `run("layout.resize", {id: "side", px: 56})`, and back with `child: "sidebar"`, `px: 272`.
+
+### C4 stage member · pass
+
+- **Tried:** a layout with no `{tab:"active"}` block and one `{agent:"focused"}` block; `agent.focus {terminal}` on two paneless probe agents (`hc run --bg`, they report over OSC 7501) and on two real agents with panes in two other spaces.
+- **Result:** the block shows the chosen agent every time, paneless sub-agents included (they are not in `agents()`, per change 2, but `agent.focus` takes them). Focusing an agent that owns a pane also moves this window's selected space, tab and focused pane to it; with no tab block that is invisible, and the person's window does not change (selection is per screen). `focused().agent` reports the shown agent.
+- **Evidence:** `spikes/c4/c4-t13k.png`, `c4-t13m.png`.
+- **Choice:** primary (Q4). Typing into the stage after `agent.focus` was not tested on a real agent; slice 1.2 checks it on a demo or probe agent.
+
+### C9 live rewrite · pass
+
+- **Tried:** `desk-probe-grid.json` with three `{terminal}` blocks and two mod blocks, rewritten 20 times through `writeTextFile` and 20 times through `run("layout.set", {layout})`, each round changing the root `title` and dropping or restoring one terminal cell; apply time measured as the time until `layout().title` showed the new value. Then a mod block moved to another parent (same id and props), and one block's props changed.
+- **Result:** file writes applied in 98 to 113 ms (median 107), `layout.set` in 28 to 32 ms (median 30); `layout.set` also writes the file. Terminals kept running and their scrollback; both mod copies kept their age through all 40 rewrites and the move. The props change started a new copy.
+- **Evidence:** `spikes/c9/c9-before.png`, `c9-after-set.png`, `c9-moved.png`.
+- **Choice:** primary, no fixed-grid fallback needed. The conductor uses `layout.set` (change 12).

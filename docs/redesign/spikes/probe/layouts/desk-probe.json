@@ -1,0 +1,216 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "desk-probe",
+  "theme": {
+    "light": "gh44-light",
+    "dark": "gh44-dark"
+  },
+  "titlebar": "none",
+  "traffic_lights": [
+    16,
+    20
+  ],
+  "background": "chrome",
+  "padding": [
+    0,
+    0
+  ],
+  "children": [
+    {
+      "id": "side",
+      "type": "stack",
+      "size": {
+        "px": 240
+      },
+      "min": 56,
+      "max": 480,
+      "active": "sidebar",
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "block",
+          "content": {
+            "mod": "desk-probe",
+            "props": {
+              "part": "side"
+            }
+          }
+        },
+        {
+          "id": "rail",
+          "type": "block",
+          "content": {
+            "mod": "desk-probe",
+            "props": {
+              "part": "rail"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "ctl",
+          "type": "block",
+          "content": {
+            "mod": "desk-probe",
+            "props": {
+              "part": "ctl"
+            }
+          },
+          "size": {
+            "px": 40
+          },
+          "window_drag": true
+        },
+        {
+          "id": "desk",
+          "type": "row",
+          "gap": 8,
+          "padding": [
+            0,
+            8
+          ],
+          "children": [
+            {
+              "id": "canvas",
+              "type": "column",
+              "gap": 8,
+              "children": [
+                {
+                  "id": "stage-isl",
+                  "type": "column",
+                  "radius": 8,
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "focus": {
+                    "border": {
+                      "width": 1,
+                      "color": "accent"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "stagehead",
+                      "type": "block",
+                      "content": {
+                        "mod": "desk-probe",
+                        "props": {
+                          "part": "stagehead"
+                        }
+                      },
+                      "size": {
+                        "px": 40
+                      }
+                    },
+                    {
+                      "id": "stage-body",
+                      "type": "stack",
+                      "active": "term",
+                      "children": [
+                        {
+                          "id": "term",
+                          "type": "block",
+                          "content": {
+                            "agent": "focused"
+                          }
+                        },
+                        {
+                          "id": "clean",
+                          "type": "block",
+                          "content": {
+                            "mod": "desk-probe",
+                            "props": {
+                              "part": "clean"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "tiles-isl",
+                  "type": "row",
+                  "corners": {
+                    "radii": [
+                      8,
+                      8,
+                      8,
+                      8
+                    ],
+                    "outside": "chrome"
+                  },
+                  "size": {
+                    "px": 120
+                  },
+                  "children": [
+                    {
+                      "id": "tiles",
+                      "type": "block",
+                      "content": {
+                        "mod": "desk-probe",
+                        "props": {
+                          "part": "cell"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "right-isl",
+              "type": "column",
+              "size": {
+                "px": 344
+              },
+              "min": 160,
+              "max": 600,
+              "corners": {
+                "radii": [
+                  8,
+                  8,
+                  8,
+                  8
+                ],
+                "outside": "chrome"
+              },
+              "children": [
+                {
+                  "id": "right",
+                  "type": "block",
+                  "content": {
+                    "mod": "desk-probe",
+                    "props": {
+                      "part": "right"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "content": {
+            "mod": "desk-probe",
+            "props": {
+              "part": "status"
+            }
+          },
+          "size": {
+            "px": 28
+          }
+        }
+      ]
+    }
+  ]
+}

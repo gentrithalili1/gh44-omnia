@@ -2,7 +2,7 @@
 // layers drawn from the art that ships with gh44-desk (ui/icons/crew/, a copy of gh44-agents'
 // icons/omnia Pilot and badge files), so Desk needs no other mod installed. Needs you bobs, blocked
 // shakes, working spins its badge and the lead's glint pulses: crew.js PILOT_MOTION through Herdr's
-// loop and spin. Under reduced motion every layer holds still. Same drawing as lib/agents/crewIcon.js.
+// loop and spin. Under reduced motion every layer holds still. Same drawing as gh44-agents/crewIcon.js.
 import { div, svg } from "gpui-kit";
 import { theme } from "herdr";
 import { getCrewIcon, getCrewColors, getLayerFile } from "../lib/agents/crew.js";

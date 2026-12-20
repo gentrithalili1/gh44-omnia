@@ -25,7 +25,7 @@ import { getTokens, SIZE, SPACE } from "./tokens.js";
 import { getTeam } from "./team.js";
 import { TAB_LAYOUTS, DEFAULT_LAYOUT } from "./tabs.js";
 
-export const CANVAS_ID = "canvas";
+const CANVAS_ID = "canvas";
 export const NODE = {
   canvas: CANVAS_ID,
   stageIsland: "stage-isl",
@@ -38,9 +38,7 @@ export const NODE = {
   empty: "empty",
   right: "right",
 };
-export const STAGE_BODY_CHILDREN = [NODE.term, NODE.clean, NODE.diff];
-export const CANVAS_SHAPES = ["empty", "stage", "focus", "grid", "shell"];
-export const TILE_ORIENTATIONS = ["strip", "column"];
+const STAGE_BODY_CHILDREN = [NODE.term, NODE.clean, NODE.diff];
 
 const MOD = "gh44-desk";
 // The tiles block: the strip's 112px plus the 8px above it, the column's 272px plus the 8px beside it.
@@ -53,11 +51,10 @@ export const TILES_LINK_PX = SPACE.s5;
 const FOCUS_THEME_COLOR = "ansi5";
 // Grid columns (desk.css .canvas[data-layout="grid"]: 360px minimum, so 2 beside the right island
 // and 3 without it in the comp's 1440px window).
-export const GRID_COLUMNS_RIGHT_OPEN = 2;
-export const GRID_COLUMNS_RIGHT_CLOSED = 3;
+const GRID_COLUMNS_RIGHT_OPEN = 2;
+const GRID_COLUMNS_RIGHT_CLOSED = 3;
 // A grid island's node ids: grid-<address>, its head, its stack and the stack's two children.
 export const GRID_PREFIX = "grid-";
-export const GRID_BODY_CHILDREN = ["term", "clean"];
 
 /**
  * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, layout?: string, diff?: unknown }} CanvasTab
@@ -167,7 +164,7 @@ const emptyBlock = ({ isHidden }) => ({
 /** @param {string} member */
 export const getGridIslandId = (member) => `${GRID_PREFIX}${member}`;
 /** @param {string} member */
-export const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
+const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
 
 // A shell tab's terminal on the stage: the real terminal, or in demo mode the comp's output (the
 // demo ids can match real terminals, 06 change 30).

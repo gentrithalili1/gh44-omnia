@@ -147,7 +147,7 @@ const readEdited = async ({ member }) => {
  * @param {{ world: DeskWorld, root: string }} params
  * @returns {Promise<ChangesRead>}
  */
-export const readTeamChanges = async ({ world, root }) => {
+const readTeamChanges = async ({ world, root }) => {
   const team = readTeam({ world, root }).filter((m) => !m.id.includes("/"));
   const folders = readFolders();
   /** @type {ChangesRead} */

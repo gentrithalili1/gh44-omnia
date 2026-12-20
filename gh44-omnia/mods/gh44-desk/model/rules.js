@@ -17,10 +17,10 @@ import { LOCAL_MACHINE } from "./world.js";
 
 // Field names as menus and the editor say them, and the keys a token is typed with.
 export const FIELD = { status: "status", space: "space", lead: "lead", machine: "machine", name: "name" };
-export const TOKEN_FIELD = { is: "status", space: "space", lead: "lead", on: "machine" };
-export const FIELD_TOKEN = { status: "is", space: "space", lead: "lead", machine: "on" };
+const TOKEN_FIELD = { is: "status", space: "space", lead: "lead", on: "machine" };
+const FIELD_TOKEN = { status: "is", space: "space", lead: "lead", machine: "on" };
 export const STATUS_VALUES = ["needs", "blocked", "working", "idle", "done", "unseen"];
-export const STATUS_ALIAS = { "needs-you": "needs", "not-seen": "unseen", new: "unseen" };
+const STATUS_ALIAS = { "needs-you": "needs", "not-seen": "unseen", new: "unseen" };
 // `on:this` and `on:this-computer` name this machine.
 const THIS_MACHINE = ["this", "this-computer"];
 // Quiet agents work without output: a status rule counts them as working (03 §4.5).
@@ -49,7 +49,7 @@ const spaceOf = (world, id) => world.spaces.find((s) => s.id === id) ?? null;
 
 // The machine words a token accepts: "this computer" for the local one.
 /** @param {string} machine */
-export const getMachineName = (machine) => (machine === LOCAL_MACHINE ? RULE_COPY.thisComputer : machine);
+const getMachineName = (machine) => (machine === LOCAL_MACHINE ? RULE_COPY.thisComputer : machine);
 
 // Every machine with a space in this window, in space order (desk.js machinesList).
 /** @param {RuleWorld} world @returns {string[]} */

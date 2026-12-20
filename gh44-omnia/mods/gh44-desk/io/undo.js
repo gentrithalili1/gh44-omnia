@@ -18,7 +18,7 @@ const restoreFileComments = (comments) => {
 };
 
 /** @param {import("../model/toasts.js").UndoAction} action */
-export const runUndo = (action) => {
+const runUndo = (action) => {
   switch (action.kind) {
     case "restoreTab": {
       const tab = /** @type {import("../model/tabs.js").DeskTab} */ (action.tab);

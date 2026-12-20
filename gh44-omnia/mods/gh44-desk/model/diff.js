@@ -20,11 +20,7 @@ import { splitSections } from "./changes.js";
 /** @typedef {import("../lib/review/diff.js").DiffFile} DiffFile */
 /** @typedef {import("../lib/review/diff.js").ChangeBlock} ChangeBlock */
 
-export const ROW_KIND = { hunk: "hunk", add: "add", del: "del", ctx: "ctx" };
-// A file's or a hunk's stage state: all of it staged, some, none.
-export const STAGE_STATE = { staged: "staged", partial: "partial", unstaged: "unstaged" };
-// What a hunk button does.
-export const HUNK_ACTIONS = ["stage", "unstage", "discard"];
+const ROW_KIND = { hunk: "hunk", add: "add", del: "del", ctx: "ctx" };
 // git apply arguments per step (lib/review/blocks.js ApplyAction; the hunk's own reverse has context).
 export const APPLY_ARGS = {
   accept: ["--cached", "--unidiff-zero"],
@@ -247,7 +243,7 @@ export const getHunkSteps = ({ head, staged, unstaged, isTracked, hunk, action }
 // ---------- the head and the copy ----------
 
 /** @param {string} path */
-export const getFileName = (path) => path.split("/").pop() ?? path;
+const getFileName = (path) => path.split("/").pop() ?? path;
 
 // The file Stage button (desk.js data-stage-file): Unstage once staged.
 /** @param {StageState} state */

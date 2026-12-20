@@ -1,5 +1,5 @@
 // The right island (344px; desk.js renderRight): a head with the title, the shown team's lead and
-// ×, over Overview, Changes or Factory for the active tab's team. Overview (slice 5.2, desk.js
+// ×, over Overview or Changes for the active tab's team. Overview (slice 5.2, desk.js
 // overviewHTML) draws model/overview.js from the team's task doc (io/task.js), the lead's child
 // reports and first prompt (io/overview.js); Needs you answers a permission in place. Changes
 // (slice 5.3, desk.js changesHTML) draws the team's files grouped by agent from io/changes.js; a
@@ -36,14 +36,11 @@ import { emptyState } from "./stub.js";
 
 const EMPTY_TEXT = {
   overview: "Open an agent's tab to see its task here.",
-  factory: "Open an agent's tab to see its task here.",
 };
 const BODY_KEY = "right-body";
 // The lead's child reports are read again this often while Overview shows (Q20).
 const REPORTS_MS = 15_000;
 const READING_DOC = "Reading the task doc…";
-const FACTORY_TITLE = "Factory · later";
-const FACTORY_TEXT = "Pipelines of tickets, a stage per ticket and the gates that wait for you. A ticket that runs opens as a team tab like any other, its agents as tiles and its gates as needs-you rows in the sidebar.";
 // desk.css sizes Overview reads that the tokens do not name.
 const PIP_H = 4;
 const PIP_GAP = 3;
@@ -410,12 +407,12 @@ const fileRow = ({ ui, file, group, width }) => {
         .when(Boolean(shown.dir), (el) => el.child(div().flex_shrink(1).min_w(0).truncate().text_color(file.isCurrent ? c.onActive : c.textSubtle).child(shown.dir)))
         .child(div().flex_none().text_color(c.textCode).child(shown.name)))
       .child(h_flex().flex_none().items_center().text_size(tokens.type.xs)
-        .when(file.pending > 0, (el) => el.child(h_flex().items_center().gap(2).mr(tokens.space.s3).text_color(c.action)
+        .when(file.pending > 0, (el) => el.child(h_flex().items_center().gap(tokens.space.s1).mr(tokens.space.s3).text_color(c.action)
           .child(icon({ name: "note", size: tokens.size.iconSm, color: c.action }))
           .child(div().child(String(file.pending)))
           .tooltip(`${notes} not sent`)))
         .child(div().text_color(c.add).child(`+${file.add}`))
-        .child(div().w(4))
+        .child(div().w(tokens.space.s2))
         .child(div().text_color(c.del).child(`−${file.del}`))))
     .tooltip(file.path)
     .on_click(() => openFileDiff({ path: file.path, author: group.agent, worktree: group.worktree })), { ui, id });
@@ -466,8 +463,6 @@ const body = ({ view, ui, kind, root }) => {
       return overviewBody({ view, ui, root });
     case "changes":
       return changesBody({ view, ui, root });
-    case "factory":
-      return [emptyState({ ui, title: FACTORY_TITLE, text: FACTORY_TEXT })];
     default:
       throw new Error(`unknown right island: ${kind}`);
   }

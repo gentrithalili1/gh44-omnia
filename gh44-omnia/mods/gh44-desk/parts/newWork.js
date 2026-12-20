@@ -337,7 +337,7 @@ const picker = ({ view, ui, key, options, value }) => {
     },
     children: [
       div().whitespace_nowrap().child(getOptionLabel({ options, value })),
-      icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }),
+      icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }),
     ],
   });
   if (handle) {
@@ -415,7 +415,7 @@ const body = ({ view, ui, list }) => {
   const nw = stateOf(view);
   const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s6).py(tokens.space.s5);
   if (!nw) {
-    return box.child(div().text_size(tokens.type.md).text_color(c.textSubtle).child(NEW_WORK_COPY.placeholder));
+    return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
   }
   /** @param {number} step @param {any} cx */
   const move = (step, cx) => {
@@ -424,7 +424,7 @@ const body = ({ view, ui, list }) => {
     cx.notify();
   };
   const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).text_color(c.text);
-  const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).text_color(c.textSubtle)
+  const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).text_color(c.textMuted)
     .child(NEW_WORK_COPY.placeholder);
   if (nw.input.value() === "") box.child(placeholder);
   if (list) {
@@ -530,7 +530,7 @@ export const render = ({ view, ui }) => {
       .border_b(1).border_color(c.hairline)
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(NEW_WORK_COPY.title))
       .child(div().flex_1())
-      .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
+      .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
     .child(body({ view, ui, list }))
     .child(sentence({ view, ui }))
     .child(footer({ view, ui }))

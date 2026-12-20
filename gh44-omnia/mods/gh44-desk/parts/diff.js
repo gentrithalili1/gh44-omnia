@@ -479,12 +479,12 @@ export const diffHead = ({ view, ui }) => {
     div().flex_shrink(1).min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).font_weight(500).text_color(c.text).child(d.path),
     ...(isNarrow ? [] : [ctx]),
     div().flex_1().min_w(tokens.space.s3),
-    button({ id: "diffhead-stage", ui, label: getStageLabel(info.stage), size: "sm", tooltip: isStaged ? "Unstage this file" : "Stage this file",
+    button({ id: "diffhead-stage", ui, label: getStageLabel(info.stage), size: "slim", tooltip: isStaged ? "Unstage this file" : "Stage this file",
       onClick: (cx) => {
         cx.stop_propagation();
         toggleFileStage({ diff: d, isStaged });
       } }),
-    button({ id: "diffhead-discard", ui, label: DIFF_COPY.discardFile, variant: "ghost", size: "sm", tooltip: "Throw away this file's changes",
+    button({ id: "diffhead-discard", ui, label: DIFF_COPY.discardFile, variant: "ghost", size: "slim", tooltip: "Discard this file's changes",
       onClick: (cx) => {
         cx.stop_propagation();
         discardFile({ diff: d });

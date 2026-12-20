@@ -16,8 +16,33 @@ import { VIEW_SCENES } from "./viewScenes.js";
 import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
 import { PEEK_SCENES } from "./peekScenes.js";
+import { closeOverlay } from "herdr";
+import { readStore } from "../io/shared.js";
+import { closePeek } from "../io/peek.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
+
+// Slice 7.2: every scene starts from the same slate, so a shot never shows what an earlier scene
+// left open (a dialog, a menu, a peek, a lens, a search). Overlays close; transient keys go back to
+// their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
+// desk-shot's scratch window. Tabs, folds and morphSlow stay (morph-slow is chained before a scene).
+const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
+const SCENE_RESETS = [
+  "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",
+  "toasts", "modes", "lastMode", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",
+  "dropDemo", "viewsDemo", "reviewDemo", "diffDemo", "nwDemo", "seenDemo", "settings",
+];
+
+/** @param {{ writeStore: SceneTools["writeStore"] }} params */
+export const resetScene = ({ writeStore }) => {
+  closePeek();
+  for (const name of SCENE_OVERLAYS) {
+    const open = readStore(name);
+    if (open) closeOverlay(String(open));
+    writeStore({ name, value: null });
+  }
+  for (const name of SCENE_RESETS) writeStore({ name, value: getStoreDefault(name) });
+};
 
 // The default frame: sidebar open, Stage with Overview, the stage on its terminal.
 /** @param {SceneTools} tools */

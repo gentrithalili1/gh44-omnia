@@ -8,7 +8,7 @@
 // ("9 min ago", "Dec 17", "6m") and pass through as they are.
 import { getWaitText, STATE_WORDS } from "./states.js";
 import { readTaskDoc, OWNER_YOU } from "./taskDoc.js";
-import { getPendingAsk } from "./permission.js";
+import { getPendingAsk, getNoteText } from "./permission.js";
 import { MINUTE_MS, HOUR_MS, DAY_MS } from "../lib/omnia/time.js";
 
 // Recent activity shows the newest this many entries.
@@ -124,7 +124,7 @@ export const getNeedsYou = ({ decisions, team, byId, now }) => {
       const wait = getWaitText({ since: m.since, now });
       return {
         key: `member-${m.id}`,
-        q: m.msg || `${m.label} waits for your answer.`,
+        q: getNoteText(m.msg) || `${m.label} waits for your answer.`,
         detail: [m.label, m.reason, wait].filter(Boolean).join(" · "),
         from: { id: m.id, label: m.label },
         canAnswer: canAnswer(m),
@@ -209,7 +209,7 @@ export const getOverview = ({ doc, root, members, now, reports = [], firstPrompt
       title: root.name,
       objective: quoted(firstPrompt),
       note: isTeam ? TEAM_NOTE : SOLO_NOTE,
-      now: { state: root.state, text: root.msg || STATE_WORDS[root.state] || "", who: [STATE_WORDS[root.state], wait].filter(Boolean).join(" · ") },
+      now: { state: root.state, text: getNoteText(root.msg) || STATE_WORDS[root.state] || "", who: [STATE_WORDS[root.state], wait].filter(Boolean).join(" · ") },
       needs: isTeam ? getNeedsYou({ decisions: [], team, byId, now }) : [],
       isTeam,
       planText: isTeam ? TEAM_PLAN_TEXT : SOLO_PLAN_TEXT,

@@ -24,7 +24,7 @@ import { showToast } from "./toasts.js";
 // The dialog: 760 wide (desk.css #nwDlg). Herdr centers a dialog, and the comp puts it 14vh from
 // the top of a 922px window, so the overlay is taller than the panel and the panel sits at its
 // top; the room below holds the / and @ picker. Its own frame, so the whole panel pops (A5).
-export const DIALOG_BOX = { width: 760, height: 664 };
+const DIALOG_BOX = { width: 760, height: 664 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';

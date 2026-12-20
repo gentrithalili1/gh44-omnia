@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   getPendingAsk, getScreenAsk, getTranscriptAsk, getAnswerKey, parseApproveMsg, isPermissionWait,
-  getDemoAsk, getDemoSession, withDemoAnswers, DEFAULT_OPTIONS, DEFAULT_KEYS,
+  getDemoAsk, getDemoSession, withDemoAnswers, DEFAULT_OPTIONS, DEFAULT_KEYS, getNoteText,
 } from "../gh44-omnia/mods/gh44-desk/model/permission.js";
 import {
   getCleanAsk, getScreenQuestion, parseAnswerMsg, isQuestionWait, getDigitAnswer, getInputPlaceholder, getSessionLabel,
@@ -334,4 +334,14 @@ test("demo send: the member works for 1.4 s, then the comp's reply lands and it 
   const done = withDemoAskSession({ entries: DEMO_SHARED.sessions.t42, sends: sends.t42, now: later });
   assert.deepEqual(done.at(-1), { k: "say", text: "Got it. Continuing with that: **Add the 1280px sizes**" });
   assert.equal(getDemoReply("x".repeat(70)), `Got it. Continuing with that: **${"x".repeat(60)}…**`);
+});
+
+test("note text: a question shows without its answer prefix and options, a permission as Tool · arg", () => {
+  assert.equal(getNoteText("answer: Merge two sections of code.md? (Yes · No)"), "Merge two sections of code.md?");
+  assert.equal(getNoteText("answer: Which way?"), "Which way?");
+  assert.equal(getNoteText("approve Bash: python3 readview.py"), "Bash · python3 readview.py");
+  assert.equal(getNoteText("Bash · python3 readview.py"), "Bash · python3 readview.py");
+  assert.equal(getNoteText("  writing bin/omnia-task "), "writing bin/omnia-task");
+  assert.equal(getNoteText(""), null);
+  assert.equal(getNoteText(null), null);
 });

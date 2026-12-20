@@ -10,6 +10,7 @@ import { parseCommand, isOwnCommand } from "./commands.js";
 import { getMotion } from "./model/motion.js";
 import { createPointer, makeUi } from "./ui/kit.js";
 import { readReducedMotion } from "./io/system.js";
+import { readStore, writeStore } from "./io/shared.js";
 
 const UNKNOWN_PART = "unknown";
 // What Herdr sends a focusable mod copy that gets the keyboard (herdr.d.ts nextCommand).
@@ -23,7 +24,8 @@ export default class Desk extends View {
     this.part = typeof p.part === "string" && p.part in PARTS ? p.part : UNKNOWN_PART;
     this.requestedPart = p.part ?? null;
     this.pointer = createPointer();
-    this.motion = getMotion();
+    // Reduce motion as the last copy read it (an overlay's pop starts at init, before its own read).
+    this.motion = getMotion({ isReduced: readStore("reducedMotion") === true });
     // Enter and leave stages of animated pieces (ui/motion.js), by key.
     this.stages = {};
     // init's AsyncContext, for timers a part starts while it renders: a timer started from
@@ -34,10 +36,10 @@ export default class Desk extends View {
       return;
     }
     PARTS[this.part]?.init?.({ view: this, cx });
-    cx.spawn(async (cx) => {
-      if (!(await readReducedMotion())) return;
-      this.motion = getMotion({ isReduced: true });
-      cx.notify();
+    // Every copy reads it again, so a change of the macOS setting reaches Desk at the next open;
+    // the store write re-renders every copy, and render follows it.
+    cx.spawn(async () => {
+      writeStore({ name: "reducedMotion", value: await readReducedMotion() });
     });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -69,6 +71,8 @@ export default class Desk extends View {
   }
 
   render() {
+    const isReduced = !this.isCheck && readStore("reducedMotion") === true;
+    if (this.motion.isReduced !== isReduced) this.motion = getMotion({ isReduced });
     const ui = makeUi({ pointer: this.pointer, motion: this.motion });
     if (this.isCheck) {
       return v_flex().id("check").w(1440).children(Object.entries(PARTS).map(([name, part]) => div().id(`check-${name}`)

@@ -21,7 +21,7 @@ export const DEFAULT_OPTIONS = /** @type {AskOption[]} */ ([
   { key: DEFAULT_KEYS.session, label: "Yes, for this session", choice: "session" },
   { key: DEFAULT_KEYS.deny, label: "No", choice: "deny" },
 ]);
-export const ANSWER_CHOICES = /** @type {AnswerChoice[]} */ (["once", "session", "deny"]);
+const ANSWER_CHOICES = /** @type {AnswerChoice[]} */ (["once", "session", "deny"]);
 
 // hc's report msg for a permission: "approve Bash: touch x", "approve Update: /a/note.txt".
 const APPROVE_MSG = /^approve\s+([^:]+?):\s*([\s\S]*)$/;
@@ -287,6 +287,20 @@ export const parseAnswerMsg = (msg) => {
   const m = ANSWER_MSG.exec(text(msg));
   if (!m || !m[1].trim()) return null;
   return { question: m[1].trim(), labels: (m[2] ?? "").split(MSG_OPTION_GAP).map((l) => l.trim()).filter(Boolean) };
+};
+
+// An agent's words as Desk shows them (sidebar second line, tooltip, tile note, peek, Overview):
+// hc's raw request msg reads as the comp's note. "answer: Merge two sections? (Yes · No)" → "Merge
+// two sections?"; "approve Bash: python3 readview.py" → "Bash · python3 readview.py"; else as is.
+/** @param {string | null | undefined} msg @returns {string | null} */
+export const getNoteText = (msg) => {
+  const raw = text(msg);
+  if (!raw) return null;
+  const answer = parseAnswerMsg(raw);
+  if (answer) return answer.question;
+  const approve = parseApproveMsg(raw);
+  if (approve) return approve.command ? `${approve.tool} · ${approve.command}` : approve.tool;
+  return raw;
 };
 
 /**

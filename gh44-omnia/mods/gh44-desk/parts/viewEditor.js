@@ -42,6 +42,8 @@ const RULES_PX = 28;
 const RULE_FIELD_W = 98;
 const RULE_H = 18;
 const RULE_X_W = 22;
+// desk.css .menu .lbl, as parts/menu.js HEAD_PAD: s3 above, s2 below.
+const MENU_HEAD_PAD = { top: 6, bottom: 4 };
 const RULE_X_ICON = 10;
 const SECTION_DOT = 8;
 // The rule picker and the select's menu (desk.css .menu): 228 wide at least.
@@ -335,18 +337,18 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
       cx.notify();
     })
     .children(entries.map((e, i) => {
-      if (e.kind === "head") return div().id(`${id}-h${i}`).px(tokens.space.s4).pt(6).pb(4).text_size(tokens.type.xs).text_color(c.textMuted).child(e.label);
+      if (e.kind === "head") return div().id(`${id}-h${i}`).px(tokens.space.s4).pt(MENU_HEAD_PAD.top).pb(MENU_HEAD_PAD.bottom).text_size(tokens.type.xs).text_color(c.textMuted).child(e.label);
       const itemId = `${id}-${e.key}`;
       const isLit = i === lit || isHovered({ ui, id: itemId });
       const pre = e.pre ?? null;
       /** @returns {any} */
       const lead = () => {
-        if (!pre) return icon({ name: e.icon ?? "right", size: tokens.size.icon, color: e.isChecked ? c.action : c.textSubtle });
+        if (!pre) return icon({ name: e.icon ?? "right", size: tokens.size.icon, color: e.isChecked ? c.action : c.textMuted });
         switch (pre.kind) {
           case "glyph":
             return glyph({ id: `${itemId}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" });
           case "spaceDot":
-            return dot({ color: pre.hue ? getSpaceColors({ hue: pre.hue, appearance: tokens.appearance }).color : c.textSubtle, size: SECTION_DOT });
+            return dot({ color: pre.hue ? getSpaceColors({ hue: pre.hue, appearance: tokens.appearance }).color : c.textMuted, size: SECTION_DOT });
           case "unseenDot":
             return dot({ color: c.action, size: tokens.size.dotBadge });
           default:
@@ -358,7 +360,7 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
         .child(h_flex().relative().size_full().items_center().gap(tokens.space.s4).px(tokens.space.s4)
           .child(div().flex_none().size(tokens.size.icon).flex().items_center().justify_center().child(lead()))
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.text).when(e.isChecked === true, (/** @type {any} */ b) => b.font_weight(600)).child(e.label))
-          .when(Boolean(e.kbd), (/** @type {any} */ b) => b.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: e.kbd })))))
+          .when(Boolean(e.kbd), (/** @type {any} */ b) => b.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: e.kbd, color: c.textMuted })))))
         .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(e, cx)), { ui, id: itemId });
     }));
 };
@@ -366,7 +368,7 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
 // ── Pieces ──
 
 /** @param {{ ui: Ui, text: string }} params */
-const label = ({ ui, text }) => div().mb(ui.tokens.space.s2).text_size(ui.tokens.type.xs).text_color(ui.c.textSubtle).child(text);
+const label = ({ ui, text }) => div().mb(ui.tokens.space.s2).text_size(ui.tokens.type.xs).text_color(ui.c.textMuted).child(text);
 
 // A text field (desk.css .b-dlg input): the field look around an Input; the placeholder paints in
 // the text color (06 change 57), so an empty field draws in fg-subtle.
@@ -376,8 +378,8 @@ const textField = ({ view, ui, key, id, width = null, fallback = "" }) => {
   const input = ve?.inputs[key] ?? null;
   const value = input ? String(input.value()) : fallback;
   const child = input
-    ? Input.new(input).flex_1().min_w(0).text_size(ui.tokens.type.sm).text_color(value ? ui.c.text : ui.c.textSubtle)
-    : div().flex_1().min_w(0).truncate().text_color(value ? ui.c.text : ui.c.textSubtle).child(value);
+    ? Input.new(input).flex_1().min_w(0).text_size(ui.tokens.type.sm).text_color(value ? ui.c.text : ui.c.textMuted)
+    : div().flex_1().min_w(0).truncate().text_color(value ? ui.c.text : ui.c.textMuted).child(value);
   const el = field({ id, ui, width, isFocused: ve?.focusKey === key, onClick: () => input?.focus(), children: [child] });
   return width === null ? el.flex_1().min_w(0) : el;
 };
@@ -392,8 +394,9 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
   const isXHot = isHovered({ ui, id: `${id}-x` });
   const close = trackHover(div().id(`${id}-x`).relative().flex_none().w(RULE_X_W).h_full().flex().items_center().justify_center().rounded_r(radius).cursor_pointer()
     .child(hoverLayer({ id: `${id}-x-hover`, ui, isOn: isXHot, color: c.actionTint, radius }))
-    .child(icon({ name: "x", size: RULE_X_ICON, color: isXHot ? c.text : c.textSubtle }))
+    .child(icon({ name: "x", size: RULE_X_ICON, color: isXHot ? c.text : c.textMuted }))
     .accessibility_label(VIEW_COPY.removeRule(ruleText({ rule, world })))
+    .tooltip(VIEW_COPY.removeRule(ruleText({ rule, world })))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleRemoveRule({ view, sectionId, index, cx })), { ui, id: `${id}-x` });
   const chip = h_flex().id(id).flex_none().h(tokens.size.ctlHSm).pl(tokens.space.s2).gap(tokens.space.s1).items_center().rounded(radius)
     .bg(c.actionSubtle).text_size(tokens.type.xs).text_color(c.text);
@@ -405,7 +408,7 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
       .child(div().flex_none().px(tokens.space.s2).text_color(c.textMuted).whitespace_nowrap().child(VIEW_COPY.nameContains))
       .child(div().id(`${id}-in`).flex_none().w(RULE_FIELD_W).h(RULE_H).px(tokens.space.s2).flex().items_center().rounded(radius).bg(c.island).border(1)
         .border_color(stateOf(view)?.focusKey === key ? c.focusLine : c.hairline).accessibility_label(VIEW_COPY.nameContainsLabel)
-        .child(input ? Input.new(input).flex_1().min_w(0).text_size(tokens.type.xs).text_color(value ? c.text : c.textSubtle) : div().child(value)))
+        .child(input ? Input.new(input).flex_1().min_w(0).text_size(tokens.type.xs).text_color(value ? c.text : c.textMuted) : div().child(value)))
       .child(close);
   }
   const opId = `${id}-op`;
@@ -475,7 +478,7 @@ const restRow = ({ view, ui }) => {
       ve.restIndex = Math.max(0, options.findIndex((o) => o.value === value));
       cx.notify();
     },
-    children: [div().whitespace_nowrap().child(options.find((o) => o.value === value)?.label ?? ""), icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle })],
+    children: [div().whitespace_nowrap().child(options.find((o) => o.value === value)?.label ?? ""), icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted })],
   });
   const entries = options.map((o) => ({ kind: "item", key: o.value, label: o.label, icon: o.value === value ? "check" : "", isChecked: o.value === value, action: { kind: "rest", rest: o.value } }));
   const select = Popup.new("ve-rest-popup", trigger).anchor("top_right")
@@ -501,7 +504,7 @@ const panel = ({ view, ui, ve }) => {
     .border_b(1).border_color(c.hairline)
     .child(div().flex_none().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(draft.isNew ? VIEW_COPY.newTitle : VIEW_COPY.editTitle))
     .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.textMuted).child(VIEW_COPY.sub))
-    .child(iconButton({ id: "ve-close", ui, iconName: "x", size: "sm", tooltip: `${VIEW_COPY.cancel}  esc`, onClick: () => closeDialog(ve) }).accessibility_label("Close"));
+    .child(iconButton({ id: "ve-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => closeDialog(ve) }).accessibility_label("Close"));
   const body = v_flex().id("ve-body").w_full().p(tokens.space.s6).gap(tokens.space.s5)
     .child(v_flex().w_full().child(label({ ui, text: VIEW_COPY.name })).child(h_flex().w_full().child(textField({ view, ui, key: "name", id: "ve-name", fallback: draft.name }))))
     .child(v_flex().w_full().child(label({ ui, text: VIEW_COPY.sections }))
@@ -509,7 +512,7 @@ const panel = ({ view, ui, ve }) => {
         .children(order.flatMap(({ section, depth }) => sectionLine({ view, ui, section, depth })))))
     .child(h_flex().child(button({ id: "ve-add", ui, label: VIEW_COPY.addSection, iconName: "plus", onClick: (cx) => handleAddSection({ view, cx }) })))
     .child(restRow({ view, ui }))
-    .child(div().w_full().text_size(tokens.type.xs).line_height(1.5).text_color(c.textSubtle).child(VIEW_COPY.note));
+    .child(div().w_full().text_size(tokens.type.xs).line_height(1.5).text_color(c.textMuted).child(VIEW_COPY.note));
   const foot = h_flex().id("ve-foot").flex_none().w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
     .border_t(1).border_color(c.hairline)
     .when(!draft.isNew, (/** @type {any} */ el) => el.child(button({ id: "ve-delete", ui, label: VIEW_COPY.deleteView, variant: "ghost", onClick: () => handleDelete({ view }) })))

@@ -147,7 +147,7 @@ export const ROLES = {
   onActive: { dark: { from: "fgMuted" }, light: { from: "fg" } },
 };
 
-export const FONT = { mono: "Lilex", sans: "IBM Plex Sans" };
+const FONT = { mono: "Lilex", sans: "IBM Plex Sans" };
 
 // px (base.css): --o-xs .. --o-lg
 export const TYPE = { xs: 11, sm: 12, base: 13, md: 15, lg: 18 };

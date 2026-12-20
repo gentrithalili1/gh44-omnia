@@ -15,11 +15,11 @@ import { isDemo } from "./live.js";
 
 // The demo answers given so far ({ address: { choice, at } }).
 /** @returns {import("../model/permission.js").DemoAnswers} */
-export const readDemoAnswers = () => /** @type {any} */ (readStore("answerDemo")) ?? {};
+const readDemoAnswers = () => /** @type {any} */ (readStore("answerDemo")) ?? {};
 
 // Questions asked and answered in demo mode (slice 4.2): { address: { at, answer? } }.
 /** @returns {import("../model/permission.js").DemoQuestions} */
-export const readDemoQuestions = () => /** @type {any} */ (readStore("questionDemo")) ?? {};
+const readDemoQuestions = () => /** @type {any} */ (readStore("questionDemo")) ?? {};
 
 // Messages sent from clean mode in demo mode (slice 4.2): { address: [{ text, at }] }.
 /** @returns {import("../model/permission.js").DemoSends} */

@@ -32,7 +32,7 @@ import { getSelectedRoots, getMoveView } from "../model/views.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
-export const RESUME_TEXT = "Continue where you left off.";
+const RESUME_TEXT = "Continue where you left off.";
 // A Restart waits this long after ctrl+c before it types the command again.
 const RESTART_PAUSE_MS = 600;
 // A close's Undo waits for hc to list the closed agents as finished: this often, this many times.
@@ -174,7 +174,7 @@ const firstLine = (error) => String(error instanceof Error ? error.message : err
 // ── Running one ──
 
 /** @param {{ action: MenuAction, cx: any }} params */
-export const runRowAction = async ({ action, cx }) => {
+const runRowAction = async ({ action, cx }) => {
   switch (action.kind) {
     case "open":
       putOnStage({ id: String(action.id) });

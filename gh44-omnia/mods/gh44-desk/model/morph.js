@@ -20,8 +20,6 @@ import { SIZE } from "./tokens.js";
 /** @typedef {Region & { ghost: GhostKind, from: Box, to: Box }} Ghost */
 /** @typedef {{ ghosts: Ghost[], at: number, duration: number }} Flight */
 
-export const REGION_KINDS = ["member", "diff", "shell"];
-export const GHOST_KINDS = ["enter", "exit", "move"];
 // The diff island's name (desk.js view-transition-name: v-diff).
 export const DIFF_REGION = "diff";
 const SHELL_PREFIX = "shell:";

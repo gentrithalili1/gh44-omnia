@@ -290,6 +290,21 @@ From slice 7.1 (morph and layout motion):
 185. **Right island and rail (A8, A9, change 11).** The rail's fade is 2.4's; the right island's content fade is 1.3's. New: the tiles fade in over 180 ms when the right island moves them between the strip and the column (`parts/tiles.js followOrientation`), as the comp's grid columns settle.
 186. **Render check (`~/.config/herdr-app-desk-shot-71`).** The scene `morph-slow` (`parts/canvasScenes.js`, store key `morphSlow` = `{factor, at}`, rule 5 append) plays the next morphs 20 times slower for one minute (`getMorphSlowFactor`); `tools/desk-shot.sh --do gh44-desk.scene:morph-slow --do gh44-desk.stage:t43 --wait 4 stage-strip` with forced `herdr-app shot`s every 0.1 s (change 174) showed 2 · clean-view growing from its tile to the stage while the lead shrank into its tile, and `--do gh44-desk.tab2 … tabs` the old tab's heads crossfading into State tokens'. Not seen (screen locked): the real 260 ms timing, the first frames before the ghost paints, and a click during a flight. Morning check, unlocked: click a tile, ⌘1/⌘2, ⌘⇧L, open and close a diff, and see each fly or crossfade once with no flicker left behind.
 
+From slice 7.2 (polish audit):
+
+187. **An agent's words read clean everywhere (7.2 note).** hc's raw request msg ("answer: Merge two sections? (Yes · No)", "approve Bash: python3 readview.py") showed as is in the sidebar's second line, row tooltips, tile notes, the peek and Overview. `model/permission.js getNoteText(msg)` gives the comp's note ("Merge two sections?", "Bash · python3 readview.py"), else the msg as is; `model/sidebar.js`, `tiles.js` (and through it `peek.js`) and `overview.js` call it. Member `msg` stays raw, since `getCleanAsk` reads the options from it.
+188. **Reduce motion is shared, so an overlay never pops before its own read (A19).** Each copy read macOS Reduce motion about 15 ms after `init`, and overlays (menu, peek, New work, Settings, view editor) start their 180 ms pop in `init`, so a pop could play with the setting on. New store key `reducedMotion` (rule 5 append): `main.js` starts every copy with the last read, each copy reads again and writes it, and `render` follows the store. Every animation site was checked gated (transition, spring, loop, spin, ghost, toast, switch, crew).
+189. **Esc closes one layer in the comp's order inside the sidebar too.** The tree, the search field, the rename field and the view-name field closed their own layer while a peek stayed open; each now closes the peek first (`closePeek`), as desk.js does (menu, peek, rename, view naming, search, selection, composer, diff). Dialogs and menus keep their own esc.
+190. **Light contrast follows desk.css:33-34 (round 3 row 4).** fg-subtle reads as fg-muted in dialogs (New work placeholder, view editor labels, note, placeholders, rule ×, select chevrons, dialog ×), menus (icons, kbd) and on hovered rows (group and space counts, `↓n`, the section sub, the agent second line, New work's kbd); the current or selected row draws counts, `↓n`, the second line, the space chip and port chips in on-active. No text uses fg-faint (the last use was the dead `stubLabel`).
+191. **Kit additions (rule 5, small).** `button` size `slim` (24 high, the sm text and 12 px padding kept: desk.css `.isl-head .btn`, `.peek .p-act .btn`, `.b-toast .btn`) for the diff head's Stage and Discard file, the peek's three buttons and the toast's Undo; a button's kbd is fg-muted, a primary's on-solid at 0.8; `iconButton` `iconSize` (the tab row's + is 14 in its 28 box, desk.css:333) and `idleColor`; `tag` `color`; `dot` and `spaceTile` sizes through tokens.
+192. **Factory is gone, not a placeholder (round 3 row 13; comp desk.js:682).** The comp has no Factory tab and no panel; `RIGHT_KINDS` loses `factory`, its island text and the `factory` scene go. F84 stays covered by Settings, which never listed it.
+193. **`lib/agents/crewIcon.js` is no longer copied (6.2 note).** Desk draws the astronauts with `ui/crew.js` from its own `ui/icons/crew` art; the copy was imported by nothing and pointed at gh44-agents' icon files. `tools/sync-shared.mjs DESK_COPIES` drops it; `desk-lib-copies.test.js` passes. Plan 05 §3.1 and 6.2's line about `lib/agents/crewIcon.js` are out of date on this point.
+194. **Scenes start from one slate.** A shot could show what an earlier scene left open in the scratch window (the frame scene showed the view editor and the This week lens). `parts/scenes.js resetScene` closes the peek and the New work, Settings, menu and view editor overlays, and resets the transient store keys (lens, side, search, selection, quick view, naming, rename, drag, highlight, composer, toasts, modes, the last mode, settings and the demo answer keys) before each scene: the first full re-shoot showed the `astronauts` scene's icons in every later shot. Tabs, folds and `morphSlow` stay, so `morph-slow` still chains before a scene. Scenes run only in desk-shot's scratch window, so the person's settings are never reset. Still, in one long-lived scratch window a menu popup from an early scene survived into later shots and one `-light` scene came out dark (cause not pinned down; likely the mod sync each shot restarts the copy that opened the popup). For a full pass run `tools/desk-shot.sh --stop` before each scene: a fresh window costs nothing extra (about 5 s a shot either way).
+195. **Dead code.** Deleted, imported by nothing: `CANVAS_SHAPES`, `TILE_ORIENTATIONS`, `GRID_BODY_CHILDREN` (deskLayout), `STAGE_STATE`, `HUNK_ACTIONS` (diff), `REGION_KINDS`, `GHOST_KINDS` (morph), `DECISION_STATES` (taskDoc), `listTerminals` (io/hc), `stubLabel`, the duplicate `sel` entry in `store.js` (the later one won), the Factory branch. Un-exported, used only in their own file: 55 names across model/, io/ and parts/, each checked against the mod, tests/, tools/ and bin/omnia-task.
+196. **Copy.** Every comp string the mod shows is verbatim (344 pieces checked; typography equal). Changed: tile fallback notes ("Working, no output for a while", "Blocked" instead of "Stopped" for a blocked member with no words), a closed grid member's head "closed" (the comp's tab fallback), the view editor's × tooltip "Close  esc" (was "Cancel"), "Discard this file's changes" (was "Throw away …"), tooltips on the search chip × and the rule chip × (they had only a label). Desk-only copy for states the comp has no data for (loading, errors, sign-in and question menus, remote starts, stop the team) is kept; each is listed in the Audit below.
+197. **Left as is, on purpose.** Icon buttons are pointer and key-binding controls, not Tab stops (Tab reaches the tree, the search, the diff lines, the clean ask block, the clean input and every dialog control); deeper keyboard reach is the project's a11y item. The chevron is about 25% thinner than toolbar icons, as in the comp. The drag hint stays fg-subtle on surface (4.18:1 in light), as the comp has it. The ghost's late fade is ease-in on purpose (the comp's crossfade). The toast rises 6 px as desk.css:670 does; plan A6's 10 px is the plan's slip.
+198. **`herdr-app check` ran out of its time budget again under load (change 159).** With the scratch window shooting and Spotlight indexing the new shots (one process at 88% CPU), the check said "interrupted" in a different builder each run, and HEAD's mod failed the same way (1 pass in 4). With 7.2's changes it passed 2 runs in 5 and every run while the machine was idle (0.5 s). Morning check: run it once on an idle machine.
+
 ## Slice 0.2 · Data spikes (C3, C5, C6, C10)
 
 Probes and evidence: [spikes/data/](spikes/data/) (README there). Run on 2026-12-20 against hc 0.1.23, Claude Code 2.1.353, on the live window (layout `gh44-omnia`), with a probe mod opened as an overlay for about 20 s per run and then removed.
@@ -540,3 +555,122 @@ Driven by commands with durations multiplied for the shots (`slow:<factor>`), so
   // Exit: state "from" again → cx.timer.after(ms, (cx) => { unmount; cx.notify(); })
   svg("mods/gh44-desk/ui/icons/arc.svg").spin(1100)
   ```
+
+## Audit · slice 7.2
+
+The feature map (05 §9) checked row by row against the comp, the code and the re-shot scenes (`.shots/<scene>.png`, all scenes dark and light, compared with the comp at 1440). **Works** = built and seen in a scene or covered by tests; **fallback** = works through a planned fallback (the change named); **unseen** = built, needs the unlocked morning check (screen locked overnight). No row is a gap.
+
+### Window and system
+
+- [x] F1 Full-window layout, sizes and gaps · works (1.1; `frame`)
+- [x] F2 Islands on chrome, active island lavender border · works (1.1 C7, 3.1; `frame`, `grid-2`)
+- [x] F3 Brand mark, window drag on sidebar top and tab row · works (1.1; `frame`)
+- [x] F4 One size system and states · works (7.2: rows 28, heads 40, controls 28/24 with the new `slim` button, icons 16/14/12, contrast remaps of change 190; focus rings inside items through `ringLayer`, the clean ask block now too)
+- [x] F5 GH44 dark and light tokens, state colors · works (1.1; palette checked against gh44.css, 76 values; every `*-light` scene)
+- [x] F6 Plain glyphs · works (1.1; `sidebar-status`)
+- [x] F7 Demo world · works (1.2; every scene)
+- [x] F8 Label contract and team model · works (1.2; desk-team tests)
+
+### Sidebar
+
+- [x] F9 Sections or Merged switch, kept, in Settings · works (2.3, 6.2; `sidebar-merged`, `settings-sidebar`)
+- [x] F10 Collapse, ⌘B, 56px rail · fallback for motion (change 11: instant width, 180 ms fade); `rail`
+- [x] F11 Search field, ⌘K hint, funnel · works (2.7; `search-text`, `search-filter-menu`)
+- [x] F12 New work button, ⌘⇧N · works (6.1; `frame`, `new-work`)
+- [x] F13 Spaces section, machines · works (2.1; `sidebar-spaces-open`)
+- [x] F14 Space rows: tile, urgent state, ↓n, count after the name · works (2.1, round 3 row 7; `sidebar-spaces-open`)
+- [x] F15 Worktrees under a space · works (2.1; `sidebar-spaces-open`)
+- [x] F16 Agents · <view> header with the view menu · works (2.1, 2.8; `lens-menu`)
+- [x] F17 By space groups · works (2.1; `sidebar-sections`)
+- [x] F18 Teams, numbered children, 18px indent · works (2.1; `sidebar-sections`)
+- [x] F19 Agent row: glyph, name, wait time, space chip, ⋯, tooltip · works (2.1; `sidebar-status`)
+- [x] F20 Needs-you second line, clean question and request text · works (2.1, 7.2 change 187; `sidebar-sections`)
+- [x] F21 Group urgent-state rule on groups, Spaces rows, rail tiles · works (2.1, 2.4; `sidebar-sections`, `rail`)
+- [x] F22 Open teams marked, stage member current · works (2.1; `first-path`)
+- [x] F23 Terminals · By space with port chips · works (2.1; `frame`)
+- [x] F24 Recently closed, reopen with `claude --resume` · works (2.1; `sidebar-spaces-open`, `menu-closed`)
+- [x] F25 Pinned group on top · works (2.1, 2.5; desk-sidebar tests)
+- [x] F26 By status groups · works (2.2; `sidebar-status`)
+- [x] F27 Not-seen dot, cleared on stage, setting · works (2.2, 6.2; `sidebar-sections`, `settings-sidebar`)
+- [x] F28 Merged tree · works (2.3; `sidebar-merged`)
+- [x] F29 Row menu · works (2.5, 2.8, 2.10, 6.1; `menu-row`, `menu-lead`)
+- [x] F30 Terminal menu · works (2.5, 3.6; desk-menus tests)
+- [x] F31 Group menu · works (2.5, 2.8, 2.10, 6.1; `menu-group`, `section-menu`)
+- [x] F32 Right-click, ⇧F10, ContextMenu, menu keys, esc · works (2.5, 2.6; `tree-menu`); real pointer unseen
+- [x] F33 Inline rename, toast with Undo · works (2.5; `rename`, `menu-renamed`)
+- [x] F34 Close and Stop with Undo · works (2.5; `menu-closed`)
+- [x] F35 Keyboard tree · works (2.6; `tree-focus`, `tree-focus-head`; desk-tree-nav tests); real keys unseen
+- [x] F36 ⌥↑ ⌥↓ moves a team a section · works (2.6, 2.8; desk tests); real keys unseen
+- [x] F37 Multi-select and its bar, esc · works (2.6, 2.8; `multi-select`, `multi-select-merged`)
+- [x] F38 Search in place, Start "…" as new work, ↵, esc · works (2.7; `search-text`, `search-unknown`)
+- [x] F39 Filter tokens, chips, ⌫, hint, funnel picker · works (2.7, change 146: chips beside the field; `search-tokens`, `search-filter-values`)
+- [x] F40 "n agents match" and Save as view · works (2.10; `save-as-view`, `save-as-view-named`)
+- [x] F41 Lens menu with ⌥1 … · works (2.8; `lens-menu`)
+- [x] F42 Custom view tree · works (2.8; `view-week`, `view-unsorted`)
+- [x] F43 Rules and claims · works (2.8; desk-rules tests)
+- [x] F44 View editor · works (2.8, change 157; `view-editor`, `view-editor-new`, `view-editor-name-rule`)
+- [x] F45 Views in `omnia.views`, labels, seed · works (2.8; CAS tested with a fake rpc); live doc unseen
+- [x] F46 Quick view with Keep and Discard · works (2.10; `quick-view`, `quick-view-kept`, `quick-view-space`)
+- [x] F47 Drop on the Agents header makes a view · works (2.10; `newview-drop`, `drag-newview`)
+- [x] F48 Drag and drop table · works in the sidebar (2.9; `drag-*` scenes); tab-row drop on the documented window events, C12 unseen (change 16)
+- [x] F49 Peek on hover, Allow, Deny, Open, setting · works (2.11, change 176: a window overlay; `peek`, `peek-allowed`, `peek-idle`); real pointer timing unseen
+
+### Tab row, canvas, status
+
+- [x] F50 One tab per team, ×, ⌘1–⌘9, reorder · works (1.3, 2.9; `tabs`, `drag-tab`)
+- [x] F51 Shell tab · works (3.6; `shell-tab`, `shell-tab-watch`, `shell-tab-closed`)
+- [x] F52 + New work in the tab row (14px icon) · works (1.3, 6.1, 7.2; `tabs`)
+- [x] F53 Layout buttons, disabled without a team · works (1.3, 3.2; `empty-desk`, `grid-2`)
+- [x] F54 Overview, Changes icon tabs with dot or count, Settings · works (1.3, 5.2, 5.3, 6.2; `tabs`); Factory hidden (change 192)
+- [x] F55 Empty desk · works (1.3; `empty-desk`)
+- [x] F56 Stage head · works (1.2, 3.1, 4.1; `stage-strip`, `stage-child`)
+- [x] F57 Stage is the native terminal · works (1.2); paneless sub-agents fall back to a `{terminal}` block (Q4)
+- [x] F58 Tiles: header, note, 10 lines, borders, click to stage · works (3.1; `stage-strip`, `stage-column`); live tails unseen
+- [x] F59 Stage layout strip and column · works (3.1; `stage-strip`, `stage-column`)
+- [x] F60 Grid layout, 2 or 3 columns · works (3.2, C9 fallback: Grid written as a file; `grid-2`, `grid-3`)
+- [x] F61 Focus layout, ⤢, ⌘⇧L, per tab, default · works (3.2, 6.2; `focus`)
+- [x] F62 Lead mark on stage head, grid head, tile note · works (3.1, 3.2; `stage-strip`, `grid-2`)
+- [x] F63 Guide lines · works (3.4; `guides-strip`, `guides-column`)
+- [x] F64 Owner highlight · works (3.4, 5.2, 5.3; `owner-hl`, `owner-hl-column`, `owner-hl-stage`)
+- [x] F65 ⌥←→, ⌥↑↓, ⌘⇧A · works (3.3; desk-nav tests); real keys unseen
+- [x] F66 Allow once and Deny on a tile · works (3.5; `tile-permission`, `tile-permission-allowed`, `tile-permission-denied`)
+- [x] F67 Tile-to-stage and layout morph · works (7.1, ghost tween; `morph-slow`); real 260 ms timing unseen
+- [x] F68 Status bar · works (1.3; `frame`)
+- [x] F69 Toast with Undo, ⌘Z, bottom-left · works (1.3, round 3 row 12; `toast-undo`)
+
+### Clean mode
+
+- [x] F70 Prompt band, reply, inline code, report line, working line · works (4.1, change 127: Desk draws the markdown; `clean`, `clean-lead`)
+- [x] F71 ⌘\ and the seg toggle, start mode, scroll per agent · works (4.1, 6.2, change 128: scroll kept while the part lives)
+- [x] F72 Hide child reports · works (4.1, 6.2; `settings-desk`)
+- [x] F73 Input line, `hc send` · works (4.2; `clean-sent`)
+- [x] F74 Permission block, digits answer, focus ring · works (4.2, 7.2; `clean-permission`, `clean-answered`)
+- [x] F75 Question menus as buttons; auth or unknown → terminal · works (4.2; `clean-question`)
+
+### Right island
+
+- [x] F76 Head with title, team, × · works (1.3; `overview`)
+- [x] F77 Overview sections · works (5.2; `overview`, `overview-blocked`)
+- [x] F78 Solo Overview with "Want a plan here?" · works (5.2; `overview-solo`)
+- [x] F79 Task doc, `omnia-task`, lead brief line · works (5.1; desk-task-doc and omnia-task tests)
+- [x] F80 Changes list, pending counts, empty states · works (5.3, round 3 row 10; `changes`, `changes-empty`)
+- [x] F81 Diff on the stage, line numbers, esc · works (5.4; `diff-stage`)
+- [x] F82 Per-hunk stage and discard with Undo · works (5.4; desk-diff tests)
+- [x] F83 Review comments, Discard comments with Undo, one message · works (5.5; `review-comments`)
+- [x] F84 Factory placeholder · changed: hidden everywhere, as the comp after round 3 (change 192)
+
+### Dialogs and settings
+
+- [x] F85 New work dialog · works (6.1; `new-work`, `new-work-child`)
+- [x] F86 `/` and `@` pickers · works (6.1; desk-new-work tests)
+- [x] F87 Start with `omnia-work` or `omnia-child` · works (6.1; `new-work-started-agent`, `new-work-started-child`)
+- [x] F88 Settings sections and rows · works (6.2; `settings-*`)
+- [x] F89 Theme switch, astronaut icons · works (6.2; `settings-appearance`, `astronauts`; art from Desk's own copy, change 193)
+- [x] F90 Open at start, closing a lead's tab, New work defaults · works (6.2; `settings-stop-team`)
+- [x] F91 Keyboard model in the key sections · works (each slice; `layouts/gh44-desk.keys.json`, `settings-keyboard`)
+- [x] F92 esc closes one layer · works (each slice, 7.2 change 189: peek before rename, naming, search and selection)
+- [x] F93 Reduced motion · works (1.1, 7.1, 7.2 change 188: shared, every animation site gated)
+
+**Desk-only copy kept** (states the comp has no data for): loading lines ("Reading the task doc…", "Reading the team's changes…", "Reading the transcript of …"), "Could not …" errors with their reason, clean mode's sign-in and question-menu waits, the stop-the-team confirm, remote and tab.new start toasts, "Other spaces", Overview's lead-without-a-plan note, the diff's binary and long-file lines.
+
+**Morning check (unlocked, about 15 min):** a real pointer on peek, drag to the tab row (C12), the morph timing, ⇧F10 and type-ahead in the tree, typing in the search, rename and view-name fields with esc, and a live team's tile tails.

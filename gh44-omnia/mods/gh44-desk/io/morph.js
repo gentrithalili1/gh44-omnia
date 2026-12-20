@@ -19,7 +19,7 @@ const MOD = "gh44-desk";
 
 // The window's size in layout units (window points / zoom, spike C11), or null outside render.
 /** @returns {Size | null} */
-export const readWindowSize = () => {
+const readWindowSize = () => {
   if (checking() || typeof window === "undefined") return null;
   const size = window.viewport_size();
   const zoom = Number(settings()?.zoom ?? 1) || 1;

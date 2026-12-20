@@ -192,7 +192,7 @@ const selectControl = ({ view, ui, row, options, value, stop }) => {
     },
     children: [
       div().whitespace_nowrap().child(label),
-      icon({ name: "down", size: tokens.size.iconSm, color: c.textSubtle }),
+      icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }),
     ],
   });
   if (handle) {
@@ -343,7 +343,7 @@ const section = ({ view, ui, tab }) => {
 const head = ({ view, ui, title, note = null, closeTip }) => {
   const { tokens, c } = ui;
   const set = stateOf(view);
-  let close = iconButton({ id: "set-close", ui, iconName: "x", size: "sm", tooltip: `${closeTip}  esc`, isFocused: Boolean(set?.handles.close?.is_focused()), onClick: () => closeDialog(set) });
+  let close = iconButton({ id: "set-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: `${closeTip}  esc`, isFocused: Boolean(set?.handles.close?.is_focused()), onClick: () => closeDialog(set) });
   if (set) {
     close = close.track_focus(set.handles.close).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (e.key !== "enter" && e.key !== "space") return;

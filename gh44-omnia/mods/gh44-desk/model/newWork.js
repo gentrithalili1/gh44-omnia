@@ -28,8 +28,8 @@ export const NEW_WORK_COPY = {
   lead: "a lead",
 };
 
-export const NW_TYPES = ["agent", "lead", "child"];
-export const NW_CHECKOUTS = ["new", "current"];
+const NW_TYPES = ["agent", "lead", "child"];
+const NW_CHECKOUTS = ["new", "current"];
 // Labels Desk puts on an agent it starts: the start's nonce (how Desk finds it, Q25) and its name
 // (team.js reads omnia.name first, so the tab is named from the prompt at once).
 export const START_LABEL = "omnia.start";
@@ -38,9 +38,9 @@ export const ROLE_LABEL = "omnia.role";
 export const LEAD_ROLE = "lead";
 // Recent sentences kept, and how many chips the footer shows (the comp shows two).
 export const RECENT_MAX = 5;
-export const RECENT_SHOWN = 2;
+const RECENT_SHOWN = 2;
 // A recent chip holds the first line, cut to this many characters.
-export const RECENT_CHARS = 60;
+const RECENT_CHARS = 60;
 // The comp's Recent chips, for the demo world.
 export const DEMO_RECENT = ["/gh44-address-review #171", "/gh44-learn tidy"];
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).

@@ -1,10 +1,10 @@
 // Pure, so tests/ can load it.
-// The right island (desk.js renderRight): Overview, Changes or Factory for the shown team, or
+// The right island (desk.js renderRight): Overview or Changes for the shown team, or
 // closed. Its icon tab and key toggle it: the shown one closes, another one switches to it.
 
-export const RIGHT_KINDS = ["overview", "changes", "factory"];
-export const RIGHT_CLOSED = "closed";
-export const RIGHT_TITLES = { overview: "Overview", changes: "Changes", factory: "Factory" };
+export const RIGHT_KINDS = ["overview", "changes"];
+const RIGHT_CLOSED = "closed";
+export const RIGHT_TITLES = { overview: "Overview", changes: "Changes" };
 
 /** @param {string | null | undefined} right */
 export const isRightOpen = (right) => RIGHT_KINDS.includes(right ?? "");

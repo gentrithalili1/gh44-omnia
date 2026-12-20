@@ -19,14 +19,14 @@ import { readAgentViews } from "../lib/agents/views.js";
 // desk.js SECTION_COLORS: a new section's color in turn, and what the color button cycles through.
 export const SECTION_COLORS = ["seafoam", "sky", "sage", "ochre", "clay", "rose"];
 // Sections nest three levels deep (a section, its subsection, and theirs).
-export const MAX_SECTION_DEPTH = 3;
-export const SECTION_LABEL_PREFIX = "omnia.section.";
-export const REST = { show: "show", hide: "hide" };
+const MAX_SECTION_DEPTH = 3;
+const SECTION_LABEL_PREFIX = "omnia.section.";
+const REST = { show: "show", hide: "hide" };
 // gh44-agents' sections are colored with theme ansi names: the nearest Desk hue.
 const ANSI_HUE = { ansi1: "clay", ansi2: "sage", ansi3: "ochre", ansi4: "sky", ansi5: "rose", ansi6: "seafoam" };
 const HUES = [...SECTION_COLORS, "lavender", "red"];
 // A doc write retries this often when another writer got there first.
-export const DOC_WRITE_TRIES = 4;
+const DOC_WRITE_TRIES = 4;
 
 // Copy from comps/b/desk.js, verbatim.
 export const VIEW_COPY = {

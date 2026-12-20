@@ -4,7 +4,7 @@
 // (slice 3.6) names its terminal's space instead: shellSpace, the space id.
 import { getStateCounts, LOCAL_MACHINE } from "./world.js";
 
-export const LOCAL_MACHINE_NAME = "This computer";
+const LOCAL_MACHINE_NAME = "This computer";
 
 /**
  * @param {{ world: import("./world.js").DeskWorld, stage: string | null, shellSpace?: string | null }} params

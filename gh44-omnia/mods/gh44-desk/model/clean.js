@@ -276,7 +276,7 @@ export const getRunWords = (runs) => {
 // Reading the transcript (06 change 5, C6): the first read opens 2 MB before the end (its first,
 // partial line dropped), later reads go on from the byte offset read up to. A file shorter than
 // that offset is a new one. io/transcript.js reads only when the file ends on a whole line.
-export const FIRST_READ_BYTES = 2_097_152;
+const FIRST_READ_BYTES = 2_097_152;
 
 // Where the next read starts, or null when nothing new was written.
 /** @param {{ size: number, offset: number | null }} params @returns {{ from: number, isFirst: boolean } | null} */

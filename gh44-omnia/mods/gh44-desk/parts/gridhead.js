@@ -28,7 +28,7 @@ export const render = ({ view, ui }) => {
   const root = headRoot({ view, ui, id: "gridhead-root" });
   if (!m) {
     // The member closed: the conductor drops its island at the next sync.
-    return root.child(islandHead({ id: "gridhead", ui, children: [div().text_size(ui.tokens.type.base).text_color(ui.c.textSubtle).child("Closed")] }));
+    return root.child(islandHead({ id: "gridhead", ui, children: [div().text_size(ui.tokens.type.base).text_color(ui.c.textSubtle).child("closed")] }));
   }
   return root.cursor_pointer()
     .on_click((_e, cx) => {

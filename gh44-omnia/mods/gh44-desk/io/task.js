@@ -23,7 +23,7 @@ const TARGET_CHECK_MS = 500;
 
 // The doc name of a team's task, or null when its lead carries none (or an id hc would refuse).
 /** @param {DeskMember | null | undefined} root */
-export const getTaskName = (root) => {
+const getTaskName = (root) => {
   const id = root?.labels?.[TASK_LABEL];
   if (!id) return null;
   try {

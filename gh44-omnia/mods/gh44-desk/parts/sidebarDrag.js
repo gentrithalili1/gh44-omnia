@@ -68,7 +68,7 @@ export const isDragClick = (drag) => {
 // The pointer on a target row while a drag is on (its on_mouse_move): the drop there. A folded
 // lead, group or section a drop moves into opens once the drag rests on it for EXPAND_MS.
 /** @param {{ drag: DragData, row: SidebarRow, cx: any }} params */
-export const hoverRow = ({ drag, row, cx }) => {
+const hoverRow = ({ drag, row, cx }) => {
   const id = drag.id;
   if (!id) return;
   cx.stop_propagation();

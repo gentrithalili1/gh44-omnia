@@ -1,6 +1,6 @@
 // Render-check scenes of the right island (slices 5.2, 5.3, 5.4, 5.5), spread into parts/scenes.js. All on the demo
 // world: the comp's three tabs (Omnia redesign, State tokens, learn tidy), the sidebar open, the
-// stage on its terminal, and one team shown with Overview or Factory in the right island.
+// stage on its terminal, and one team shown with Overview in the right island.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { setTabDiff } from "../model/changes.js";
@@ -36,10 +36,6 @@ const overviewBlocked = (tools) => showTeam({ ...tools, root: "t51" });
 // fix new-agent focus, a solo agent without a plan: its first prompt, Now, "Want a plan here?".
 /** @param {SceneTools} tools */
 const overviewSolo = (tools) => showTeam({ ...tools, root: "t46" });
-
-// The Factory placeholder (no icon tab in the comp; ⌘⇧O and ⌘⇧D never reach it).
-/** @param {SceneTools} tools */
-const factory = (tools) => showTeam({ ...tools, root: "t41", right: "factory" });
 
 // Omnia redesign's changes (desk.js changesHTML): four groups, 3 · task-doc Ready for review with
 // Ask for a PR, two In progress, 1 · audit Committed with its sha.
@@ -83,8 +79,6 @@ export const RIGHT_SCENES = {
   "overview-blocked-light": overviewBlocked,
   "overview-solo": overviewSolo,
   "overview-solo-light": overviewSolo,
-  factory,
-  "factory-light": factory,
   changes,
   "changes-light": changes,
   "changes-empty": changesEmpty,

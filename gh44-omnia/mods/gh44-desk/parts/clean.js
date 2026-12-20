@@ -16,7 +16,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
 import { props, checking } from "herdr";
 import { glyph } from "../ui/glyphs.js";
-import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { hoverLayer, trackHover, isHovered, ringLayer } from "../ui/kit.js";
 import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk } from "../model/permission.js";
 import { getCleanBlocks, getReplyParts, getRunWords, getMemberMode, MODE } from "../model/clean.js";
 import { getMember } from "../model/world.js";
@@ -410,8 +410,10 @@ const askBlock = ({ view, ui, m, cleanAsk }) => {
     : cleanAsk.kind === "question" ? [COPY.keysGo, cleanAsk.hasOther ? COPY.other : null].filter(Boolean).join(" ")
       : COPY.terminalOnly;
   const handle = view.cleanAsk?.handle ?? null;
-  let el = v_flex().id(id).w_full().my(tokens.space.s6).py(tokens.space.s4).px(tokens.space.s5)
+  // The focus ring inside the frame shows the block has the keyboard (digits answer then).
+  let el = v_flex().id(id).relative().w_full().my(tokens.space.s6).py(tokens.space.s4).px(tokens.space.s5)
     .border(1).border_color(c.needs).rounded(tokens.radius.sm)
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: Boolean(handle?.is_focused()), radius: tokens.radius.sm }))
     .child(h_flex().w_full().items_center().gap(CH).font_weight(600).text_color(c.needsText)
       .child(glyph({ id: `${id}-g`, state: "needs", tokens, motion: ui.motion }))
       .child(div().min_w(0).child(head)))

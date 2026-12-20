@@ -74,7 +74,7 @@ const keepDemo = (views) => writeStore({ name: "viewsDemo", value: { ...readView
  * with compare-and-set. A failed write toasts and the watcher shows the doc again.
  * @param {(views: DeskView[]) => DeskView[]} change
  */
-export const writeViews = async (change) => {
+const writeViews = async (change) => {
   if (checking()) return;
   if (isDemo()) {
     keepDemo(change(readSavedViews()));
@@ -97,7 +97,7 @@ export const writeViews = async (change) => {
 
 // File teams into sections of a view (root → section id, null for Unsorted): labels live, the store in demo.
 /** @param {{ viewId: string, sections: Record<string, string | null> }} params */
-export const fileTeams = async ({ viewId, sections }) => {
+const fileTeams = async ({ viewId, sections }) => {
   if (checking()) return;
   if (isDemo()) {
     writeStore({ name: "viewsDemo", value: fileDemoTeams({ demo: readStore("viewsDemo"), viewId, sections }) });

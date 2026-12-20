@@ -62,6 +62,7 @@ import {
   settleLayer, dragHint, DRAG_DIM,
 } from "./sidebarDrag.js";
 import { emptyPeekHover, handlePeekHover, handlePeekScroll } from "./sidebarPeek.js";
+import { closePeek } from "../io/peek.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
@@ -301,6 +302,11 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
     .when(hasMore, (el) => el.child(moreButton({ ctx, id: moreId, isShown: isHot, tooltip: menuTip ?? "", menuKey })));
 };
 
+// Secondary text steps up on raised rows (desk.css:33-34, light contrast): fg-subtle reads as
+// fg-muted on a hovered row and as on-active on the current or selected row.
+/** @param {{ ui: Ui, id: string, isActive?: boolean }} params */
+const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : isHovered({ ui, id }) ? ui.c.textMuted : ui.c.textSubtle);
+
 // A group header (desk.css .grp-h): chevron, a lead (tile, icon), the name, extras, the count, a tail
 // on the right. Pointing at one with ⋯ steps the tail left (round 3).
 /**
@@ -324,7 +330,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       ...(lead ? [lead] : []),
       div().min_w(0).truncate().text_size(textSize ?? tokens.type.base).text_color(color).child(name),
       ...(after ? [after] : []),
-      ...(count !== null ? [badge({ ui, n: count })] : []),
+      ...(count !== null ? [badge({ ui, n: count, color: isHot ? c.textMuted : c.textSubtle })] : []),
       div().flex_1(),
       h_flex().flex_none().items_center().gap(tokens.space.s3).mr(menuKey && isHot ? MORE.stepLeft : 0).children(tail ? [tail] : []),
     ],
@@ -440,7 +446,7 @@ const renameField = ({ ctx, id, label }) => {
   return div().id(`rename-${id}`).flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(RENAME_PAD_X)
     .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
     .key_context(RENAME_CONTEXT)
-    .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: false, cx }))
+    .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => closePeek() || finishRename({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .tooltip(`Rename ${label}`)
     .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
@@ -500,7 +506,7 @@ const viewNameField = ({ ctx }) => {
   return div().id("view-name").flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(tokens.space.s3)
     .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
     .key_context(VIEW_NAME_CONTEXT)
-    .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: false, cx }))
+    .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => closePeek() || endViewName({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .accessibility_label(QUICK_COPY.nameLabel)
     .child(Input.new(data.viewName.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
@@ -619,11 +625,13 @@ const handleSearchEnter = ({ data, cx }) => {
   cx.notify();
 };
 
-// esc (desk.js): a search clears and the field keeps the keyboard; an empty field lets it go.
+// esc (desk.js): an open peek closes first; then a search clears and the field keeps the
+// keyboard; an empty field lets it go.
 /** @param {{ data: SideData, cx: any }} params */
 const handleSearchEscape = ({ data, cx }) => {
   const input = data.search.input;
   if (!input) return;
+  if (closePeek()) return;
   if (isSearching(readSearchState()) || input.value()) endSearch({ data });
   else input.blur();
   cx.notify();
@@ -708,6 +716,7 @@ const chip = ({ ctx, rule, index, world }) => {
     .child(hoverLayer({ id: `${id}-x-hover`, ui, isOn: isXHot, color: c.actionTint, radius }))
     .child(icon({ name: "x", size: SEARCH_BOX.closeIcon, color: isXHot ? c.text : c.textSubtle }))
     .accessibility_label(SEARCH_COPY.removeChip(text))
+    .tooltip(SEARCH_COPY.removeChip(text))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleChip({ data, index, isRemove: true, cx })), { ui, id: `${id}-x` });
   return h_flex().id(id).flex_none().h(SEARCH_BOX.line).max_w_full().rounded(radius).bg(isNot ? c.selected : c.actionSubtle)
     .font_family(ui.mono).text_size(tokens.type.xs)
@@ -1013,8 +1022,9 @@ const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) =
       moveTeamSection({ id: r.id, dir: keystroke === "alt-up" ? -1 : 1 });
       break;
     case "escape":
-      // esc clears the selection; with none, it goes on to the tab row's esc (one layer each).
-      if (!clearSelection()) return false;
+      // esc closes an open peek, else clears the selection; with neither, it goes on to the tab
+      // row's esc (one layer each, desk.js order).
+      if (!closePeek() && !clearSelection()) return false;
       break;
     case "tab":
     case "shift-tab":
@@ -1136,9 +1146,9 @@ const drawRow = ({ ctx, r }) => {
         lead: tileOf({ ui, hue: r.hue }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
-          .child(badge({ ui, n: r.count })),
+          .child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) })),
         tail: [
-          ...(r.behind > 0 ? [mono({ ui, text: `↓${r.behind}`, color: c.textSubtle }).id(`${r.key}-behind`).tooltip(COPY.behindTip(r.behind))] : []),
+          ...(r.behind > 0 ? [mono({ ui, text: `↓${r.behind}`, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }).id(`${r.key}-behind`).tooltip(COPY.behindTip(r.behind))] : []),
           ...(r.urgent ? [urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldWorktrees(r.name) }) : null,
@@ -1196,7 +1206,7 @@ const drawRow = ({ ctx, r }) => {
       const sub = r.sub
         ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s4).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
-          .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(r.isCurrent || isSel ? c.onActive : c.textSubtle).child(r.sub.msg))
+          .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       // Slice 2.11: the whole row, its ⋯ and twisty too, is the peek's hover target (desk.js .row[data-open]).
@@ -1207,7 +1217,7 @@ const drawRow = ({ ctx, r }) => {
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
           ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
-          ...(r.chip ? [tag({ ui, label: r.chip })] : []),
+          ...(r.chip ? [tag({ ui, label: r.chip, color: r.isCurrent || isSel ? c.onActive : null })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
@@ -1222,7 +1232,7 @@ const drawRow = ({ ctx, r }) => {
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
-          .font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textMuted).child(`:${port}`)),
+          .font_family(ui.mono).text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textMuted).child(`:${port}`)),
         // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell).
         onClick: (cx) => activateRow({ ctx, r, cx }),
       });
@@ -1300,7 +1310,7 @@ const sectionHead = ({ ctx, r }) => {
         chevron({ id: `${r.key}-chev`, ui, isOpen: r.isOpen }),
         div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(r.title),
         ...(isNaming ? [div().flex_none().text_size(tokens.type.base).text_color(c.textSubtle).child("·")] : []),
-        ...(r.sub && !isNaming ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textSubtle).child(`· ${r.sub}`)] : []),
+        ...(r.sub && !isNaming ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(subtleOn({ ui, id: r.key })).child(`· ${r.sub}`)] : []),
       ],
     })))
     .when(isNaming, (el) => el.child(viewNameField({ ctx })))
@@ -1454,7 +1464,7 @@ export const render = ({ view, ui }) => {
       .child(row({ id: "side-new", ui, height: tokens.size.ctlH, indent: tokens.space.s4, gap: tokens.space.s4, onClick: () => openNewWork(), children: [
         icon({ name: "plus", size: tokens.size.icon, color: c.action }),
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
-        kbd({ ui, text: "⌘⇧N" }),
+        kbd({ ui, text: "⌘⇧N", color: subtleOn({ ui, id: "side-new" }) }),
       ] })))
     // The list in a box of its own, so the drag hint draws over it near the pointer (slice 2.9).
     .child(v_flex().id("tree-box").relative().flex_1().min_h(0)

@@ -9,6 +9,7 @@ import { getUrgentState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
 import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
 import { getAttention } from "./attention.js";
+import { getNoteText } from "./permission.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
 import { getSearchResults, isSearching } from "./search.js";
@@ -17,7 +18,7 @@ import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./v
 
 const SPACE_LABEL = "herdr.space";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
-export const STATUS_GROUPS = [
+const STATUS_GROUPS = [
   { key: "needs", name: "Needs you" },
   { key: "blocked", name: "Blocked" },
   { key: "unseen", name: "Done, not seen" },
@@ -28,7 +29,7 @@ export const STATUS_GROUPS = [
 
 // The group of rows whose space this window does not show.
 export const OTHER_SPACE = "elsewhere";
-export const OTHER_SPACE_NAME = "Other spaces";
+const OTHER_SPACE_NAME = "Other spaces";
 
 // Fold keys (omnia.desk.fold): true is folded. Spaces and Recently closed start folded (store.js).
 export const FOLD = {
@@ -129,7 +130,7 @@ export const getShortSpaceName = (name) => name.replace(/^gh44-/, "");
 export const getAgentTooltip = ({ member, leadName = null, isUnseen = false }) => {
   const reason = member.reason && isAttention(member.state) ? `${member.reason}: ` : "";
   return `${leadName ? `${leadName} › ` : ""}${member.label} · ${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (member.state)] ?? member.state}`
-    + ` · ${reason}${member.msg ?? ""}${isUnseen ? " · not seen yet" : ""}`;
+    + ` · ${reason}${getNoteText(member.msg) ?? ""}${isUnseen ? " · not seen yet" : ""}`;
 };
 
 // Every plain terminal (not an agent): a pane's terminal takes its space from its tab and its name
@@ -236,7 +237,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastC
     sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
     chip: hasChip && !m.lead && space ? getShortSpaceName(space.name) : null,
     // Round 3: needs you keeps a second line with the reason and the agent's words; an error shows its icon and time only.
-    sub: m.state === "needs" ? { reason: m.reason, msg: m.msg ?? "" } : null,
+    sub: m.state === "needs" ? { reason: m.reason, msg: getNoteText(m.msg) ?? "" } : null,
     tooltip: getAgentTooltip({ member: m, leadName: isFlat ? lead?.name ?? null : null, isUnseen }),
     menuKey: `agent:${m.id}`,
   };
@@ -555,7 +556,7 @@ export const getMergedTree = (input) => {
 // "Start '…' as new work"; nothing found says so first, with what an unfinished token takes. Filter
 // tokens: "n agents match" (Save as view in Sections, slice 2.10), the agents, the no-match line.
 /** @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]} */
-export const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
+const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
   const fold = input.fold ?? {};
   const { world, terminals = [], ports = {}, tab = null, unseen = null } = input;
   const res = getSearchResults({ world, terminals, ports, unseen, search, isMerged: isMerged(side) });

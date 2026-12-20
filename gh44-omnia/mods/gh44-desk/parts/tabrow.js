@@ -31,7 +31,7 @@ import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
 import { focusSearch } from "../io/search.js";
 import { openSettings, runOpenAtStart } from "../io/settings.js";
-import { SCENES } from "./scenes.js";
+import { SCENES, resetScene } from "./scenes.js";
 import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
@@ -147,7 +147,7 @@ export const render = ({ view, ui }) => {
     .child(h_flex().id("tabs").relative().flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
       .children(tabsDropLayers({ ui, isOver: held.agent !== null }))
       .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals, drag, held }))))
-    .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
+    .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
       .children(TAB_LAYOUTS.map((name) => iconButton({
@@ -199,6 +199,7 @@ const handleScene = (value) => {
     console.log(`gh44-desk: no scene "${value}"; known: ${Object.keys(SCENES).join(", ")}`);
     return;
   }
+  resetScene({ writeStore });
   scene({ run, writeStore });
   syncRight({ right: readStore("right") });
   syncCanvas();

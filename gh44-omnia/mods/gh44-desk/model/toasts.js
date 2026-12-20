@@ -12,7 +12,7 @@ export const TOAST_MS = { undo: 5200, plain: 2600 };
  */
 
 /** @param {Toast} toast */
-export const getToastMs = (toast) => (toast.undo ? TOAST_MS.undo : TOAST_MS.plain);
+const getToastMs = (toast) => (toast.undo ? TOAST_MS.undo : TOAST_MS.plain);
 
 // A new toast replaces the one showing (the comp has one toast element).
 /** @param {{ id: string, text: string, undo?: UndoAction | null, now: number }} params @returns {Toast[]} */

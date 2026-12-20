@@ -161,7 +161,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
   const isOff = Boolean(entry.isDisabled);
   const isDangerLit = Boolean(entry.isDanger) && isLit && !isOff;
   const textColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : c.text;
-  const iconColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : entry.isChecked ? c.action : c.textSubtle;
+  const iconColor = isOff ? c.textDisabled : isDangerLit ? c.blocked : entry.isChecked ? c.action : c.textMuted;
   return div().id(id).relative().flex_none().h(tokens.size.rowH).w_full().rounded(radius)
     .when(!isOff, (el) => el.cursor_pointer())
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit && !isOff && !entry.isDanger, color: c.hover, radius }))
@@ -170,7 +170,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
       .child(leadOf({ ui, entry, iconColor }))
       .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(textColor)
         .when(entry.isChecked === true, (el) => el.font_weight(600)).child(entry.label))
-      .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "" })))))
+      .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "", color: c.textMuted })))))
     .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
       const menu = stateOf(view);
       if (!isOn || isOff || !menu || menu.index === index) return;

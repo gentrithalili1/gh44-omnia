@@ -107,7 +107,7 @@ const item = (item) => ({ kind: "item", isDisabled: false, isDanger: false, kbd:
 
 // A member's children in the world (any depth) and whether it leads anyone.
 /** @param {{ members: MenuMember[], id: string }} params */
-export const getTeamIds = ({ members, id }) => getTeam({ members: /** @type {any} */ (members), root: id }).map((m) => m.id);
+const getTeamIds = ({ members, id }) => getTeam({ members: /** @type {any} */ (members), root: id }).map((m) => m.id);
 
 /** @param {{ members: MenuMember[], id: string }} params */
 const countBelow = ({ members, id }) => getTeamIds({ members, id }).length - 1;
@@ -379,7 +379,7 @@ export const getMenuSize = ({ items }) => {
 
 // Where the menu opens: under its ⋯ button, left edges lined up, 4px below (desk.js showMenu), or
 // at the pointer for a right-click. box: the ⋯ button's window box.
-export const MENU_GAP = 4;
+const MENU_GAP = 4;
 /** @param {{ box: { left: number, top: number, width: number, height: number } | null, pointer: { x: number, y: number } | null }} params */
 export const getMenuSpot = ({ box, pointer }) => {
   if (box) return { x: Math.max(0, Math.round(box.left)), y: Math.round(box.top + box.height + MENU_GAP) };

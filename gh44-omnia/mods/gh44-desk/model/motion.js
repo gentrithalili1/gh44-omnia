@@ -8,9 +8,9 @@ export const EASING = "ease-out";
 // The working glyph's arc turns once every 1.1s (base.css .glyph.working .arc).
 export const SPIN_MS = 1100;
 // Pop (menus, peek, dialogs): fade in and rise 4px (desk.css @keyframes pop).
-export const POP_RISE_PX = 4;
+const POP_RISE_PX = 4;
 // Toast: fade in and rise 6px (desk.css .b-toast).
-export const TOAST_RISE_PX = 6;
+const TOAST_RISE_PX = 6;
 // Transitions never play on mount (spike 0.3, change 17): an entering element mounts at its start
 // values and flips to its end values one frame later.
 export const FLIP_MS = 16;

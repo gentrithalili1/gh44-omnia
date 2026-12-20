@@ -9,12 +9,11 @@
 // omnia-task CLI's argument parsing and its compare-and-set loop, so both are tested here.
 import { getTaskDocName, DOC_NAME_MAX, DOCS } from "../store.js";
 
-export const STEP_STATES = ["todo", "working", "needs", "done", "blocked"];
-export const DECISION_STATES = ["open", "answered"];
+const STEP_STATES = ["todo", "working", "needs", "done", "blocked"];
 // The lead's label that names its task: omnia.task=<id>.
 export const TASK_LABEL = "omnia.task";
 export const OWNER_YOU = "you";
-export const OWNER_ME = "me";
+const OWNER_ME = "me";
 // Activity keeps the newest step changes only; Overview folds it anyway.
 export const ACTIVITY_MAX = 50;
 // doc.set retries after a version conflict (03 §2.2: compare-and-set).
@@ -57,7 +56,7 @@ const needText = ({ value, what }) => {
 
 // An owner is an address (t44, or machine/t44), "you", or none.
 /** @param {unknown} owner */
-export const isOwner = (owner) => owner === null || owner === OWNER_YOU || (typeof owner === "string" && ADDRESS.test(owner));
+const isOwner = (owner) => owner === null || owner === OWNER_YOU || (typeof owner === "string" && ADDRESS.test(owner));
 
 /** @param {unknown} owner @returns {string | null} */
 const needOwner = (owner) => {
@@ -90,7 +89,7 @@ export const makeTaskId = ({ terminal, now }) => {
 };
 
 /** @param {{ id: string, lead: string, space?: string | null, at: string }} params @returns {TaskDoc} */
-export const createTaskDoc = ({ id, lead, space = null, at }) => ({
+const createTaskDoc = ({ id, lead, space = null, at }) => ({
   id, title: "", objective: "", space, lead, steps: [], decisions: [], blockers: [], next: "", activity: [], updated: at, updatedBy: lead,
 });
 

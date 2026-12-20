@@ -5,6 +5,7 @@
 // sessions (desk.js lines()).
 import { getTeam, isLead } from "./team.js";
 import { isAttention, REASONS } from "./states.js";
+import { getNoteText } from "./permission.js";
 
 // The comp shows the last 10 lines; the strip under the stage only its last 2, and none on a tile
 // that waits on you (its answer buttons take the room, 3.5).
@@ -121,7 +122,7 @@ export const getSessionLines = ({ entries, n = TILE_LINES }) => {
 
 // What the note line under a working member says when its agent reported nothing (the comp's
 // notes are the agent's own words; hc carries them as report.msg).
-const FALLBACK_NOTES = { working: "Working", quiet: "No new output for a while", needs: "Waiting for you", blocked: "Stopped", done: "Turn ended", idle: "Turn ended" };
+const FALLBACK_NOTES = { working: "Working", quiet: "Working, no output for a while", needs: "Waiting for you", blocked: "Blocked", done: "Turn ended", idle: "Turn ended" };
 
 /**
  * @typedef {{ isLead: boolean, reason: { label: string, tone: "needs" | "blocked" } | null, text: string }} TileNote
@@ -139,7 +140,7 @@ export const getTileNote = ({ member, members }) => {
   const reason = isAttention(member.state)
     ? { label: member.reason ?? (member.state === "blocked" ? REASONS.error : "Needs you"), tone: /** @type {"needs" | "blocked"} */ (tone) }
     : null;
-  const text = member.msg ?? FALLBACK_NOTES[/** @type {keyof typeof FALLBACK_NOTES} */ (member.state)] ?? "";
+  const text = getNoteText(member.msg) ?? FALLBACK_NOTES[/** @type {keyof typeof FALLBACK_NOTES} */ (member.state)] ?? "";
   return { isLead: isLeadMember, reason, text };
 };
 

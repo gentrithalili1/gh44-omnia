@@ -186,10 +186,10 @@ const actions = ({ ui, m, hasAsk }) => {
   return h_flex().id("peek-act").flex_none().w_full().h(PEEK_BOX.actH).items_center().gap(tokens.space.s3).px(tokens.space.s5)
     .bg(c.island).border_t(1).border_color(c.hairline)
     .when(hasAsk, (el) => el
-      .child(button({ id: "peek-once", ui, label: COPY.allow, variant: "primary", size: "sm", onClick: (cx) => handleAnswer({ m, choice: "once", cx }) }))
-      .child(button({ id: "peek-deny", ui, label: COPY.deny, variant: "ghost", size: "sm", onClick: (cx) => handleAnswer({ m, choice: "deny", cx }) })))
+      .child(button({ id: "peek-once", ui, label: COPY.allow, variant: "primary", size: "slim", onClick: (cx) => handleAnswer({ m, choice: "once", cx }) }))
+      .child(button({ id: "peek-deny", ui, label: COPY.deny, variant: "ghost", size: "slim", onClick: (cx) => handleAnswer({ m, choice: "deny", cx }) })))
     .child(div().flex_1())
-    .child(button({ id: "peek-open", ui, label: COPY.open, size: "sm", tooltip: COPY.openTip(m.label), onClick: (cx) => handleOpen({ m, cx }) }));
+    .child(button({ id: "peek-open", ui, label: COPY.open, size: "slim", tooltip: COPY.openTip(m.label), onClick: (cx) => handleOpen({ m, cx }) }));
 };
 
 // The permission the member waits on: the comp's ask in demo mode, else hc's status with its screen.

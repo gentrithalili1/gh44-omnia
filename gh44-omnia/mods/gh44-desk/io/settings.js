@@ -19,7 +19,7 @@ import { showToast } from "./toasts.js";
 // enough for its longest section (Keyboard), so a section switch never clips it.
 export const SETTINGS_BOX = { width: 760, height: 780 };
 // The stop-the-team question: a small dialog in the same look.
-export const CONFIRM_BOX = { width: 440, height: 200 };
+const CONFIRM_BOX = { width: 440, height: 200 };
 // Open at start waits this long, at most, for Herdr to list the agents.
 const START_WAIT_MS = 10_000;
 const START_POLL_MS = 300;
@@ -52,7 +52,7 @@ export const writeSetting = ({ key, value }) => {
 // Theme (Q23): Herdr's `appearance` in settings.json; the Desk layout names gh44-dark and
 // gh44-light, and Herdr follows the file live. Desk's tokens follow settings().
 /** @param {{ appearance: "dark" | "light" }} params */
-export const setTheme = async ({ appearance }) => {
+const setTheme = async ({ appearance }) => {
   if (checking() || readAppearance() === appearance) return;
   const path = `${appHome()}/settings.json`;
   try {

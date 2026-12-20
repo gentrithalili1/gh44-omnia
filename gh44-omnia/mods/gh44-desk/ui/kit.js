@@ -103,17 +103,22 @@ const BUTTON_LOOK = {
 };
 // The primary button's hover: the comp's brightness(1.08), as on-solid at this opacity.
 const PRIMARY_HOVER_OPACITY = 0.08;
+const PRIMARY_KBD_OPACITY = 0.8;
 
 // A button: 28px (sm 24px), radius md, 12px (sm 8px) side padding, sm (sm xs) text at weight 500.
-// variant: default (surface), primary (lavender solid), ghost (no fill until hover).
+// size "slim" is a plain button held to 24px (desk.css .isl-head .btn, .peek .p-act .btn, .b-toast
+// .btn): sm text and 12px padding kept. variant: default (surface), primary (lavender solid), ghost
+// (no fill until hover). Its kbd hint is fg-muted (dialogs remap subtle to muted, desk.css), on a
+// primary button on-solid at 0.8 (base.css .btn.primary kbd).
 /**
- * @param {{ id: string, ui: Ui, label: string, variant?: "default" | "primary" | "ghost", size?: "md" | "sm",
+ * @param {{ id: string, ui: Ui, label: string, variant?: "default" | "primary" | "ghost", size?: "md" | "sm" | "slim",
  *   iconName?: string | null, kbdText?: string | null, isDisabled?: boolean, isFocused?: boolean, onClick?: Handler | null, tooltip?: string | null }} params
  */
 export const button = ({ id, ui, label, variant = "default", size = "md", iconName = null, kbdText = null, isDisabled = false, isFocused = false, onClick = null, tooltip = null }) => {
   const { tokens, c } = ui;
   const look = BUTTON_LOOK[variant] ?? BUTTON_LOOK.default;
   const isSmall = size === "sm";
+  const isShort = isSmall || size === "slim";
   const radius = tokens.radius.md;
   const isHover = isHovered({ ui, id }) && !isDisabled;
   const textColor = isDisabled ? c.textDisabled : variant === "ghost" && isHover ? c.text : c[look.text];
@@ -121,7 +126,7 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
   const hover = variant === "primary"
     ? hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0)
     : hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c[look.hover], radius });
-  const el = div().id(id).relative().flex_none().h(isSmall ? tokens.size.ctlHSm : tokens.size.ctlH).rounded(radius)
+  const el = div().id(id).relative().flex_none().h(isShort ? tokens.size.ctlHSm : tokens.size.ctlH).rounded(radius)
     .when(Boolean(bg), (b) => b.bg(bg ?? ""))
     .child(hover)
     .child(ringLayer({ id: `${id}-ring`, ui, isOn: isFocused, radius }))
@@ -129,7 +134,9 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
       .text_size(isSmall ? tokens.type.xs : tokens.type.sm).font_weight(500).text_color(textColor).whitespace_nowrap()
       .when(Boolean(iconName), (b) => b.child(icon({ name: iconName ?? "", size: tokens.size.icon, color: textColor })))
       .child(div().child(label))
-      .when(Boolean(kbdText), (b) => b.child(kbd({ ui, text: kbdText ?? "", color: variant === "primary" ? c.onSolid : c.textSubtle }))));
+      .when(Boolean(kbdText), (b) => b.child(variant === "primary"
+        ? kbd({ ui, text: kbdText ?? "", color: c.onSolid }).opacity(PRIMARY_KBD_OPACITY)
+        : kbd({ ui, text: kbdText ?? "", color: c.textMuted }))));
   const tracked = trackHover(clickable(el, { onClick, isDisabled }), { ui, id });
   return tooltip ? tracked.tooltip(tooltip) : tracked;
 };
@@ -139,18 +146,19 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
 /** @typedef {{ kind: "dot" } | { kind: "count", n: number } | null} Badge */
 
 // An icon button: 28px with a 16px icon (tab row), sm 24px with a 14px icon (rows, tiles, island
-// heads, dialog heads). isPressed is the toggled look (surface-active, fg).
+// heads, dialog heads). isPressed is the toggled look (surface-active, fg). iconSize overrides the
+// icon (the tab row's +: 14 in a 28 box); idleColor the resting color (fg-muted in dialogs).
 /**
  * @param {{ id: string, ui: Ui, iconName: string, size?: "md" | "sm", isPressed?: boolean, isDisabled?: boolean, isFocused?: boolean,
- *   badge?: Badge, tooltip?: string | null, onClick?: Handler | null }} params
+ *   badge?: Badge, tooltip?: string | null, onClick?: Handler | null, iconSize?: number | null, idleColor?: string | null }} params
  */
-export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, isDisabled = false, isFocused = false, badge = null, tooltip = null, onClick = null }) => {
+export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, isDisabled = false, isFocused = false, badge = null, tooltip = null, onClick = null, iconSize = null, idleColor = null }) => {
   const { tokens, c } = ui;
   const isSmall = size === "sm";
   const box = isSmall ? tokens.size.ctlHSm : tokens.size.ctlH;
   const radius = tokens.radius.sm;
   const isHover = isHovered({ ui, id }) && !isDisabled;
-  const color = isDisabled ? c.textDisabled : isHover || isPressed ? c.text : c.textSubtle;
+  const color = isDisabled ? c.textDisabled : isHover || isPressed ? c.text : idleColor ?? c.textSubtle;
   const hasCount = badge?.kind === "count" && badge.n > 0;
   const el = div().id(id).relative().flex_none().h(box).rounded(radius)
     .when(!hasCount, (b) => b.w(box))
@@ -158,8 +166,8 @@ export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, i
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isPressed, color: c.hover, radius }))
     .child(ringLayer({ id: `${id}-ring`, ui, isOn: isFocused, radius }))
     .child(h_flex().relative().h_full().items_center().justify_center().gap(tokens.space.s2)
-      .when(hasCount, (b) => b.pl(6).pr(tokens.space.s3))
-      .child(icon({ name: iconName, size: isSmall ? tokens.size.icon : tokens.size.iconLg, color }))
+      .when(hasCount, (b) => b.pl(tokens.space.s3).pr(tokens.space.s3))
+      .child(icon({ name: iconName, size: iconSize ?? (isSmall ? tokens.size.icon : tokens.size.iconLg), color }))
       .when(hasCount, (b) => b.child(div().font_family(ui.mono).text_size(tokens.type.xs).text_color(color).child(String(badge?.kind === "count" ? badge.n : "")))))
     .when(badge?.kind === "dot", (b) => b.child(div().absolute().top(3).right(3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.needs)));
   const tracked = trackHover(clickable(el, { onClick, isDisabled }), { ui, id });
@@ -261,12 +269,12 @@ const TAG_LOOK = {
 
 // A tag: 18px label, not a control. needs and blocked (reason tags), lead (the Lead mark), neutral
 // (space and port chips).
-/** @param {{ ui: Ui, label: string, tone?: "needs" | "blocked" | "lead" | "neutral" }} params */
-export const tag = ({ ui, label, tone = "neutral" }) => {
+/** @param {{ ui: Ui, label: string, tone?: "needs" | "blocked" | "lead" | "neutral", color?: string | null }} params */
+export const tag = ({ ui, label, tone = "neutral", color = null }) => {
   const { tokens, c } = ui;
   const look = TAG_LOOK[tone] ?? TAG_LOOK.neutral;
   return div().flex_none().h(tokens.size.tagH).px(tokens.space.s3).flex().items_center().rounded(tokens.radius.sm)
-    .bg(c[look.bg]).text_size(tokens.type.xs).font_weight(500).text_color(c[look.text]).whitespace_nowrap().child(label);
+    .bg(c[look.bg]).text_size(tokens.type.xs).font_weight(500).text_color(color ?? c[look.text]).whitespace_nowrap().child(label);
 };
 
 // A count badge (group and tab counts): mono xs fg-subtle, tabular.
@@ -274,14 +282,15 @@ export const tag = ({ ui, label, tone = "neutral" }) => {
 export const badge = ({ ui, n, color = ui.c.textSubtle }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).child(String(n));
 
 // A dot: 8px circle in a color (status bar machine dot, section color).
+const DOT_PX = 8;
 /** @param {{ color: string, size?: number }} params */
-export const dot = ({ color, size = 8 }) => div().flex_none().size(size).rounded(size / 2).bg(color);
+export const dot = ({ color, size = DOT_PX }) => div().flex_none().size(size).rounded(size / 2).bg(color);
 
 // A's space tile: a 14px rounded square in the space's subtle color holding its 6px dot.
 /** @param {{ ui: Ui, color: string, subtle: string }} params */
 export const spaceTile = ({ ui, color, subtle }) => {
   const { spaceTile: box, spaceTileDot: inner } = ui.tokens.size;
-  return div().flex_none().size(box).rounded(4).bg(subtle).flex().items_center().justify_center()
+  return div().flex_none().size(box).rounded(ui.tokens.radius.sm).bg(subtle).flex().items_center().justify_center()
     .child(div().size(inner).rounded(inner / 2).bg(color));
 };
 

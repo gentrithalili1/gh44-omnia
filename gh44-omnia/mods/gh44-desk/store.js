@@ -11,7 +11,7 @@ export const STORE = {
   tabs: { key: "omnia.desk.tabs", initial: [] },
   // The shown tab's id
   active: { key: "omnia.desk.active", initial: null },
-  // The right island: "overview" | "changes" | "factory" | "closed"
+  // The right island: "overview" | "changes" | "closed"
   right: { key: "omnia.desk.right", initial: "overview" },
   // Sidebar collapsed to the 56px rail
   collapsed: { key: "omnia.desk.collapsed", initial: false },
@@ -27,8 +27,6 @@ export const STORE = {
   fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true, closed: true } },
   // Agents opened since their last finish or reply: { [address]: turn }
   seen: { key: "omnia.desk.seen", initial: {} },
-  // Multi-selection in the sidebar: [address]
-  sel: { key: "omnia.desk.sel", initial: [] },
   // Toasts waiting or shown: [{ id, text, undo?, at }]
   toasts: { key: "omnia.desk.toasts", initial: [] },
   // A drag in progress across parts: { kind, id, from } | null (publish start and end only)
@@ -133,6 +131,9 @@ export const STORE = {
   peek: { key: "omnia.desk.peek", initial: null },
   // Slice 7.1: morphs played slower for render checks, set by the morph-slow scene: { factor, at } | null (a minute at most, model/morph.js)
   morphSlow: { key: "omnia.desk.morphSlow", initial: null },
+  // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
+  // before its own read answers: boolean
+  reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

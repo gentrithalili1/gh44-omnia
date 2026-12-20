@@ -24,7 +24,7 @@ export const SETTLE_FADE_MS = 700;
 // desk.css .dragging: the dragged row or tab at 45%.
 export const DRAG_DIM = 0.45;
 // desk.js: the hint sits 14px right of and below the pointer.
-export const HINT_OFFSET = 14;
+const HINT_OFFSET = 14;
 // The hint stays this far inside the list's edges.
 const HINT_EDGE = 4;
 // desk.css .drag-hint: xs text (11px, about 6.2px a character), s4 each side, a 1px border.
@@ -269,7 +269,7 @@ export const withDemoDrop = ({ input, demo }) => {
 
 // A render scene holds a drag in omnia.desk.drag (isScene) this long, so a later scene never
 // inherits it.
-export const SCENE_HOLD_MS = 120_000;
+const SCENE_HOLD_MS = 120_000;
 
 // Whether omnia.desk.drag is a scene's held drag that still counts.
 /** @param {{ scene: any, now: number }} params */

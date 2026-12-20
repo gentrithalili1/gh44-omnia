@@ -75,7 +75,7 @@ const toastBox = ({ ui, toast, isIn }) => {
     .pl(tokens.space.s4).pr(toast.undo ? 0 : tokens.space.s4)
     .text_size(tokens.type.sm).text_color(c.text)
     .child(div().min_w(0).truncate().child(toast.text))
-    .when(Boolean(toast.undo), (el) => el.child(button({ id: "toast-undo", ui, label: "Undo", size: "sm", onClick: () => undoToast(toast) })))
+    .when(Boolean(toast.undo), (el) => el.child(button({ id: "toast-undo", ui, label: "Undo", size: "slim", onClick: () => undoToast(toast) })))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
   return rise(box, { isIn, motion: ui.motion, ms: ui.motion.base, rise: ui.motion.toastRise });
 };

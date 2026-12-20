@@ -15,10 +15,10 @@ const NOW = 1_800_000_000_000;
 const world = getDeskWorld({ ...getDemoInput({ now: NOW }), now: NOW });
 const member = (id) => world.members.find((m) => m.id === id);
 
-const FREE = { isPeekOn: true, isDragging: false, isNaming: false, isRenaming: false, hasMenu: false, isCollapsed: false };
+const FREE = { isPeekOn: true, isOnStage: false, isDragging: false, isNaming: false, isRenaming: false, hasMenu: false, isCollapsed: false };
 
-test("peek timing and size (round 8: quicker and bigger)", () => {
-  assert.equal(PEEK_OPEN_MS, 270);
+test("peek timing and size (round 8: 1.5s and bigger)", () => {
+  assert.equal(PEEK_OPEN_MS, 1_500);
   assert.equal(PEEK_HIDE_MS, 180);
   assert.equal(PEEK_LINES, 20);
   assert.ok(PEEK_READ_LINES > PEEK_LINES);
@@ -27,9 +27,9 @@ test("peek timing and size (round 8: quicker and bigger)", () => {
   assert.equal(Math.round(PEEK_LINES * PEEK_BOX.lineH + PEEK_BOX.bodyPad * 2), 357);
 });
 
-test("canPeek: only with the setting on and nothing else going on (any agent row, the open team's too)", () => {
+test("canPeek: only with the setting on, off the stage and nothing else going on (the open team's other agents too)", () => {
   assert.equal(canPeek(FREE), true);
-  for (const key of ["isDragging", "isNaming", "isRenaming", "hasMenu", "isCollapsed"]) {
+  for (const key of ["isOnStage", "isDragging", "isNaming", "isRenaming", "hasMenu", "isCollapsed"]) {
     assert.equal(canPeek({ ...FREE, [key]: true }), false, key);
   }
   assert.equal(canPeek({ ...FREE, isPeekOn: false }), false);

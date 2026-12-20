@@ -1,6 +1,6 @@
 // Render-check scenes of Peek (slice 2.11), spread into parts/scenes.js. All on the demo world: the
 // comp's three tabs with State tokens shown (so Omnia redesign's team is off the desk) and the
-// Sections sidebar, then the peek of a sidebar agent as 270ms on its row opens it (round 8: 560px
+// Sections sidebar, then the peek of a sidebar agent as 1.5s on its row opens it (round 8: 560px
 // wide, up to 20 lines).
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";

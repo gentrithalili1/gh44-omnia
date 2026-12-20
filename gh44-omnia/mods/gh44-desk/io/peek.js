@@ -1,5 +1,5 @@
 // Peek on hover (slice 2.11; desk.js showPeek, hidePeek): a sidebar agent shows its last lines in a
-// panel beside the sidebar, opened by parts/sidebarPeek.js after 270ms on its row and drawn by
+// panel beside the sidebar, opened by parts/sidebarPeek.js after 1.5s on its row and drawn by
 // parts/peek.js. The panel is a `window` overlay (frame none): unlike a popup
 // it takes no keyboard and lets clicks and hover reach the sidebar under the pointer, as the comp's
 // fixed popover does. omnia.desk.peek holds the open one: its overlay, whether the pointer is on
@@ -8,6 +8,7 @@
 import { openOverlay, closeOverlay, checking } from "herdr";
 import { canPeek, getPeekFit, getPeekHeight, getPeekSpot, isPeekKept, PEEK_LINES, PEEK_READ_LINES, PEEK_BOX } from "../model/peek.js";
 import { getTailLines, getSessionLines } from "../model/tiles.js";
+import { getStageMember } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -74,6 +75,7 @@ export const canPeekNow = (id) => {
   if (!getMember({ world: readWorld(), id })) return false;
   return canPeek({
     isPeekOn: isPeekOn(),
+    isOnStage: getStageMember({ tabs: /** @type {any[]} */ (readStore("tabs")), active: /** @type {any} */ (readStore("active")) }) === id,
     isDragging: readDrag() !== null,
     isNaming: readStore("namingView") !== null,
     isRenaming: readStore("renaming") !== null,
@@ -101,7 +103,7 @@ export const readPeekLines = ({ id, text, isWorking }) => (isDemo()
   : getTailLines({ text, n: PEEK_LINES, isWorking }));
 
 /**
- * Open the peek of an agent beside its row (the sidebar's 270ms timer). A live peek has its screen
+ * Open the peek of an agent beside its row (the sidebar's 1.5s timer). A live peek has its screen
  * read first (reading: started when the pointer came onto the row, so the timer hides the read), so
  * the panel opens sized to its lines, as big as the window lets it, and shows them at once; isWanted
  * says whether the pointer is still on that row after the read.

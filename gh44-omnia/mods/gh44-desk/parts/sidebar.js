@@ -18,7 +18,7 @@
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
 // Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
-// Slice 2.11: 270ms on an agent row opens its peek beside the row (parts/sidebarPeek.js); a scroll
+// Slice 2.11: 1.5s on an agent row opens its peek beside the row (parts/sidebarPeek.js); a scroll
 // of the tree closes it. Round 8: while Peek is on, an agent row has no tooltip (the peek says more).
 import { div, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
@@ -65,7 +65,7 @@ import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
   settleLayer, dragHint, DRAG_DIM,
 } from "./sidebarDrag.js";
-import { emptyPeekHover, handlePeekHover, handlePeekScroll } from "./sidebarPeek.js";
+import { emptyPeekHover, handlePeekHover, handlePeekClick, handlePeekScroll } from "./sidebarPeek.js";
 import { closePeek } from "../io/peek.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -927,6 +927,7 @@ const handleAgentClick = ({ ctx, r, cx, e }) => {
     cx.notify();
     return;
   }
+  handlePeekClick({ hover: ctx.data.peekHover });
   activateRow({ ctx, r, cx });
 };
 

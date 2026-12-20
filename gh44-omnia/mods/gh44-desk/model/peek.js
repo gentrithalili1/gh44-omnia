@@ -6,11 +6,11 @@ import { getWaitText, isAttention } from "./states.js";
 import { getTileNote } from "./tiles.js";
 import { TYPE, SPACE, SIZE } from "./tokens.js";
 
-// Round 8: the peek opens after 270ms on a row (at once when a peek is already open: the pointer
-// moves along the rows) and closes 180ms after the pointer left the row and the peek. It shows the
+// Round 8: the peek opens after 1.5s on a row (at once when a peek is already open: the pointer
+// moves along the rows), so a row the pointer crosses on the way to a click does not peek; it closes 180ms after the pointer left the row and the peek. It shows the
 // last 20 lines (about 360px of screen), read from the last 32 of the terminal (the input box and
 // blank lines drop out); live lines are read again every 2s while it shows.
-export const PEEK_OPEN_MS = 270;
+export const PEEK_OPEN_MS = 1_500;
 export const PEEK_HIDE_MS = 180;
 export const PEEK_LINES = 20;
 export const PEEK_READ_LINES = 32;
@@ -46,11 +46,12 @@ export const PEEK_BOX = {
 /**
  * Whether a row's agent may peek now (desk.js: the Peek setting on, no drag; 2.10: not while a view
  * is named; Desk: not while a row is renamed, a menu is open or the sidebar is a rail). Round 8:
- * every agent row peeks, the open team's lead and sub agents too.
- * @param {{ isPeekOn: boolean, isDragging: boolean, isNaming: boolean, isRenaming: boolean, hasMenu: boolean, isCollapsed: boolean }} params
+ * every agent row peeks, the open team's lead and sub agents too, except the agent the active tab
+ * shows on its stage (isOnStage: its screen is already in view).
+ * @param {{ isPeekOn: boolean, isOnStage: boolean, isDragging: boolean, isNaming: boolean, isRenaming: boolean, hasMenu: boolean, isCollapsed: boolean }} params
  */
-export const canPeek = ({ isPeekOn, isDragging, isNaming, isRenaming, hasMenu, isCollapsed }) => isPeekOn
-  && !isDragging && !isNaming && !isRenaming && !hasMenu && !isCollapsed;
+export const canPeek = ({ isPeekOn, isOnStage, isDragging, isNaming, isRenaming, hasMenu, isCollapsed }) => isPeekOn
+  && !isOnStage && !isDragging && !isNaming && !isRenaming && !hasMenu && !isCollapsed;
 
 /**
  * The head and note (desk.js showPeek): "in <lead> · <space>" (a lead or solo agent: the space

@@ -1,8 +1,9 @@
 // The sidebar's side of Peek (slice 2.11; desk.js the tree's mouseover, mouseout and scroll
-// handlers): 270ms on an agent row opens its peek beside the row (io/peek.js showPeek), at once
+// handlers): 1.5s on an agent row opens its peek beside the row (io/peek.js showPeek), at once
 // while a peek is open (the pointer moves along the rows); leaving the row closes it 180ms later
 // unless the pointer is on the peek or on another agent row, and a scroll of the tree closes it.
-// Pointing at another row keeps the open peek until that row's opens. The row's screen is read as
+// Pointing at another row keeps the open peek until that row's opens. A click on a row closes the
+// peek and drops the one waiting to open. The row's screen is read as
 // the pointer comes on, so the read runs during the wait.
 import { checking } from "herdr";
 import { PEEK_OPEN_MS, PEEK_HIDE_MS } from "../model/peek.js";
@@ -49,6 +50,13 @@ export const handlePeekHover = ({ hover, id, isOn, cx, place }) => {
     if (hover.rowId !== null) return;
     hidePeekUnlessKept(peek.id);
   });
+};
+
+// A click on an agent row: its agent goes on the stage, so no peek opens or stays.
+/** @param {{ hover: PeekHover }} params */
+export const handlePeekClick = ({ hover }) => {
+  hover.gen += 1;
+  if (readPeek()) closePeek();
 };
 
 // A scroll of the tree closes the peek (desk.js tree scroll → hidePeek).

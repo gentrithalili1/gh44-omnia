@@ -56,9 +56,11 @@ export const NEW_WORK_COPY = {
   draftSaved: "Saved to Drafts",
   draftKept: "The open prompt was kept in Drafts",
   draftDeleted: "Draft deleted",
-  deleteDraft: "Delete draft",
+  deleteDraft: "Delete draft  ⌫",
   draftStatus: (/** @type {string} */ age) => `Draft · saved ${age}`,
   draftSavedNow: "Draft · saved just now",
+  checkoutMissing: "The picked checkout has no folder on this computer.",
+  draftUndo: "Undo",
   closeConfirm: "Close with an unsaved prompt?",
   discard: "Discard",
   keepWriting: "Keep writing",
@@ -518,7 +520,9 @@ export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, 
   if (choice.type === "child" && lead) {
     const main = getRepoMain({ repo, spaceRepos }) ?? (repo === AUTO_REPO ? lead.cwd : null);
     const checkout = choice.checkout === CURRENT_CHECKOUT ? "lead" : choice.checkout;
-    const where = getChildArgs({ checkout, repo: repo === AUTO_REPO ? lead.cwd ?? "" : repo, mainFolder: main, branch: typed || null }) ?? [];
+    const where = getChildArgs({ checkout, repo: repo === AUTO_REPO ? lead.cwd ?? "" : repo, mainFolder: main, branch: typed || null });
+    // No silent fallback to the lead's folder: the start toast says why.
+    if (where === null) throw new Error(checkout === NEW_WORKTREE ? NEW_WORK_COPY.branchMissing : NEW_WORK_COPY.checkoutMissing);
     const hcName = getHcName(name);
     return {
       kind: "child", command: "omnia-child", lead: lead.id, cwd: lead.cwd,
@@ -765,11 +769,18 @@ export const removeDraft = ({ drafts, id }) => drafts.filter((d) => d.id !== id)
 /** @param {{ name: string, text: string }} draft */
 export const getDraftTitle = ({ name, text }) => name.trim() || (text.split("\n").find((l) => l.trim()) ?? "").trim();
 
-// The rail's rows, newest first: the title, where it would start and how long ago it was saved.
-/** @param {{ drafts: NwDraft[], spaces: { id: string, name: string }[], now: number }} params @returns {NwDraftRow[]} */
-export const getDraftRows = ({ drafts, spaces, now }) => [...drafts].sort((a, b) => b.at - a.at).map((d) => ({
-  id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces }), age: getWaitText({ since: d.at, now }),
-}));
+// The rail's rows: the title, where it would start and how long ago it was saved. Newest first, but
+// in the order the dialog opened with (order: its ids), so a draft saved while typing stays put;
+// drafts that order does not know (saved since) go on top.
+/** @param {{ drafts: NwDraft[], spaces: { id: string, name: string }[], now: number, order?: string[] | null }} params @returns {NwDraftRow[]} */
+export const getDraftRows = ({ drafts, spaces, now, order = null }) => {
+  const place = (/** @type {string} */ id) => order?.indexOf(id) ?? -1;
+  const newest = [...drafts].sort((a, b) => b.at - a.at);
+  const sorted = [...newest.filter((d) => place(d.id) < 0), ...newest.filter((d) => place(d.id) >= 0).sort((a, b) => place(a.id) - place(b.id))];
+  return sorted.map((d) => ({
+    id: d.id, title: getDraftTitle(d), isNamed: Boolean(d.name.trim()), where: getWhereLabel({ choice: d.choice, spaces }), age: getWaitText({ since: d.at, now }),
+  }));
+};
 
 // A prompt's picks as one value, to compare: where it runs, its checkout, type and lead.
 /** @param {{ choice: NwChoice, lead: string | null }} params */

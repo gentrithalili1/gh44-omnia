@@ -10,7 +10,6 @@ import { queueRowAction } from "./rowActions.js";
 import { restoreReviewComments } from "./review.js";
 import { runViewUndo } from "./views.js";
 import { runDropUndo } from "./drop.js";
-import { restoreNwDraft } from "./newWork.js";
 
 // Slice 5.5: Discard file's Undo also puts the file's review comments back (action.comments).
 /** @param {any} comments */
@@ -53,10 +52,6 @@ const runUndo = (action) => {
     // Slice 2.9: a drag's move goes back (labels, tabs, notes; io/drop.js).
     case "drop":
       runDropUndo(action.op);
-      return;
-    // A deleted New work draft comes back to the rail (io/newWork.js deleteNwDraft).
-    case "draftRestore":
-      restoreNwDraft(/** @type {any} */ (action.draft));
       return;
     default:
       throw new Error(`gh44-desk: no undo for "${action.kind}"`);

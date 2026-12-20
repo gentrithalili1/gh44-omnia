@@ -339,6 +339,11 @@ test("a child: omnia-child from its lead, in the lead's folder or a new worktree
   ]);
   const fresh = getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "new", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3", branch: "tests" });
   assert.deepEqual(fresh.args.slice(0, 3), ["--worktree", "/w/omnia-v2", "tests"]);
+  // A new worktree with no branch fails with the reason, never starts in the lead's folder.
+  assert.throws(
+    () => getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "new", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3" }),
+    { message: "Name the new worktree's branch to start." },
+  );
 });
 
 test("a repo start runs the New agent box's plan: main checkout, a worktree, a typed branch, a PR, a ticket on Auto", () => {
@@ -471,6 +476,11 @@ test("drafts: saved newest first in place of their older copy, titled by name or
   ]);
   assert.deepEqual(removeDraft({ drafts, id: "da" }).map((d) => d.id), ["db"]);
   assert.match(getDraftId({ now: NOW, salt: 3 }), /^dn[a-z0-9]+$/);
+  // While the dialog is open the rail keeps the order it opened with; a draft saved since goes on top.
+  const order = ["db", "da"];
+  assert.deepEqual(getDraftRows({ drafts, spaces: [], now: NOW, order }).map((r) => r.id), ["db", "da"]);
+  const added = saveDraft({ drafts, draft: draft("dc", NOW - 120_000, { text: "New one" }) });
+  assert.deepEqual(getDraftRows({ drafts: added, spaces: [], now: NOW, order }).map((r) => r.id), ["dc", "db", "da"]);
 });
 
 test("a prompt is changed once it has words that differ from what it opened with", () => {

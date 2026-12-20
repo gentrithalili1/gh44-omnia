@@ -41,9 +41,9 @@ import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
   removeImageFolder, sweepImageFolders, isDraftImageFolder, DIALOG_BOX,
-  readNwDrafts, writeNwDraft, deleteNwDraft, openNewWork,
+  readNwDrafts, writeNwDraft, deleteNwDraft, restoreNwDraft, openNewWork,
 } from "../io/newWork.js";
-import { draftRail, RAIL_W } from "./newWorkDrafts.js";
+import { draftRail, RAIL_W, RAIL_NEW, RAIL_FIRST_ROW } from "./newWorkDrafts.js";
 import {
   tokenChip, readLinkState, readTokenRanges, insertToken, insertPickedToken, insertPickedText, attachPastedImage, attachPaths, attachPickedFiles,
   attachPastedLink, openToken,
@@ -104,7 +104,7 @@ const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "", picks: "" }
 const JUST_NOW_MS = 60_000;
 // Tab order: the Name row, the field, + (Add context), the four pickers (a new worktree's branch field stands for
 // the checkout), Cancel, Start.
-const STOPS = ["name", "text", "plus", "machine", "where", "checkout", "type", "save", "cancel", "start"];
+const STOPS = ["rail", "name", "text", "plus", "machine", "where", "checkout", "type", "save", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
 // The field in full screen: ↵ writes a line, ⌘↵ starts.
@@ -114,6 +114,8 @@ const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
 const CONFIRM_CONTEXT = "DeskNwConfirm";
+// The drafts rail with the keyboard in it (Tab): ↑ ↓ walk, ↵ opens, ⌫ deletes, ⌘Z brings it back.
+const RAIL_CONTEXT = "DeskNwRail";
 const PLUS_FIELD_CONTEXT = "DeskNwPlusField";
 const PLUS_NOTE_CONTEXT = "DeskNwPlusNote";
 // ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR (the box's keys): in the dialog and its
@@ -187,6 +189,15 @@ const KEYS = [
   { keystroke: "cmd-backspace", action: "nw-confirm-discard", context: CONFIRM_CONTEXT },
   { keystroke: "tab", action: "nw-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "nw-prev", context: DIALOG_CONTEXT },
+  ...[
+    { keystroke: "up", action: "nw-rail-prev" },
+    { keystroke: "down", action: "nw-rail-next" },
+    { keystroke: "enter", action: "nw-rail-open" },
+    { keystroke: "space", action: "nw-rail-open" },
+    { keystroke: "backspace", action: "nw-rail-delete" },
+    { keystroke: "delete", action: "nw-rail-delete" },
+    { keystroke: "cmd-z", action: "nw-rail-undo" },
+  ].map((k) => ({ ...k, context: RAIL_CONTEXT })),
 ];
 
 /**
@@ -202,7 +213,8 @@ const KEYS = [
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
  *   draftAt: number, settled: "started" | "saved" | "discarded" | "full" | null, isConfirm: boolean, isFull: boolean,
- *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null,
+ *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
@@ -236,6 +248,8 @@ export const init = ({ view, cx }) => {
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
+    // The rail keeps the order it opened with while the dialog is open (a save does not reorder it).
+    railOrder: getDraftRows({ drafts: readNwDrafts(), spaces: [], now: Date.now() }).map((r) => r.id), railIndex: RAIL_FIRST_ROW, deleted: null,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
     name, isNameFocused: false, isTextFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
@@ -310,6 +324,12 @@ export const init = ({ view, cx }) => {
   }
   if (props()?.press === "start") handleStart({ view, cx });
   if (props()?.press === "close") handleCancel({ view, cx });
+  // A scene: the keyboard in the rail on its second row, the first one just deleted.
+  if (props()?.press === "railDelete") {
+    nw.handles.rail.focus();
+    nw.railIndex = RAIL_FIRST_ROW;
+    handleRailDelete({ view, cx });
+  }
   cx.spawn(async (/** @type {any} */ cx) => {
     nw.sources = await loadNwSources();
     // A draft that ends in a / @ or # word opens its list, read once the repo is known.
@@ -514,12 +534,58 @@ const handleNewPrompt = ({ view, cx }) => {
 const handleDeleteDraft = ({ view, id, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  deleteNwDraft(id);
+  nw.deleted = deleteNwDraft(id);
   if (nw.draftId === id) {
     nw.draftId = null;
     nw.opened = EMPTY_PROMPT;
   }
+  nw.railIndex = Math.min(nw.railIndex, RAIL_FIRST_ROW + readRailRows(nw).length - 1);
   cx.notify();
+};
+
+// Undo in the rail (or ⌘Z there): the last deleted draft is back in its place.
+/** @param {{ view: any, cx: any }} params */
+const handleUndoDelete = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw?.deleted) return;
+  restoreNwDraft(nw.deleted);
+  nw.deleted = null;
+  cx.notify();
+};
+
+// The rail's rows as drawn: in the order the dialog opened with.
+/** @param {NwState} nw */
+const readRailRows = (nw) => getDraftRows({ drafts: readNwDrafts(), spaces: readWorld().spaces, now: Date.now(), order: nw.railOrder });
+
+/** @param {NwState} nw */
+const hasRailShown = (nw) => readNwDrafts().length > 0 || nw.deleted !== null;
+
+// ↑ ↓ in the rail: New, then the rows.
+/** @param {{ view: any, step: number, cx: any }} params */
+const handleRailStep = ({ view, step, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  const last = RAIL_FIRST_ROW + readRailRows(nw).length - 1;
+  nw.railIndex = Math.max(RAIL_NEW, Math.min(last, nw.railIndex + step));
+  cx.notify();
+};
+
+// ↵ or space in the rail: New starts a blank prompt, a row opens its draft.
+/** @param {{ view: any, cx: any }} params */
+const handleRailOpen = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  const row = readRailRows(nw)[nw.railIndex - RAIL_FIRST_ROW];
+  if (nw.railIndex === RAIL_NEW) handleNewPrompt({ view, cx });
+  else if (row) handleOpenDraft({ view, id: row.id, cx });
+};
+
+// ⌫ in the rail: the keyboard's row goes, Undo shows in the rail.
+/** @param {{ view: any, cx: any }} params */
+const handleRailDelete = ({ view, cx }) => {
+  const nw = stateOf(view);
+  const row = nw ? readRailRows(nw)[nw.railIndex - RAIL_FIRST_ROW] : null;
+  if (row) handleDeleteDraft({ view, id: row.id, cx });
 };
 
 // ── Handlers ──
@@ -671,12 +737,18 @@ const handleTab = ({ view, step, cx }) => {
   const { choice, isLocal } = readWhere(nw);
   const hasBranch = isLocal && choice.checkout === NEW_WORKTREE;
   // A remote start has no checkout to tab to.
-  const stops = isLocal ? STOPS : STOPS.filter((s) => s !== "checkout");
+  // The rail is a stop while it shows.
+  const stops = STOPS.filter((s) => (s !== "checkout" || isLocal) && (s !== "rail" || hasRailShown(nw)));
   const found = stops.findIndex((s) => nw.handles[s]?.is_focused());
   const at = nw.isNameFocused ? stops.indexOf("name") : nw.isBranchFocused ? stops.indexOf("checkout") : found >= 0 ? found : stops.indexOf("text");
   const next = stops[(at + step + stops.length) % stops.length];
   nw.menu = null;
   nw.plusMode = "list";
+  if (next === "rail") {
+    // Onto the open draft's row, else the first one.
+    const openAt = readRailRows(nw).findIndex((r) => r.id === nw.draftId);
+    nw.railIndex = RAIL_FIRST_ROW + Math.max(0, openAt);
+  }
   if (next === "name") nw.name.focus();
   else if (next === "text") nw.input.focus();
   else if (next === "checkout" && hasBranch) nw.branch.focus();
@@ -1417,6 +1489,19 @@ const sentence = ({ view, ui }) => {
     }));
 };
 
+// The rail takes the keyboard on Tab: its keys walk, open, delete and undo.
+/** @param {{ view: any, el: any }} params */
+const railFocus = ({ view, el }) => {
+  const handle = stateOf(view)?.handles.rail;
+  if (!handle) return el;
+  return el.key_context(RAIL_CONTEXT).track_focus(handle)
+    .on_action("nw-rail-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleRailStep({ view, step: -1, cx }))
+    .on_action("nw-rail-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleRailStep({ view, step: 1, cx }))
+    .on_action("nw-rail-open", (/** @type {any} */ _e, /** @type {any} */ cx) => handleRailOpen({ view, cx }))
+    .on_action("nw-rail-delete", (/** @type {any} */ _e, /** @type {any} */ cx) => handleRailDelete({ view, cx }))
+    .on_action("nw-rail-undo", (/** @type {any} */ _e, /** @type {any} */ cx) => handleUndoDelete({ view, cx }));
+};
+
 // A footer button that takes the keyboard on Tab and presses on ↵ or space.
 /** @param {{ view: any, el: any, stop: string, onPress: (cx: any) => void }} params */
 const focusable = ({ view, el, stop, onPress }) => {
@@ -1504,9 +1589,10 @@ export const render = ({ view, ui }) => {
   const isIn = nw ? isEntered({ stages: nw.stages, key: STAGE_KEY }) : true;
   const now = Date.now();
   const drafts = readNwDrafts();
-  const rows = getDraftRows({ drafts, spaces: readWorld().spaces, now });
+  const rows = getDraftRows({ drafts, spaces: readWorld().spaces, now, order: nw?.railOrder ?? null });
   const openDraft = nw?.draftId ? drafts.find((d) => d.id === nw.draftId) ?? null : null;
-  const hasRail = rows.length > 0;
+  const hasRail = rows.length > 0 || Boolean(nw?.deleted);
+  const isRailFocused = Boolean(nw?.handles.rail?.is_focused());
   const isFull = Boolean(nw?.isFull);
   const railW = hasRail ? RAIL_W : 0;
   // The prompt column: its kept or dragged width held to the window, or in full screen what the
@@ -1543,11 +1629,15 @@ export const render = ({ view, ui }) => {
   const panel = h_flex().id("nw-panel").relative().items_start().bg(c.surface)
     .when(isFull, (/** @type {any} */ el) => el.size_full())
     .when(!isFull, (/** @type {any} */ el) => el.w(panelW)).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_2xl()
-    .when(hasRail, (/** @type {any} */ el) => el.child(draftRail({
-      ui, rows, openId: nw?.draftId ?? null,
-      onOpen: (id, cx) => handleOpenDraft({ view, id, cx }),
-      onDelete: (id, cx) => handleDeleteDraft({ view, id, cx }),
-      onNew: (cx) => handleNewPrompt({ view, cx }),
+    .when(hasRail, (/** @type {any} */ el) => el.child(railFocus({
+      view,
+      el: draftRail({
+        ui, rows, openId: nw?.draftId ?? null, focusIndex: isRailFocused ? nw?.railIndex ?? null : null, hasDeleted: Boolean(nw?.deleted),
+        onOpen: (id, cx) => handleOpenDraft({ view, id, cx }),
+        onDelete: (id, cx) => handleDeleteDraft({ view, id, cx }),
+        onNew: (cx) => handleNewPrompt({ view, cx }),
+        onUndo: (cx) => handleUndoDelete({ view, cx }),
+      }),
     })))
     .child(main);
   return h_flex().id("nw-root").size_full().items_start().justify_center().key_context(DIALOG_CONTEXT)

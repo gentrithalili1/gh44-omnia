@@ -80,8 +80,8 @@ const newWorkNamed = (tools) => {
 
 // Two saved drafts in the rail, the named one open: its words, name and branch back in the dialog,
 // "Draft · saved 3h" in the head.
-/** @param {SceneTools} tools @param {{ isFull?: boolean }} [options] */
-const newWorkDrafts = (tools, { isFull = false } = {}) => {
+/** @param {SceneTools} tools @param {{ isFull?: boolean, press?: "railDelete" | null }} [options] */
+const newWorkDrafts = (tools, { isFull = false, press = null } = {}) => {
   base(tools);
   const now = Date.now();
   const none = /** @type {string | null} */ (null);
@@ -97,13 +97,18 @@ const newWorkDrafts = (tools, { isFull = false } = {}) => {
   tools.writeStore({ name: "nwDrafts", value: [{ ...theme, content: theme.text }, { ...audit, content: audit.text }] });
   tools.writeStore({ name: "nw", value: choice });
   // As a click on its rail row, then full screen, hand it over.
-  openNewWork({ isFull, prompt: { content: theme.text, name: theme.name, branch: theme.branch, draftId: theme.id } });
+  openNewWork({ isFull, press, prompt: { content: theme.text, name: theme.name, branch: theme.branch, draftId: theme.id } });
 };
 
 // The same draft in full screen: the dialog fills the window 24px in, the rail beside it, the field
 // taking what the window leaves; the bar says ⌘↵ start · ↵ new line.
 /** @param {SceneTools} tools */
 const newWorkFull = (tools) => newWorkDrafts(tools, { isFull: true });
+
+// Tab in the rail, then ⌫: the first draft goes, "Draft deleted · Undo ⌘Z" shows on top, the
+// keyboard's ring on the row left.
+/** @param {SceneTools} tools */
+const newWorkDraftUndo = (tools) => newWorkDrafts(tools, { press: "railDelete" });
 
 // The dialog dragged to 1100 wide (kept in omnia.desk.nwWidth), centered, its prompt column wider.
 /** @param {SceneTools} tools */
@@ -193,6 +198,8 @@ export const NEW_WORK_SCENES = {
   "new-work-wide": newWorkWide,
   "new-work-wide-light": newWorkWide,
   "new-work-full": newWorkFull,
+  "new-work-draft-undo": newWorkDraftUndo,
+  "new-work-draft-undo-light": newWorkDraftUndo,
   "new-work-full-light": newWorkFull,
   "new-work-close-light": newWorkClose,
   "new-work-drafts-light": newWorkDrafts,

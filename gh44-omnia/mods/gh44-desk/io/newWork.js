@@ -84,7 +84,7 @@ let salt = 0;
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 /**
  * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null,
- *   press?: "start" | "close" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null }} [params]
+ *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null }} [params]
  */
 export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null, isFull = false, prompt = null } = {}) => {
   if (checking()) return;
@@ -363,13 +363,12 @@ export const writeNwDraft = (draft) => {
   writeStore({ name: "nwDrafts", value: saveDraft({ drafts: readNwDrafts(), draft }) });
 };
 
-// Deletes a draft, with an Undo that puts it back.
+// Deletes a draft and returns it, for the rail's own Undo (a toast would sit under the dialog).
 /** @param {string} id */
 export const deleteNwDraft = (id) => {
-  const draft = readNwDrafts().find((d) => d.id === id);
-  if (!draft) return;
-  writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id }) });
-  showToast({ text: NEW_WORK_COPY.draftDeleted, undo: { kind: "draftRestore", draft } });
+  const draft = readNwDrafts().find((d) => d.id === id) ?? null;
+  if (draft) writeStore({ name: "nwDrafts", value: removeDraft({ drafts: readNwDrafts(), id }) });
+  return draft;
 };
 
 /** @param {import("../model/newWork.js").NwDraft} draft */

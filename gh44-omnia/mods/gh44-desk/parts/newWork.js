@@ -4,8 +4,9 @@
 // Opened with io/newWork.js openNewWork as a dialog overlay of gh44-desk ({ part: "newWork" }); the
 // panel pops in (A5). ↵ starts, ⇧↵ adds a line, ⌘↵ starts too; / picks a skill, @ a file and # a
 // PR or issue of the repo (a token: #171 shown, its link sent). Tab walks field, pickers and buttons.
-// esc (wherever the focus is, an open menu too) or Cancel closes and keeps the draft
-// (omnia.desk.nwDraft); the picks live in omnia.desk.nw.
+// esc closes the innermost open thing: an open select's menu or the / @ # list, else the dialog
+// (from any field in it). esc or Cancel keeps the draft (omnia.desk.nwDraft); the picks live in
+// omnia.desk.nw.
 // Round 6 brings back the New agent box's picks: [where] searches repos and spaces (Recent first),
 // [checkout] lists the repo's main checkout and worktrees, and a new worktree's branch is typed in
 // place (a ticket in the task fills it; empty shows the name it will get). [type] offers "Under a
@@ -66,8 +67,9 @@ const TASK_CONTEXT = "DeskNwTask";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
-// esc closes the dialog from every context in it (an Input would keep it from Herdr's own esc).
-const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, PICK_CONTEXT, BRANCH_CONTEXT]
+// esc closes the dialog from its fields (an Input would keep it from Herdr's own esc). The / @ #
+// list and a select's menu bind their own esc, deeper, so it closes only them.
+const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, BRANCH_CONTEXT]
   .flatMap((context) => [context, `${context} > Input`])
   .map((context) => ({ keystroke: "escape", action: "nw-close", context }));
 const KEYS = [
@@ -82,6 +84,7 @@ const KEYS = [
     { keystroke: "down", action: "nw-pick-next" },
     { keystroke: "enter", action: "nw-pick" },
     { keystroke: "tab", action: "nw-pick" },
+    { keystroke: "escape", action: "nw-pick-dismiss" },
   ].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
   ...[
     { keystroke: "enter", action: "nw-start" },
@@ -606,7 +609,6 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
     },
     onPick: (picked, cx) => closeMenu({ view, key, value: picked, cx }),
     onClose: (cx) => closeMenu({ view, key, value: null, cx }),
-    onEscape: () => handleCancel({ view }),
     onMouseDownOut: (cx) => {
       nw.menu = null;
       nw.closedMenu = key;
@@ -708,6 +710,10 @@ const body = ({ view, ui, list }) => {
           nw.dismissed = `${list.query.trigger}${list.query.start}`;
           cx.notify();
         }
+      })
+      .on_action("nw-pick-dismiss", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+        nw.dismissed = `${list.query.trigger}${list.query.start}`;
+        cx.notify();
       })
       .child(textarea);
   }

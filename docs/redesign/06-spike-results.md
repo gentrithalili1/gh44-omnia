@@ -24,6 +24,14 @@ From slice 0.1 (render harness and layout spikes):
 13. **Bordered islands use `radius`, not `corners` (C7; 1.1 layout).** `corners` is ignored on a container with its own visible border or focus border. The stage island is a column with `radius 8`, `border` and `focus.border` (it clips the terminal to the curve); borderless islands (tiles, right) may use `corners {radii:[8,8,8,8], outside:"chrome"}` or `radius` alike.
 14. **Mod runtime notes (1.1).** Read `props()` inside `init`: its first argument came back without the props in a live window. Write files with `writeTextFile` (`fs/promises` writes did not land in a live window). `herdr-app check` prints no `console.log`.
 
+From slice 0.3 (interaction spikes):
+
+15. **Morph boxes come from layout geometry; pointer boxes are a cross-check (Q10, A10; slices 3.1, 7.1).** The ghost tween works (C11), and it needs a window box for the source and the target. A pure `getRegionBoxes({layout, viewport, zoom})` in `model/deskLayout.js` walks the layout tree Desk writes (px sizes, `gap`, `padding` as `[vertical, horizontal]`, 1 px borders, weights) over `window.viewport_size() / zoom`. It needs no pointer, so keyboard morphs (`⌘1`, `⌘⇧L`) get one too. Checked: the dst island computed this way matched `on_size_change` within 1 px and the ghost landed on it. A pointer event's box (`position - local_position`, size from `bounds`) is used only after `spikes/c12/pointer-check.sh` passes on an unlocked screen.
+16. **Tab-row drop is built on the documented window events, behind one switch (C12; slice 2.9).** No synthetic pointer event could reach a window tonight (screen locked), so C12 is untested. `gpui-kit.d.ts` documents `on_window_mouse_move` as "every pointer move in the window, wherever the pointer is" and `on_window_mouse_up` as releases "anywhere in the window, including releases handled by terminals", which is the cross-block case. Slice 2.9 builds the tab-row drop that way behind `IS_TABROW_DROP = true` and runs `pointer-check.sh` when the screen is unlocked; on FAIL it sets the constant to `false` (the plan's fallback: "Open in a tab" stays on click and in the row menu).
+17. **Transitions never play on mount; exits need the element kept (A5, A6, A10; slice 1.1 `ui/motion.js`, 1.3 toast, 2.5 menus, 6.x dialogs).** `.transition` animates later changes of a value only. `pop`, `fadeIn` and `rise` mount at the start values and flip to the end values with `cx.timer.after(16, …)`. An exit flips back and unmounts after the duration.
+18. **Reduced motion is read with `defaults read com.apple.universalaccess reduceMotion`, no `-g` (A19; slice 1.1).** The key is missing unless the person set it: exit 1 means off, stdout `1` means on, exactly as `readReducedMotion` in `gh44-omnia/context/client.js`. That file imports `herdr`, so it is not a `lib/` copy: Desk's `io/` runs the same `exec` (about 15 ms) once per part `init`. The `-g` spelling in 05 §8 reads the global domain and always fails.
+19. **Timing in shots of a locked screen is not trustworthy (§4; every motion slice).** With the screen locked the scratch window is occluded and paints irregularly: one transition held its start value until the next repaint, another was already at its end. Shapes and end states are right in shots; check durations with `pointer-check.sh` on an unlocked screen, not with shot timing at night.
+
 ---
 
 ## Slice 0.2 · Data spikes (C3, C5, C6, C10)
@@ -207,3 +215,72 @@ Probe mod and layouts: [spikes/probe/](spikes/probe/) (README there); shots and 
 - **Result:** file writes applied in 98 to 113 ms (median 107), `layout.set` in 28 to 32 ms (median 30); `layout.set` also writes the file. Terminals kept running and their scrollback; both mod copies kept their age through all 40 rewrites and the move. The props change started a new copy.
 - **Evidence:** `spikes/c9/c9-before.png`, `c9-after-set.png`, `c9-moved.png`.
 - **Choice:** primary, no fixed-grid fallback needed. The conductor uses `layout.set` (change 12).
+
+---
+
+## Slice 0.3 · Interaction spikes (C11, C12, motion primitives)
+
+Probe: the `src`, `dst`, `motion` and `ghost` parts in [spikes/probe/desk-probe/interact.js](spikes/probe/desk-probe/interact.js), shown by [spikes/probe/layouts/desk-probe-interact.json](spikes/probe/layouts/desk-probe-interact.json); evidence and one README in `spikes/c11`, `spikes/c12` and `spikes/motion`. Run on 2026-12-20 in a scratch window of its own (`DESK_SHOT_HOME=~/.config/herdr-app-desk-shot-03`, zoom 0.8889) through `tools/desk-shot.sh`; the person's window was not touched. No real agent was shown. The screen was locked the whole run: frontmost app `com.apple.loginwindow`.
+
+### C11 bounds and ghost morph · pass (tween, sizes, overlay); pointer bounds untested
+
+- **Tried:** (a) sizes: `on_size_change` on the tile, the `src` root, the `dst` root and the ghost root; `window.viewport_size()`. (b) the ghost: `morphbox:<from>;<to>;<ms>` opens `desk-probe` as a full-window overlay whose `ghost` part draws a box at `from` and, 16 ms later, moves it to `to` with `.transition` on `left`, `top`, `width`, `height` (ease-out), then closes itself 80 ms after the end. Shots every 45 ms (260 ms morph) and every 420 ms (2600 ms morph). (c) pointer bounds: a CGEvent driver (`spikes/c11/mouse.swift`) for moves, clicks and drags.
+- **Result:**
+  - Sizes are window points, layout units × zoom: the `w(200).h(90)` tile reports 178 × 80, `viewport_size()` 1280 × 820, the full-window overlay root 1280 × 820. Divide by `settings().zoom` (0.8889) for layout units: 1440 × 922.5.
+  - The overlay `{kind:"window", frame:"none", at:{x:0,y:0}, width:1, height:1}` covers the whole window, draws nothing of its own, and its children are placed in layout units. The ghost crosses block boundaries freely.
+  - The 260 ms morph: ghost visible 68 ms after the command, at its start box until about 113 ms, moving at 157 ms, landed by about 300 ms, overlay closed at 364 ms. The 2600 ms run shows a smooth path from the tile to the island (`c11-ghost-2600ms.png`).
+  - Pointer bounds: not measured. With the screen locked, `CGEvent.postToPid` and HID-tap events reached no window (the probe logged no move); `herdr-app` has no input command. `MouseMoveEvent` documents `position` (window), `local_position` (element) and `bounds`; the probe derives the origin as `position - local_position` so the morning check does not depend on what `bounds.x/y` mean.
+- **Evidence:** `spikes/c11/c11-ghost-260ms.png`, `c11-ghost-2600ms.png`, `c11-probe.png`; logs in the scratch home's `hub/desk-probe-*.json`.
+- **Choice:** primary (ghost tween) with boxes from layout geometry (change 15). The comp's 260 ms holds: tween 260 ms, ghost on the target surface's color at 0.9 opacity with the 2 px lavender ring, closed 80 ms after landing. The fade-and-rise fallback (A10) is not needed; under reduced motion no ghost opens and the surface shows at once.
+- **API:**
+
+  ```js
+  import { openOverlay, closeOverlay, props, settings } from "herdr";
+  // Window points → layout units.
+  const zoom = Number(settings()?.zoom ?? 1) || 1;
+  const viewport = window.viewport_size();          // ambient global, window points; legal in render and handlers
+  .on_size_change(({ width, height }, cx) => …)       // window points, after every layout
+  // Open the ghost (from, to in layout units):
+  openOverlay({ mod: "gh44-desk", props: { part: "ghost", from, to, duration: 260 },
+    kind: "window", frame: "none", at: { x: 0, y: 0 }, width: 1, height: 1 });
+  // In the ghost part: render at `from`, cx.timer.after(16) → set `to` + cx.notify(),
+  // cx.timer.after(16 + duration + 80) → closeOverlay(props().overlay).
+  div().id("ghost").absolute().left(b.x).top(b.y).w(b.width).h(b.height)
+    .transition("left", { duration, easing: "ease-out" })   // same for top, width, height
+  ```
+
+### C12 cross-block drag · untested (screen locked); primary kept on the documented API
+
+- **Tried:** `src` starts a drag on `on_mouse_down("left")` and publishes `setShared("probe.drag", {id, from, at})`; it follows the pointer with its own `on_window_mouse_move` and ends on `on_window_mouse_up("left")`. `dst`, another block of the same mod, reads `shared("probe.drag")`, tracks hover with `on_window_mouse_move` (inside when `local_position` is within `bounds`' size and `pressed_button === "left"`), shows a lavender drop ring (opacity 120 ms), and drops on `on_window_mouse_up("left")` when inside. It counts `on_mouse_move` and `on_mouse_up` too, to learn whether element-only events reach a block the press did not start in.
+- **Result:** not run: no synthetic pointer event reaches a window on a locked screen (see C11). `spikes/c12/pointer-check.sh` runs it, the C11 pointer check and a motion timing check, and prints PASS or FAIL; tonight it stops at its lock check with exit 3.
+- **Choice:** primary on the documented API, behind one constant, with the plan's fallback (change 16). Publish only drag start and end in `shared()` (every `setShared` re-renders every mod); each part tracks the pointer itself from its own window events and calls `cx.notify()` only when its hover changes.
+
+### Motion primitives · pass (shapes and end states); durations to recheck unlocked
+
+Driven by commands with durations multiplied for the shots (`slow:<factor>`), so a frame shows the middle of a transition.
+
+| # | Primitive | Built as | Result | Evidence |
+|---|---|---|---|---|
+| A2 | Hover layer | `div().absolute().size_full().bg(t.hover).opacity(lit ? 1 : 0).transition("opacity", {duration: 120, easing: "ease-out"})` under the row's content; `on_hover((isHovered, cx) => …)` sets `lit` | Fades in and out | `motion/motion-hover-chevron-switch-x8.png` |
+| A5 | Pop | Mount at `opacity 0`, `top 4`; flip to `1`, `0` after `cx.timer.after(16)`; `transition` on `opacity` and `top`, 180 ms | Fades in and rises 4 px | `motion/motion-pop-x8.png` |
+| A5 | Pop mounted at its end values (control) | No flip | Shows at once: no transition on mount (change 17) | `motion/motion-pop-mount-control-x8.png` |
+| A3 | Chevron | `svg(chevron-right)` and `svg(chevron-down)` stacked `absolute`, opacities swapped, 120 ms | Crossfades; both half visible mid-way | `motion/motion-hover-chevron-switch-x8.png` |
+| A7 | Switch | Track: base layer plus an `accent` layer with opacity 120 ms; knob `absolute().top(2).left(on ? 18 : 2)` with `transition("left", 120)`; knob color changes at once | Knob slides, track crossfades | `motion/motion-switch-spin-x40.png` |
+| A1 | Working glyph | `svg(ring)` in `border` color and `svg(arc).spin(1100)` in `working`, both `absolute` in one 14 px box; arc art `M7 2a5 5 0 0 1 5 5` in a 14 × 14 viewBox | Arc turns over the static ring, 14 px and 56 px | `motion/motion-switch-spin-x40.png` |
+| A19 | Reduced motion | `exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"])` | `code 1`, "does not exist" (not set) → off; the `-g` form fails (change 18). The "on" path is not exercised: turning it on changes a system setting | probe log `reduced-motion` |
+
+- **Other facts:**
+  - Easing is one of `linear | ease-in | ease-out | ease-in-out`; the comp's `cubic-bezier(0.2,0,0,1)` maps to `ease-out` (Q11).
+  - `svg()` paints one color (a tinted mask), so a two-color glyph is two stacked `svg`s; `.spin(ms)` turns the whole image around its center, so the arc's art must be centered in its viewBox.
+  - A transition kept running through re-renders and through a sibling mounting or unmounting in two runs with `popnow` mid-transition; a third run held its start value until the next repaint, which change 19 puts down to the locked screen. `pointer-check.sh` rechecks it.
+  - Timing seen in shots of the locked screen was irregular (change 19); the ghost's 260 ms timeline above was consistent with its duration.
+- **Choice:** primary for all; no primitive needs the instant-change fallback. Under reduced motion, `getMotion` returns zero durations and `ui/motion.js` skips `.transition` entirely (no zero-duration call), skips the mount flip, and the glyph drops `.spin`.
+- **API for `ui/motion.js` and `ui/kit.js` (slice 1.1):**
+
+  ```js
+  const fade = (el, { ms, prop = "opacity" }) => (ms > 0 ? el.transition(prop, { duration: ms, easing: "ease-out" }) : el);
+  // Every animated element needs a stable .id(); svg() takes .id() too.
+  // Enter: state "from" → cx.timer.after(16, (cx) => { state = "to"; cx.notify(); })
+  // Exit: state "from" again → cx.timer.after(ms, (cx) => { unmount; cx.notify(); })
+  svg("mods/gh44-desk/ui/icons/arc.svg").spin(1100)
+  ```

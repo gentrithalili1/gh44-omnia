@@ -8,6 +8,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, run, theme, appHome, checking, readTextFile, writeTextFile, nextCommand, agents, focused, layout, shared } from "herdr";
+import { INTERACT_PARTS, initInteract, renderInteract, handleInteractCommand } from "./interact.js";
 
 const TICK_MS = 1000;
 const POLL_MS = 25;
@@ -49,7 +50,10 @@ export default class Probe extends View {
     this.stageIndex = 0;
     this.rightIndex = 0;
     this.sideIndex = 0;
-    cx.timer.every(TICK_MS, (cx) => {
+    // Slice 0.3: interaction parts have their own init and no tick (a re-render a second would hide motion bugs).
+    this.isInteract = INTERACT_PARTS.has(this.part);
+    if (this.isInteract) initInteract(this, cx);
+    if (!this.isInteract) cx.timer.every(TICK_MS, (cx) => {
       this.ticks += 1;
       cx.notify();
     });
@@ -87,6 +91,10 @@ export default class Probe extends View {
     const [name, arg] = command.split(":");
     this.last = command;
     await this.log({ event: "command", command, part: this.part });
+    if (this.isInteract) {
+      await handleInteractCommand(this, command, cx);
+      return;
+    }
     if (this.part !== "ctl") return;
     switch (name) {
       case "swap": {
@@ -168,6 +176,7 @@ export default class Probe extends View {
   }
 
   render() {
+    if (this.isInteract) return renderInteract(this);
     const t = theme();
     const p = props() ?? {};
     const age = Math.round((Date.now() - this.born) / 1000);

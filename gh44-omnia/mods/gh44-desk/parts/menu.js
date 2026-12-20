@@ -1,5 +1,5 @@
 // A sidebar menu (slice 2.5, 04 ★2; desk.js showMenu, desk.css .menu): the row, terminal and group
-// menus as a popup overlay of gh44-desk ({ part: "menu", menuKey, ports, facts }), opened by
+// menus as a popup overlay of gh44-desk ({ part: "menu", menuKey, ports, facts, closed }), opened by
 // io/rowActions.js openRowMenu at the pointer on a right-click, or under the keyboard's row
 // (⇧F10). Items have an icon, a label, a kbd hint, a radio check and a danger style; disabled ones
 // are skipped by ↑↓.
@@ -23,7 +23,7 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
 /** @typedef {import("../model/menus.js").MenuItem} MenuItem */
 /** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], facts: import("../model/menus.js").SpaceFacts | null,
- *   spot: { x: number, y: number } | null,
+ *   closed: import("../model/sidebar.js").ClosedRow | null, spot: { x: number, y: number } | null,
  *   stages: Record<string, "from" | "to"> }} MenuState */
 
 const STAGE_KEY = "panel";
@@ -55,11 +55,12 @@ export const init = ({ view, cx }) => {
   const menuKey = typeof p.menuKey === "string" ? p.menuKey : CHECK_KEY();
   const ports = Array.isArray(p.ports) ? p.ports.filter((x) => typeof x === "number") : [];
   const facts = p.facts && typeof p.facts === "object" ? { isRepo: p.facts.isRepo === true, isLinked: p.facts.isLinked === true } : null;
+  const closed = p.closed && typeof p.closed === "object" && typeof p.closed.id === "string" ? p.closed : null;
   const spot = p.spot && typeof p.spot.x === "number" && typeof p.spot.y === "number" ? { x: p.spot.x, y: p.spot.y } : null;
   /** @type {MenuState} */
   const menu = {
-    handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports, facts }) }),
-    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, facts, spot, stages: {},
+    handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports, facts, closed }) }),
+    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, facts, closed, spot, stages: {},
   };
   view.menuUi = menu;
   if (checking()) return;
@@ -86,7 +87,7 @@ const closeMenu = (menu) => {
 const handleStep = ({ view, step, cx }) => {
   const menu = stateOf(view);
   if (!menu) return;
-  menu.index = stepMenu({ items: readMenuItems({ menuKey: menu.menuKey, ports: menu.ports, facts: menu.facts }), index: menu.index, step });
+  menu.index = stepMenu({ items: readMenuItems({ menuKey: menu.menuKey, ports: menu.ports, facts: menu.facts, closed: menu.closed }), index: menu.index, step });
   cx.notify();
 };
 
@@ -109,6 +110,11 @@ const handlePick = ({ view, entry, cx }) => {
       showToast({ text: ROW_TOASTS.copied(found.label) });
       return;
     }
+    // Round 6: a Recently closed row's session rides in the action (the row is no member).
+    case "copyClosedSession":
+      if (!isDemo()) cx.write_to_clipboard(String(action.session));
+      showToast({ text: ROW_TOASTS.copied(String(action.name)) });
+      return;
     case "openUrl":
       cx.open_url(String(action.url));
       return;
@@ -188,7 +194,7 @@ export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const menu = stateOf(view);
   const menuKey = menu?.menuKey ?? CHECK_KEY();
-  const items = readMenuItems({ menuKey, ports: menu?.ports ?? [], facts: menu?.facts ?? null });
+  const items = readMenuItems({ menuKey, ports: menu?.ports ?? [], facts: menu?.facts ?? null, closed: menu?.closed ?? null });
   const index = menu?.index ?? getFirstIndex({ items });
   let panel = v_flex().id("menu").relative().size_full().p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border)
     .rounded(tokens.radius.lg).overflow_hidden().text_color(c.text)

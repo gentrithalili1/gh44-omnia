@@ -214,16 +214,17 @@ test("a space click opens its tab, else its first team, else New work in it", ()
   assert.deepEqual(getSpaceTarget({ world: { ...world, members: [] }, tabs: [], space: "omnia" }), { kind: "new", space: "omnia" });
 });
 
-test("closed rows: one per close, newest first as the model gives them, ago in the comp's short form", () => {
+test("closed rows: one per close, newest first as the model gives them, ago in the comp's short form, session and team size", () => {
   const model = { agents: [
-    { address: "t9", name: "lead", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: null },
-    { address: "t10", name: "child", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: "t9" },
-    { address: "t11", name: "solo", space: "s2", finishedAt: NOW - 120_000, lead: null },
+    { address: "t9", name: "lead", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: null, session: "s-9" },
+    { address: "t10", name: "child", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: "t9", session: "s-10" },
+    { address: "t12", name: "grandchild", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: "t10", session: "s-12" },
+    { address: "t11", name: "solo", space: "s2", finishedAt: NOW - 120_000, lead: null, session: "" },
   ] };
   const formatAgo = ({ finishedAt, now }) => (now - finishedAt < 3_600_000 ? `${Math.floor((now - finishedAt) / 60_000)}m ago` : `${Math.floor((now - finishedAt) / 3_600_000)}h ago`);
   assert.deepEqual(getClosedRows(model, { now: NOW, formatAgo }), [
-    { id: "t9", name: "lead", space: "s1", ago: "3h" },
-    { id: "t11", name: "solo", space: "s2", ago: "2m" },
+    { id: "t9", name: "lead", space: "s1", ago: "3h", session: "s-9", count: 3 },
+    { id: "t11", name: "solo", space: "s2", ago: "2m", session: "", count: 1 },
   ]);
 });
 

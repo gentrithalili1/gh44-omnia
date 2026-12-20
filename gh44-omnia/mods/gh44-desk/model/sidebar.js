@@ -87,7 +87,9 @@ export const SIDEBAR_COPY = {
 /**
  * A plain terminal (not an agent) as the sidebar lists it.
  * @typedef {{ id: string, name: string, cmd: string, space: string | null, machine: string | null }} DeskTerminal
- * @typedef {{ id: string, name: string, space: string | null, ago: string }} ClosedRow
+ * session: its Claude session (Copy session id, Remove from list), "" when none; count: the agents a
+ * Reopen all brings back (a lead and everything closed under it).
+ * @typedef {{ id: string, name: string, space: string | null, ago: string, session?: string, count?: number }} ClosedRow
  * @typedef {{ branch: string, isCurrent: boolean }} Worktree
  * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
  * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean }} SpaceGit
@@ -96,7 +98,8 @@ export const SIDEBAR_COPY = {
 
 /**
  * @typedef {{ kind: "section", key: string, depth: 0, title: string, sub: string | null, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
- * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean }} MachineRow
+ * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean,
+ *   menuKey: string }} MachineRow
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, urgent: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
@@ -114,7 +117,7 @@ export const SIDEBAR_COPY = {
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
- * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string }} ClosedItemRow
+ * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string, menuKey: string }} ClosedItemRow
  * @typedef {{ kind: "empty", key: string, depth: number, text: string, tooltip?: string, runs?: import("./search.js").TextRun[] }} EmptyRow
  * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
@@ -193,7 +196,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, unseen = null, machineN
     const foldKey = FOLD.machine(machine);
     /** @type {SidebarRow[]} */
     const rows = [{
-      kind: "machine", key: `mc-${machine}`, depth: 0, machine,
+      kind: "machine", key: `mc-${machine}`, depth: 0, machine, menuKey: `machine:${machine}`,
       name: getMachineLabel({ names: machineNames, machine: isLocal ? null : machine }).name,
       icon: isLocal ? "laptop" : "server", sub: isLocal ? null : SIDEBAR_COPY.ssh, isOnline: !offline.includes(machine),
       foldKey, isOpen: !fold[foldKey],
@@ -421,7 +424,9 @@ const closedRows = ({ closed, fold }) => {
     isClosed: true, tone: null, menuKey: null,
   };
   if (fold[FOLD.closed]) return [head];
-  return [head, ...closed.map((c) => /** @type {SidebarRow} */ ({ kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip }))];
+  return [head, ...closed.map((c) => /** @type {SidebarRow} */ ({
+    kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip, menuKey: `closed:${c.id}`,
+  }))];
 };
 
 // One plain terminal (desk.js termRow) with its port chips.
@@ -740,7 +745,21 @@ export const getSpaceTarget = ({ world, tabs, space }) => {
  */
 export const getClosedRows = (model, { now, formatAgo }) => model.agents
   .filter((a) => a.lead === null)
-  .map((a) => ({ id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, "") }));
+  .map((a) => ({
+    id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, ""),
+    session: a.session ?? "", count: countClosedTeam({ agents: model.agents, address: a.address }),
+  }));
+
+// A closed agent and every closed agent under it, at any depth.
+/** @param {{ agents: { address: string, lead: string | null }[], address: string }} params */
+const countClosedTeam = ({ agents, address }) => {
+  const team = new Set([address]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const a of agents) if (a.lead && team.has(a.lead) && !team.has(a.address)) { team.add(a.address); grew = true; }
+  }
+  return team.size;
+};
 
 // The checkouts of a space's repo as worktree rows: the space's own branch is the current one.
 /** @param {{ checkouts: { branch: string | null }[], branch: string | null }} params @returns {Worktree[]} */

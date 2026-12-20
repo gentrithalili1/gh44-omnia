@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getGroupMembers, getCloseSet, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -113,6 +113,43 @@ test("a space's menu: gh44-omnia's items, the worktree ones by its git, then Des
   assert.deepEqual(keys(getWorktreeMenu({ space: "omnia" })), ["openWorktree", "newWorktree"]);
 });
 
+test("a machine's menu: New space and New agent… there, Rename…, Collapse all with more than one machine", () => {
+  const one = getMachineMenu({ machine: "local", machines: ["local"], fold: {} });
+  assert.deepEqual(keys(one), ["newSpace", "newAgent", "-", "rename"]);
+  assert.deepEqual(itemOf(one, "newSpace").action, { kind: "newSpace", machine: "local" });
+  assert.deepEqual(itemOf(one, "newAgent").action, { kind: "newWorkOn", machine: "local" });
+  assert.deepEqual(itemOf(one, "rename").action, { kind: "renameMachine", machine: "local" });
+  const two = getMachineMenu({ machine: "mini", machines: ["local", "mini"], fold: { "mc:local": true } });
+  assert.equal(itemOf(two, "foldAll").label, "Collapse all");
+  assert.deepEqual(itemOf(two, "foldAll").action, { kind: "foldMachines", machines: ["local", "mini"], isFolded: true });
+  const folded = getMachineMenu({ machine: "mini", machines: ["local", "mini"], fold: { "mc:local": true, "mc:mini": true } });
+  assert.equal(itemOf(folded, "foldAll").label, "Expand all");
+  assert.equal(itemOf(folded, "foldAll").action.isFolded, false);
+});
+
+test("a Recently closed row's menu: Reopen (a team: all n, only the lead), Copy session id, Remove from list", () => {
+  const solo = getClosedMenu({ row: { id: "t11", name: "solo", space: "s2", ago: "2m", session: "abcdef123456", count: 1 } });
+  assert.deepEqual(keys(solo), ["reopen", "-", "copySession", "remove"]);
+  assert.equal(itemOf(solo, "reopen").label, "Reopen");
+  assert.deepEqual(itemOf(solo, "reopen").action, { kind: "reopenClosed", id: "t11", name: "solo", scope: "all" });
+  assert.equal(itemOf(solo, "copySession").kbd, "abcdef12");
+  assert.deepEqual(itemOf(solo, "copySession").action, { kind: "copyClosedSession", session: "abcdef123456", name: "solo" });
+  assert.deepEqual(itemOf(solo, "remove").action, { kind: "hideClosed", key: "abcdef123456" });
+  const team = getClosedMenu({ row: { id: "t9", name: "lead", space: "s1", ago: "3h", session: "s-9", count: 3 } });
+  assert.deepEqual(keys(team), ["reopen", "reopenLead", "-", "copySession", "remove"]);
+  assert.equal(itemOf(team, "reopen").label, "Reopen all 3");
+  assert.equal(itemOf(team, "reopenLead").label, "Reopen only the lead");
+  assert.equal(itemOf(team, "reopenLead").action.scope, "one");
+  // A demo row has no session: Copy is off and Remove hides it by id.
+  const demo = getClosedMenu({ row: { id: "t39", name: "spike", space: "omnia", ago: "3h" } });
+  assert.equal(itemOf(demo, "copySession").isDisabled, true);
+  assert.deepEqual(itemOf(demo, "remove").action, { kind: "hideClosed", key: "t39" });
+  const rows = [{ id: "t9", name: "a", space: null, ago: "1m", session: "s-9" }, { id: "t39", name: "b", space: null, ago: "3h" }];
+  assert.deepEqual(withoutHidden({ rows, hidden: ["s-9"] }).map((r) => r.id), ["t39"]);
+  assert.deepEqual(withoutHidden({ rows, hidden: ["t39"] }).map((r) => r.id), ["t9"]);
+  assert.equal(withoutHidden({ rows, hidden: null }), rows);
+});
+
 test("group members: a space's agents, a status group's, and Done, not seen from the unseen set", () => {
   assert.deepEqual(getGroupMembers({ menuKey: "space:theme", members, unseen: null }).map((m) => m.id), ["t51", "t52", "t53"]);
   assert.deepEqual(getGroupMembers({ menuKey: "status:done", members, unseen: null }).map((m) => m.id), ["t42", "t62"]);
@@ -215,7 +252,7 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   assert.equal(byId.get("t44")?.msg, "Stopped by you");
   for (const id of ["t51", "t52", "t53"]) assert.equal(byId.has(id), false, id);
   const rows = withDemoClosed({ menu, rows: getDemoSidebar().closed });
-  assert.deepEqual(rows[0], { id: "t51", name: "State tokens", space: "theme", ago: "now" });
+  assert.deepEqual(rows[0], { id: "t51", name: "State tokens", space: "theme", ago: "now", count: 3 });
   assert.equal(rows.length, getDemoSidebar().closed.length + 1);
   const back = dropDemoClose({ menu, id: "t51" });
   assert.equal(getDeskWorld(withDemoMenu({ input, menu: back })).members.some((m) => m.id === "t52"), true);

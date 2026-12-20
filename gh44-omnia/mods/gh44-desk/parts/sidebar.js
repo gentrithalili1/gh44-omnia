@@ -48,7 +48,7 @@ import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
-import { getMenuSpot, getRenameOutcome, withDemoClosed, parseMenuKey, getSpaceFacts } from "../model/menus.js";
+import { getMenuSpot, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
   getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar,
   TYPE_AHEAD_MS, TREE_COPY,
@@ -89,7 +89,7 @@ import { closePeek } from "../io/peek.js";
  *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[] }} TreeState
  */
 /** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>,
- *   git: Record<string, import("../model/sidebar.js").SpaceGit>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
+ *   git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[], keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
 // desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down. Round 5 item 5:
@@ -209,13 +209,15 @@ const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
 };
 
 // What a menu needs from the sidebar's polls: a terminal's port chips (its Open localhost:<port>
-// items), a space's repo and worktree (its worktree items; round 6 item 6).
+// items), a space's repo and worktree (its worktree items; round 6 item 6), a Recently closed row
+// (its session and team size).
 /** @param {{ ctx: Ctx, menuKey: string }} params */
 const menuArgsOf = ({ ctx, menuKey }) => {
   const { kind, value } = parseMenuKey(menuKey);
   return {
     ports: kind === "term" ? ctx.ports[value] ?? [] : [],
     facts: kind === "space" ? getSpaceFacts(ctx.git[value]) : null,
+    closed: kind === "closed" ? ctx.closed.find((c) => c.id === value) ?? null : null,
   };
 };
 
@@ -1177,7 +1179,7 @@ const drawRow = ({ ctx, r }) => {
       return null; // sections are drawn as wrappers (drawTree)
     case "machine":
       return groupHead({
-        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, tone: "muted", textSize: tokens.type.sm,
+        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, tone: "muted", textSize: tokens.type.sm, menuKey: r.menuKey,
         lead: icon({ name: r.icon, size: tokens.size.icon, color: c.textSubtle }),
         after: r.sub ? mono({ ui, text: r.sub, color: c.textSubtle }) : null,
         tail: r.isOnline ? dot({ color: c.done, size: tokens.size.dotBadge }).id(`${r.key}-online`).tooltip("Connected") : null,
@@ -1288,7 +1290,7 @@ const drawRow = ({ ctx, r }) => {
       const isHot = isHovered({ ui, id: r.key });
       const color = isHot ? c.text : c.textSubtle;
       return div().id(`${r.key}-rw`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
-        .child(row({
+        .child(withContextMenu(row({
           id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
           onClick: (cx) => activateRow({ ctx, r, cx }),
           children: [
@@ -1296,7 +1298,7 @@ const drawRow = ({ ctx, r }) => {
             div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(r.name),
             mono({ ui, text: r.ago, color }),
           ],
-        }));
+        }), { ctx, menuKey: r.menuKey }));
     }
     // Round 4 item 7: a tree hint is one quiet line at row height, its text where a row's glyph
     // starts, the rest in its tooltip (an empty section's "Drag agents here" is a drop target too).
@@ -1480,10 +1482,12 @@ const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
 const readExtras = (data) => {
-  if (!isDemo()) return { ports: data.ports, git: data.git, closed: data.closed };
+  // Round 6: rows a row menu's Remove from list hid go at once (the next poll leaves them out too).
+  const hidden = readStore("closedHidden");
+  if (!isDemo()) return { ports: data.ports, git: data.git, closed: withoutHidden({ rows: data.closed, hidden }) };
   // Demo closes from the row menu head Recently closed (slice 2.5).
   const demo = getDemoSidebar({ started: readStore("nwDemo") });
-  return { ...demo, closed: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }) };
+  return { ...demo, closed: withoutHidden({ rows: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }), hidden }) };
 };
 
 // The values the tree's own handlers change (the keyboard's row, a drag in progress), read again
@@ -1630,7 +1634,7 @@ export const render = ({ view, ui }) => {
     } };
   const held = getHeld({ drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
   // Round 5: the tree redraws only when what it draws changed (TreeBox; model/sidebar.js getTreeBoxKey).
-  const base = { ui, view, data, fold, ports: extras.ports, git: extras.git ?? {}, sel: new Set(sel.ids), rows };
+  const base = { ui, view, data, fold, ports: extras.ports, git: extras.git ?? {}, closed: extras.closed, sel: new Set(sel.ids), rows };
   /** @type {Ctx} */
   const ctx = withTreeLocal({ base, isKeyOn, held });
   syncTreeAsks({ view, ctx });

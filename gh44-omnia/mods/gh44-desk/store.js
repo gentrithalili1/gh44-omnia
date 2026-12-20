@@ -104,6 +104,8 @@ export const STORE = {
   menuOverlay: { key: "omnia.desk.menuOverlay", initial: null },
   // Slice 2.5: what the menus did to the demo world (model/menus.js MenuDemo; demo ids can match real addresses)
   menuDemo: { key: "omnia.desk.menuDemo", initial: {} },
+  // Round 6: Recently closed rows a row menu's Remove from list hid, by session (a demo row: its id).
+  closedHidden: { key: "omnia.desk.closedHidden", initial: [] },
   // Round 4: a scene's pointer, the sidebar row it holds as hovered (demo mode only) | null
   hoverDemo: { key: "omnia.desk.hoverDemo", initial: null },
   // Slice 2.6: the sidebar's multi-select (model/treeNav.js TreeSelection): { ids, anchor }

@@ -5,6 +5,7 @@
 import { hc, terminals, checking } from "herdr";
 import { getClosedModel, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, formatClosedAgo } from "../lib/agents/closed.js";
 import { getClosedRows } from "../model/sidebar.js";
+import { readStore } from "./shared.js";
 
 // How often the sidebar looks for newly closed agents.
 export const CLOSED_EVERY_MS = 15_000;
@@ -34,19 +35,22 @@ export const readClosed = async ({ records }) => {
     if (got.code === 0) records.set(address, JSON.parse(String(got.stdout ?? "{}")));
   }
   const now = Date.now();
-  const model = getClosedModel({ terminals: [...readLive(), ...records.values()], now, hidden: [] });
+  // Remove from list (round 6, a row's menu) hides a session here.
+  const hiddenStore = readStore("closedHidden");
+  const hidden = Array.isArray(hiddenStore) ? hiddenStore.filter((k) => typeof k === "string") : [];
+  const model = getClosedModel({ terminals: [...readLive(), ...records.values()], now, hidden });
   return { model, rows: getClosedRows(model, { now, formatAgo: formatClosedAgo }) };
 };
 
 /**
- * Reopen a closed agent and, for a lead, its team: each step resumes its session where it was,
- * a child under its reopened lead.
- * @param {{ model: ClosedModel, address: string }} params @returns {Promise<ReopenOutcome>}
+ * Reopen a closed agent and, for a lead, its team (scope all; one: only the lead, its row menu's
+ * Reopen only the lead): each step resumes its session where it was, a child under its reopened lead.
+ * @param {{ model: ClosedModel, address: string, scope?: "all" | "one" }} params @returns {Promise<ReopenOutcome>}
  */
-export const reopenClosed = async ({ model, address }) => {
+export const reopenClosed = async ({ model, address, scope = "all" }) => {
   if (checking()) return { status: "gone" };
   const liveNames = readLive().map((t) => t.name).filter(Boolean);
-  const plan = getReopenPlan({ model, address, scope: "all", liveNames });
+  const plan = getReopenPlan({ model, address, scope, liveNames });
   if (plan.length === 0) return { status: "gone" };
   /** @type {Map<string, string>} old address → new one */
   const started = new Map();

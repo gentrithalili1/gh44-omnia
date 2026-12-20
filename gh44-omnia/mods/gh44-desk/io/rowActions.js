@@ -6,11 +6,12 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMenuSize, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
+import { LOCAL_MACHINE } from "../model/world.js";
 import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
@@ -58,13 +59,15 @@ const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.
 
 /**
  * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wt:<space>`
- * (a worktree not open as a space), `status:<group>`, or the search funnel's picker: `filter:pick`
- * (the field), `filter:<field>` (its values; slice 2.7).
+ * (a worktree not open as a space), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
+ * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
- * repo and worktree (the sidebar polls io/git.js), for `space:` menus.
- * @param {{ menuKey: string, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null }} params @returns {MenuEntry[]}
+ * repo and worktree (the sidebar polls io/git.js), for `space:` menus; closed: the Recently closed
+ * row (the sidebar polls io/closed.js), for `closed:` menus.
+ * @param {{ menuKey: string, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null,
+ *   closed?: import("../model/sidebar.js").ClosedRow | null }} params @returns {MenuEntry[]}
  */
-export const readMenuItems = ({ menuKey, ports = [], facts = null }) => {
+export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null }) => {
   const world = readWorld();
   const side = String(readStore("side"));
   const { kind, value } = parseMenuKey(menuKey);
@@ -83,6 +86,12 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null }) => {
         : [];
     case "wt":
       return world.spaces.some((s) => s.id === value) ? getWorktreeMenu({ space: value }) : [];
+    case "machine": {
+      const machines = [...new Set(world.spaces.map((s) => s.machine))];
+      return machines.includes(value) ? getMachineMenu({ machine: value, machines, fold: /** @type {Record<string, boolean>} */ (readStore("fold") ?? {}) }) : [];
+    }
+    case "closed":
+      return closed && closed.id === value ? getClosedMenu({ row: closed }) : [];
     case "status":
       return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen() });
     case "filter":
@@ -113,16 +122,17 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null }) => {
 /**
  * Open a menu as a popup overlay (frame none: parts/menu.js draws the panel), at the pointer of a
  * right-click or under a box (a header's button, the keyboard's row). A second menu replaces the first.
- * @param {{ menuKey: string, spot: { x: number, y: number } | null, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null }} params
+ * @param {{ menuKey: string, spot: { x: number, y: number } | null, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null,
+ *   closed?: import("../model/sidebar.js").ClosedRow | null }} params
  */
-export const openRowMenu = ({ menuKey, spot, ports = [], facts = null }) => {
+export const openRowMenu = ({ menuKey, spot, ports = [], facts = null, closed = null }) => {
   if (checking()) return;
-  const items = readMenuItems({ menuKey, ports, facts });
+  const items = readMenuItems({ menuKey, ports, facts, closed });
   if (items.length === 0) return;
   closeRowMenu();
   const size = getMenuSize({ items });
   // spot rides along so a picker's second step opens where the first was (slice 2.7).
-  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, facts, spot } });
+  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, facts, closed, spot } });
   writeStore({ name: "menuOverlay", value: id });
 };
 
@@ -246,6 +256,30 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "worktree":
       openWorktreeDialog({ space: String(action.space), step: String(action.step) });
+      return;
+    // Round 6: a machine head's menu and a Recently closed row's.
+    case "newSpace":
+      if (!isDemo()) run("space.new", { machine: toHerdrMachine(String(action.machine)) });
+      return;
+    case "newWorkOn": {
+      const space = readWorld().spaces.find((s) => s.machine === action.machine)?.id ?? null;
+      openNewWork(space ? { space } : {});
+      return;
+    }
+    case "renameMachine":
+      renameMachine(String(action.machine));
+      return;
+    case "foldMachines": {
+      const fold = /** @type {Record<string, boolean>} */ (readStore("fold") ?? {});
+      const machines = /** @type {string[]} */ (action.machines ?? []);
+      writeStore({ name: "fold", value: { ...fold, ...Object.fromEntries(machines.map((m) => [FOLD.machine(m), action.isFolded === true])) } });
+      return;
+    }
+    case "reopenClosed":
+      await reopenFromMenu({ id: String(action.id), name: String(action.name ?? action.id), scope: action.scope === "one" ? "one" : "all" });
+      return;
+    case "hideClosed":
+      hideClosed(String(action.key));
       return;
     // Slice 2.7: the search funnel's picker, step two at the same spot, then the chip.
     case "ruleField":
@@ -555,4 +589,55 @@ const openWorktreeDialog = ({ space, step }) => {
   if (isDemo() || !WORKTREE_STEPS.includes(step)) return;
   const box = step === "open" ? WORKTREE_BOX.open : WORKTREE_BOX.other;
   openOverlay({ mod: "worktree", kind: "dialog", ...box, props: { space, action: step } });
+};
+
+// ── Machines (round 6) ──
+
+// Herdr names this computer "" in space.new; Desk calls it LOCAL_MACHINE.
+/** @param {string} machine */
+const toHerdrMachine = (machine) => (machine === LOCAL_MACHINE ? "" : machine);
+
+// gh44-spaces' rename box writes the shared omnia.machine.names, which Desk's machine heads read.
+const MACHINE_EDIT_BOX = { width: 360, height: 150 };
+
+/** @param {string} machine */
+const renameMachine = (machine) => {
+  if (isDemo()) return;
+  try {
+    openOverlay({ mod: "gh44-spaces", kind: "popup", ...MACHINE_EDIT_BOX, props: { machineEdit: { machine: machine === LOCAL_MACHINE ? null : machine } } });
+  } catch (error) {
+    showToast({ text: ROW_TOASTS.failed({ what: "rename", name: machine, reason: firstLine(error) }) });
+  }
+};
+
+// ── Recently closed (round 6) ──
+
+// Reopen from a closed row's menu: the whole team (all) or only the lead (one). Demo: a close the
+// row menu made comes back.
+/** @param {{ id: string, name: string, scope: "all" | "one" }} params */
+const reopenFromMenu = async ({ id, name, scope }) => {
+  showToast({ text: ROW_TOASTS.reopening(name) });
+  if (isDemo()) {
+    reopenDemoClose(id);
+    return;
+  }
+  const { model } = await readClosed({ records: new Map() });
+  const session = model.agents.find((a) => a.address === id)?.session ?? "";
+  const outcome = await reopenClosed({ model, address: id, scope });
+  if (outcome.status === "failed") showToast({ text: ROW_TOASTS.failed({ what: "reopen", name: outcome.name, reason: outcome.reason }) });
+  // A reopened session shows again when it closes again (gh44-agents unhideClosed).
+  if (session) writeStore({ name: "closedHidden", value: readHidden().filter((k) => k !== session) });
+};
+
+/** @returns {string[]} */
+const readHidden = () => {
+  const v = readStore("closedHidden");
+  return Array.isArray(v) ? v.filter((k) => typeof k === "string") : [];
+};
+
+// Remove from list: hides the row's session here; the terminal stays in hc.
+/** @param {string} key */
+const hideClosed = (key) => {
+  if (!key) return;
+  writeStore({ name: "closedHidden", value: [...readHidden().filter((k) => k !== key), key].slice(-CLOSED_HIDDEN_KEPT) });
 };

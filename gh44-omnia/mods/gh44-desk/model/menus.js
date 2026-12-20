@@ -49,6 +49,14 @@ export const MENU_COPY = {
   openWorktree: "Open worktree…",
   removeWorktree: "Remove worktree…",
   closeSpace: "Close space",
+  newSpace: "New space",
+  collapseAll: "Collapse all",
+  expandAll: "Expand all",
+  reopen: "Reopen",
+  /** @param {number} n */
+  reopenAll: (n) => `Reopen all ${n}`,
+  reopenLead: "Reopen only the lead",
+  removeFromList: "Remove from list",
   // Slice 2.8: custom views (desk.js openMenu, rowMenu, groupMenu, selAction).
   showAgents: "Show agents",
   bySpace: "By space",
@@ -92,6 +100,10 @@ export const ROW_TOASTS = {
   termStopped: (name) => `Sent ctrl+c to ${name}.`,
   /** @param {string} name */
   termClosed: (name) => `Closed ${name}.`,
+  /** @param {string} name */
+  reopening: (name) => `Reopening ${name} with claude --resume in its space.`,
+  /** @param {string} name */
+  hidden: (name) => `Removed ${name} from Recently closed. Its session stays.`,
   // Desk's own, where the comp does not fail.
   /** @param {{ what: string, name: string, reason: string }} params */
   failed: ({ what, name, reason }) => `Could not ${what} ${name}: ${reason}`,
@@ -239,6 +251,69 @@ export const getWorktreeMenu = ({ space }) => [
   item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
   item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
 ];
+
+/**
+ * A machine head's menu (gh44-spaces' machine menu, round 6): New space and New agent… there, its
+ * name, and with more than one machine Collapse all (Expand all when every machine is folded).
+ * @param {{ machine: string, machines: string[], fold: Record<string, boolean> }} params
+ * @returns {MenuEntry[]}
+ */
+export const getMachineMenu = ({ machine, machines, fold }) => {
+  /** @type {MenuEntry[]} */
+  const items = [
+    item({ key: "newSpace", label: MENU_COPY.newSpace, icon: "plus", action: { kind: "newSpace", machine } }),
+    item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWorkOn", machine } }),
+    rule("r1"),
+    item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameMachine", machine } }),
+  ];
+  if (machines.length > 1) {
+    const isAllFolded = machines.every((m) => fold[`mc:${m}`]);
+    items.push(rule("r2"), item({
+      key: "foldAll", label: isAllFolded ? MENU_COPY.expandAll : MENU_COPY.collapseAll, icon: "tree",
+      action: { kind: "foldMachines", machines, isFolded: !isAllFolded },
+    }));
+  }
+  return items;
+};
+
+/**
+ * A Recently closed row's menu (gh44-agents' closed menu): Reopen (a lead: Reopen all n, then
+ * Reopen only the lead), Copy session id, Remove from list.
+ * @param {{ row: import("./sidebar.js").ClosedRow }} params
+ * @returns {MenuEntry[]}
+ */
+export const getClosedMenu = ({ row }) => {
+  const count = row.count ?? 1;
+  const session = row.session ?? "";
+  const isTeam = count > 1;
+  /** @type {MenuEntry[]} */
+  const items = [item({ key: "reopen", label: isTeam ? MENU_COPY.reopenAll(count) : MENU_COPY.reopen, icon: "restore",
+    action: { kind: "reopenClosed", id: row.id, name: row.name, scope: "all" } })];
+  if (isTeam) items.push(item({ key: "reopenLead", label: MENU_COPY.reopenLead, icon: "crown", action: { kind: "reopenClosed", id: row.id, name: row.name, scope: "one" } }));
+  items.push(
+    rule("r1"),
+    item({ key: "copySession", label: MENU_COPY.copySession, icon: "copy", isDisabled: !session, kbd: session ? session.slice(0, SHORT_SESSION) : null,
+      action: { kind: "copyClosedSession", session, name: row.name } }),
+    item({ key: "remove", label: MENU_COPY.removeFromList, icon: "x", action: { kind: "hideClosed", key: getClosedKey(row) } }),
+  );
+  return items;
+};
+
+// What Remove from list keeps hidden: the session, else (a demo row) the row's id.
+/** @param {import("./sidebar.js").ClosedRow} row */
+export const getClosedKey = (row) => row.session || row.id;
+
+// Recently closed without the rows Remove from list hid.
+/** @param {{ rows: import("./sidebar.js").ClosedRow[], hidden: unknown }} params */
+export const withoutHidden = ({ rows, hidden }) => {
+  const keys = new Set(Array.isArray(hidden) ? hidden : []);
+  return keys.size ? rows.filter((r) => !keys.has(getClosedKey(r))) : rows;
+};
+
+// Remove from list keeps the newest this many (gh44-agents' CLOSED_HIDDEN_KEPT).
+export const CLOSED_HIDDEN_KEPT = 100;
+// Copy session id shows its first characters (gh44-agents' SHORT_SESSION).
+const SHORT_SESSION = 8;
 
 // A group's done agents, the ones not seen, and all of them, by id.
 /** @param {{ group: MenuMember[], unseen: ReadonlySet<string> | null }} params */
@@ -561,7 +636,7 @@ export const withDemoMenu = ({ input, menu }) => {
 /** @param {{ menu: unknown, rows: import("./sidebar.js").ClosedRow[] }} params @returns {import("./sidebar.js").ClosedRow[]} */
 export const withDemoClosed = ({ menu, rows }) => {
   const m = readMenuDemo(menu);
-  const own = [...m.closed].sort((a, b) => b.at - a.at).map((c) => ({ id: c.id, name: c.name, space: c.space, ago: "now" }));
+  const own = [...m.closed].sort((a, b) => b.at - a.at).map((c) => ({ id: c.id, name: c.name, space: c.space, ago: "now", count: c.ids.length }));
   const ownIds = new Set(own.map((r) => r.id));
   return [...own, ...rows.filter((r) => !ownIds.has(r.id))];
 };

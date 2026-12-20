@@ -37,13 +37,28 @@ export const getDemoContextText = (ctx) => (ctx ? `${ctx} ctx` : null);
 // Layouts whose stage shows one member at full size (Grid gives each member its own island).
 const ZOOM_LAYOUTS = ["stage", "focus"];
 
-// Should Desk zoom the stage member's pane (round 4)? On Stage or Focus, when its Herdr tab holds
-// other panes (its team's, which the tiles show) and it is not zoomed already. A lone pane needs no
-// zoom, and Herdr refuses one.
-/** @param {{ pane: string, layout: string | null, panes: { pane: string, tab: string, zoomed?: boolean }[] }} params */
-export const shouldZoomStagePane = ({ pane, layout, panes }) => {
+// Should Desk zoom the stage member's pane (round 4, round 5)? On Stage or Focus, when its Herdr tab
+// holds other panes, all of them its team's (the cards show those), and the tab is not zoomed yet.
+// Herdr's zoom is the tab's and follows its focused pane (a zoomed tab shows whichever pane
+// pane.focus picks), so a zoomed tab needs nothing. A pane that is not the team's (a split the person
+// made, a mod pane) leaves the tab as Herdr arranges it: the stage then shows the stock panes, each
+// in its frame. A lone pane needs no zoom, and Herdr refuses one.
+/** @typedef {{ pane: string, tab: string, zoomed?: boolean }} StagePane */
+/** @param {{ pane: string, layout: string | null, panes: StagePane[], teamPanes: string[] }} params */
+export const shouldZoomStagePane = ({ pane, layout, panes, teamPanes }) => {
   if (!ZOOM_LAYOUTS.includes(layout ?? "stage")) return false;
   const own = panes.find((p) => p.pane === pane);
-  if (!own || own.zoomed) return false;
-  return panes.some((p) => p.tab === own.tab && p.pane !== pane);
+  if (!own) return false;
+  const tabPanes = panes.filter((p) => p.tab === own.tab);
+  if (tabPanes.length < 2 || tabPanes.some((p) => p.zoomed === true)) return false;
+  return tabPanes.every((p) => p.pane === pane || teamPanes.includes(p.pane));
+};
+
+// What the stage's zoom depends on: the member's pane, the layout and the panes its tab holds. A
+// new key (a child's pane joins the tab, which ends Herdr's zoom; a split closes) asks again.
+/** @param {{ pane: string, layout: string | null, panes: StagePane[] }} params */
+export const getStageZoomKey = ({ pane, layout, panes }) => {
+  const own = panes.find((p) => p.pane === pane);
+  const ids = own ? panes.filter((p) => p.tab === own.tab).map((p) => p.pane).sort() : [];
+  return `${pane}|${layout ?? "stage"}|${ids.join(",")}`;
 };

@@ -34,12 +34,13 @@ test("stage with the right island closed: the stage beside a 272px tiles column 
   assert.equal(TILES_COLUMN_PX, 280);
 });
 
-test("the stage island keeps Herdr's tab block, the clean and diff blocks and its head (round 4)", () => {
+test("the stage island keeps Herdr's tab block with no pane header, the clean and diff blocks and its one head (rounds 4, 5)", () => {
   const isl = findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-isl");
   assert.equal(isl.radius, 8);
   assert.deepEqual(findNode(isl, "term").content, TAB_CONTENT);
   assert.equal(TAB_CONTENT.tab, "active");
-  assert.equal(TAB_CONTENT.pane.header.content.mod, "sheet-pane");
+  // Round 5: the stage head is the card's only header; panes get the frame only.
+  assert.equal("header" in TAB_CONTENT.pane, false);
   assert.equal(TAB_CONTENT.pane.lone, false);
   assert.deepEqual(findNode(isl, "stagehead").content, { mod: "gh44-desk", props: { part: "stagehead" } });
   assert.deepEqual(findNode(isl, "stage-body").children.map((c) => c.id), ["term", "clean", "diff"]);

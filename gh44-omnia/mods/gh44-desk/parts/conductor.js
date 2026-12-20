@@ -10,6 +10,7 @@
 import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas } from "../io/canvas.js";
 import { followFocus } from "../io/follow.js";
+import { followZoom } from "../io/zoom.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -18,7 +19,10 @@ export const followStore = ({ view }) => {
   if (checking() || !cx) return;
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
-  const key = timeCall("conductor.wish", () => getWishKey(readCanvasWish()));
+  const wish = readCanvasWish();
+  // The stage shows its member alone while its tab holds only the team's panes (round 5).
+  followZoom({ view, wish });
+  const key = timeCall("conductor.wish", () => getWishKey(wish));
   if (view.canvasWish === key) return;
   view.canvasWish = key;
   cx.timer.after(0, () => syncCanvas());

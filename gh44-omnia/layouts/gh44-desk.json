@@ -143,8 +143,7 @@
                               "focus": { "width": 1, "color": "ansi5" },
                               "focus_lone": false,
                               "veil": 0.15,
-                              "lone": false,
-                              "header": { "content": { "mod": "sheet-pane" }, "height": 32, "program_background": true, "reveal": "hover" }
+                              "lone": false
                             }
                           }
                         },
@@ -214,20 +213,6 @@
         "off": { "term": { "background": "border", "content": { "pane": { "gap": 1, "border": { "width": 1, "color": "background" } } } } },
         "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "border": { "width": 1, "color": "border" } } } } },
         "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "border": { "width": 1, "color": "border" } } } } }
-      }
-    },
-    "pane_headers": {
-      "kind": "choice",
-      "label": "Pane headers",
-      "description": "When terminal panes show their header with split, zoom and close.",
-      "default": "hover",
-      "choices": [
-        { "value": "hover", "label": "On hover" },
-        { "value": "always", "label": "Always" }
-      ],
-      "set": {
-        "hover": { "term": { "content": { "pane": { "header": { "reveal": "hover" } } } } },
-        "always": { "term": { "content": { "pane": { "header": { "reveal": "always" } } } } }
       }
     }
   }

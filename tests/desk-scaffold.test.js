@@ -112,9 +112,9 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId["stage-body"].type, "stack");
   assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "clean", "diff"]);
   assert.equal(byId.term.content.tab, "active");
-  assert.equal(byId.term.content.pane.header.content.mod, "sheet-pane");
+  assert.equal("header" in byId.term.content.pane, false);
   assert.deepEqual(LAYOUT.terminal_padding, [6, 18]);
-  assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps", "pane_headers"]);
+  assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps"]);
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.deepEqual(byId.railfoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.equal(byId.tiles.size.px, 120);

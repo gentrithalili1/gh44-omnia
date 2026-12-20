@@ -1,6 +1,7 @@
 // The stage island's head (40px, desk.js island): the member's glyph, `n · name`, the Lead mark,
 // its place in the team ("child of <lead>" as a link, "n children" or "agent") · branch · context
-// size ("83k ctx", read every 10s), then the Terminal / Clean switch and ⤢ for the Focus layout.
+// size ("83k ctx", read every 10s), then the Terminal / Clean switch, ⤢ for the Focus layout and ×
+// to close the agent (round 5). It is the stage card's only header: the panes under it have none.
 // Below 560px the place line and the switch's labels go (desk.css @container). The switch keeps the
 // mode per agent (io/mode.js) and the conductor shows the clean view (slice 4.1). A shell tab draws its
 // terminal's head instead (slice 3.6, parts/shell.js).
@@ -21,6 +22,8 @@ import { putOnStage } from "../io/stage.js";
 import { readTabs, setActiveLayout } from "../io/tabs.js";
 import { readContextTokens } from "../io/context.js";
 import { setMemberMode } from "../io/mode.js";
+import { queueRowAction } from "../io/rowActions.js";
+import { MENU_COPY } from "../model/menus.js";
 import { diffHead } from "./diff.js";
 import { shellHead, startShellPorts } from "./shell.js";
 
@@ -149,6 +152,11 @@ export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximiz
     iconButton({ id: `${idPrefix}-max`, ui, iconName: "expand", size: "sm", tooltip: "Focus on this terminal  ⌘⌥L", onClick: (cx) => {
       cx.stop_propagation();
       onMaximize();
+    } }),
+    // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
+    iconButton({ id: `${idPrefix}-close`, ui, iconName: "x", size: "sm", tooltip: isLead({ members: world.members, id: m.id }) ? MENU_COPY.closeTeam : MENU_COPY.close, onClick: (cx) => {
+      cx.stop_propagation();
+      queueRowAction({ kind: "close", ids: [m.id] });
     } }),
   ] });
 };

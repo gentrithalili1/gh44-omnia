@@ -102,13 +102,12 @@ export const getCanvasShape = ({ tab, team, isRightOpen }) => {
 };
 
 // The stage's term block (round 4, native parity): Herdr's own tab block, so the stage is the stock
-// terminal: real panes that split, zoom, close, swap and take the pane menu, each framed as in
-// Herdr's flat main layout (1px lines between panes, the keyboard's pane lined in lavender, the
-// others veiled) with the shipped sheet-pane header on hover. agent.focus and pane.focus pick the
-// tab it shows; Desk zooms the stage member's pane when its tab holds other panes (io/stage.js).
-// The look fields here are what the layout's options patch (Pane gaps, Pane headers).
-// Herdr's pane header height in its main layout.
-const PANE_HEAD_PX = 32;
+// terminal: real panes that split, zoom, close, swap and take the pane menu (right-click), each
+// framed as in Herdr's flat main layout (1px lines between panes, the keyboard's pane lined in
+// lavender, the others veiled). agent.focus and pane.focus pick the tab it shows; Desk zooms the
+// stage member's pane when its tab holds only its team's other panes (io/zoom.js). No pane header
+// (round 5, items 2 and 3): the stage head is the card's one header, so a pane in it, split or not,
+// gets the frame only. The look fields here are what the layout's Pane gaps option patches.
 export const STAGE_PANE = {
   gap: 1,
   background: "background",
@@ -117,7 +116,6 @@ export const STAGE_PANE = {
   focus_lone: false,
   veil: 0.15,
   lone: false,
-  header: { content: { mod: "sheet-pane" }, height: PANE_HEAD_PX, program_background: true, reveal: "hover" },
 };
 export const TAB_CONTENT = { tab: "active", pane: STAGE_PANE };
 // A paneless sub-agent on the stage (06 change 2): the agent block, as a tab cannot show it.

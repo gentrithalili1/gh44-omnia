@@ -6,16 +6,14 @@
 // agent's pane in a team tab switches in place: the claim parks its terminal (terminal.park) instead
 // of zooming, so the clean pane takes its place; Terminal gives the terminal a pane beside it again
 // (terminal.keep) and the conductor swaps it into the clean pane's place and closes that (followInPlace).
+// Round 8: every pane switches in place, a lead's too; full screen is the pane's zoom alone.
 // No layout write, no omnia-pane: Pane gaps never enters.
 import { run, panes, focused } from "herdr";
 import {
   getEnterStep, getClaimedPane, getCleanEntry, getCleanPaneOf, getCleanPaneProps, getLeaveFollowUp, getInPlaceReturns, withCleanPane, withLeaving, CLEAN_PANE_MOD,
 } from "../model/cleanPane.js";
-import { getMember } from "../model/world.js";
-import { readWorld } from "./live.js";
 import { MODE } from "../model/clean.js";
 import { readStore, writeStore } from "./shared.js";
-import { isDeskZoomTab } from "./zoom.js";
 
 /** @typedef {import("../model/cleanPane.js").CleanPanePane} CleanPanePane */
 
@@ -54,7 +52,8 @@ export const claimCleanPane = ({ member, pane }) => {
   writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all, pane: made, entry: { member, pane, wasZoomed, ...(isInPlace ? { isInPlace } : {}) } }) });
   if (isOwn) writeStore({ name: "cleanPending", value: null });
   if (isInPlace) run("terminal.park", { terminal: member });
-  else zoomInTab(made);
+  // In place, the zoom the member's pane had goes to its clean pane (the split ended it).
+  if (!isInPlace || wasZoomed) zoomInTab(made);
   run("pane.focus", { pane: made });
   return made;
 };
@@ -63,8 +62,7 @@ export const claimCleanPane = ({ member, pane }) => {
 /** @param {{ member: string, pane: string, cx: any }} params */
 export const enterCleanPane = ({ member, pane, cx }) => {
   const all = readPanes();
-  const isSubAgent = Boolean(getMember({ world: readWorld(), id: member })?.lead);
-  const step = getEnterStep({ cleanPanes: readStore("cleanPanes"), panes: all, member, pane, isSubAgent });
+  const step = getEnterStep({ cleanPanes: readStore("cleanPanes"), panes: all, member, pane });
   if (!step) return;
   askInput(member);
   switch (step.kind) {
@@ -101,7 +99,8 @@ export const leaveCleanPane = ({ cleanPane }) => {
   writeStore({ name: "lastMode", value: MODE.term });
   // In place: the parked terminal gets a pane right of the clean pane (the focused one), and
   // followInPlace closes the clean pane once it is there.
-  const leaving = entry ? withLeaving({ cleanPanes, cleanPane }) : null;
+  const isZoomed = all.find((p) => p.pane === cleanPane)?.zoomed === true;
+  const leaving = entry ? withLeaving({ cleanPanes, cleanPane, isZoomed }) : null;
   if (entry && leaving) {
     writeStore({ name: "cleanPanes", value: leaving });
     run("pane.focus", { pane: cleanPane });
@@ -112,8 +111,7 @@ export const leaveCleanPane = ({ cleanPane }) => {
   const rest = all.filter((p) => p.pane !== cleanPane);
   writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: rest }) });
   if (!entry) return;
-  const tab = rest.find((p) => p.pane === entry.pane)?.tab ?? null;
-  const next = getLeaveFollowUp({ entry, panes: rest, isDeskZoom: tab !== null && isDeskZoomTab(tab) });
+  const next = getLeaveFollowUp({ entry, panes: rest });
   if (!next) return;
   if (next.rezoom) run("pane.zoom", { pane: next.rezoom });
   run("pane.focus", { pane: next.focus });
@@ -130,10 +128,11 @@ export const followInPlace = () => {
   if (returns.length === 0) return;
   const closed = new Set(returns.map((r) => r.cleanPane));
   writeStore({ name: "cleanPanes", value: withCleanPane({ cleanPanes, panes: all.filter((p) => !closed.has(p.pane)) }) });
-  for (const { cleanPane, pane } of returns) {
+  for (const { cleanPane, pane, isZoomed } of returns) {
     run("pane.swap", { pane, target: cleanPane });
     run("pane.close", { pane: cleanPane });
     run("pane.focus", { pane });
+    if (isZoomed) run("pane.zoom", { pane });
   }
 };
 

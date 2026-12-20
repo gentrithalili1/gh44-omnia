@@ -16,14 +16,15 @@ test("clean pane props: the clean part, shown, and the member's own pane", () =>
   assert.deepEqual(getCleanPaneProps({ member: "t2", pane: "p2" }), { part: "clean", member: "t2", slot: true, from: "p2" });
 });
 
-test("Clean splits a clean pane beside the member's pane, in a team tab or alone", () => {
-  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t2", pane: "p2" }), { kind: "split", pane: "p2", wasZoomed: false, isInPlace: false });
-  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t9", pane: "p9" }), { kind: "split", pane: "p9", wasZoomed: false, isInPlace: false });
+test("round 8: Clean switches every pane in place, a sub agent's, a lead's and a lone one", () => {
+  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t2", pane: "p2" }), { kind: "split", pane: "p2", wasZoomed: false, isInPlace: true });
+  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t1", pane: "p1" }), { kind: "split", pane: "p1", wasZoomed: false, isInPlace: true });
+  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t9", pane: "p9" }), { kind: "split", pane: "p9", wasZoomed: false, isInPlace: true });
 });
 
-test("Clean on a zoomed pane remembers the zoom (the split ends it)", () => {
-  const panes = team.map((p) => (p.pane === "p2" ? { ...p, zoomed: true } : p));
-  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes, member: "t2", pane: "p2" }), { kind: "split", pane: "p2", wasZoomed: true, isInPlace: false });
+test("round 8: Clean on a full-screen pane remembers the zoom for its clean pane (the split ends it)", () => {
+  const panes = team.map((p) => (p.pane === "p1" ? { ...p, zoomed: true } : p));
+  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes, member: "t1", pane: "p1" }), { kind: "split", pane: "p1", wasZoomed: true, isInPlace: true });
 });
 
 test("Clean again shows the member's open clean pane instead of a second split", () => {
@@ -82,14 +83,13 @@ test("the map keeps one clean pane per member and drops closed ones", () => {
   assert.deepEqual(withCleanPane({ cleanPanes: null, panes }), {});
 });
 
-test("Terminal focuses the member's pane and puts back the person's zoom, not Focus's", () => {
+test("Terminal on a clean pane from before round 8 focuses the member's pane and puts back its zoom", () => {
   const entry = { member: "t2", pane: "p2", wasZoomed: false };
   const zoomed = team.map((p) => (p.pane === "p2" ? { ...p, zoomed: true } : p));
-  assert.deepEqual(getLeaveFollowUp({ entry, panes: team, isDeskZoom: false }), { focus: "p2", rezoom: null });
-  assert.deepEqual(getLeaveFollowUp({ entry: { ...entry, wasZoomed: true }, panes: team, isDeskZoom: false }), { focus: "p2", rezoom: "p2" });
-  assert.deepEqual(getLeaveFollowUp({ entry: { ...entry, wasZoomed: true }, panes: team, isDeskZoom: true }), { focus: "p2", rezoom: null });
-  assert.deepEqual(getLeaveFollowUp({ entry: { ...entry, wasZoomed: true }, panes: zoomed, isDeskZoom: false }), { focus: "p2", rezoom: null });
-  assert.equal(getLeaveFollowUp({ entry: { ...entry, pane: "gone" }, panes: team, isDeskZoom: false }), null);
+  assert.deepEqual(getLeaveFollowUp({ entry, panes: team }), { focus: "p2", rezoom: null });
+  assert.deepEqual(getLeaveFollowUp({ entry: { ...entry, wasZoomed: true }, panes: team }), { focus: "p2", rezoom: "p2" });
+  assert.deepEqual(getLeaveFollowUp({ entry: { ...entry, wasZoomed: true }, panes: zoomed }), { focus: "p2", rezoom: null });
+  assert.equal(getLeaveFollowUp({ entry: { ...entry, pane: "gone" }, panes: team }), null);
 });
 
 test("the head reads a clean pane as its member's, and a member shows in its clean pane first", () => {
@@ -109,17 +109,12 @@ test("the head reads a clean pane as its member's, and a member shows in its cle
   assert.equal(getMemberPane({ panes, member: members[0], cleanPanes }), "p1");
 });
 
-test("round 7: a sub agent's pane among others switches in place; a lone, a zoomed or a lead's pane fills the tab", () => {
-  assert.deepEqual(getEnterStep({ cleanPanes: {}, panes: team, member: "t2", pane: "p2", isSubAgent: true }), { kind: "split", pane: "p2", wasZoomed: false, isInPlace: true });
-  assert.equal(getEnterStep({ cleanPanes: {}, panes: team, member: "t9", pane: "p9", isSubAgent: true })?.isInPlace, false);
-  const zoomed = team.map((p) => (p.pane === "p2" ? { ...p, zoomed: true } : p));
-  assert.equal(getEnterStep({ cleanPanes: {}, panes: zoomed, member: "t2", pane: "p2", isSubAgent: true })?.isInPlace, false);
-  assert.equal(getEnterStep({ cleanPanes: {}, panes: team, member: "t1", pane: "p1" })?.isInPlace, false);
+test("round 7: an in-place clean pane says so in its props, and Clean again focuses it, never zooms it", () => {
   assert.deepEqual(getCleanPaneProps({ member: "t2", pane: "p2", isInPlace: true }), { part: "clean", member: "t2", slot: true, from: "p2", isInPlace: true });
   // Its clean pane again: focused, never zoomed.
   const cleanPanes = { c2: { member: "t2", pane: "p2", wasZoomed: false, isInPlace: true } };
   const parked = [term("p1", "t1"), desk("c2"), term("p3", "t3")];
-  assert.deepEqual(getEnterStep({ cleanPanes, panes: parked, member: "t2", pane: "p2", isSubAgent: true }), { kind: "show", pane: "c2", isZoomNeeded: false });
+  assert.deepEqual(getEnterStep({ cleanPanes, panes: parked, member: "t2", pane: "p2" }), { kind: "show", pane: "c2", isZoomNeeded: false });
 });
 
 test("round 7: Terminal on an in-place clean pane waits for the terminal's pane, then closes the clean pane", () => {
@@ -130,6 +125,14 @@ test("round 7: Terminal on an in-place clean pane waits for the terminal's pane,
   const parked = [term("p1", "t1"), desk("c2"), term("p3", "t3")];
   assert.deepEqual(getInPlaceReturns({ cleanPanes: leaving, panes: parked }), []);
   assert.deepEqual(getInPlaceReturns({ cleanPanes: { c2: entry }, panes: [...parked, term("p7", "t2")] }), [], "not leaving");
-  assert.deepEqual(getInPlaceReturns({ cleanPanes: leaving, panes: [...parked, term("p7", "t2")] }), [{ cleanPane: "c2", pane: "p7" }]);
+  assert.deepEqual(getInPlaceReturns({ cleanPanes: leaving, panes: [...parked, term("p7", "t2")] }), [{ cleanPane: "c2", pane: "p7", isZoomed: false }]);
   assert.deepEqual(getInPlaceReturns({ cleanPanes: leaving, panes: [...parked, term("p7", "t2", "tb2")] }), [], "another tab's pane");
+});
+
+test("round 8: Terminal on a full-screen clean pane gives the terminal's pane the full screen back", () => {
+  const entry = { member: "t1", pane: "p1", wasZoomed: false, isInPlace: true };
+  const leaving = withLeaving({ cleanPanes: { c1: entry }, cleanPane: "c1", isZoomed: true });
+  assert.equal(leaving?.c1.isZoomedOnLeave, true);
+  const back = [desk("c1"), term("p2", "t2"), term("p3", "t3"), term("p7", "t1")];
+  assert.deepEqual(getInPlaceReturns({ cleanPanes: leaving, panes: back }), [{ cleanPane: "c1", pane: "p7", isZoomed: true }]);
 });

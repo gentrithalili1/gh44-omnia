@@ -5,17 +5,22 @@
 // Round 7 (item 11): a sub agent's pane in a team tab switches in place instead, and the team stays
 // as it is: the split clean pane is claimed, then `terminal.park` takes the sub agent's pane away (it
 // keeps running, as a sub agent with no pane does), so the clean pane gets its place and size.
+// Round 8 (item 3): every pane switches in place, a lead's and a lone one too (gh44-omnia's
+// `omnia-pane clean` also takes the terminal's pane away, core keep off), so full screen is only
+// Herdr's zoom: a clean pane that fills the tab beside its own terminal showed that agent twice once
+// its zoom ended. A pane full screen before Clean gets its clean pane zoomed, and the terminal's pane
+// is zoomed again on Terminal when its clean pane was full screen then.
 // Terminal: `terminal.keep` gives the terminal a pane (right of the clean pane, or at the tab's end
 // when Herdr adopts it), and once it is there it trades places with the clean pane, which closes, so
 // the terminal's pane has the place back (getInPlaceReturns). Commands
-// only: no doc.set, no layout.set, no zoom.
+// only: no doc.set, no layout.set.
 // Four stock pane commands and no layout write: the terminal never leaves its pane. panes() does not
 // carry a mod pane's props, so the store's cleanPanes says which clean pane stands for which member
 // ({ [clean pane]: { member, pane, wasZoomed } }), and cleanPending holds a split until the new
 // pane is claimed. This file decides the steps; io/cleanPane.js runs them.
 
 /** @typedef {{ pane: string, terminal: string | null, tab: string, mod?: string | null, zoomed?: boolean }} CleanPanePane */
-/** @typedef {{ member: string, pane: string, wasZoomed: boolean, isInPlace?: boolean, isLeaving?: boolean }} CleanPaneEntry */
+/** @typedef {{ member: string, pane: string, wasZoomed: boolean, isInPlace?: boolean, isLeaving?: boolean, isZoomedOnLeave?: boolean }} CleanPaneEntry */
 /** @typedef {Record<string, CleanPaneEntry>} CleanPanes */
 /** @typedef {{ member: string, pane: string, before: string[], wasZoomed: boolean, isInPlace?: boolean, at: number }} CleanPending */
 /** @typedef {{ kind: "show", pane: string, isZoomNeeded: boolean } | { kind: "split", pane: string, wasZoomed: boolean, isInPlace: boolean }} CleanEnterStep */
@@ -25,8 +30,10 @@ export const CLEAN_PANE_MOD = "gh44-desk";
 export const CLEAN_PANE_PART = "clean";
 // A split not claimed by then is history (over9k: 10 s).
 export const CLEAN_PENDING_MS = 10_000;
-// Slots (gh44-omnia's omnia-row --slots) are gh44-desk panes too, with this id prefix: never a clean pane.
+// Slots (gh44-omnia's omnia-row --slots) and links bands (--links) are gh44-desk panes too, with
+// these id prefixes: never a clean pane.
 const SLOT_PREFIX = "omnia-slot:";
+const LINKS_PREFIX = "omnia-links:";
 
 // The props of a member's clean pane: today's clean part, told it is shown (parts/clean.js
 // isCleanShown), and the member's own pane it stands in for (`from`), so the copy can claim itself.
@@ -38,7 +45,7 @@ export const getCleanPaneProps = ({ member, pane, isInPlace = false }) => ({
 });
 
 /** @param {CleanPanePane} p */
-const isDeskModPane = (p) => p.terminal === null && p.mod === CLEAN_PANE_MOD && !p.pane.startsWith(SLOT_PREFIX);
+const isDeskModPane = (p) => p.terminal === null && p.mod === CLEAN_PANE_MOD && !p.pane.startsWith(SLOT_PREFIX) && !p.pane.startsWith(LINKS_PREFIX);
 
 // The entry of a live clean pane, or null (a pane that is not one, or one that closed).
 /** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[], pane: string }} params @returns {CleanPaneEntry | null} */
@@ -55,11 +62,12 @@ export const getCleanPaneOf = ({ cleanPanes, panes, member }) => {
 };
 
 // What Clean on a member's pane does: show its clean pane again when it has one, else split one
-// beside the pane. A split ends the tab's zoom (spiked: over9k's zoom-first does not hold it), so a
-// zoom the pane had is remembered and put back on Terminal. A sub agent's pane among others, not
-// zoomed, switches in place (isInPlace); a zoomed one, a lead's or a lone pane fills the tab as before.
-/** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[], member: string, pane: string, isSubAgent?: boolean }} params @returns {CleanEnterStep | null} */
-export const getEnterStep = ({ cleanPanes, panes, member, pane, isSubAgent = false }) => {
+// beside the pane, which takes the pane's place (isInPlace, round 8: every pane). A split ends the
+// tab's zoom (spiked: over9k's zoom-first does not hold it), so a zoom the pane had is remembered
+// and given to the clean pane. An open clean pane from before round 8 that is not in place fills the
+// tab again with its zoom.
+/** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[], member: string, pane: string }} params @returns {CleanEnterStep | null} */
+export const getEnterStep = ({ cleanPanes, panes, member, pane }) => {
   const open = getCleanPaneOf({ cleanPanes, panes, member });
   if (open) {
     const isInPlace = cleanPanes?.[open]?.isInPlace === true;
@@ -67,9 +75,7 @@ export const getEnterStep = ({ cleanPanes, panes, member, pane, isSubAgent = fal
   }
   const own = panes.find((p) => p.pane === pane);
   if (!own) return null;
-  const isZoomed = own.zoomed === true;
-  const isInPlace = isSubAgent && !isZoomed && panes.filter((p) => p.tab === own.tab).length >= 2;
-  return { kind: "split", pane, wasZoomed: isZoomed, isInPlace };
+  return { kind: "split", pane, wasZoomed: own.zoomed === true, isInPlace: true };
 };
 
 // The clean pane a split made: a gh44-desk pane in the member's tab that was not there before (the
@@ -95,30 +101,31 @@ export const withCleanPane = ({ cleanPanes, panes, pane, entry }) => {
 };
 
 // Terminal on an in-place clean pane: the entry waits for the terminal's pane (terminal.keep) and
-// closes the clean pane then. Null when it is no in-place one.
-/** @param {{ cleanPanes: CleanPanes | null, cleanPane: string }} params @returns {CleanPanes | null} */
-export const withLeaving = ({ cleanPanes, cleanPane }) => {
+// closes the clean pane then. isZoomed: the clean pane is full screen now, so the terminal's pane
+// will be too. Null when it is no in-place one.
+/** @param {{ cleanPanes: CleanPanes | null, cleanPane: string, isZoomed?: boolean }} params @returns {CleanPanes | null} */
+export const withLeaving = ({ cleanPanes, cleanPane, isZoomed = false }) => {
   const entry = cleanPanes?.[cleanPane];
   if (!entry?.isInPlace) return null;
-  return { ...cleanPanes, [cleanPane]: { ...entry, isLeaving: true } };
+  return { ...cleanPanes, [cleanPane]: { ...entry, isLeaving: true, ...(isZoomed ? { isZoomedOnLeave: true } : {}) } };
 };
 
 // In-place clean panes whose terminal has its pane back anywhere in their tab: swap the two, close
-// the clean pane, focus the terminal's pane (run by the conductor on each tab row render).
-/** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[] }} params @returns {{ cleanPane: string, pane: string }[]} */
+// the clean pane, focus the terminal's pane, and zoom it when the clean pane was full screen (run by
+// the conductor on each tab row render).
+/** @param {{ cleanPanes: CleanPanes | null, panes: CleanPanePane[] }} params @returns {{ cleanPane: string, pane: string, isZoomed: boolean }[]} */
 export const getInPlaceReturns = ({ cleanPanes, panes }) => Object.entries(cleanPanes ?? {}).flatMap(([cleanPane, e]) => {
   if (!e.isInPlace || !e.isLeaving) return [];
   const tab = panes.find((p) => p.pane === cleanPane)?.tab;
   const back = tab ? panes.find((p) => p.tab === tab && p.terminal === e.member) : null;
-  return back ? [{ cleanPane, pane: back.pane }] : [];
+  return back ? [{ cleanPane, pane: back.pane, isZoomed: e.isZoomedOnLeave === true }] : [];
 });
 
-// After Terminal closed the clean pane (its zoom ends with it, spiked): focus the member's pane and
-// zoom it again when it was zoomed before Clean. Not when Focus made that zoom: the conductor zooms
-// it again itself (io/zoom.js), and a second pane.zoom would undo it.
-/** @param {{ entry: CleanPaneEntry, panes: CleanPanePane[], isDeskZoom: boolean }} params @returns {{ focus: string, rezoom: string | null } | null} */
-export const getLeaveFollowUp = ({ entry, panes, isDeskZoom }) => {
+// After Terminal closed a clean pane from before round 8 (its zoom ends with it, spiked): focus the
+// member's pane and zoom it again when it was zoomed before Clean.
+/** @param {{ entry: CleanPaneEntry, panes: CleanPanePane[] }} params @returns {{ focus: string, rezoom: string | null } | null} */
+export const getLeaveFollowUp = ({ entry, panes }) => {
   const own = panes.find((p) => p.pane === entry.pane);
   if (!own) return null;
-  return { focus: own.pane, rezoom: entry.wasZoomed && !isDeskZoom && own.zoomed !== true ? own.pane : null };
+  return { focus: own.pane, rezoom: entry.wasZoomed && own.zoomed !== true ? own.pane : null };
 };

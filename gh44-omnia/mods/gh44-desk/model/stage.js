@@ -1,5 +1,5 @@
 // Pure, so tests/ can load it.
-// The heads' words (desk.js island, 03 §4.2): a lead's "n children" and how full a context is
+// The heads' words (desk.js island, 03 §4.2): a lead's "n sub agents" and how full a context is
 // ("83k ctx"), the head width where the diff and shell heads drop pieces, and Focus's zoom.
 
 const THOUSAND = 1000;
@@ -7,9 +7,9 @@ const THOUSAND = 1000;
 // @container max-width 560px).
 export const NARROW_HEAD_W = 560;
 
-// "1 child", "3 children".
+// "1 sub agent", "3 sub agents".
 /** @param {number} n */
-export const getChildrenText = (n) => `${n} ${n === 1 ? "child" : "children"}`;
+export const getChildrenText = (n) => `${n} ${n === 1 ? "sub agent" : "sub agents"}`;
 
 // "83k ctx" from a token count (lib/pane/context.js getContextTokens); under a thousand the count.
 /** @param {number | null} tokens */

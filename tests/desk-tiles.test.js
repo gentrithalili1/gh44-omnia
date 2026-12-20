@@ -101,9 +101,9 @@ test("notes: the Lead mark on a lead, a reason tag on members that wait, the age
   assert.equal(getTileNote({ member: { ...members[2], reason: null }, members }).reason?.label, "Needs you");
 });
 
-test("a lead's head counts its children", () => {
-  assert.equal(getChildrenText(1), "1 child");
-  assert.equal(getChildrenText(3), "3 children");
+test("a lead's head counts its sub agents", () => {
+  assert.equal(getChildrenText(1), "1 sub agent");
+  assert.equal(getChildrenText(3), "3 sub agents");
 });
 
 test("context size reads as the comp's '83k ctx'", () => {

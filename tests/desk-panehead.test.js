@@ -4,7 +4,7 @@ import {
   getHeadFit, getHeadState, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getPaneAddress, getMemberPane,
   HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
 } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
-import { getArrangeAsk } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
+import { getArrangeAsk, getRowGap } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
 import { getOutlineAsk, getOutlineColor } from "../gh44-omnia/mods/gh44-desk/model/outline.js";
 import { isProbeTerminal } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -63,7 +63,7 @@ test("a child is linked when its lead's pane is in the same tab; leads, lone age
 
 test("the quiet line: a lead's children · branch · ctx, a child's age · ctx, a lone agent's branch · ctx, a split's folder", () => {
   const meta = (id, role, contextText = "61k ctx", folder = null) => getPaneMeta({ members, member: members.find((m) => m.id === id) ?? null, role, contextText, folder, now: NOW });
-  assert.deepEqual(meta("t1", "lead"), ["3 children", "omnia-v2", "61k ctx"]);
+  assert.deepEqual(meta("t1", "lead"), ["3 sub agents", "omnia-v2", "61k ctx"]);
   assert.deepEqual(meta("t2", "child"), ["6m", "61k ctx"]);
   assert.deepEqual(meta("t2", "child", null), ["6m"]);
   assert.deepEqual(meta("t9", "agent"), ["omnia-v2", "61k ctx"]);
@@ -88,11 +88,14 @@ test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a ch
   const panes = [{ pane: "p1", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "p50", tab: "A" }];
   const ask = (extra = {}) => getArrangeAsk({ root: "t1", team: members, panes, ...extra });
   // t5 has no pane: omnia-row --slots gives it a slot, so it counts as away until it has one.
-  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|t2:here,t3:here,t5:away" });
+  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|8|t2:here,t3:here,t5:away", args: ["--joined", "--row-gap", "8", "--slots", "t1"] });
   // A split the person made (p50) changes nothing; a child's pane leaving the tab or a slot coming does.
   assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
   assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);
-  assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|t2:here,t3:here,t5:here");
+  assert.equal(ask({ panes: [...panes, { pane: "omnia-slot:t5", tab: "A" }] })?.key, "t1|A|8|t2:here,t3:here,t5:here");
+  // Round 7: the row follows Pane gaps, and asks again when it changes.
+  assert.deepEqual(ask({ paneGaps: "4" })?.args, ["--joined", "--row-gap", "4", "--slots", "t1"]);
+  assert.notEqual(ask({ paneGaps: "4" })?.key, ask()?.key);
   // A paneless lead, no root, a lead with no children: nothing to lay out.
   assert.equal(ask({ team: members.filter((m) => m.lead !== "t1") }), null);
   assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);
@@ -143,4 +146,11 @@ test("round 7: a lead's head shows its team's most urgent state, as its tab does
   const done = idleLead.map((m) => (m.id === "t1" ? m : { ...m, state: "done" }));
   assert.equal(getHeadState({ members: done, member: lead, role: "lead" }), "done");
   assert.equal(getHeadState({ members: idleLead, member: idleLead.find((m) => m.id === "t2"), role: "child" }), "working");
+});
+
+test("round 7: the children's row never touches: Pane gaps' px, or the islands' 8 when it is off", () => {
+  assert.equal(getRowGap("off"), 8);
+  assert.equal(getRowGap("4"), 4);
+  assert.equal(getRowGap("8"), 8);
+  assert.equal(getRowGap(null), 8);
 });

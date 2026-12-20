@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-row [--watch] [--joined] [--slots] <lead> [<sub-agent>]
+# omnia-row [--watch] [--joined] [--row-gap <px>] [--slots] <lead> [<sub-agent>]
 #
 # Lays out a lead agent's tab: the lead on top at full width, and its sub agents in one row below
 # it, each the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4)
@@ -12,13 +12,16 @@
 #   <sub-agent>  a sub agent just opened: wait until its pane is in the document first.
 #   --watch  lay out the tab again each time a sub agent of <lead> opens or ends, until <lead>
 #            ends. One watcher per lead; omnia-child starts it.
-#   --joined no gap between the lead and its sub agents' row (a run without it gives the gap back
-#            to the layout's Pane gaps).
+#   --joined no gap between the lead and its sub agents' row, so Desk's links from the lead's
+#            bottom edge reach each sub agent's head whole.
+#   --row-gap <px> the gap between the sub agents in their row, so they never touch (Desk).
+#            A run without --joined or --row-gap keeps the gaps the lead group has.
 #   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
 #            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
 #            gives it its terminal).
 # A slot (block id omnia-slot:<address>, also what `omnia-pane clean` leaves) counts as that sub
-# agent's pane; a slot whose sub agent ended goes.
+# agent's pane; a slot whose sub agent ended goes. So does a clean pane Desk put in a sub agent's
+# place (a gh44-desk pane with props.isInPlace, its terminal parked while it shows the clean view).
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -35,8 +38,9 @@ LEAD_HEIGHT=0.5
 LAYOUT_JQ='
 def slot_prefix: "omnia-slot:";
 def is_slot: (.id? // "") | type == "string" and startswith(slot_prefix);
-# The terminal a block shows: its own, or the child a slot stands for.
-def term: .content.terminal? // (if is_slot then .content.props.member? // null else null end);
+# The terminal a block shows: its own, or the one a slot or an in-place clean pane stands for.
+def is_in_place: .content.mod? == "gh44-desk" and .content.props.isInPlace? == true;
+def term: .content.terminal? // (if is_slot or is_in_place then .content.props.member? // null else null end);
 def is_kid: term as $t | $t != null and ($kids | index($t)) != null;
 def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";
@@ -57,13 +61,17 @@ def lay_out:
   | (first(.. | objects | select(term == $lead))) as $lead_pane
   # Keep a height the user dragged to in the lead group, else the default.
   | (first(.. | objects | select(.id? == group_id) | .children | map(.size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
-  | (if $joined then 0 else null end) as $gap
+  # Gaps: --joined and --row-gap set them, else the lead group keeps its own.
+  | (first(.. | objects | select(.id? == group_id)) // null) as $old_group
+  | (first(.. | objects | select(.id? == row_id)) // null) as $old_row
+  | (if $joined then 0 else ($old_group.gap? // null) end) as $gap
+  | (if $row_gap != null then $row_gap else ($old_row.gap? // null) end) as $kids_gap
   | ($lead_pane | del(.size)) as $bare_lead
   | (if ($kid_panes | length) == 0 then $bare_lead
      else {id: group_id, type: "column"} + (if $gap == null then {} else {gap: $gap} end) + {children: [
        ($bare_lead | .size = {weight: $heights[0]}),
-       {id: row_id, type: "row", size: {weight: $heights[1]},
-        children: ($kid_panes | map(.size = {weight: 1}))}]}
+       ({id: row_id, type: "row", size: {weight: $heights[1]}} + (if $kids_gap == null then {} else {gap: $kids_gap} end)
+        + {children: ($kid_panes | map(.size = {weight: 1}))})]}
      end) as $group
   # Drop the old lead group and the children; the lead pane (or its old group) becomes $group.
   | def place($is_root):
@@ -115,7 +123,7 @@ lay_out() {
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     version=$(jq .version <<< "$doc")
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
-      --argjson joined "$IS_JOINED" --argjson slots "$IS_SLOTS" \
+      --argjson joined "$IS_JOINED" --argjson slots "$IS_SLOTS" --argjson row_gap "$ROW_GAP" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
     core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
@@ -166,11 +174,16 @@ watch_row() {
 is_watch=0
 IS_JOINED=false
 IS_SLOTS=false
+ROW_GAP=null
 while [ $# -gt 0 ]; do
   case $1 in
     --watch) is_watch=1; shift ;;
     --joined) IS_JOINED=true; shift ;;
     --slots) IS_SLOTS=true; shift ;;
+    --row-gap)
+      need_value "$@"
+      [[ $2 =~ ^[0-9]+$ ]] || fail "--row-gap takes a number of px, like 8"
+      ROW_GAP=$2; shift 2 ;;
     -h | --help) print_help; exit 0 ;;
     *) break ;;
   esac

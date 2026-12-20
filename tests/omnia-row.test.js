@@ -171,13 +171,27 @@ test("omnia-row keeps a live child's slot where it is, without --slots, and drop
   assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
 });
 
-test("omnia-row --joined lays the lead group out with no gap; a run without it gives the gap back to Pane gaps", () => {
-  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" })] };
-  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 2) });
-  assert.equal(runRow({ home, args: ["--joined", "t1"] }).status, 0);
+test("omnia-row --joined lays the lead group out with no gap, --row-gap spaces the row; a run without them keeps both", () => {
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["--joined", "--row-gap", "8", "t1"] }).status, 0);
   assert.equal(readRoot(docFile).children[0].gap, 0);
+  assert.equal(readRoot(docFile).children[0].children[1].gap, 8);
+  // The omnia-child watcher runs without them: the gaps stay.
   assert.equal(runRow({ home, args: ["t1"] }).status, 0);
   const group = readRoot(docFile).children[0];
-  assert.equal("gap" in group, false);
-  assert.deepEqual(shape(group), { "column:1": ["t1:0.5", { "row:0.5": ["t2:1"] }] });
+  assert.equal(group.gap, 0);
+  assert.equal(group.children[1].gap, 8);
+  assert.deepEqual(shape(group), { "column:1": ["t1:0.5", { "row:0.5": ["t2:1", "t3:1"] }] });
+  assert.notEqual(runRow({ home, args: ["--row-gap", "wide", "t1"] }).status, 0);
+});
+
+test("omnia-row counts a clean pane Desk put in a sub agent's place as its pane: no slot, kept in the row", () => {
+  const inPlace = { id: "p-clean", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t2", slot: true, isInPlace: true } } };
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), inPlace, block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  const r = runRow({ home, args: ["--slots", "t1"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
+  assert.equal(readRoot(docFile).children[0].children[1].children[0].id, "p-clean");
 });

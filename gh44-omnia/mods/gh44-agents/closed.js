@@ -15,6 +15,8 @@ const SPACE_LABEL = "herdr.space";
 const TAB_LABEL = "herdr.tab";
 // A row's name when it has none of its own.
 const CLAUDE_NAME = "Claude";
+// A sub agent's number under its lead: its name reads "<n> · <name>", as in the live list.
+const NUMBER_LABEL = "omnia.n";
 // A space's name when where doesn't say, and the id of a space an agent had no label for.
 const UNKNOWN_SPACE = "Unknown space";
 const UNLABELED_SPACE_PREFIX = "unlabeled:";
@@ -41,15 +43,39 @@ const isLocal = (address) => !address.includes("/");
 /** @param {ClosedTerminal} t */
 const isClosedClaude = (t) => t.state === "finished" && t.labels?.[AGENT_LABEL] === CLAUDE && Boolean(t.labels?.[SESSION_LABEL]);
 
+// What a session was called, from any of its closed terminals, newest first: a terminal Herdr
+// revived (claude --resume after a restart) keeps neither the hc name nor omnia.n of the one it
+// replaced, and its close is the one kept.
+/** @param {ClosedTerminal[]} closed @returns {Map<string, { hcName: string | null, nameLabel: string, n: string }>} */
+const getSessionNames = (closed) => {
+  /** @type {Map<string, { hcName: string | null, nameLabel: string, n: string }>} */
+  const names = new Map();
+  for (const t of [...closed].sort((a, b) => (b.finished_ms ?? 0) - (a.finished_ms ?? 0))) {
+    const was = names.get(sessionOf(t)) ?? { hcName: null, nameLabel: "", n: "" };
+    names.set(sessionOf(t), {
+      hcName: was.hcName ?? (t.name || null),
+      nameLabel: was.nameLabel || (t.labels?.[AGENT_NAME_LABEL]?.trim() ?? ""),
+      n: was.n || (t.labels?.[NUMBER_LABEL] ?? ""),
+    });
+  }
+  return names;
+};
+
+// A tab's automatic number ("omnia-v2 / 1"): no name.
+const TAB_NUMBER = /^\d*$/;
+
 /**
- * @param {{ terminals: ClosedTerminal[], now: number, hidden: string[] }} params
+ * titles: Claude's session titles by session (a /rename, else its own), for agents with no name.
+ * @param {{ terminals: ClosedTerminal[], now: number, hidden: string[], titles?: Record<string, string> }} params
  * @returns {{ agents: ClosedAgent[], leads: ClosedLead[] }}
  */
-export const getClosedModel = ({ terminals, now, hidden }) => {
+export const getClosedModel = ({ terminals, now, hidden, titles = {} }) => {
   const liveSessions = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map(sessionOf).filter(Boolean));
   const skipped = new Set([...liveSessions, ...hidden]);
-  const recent = terminals
-    .filter((t) => isClosedClaude(t) && isLocal(t.address) && !skipped.has(sessionOf(t)) && now - (t.finished_ms ?? 0) <= CLOSED_KEPT_MS)
+  const closed = terminals.filter((t) => isClosedClaude(t) && isLocal(t.address));
+  const sessionNames = getSessionNames(closed);
+  const recent = closed
+    .filter((t) => !skipped.has(sessionOf(t)) && now - (t.finished_ms ?? 0) <= CLOSED_KEPT_MS)
     .sort((a, b) => (b.finished_ms ?? 0) - (a.finished_ms ?? 0));
   // Newest first, so a session reopened and closed again keeps its last close.
   /** @type {Map<string, ClosedTerminal>} */
@@ -64,9 +90,15 @@ export const getClosedModel = ({ terminals, now, hidden }) => {
     const labels = t.labels ?? {};
     const [whereSpace = "", detail = ""] = whereOf(t).split(/ \/ \d+ · | \/ /);
     const spaceName = whereSpace.trim() || UNKNOWN_SPACE;
+    // Its name as the live list read it: omnia.name, the hc name, the session's title, a tab's name.
+    const was = sessionNames.get(sessionOf(t));
+    const hcName = t.name || was?.hcName || null;
+    const n = labels[NUMBER_LABEL] || was?.n || "";
+    const tabName = TAB_NUMBER.test(detail.trim()) ? "" : detail.trim();
+    const name = getDisplayName({ labels, fallback: was?.nameLabel || hcName || titles[sessionOf(t)] || tabName || CLAUDE_NAME });
     return {
-      address: t.address, session: sessionOf(t), labels, hcName: t.name ?? null,
-      name: getDisplayName({ labels, fallback: t.name || detail || CLAUDE_NAME }),
+      address: t.address, session: sessionOf(t), labels, hcName,
+      name: n ? `${n} · ${name}` : name,
       space: labels[SPACE_LABEL] || `${UNLABELED_SPACE_PREFIX}${spaceName}`, spaceName, tab: labels[TAB_LABEL] ?? "", cwd: labels[CWD_LABEL] || t.cwd || "",
       finishedAt: t.finished_ms ?? 0,
       lead: parent && closedAt.has(parent) ? parent : null,
@@ -266,6 +298,31 @@ export const getClosedSpaces = ({ agents, spaces }) => {
   const gone = new Map();
   for (const a of agents) if (!known.has(a.space) && !gone.has(a.space)) gone.set(a.space, { id: a.space, name: a.spaceName, machine: null });
   return [...spaces, ...gone.values()];
+};
+
+// The sessions a closed list names by title: its agents with no name of their own.
+/** @param {{ agents: ClosedAgent[] }} model @returns {string[]} */
+export const getUntitledSessions = (model) => model.agents
+  .filter((a) => !a.labels[AGENT_NAME_LABEL]?.trim() && !a.hcName).map((a) => a.session);
+
+// readSessionTitles' input: "<session>\t<transcript line>" per session, the line its last /rename
+// (custom-title) or else its last ai-title. Returns the titles by session.
+/** @param {string} text @returns {Record<string, string>} */
+export const readSessionTitles = (text) => {
+  /** @type {Record<string, string>} */
+  const titles = {};
+  for (const row of text.split("\n")) {
+    const cut = row.indexOf("\t");
+    if (cut < 0) continue;
+    try {
+      const entry = JSON.parse(row.slice(cut + 1));
+      const title = String(entry?.customTitle ?? entry?.aiTitle ?? "").trim();
+      if (title) titles[row.slice(0, cut)] = title;
+    } catch {
+      // Not a whole JSON line (a transcript mid-write): no title for it.
+    }
+  }
+  return titles;
 };
 
 // hc run --json's answer: the reopened terminal's address, or null.

@@ -2,8 +2,10 @@
 // terminals from `hc ls --all`, each read once with `hc get` (a finished terminal never changes),
 // and Reopen, which resumes the session with `claude --resume` where it was: a lead brings its
 // team back under it. Thin: the model is lib/agents/closed.js.
-import { hc, terminals, checking } from "herdr";
-import { getClosedModel, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, formatClosedAgo } from "../lib/agents/closed.js";
+import { hc, terminals, checking, exec } from "herdr";
+import {
+  getClosedModel, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, formatClosedAgo, getUntitledSessions, readSessionTitles,
+} from "../lib/agents/closed.js";
 import { getClosedRows } from "../model/sidebar.js";
 import { readStore } from "./shared.js";
 
@@ -12,6 +14,37 @@ export const CLOSED_EVERY_MS = 15_000;
 
 /** @typedef {ReturnType<typeof getClosedModel>} ClosedModel */
 /** @typedef {{ status: "done", count: number } | { status: "gone" } | { status: "failed", name: string, reason: string }} ReopenOutcome */
+
+const TITLE_TIMEOUT_MS = 5_000;
+// Prints "<session>\t<line>" per session given: its transcript's last /rename, else its last
+// ai-title. A closed session's title stays, so each is read once.
+const READ_TITLES = `dir=\${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+for s in "$@"; do
+  f=$(ls "$dir"/projects/*/"$s".jsonl 2>/dev/null | head -1)
+  [ -n "$f" ] || continue
+  line=$(grep -h '"type":"custom-title"' "$f" | tail -1)
+  [ -n "$line" ] || line=$(grep -h '"type":"ai-title"' "$f" | tail -1)
+  [ -n "$line" ] && printf '%s\\t%s\\n' "$s" "$line"
+done
+exit 0`;
+
+/** @type {Map<string, string>} session → title ("" when it has none) */
+const titles = new Map();
+
+// Round 8 item 7: the session titles of closed agents with no name, as the live list shows a
+// lead by its session's title.
+/** @param {string[]} sessions */
+const readTitles = async (sessions) => {
+  const wanted = sessions.filter((s) => !titles.has(s) && /^[A-Za-z0-9-]+$/.test(s));
+  if (wanted.length === 0) return;
+  try {
+    const r = await exec("sh", ["-c", READ_TITLES, "sh", ...wanted], { timeout: TITLE_TIMEOUT_MS });
+    const read = (r.code ?? 0) === 0 ? readSessionTitles(String(r.stdout ?? "")) : {};
+    for (const s of wanted) titles.set(s, read[s] ?? "");
+  } catch (error) {
+    console.log(`gh44-desk: closed titles could not be read: ${error}`);
+  }
+};
 
 const readLive = () => /** @type {any[]} */ (terminals() ?? []).filter((t) => (t.state ?? "live") === "live");
 
@@ -38,7 +71,9 @@ export const readClosed = async ({ records }) => {
   // Remove from list (round 6, a row's menu) hides a session here.
   const hiddenStore = readStore("closedHidden");
   const hidden = Array.isArray(hiddenStore) ? hiddenStore.filter((k) => typeof k === "string") : [];
-  const model = getClosedModel({ terminals: [...readLive(), ...records.values()], now, hidden });
+  const all = [...readLive(), ...records.values()];
+  await readTitles(getUntitledSessions(getClosedModel({ terminals: all, now, hidden })));
+  const model = getClosedModel({ terminals: all, now, hidden, titles: Object.fromEntries(titles) });
   return { model, rows: getClosedRows(model, { now, formatAgo: formatClosedAgo }) };
 };
 

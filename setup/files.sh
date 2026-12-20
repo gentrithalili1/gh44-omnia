@@ -102,13 +102,14 @@ remove_former_mods() {
   rm -rf "$APP_HOME/mods/gh44-files"
 }
 
-# herdr-app check has a time budget that a big mod (gh44-desk) can run out of on a busy machine,
-# so a failed check is tried again before it counts.
-CHECK_TRIES=5
+# herdr-app check stops a render that runs past about 50 ms ("interrupted"), which a big mod
+# (gh44-desk) can reach on a busy machine: only that failure is tried again, any other one counts.
+CHECK_TRIES=20
 check_mod() {
-  local try
+  local try out
   for ((try = 1; try <= CHECK_TRIES; try++)); do
-    herdr-app check "$1" > /dev/null 2>&1 && return 0
+    out=$(herdr-app check "$1" 2>&1) && return 0
+    printf '%s\n' "$out" | grep -q '^interrupted' || break
   done
   ui_fail "$(basename "$1")" "herdr-app check failed"
   ui_hint "Run: herdr-app check $1"

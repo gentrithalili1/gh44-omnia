@@ -12,7 +12,7 @@ const REPO = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const MODS = readdirSync(fileURLToPath(new URL("../gh44-omnia/mods", import.meta.url)));
 
 // A stand-in for the Herdr app: always open, every mod passes its check (with STUB_FLAKY=once each
-// mod's first check fails, with always every check), and the Omnia panel answers setup.sh's two
+// mod's first check fails with "interrupted", with always every check fails for another reason), and the Omnia panel answers setup.sh's two
 // commands the way setup-answers.js does.
 const HERDR_STUB = `#!/usr/bin/env bash
 hub="$HERDR_APP_HOME/hub"
@@ -22,7 +22,7 @@ case "$1" in
   check)
     case "\${STUB_FLAKY:-}" in
       always) exit 1 ;;
-      once) seen="$HERDR_APP_HOME/checked-$(basename "$2")"; [ -e "$seen" ] || { touch "$seen"; exit 1; } ;;
+      once) seen="$HERDR_APP_HOME/checked-$(basename "$2")"; [ -e "$seen" ] || { touch "$seen"; echo interrupted; exit 1; } ;;
     esac
     exit 0 ;;
   do)

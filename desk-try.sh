@@ -38,9 +38,10 @@ PREVIOUS_FILE="$APP_HOME/.desk-try-previous"
 DESK_LAYOUT="gh44-desk"
 FALLBACK_LAYOUT="gh44-omnia"
 KEY_SECTIONS='["layout:gh44-desk","mod:gh44-desk"]'
-# herdr-app check has a time budget this mod can run out of on a busy machine ("interrupted",
-# docs/redesign/06-spike-results.md change 198): a failed check is tried again before it counts.
-CHECK_TRIES=5
+# herdr-app check stops a render that runs past about 50 ms ("interrupted"), and Desk's check
+# render, every part at once, is close to that (docs/redesign/06-spike-results.md changes 198, 206):
+# only that failure is tried again, any other one counts at once.
+CHECK_TRIES=20
 
 action="install"
 do_switch=false
@@ -80,11 +81,13 @@ write_file() {
 }
 
 check_mod() {
-  local try
-  for ((try = 1; try < CHECK_TRIES; try++)); do
-    app check "$MOD_LINK" >/dev/null 2>&1 && return 0
+  local try out
+  for ((try = 1; try <= CHECK_TRIES; try++)); do
+    out="$(app check "$MOD_LINK" 2>&1)" && return 0
+    grep -q '^interrupted' <<<"$out" || break
   done
-  app check "$MOD_LINK" >/dev/null
+  echo "$out" >&2
+  return 1
 }
 
 link_mod() {

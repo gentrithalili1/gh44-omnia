@@ -10,14 +10,16 @@ const SCRIPT = fileURLToPath(new URL("../desk-try.sh", import.meta.url));
 const MOD = fileURLToPath(new URL("../gh44-omnia/mods/gh44-desk", import.meta.url));
 
 // A stand-in for herdr-app: a window showing $HERDR_APP_HOME/shown, every check passing,
-// every `do` logged to $HERDR_APP_HOME/do.log. STUB_FLAKY=once fails the first check, as
-// herdr-app check does when it runs out of time on a busy machine.
+// every `do` logged to $HERDR_APP_HOME/do.log. STUB_FLAKY=once fails the first check with
+// "interrupted", as herdr-app check does when it runs out of time on a busy machine;
+// STUB_FLAKY=error fails every check with another error.
 const HERDR_STUB = `#!/usr/bin/env bash
 shown="$HERDR_APP_HOME/shown"
 case "$1" in
   status) echo '{"layout":"'"$(cat "$shown")"'","errors":[]}' ;;
   check)
-    if [ -n "\${STUB_FLAKY:-}" ] && [ ! -e "$HERDR_APP_HOME/checked" ]; then touch "$HERDR_APP_HOME/checked"; exit 1; fi
+    if [ "\${STUB_FLAKY:-}" = error ]; then echo "count: $HERDR_APP_HOME" >> "$HERDR_APP_HOME/checks.log"; echo "ReferenceError: x is not defined"; exit 1; fi
+    if [ -n "\${STUB_FLAKY:-}" ] && [ ! -e "$HERDR_APP_HOME/checked" ]; then touch "$HERDR_APP_HOME/checked"; echo interrupted; exit 1; fi
     [ -f "$2/main.js" ] || exit 1 ;;
   do)
     echo "$2 \${3:-}" >> "$HERDR_APP_HOME/do.log"
@@ -116,4 +118,13 @@ test("a check that runs out of time once is tried again", () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(existsSync(join(home.appHome, "checked")), "the first check failed");
   assert.match(r.stdout, /mod linked and checked/);
+});
+
+test("a check that fails for another reason is not tried again and shows why", () => {
+  const home = makeHome();
+  const r = runTry({ home, args: [], flaky: "error" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /ReferenceError: x is not defined/);
+  assert.match(r.stderr, /herdr-app check failed/);
+  assert.equal(readFileSync(join(home.appHome, "checks.log"), "utf8").trim().split("\n").length, 1);
 });

@@ -34,7 +34,7 @@ test("round 6: every pane of the tab block has its own Desk head, a lone pane to
   // The header's content names no part: main.js picks panehead from its { pane } props.
   assert.deepEqual(TAB_CONTENT.pane.header, { content: { mod: "gh44-desk" }, height: 40 });
   assert.equal(TAB_CONTENT.pane.lone, true);
-  assert.deepEqual(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-body").children.map((c) => c.id), ["term", "clean", "diff"]);
+  assert.deepEqual(findNode(getCanvasTree({ tab: tab(), team, isRightOpen: true }), "stage-body").children.map((c) => c.id), ["term", "solo", "clean", "diff"]);
 });
 
 test("the clean view and a diff are one card: the stage head over the body, in the focus line", () => {
@@ -53,7 +53,9 @@ test("the clean view and a diff are one card: the stage head over the body, in t
 test("a paneless stage member keeps the agent block in a card; the switch is a rewrite (round 4)", () => {
   const paned = getCanvasTree({ tab: tab(), team, isRightOpen: true });
   const paneless = getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false });
-  assert.deepEqual(findNode(paneless, "term").content, { agent: "focused" });
+  assert.deepEqual(findNode(paneless, "solo").content, { agent: "focused" });
+  assert.deepEqual(findNode(paneless, "term").content, TAB_CONTENT);
+  assert.equal(findNode(paneless, "stage-body").active, "solo");
   assert.deepEqual(shown(paneless), ["stagehead", "stage-body"]);
   assert.notEqual(getShapeKey({ canvas: paned, isRightOpen: true }), getShapeKey({ canvas: paneless, isRightOpen: true }));
   assert.equal(isAgentOnStage(paneless), true);
@@ -78,12 +80,12 @@ test("a shell tab: its panes with their heads, or a paneless terminal in a card,
   assert.deepEqual(shown(paned), ["stage-body"]);
   const live = getCanvasTree({ tab: shell, team: [], isRightOpen: true, isStageInTab: false });
   assert.deepEqual(shown(live), ["stagehead", "stage-body"]);
-  assert.deepEqual(findNode(live, "term").content, { terminal: "t9" });
-  assert.equal(findNode(live, "stage-body").active, "term");
+  assert.deepEqual(findNode(live, "solo").content, { terminal: "t9" });
+  assert.equal(findNode(live, "stage-body").active, "solo");
   assert.equal(getStageTerminal(live), "t9");
   assert.equal(isAgentOnStage(live), false);
   const demo = getCanvasTree({ tab: shell, team: [], isRightOpen: false, isDemo: true });
-  assert.deepEqual(findNode(demo, "term").content, { mod: "gh44-desk", props: { part: "shell", term: "t9" } });
+  assert.deepEqual(findNode(demo, "solo").content, { mod: "gh44-desk", props: { part: "shell", term: "t9" } });
   assert.equal(getStageTerminal(demo), null);
   // Another terminal or a team tab is a rewrite; the right island alone keeps the canvas the same.
   const other = getCanvasTree({ tab: { ...shell, id: "shell:t8", term: "t8" }, team: [], isRightOpen: true, isStageInTab: false });
@@ -417,4 +419,40 @@ test("region boxes read padding as one number or [vertical, horizontal] and weig
   assert.deepEqual(boxes.b1, { x: 120, y: 12, width: 88, height: 96 });
   assert.deepEqual(boxes.c, { x: 218, y: 10, width: 300, height: 100 });
   assert.equal(boxes.d, undefined);
+});
+
+test("round 6: every Pane gaps choice patches a tab block, on every stage (Clean, a paneless agent, a shell, Grid)", () => {
+  // Herdr refuses an option's content.pane on a node that is not a tab block, and every write fails.
+  const gaps = LAYOUT.options.pane_gaps;
+  const shell = { id: "shell:t9", kind: "shell", term: "t9", layout: "stage" };
+  const canvases = {
+    stage: getCanvasTree({ tab: tab(), team, isRightOpen: true }),
+    focus: getCanvasTree({ tab: tab({ layout: "focus" }), team, isRightOpen: true }),
+    clean: getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" }),
+    paneless: getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false }),
+    shell: getCanvasTree({ tab: shell, team: [], isRightOpen: true, isStageInTab: false }),
+    demoShell: getCanvasTree({ tab: shell, team: [], isRightOpen: true, isDemo: true }),
+    grid: getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true }),
+    empty: getCanvasTree({ tab: null, team: [], isRightOpen: true }),
+  };
+  assert.deepEqual(gaps.choices.map((c) => c.value), ["off", "4", "8"]);
+  for (const { value } of gaps.choices) {
+    for (const [name, canvas] of Object.entries(canvases)) {
+      const layout = replaceCanvas({ layout: LAYOUT, canvas, isRightOpen: true });
+      for (const [id, patch] of Object.entries(gaps.set[value] ?? {})) {
+        if (!patch.content?.pane) continue;
+        const node = findNode(layout, id);
+        if (!node) continue;
+        assert.equal(node.content?.tab, "active", `pane_gaps ${value}, ${name}: node ${id} is not a tab block`);
+      }
+    }
+  }
+});
+
+test("round 6: a paneless stage selects its solo block, and isAgentDrawn counts it", () => {
+  const paneless = getCanvasTree({ tab: tab(), team, isRightOpen: true, isStageInTab: false });
+  assert.deepEqual(getStackSelections({ canvas: paneless, stageBody: "term" })[0], { stack: "stage-body", child: "solo" });
+  assert.deepEqual(getStackSelections({ canvas: paneless, stageBody: "clean" })[0], { stack: "stage-body", child: "clean" });
+  assert.equal(isAgentDrawn(paneless), true);
+  assert.equal(isAgentDrawn(getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" })), false);
 });

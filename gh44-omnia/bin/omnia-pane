@@ -76,7 +76,7 @@ clean() {
   hc keep "$t" --off > /dev/null
   hc label "$t" herdr.space= herdr.tab= > /dev/null
   write_doc '.spaces[].tabs[].root |= walk(if type == "object" and is_term($t)
-    then {id: slot_id($t), type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: $t}}}
+    then {id: slot_id($t), type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: $t, slot: true}}}
       + (if .size == null then {} else {size} end) + (if .border == null then {} else {border} end)
     else . end)' --arg t "$t"
 }

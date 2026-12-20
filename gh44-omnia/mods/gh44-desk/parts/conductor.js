@@ -29,8 +29,12 @@ export const followStore = ({ view }) => {
   // The ochre outline around every pane that waits on you (round 6).
   followOutline({ view });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
-  // Same wish: sync again only when the layout still lags it once a write had time to land (round 6).
-  if (view.canvasWish === key && (Date.now() - (view.canvasSyncAt ?? 0) < CANVAS_SETTLE_MS || !isCanvasBehind(wish))) return;
+  // Same wish: sync again only when the layout still lags it once a write had time to land, and
+  // once: Herdr drops a write now and then, but one it refuses would fail again, a toast each second.
+  if (view.canvasWish === key) {
+    if (view.isCanvasRetried || Date.now() - (view.canvasSyncAt ?? 0) < CANVAS_SETTLE_MS || !isCanvasBehind(wish)) return;
+    view.isCanvasRetried = true;
+  } else view.isCanvasRetried = false;
   view.canvasWish = key;
   view.canvasSyncAt = Date.now();
   cx.timer.after(0, () => syncCanvas());

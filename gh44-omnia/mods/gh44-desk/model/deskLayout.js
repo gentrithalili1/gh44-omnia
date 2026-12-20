@@ -33,12 +33,16 @@ export const NODE = {
   stageHead: "stagehead",
   stageBody: "stage-body",
   term: "term",
+  // A paneless agent's block or a paneless shell's terminal: never in "term", whose content the
+  // Pane gaps option patches as a tab block (content.pane), or every write fails.
+  solo: "solo",
   clean: "clean",
   diff: "diff",
   empty: "empty",
   right: "right",
 };
 const STAGE_BODY_CHILDREN = [NODE.term, NODE.clean, NODE.diff];
+const TERM_CHILDREN = [NODE.term, NODE.solo];
 
 const MOD = "gh44-desk";
 // Herdr's theme names for what a layout file cannot blend (06 change 20): the keyboard-focus line.
@@ -113,22 +117,33 @@ const STAGE_TERM_BACKGROUND = "border";
 /** @param {{ part: string, extra?: Record<string, unknown> }} params */
 const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extra } });
 
-// The stage body: the stack of terminal, clean view and diff (C1). termContent: what the term block
-// shows, Herdr's tab block (every pane with its own head), a paneless agent's block, or a paneless
-// shell tab's terminal.
+// The stage body: the stack of terminal, clean view and diff (C1). termContent: what the stage's
+// terminal shows, Herdr's tab block (every pane with its own head) in "term", else a paneless
+// agent's block or a paneless shell tab's terminal in "solo" (an empty part there otherwise).
 /** @param {{ isHidden: boolean, stageBody: string, termContent: Record<string, unknown> }} params */
-const stageBodyNode = ({ isHidden, stageBody, termContent }) => ({
+const stageBodyNode = ({ isHidden, stageBody, termContent }) => {
+  const isTab = termContent.tab === TAB_CONTENT.tab;
+  return {
   id: NODE.stageBody,
   type: "stack",
   size: { weight: 1 },
   hidden: isHidden,
-  active: stageBody,
+  active: stageBody === NODE.term && !isTab ? NODE.solo : stageBody,
   children: [
-    { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: termContent },
+    { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: TAB_CONTENT },
+    { id: NODE.solo, type: "block", background: STAGE_TERM_BACKGROUND, content: isTab ? modContent({ part: "empty" }) : termContent },
     { id: NODE.clean, type: "block", content: modContent({ part: "clean" }) },
     { id: NODE.diff, type: "block", content: modContent({ part: "diff" }) },
   ],
-});
+  };
+};
+
+// The stage body's terminal child: the tab block, or a paneless agent's or shell's block.
+/** @param {any} body */
+const stageTermNode = (body) => {
+  const active = body?.active ?? NODE.term;
+  return findNode(body, TERM_CHILDREN.includes(active) ? active : NODE.term);
+};
 
 // A card's line: the comp's focus line (lavender 55% over border) in this appearance's hex; isHl (a
 // plan owner or change author hovered in the right island is the stage member, desk.js .isl.hl)
@@ -330,7 +345,7 @@ export const isAgentOnStage = (canvas) => {
   if (card?.hidden === true) return false;
   const body = findNode(canvas, NODE.stageBody);
   if (!body || body.hidden === true) return false;
-  const content = findNode(body, NODE.term)?.content;
+  const content = stageTermNode(body)?.content;
   // A shell tab's tab block counts too: its refocus finds no team member and sends nothing.
   return content?.agent === AGENT_CONTENT.agent || content?.tab === TAB_CONTENT.tab;
 };
@@ -340,14 +355,14 @@ export const isAgentOnStage = (canvas) => {
 // first child, the terminal. While it is not drawn the window reports a fallback agent (06 change 103).
 /** @param {any} canvas @returns {boolean} */
 export const isAgentDrawn = (canvas) => isAgentOnStage(canvas)
-  && (findNode(canvas, NODE.stageBody)?.active ?? NODE.term) === NODE.term;
+  && TERM_CHILDREN.includes(findNode(canvas, NODE.stageBody)?.active ?? NODE.term);
 
 // The live terminal a shell tab shows on the stage, else null (demo shells draw a part).
 /** @param {any} canvas @returns {string | null} */
 export const getStageTerminal = (canvas) => {
   const body = findNode(canvas, NODE.stageBody);
   if (!body || body.hidden === true || findNode(canvas, NODE.stageIsland)?.hidden === true) return null;
-  const terminal = findNode(body, NODE.term)?.content?.terminal;
+  const terminal = stageTermNode(body)?.content?.terminal;
   return typeof terminal === "string" ? terminal : null;
 };
 
@@ -361,7 +376,9 @@ const isStageHl = ({ tab, team, hl }) => Boolean(hl && tab && tab.kind === "team
 /** @param {{ canvas: any, stageBody: string, modes?: Record<string, string> | null }} params @returns {{ stack: string, child: string }[]} */
 export const getStackSelections = ({ canvas, stageBody, modes = null }) => {
   /** @type {{ stack: string, child: string }[]} */
-  const out = [{ stack: NODE.stageBody, child: STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term }];
+  const active = findNode(canvas, NODE.stageBody)?.active;
+  const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
+  const out = [{ stack: NODE.stageBody, child: body === NODE.term && active === NODE.solo ? NODE.solo : body }];
   /** @param {any} node */
   const walk = (node) => {
     if (!node || typeof node !== "object") return;

@@ -158,6 +158,12 @@
                       }
                     },
                     {
+                      "id": "solo",
+                      "type": "block",
+                      "background": "border",
+                      "content": { "mod": "gh44-desk", "props": { "part": "empty" } }
+                    },
+                    {
                       "id": "clean",
                       "type": "block",
                       "content": {

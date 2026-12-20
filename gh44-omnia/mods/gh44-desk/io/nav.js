@@ -18,6 +18,7 @@ import { readTabs, focusGridMember } from "./tabs.js";
 import { readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { revealRow } from "./tree.js";
+import { readMemberPane } from "./paneMember.js";
 
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -56,7 +57,8 @@ const refocusMember = ({ tab, member }) => {
     return;
   }
   run("agent.focus", { terminal: member.id });
-  if (member.pane) run("pane.focus", { pane: member.pane });
+  const pane = readMemberPane({ member });
+  if (pane) run("pane.focus", { pane });
 };
 
 // A team member onto the stage (desk.js focusMember: a tile, an owner, ⌥← ⌥→).

@@ -118,6 +118,12 @@ const readShownMember = ({ world }) => {
   return getMember({ world, id });
 };
 
+// Is this member's clean view on screen? A slot always shows it (round 6: a pane in Clean, or a
+// child with no pane in its lead's tab); the stage and Grid's islands when its mode is clean.
+/** @param {{ member: DeskMember }} params */
+const isCleanShown = ({ member }) => props()?.slot === true
+  || getMemberMode({ modes: readStore("modes"), id: member.id }) === MODE.clean;
+
 // ── Reading ──
 
 /** @param {{ view: any, cx: any, member: DeskMember }} params */
@@ -168,7 +174,7 @@ const readScreen = async ({ view, cx, member }) => {
 const readRound = async ({ view, cx }) => {
   if (checking() || isDemo()) return;
   const member = readShownMember({ world: readWorld() });
-  if (!member || getMemberMode({ modes: readStore("modes"), id: member.id }) !== MODE.clean) return;
+  if (!member || !isCleanShown({ member })) return;
   const isWorking = member.state === "working" || member.state === "quiet";
   const isNew = !(member.id in view.clean.reads) || view.clean.keys[member.id] !== `${member.state}|${member.since}`;
   if (isNew || isWorking) await readMember({ view, cx, member });
@@ -568,7 +574,7 @@ export const render = ({ view, ui }) => {
   const isLive = !isDemo();
   const read = isLive ? view.clean.reads[m.id] ?? null : null;
   // A member shown for the first time is read at once, not at the next round.
-  if (isLive && !read && view.asyncCx && !checking() && getMemberMode({ modes: readStore("modes"), id: m.id }) === MODE.clean) {
+  if (isLive && !read && view.asyncCx && !checking() && isCleanShown({ member: m })) {
     view.asyncCx.timer.after(0, (cx) => void readMember({ view, cx, member: m }));
   }
   const labels = Object.fromEntries(world.members.map((x) => [x.id, x.label]));

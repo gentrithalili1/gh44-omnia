@@ -29,7 +29,7 @@ esac
 
 const term = (t, extra = {}) => ({ id: `p-${t}`, type: "block", content: { terminal: t }, ...extra });
 /** @param {string} member */
-const slot = (member, extra = {}) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member } }, ...extra });
+const slot = (member, extra = {}) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member, slot: true } }, ...extra });
 
 /** @param {{ tabs: { id: string, root: unknown }[] }} params */
 const setup = ({ tabs }) => {

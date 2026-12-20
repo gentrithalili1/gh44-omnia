@@ -2,8 +2,8 @@
 // a slot stands for (gh44-omnia's omnia-pane, model/paneHead.js). In demo mode the render probes
 // stand for the demo team (model/paneHead.js getDemoPaneMember), mapped by their terminal names.
 // Under `herdr-app check` a child of the comp, so check runs a full head. Thin.
-import { checking, terminals } from "herdr";
-import { getPaneMember, getDemoPaneMember, getPaneAddress, getSlotMember } from "../model/paneHead.js";
+import { checking, terminals, panes } from "herdr";
+import { getPaneMember, getDemoPaneMember, getPaneAddress, getSlotMember, getMemberPane } from "../model/paneHead.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { isDemo } from "./live.js";
@@ -35,3 +35,8 @@ export const readPaneMember = ({ world, pane }) => {
 /** @param {{ world: DeskWorld, address: string }} params @returns {DeskMember | null} */
 export const readAddressMember = ({ world, address }) => getMember({ world, id: address })
   ?? (isDemo() ? readDemoMember({ world, address, isSlot: true }) : null);
+
+// The pane a member shows in now: its own while Herdr still has it, else its slot (Clean, round 6),
+// else null. The agent list's pane outlives a pane Clean took away ("no such pane").
+/** @param {{ member: { id: string, pane: string | null } }} params @returns {string | null} */
+export const readMemberPane = ({ member }) => getMemberPane({ panes: /** @type {any[]} */ (panes() ?? []), member });

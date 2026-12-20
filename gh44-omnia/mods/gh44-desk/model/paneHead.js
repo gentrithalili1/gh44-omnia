@@ -47,6 +47,14 @@ export const getSlotMember = (pane) => (pane.terminal === null && pane.mod === S
 /** @param {HeadPane} pane @returns {string | null} */
 export const getPaneAddress = (pane) => pane.terminal ?? getSlotMember(pane);
 
+// The pane a member shows in: its own while it is still a pane, else its slot, else null.
+/** @param {{ panes: { pane: string }[], member: { id: string, pane: string | null } }} params @returns {string | null} */
+export const getMemberPane = ({ panes, member }) => {
+  if (member.pane && panes.some((p) => p.pane === member.pane)) return member.pane;
+  const slot = `${SLOT_PREFIX}${member.id}`;
+  return panes.some((p) => p.pane === slot) ? slot : null;
+};
+
 // The member a live pane holds: its slot's, by its pane id, else by its terminal (a sub-agent
 // given a pane).
 /** @param {{ members: DeskMember[], pane: HeadPane }} params @returns {DeskMember | null} */

@@ -22,6 +22,7 @@ import { withSideWish } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { timeAsync, countCall } from "./perf.js";
+import { readMemberPane } from "./paneMember.js";
 
 // layout() may still show the old tree for a moment after layout.set: the same write within this
 // time is not sent again.
@@ -63,14 +64,15 @@ export const readCanvasWish = () => {
 };
 
 // Can the stage show Herdr's tab block (round 4)? Yes when the stage member, or a shell tab's
-// terminal, owns a pane; a paneless one keeps its own block. Demo members always use the tab block,
-// which shows the render probe's tab (tools/desk-shot.sh).
+// terminal, owns a pane or a slot (its pane in Clean, round 6); a paneless one keeps its own block.
+// Demo members always use the tab block, which shows the render probe's tab (tools/desk-shot.sh).
 /** @param {{ tab: import("../model/tabs.js").DeskTab | null, team: import("../model/world.js").DeskMember[] }} params */
 const readStageInTab = ({ tab, team }) => {
   if (isDemo() || !tab) return true;
   if (tab.kind === "shell") return /** @type {any[]} */ (panes() ?? []).some((p) => p.terminal === tab.term);
   const id = getStageFocus({ tab, team });
-  return Boolean(team.find((m) => m.id === id)?.pane);
+  const member = team.find((m) => m.id === id);
+  return Boolean(member && readMemberPane({ member }));
 };
 
 // The wish as one string: the tab row re-syncs when it changes (parts/conductor.js).
@@ -94,7 +96,8 @@ const refocusStage = ({ wish }) => {
   const member = wish.team.find((m) => m.id === id);
   if (!member) return;
   run("agent.focus", { terminal: member.id });
-  if (member.pane) run("pane.focus", { pane: member.pane });
+  const pane = readMemberPane({ member });
+  if (pane) run("pane.focus", { pane });
 };
 
 // Write the layout: layout.set (about 30 ms) when the tree fits a host argument, else the shown
@@ -235,6 +238,6 @@ export const CANVAS_SETTLE_MS = PENDING_WRITE_MS;
 // Not right after a stage body select: layout() may still show the terminal there.
 /** @param {{ now: number }} params */
 const saveStageAgent = ({ now }) => {
-  if (lastBodySelect && lastBodySelect.child !== NODE.term && now - lastBodySelect.at < PENDING_WRITE_MS) return;
+  if (lastBodySelect && lastBodySelect.child !== NODE.term && lastBodySelect.child !== NODE.solo && now - lastBodySelect.at < PENDING_WRITE_MS) return;
   writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
 };

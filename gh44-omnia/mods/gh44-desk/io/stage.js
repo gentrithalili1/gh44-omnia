@@ -14,6 +14,7 @@ import { isDemo, readWorld } from "./live.js";
 import { syncCanvas } from "./canvas.js";
 import { markSeenNow } from "./seen.js";
 import { applyStartMode } from "./settings.js";
+import { readMemberPane } from "./paneMember.js";
 
 /** @typedef {{ status: "shown", root: string } | { status: "unknown" }} StageOutcome */
 
@@ -35,7 +36,8 @@ export const putOnStage = ({ id }) => {
   syncCanvas({ hasTab: true });
   if (!isDemo() && !checking()) {
     run("agent.focus", { terminal: member.id });
-    if (member.pane) run("pane.focus", { pane: member.pane });
+    const pane = readMemberPane({ member });
+    if (pane) run("pane.focus", { pane });
     // On Focus the conductor zooms it alone (io/zoom.js).
     askZoomAgain();
   }

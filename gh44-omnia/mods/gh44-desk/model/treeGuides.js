@@ -2,27 +2,33 @@
 // Round 5 item 5: the sidebar's tree lines as original Omnia draws them (gh44-agents kids(),
 // r5-tree-original-omnia.png). A parent's children hang off one line that drops from the middle of
 // the parent's icon; each child branches off it with a rounded elbow that ends just before the
-// child's first mark (its twisty or its icon), and the line stops at the last child. A row's box
+// child's chevron spot, and the line stops at the last child. A row's box
 // (its hover and current fill) starts right of the line it hangs on, so no fill ever covers a line.
 // Every level does it: machine > space > worktree, space > lead > child > grandchild, section >
 // subsection > team. The rows stay one flat list (the keyboard tree and scroll_to_item need one
 // child per row), so each row carries the pieces of line that cross it: rails (an ancestor's line
 // running on past it), its elbow, and its stub (its own line, from under its icon to its bottom).
 
-// px at zoom 1, from a row's left edge. A row's box: the twisty glyph 4px in, the icon 20px in
-// behind it (desk.css .row); on a level of the tree where no row has a twisty, the icon starts
-// where a twisty would be. A group head: chevron 4px in, 12px, a 6px gap, then its mark (kit.js row, groupHead).
+// px at zoom 1, from a row's left edge: gh44-omnia's tree grid (gh44-agents kids(), subRow()), the
+// same at every level. A chevron (a twisty, or a head's) starts `mark` into its box and its icon
+// `chevronSlot` further. A row with no chevron starts its icon half a slot in, centred over a
+// sibling's chevron and icon; an agent's sub agent starts its icon where a chevron would (gh44-omnia's
+// subRow). A parent's children hang off a line from its icon's middle, their box starts `boxGap`
+// right of it, and every elbow ends `elbowGap` before the chevron's spot: the same width on every row.
 export const TREE_GRID = {
   mark: 4,
-  slotIcon: 20,
+  chevronSlot: 12,
+  slotIcon: 16,
+  plainIcon: 10,
+  subIcon: 4,
+  // A row with no guide line (search, Pinned): its icon keeps desk.css .row's 20px.
+  flatIcon: 20,
   glyph: 14,
-  headMark: 22,
+  headMark: 16,
   headMarkSize: 14,
   sectionDot: 8,
-  // The box starts this far right of its parent's icon middle: the line (1px) clears it by 3.5px.
-  boxGap: 4,
-  // An elbow ends this far before the child's first mark.
-  elbowGap: 3,
+  boxGap: 8,
+  elbowGap: 5,
   // The middle of a row's first line (its icon's), from the row's top: 28px rows, 4px padding.
   midY: 14,
   // A parent's stub starts this far under its icon.
@@ -34,8 +40,8 @@ export const TREE_GRID = {
 /**
  * @typedef {{ x: number, toX: number, isLast: boolean }} TreeElbow
  * @typedef {{ x: number, fromY: number }} TreeStub
- * inset: where the row's box starts. iconPad: where its first mark sits in the box (a slot row's
- * icon, behind its twisty; else the icon itself). rails: x of each ancestor line running past it.
+ * inset: where the row's box starts. iconPad: where its icon sits in the box. rails: x of each
+ * ancestor line running past it.
  * @typedef {{ inset: number, iconPad: number, rails: number[], elbow: TreeElbow | null, stub: TreeStub | null }} TreeGuide
  * @typedef {{ kind: string, depth: number, key: string, nest?: number, hasTwisty?: boolean }} GuideRow
  */
@@ -113,14 +119,13 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && GUIDE_KINDS.includes(rows[p].kind);
-  // Siblings reserve the twisty slot when one of them has a twisty or a chevron, so their icons line
-  // up. Round 7 item 1: only siblings, as original Omnia: opening or folding another space never
-  // moves a row.
-  /** @type {Set<number>} */
-  const slots = new Set();
-  rows.forEach((r, i) => {
-    if (hasChevron(r)) slots.add(parentOf[i]);
-  });
+  // Where a guided row's icon starts: after its own chevron, else half a slot in (a sub agent of an
+  // agent: at the chevron's spot). Per row, as gh44-omnia: a sibling's chevron never moves it.
+  /** @param {{ r: GuideRow, p: number }} params */
+  const iconPadOf = ({ r, p }) => {
+    if (hasChevron(r)) return TREE_GRID.slotIcon;
+    return rows[p].kind === "agent" ? TREE_GRID.subIcon : TREE_GRID.plainIcon;
+  };
 
   /** @type {TreeGuide[]} */
   const guides = [];
@@ -132,20 +137,19 @@ export const withTreeGuides = (rows) => {
     const p = parentOf[i];
     if (level < 0) {
       open = [];
-      guides.push({ inset: 0, iconPad: TREE_GRID.slotIcon, rails: [], elbow: null, stub: null });
+      guides.push({ inset: 0, iconPad: TREE_GRID.flatIcon, rails: [], elbow: null, stub: null });
       return;
     }
     const isUnder = isGuided(p);
     const pg = isUnder ? guides[p] : null;
     const lineX = pg ? markMidOf({ r: rows[p], inset: pg.inset, iconPad: pg.iconPad }) : null;
     const inset = lineX !== null ? lineX + TREE_GRID.boxGap : r.depth * TREE_GRID.indent;
-    const iconPad = !isUnder || slots.has(p) ? TREE_GRID.slotIcon : TREE_GRID.mark;
+    const iconPad = isUnder ? iconPadOf({ r, p }) : TREE_GRID.flatIcon;
     open = open.slice(0, Math.max(level - 1, 0));
     const rails = open.filter((x) => typeof x === "number");
     const hasElbow = lineX !== null && r.kind !== "empty";
-    // The elbow meets the row's first mark: its twisty or chevron, else its icon.
-    const firstMark = inset + (hasChevron(r) ? TREE_GRID.mark : iconPad);
-    const elbow = hasElbow ? { x: lineX, toX: firstMark - TREE_GRID.elbowGap, isLast: !hasNext[i] } : null;
+    // Every elbow ends before the chevron's spot, chevron or not: one width on every row.
+    const elbow = hasElbow ? { x: lineX, toX: inset + TREE_GRID.mark - TREE_GRID.elbowGap, isLast: !hasNext[i] } : null;
     if (level > 0) open[level - 1] = hasElbow && hasNext[i] ? lineX : null;
     const next = rows[i + 1];
     const hasChild = Boolean(next) && GUIDE_KINDS.includes(r.kind) && levels[i + 1] === level + 1 && next.kind !== "empty";

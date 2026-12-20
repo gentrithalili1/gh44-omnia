@@ -27,23 +27,24 @@ const tree = ({ side = SIDE.merged, lens = LENS.spaces, fold = getStoreDefault("
 const byKey = (rows, key) => rows.find((r) => r.key === key);
 const headMid = TREE_GRID.headMark + TREE_GRID.headMarkSize / 2;
 
-test("merged: a space's teams hang off its tile, a lead's children off its icon, elbows end before the first mark", () => {
+test("merged: a space's teams hang off its tile, a lead's children off its icon, elbows end before the chevron's spot", () => {
   const rows = tree();
   const lead = byKey(rows, "ag-t41").guide;
-  // The lead hangs off gh44-omnia's tile; its siblings keep the twisty slot (it has one).
+  // The lead hangs off gh44-omnia's tile; its icon sits after its twisty.
   assert.deepEqual(lead.elbow, { x: headMid, toX: headMid + TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap, isLast: false });
   assert.equal(lead.inset, headMid + TREE_GRID.boxGap);
   assert.equal(lead.iconPad, TREE_GRID.slotIcon);
   // Its own line drops from under its icon.
   const leadMid = lead.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
   assert.deepEqual(lead.stub, { x: leadMid, fromY: TREE_GRID.midY + TREE_GRID.glyph / 2 + TREE_GRID.stubGap });
-  // Children: off the lead's icon middle, their icons where a twisty would be, the last one ends the line.
+  // Children: off the lead's icon middle, their icons where a chevron would be (gh44-omnia's
+  // subRow), the last one ends the line.
   const kids = ["ag-t42", "ag-t43", "ag-t44", "ag-t45"].map((k) => byKey(rows, k).guide);
   for (const g of kids) {
     assert.equal(g.elbow.x, leadMid);
     assert.equal(g.inset, leadMid + TREE_GRID.boxGap);
-    assert.equal(g.iconPad, TREE_GRID.mark);
-    assert.equal(g.elbow.toX, g.inset + g.iconPad - TREE_GRID.elbowGap, "the elbow meets the child's icon");
+    assert.equal(g.iconPad, TREE_GRID.subIcon);
+    assert.equal(g.elbow.toX, g.inset + TREE_GRID.mark - TREE_GRID.elbowGap);
     // The space's line runs on past them: more of gh44-omnia follows the team.
     assert.deepEqual(g.rails, [headMid]);
     assert.equal(g.stub, null);
@@ -51,17 +52,24 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
   assert.deepEqual(kids.map((g) => g.elbow.isLast), [false, false, false, true]);
   // The space's last item ends its line.
   assert.equal(byKey(rows, "term-t80").guide.elbow.isLast, true);
-  // A lone agent beside a lead keeps the slot; its elbow runs on to its icon.
+  // A lone agent beside a lead: its icon half a slot in, centred over the lead's twisty and icon;
+  // its elbow as long as the lead's.
   const lone = byKey(rows, "ag-t46").guide;
-  assert.equal(lone.iconPad, TREE_GRID.slotIcon);
-  assert.equal(lone.elbow.toX, lone.inset + TREE_GRID.slotIcon - TREE_GRID.elbowGap);
-  // Round 7 item 1: only siblings share the slot. gh44-brain has no lead, so its rows stay compact,
-  // and folding gh44-omnia does not move them.
+  assert.equal(lone.iconPad, TREE_GRID.plainIcon);
+  assert.equal(lone.elbow.toX - lone.elbow.x, lead.elbow.toX - lead.elbow.x);
+  // Folding gh44-omnia does not move gh44-brain's rows.
   const brain = byKey(rows, "ag-t61").guide;
-  assert.equal(brain.iconPad, TREE_GRID.mark);
+  assert.equal(brain.iconPad, TREE_GRID.plainIcon);
   const folded = tree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace("omnia")]: true } });
   assert.deepEqual(byKey(folded, "ag-t61").guide, brain);
   assert.equal(byKey(rows, "sp-omnia").guide.stub.x, headMid);
+});
+
+test("every elbow has one width, at every level and on every kind of row", () => {
+  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true })]) {
+    const widths = new Set(rows.flatMap((r) => (r.guide.elbow ? [r.guide.elbow.toX - r.guide.elbow.x] : [])));
+    assert.deepEqual([...widths], [TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap]);
+  }
 });
 
 test("no fill covers a line: every row's box starts right of the lines that cross it", () => {
@@ -80,9 +88,9 @@ test("nested: a child with children carries a twisty and a crown, its children h
   assert.equal(mid.nest, 1);
   assert.equal(mid.isLead, true, "a lead wears the crown");
   assert.equal(mid.hasTwisty, true);
-  // Its level now keeps the twisty slot, so every child's icon lines up with its.
+  // Its icon sits after its twisty; a sibling's stays where it was (per row, as gh44-omnia).
   assert.equal(mid.guide.iconPad, TREE_GRID.slotIcon);
-  assert.equal(byKey(rows, "ag-t42").guide.iconPad, TREE_GRID.slotIcon);
+  assert.equal(byKey(rows, "ag-t42").guide.iconPad, TREE_GRID.subIcon);
   const grand = byKey(rows, "ag-t49");
   assert.equal(grand.nest, 2);
   const midMid = mid.guide.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;

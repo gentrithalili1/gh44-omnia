@@ -95,9 +95,9 @@ import { closePeek } from "../io/peek.js";
 // desk.css: rows start their glyph 20px in, the twisty sits 2px in and 6px down. Round 5 item 5:
 // where a row starts and its tree lines come from model/treeGuides.js (row.guide).
 const ROW_PAD = { y: 4, lead: 20 };
-// A tree line's elbow: its rounded corner, and the line's width.
-const ELBOW_RADIUS = 6;
-const LINE_W = 1;
+// A tree line's elbow: its rounded corner, and the line's width (gh44-omnia's).
+const ELBOW_RADIUS = 7;
+const LINE_W = 1.5;
 const TWISTY = { x: 2, y: 6, size: 16 };
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
@@ -346,7 +346,8 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       toggleFold({ fold, key: foldKey });
     },
     children: [
-      chevron({ id: `${id}-chev`, ui, isOpen }),
+      // A mark sits right after the chevron's 12px slot (TREE_GRID.headMark), as gh44-omnia's header.
+      chevron({ id: `${id}-chev`, ui, isOpen }).when(lead !== null, (el) => el.mr(-tokens.space.s3)),
       ...(lead ? [lead] : []),
       div().min_w(0).truncate().text_size(textSize ?? tokens.type.base).text_color(color).child(name),
       ...(after ? [after] : []),

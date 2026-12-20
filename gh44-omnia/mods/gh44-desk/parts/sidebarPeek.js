@@ -1,0 +1,53 @@
+// The sidebar's side of Peek (slice 2.11; desk.js the tree's mouseover, mouseout and scroll
+// handlers): 450ms on an agent row opens its peek beside the row (io/peek.js showPeek), leaving the
+// row closes it 180ms later unless the pointer is on the peek or on another agent row, and a scroll
+// of the tree closes it. Pointing at another row keeps the open peek until that row's opens.
+import { checking } from "herdr";
+import { PEEK_OPEN_MS, PEEK_HIDE_MS } from "../model/peek.js";
+import { readPeek, setPeekRow, showPeek, hidePeekUnlessKept, closePeek } from "../io/peek.js";
+
+/** @typedef {{ rowId: string | null, gen: number }} PeekHover */
+/** @typedef {{ left: number, top: number, width: number, height: number }} Box */
+/** @typedef {{ rowTop: number, sideRight: number, viewportH: number, zoom: number }} PeekPlace */
+
+/** @returns {PeekHover} */
+export const emptyPeekHover = () => ({ rowId: null, gen: 0 });
+
+/**
+ * An agent row's hover. place() gives where the row sits when the timer fires (window points).
+ * @param {{ hover: PeekHover, id: string, isOn: boolean, cx: any, place: () => PeekPlace | null }} params
+ */
+export const handlePeekHover = ({ hover, id, isOn, cx, place }) => {
+  if (checking()) return;
+  if (isOn) {
+    hover.rowId = id;
+    hover.gen += 1;
+    setPeekRow(id);
+    if (readPeek()?.id === id) return;
+    const gen = hover.gen;
+    const isWanted = () => hover.gen === gen && hover.rowId === id;
+    cx.timer.after(PEEK_OPEN_MS, () => {
+      if (!isWanted()) return;
+      const at = place();
+      if (!at) return;
+      void showPeek({ id, ...at, isWanted });
+    });
+    return;
+  }
+  // Another row's enter may come first: only the row the pointer was last on lets go.
+  if (hover.rowId !== id) return;
+  hover.rowId = null;
+  hover.gen += 1;
+  setPeekRow(null);
+  const peek = readPeek();
+  if (!peek) return;
+  cx.timer.after(PEEK_HIDE_MS, () => {
+    if (hover.rowId !== null) return;
+    hidePeekUnlessKept(peek.id);
+  });
+};
+
+// A scroll of the tree closes the peek (desk.js tree scroll → hidePeek).
+export const handlePeekScroll = () => {
+  if (readPeek()) closePeek();
+};

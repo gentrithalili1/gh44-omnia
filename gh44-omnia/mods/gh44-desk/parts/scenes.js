@@ -15,6 +15,7 @@ import { SEARCH_SCENES } from "./searchScenes.js";
 import { VIEW_SCENES } from "./viewScenes.js";
 import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
+import { PEEK_SCENES } from "./peekScenes.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -202,4 +203,5 @@ export const SCENES = {
   ...VIEW_SCENES,
   ...DRAG_SCENES,
   ...VIEW_FAST_SCENES,
+  ...PEEK_SCENES,
 };

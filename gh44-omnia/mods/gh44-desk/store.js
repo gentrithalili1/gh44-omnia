@@ -129,6 +129,8 @@ export const STORE = {
   quick: { key: "omnia.desk.quick", initial: null },
   // Slice 2.10: a new view named in the Agents header: { id, at } | null
   namingView: { key: "omnia.desk.namingView", initial: null },
+  // Slice 2.11: the open peek: { id, overlay, isHot (the pointer is on it), rowId (the agent row the pointer is on), at } | null
+  peek: { key: "omnia.desk.peek", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

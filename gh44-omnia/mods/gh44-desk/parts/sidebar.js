@@ -17,6 +17,8 @@
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
 // Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
+// Slice 2.11: 450ms on an agent row that is not on the desk opens its peek beside the row
+// (parts/sidebarPeek.js); a scroll of the tree closes it.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -59,6 +61,7 @@ import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
   settleLayer, dragHint, DRAG_DIM,
 } from "./sidebarDrag.js";
+import { emptyPeekHover, handlePeekHover, handlePeekScroll } from "./sidebarPeek.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
@@ -66,7 +69,7 @@ import {
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
  *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
- *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState }} SideData */
+ *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportH: number }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
@@ -124,7 +127,7 @@ const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, ro
   tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
-  viewName: { input: null, id: null, at: 0 } });
+  viewName: { input: null, id: null, at: 0 }, peekHover: emptyPeekHover(), viewportH: 0 });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -895,16 +898,31 @@ const handleAgentClick = ({ ctx, r, cx, e }) => {
 const openKeyMenu = ({ ctx, r }) => {
   const menuKey = "menuKey" in r && typeof r.menuKey === "string" ? r.menuKey : null;
   if (!menuKey) return;
+  ctx.data.tree.pointerMenuAt = 0;
+  openRowMenu({ menuKey, spot: getMenuSpot({ box: rowBoxOf({ ctx, key: r.key }), pointer: null }), ports: portsOf({ ctx, menuKey }) });
+};
+
+// A row's box in window points, from the cells' measured heights (06 change 136).
+/** @param {{ ctx: Ctx, key: string }} params */
+const rowBoxOf = ({ ctx, key }) => {
   const tree = ctx.data.tree;
   const zoom = zoomOf();
   const { tokens } = ctx.ui;
   const origin = tree.origin ?? { x: 0, y: SIDEHEAD_PX * zoom + tree.topH };
-  const box = getRowBox({
-    rows: ctx.rows, key: r.key, heights: tree.heights, origin, padTop: treePadTop({ ctx }), padX: tokens.space.s4, indent: tokens.size.indent,
+  return getRowBox({
+    rows: tree.rows, key, heights: tree.heights, origin, padTop: treePadTop({ ctx }), padX: tokens.space.s4, indent: tokens.size.indent,
     width: tree.width, scrollY: tree.scroll?.offset().y ?? 0, zoom,
   });
-  tree.pointerMenuAt = 0;
-  openRowMenu({ menuKey, spot: getMenuSpot({ box, pointer: null }), ports: portsOf({ ctx, menuKey }) });
+};
+
+// Where an agent row's peek opens (slice 2.11): the row's top, the sidebar's right edge (the tree
+// spans the sidebar), the window's height, in window points. Null until the pointer crossed the tree.
+/** @param {{ ctx: Ctx, key: string }} params */
+const peekPlaceOf = ({ ctx, key }) => {
+  const tree = ctx.data.tree;
+  const box = tree.origin ? rowBoxOf({ ctx, key }) : null;
+  if (!box || !tree.origin) return null;
+  return { rowTop: box.top, sideRight: tree.origin.x + tree.width, viewportH: ctx.data.viewportH || Number.POSITIVE_INFINITY, zoom: zoomOf() };
 };
 
 // The tree's top padding: Merged has no section heads, so its tree starts 12px down (desk.css
@@ -1181,6 +1199,7 @@ const drawRow = ({ ctx, r }) => {
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(r.isCurrent || isSel ? c.onActive : c.textSubtle).child(r.sub.msg))
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
+      // Slice 2.11: the whole row, its ⋯ and twisty too, is the peek's hover target (desk.js .row[data-open]).
       return itemRow({
         ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
         menuTip: isRenaming ? null : COPY.moreTip, menuKey: isRenaming ? null : r.menuKey,
@@ -1193,7 +1212,9 @@ const drawRow = ({ ctx, r }) => {
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
         dragId: isRenaming ? null : r.id,
-      });
+      }).on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => handlePeekHover({
+        hover: ctx.data.peekHover, id: r.id, isOn, cx, place: () => peekPlaceOf({ ctx, key: r.key }),
+      }));
     }
     case "terminal":
       return itemRow({
@@ -1374,6 +1395,8 @@ export const render = ({ view, ui }) => {
     : treeFor(search);
   const tree = data.tree;
   tree.rows = rows;
+  // The window's height, for where a peek opens (slice 2.11; measurements are legal in render).
+  if (!checking() && typeof window !== "undefined") data.viewportH = window.viewport_size().height;
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
   const checkIds = checking() ? getRowAgentIds({ rows }).slice(0, 2) : [];
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();
@@ -1402,6 +1425,7 @@ export const render = ({ view, ui }) => {
       // A drag over no target: nothing lit (target rows stop this move).
       handleListAway({ drag, cx });
     })
+    .on_scroll_wheel(() => handlePeekScroll())
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
     .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
     // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.

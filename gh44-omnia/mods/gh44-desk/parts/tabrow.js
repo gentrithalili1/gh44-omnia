@@ -40,6 +40,7 @@ import { escapeComposer } from "../io/review.js";
 import { toggleStageMode } from "../io/mode.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 import { startViewsWatch } from "../io/views.js";
+import { closePeek } from "../io/peek.js";
 import {
   tabDragOf, pressTab, isTabDragClick, hoverTab, handleRowAway, handleTabRowMove, handleTabRowUp, getTabHeld, tabsDropLayers, dropLine, tabRowHint, DRAG_DIM,
 } from "./tabDrag.js";
@@ -279,6 +280,8 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     // Slice 5.4: esc closes the diff on the stage (one layer; later slices add theirs before it).
     case "escape":
+      // Slice 2.11: an open peek closes first (desk.js esc: hidePeek).
+      if (closePeek()) return;
       // Slice 5.5: a review comment being written closes first, then the diff.
       if (escapeComposer()) return;
       // Slice 2.6: then the sidebar's selection (desk.js clearSel).

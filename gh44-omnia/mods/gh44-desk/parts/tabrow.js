@@ -27,7 +27,8 @@ import { startChangesWatch, readChangeGroups } from "../io/changes.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight, openShellTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
-import { toggleSidebar, setCollapsed, syncSide } from "../io/side.js";
+import { toggleSidebar, syncSide } from "../io/side.js";
+import { focusSearch } from "../io/search.js";
 import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
@@ -240,12 +241,13 @@ export const handleCommand = ({ name, value, cx }) => {
     case "rowAct":
       runQueuedRowActions({ cx });
       return;
-    // Slice 2.4: ⌘B folds the sidebar to the rail and back; ⌘K expands it first (search lands in 2.7).
+    // Slice 2.4: ⌘B folds the sidebar to the rail and back.
     case "toggleSidebar":
       toggleSidebar();
       return;
+    // Slice 2.7: ⌘K expands the sidebar and puts the keyboard in its search, text selected.
     case "search":
-      setCollapsed({ isCollapsed: false });
+      focusSearch({ isSelect: true });
       return;
     case "settings":
       openSettings();

@@ -17,6 +17,7 @@ import { readUnseen, syncSeen } from "../io/seen.js";
 import { openSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { setCollapsed, toggleSidebar } from "../io/side.js";
+import { focusSearch } from "../io/search.js";
 import { sideFade } from "./sideFade.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -75,7 +76,7 @@ export const render = ({ view, ui }) => {
   const expand = getCollapseCopy(true);
   return sideFade(v_flex().id("rail").size_full().bg(c.chrome).items_center().gap(tokens.space.s3).pt(tokens.space.s2).pb(tokens.space.s4).overflow_hidden()
     .child(iconButton({ id: "rail-expand", ui, iconName: "sidebar", tooltip: expand.tooltip, onClick: () => actAndForgetHover({ ui, then: toggleSidebar }) }))
-    .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: expandSidebar }) }))
+    .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: () => focusSearch() }) }))
     .child(iconButton({
       id: "rail-new", ui, iconName: "plus", tooltip: COPY.newWork,
       onClick: () => actAndForgetHover({ ui, then: () => {

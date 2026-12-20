@@ -5,19 +5,21 @@
 // replied since last opened carry the not-seen dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
-// polled from init; demo mode takes them from the comp's world. New work opens the dialog; search
-// (2.7) and the view menu (2.8) arrive later: their controls are drawn, not yet wired.
+// polled from init; demo mode takes them from the comp's world. New work opens the dialog; the view
+// menu (2.8) arrives later: its control is drawn, not yet wired.
 // Slice 2.5: ⋯ and a right-click open the row, terminal and group menus (io/rowActions.js), and
 // Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps.
 // Slice 2.6: the tree is one Tab stop with the keyboard on a row (04 ★4, desk.js treeKey; rules in
 // model/treeNav.js), and ⌘-click, ⇧-click and Space select agents for the bar under it (★5).
+// Slice 2.7: the search field finds agents and terminals in place of the tree, and turns finished
+// `is: space: lead: on:` tokens into chips (F38, F39; desk.js treeSearch, takeTokens, renderSearchBox).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
-import { field, kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
+import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { getSidebarTree, getDeskTerminals } from "../model/sidebar.js";
 import { getActiveTab } from "../model/tabs.js";
@@ -43,12 +45,17 @@ import {
 } from "../model/treeNav.js";
 import { getRowAgentIds } from "../model/nav.js";
 import { readSelection, writeSelection, clearSelection, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
+import { readSearchState, writeSearchState, clearSearch } from "../io/search.js";
+import { isSearching, SEARCH_COPY } from "../model/search.js";
+import { getRunWords } from "../model/clean.js";
+import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
- *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState }} SideData */
+ *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState, search: SearchUi }} SideData */
+/** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /**
  * The keyboard tree (slice 2.6). stop: the keyboard row's key (one Tab stop, kept across renders);
@@ -92,7 +99,8 @@ const COPY = {
 const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null,
   menuBox: null, rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
-    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] } });
+    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
+  search: { input: null, isFocused: false, ask: 0, filterBox: null } });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -129,9 +137,10 @@ const poll = ({ view, cx, every, read }) => {
 export const init = ({ view, cx }) => {
   const data = dataOf(view);
   if (checking()) return;
-  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS]);
+  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS]);
   data.tree.handle = cx.focus_handle();
   data.tree.scroll = ScrollHandle.new();
+  initSearch({ data });
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
     const input = readInput();
@@ -401,6 +410,247 @@ const renameField = ({ ctx, id, label }) => {
     .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
 };
 
+// ── Search (slice 2.7, F38 F39; desk.js treeSearch, takeTokens, renderSearchBox) ──
+
+const SEARCH_CONTEXT = "DeskSearch";
+// While the field is empty and chips show, ⌫ removes the last chip (desk.js): the field's key
+// context switches then, so only then does a binding take ⌫ from the input.
+const SEARCH_BACK_CONTEXT = "DeskSearchBack";
+const SEARCH_KEYS = [
+  { keystroke: "escape", action: "desk-search-escape", context: `${SEARCH_CONTEXT} > Input` },
+  { keystroke: "escape", action: "desk-search-escape", context: `${SEARCH_BACK_CONTEXT} > Input` },
+  { keystroke: "backspace", action: "desk-search-pop", context: `${SEARCH_BACK_CONTEXT} > Input` },
+];
+// desk.css .side-search: 20px chips and field line, 3px above and below them while chips show, an
+// 18px × on a chip with a 10px icon, a field of 64px at least.
+// desk.css .tree-empty: line-height 1.5.
+const HINT_LINE = 1.5;
+const SEARCH_BOX = { line: 20, padY: 3, closeW: 18, closeIcon: 10, inputMinW: 64 };
+const FILTER_MENU = "filter:pick";
+
+/** @param {{ data: SideData }} params */
+const initSearch = ({ data }) => {
+  const input = InputState.new({ placeholder: SEARCH_COPY.placeholder, value: readSearchState().query });
+  data.search.input = input;
+  input.on("change", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchChange({ data, cx }));
+  input.on("submit", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchEnter({ data, cx }));
+  input.on("focus", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+    data.search.isFocused = true;
+    // The keyboard left the tree: ⌥↑ ⌥↓ step rows again (06 change 134).
+    if (readStore("treeFocus") !== null) writeTreeFocus(null);
+    cx.notify();
+  });
+  input.on("blur", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+    data.search.isFocused = false;
+    cx.notify();
+  });
+};
+
+// Typing (desk.js input on #search): a token followed by a space becomes a chip; the rest is the query.
+/** @param {{ data: SideData, cx: any }} params */
+const handleSearchChange = ({ data, cx }) => {
+  const input = data.search.input;
+  if (!input) return;
+  const state = readSearchState();
+  const taken = takeTokens({ text: input.value(), tokens: state.tokens, isAll: false, world: readWorld() });
+  if (taken.isChanged) input.set_value(taken.text);
+  writeSearchState({ query: taken.text.trim(), tokens: taken.tokens });
+  cx.notify();
+};
+
+// The search is over: the field empties, the tree comes back.
+/** @param {{ data: SideData }} params */
+const endSearch = ({ data }) => {
+  data.search.input?.set_value("");
+  clearSearch();
+};
+
+// ↵ (desk.js): first a typed token becomes a chip; else the first result opens (an agent onto the
+// stage, a terminal as its shell tab); with none, plain text starts New work with it.
+/** @param {{ data: SideData, cx: any }} params */
+const handleSearchEnter = ({ data, cx }) => {
+  const input = data.search.input;
+  if (!input) return;
+  const state = readSearchState();
+  const taken = takeTokens({ text: input.value(), tokens: state.tokens, isAll: true, world: readWorld() });
+  if (taken.isChanged) {
+    input.set_value(taken.text);
+    writeSearchState({ query: taken.text.trim(), tokens: taken.tokens });
+    cx.notify();
+    return;
+  }
+  const first = data.tree.rows.find((r) => r.kind === "agent" || r.kind === "terminal");
+  if (first?.kind === "agent" || first?.kind === "terminal") {
+    endSearch({ data });
+    input.blur();
+    if (first.kind === "agent") putOnStage({ id: first.id });
+    else openShellTab({ term: first.id });
+  } else if (state.query && state.tokens.length === 0) {
+    endSearch({ data });
+    openNewWork({ text: state.query });
+  }
+  cx.notify();
+};
+
+// esc (desk.js): a search clears and the field keeps the keyboard; an empty field lets it go.
+/** @param {{ data: SideData, cx: any }} params */
+const handleSearchEscape = ({ data, cx }) => {
+  const input = data.search.input;
+  if (!input) return;
+  if (isSearching(readSearchState()) || input.value()) endSearch({ data });
+  else input.blur();
+  cx.notify();
+};
+
+// ⌫ in an empty field removes the last chip (desk.js). Text typed meanwhile: the input deletes.
+/** @param {{ data: SideData, cx: any }} params */
+const handleSearchPop = ({ data, cx }) => {
+  const state = readSearchState();
+  if (data.search.input?.value() || state.tokens.length === 0) {
+    cx.propagate();
+    return;
+  }
+  writeSearchState({ query: state.query, tokens: state.tokens.slice(0, -1) });
+  cx.notify();
+};
+
+// A chip clicked flips is and is not; its × removes it. The field keeps the keyboard (desk.js).
+/** @param {{ data: SideData, index: number, isRemove: boolean, cx: any }} params */
+const handleChip = ({ data, index, isRemove, cx }) => {
+  cx.stop_propagation();
+  const state = readSearchState();
+  const tokens = isRemove ? state.tokens.filter((_t, i) => i !== index) : flipToken({ tokens: state.tokens, index });
+  writeSearchState({ query: state.query, tokens });
+  data.search.input?.focus();
+  cx.notify();
+};
+
+// The funnel (desk.js openFilter, rulePicker): the field, then its value, in a menu under it.
+/** @param {{ ctx: Ctx, cx: any }} params */
+const openFilterPicker = ({ ctx, cx }) => {
+  cx.stop_propagation();
+  ctx.data.tree.pointerMenuAt = Date.now();
+  openRowMenu({ menuKey: FILTER_MENU, spot: getMenuSpot({ box: ctx.data.search.filterBox, pointer: null }) });
+};
+
+// ⌘K, the rail's search and a picked filter ask for the field (omnia.desk.searchAsk); the field
+// takes the keyboard on a timer, never from render (06 change 39). A search set elsewhere (a scene)
+// shows in an idle field.
+/** @param {{ view: any, data: SideData, search: import("../model/search.js").SearchState }} params */
+const syncSearch = ({ view, data, search }) => {
+  const input = data.search.input;
+  if (!input || checking() || !view.asyncCx) return;
+  if (!data.search.isFocused && input.value().trim() !== search.query && !view.isSearchSyncPending) {
+    view.isSearchSyncPending = true;
+    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+      view.isSearchSyncPending = false;
+      const query = readSearchState().query;
+      if (!data.search.isFocused && input.value().trim() !== query) input.set_value(query);
+      cx.notify();
+    });
+  }
+  const ask = /** @type {{ at?: number, isSelect?: boolean } | null} */ (readStore("searchAsk"));
+  const at = Number(ask?.at ?? 0);
+  if (at <= data.search.ask) return;
+  data.search.ask = at;
+  if (Date.now() - at >= ASK_FRESH_MS) return;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    input.focus();
+    if (ask?.isSelect) input.set_selected_range({ start: 0, end: input.value().length });
+    cx.notify();
+  });
+};
+
+// One filter chip (desk.css .tok): the token, flipped by a click, and its ×.
+/** @param {{ ctx: Ctx, rule: import("../model/rules.js").Rule, index: number, world: any }} params */
+const chip = ({ ctx, rule, index, world }) => {
+  const { ui, data } = ctx;
+  const { tokens, c } = ui;
+  const radius = tokens.radius.sm;
+  const isNot = rule.op === "not";
+  const text = tokenText({ rule, world });
+  const id = `tok-${index}`;
+  const isTextHot = isHovered({ ui, id: `${id}-t` });
+  const isXHot = isHovered({ ui, id: `${id}-x` });
+  const label = trackHover(div().id(`${id}-t`).relative().h_full().min_w(0).flex().items_center().pl(tokens.space.s3).pr(tokens.space.s1).rounded_l(radius).cursor_pointer()
+    .child(hoverLayer({ id: `${id}-t-hover`, ui, isOn: isTextHot, color: c.actionTint, radius }))
+    .child(div().relative().min_w(0).truncate().text_color(isTextHot ? c.text : isNot ? c.textMuted : c.text).child(text))
+    .tooltip(SEARCH_COPY.chipTip({ text: ruleText({ rule, world }), isNot }))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleChip({ data, index, isRemove: false, cx })), { ui, id: `${id}-t` });
+  const close = trackHover(div().id(`${id}-x`).relative().flex_none().w(SEARCH_BOX.closeW).h_full().flex().items_center().justify_center().rounded_r(radius).cursor_pointer()
+    .child(hoverLayer({ id: `${id}-x-hover`, ui, isOn: isXHot, color: c.actionTint, radius }))
+    .child(icon({ name: "x", size: SEARCH_BOX.closeIcon, color: isXHot ? c.text : c.textSubtle }))
+    .accessibility_label(SEARCH_COPY.removeChip(text))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleChip({ data, index, isRemove: true, cx })), { ui, id: `${id}-x` });
+  return h_flex().id(id).flex_none().h(SEARCH_BOX.line).max_w_full().rounded(radius).bg(isNot ? c.selected : c.actionSubtle)
+    .font_family(ui.mono).text_size(tokens.type.xs)
+    .child(label)
+    .child(close);
+};
+
+// The search field (desk.css .side-search): icon, chips, the field, ⌘K while idle, the funnel. It
+// grows a line when chips wrap; its border lights on hover and takes the focus line (A16, 120ms).
+/** @param {{ ctx: Ctx, search: import("../model/search.js").SearchState, world: any }} params */
+const searchBox = ({ ctx, search, world }) => {
+  const { ui, data } = ctx;
+  const { tokens, c } = ui;
+  const id = "side-search";
+  const radius = tokens.radius.md;
+  const input = data.search.input;
+  const value = input ? String(input.value()) : search.query;
+  const hasTok = search.tokens.length > 0;
+  const isFocused = data.search.isFocused;
+  const isHover = isHovered({ ui, id });
+  const isBack = hasTok && value === "";
+  // The placeholder paints in the text color (06 change 57): an empty field draws in fg-subtle.
+  const field = input
+    ? div().id("side-search-field").flex_1().min_w(SEARCH_BOX.inputMinW).h(SEARCH_BOX.line).flex().items_center()
+      .accessibility_label(SEARCH_COPY.fieldLabel)
+      .key_context(isBack ? SEARCH_BACK_CONTEXT : SEARCH_CONTEXT)
+      .on_action("desk-search-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchEscape({ data, cx }))
+      .on_action("desk-search-pop", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchPop({ data, cx }))
+      .child(Input.new(input).flex_1().min_w(0).text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle))
+    : div().flex_1().min_w(SEARCH_BOX.inputMinW).truncate().text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle).child(value || SEARCH_COPY.placeholder);
+  const isKbd = !isFocused && !hasTok && !value;
+  const filter = div().id("side-filter-box").flex_none().ml_auto()
+    .on_mouse_down("left", (/** @type {any} */ e) => {
+      data.search.filterBox = boxOf(e);
+    })
+    .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
+      .accessibility_label(SEARCH_COPY.filterLabel));
+  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(c.hairline).cursor_text()
+    .child(fadeIn(div().id(`${id}-hover`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.border), { isIn: isHover && !isFocused, motion: ui.motion }))
+    .child(fadeIn(div().id(`${id}-focus`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.focusLine), { isIn: isFocused, motion: ui.motion }))
+    .child(h_flex().relative().w_full().min_h(tokens.size.ctlH - 2).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1)
+      .pl(tokens.space.s4).pr(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
+      .child(div().flex_none().mr(tokens.space.s2).flex().items_center().child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))
+      .children(search.tokens.map((rule, index) => chip({ ctx, rule, index, world })))
+      .child(field)
+      .when(isKbd, (el) => el.child(kbd({ ui, text: "⌘K" })))
+      .child(filter))
+    .on_click(() => input?.focus());
+  return trackHover(box, { ui, id });
+};
+
+// A hint's runs as words in a wrapping row (desk.css .tree-empty: <b> in fg 500, <code> mono xs).
+/** @param {{ ui: Ui, runs: import("../model/search.js").TextRun[], key: string }} params */
+const hintWords = ({ ui, runs, key }) => {
+  const { tokens, c } = ui;
+  const words = getRunWords(runs.map((r) => ({ text: r.text, style: /** @type {any} */ (r.kind) })));
+  // A bare line height is a multiple of the text size (06 change 53): the comp's 1.5.
+  return h_flex().w_full().flex_wrap().items_baseline().line_height(HINT_LINE).children(words.map((w, i) => {
+    const el = div().id(`${key}-w${i}`).flex_none().whitespace_nowrap().child(`${w.text}${w.isSpaced ? "\u00a0" : ""}`);
+    switch (/** @type {string} */ (w.style)) {
+      case "strong":
+        return el.text_color(c.text).font_weight(500);
+      case "code":
+        return el.font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textCode);
+      default:
+        return el;
+    }
+  }));
+};
+
 // ── The keyboard tree and multi-select (slice 2.6, desk.js treeKey, selectRow) ──
 
 const TREE_CONTEXT = "DeskTree";
@@ -474,7 +724,15 @@ const activateRow = ({ ctx, r, cx }) => {
       leaveTree({ ctx });
       reopen({ ctx, id: r.id, name: r.name, cx });
       return;
+    // Search: "Start '…' as new work" (desk.js data-start-text).
+    case "start":
+      leaveTree({ ctx });
+      endSearch({ data: ctx.data });
+      openNewWork({ text: r.query });
+      return;
     case "empty":
+    case "resultHead":
+    case "resultGroup":
       return;
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);
@@ -634,8 +892,12 @@ const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) =
 // keyboard where it was, unless the pointer opened that popup (it acted on a row with the mouse).
 /** @param {{ view: any, cx: any }} params */
 export const handleFocus = ({ view, cx }) => {
-  const tree = dataOf(view).tree;
+  const data = dataOf(view);
+  const tree = data.tree;
   if (!tree.handle) return;
+  // The search field has the keyboard, or a picked filter just asked for it (slice 2.7).
+  const searchAt = Number(/** @type {{ at?: number } | null} */ (readStore("searchAsk"))?.at ?? 0);
+  if (data.search.isFocused || Date.now() - searchAt < ASK_FRESH_MS) return;
   if (Date.now() - tree.pointerMenuAt < POINTER_MENU_MS) {
     tree.pointerMenuAt = 0;
     return;
@@ -797,7 +1059,26 @@ const drawRow = ({ ctx, r }) => {
     }
     case "empty":
       return div().w_full().ml(r.depth * tokens.size.indent).pl(ROW_PAD.lead).pr(tokens.space.s4).py(tokens.space.s4).text_size(tokens.type.sm).line_height(EMPTY_LINE_H)
-        .text_color(c.textSubtle).child(r.text.replaceAll("`", ""));
+        .text_color(c.textSubtle).child(r.runs ? hintWords({ ui, runs: r.runs, key: r.key }) : r.text.replaceAll("`", ""));
+    // Search (desk.css .res-h): "n agents match"; Save as view joins it in slice 2.10 (r.hasSave).
+    case "resultHead":
+      return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(tokens.space.s2).items_center().gap(tokens.space.s3)
+        .text_size(tokens.type.sm).text_color(c.textMuted).child(div().min_w(0).truncate().child(r.text));
+    // Search's Agents and Terminals heads (desk.js treeSearch: a .grp-h.state-h that is no button).
+    case "resultGroup":
+      return h_flex().w_full().h(tokens.size.rowH).pl(tokens.space.s2).pr(tokens.space.s3).items_center().gap(tokens.space.s3)
+        .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textMuted).child(r.name))
+        .child(div().flex_1())
+        .when(r.count !== null, (el) => el.child(mono({ ui, text: String(r.count), color: c.textSubtle })));
+    case "start":
+      return row({
+        id: r.key, ui, indent: tokens.space.s4, gap: tokens.space.s4, isFocused: ctx.keyRow === r.key,
+        onClick: (cx) => activateRow({ ctx, r, cx }),
+        children: [
+          icon({ name: "plus", size: tokens.size.icon, color: c.action }),
+          div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.text).child(r.text),
+        ],
+      });
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);
   }
@@ -874,11 +1155,17 @@ export const render = ({ view, ui }) => {
   syncSeen({ view });
   syncRename({ view, data });
   const side = String(readStore("side"));
-  const rows = getSidebarTree({
+  // Under check, a search with a chip and text, so check builds the field's chips and the results too.
+  const search = checking() ? { query: "clean", tokens: [{ field: /** @type {const} */ ("status"), op: /** @type {const} */ ("not"), value: "done" }] } : readSearchState();
+  syncSearch({ view, data, search });
+  /** @param {import("../model/search.js").SearchState | null} s */
+  const treeFor = (s) => getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
-    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")),
+    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")), search: s,
   });
+  // Check draws the tree and the search rows under it (their keys differ), so it builds both.
+  const rows = checking() ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] })] : treeFor(search);
   const tree = data.tree;
   tree.rows = rows;
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
@@ -924,12 +1211,7 @@ export const render = ({ view, ui }) => {
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
       })
-      .child(field({ id: "side-search", ui, children: [
-        icon({ name: "search", size: tokens.size.icon, color: c.textSubtle }),
-        div().flex_1().min_w(0).text_color(c.textSubtle).child("Search"),
-        kbd({ ui, text: "⌘K" }),
-        iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", tooltip: "Filter  is:needs  space:theme  lead:\"…\"  on:mini" }),
-      ] }))
+      .child(searchBox({ ctx, search, world }))
       .child(row({ id: "side-new", ui, height: tokens.size.ctlH, indent: tokens.space.s4, gap: tokens.space.s4, onClick: () => openNewWork(), children: [
         icon({ name: "plus", size: tokens.size.icon, color: c.action }),
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),

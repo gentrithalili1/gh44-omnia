@@ -11,6 +11,7 @@ import { CANVAS_SCENES } from "./canvasScenes.js";
 import { MENU_SCENES } from "./menuScenes.js";
 import { CLEAN_SCENES } from "./cleanScenes.js";
 import { TREE_SCENES } from "./treeScenes.js";
+import { SEARCH_SCENES } from "./searchScenes.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -194,4 +195,5 @@ export const SCENES = {
   ...MENU_SCENES,
   ...CLEAN_SCENES,
   ...TREE_SCENES,
+  ...SEARCH_SCENES,
 };

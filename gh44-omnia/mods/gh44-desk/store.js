@@ -112,6 +112,10 @@ export const STORE = {
   treeAsk: { key: "omnia.desk.treeAsk", initial: null },
   // Slice 2.6: scroll an agent's row into view (⌥↑ ⌥↓ from outside the tree): { id, at } | null
   treeReveal: { key: "omnia.desk.treeReveal", initial: null },
+  // Slice 2.7: the sidebar search, typed text and filter chips (model/search.js SearchState): { query, tokens }
+  search: { key: "omnia.desk.search", initial: { query: "", tokens: [] } },
+  // Slice 2.7: put the keyboard in the search field (⌘K, the rail, the filter picker): { at, isSelect } | null
+  searchAsk: { key: "omnia.desk.searchAsk", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

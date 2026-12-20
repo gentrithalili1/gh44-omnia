@@ -7,8 +7,9 @@ import { isMerged, LENS } from "./sidebar.js";
 
 /** @typedef {import("./sidebar.js").SidebarRow} SidebarRow */
 
-// The row kinds the keyboard lands on (desk.js TREE_ITEMS: .sec-t, .grp-h, .row, .closed-row).
-export const TREE_KINDS = ["section", "machine", "space", "worktree", "group", "stateGroup", "agent", "terminal", "closed"];
+// The row kinds the keyboard lands on (desk.js TREE_ITEMS: .sec-t, .grp-h, .row, .closed-row,
+// .start-row). Search's "n agents match" and its Agents and Terminals heads are not buttons.
+export const TREE_KINDS = ["section", "machine", "space", "worktree", "group", "stateGroup", "agent", "terminal", "closed", "start"];
 // Heads a ← climbs to (desk.js: ".grp-h, .sec-t").
 const HEAD_KINDS = ["section", "machine", "group", "stateGroup"];
 // Type-ahead forgets what was typed after this long (desk.js typeTimer).
@@ -53,7 +54,11 @@ export const getRowName = (r) => {
     case "terminal":
     case "closed":
       return r.name.toLowerCase();
+    case "start":
+      return r.text.toLowerCase();
     case "empty":
+    case "resultHead":
+    case "resultGroup":
       return "";
     default:
       throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);

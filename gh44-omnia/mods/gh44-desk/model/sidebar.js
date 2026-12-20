@@ -11,6 +11,7 @@ import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
 import { getAttention } from "./attention.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
+import { getSearchResults, isSearching } from "./search.js";
 
 const SPACE_LABEL = "herdr.space";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
@@ -102,8 +103,12 @@ export const SIDEBAR_COPY = {
  *   tooltip: string, menuKey: string }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
  * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string }} ClosedItemRow
- * @typedef {{ kind: "empty", key: string, depth: number, text: string }} EmptyRow
- * @typedef {SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow} SidebarRow
+ * @typedef {{ kind: "empty", key: string, depth: number, text: string, runs?: import("./search.js").TextRun[] }} EmptyRow
+ * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
+ * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
+ * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
+ * @typedef {SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
+ *   | ResultHeadRow | ResultGroupRow | StartRow} SidebarRow
  */
 
 // A space's short name in chips (desk.js shortSpace): "gh44-theme" → "theme".
@@ -158,7 +163,7 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
 /**
  * @typedef {{ world: import("./world.js").DeskWorld, terminals?: DeskTerminal[], ports?: Record<string, number[]>, closed?: ClosedRow[],
  *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab, unseen?: ReadonlySet<string> | null,
- *   machineNames?: unknown, offline?: string[], lens?: string }} SectionsInput
+ *   machineNames?: unknown, offline?: string[], lens?: string, search?: import("./search.js").SearchState | null }} SectionsInput
  */
 
 // Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
@@ -463,9 +468,44 @@ export const getMergedTree = (input) => {
   return [...rows, ...closedRows({ closed, fold })];
 };
 
-// The tree for the chosen layout: Merged, or Sections with its lens.
+// Search in place of the tree (slice 2.7, desk.js treeSearch), in both layouts. Plain text: an
+// Agents group (flat rows, the lead in the tooltip, a space chip on leads), a Terminals group, then
+// "Start '…' as new work"; nothing found says so first, with what an unfinished token takes. Filter
+// tokens: "n agents match" (Save as view in Sections, slice 2.10), the agents, the no-match line.
+/** @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]} */
+export const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
+  const fold = input.fold ?? {};
+  const { world, terminals = [], ports = {}, tab = null, unseen = null } = input;
+  const res = getSearchResults({ world, terminals, ports, unseen, search, isMerged: isMerged(side) });
+  const agents = res.agents.map((m) => agentRow({ world, m, depth: 0, tab, fold, unseen, isFlat: true, keyPrefix: "sr" }));
+  /** @param {string} key @param {import("./search.js").TextRun[] | null} runs @returns {SidebarRow[]} */
+  const hint = (key, runs) => (runs ? [{ kind: "empty", key, depth: 0, text: runs.map((r) => r.text).join(""), runs }] : []);
+  if (res.isFiltered) {
+    return [
+      { kind: "resultHead", key: "res-head", depth: 0, text: res.head?.text ?? "", hasSave: Boolean(res.head?.hasSave) },
+      ...agents,
+      ...hint("res-empty", res.empty),
+      ...hint("res-unknown", res.unknown),
+    ];
+  }
+  /** @type {SidebarRow[]} */
+  const rows = [...hint("res-empty", res.empty), ...hint("res-unknown", res.unknown)];
+  if (agents.length > 0) rows.push({ kind: "resultGroup", key: "res-agents", depth: 0, name: SIDEBAR_COPY.agents, count: agents.length }, ...agents);
+  if (res.terminals.length > 0) {
+    rows.push({ kind: "resultGroup", key: "res-terms", depth: 0, name: SIDEBAR_COPY.terminals, count: null },
+      ...res.terminals.map((t) => ({ ...terminalRow({ t, ports, tab }), depth: 0, key: `sr-term-${t.id}` })));
+  }
+  if (res.start) rows.push({ kind: "start", key: "res-start", depth: 0, text: res.start.text, query: res.start.query });
+  return rows;
+};
+
+// The tree for the chosen layout: a search while one is typed or filtered, else Merged, or
+// Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
 /** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
-export const getSidebarTree = ({ side = SIDE.sections, ...input }) => (isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
+export const getSidebarTree = ({ side = SIDE.sections, search = null, ...input }) => {
+  if (search && isSearching(search)) return getSearchTree({ ...input, side, search });
+  return isMerged(side) ? getMergedTree(input) : getSectionsTree(input);
+};
 
 // Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else
 // New work in that space.

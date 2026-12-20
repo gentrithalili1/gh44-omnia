@@ -10,6 +10,7 @@ import {
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
+import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
 import { readStore, writeStore } from "./shared.js";
@@ -21,6 +22,7 @@ import { showToast } from "./toasts.js";
 import { setLabels, interrupt, keys, send } from "./hc.js";
 import { readClosed, reopenClosed } from "./closed.js";
 import * as tabsIo from "./tabs.js";
+import { addFilter } from "./search.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -44,7 +46,8 @@ const getOpenShellTab = () => {
 };
 
 /**
- * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>` or `status:<group>`.
+ * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `status:<group>`,
+ * or the search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus.
  * @param {{ menuKey: string, ports?: number[] }} params @returns {MenuEntry[]}
  */
@@ -66,6 +69,8 @@ export const readMenuItems = ({ menuKey, ports = [] }) => {
       const spaceName = kind === "space" ? world.spaces.find((s) => s.id === value)?.name ?? null : null;
       return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen(), side, spaceName });
     }
+    case "filter":
+      return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems() : getRuleValueItems({ field: value, world }));
     default:
       return [];
   }
@@ -82,7 +87,8 @@ export const openRowMenu = ({ menuKey, spot, ports = [] }) => {
   if (items.length === 0) return;
   closeRowMenu();
   const size = getMenuSize({ items });
-  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports } });
+  // spot rides along so a picker's second step opens where the first was (slice 2.7).
+  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, spot } });
   writeStore({ name: "menuOverlay", value: id });
 };
 
@@ -188,6 +194,15 @@ export const runRowAction = async ({ action, cx }) => {
     case "stopTerm":
       await stopTerm(String(action.id));
       return;
+    // Slice 2.7: the search funnel's picker, step two at the same spot, then the chip.
+    case "ruleField":
+      openRowMenu({ menuKey: `filter:${String(action.field)}`, spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      return;
+    case "addFilter": {
+      const [rule] = readRules([action.rule]);
+      if (rule) addFilter(rule);
+      return;
+    }
     default:
       throw new Error(`gh44-desk: no row action "${action.kind}"`);
   }

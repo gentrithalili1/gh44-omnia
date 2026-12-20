@@ -13,7 +13,7 @@ export const SESSION_LABEL = "revive.session";
 /**
  * @typedef {{ kind: string } & Record<string, unknown>} MenuAction
  * @typedef {{ kind: "item", key: string, label: string, icon: string, kbd?: string | null, isChecked?: boolean | null,
- *   isDisabled?: boolean, isDanger?: boolean, action: MenuAction }} MenuItem
+ *   isDisabled?: boolean, isDanger?: boolean, pre?: import("./rules.js").MenuPre | null, action: MenuAction }} MenuItem
  * @typedef {{ kind: "rule", key: string }} MenuRule
  * @typedef {{ kind: "head", key: string, label: string }} MenuHead
  * @typedef {MenuItem | MenuRule | MenuHead} MenuEntry

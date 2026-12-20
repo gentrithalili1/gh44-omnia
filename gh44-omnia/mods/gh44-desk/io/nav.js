@@ -8,6 +8,7 @@ import { getActiveTab, getTeamTabId } from "../model/tabs.js";
 import { getTeam } from "../model/team.js";
 import { getAttention } from "../model/attention.js";
 import { getSidebarTree } from "../model/sidebar.js";
+import { readSearch } from "../model/search.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -98,7 +99,7 @@ export const stepMember = ({ dir }) => {
 };
 
 // ⌥↑ ⌥↓ (desk.js stepRow): the agent row above or below the stage member in the sidebar as it is
-// drawn now (layout, lens and folds; ports, git and closed rows hold no agents).
+// drawn now (layout, lens, folds and search; ports, git and closed rows hold no agents).
 /** @param {{ dir: number }} params */
 export const stepRow = ({ dir }) => {
   const world = readWorld();
@@ -106,6 +107,8 @@ export const stepRow = ({ dir }) => {
   const rows = getSidebarTree({
     side: String(readStore("side")), world, fold: /** @type {Record<string, boolean>} */ (readStore("fold")), tab,
     unseen: readUnseen(), lens: String(readStore("lens")),
+    // Slice 2.7: a search shows its results in place of the tree; ⌥↑ ⌥↓ step through those.
+    search: readSearch(readStore("search")),
   });
   const next = getStepId({ ids: getRowAgentIds({ rows }), current: stageIdOf(tab), dir });
   if (!next) return;

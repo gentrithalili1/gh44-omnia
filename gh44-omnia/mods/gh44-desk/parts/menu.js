@@ -13,13 +13,16 @@ import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
 import { icon } from "../ui/icons.js";
+import { glyph } from "../ui/glyphs.js";
+import { getSpaceColors } from "../model/tokens.js";
 import { kbd, hoverLayer } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
 /** @typedef {import("../model/menus.js").MenuItem} MenuItem */
-/** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], stages: Record<string, "from" | "to"> }} MenuState */
+/** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], spot: { x: number, y: number } | null,
+ *   stages: Record<string, "from" | "to"> }} MenuState */
 
 const STAGE_KEY = "panel";
 const CONTEXT = "DeskMenu";
@@ -34,6 +37,8 @@ const KEYS = [
 ].map((k) => ({ ...k, context: CONTEXT }));
 // desk.css .menu .lbl: xs text with s3 above and s2 below; <hr>: 1px with s2 above and below.
 const HEAD_PAD = { top: 6, bottom: 4 };
+// desk.css .sp-dot: a space's 8px color dot.
+const SPACE_DOT = 8;
 
 /** @param {any} view @returns {MenuState | null} */
 const stateOf = (view) => view.menuUi ?? null;
@@ -47,10 +52,11 @@ export const init = ({ view, cx }) => {
   const p = props() ?? {};
   const menuKey = typeof p.menuKey === "string" ? p.menuKey : CHECK_KEY();
   const ports = Array.isArray(p.ports) ? p.ports.filter((x) => typeof x === "number") : [];
+  const spot = p.spot && typeof p.spot.x === "number" && typeof p.spot.y === "number" ? { x: p.spot.x, y: p.spot.y } : null;
   /** @type {MenuState} */
   const menu = {
     handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports }) }),
-    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, stages: {},
+    overlay: typeof p.overlay === "string" ? p.overlay : null, menuKey, ports, spot, stages: {},
   };
   view.menuUi = menu;
   if (checking()) return;
@@ -103,6 +109,10 @@ const handlePick = ({ view, entry, cx }) => {
     case "openUrl":
       cx.open_url(String(action.url));
       return;
+    // Slice 2.7: the filter picker's second step opens where this one was.
+    case "ruleField":
+      queueRowAction({ ...action, spot: menu.spot });
+      return;
     default:
       queueRowAction(action);
   }
@@ -118,6 +128,28 @@ const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full()
 const ruleLine = ({ ui, entry }) => div().id(`mr-${entry.key}`).flex_none().w_full().py(ui.tokens.space.s2)
   .child(div().w_full().h(1).bg(ui.c.hairline));
 
+// A picker value's lead (desk.js valueItems pre): the state glyph, the space's dot or the not-seen
+// dot in the icon's 14px cell (desk.css .menu .mi-pre).
+/** @param {{ ui: Ui, entry: MenuItem, iconColor: string }} params */
+const leadOf = ({ ui, entry, iconColor }) => {
+  const { tokens, c } = ui;
+  const pre = entry.pre ?? null;
+  if (!pre) return icon({ name: entry.icon, size: tokens.size.icon, color: iconColor });
+  const cell = div().flex_none().size(tokens.size.icon).flex().items_center().justify_center();
+  switch (pre.kind) {
+    case "glyph":
+      return cell.child(glyph({ id: `mi-${entry.key}-glyph`, state: pre.state, tokens, motion: ui.motion, role: pre.role ?? "agent" }));
+    case "spaceDot": {
+      const color = pre.hue ? getSpaceColors({ hue: pre.hue, appearance: tokens.appearance }).color : c.textSubtle;
+      return cell.child(div().size(SPACE_DOT).rounded(SPACE_DOT / 2).bg(color));
+    }
+    case "unseenDot":
+      return cell.child(div().size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action));
+    default:
+      throw new Error(`unknown menu pre ${JSON.stringify(pre)}`);
+  }
+};
+
 /** @param {{ view: any, ui: Ui, entry: MenuItem, index: number, isLit: boolean, items: MenuEntry[] }} params */
 const itemRow = ({ view, ui, entry, index, isLit, items }) => {
   const { tokens, c } = ui;
@@ -132,7 +164,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isLit && !isOff && !entry.isDanger, color: c.hover, radius }))
     .child(hoverLayer({ id: `${id}-danger`, ui, isOn: isDangerLit, color: c.blockedSubtle, radius }))
     .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4)
-      .child(icon({ name: entry.icon, size: tokens.size.icon, color: iconColor }))
+      .child(leadOf({ ui, entry, iconColor }))
       .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(textColor)
         .when(entry.isChecked === true, (el) => el.font_weight(600)).child(entry.label))
       .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "" })))))

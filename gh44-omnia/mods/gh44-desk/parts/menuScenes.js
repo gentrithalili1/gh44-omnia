@@ -19,6 +19,8 @@ const SPOT = {
   omnia: { x: 120, y: 182 },
   space: { x: 110, y: 120 },
   term: { x: 120, y: 704 },
+  machine: { x: 100, y: 66 },
+  closed: { x: 120, y: 620 },
 };
 
 // The comp's tabs, Sections By space, the comp's dots, no menu, no rename, the demo world untouched.
@@ -42,6 +44,7 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "menuDemo", value: {} });
   writeStore({ name: "renaming", value: null });
   writeStore({ name: "hoverDemo", value: null });
+  writeStore({ name: "closedHidden", value: [] });
 };
 
 // Right-click on 1 · audit (a done child): Open, Rename… F2, Pin to the top, Copy session id, Stop off, Close.
@@ -86,6 +89,24 @@ const menuTerm = (tools) => {
   openRowMenu({ menuKey: "term:t80", spot: SPOT.term, ports: [4444] });
 };
 
+// Right-click on This computer in Spaces: New space, New agent…, Rename…, Collapse all (two machines).
+/** @param {SceneTools} tools */
+const menuMachine = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
+  tools.writeStore({ name: "hoverDemo", value: "mc-local" });
+  openRowMenu({ menuKey: "machine:local", spot: SPOT.machine });
+};
+
+// Right-click on a Recently closed row: Reopen, Copy session id (off: demo rows have none), Remove from list.
+/** @param {SceneTools} tools */
+const menuClosedRow = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
+  tools.writeStore({ name: "hoverDemo", value: "cl-t39" });
+  openRowMenu({ menuKey: "closed:t39", spot: SPOT.closed, closed: getDemoSidebar().closed.find((c) => c.id === "t39") ?? null });
+};
+
 // The pointer on Omnia redesign: the row lights, no ⋯; its tail keeps its place.
 /** @param {SceneTools} tools */
 const rowHover = (tools) => {
@@ -126,6 +147,8 @@ export const MENU_SCENES = {
   "menu-space": menuSpace,
   "menu-space-light": menuSpace,
   "menu-term": menuTerm,
+  "menu-machine": menuMachine,
+  "menu-closed-row": menuClosedRow,
   "row-hover": rowHover,
   rename,
   "rename-light": rename,

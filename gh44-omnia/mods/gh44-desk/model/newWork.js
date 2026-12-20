@@ -19,6 +19,8 @@ import {
 import { getLeadPrompt } from "../lib/agents/leads.js";
 import { getTriggerQuery, getTriggerMatches } from "../lib/agents/triggers.js";
 import { getImageTask, withoutImagePaths } from "../lib/agents/handover.js";
+import { getCaretLine } from "../lib/agents/skills.js";
+import { getShownText } from "../lib/agents/triggers.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
 
@@ -634,6 +636,24 @@ export const getPickerQuery = ({ text, cursor }) => {
   const query = getTriggerQuery({ text, cursor });
   if (!query) return null;
   return { trigger: query.trigger, start: query.start, typed: query.typed };
+};
+
+// Where the / @ # list sits (the New agent box's triggerPopup): right under the caret's line, as
+// wide as the field's text; above that line when the room below (roomH, from the panel's top) is
+// too short for it. The caret's line counts wrapped lines, with each token as its label; a caret
+// past the field's visible lines sits on its last one (the field scrolls to keep it in view).
+/**
+ * @param {{ text: string, spans: import("gpui-base").InlineTokenSpan[], cursor: number,
+ *   textTop: number, textW: number, textH: number, lineH: number, charW: number, listH: number, roomH: number, gap: number }} params
+ * @returns {{ top: number, isAbove: boolean, line: number }}
+ */
+export const getPickPlace = ({ text, spans, cursor, textTop, textW, textH, lineH, charW, listH, roomH, gap }) => {
+  const shown = getShownText({ text, spans, cursor });
+  const caret = getCaretLine({ text: shown.text, cursor: shown.cursor, charsPerLine: textW / charW });
+  const line = Math.min(caret, Math.max(0, Math.floor(textH / lineH) - 1));
+  const below = textTop + (line + 1) * lineH + gap;
+  if (below + listH <= roomH) return { top: below, isAbove: false, line };
+  return { top: Math.max(0, textTop + line * lineH - gap - listH), isAbove: true, line };
 };
 
 // The # rows for what is typed: the repo's open PRs and issues that match (number or title), and a

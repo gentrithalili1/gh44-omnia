@@ -23,7 +23,7 @@ import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
   getSuggestedWorktree, getBranchPlaceholder, getShownRecent, getRecentText, getPickerQuery, insertPick, getLinkMatches,
-  getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, PLUS_RECENT,
+  getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
 } from "../model/newWork.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
 import { AUTO_REPO, NEW_WORKTREE, isWebUrl } from "../lib/agents/newAgent.js";
@@ -36,7 +36,7 @@ import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
   requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin,
-  makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds,
+  makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds, DIALOG_BOX,
 } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSelect.js";
@@ -60,9 +60,13 @@ const PLUS_W = 280;
 const NOTE_H = 64;
 // A token's PR or issue dot.
 const TOKEN_DOT = 5;
-// The / @ # list: rows shown, and where it sits (over the sentence, under the field's text).
+// The / @ # list: rows shown (its most height), its gap to the caret's line. The field's text has a
+// set line height, and an average character width for 15px text (the box's TASK_CHAR_PX for its
+// 12.5px), so the list can sit under the caret's line.
 const PICK_ROWS = 6;
-const PICK_OVERLAP = 8;
+const PICK_GAP = 4;
+const TEXT_LINE_H = 22;
+const TEXT_CHAR_W = 8.3;
 // A select's menu: the [where] menu is wider, for repo paths and hints.
 const MENU_W = { where: 300, other: 240 };
 // The type menu searches once it lists this many (a child of each lead).
@@ -217,6 +221,9 @@ export const init = ({ view, cx }) => {
   }
   cx.spawn(async (/** @type {any} */ cx) => {
     nw.sources = await loadNwSources();
+    // A draft that ends in a / @ or # word opens its list, read once the repo is known.
+    const query = readQuery(nw);
+    if (query) loadPickerSource({ view, trigger: query.trigger, cx });
     cx.notify();
   });
 };
@@ -1099,7 +1106,14 @@ const pickList = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const nw = /** @type {NwState} */ (stateOf(view));
   const picked = Math.min(nw.pickIndex, list.items.length - 1);
-  const box = v_flex().id("nw-pick").absolute().top(tokens.size.headH + 1 + TEXT_H - PICK_OVERLAP).left(tokens.space.s6).right(tokens.space.s6)
+  // Under the caret's line (above it when the dialog's box has no room below), as wide as the text.
+  const listH = Math.max(1, list.items.length) * tokens.size.rowH + 2 * tokens.space.s2 + 2;
+  const { top } = getPickPlace({
+    text: nw.input.value(), spans: nw.input.tokens(), cursor: nw.input.selected_range().end,
+    textTop: tokens.size.headH + 1 + tokens.space.s5, textW: PANEL_W - 2 * tokens.space.s6, textH: TEXT_H - tokens.space.s5,
+    lineH: TEXT_LINE_H, charW: TEXT_CHAR_W, listH, roomH: DIALOG_BOX.height, gap: PICK_GAP,
+  });
+  const box = v_flex().id("nw-pick").absolute().top(top).left(tokens.space.s6).right(tokens.space.s6)
     .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg();
   if (list.items.length === 0) {
     return box.child(div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(list.note ?? ""));
@@ -1162,10 +1176,10 @@ const body = ({ view, ui, list }) => {
     nw.pickIndex = (Math.min(nw.pickIndex, list.items.length - 1) + step + list.items.length) % list.items.length;
     cx.notify();
   };
-  const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).text_color(c.text)
+  const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.text)
     .token((/** @type {any} */ ctx) => tokenChip({ ui, nw, ctx }))
     .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, token: e.token, cx }));
-  const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).text_color(c.textMuted)
+  const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textMuted)
     .child(NEW_WORK_COPY.placeholder);
   if (nw.input.value() === "") box.child(placeholder);
   if (list) {

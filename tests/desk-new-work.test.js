@@ -7,7 +7,7 @@ import {
   DEMO_RECENT, RECENT_MAX, START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getSuggestedWorktree, getBranchPlaceholder, getLinkMatches,
-  readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, PLUS_RECENT,
+  readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -125,6 +125,21 @@ test("[where] pins: Pinned after Auto (an open main checkout as its space), out 
   assert.deepEqual(groups[5].options.map((o) => [o.label, o.pin, o.isPinned]), [["gateway", "gateway", false]]);
   // A search shows a row once: the pinned open space is in Pinned, not again in Open spaces.
   assert.deepEqual(filterGroups({ groups, query: "omnia" }).flatMap((g) => g.options.map((o) => `${g.title}:${o.value}`)), ["Pinned:space:sp1"]);
+});
+
+test("the / @ # list sits under the caret's line, counting wraps and tokens as labels; above it when there is no room below", () => {
+  const at = { textTop: 50, textW: 100, textH: 100, lineH: 20, charW: 10, gap: 4, roomH: 600 };
+  assert.deepEqual(getPickPlace({ ...at, text: "#", spans: [], cursor: 1, listH: 100 }), { top: 74, isAbove: false, line: 0 });
+  // Two lines, then 12 characters wrap at 10 a line: line 3.
+  assert.equal(getPickPlace({ ...at, text: "a\nb\n0123456789ab#", spans: [], cursor: 15, listH: 100 }).line, 3);
+  // A long link token shows as its short label: the caret stays on the first line.
+  const url = "https://github.com/o/r/pull/171";
+  const spans = [{ range: { start: 0, end: url.length }, token: { text: url, label: "#171" } }];
+  assert.equal(getPickPlace({ ...at, text: `${url} #`, spans, cursor: url.length + 2, listH: 100 }).line, 0);
+  // Past the visible lines (100 / 20 = 5): the last visible one.
+  assert.equal(getPickPlace({ ...at, text: "\n\n\n\n\n\n\n#", spans: [], cursor: 8, listH: 100 }).line, 4);
+  assert.deepEqual(getPickPlace({ ...at, text: "#", spans: [], cursor: 1, listH: 560 }), { top: 0, isAbove: true, line: 0 });
+  assert.deepEqual(getPickPlace({ ...at, text: "\n\n#", spans: [], cursor: 3, listH: 40, roomH: 120 }), { top: 46, isAbove: true, line: 2 });
 });
 
 test("the repos folder's list: one repo path per line, trimmed, sorted, no repeats", () => {

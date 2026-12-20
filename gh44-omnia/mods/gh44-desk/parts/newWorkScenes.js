@@ -91,8 +91,17 @@ const newWorkPinned = (tools) => {
   openNewWork({ text: "Fix the layout recipe", menu: "where" });
 };
 
+// Round 9: # typed on the task's second line: the PR list opens right under that line.
+/** @param {SceneTools} tools */
+const newWorkLinks = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the layout recipe\nand address #" });
+  tools.writeStore({ name: "nw", value: { space: "omnia", repo: null, checkout: "new", type: "agent", machine: "local" } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const NEW_WORK_SCENES = {
+  "new-work-links": newWorkLinks,
   "new-work-plus": newWorkPlus,
   "new-work-pinned": newWorkPinned,
   "new-work": newWork,

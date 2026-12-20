@@ -3,7 +3,7 @@
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeOverlay } from "herdr";
-import { openNewWork, requestStart } from "../io/newWork.js";
+import { openNewWork, requestStart, loadNwSources, toggleFolder } from "../io/newWork.js";
 import { readStore } from "../io/shared.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
@@ -91,6 +91,16 @@ const newWorkPinned = (tools) => {
   openNewWork({ text: "Fix the layout recipe", menu: "where" });
 };
 
+// [where] open with the Repos folder folded: its title, a right chevron and its count, no rows.
+/** @param {SceneTools} tools */
+const newWorkFolded = (tools) => {
+  base(tools);
+  void loadNwSources().then(async (sources) => {
+    if (!sources.collapsed.includes("Repos folder")) await toggleFolder({ folder: "Repos folder" });
+    openNewWork({ text: "Fix the layout recipe", menu: "where" });
+  });
+};
+
 // Round 9: # typed on the task's second line: the PR list opens right under that line.
 /** @param {SceneTools} tools */
 const newWorkLinks = (tools) => {
@@ -104,6 +114,7 @@ export const NEW_WORK_SCENES = {
   "new-work-links": newWorkLinks,
   "new-work-plus": newWorkPlus,
   "new-work-pinned": newWorkPinned,
+  "new-work-folded": newWorkFolded,
   "new-work": newWork,
   "new-work-light": newWork,
   "new-work-child": newWorkChild,

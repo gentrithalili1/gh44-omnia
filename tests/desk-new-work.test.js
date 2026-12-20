@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeGroups, getTypeLabel, getMachineOptions, getOptionLabel,
   fitChoice, getStartName, getHcName, getBranchName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
-  findStarted, addRecent, getShownRecent, getRecentText, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
-  DEMO_RECENT, RECENT_MAX, START_LABEL, NAME_LABEL, NEW_WORK_COPY,
+  findStarted, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
+  START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getSuggestedWorktree, getBranchPlaceholder, getLinkMatches,
   readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
@@ -125,6 +125,15 @@ test("[where] pins: Pinned after Auto (an open main checkout as its space), out 
   assert.deepEqual(groups[5].options.map((o) => [o.label, o.pin, o.isPinned]), [["gateway", "gateway", false]]);
   // A search shows a row once: the pinned open space is in Pinned, not again in Open spaces.
   assert.deepEqual(filterGroups({ groups, query: "omnia" }).flatMap((g) => g.options.map((o) => `${g.title}:${o.value}`)), ["Pinned:space:sp1"]);
+});
+
+test("[where] folds: a repos folder's group folds by its name, other groups never; a search shows a folded group's matches", () => {
+  const groups = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: [], collapsed: ["Join"] });
+  assert.deepEqual(groups.map((g) => [g.title, g.fold ?? null, g.isFolded ?? null]), [
+    [null, null, null], ["Open spaces", null, null], ["mini", null, null], ["Gentrit", "Gentrit", false], ["Join", "Join", true],
+  ]);
+  const found = filterGroups({ groups, query: "gateway" });
+  assert.deepEqual(found.map((g) => [g.title, g.isFolded, g.options.map((o) => o.label)]), [["Join", false, ["gateway"]]]);
 });
 
 test("the / @ # list sits under the caret's line, counting wraps and tokens as labels; above it when there is no room below", () => {
@@ -392,19 +401,6 @@ test("finding the started agent: its label, the printed address, the printed fol
   const spaces = [{ id: "sp1", machine: null }, { id: "sp9", machine: "mini" }];
   assert.equal(findStarted({ match: { nonce: "x", known: ["t1"], machine: "mini", knownSpaces: ["sp1"] }, terminals: [], agents, spaces }), "t7");
   assert.equal(findStarted({ match: { nonce: "x", known: ["t1"], machine: "mini", knownSpaces: ["sp1", "sp9"] }, terminals: [], agents, spaces }), null);
-});
-
-test("recents: the first line, newest first, no repeats, at most five; chips show two", () => {
-  let recent = addRecent({ recent: null, text: "/gh44-learn tidy\nmore" });
-  recent = addRecent({ recent, text: "  /gh44-address-review #171 " });
-  recent = addRecent({ recent, text: "/gh44-learn tidy" });
-  assert.deepEqual(recent, ["/gh44-learn tidy", "/gh44-address-review #171"]);
-  for (let i = 0; i < 7; i += 1) recent = addRecent({ recent, text: `task ${i}` });
-  assert.equal(recent.length, RECENT_MAX);
-  assert.equal(addRecent({ recent: ["a"], text: "   " }).length, 1);
-  assert.deepEqual(getShownRecent({ recent, isDemo: false }), ["task 6", "task 5"]);
-  assert.deepEqual(getShownRecent({ recent, isDemo: true }), DEMO_RECENT);
-  assert.equal(getRecentText("/gh44-learn tidy"), "/gh44-learn tidy ");
 });
 
 test("/ @ and # open their pickers at the cursor; a pick replaces the word", () => {

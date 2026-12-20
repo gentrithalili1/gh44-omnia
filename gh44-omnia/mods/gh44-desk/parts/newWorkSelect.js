@@ -3,6 +3,8 @@
 // label, a muted hint and a check on the chosen one. ↑↓ move the highlight, ↵ or tab picks, esc
 // closes; typing searches. The list scrolls past MENU_ROWS. A row with a repo to pin (option.pin)
 // shows a pin at its end: lit while pinned, else on hover; a click pins or unpins without picking.
+// A group with a fold (a repos folder) folds on a click on its title: a chevron before the title, its
+// count after it while folded (the New agent box's repo menu).
 // Presentational: parts/newWork.js owns the state (the highlight, the search and scroll handles)
 // and passes the handlers.
 import { div } from "gpui-kit";
@@ -34,19 +36,23 @@ export const MENU_KEYS = [
   ...MENU_ACTIONS.map((k) => ({ ...k, context: `${MENU_CONTEXT} > Input` })),
 ];
 
+/** @typedef {{ kind: "title", title: string, fold: string | null, isFolded: boolean, count: number }} MenuTitle */
 /**
- * The menu's children in order: a title per titled group, a row per option. n: the option's place
- * among the options (the highlight's index); child: its place among the list's children (scrolling).
+ * The menu's children in order: a title per titled group, a row per option (none in a folded group).
+ * n: the option's place among the options (the highlight's index); child: its place among the list's
+ * children (scrolling).
  * @param {NwGroup[]} groups
- * @returns {{ items: ({ kind: "title", title: string } | { kind: "option", option: NwOption, n: number })[], options: NwOption[] }}
+ * @returns {{ items: (MenuTitle | { kind: "option", option: NwOption, n: number })[], options: NwOption[] }}
  */
 export const getMenuItems = (groups) => {
-  /** @type {({ kind: "title", title: string } | { kind: "option", option: NwOption, n: number })[]} */
+  /** @type {(MenuTitle | { kind: "option", option: NwOption, n: number })[]} */
   const items = [];
   /** @type {NwOption[]} */
   const options = [];
   for (const g of groups) {
-    if (g.title) items.push({ kind: "title", title: g.title });
+    const isFolded = Boolean(g.fold && g.isFolded);
+    if (g.title) items.push({ kind: "title", title: g.title, fold: g.fold ?? null, isFolded, count: g.options.length });
+    if (isFolded) continue;
     for (const option of g.options) {
       items.push({ kind: "option", option, n: options.length });
       options.push(option);
@@ -75,22 +81,39 @@ const pinButton = ({ id, ui, repo, isPinned, isRowLit, onPin, pinCopy }) => {
     });
 };
 
+// A group's title; a folder's folds on a click (chevron, and its count while folded).
+/** @param {{ id: string, ui: Ui, item: MenuTitle, onFold: ((fold: string, cx: any) => void) | null }} params */
+const titleRow = ({ id, ui, item, onFold }) => {
+  const { tokens, c } = ui;
+  const row = h_flex().flex_none().h(TITLE_H).pt(tokens.space.s3).px(tokens.space.s4).gap(tokens.space.s2).items_center()
+    .text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap();
+  const { fold } = item;
+  if (!fold || !onFold) return row.child(item.title);
+  const isHover = isHovered({ ui, id });
+  const color = isHover ? c.text : c.textSubtle;
+  return trackHover(row.id(id).cursor_pointer().text_color(color)
+    .child(icon({ name: item.isFolded ? "right" : "down", size: tokens.size.iconXs, color }))
+    .child(div().flex_1().min_w(0).truncate().child(item.title))
+    .when(item.isFolded, (/** @type {any} */ b) => b.child(div().flex_none().font_family(ui.mono).text_color(c.textFaint).child(String(item.count))))
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onFold(fold, cx)), { ui, id });
+};
+
 /**
  * @param {{ id: string, ui: Ui, groups: NwGroup[], value: string | null, index: number, search: any | null, searchPlaceholder?: string,
  *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
- *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string } }} params
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string },
+ *   onFold?: ((fold: string, cx: any) => void) | null }} params
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
-  onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" },
+  onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" }, onFold = null,
 }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
   const lit = Math.min(index, options.length - 1);
   const rows = items.map((item) => {
-    if (item.kind === "title") {
-      return div().flex_none().h(TITLE_H).pt(tokens.space.s3).px(tokens.space.s4).text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(item.title);
-    }
+    if (item.kind === "title") return titleRow({ id: `${id}-fold-${item.title}`, ui, item, onFold });
     const { option, n } = item;
     const rowId = `${id}-row-${n}`;
     const isChosen = option.value === value;
@@ -130,7 +153,7 @@ export const selectMenu = ({
     .on_action("nw-menu-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onClose(cx))
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => onMouseDownOut(cx))
     .when(searchField !== null, (/** @type {any} */ el) => el.child(searchField))
-    .child(options.length === 0
+    .child(items.length === 0
       ? div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
       : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows));
 };

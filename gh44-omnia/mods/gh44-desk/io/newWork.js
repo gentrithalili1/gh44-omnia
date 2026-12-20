@@ -8,7 +8,7 @@
 // worktrees and its open PRs and issues (gh); and keeps pasted images in a folder of their own. Thin.
 import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
 import {
-  getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getStartToast, findStarted, addRecent,
+  getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
   getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER,
 } from "../model/newWork.js";
@@ -101,7 +101,7 @@ export const openNewWork = ({ text = null, lead = null, space = null, menu = nul
 // ── The dialog's lists ──
 
 /**
- * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[], pinned: string[],
+ * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[], pinned: string[], collapsed: string[],
  *   recentTokens: Record<string, import("../lib/agents/newAgent.js").SavedToken[]> }} NwSources
  */
 /** @type {NwSources | null} */
@@ -124,7 +124,7 @@ export const loadNwSources = async () => {
   if (isDemo()) {
     sourcesSeen = {
       listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [],
-      pinned: sourcesSeen?.pinned ?? DEMO_PINNED, recentTokens: sourcesSeen?.recentTokens ?? DEMO_RECENT_TOKENS,
+      pinned: sourcesSeen?.pinned ?? DEMO_PINNED, collapsed: sourcesSeen?.collapsed ?? [], recentTokens: sourcesSeen?.recentTokens ?? DEMO_RECENT_TOKENS,
     };
     return sourcesSeen;
   }
@@ -140,7 +140,10 @@ export const loadNwSources = async () => {
     : null;
   const listed = !settings.reposFolder ? [] : repos?.code === 0 ? readRepoList(String(repos.stdout ?? "")) : sourcesSeen?.listed ?? [];
   const spaceRepos = git?.code === 0 ? readSpaceRepos({ spaces: local, stdout: String(git.stdout ?? "") }) : sourcesSeen?.spaceRepos ?? [];
-  sourcesSeen = { listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent, pinned: settings.pinned, recentTokens: settings.recentTokens };
+  sourcesSeen = {
+    listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent, pinned: settings.pinned, collapsed: settings.collapsed,
+    recentTokens: settings.recentTokens,
+  };
   return sourcesSeen;
 };
 
@@ -149,8 +152,9 @@ export const loadNwSources = async () => {
 /** @param {import("../lib/agents/newAgent.js").SettingsChange} change @returns {Promise<NwSources | null>} */
 const changeNewAgentFile = async (change) => {
   if (isDemo()) {
-    const now = readNewAgentSettings(changeNewAgentSettings({ text: JSON.stringify({ pinnedRepos: sourcesSeen?.pinned ?? [], recentTokens: sourcesSeen?.recentTokens ?? {} }), change }));
-    if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, recentTokens: now.recentTokens };
+    const seen = { pinnedRepos: sourcesSeen?.pinned ?? [], collapsedFolders: sourcesSeen?.collapsed ?? [], recentTokens: sourcesSeen?.recentTokens ?? {} };
+    const now = readNewAgentSettings(changeNewAgentSettings({ text: JSON.stringify(seen), change }));
+    if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, collapsed: now.collapsed, recentTokens: now.recentTokens };
     return sourcesSeen;
   }
   const path = getNewAgentPath();
@@ -159,7 +163,7 @@ const changeNewAgentFile = async (change) => {
   // Written only over the text just read: a box that wrote between makes it fail, not lose its change.
   await writeTextFile(path, next, text);
   const now = readNewAgentSettings(next);
-  if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, recentTokens: now.recentTokens, recentRepos: now.recent };
+  if (sourcesSeen) sourcesSeen = { ...sourcesSeen, pinned: now.pinned, collapsed: now.collapsed, recentTokens: now.recentTokens, recentRepos: now.recent };
   return sourcesSeen;
 };
 
@@ -170,6 +174,17 @@ export const togglePin = async ({ repo }) => {
     return await changeNewAgentFile({ kind: "togglePin", repo });
   } catch (error) {
     showToast({ text: `Could not pin ${repo}: ${firstLine(error)}` });
+    return sourcesSeen;
+  }
+};
+
+// A repos folder's group in [where] folded, or opened: the New agent box's repo menu too.
+/** @param {{ folder: string }} params */
+export const toggleFolder = async ({ folder }) => {
+  try {
+    return await changeNewAgentFile({ kind: "toggleFolder", folder });
+  } catch (error) {
+    showToast({ text: `Could not fold ${folder}: ${firstLine(error)}` });
     return sourcesSeen;
   }
 };
@@ -291,7 +306,7 @@ export const forgetNewWork = (id) => {
 // ── Starting ──
 
 // Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
-// it), keep the text in Recent and the [where] pick in the menu's Recent, clear the draft.
+// it), keep the [where] pick in the menu's Recent, clear the draft.
 /**
  * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[],
  *   worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[] }} params
@@ -304,7 +319,6 @@ export const requestStart = ({ text, prompt = null, choice, lead, branch = null,
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
-  writeStore({ name: "nwRecent", value: addRecent({ recent: readStore("nwRecent"), text }) });
   if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
   writeStore({ name: "nwDraft", value: "" });
   run("gh44-desk.startWork");

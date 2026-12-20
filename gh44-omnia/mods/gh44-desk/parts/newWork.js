@@ -1,6 +1,6 @@
 // The New work dialog (slice 6.1, desk.js renderNewWork, 03 §4.8): a head, one field, the line
-// "[machine] / [where] / [checkout] → [type]" (the New agent box's order, round 7), then Recent,
-// Cancel esc and Start ↵.
+// "[machine] / [where] / [checkout] → [type]" (the New agent box's order, round 7), then Cancel esc
+// and Start ↵.
 // Opened with io/newWork.js openNewWork as a dialog overlay of gh44-desk ({ part: "newWork" }); the
 // panel pops in (A5). ↵ starts, ⇧↵ adds a line, ⌘↵ starts too; / picks a skill, @ a file and # a
 // PR or issue of the repo (a token: #171 shown, its link sent). Tab walks field, pickers and buttons.
@@ -22,7 +22,7 @@ import { props, closeOverlay, exec, spaces, checking, home, pickFiles, pickFolde
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
-  getSuggestedWorktree, getBranchPlaceholder, getShownRecent, getRecentText, getPickerQuery, insertPick, getLinkMatches,
+  getSuggestedWorktree, getBranchPlaceholder, getPickerQuery, insertPick, getLinkMatches,
   getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
 } from "../model/newWork.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -35,7 +35,7 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
-  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin,
+  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
   makeImageFolder, writeClipboardImage, removeImageFolder, sweepImageFolders, readPathKinds, DIALOG_BOX,
 } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
@@ -51,10 +51,12 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 /** @typedef {"where" | "checkout" | "type" | "machine"} PickerKey */
 /** @typedef {"list" | "docs" | "note"} PlusMode */
 
-// desk.css #nwDlg: 760 wide, the field at least 112 tall, 15px text; the bar under it (+ and /).
+// desk.css #nwDlg: 760 wide, the field at least 112 tall (220 expanded), 15px text; the bar under
+// it (+ and /). The field and its bar sit in an inset well (bg-subtle, a hairline, lavender while
+// typing); the bar's buttons keep the same gap to the well's left and bottom edges.
 const PANEL_W = 760;
 const TEXT_H = 112;
-const BAR_H = 30;
+const TEXT_H_EXPANDED = 220;
 // The + menu: its width, the Instructions field's height.
 const PLUS_W = 280;
 const NOTE_H = 64;
@@ -152,7 +154,8 @@ const KEYS = [
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
  *   draftAt: number, isStarted: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
- *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number }} NwState
+ *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
+ *   isExpanded: boolean, isTextFocused: boolean }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -179,6 +182,7 @@ export const init = ({ view, cx }) => {
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, isStarted: false, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
+    isExpanded: false, isTextFocused: false,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
@@ -187,6 +191,14 @@ export const init = ({ view, cx }) => {
   // A paste with no text: the clipboard's image, on this computer.
   input.on("paste_other", (_e, cx) => {
     if (readWhere(nw).isLocal) handlePasteImage({ view, cx });
+  });
+  input.on("focus", (_e, cx) => {
+    nw.isTextFocused = true;
+    cx.notify();
+  });
+  input.on("blur", (_e, cx) => {
+    nw.isTextFocused = false;
+    cx.notify();
   });
   input.on("submit", (e, cx) => {
     if (e.secondary) handleStart({ view, cx });
@@ -400,20 +412,6 @@ const handleCancel = ({ view }) => {
 const closeDialog = (nw) => {
   forgetNewWork(nw.overlay);
   if (nw.overlay) closeOverlay(nw.overlay);
-};
-
-// A Recent chip: its text in the field, ready to add to.
-/** @param {{ view: any, recent: string, cx: any }} params */
-const handleRecent = ({ view, recent, cx }) => {
-  const nw = stateOf(view);
-  if (!nw) return;
-  const text = getRecentText(recent);
-  nw.input.set_value(text);
-  nw.input.set_selected_range({ start: text.length, end: text.length });
-  nw.input.focus();
-  syncBranch(nw);
-  writeStore({ name: "nwDraft", value: text });
-  cx.notify();
 };
 
 /** @param {{ view: any, step: number, cx: any }} params */
@@ -904,7 +902,8 @@ const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlac
   const handle = nw?.handles[key];
   const isFocused = Boolean(handle?.is_focused()) && !isOpen;
   const id = `nw-${key}`;
-  const options = getMenuItems(groups).options;
+  // Every option, a folded group's too: the value's label.
+  const options = groups.flatMap((g) => g.options);
   /** @param {any} cx */
   const toggle = (cx) => {
     // The press that closed this menu from outside (on_mouse_down_out) does not open it again.
@@ -950,6 +949,7 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
     onPick: (picked, cx) => closeMenu({ view, key, value: picked, cx }),
     onClose: (cx) => closeMenu({ view, key, value: null, cx }),
     onPin: key === "where" ? (repo, cx) => handlePin({ view, repo, cx }) : null,
+    onFold: key === "where" ? (folder, cx) => handleFold({ view, folder, cx }) : null,
     pinCopy: { pin: NEW_WORK_COPY.pin, unpin: NEW_WORK_COPY.unpin },
     onMouseDownOut: (cx) => {
       nw.menu = null;
@@ -967,6 +967,20 @@ const handlePin = ({ view, repo, cx }) => {
   if (!nw) return;
   cx.spawn(async (/** @type {any} */ cx) => {
     const sources = await togglePin({ repo });
+    if (sources) nw.sources = sources;
+    nw.search.focus();
+    cx.notify();
+  });
+};
+
+// A click on a repos folder's title in [where]: it folds or opens (hub/new-agent.json); the menu
+// stays open.
+/** @param {{ view: any, folder: string, cx: any }} params */
+const handleFold = ({ view, folder, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const sources = await toggleFolder({ folder });
     if (sources) nw.sources = sources;
     nw.search.focus();
     cx.notify();
@@ -1059,7 +1073,9 @@ const bar = ({ view, ui }) => {
   const { tokens, c } = ui;
   const slashId = "nw-slash";
   const isSlashHover = isHovered({ ui, id: slashId });
-  return h_flex().id("nw-bar").flex_none().h(BAR_H).w_full().items_center().gap(tokens.space.s3).px(tokens.space.s6)
+  const nw = stateOf(view);
+  const isExpanded = Boolean(nw?.isExpanded);
+  return h_flex().id("nw-bar").flex_none().w_full().items_center().gap(tokens.space.s3).px(tokens.space.s4).pb(tokens.space.s4)
     .child(plusMenu({ view, ui }))
     .child(trackHover(div().id(slashId).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center()
       .rounded(tokens.radius.sm).border(1).border_color(c.border).cursor_pointer().tooltip(NEW_WORK_COPY.skills)
@@ -1068,8 +1084,27 @@ const bar = ({ view, ui }) => {
       .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => insertTrigger({ view, trigger: "/", cx })), { ui, id: slashId }))
     .child(div().flex_1())
-    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint));
+    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint))
+    .child(iconButton({
+      id: "nw-expand", ui, iconName: isExpanded ? "collapse" : "expand", size: "sm", idleColor: c.textMuted,
+      tooltip: isExpanded ? NEW_WORK_COPY.collapseField : NEW_WORK_COPY.expandField,
+      onClick: (cx) => handleExpand({ view, cx }),
+    }));
 };
+
+// The expand button: the field taller, or back; the text keeps the keyboard.
+/** @param {{ view: any, cx: any }} params */
+const handleExpand = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.isExpanded = !nw.isExpanded;
+  nw.input.focus();
+  cx.notify();
+};
+
+// The field's text height: taller while expanded.
+/** @param {NwState | null} nw */
+const getTextH = (nw) => (nw?.isExpanded ? TEXT_H_EXPANDED : TEXT_H);
 
 // A new worktree's checkout: its branch typed in place (the New agent box's checkout part), the
 // name it will get shown while empty, and the chevron that opens the checkout menu.
@@ -1108,12 +1143,13 @@ const pickList = ({ view, ui, list }) => {
   const picked = Math.min(nw.pickIndex, list.items.length - 1);
   // Under the caret's line (above it when the dialog's box has no room below), as wide as the text.
   const listH = Math.max(1, list.items.length) * tokens.size.rowH + 2 * tokens.space.s2 + 2;
+  // The text's box: under the head, the well's padding and border, and the body's own padding.
   const { top } = getPickPlace({
     text: nw.input.value(), spans: nw.input.tokens(), cursor: nw.input.selected_range().end,
-    textTop: tokens.size.headH + 1 + tokens.space.s5, textW: PANEL_W - 2 * tokens.space.s6, textH: TEXT_H - tokens.space.s5,
+    textTop: tokens.size.headH + 1 + tokens.space.s5 + 1 + tokens.space.s4, textW: PANEL_W - 4 * tokens.space.s5 - 2, textH: getTextH(nw) - tokens.space.s4,
     lineH: TEXT_LINE_H, charW: TEXT_CHAR_W, listH, roomH: DIALOG_BOX.height, gap: PICK_GAP,
   });
-  const box = v_flex().id("nw-pick").absolute().top(top).left(tokens.space.s6).right(tokens.space.s6)
+  const box = v_flex().id("nw-pick").absolute().top(top).left(tokens.space.s5).right(tokens.space.s5)
     .p(tokens.space.s2).bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg();
   if (list.items.length === 0) {
     return box.child(div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(list.note ?? ""));
@@ -1165,7 +1201,7 @@ const tokenChip = ({ ui, nw, ctx }) => {
 const body = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
-  const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s6).pt(tokens.space.s5);
+  const box = div().id("nw-body").relative().h(getTextH(nw)).w_full().px(tokens.space.s5).pt(tokens.space.s4);
   if (!nw) {
     return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
   }
@@ -1179,7 +1215,7 @@ const body = ({ view, ui, list }) => {
   const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.text)
     .token((/** @type {any} */ ctx) => tokenChip({ ui, nw, ctx }))
     .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, token: e.token, cx }));
-  const placeholder = div().absolute().top(tokens.space.s5).left(tokens.space.s6).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textMuted)
+  const placeholder = div().absolute().top(tokens.space.s4).left(tokens.space.s5).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textMuted)
     .child(NEW_WORK_COPY.placeholder);
   if (nw.input.value() === "") box.child(placeholder);
   if (list) {
@@ -1224,14 +1260,16 @@ const sentence = ({ view, ui }) => {
   const typeValue = getTypeValue({ choice, lead: readLeadId() });
   const recent = /** @type {unknown[]} */ (readStore("nwWhere") ?? []);
   const seeded = recent.length ? recent : (nw?.sources?.recentRepos ?? []).map((r) => `repo:${r}`);
-  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded, pinned: nw?.sources?.pinned ?? [] });
+  const whereGroups = getWhereGroups({ spaces: world.spaces, spaceRepos: readSpaceRepos(nw), listed: nw?.sources?.listed ?? [], recent: seeded, pinned: nw?.sources?.pinned ?? [],
+    collapsed: nw?.sources?.collapsed ?? [],
+  });
   const whereValue = getWhereValue(choice);
   const whereIcon = !isLocal ? "server" : whereValue === AUTO_REPO ? "search" : "folder";
   const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
   /** @type {NwGroup[]} */
   const checkoutGroups = [{ title: null, options: checkoutOptions }];
-  return h_flex().id("nw-sentence").w_full().flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s6).py(tokens.space.s5)
-    .border_t(1).border_color(c.hairline).text_size(tokens.type.sm).text_color(c.textMuted)
+  return h_flex().id("nw-sentence").w_full().flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s5).pb(tokens.space.s5)
+    .text_size(tokens.type.sm).text_color(c.textMuted)
     .child(picker({
       view, ui, key: "machine", groups: [{ title: null, options: getMachineOptions({ spaces: world.spaces }) }], value: choice.machine,
       iconName: isLocal ? "laptop" : "server",
@@ -1254,18 +1292,6 @@ const sentence = ({ view, ui }) => {
     }));
 };
 
-// A Recent chip (desk.css .dlg-f .recent button): mono, fg-muted, surface-hover and fg on hover.
-/** @param {{ view: any, ui: Ui, recent: string, index: number }} params */
-const recentChip = ({ view, ui, recent, index }) => {
-  const { tokens, c } = ui;
-  const id = `nw-recent-${index}`;
-  const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).relative().flex_none().rounded(tokens.radius.sm).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.hover, radius: tokens.radius.sm }))
-    .child(div().relative().px(tokens.space.s2).font_family(ui.mono).whitespace_nowrap().text_color(isHover ? c.text : c.textMuted).child(recent))
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleRecent({ view, recent, cx })), { ui, id });
-};
-
 // A footer button that takes the keyboard on Tab and presses on ↵ or space.
 /** @param {{ view: any, el: any, stop: string, onPress: (cx: any) => void }} params */
 const focusable = ({ view, el, stop, onPress }) => {
@@ -1282,13 +1308,9 @@ const focusable = ({ view, el, stop, onPress }) => {
 const footer = ({ view, ui }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
-  const recent = getShownRecent({ recent: readStore("nwRecent"), isDemo: isDemo() });
   const isFocused = (/** @type {string} */ stop) => Boolean(nw?.handles[stop]?.is_focused());
   return h_flex().id("nw-foot").w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
     .border_t(1).border_color(c.hairline)
-    .child(h_flex().flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s4).text_size(tokens.type.xs).text_color(c.textMuted)
-      .when(recent.length > 0, (/** @type {any} */ el) => el.child(div().flex_none().child(NEW_WORK_COPY.recent))
-        .children(recent.map((r, index) => recentChip({ view, ui, recent: r, index })))))
     .child(div().flex_1())
     .child(focusable({
       view, stop: "cancel", onPress: () => handleCancel({ view }),
@@ -1312,8 +1334,10 @@ export const render = ({ view, ui }) => {
       .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(NEW_WORK_COPY.title))
       .child(div().flex_1())
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
-    .child(body({ view, ui, list }))
-    .child(bar({ view, ui }))
+    .child(div().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
+      .child(v_flex().id("nw-well").w_full().rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
+        .child(body({ view, ui, list }))
+        .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))
     .child(footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list) })));

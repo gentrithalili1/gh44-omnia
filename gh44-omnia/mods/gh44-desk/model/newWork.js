@@ -61,6 +61,8 @@ export const NEW_WORK_COPY = {
   addContext: "Add context  ⌘K",
   skills: "Skills  /",
   barHint: "↵ start · ⇧↵ new line",
+  expandField: "Expand",
+  collapseField: "Collapse",
   files: "Files…",
   folder: "Folder…",
   issueOrPr: "Issue or PR…",
@@ -94,15 +96,8 @@ export const START_LABEL = "omnia.start";
 export const NAME_LABEL = "omnia.name";
 export const ROLE_LABEL = "omnia.role";
 export const LEAD_ROLE = "lead";
-// Recent sentences kept, and how many chips the footer shows (the comp shows two).
-export const RECENT_MAX = 5;
-const RECENT_SHOWN = 2;
-// A recent chip holds the first line, cut to this many characters.
-const RECENT_CHARS = 60;
 // [where] picks the menu's Recent group keeps.
 export const RECENT_WHERE_MAX = 4;
-// The comp's Recent chips, for the demo world.
-export const DEMO_RECENT = ["/gh44-address-review #171", "/gh44-learn tidy"];
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).
 const HC_NAME_MAX = 32;
 // A branch named from the task's first words, as omnia-work's branch_from_task does.
@@ -115,7 +110,7 @@ const URL = /https?:\/\/\S+/g;
 /**
  * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string }} NwChoice
  * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean }} NwOption
- * @typedef {{ title: string | null, options: NwOption[] }} NwGroup
+ * @typedef {{ title: string | null, options: NwOption[], fold?: string | null, isFolded?: boolean }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
  * @typedef {{ id: string, name: string, folder?: string | null, branch?: string | null, machine?: string | null }} NwSpace
  * @typedef {{ id: string, name: string, cwd: string | null, space: string | null }} NwLead
@@ -223,12 +218,13 @@ export const getWhereLabel = ({ choice, spaces }) => {
 // main checkout as its space); the recent picks; this computer's open spaces (a worktree's with its
 // branch); each other machine's spaces after "a new space" there; then the repos folder by folder,
 // without the repos an open space already shows or Pinned holds. A repo row and an open main
-// checkout's row carry the repo to pin (pin).
+// checkout's row carry the repo to pin (pin). A folder's group folds (fold: its name), as the New
+// agent box's does: collapsed lists the folded ones (hub/new-agent.json collapsedFolders).
 /**
- * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown, pinned?: string[] }} params
+ * @param {{ spaces: NwSpace[], spaceRepos: SpaceRepo[], listed: string[], recent: unknown, pinned?: string[], collapsed?: string[] }} params
  * @returns {NwGroup[]}
  */
-export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = [] }) => {
+export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = [], collapsed = [] }) => {
   const local = spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE);
   const repoOf = (/** @type {string} */ id) => spaceRepos.find((s) => s.space === id) ?? null;
   const localRepos = spaceRepos.filter((s) => local.some((x) => x.id === s.space));
@@ -245,7 +241,7 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = []
   const mainOf = new Map(localRepos.filter((s) => !s.isWorktree).map((s) => [s.repo, s.space]));
   const shown = new Set(mainOf.keys());
   const folders = getRepoGroups({ listed, spaceRepos: localRepos })
-    .map((g) => ({ title: g.title, options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder", ...pinOf(r) })) }))
+    .map((g) => ({ title: g.title, fold: g.title, isFolded: collapsed.includes(g.title), options: g.repos.filter((r) => !shown.has(r) && !pins.includes(r)).map((r) => ({ value: `${WHERE_REPO}${r}`, label: r, icon: "folder", ...pinOf(r) })) }))
     .filter((g) => g.options.length > 0 && g.title !== NEW_WORK_COPY.openSpaces);
   const pinnedOptions = pins.map((r) => {
     const space = mainOf.get(r);
@@ -290,6 +286,7 @@ export const addRecentWhere = ({ recent, value }) => {
 
 // A search over grouped options: a label or hint holding the words, in order; Recent goes, since
 // its rows show in their own groups too, and a row shows once (a pinned open space is in Pinned).
+// A search shows every match, a folded group's too.
 /** @param {{ groups: NwGroup[], query: string }} params @returns {NwGroup[]} */
 export const filterGroups = ({ groups, query }) => {
   const q = query.trim().toLowerCase();
@@ -298,6 +295,7 @@ export const filterGroups = ({ groups, query }) => {
   return groups.filter((g) => g.title !== NEW_WORK_COPY.recent)
     .map((g) => ({
       ...g,
+      isFolded: false,
       options: g.options.filter((o) => {
         if (seen.has(o.value) || !`${o.label} ${o.hint ?? ""} ${g.title ?? ""}`.toLowerCase().includes(q)) return false;
         seen.add(o.value);
@@ -610,24 +608,6 @@ export const findStarted = ({ match, terminals, agents = [], spaces = [] }) => {
   }
   return null;
 };
-
-// Recents: the started text's first line, newest first, no repeats.
-/** @param {{ recent: unknown, text: string }} params @returns {string[]} */
-export const addRecent = ({ recent, text }) => {
-  const line = text.trim().split("\n")[0].trim().slice(0, RECENT_CHARS).trim();
-  const list = Array.isArray(recent) ? recent.filter((r) => typeof r === "string" && r) : [];
-  if (!line) return list.slice(0, RECENT_MAX);
-  return [line, ...list.filter((r) => r !== line)].slice(0, RECENT_MAX);
-};
-
-// The chips the footer shows: the comp's two in the demo world.
-/** @param {{ recent: unknown, isDemo: boolean }} params @returns {string[]} */
-export const getShownRecent = ({ recent, isDemo }) => (isDemo ? DEMO_RECENT : (Array.isArray(recent) ? recent : []))
-  .filter((r) => typeof r === "string" && r).slice(0, RECENT_SHOWN);
-
-// A Recent chip puts its text in the field, ready to add to (desk.js data-recent).
-/** @param {string} recent */
-export const getRecentText = (recent) => `${recent} `;
 
 // The / @ or # word being typed at the cursor: / a skill, @ a file, # a PR or issue of the repo
 // (the New agent box's # list; round 6 brings it back over decision X).

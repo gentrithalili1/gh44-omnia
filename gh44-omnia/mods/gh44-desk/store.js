@@ -140,6 +140,8 @@ export const STORE = {
   namingView: { key: "omnia.desk.namingView", initial: null },
   // Slice 2.11: the open peek: { id, overlay, isHot (the pointer is on it), rowId (the agent row the pointer is on), at } | null
   peek: { key: "omnia.desk.peek", initial: null },
+  // Round 8: the agents this window showed, for ⌘[ ⌘] and the head's back (model/history.js History)
+  history: { key: "omnia.desk.history", initial: { back: [], fwd: [] } },
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },

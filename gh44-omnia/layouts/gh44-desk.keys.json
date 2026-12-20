@@ -17,6 +17,8 @@
     "cmd-shift-o": "gh44-desk.overview",
     "cmd-shift-g": "gh44-desk.changes",
     "cmd-alt-,": "gh44-desk.settings",
+    "cmd-[": "gh44-desk.back",
+    "cmd-]": "gh44-desk.forward",
     "cmd-z": "gh44-desk.undo",
     "cmd-d": "gh44-desk.split:right",
     "cmd-shift-d": "gh44-desk.split:down"

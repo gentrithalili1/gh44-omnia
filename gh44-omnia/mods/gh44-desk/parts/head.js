@@ -26,6 +26,8 @@ const MODES = [
 ];
 // The links band's corner radius, the sidebar tree's elbow (R5-T1).
 export const LINK_RADIUS = 5;
+// The back button's name, cut past this many characters.
+const BACK_TITLE_MAX = 24;
 // A title gives way only on a mini head, past this (about "4 · dir…"): the quiet line and ⋯ go first.
 const TITLE_MIN_W = 56;
 // A plain pane's program mark.
@@ -38,8 +40,15 @@ const PLAIN_ICON = "terminal";
  *   mode?: "term" | "clean" | null, onMode?: ((mode: string, cx: any) => void) | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
+ *   back?: HeadLink | null,
  * }} TeamHeadParams
  */
+// Round 8 (spike clean-back): a full-width head's way back after a jump, the agent shown before it
+// named at the head's start (⌘[ does the same at any width).
+/** @typedef {{ title: string, tooltip: string, onClick: (cx: any) => void }} HeadLink */
+
+/** @param {string} title */
+const getShortTitle = (title) => (title.length > BACK_TITLE_MAX ? `${title.slice(0, BACK_TITLE_MAX - 1)}…` : title);
 
 // The head's width as a fit, noted by its root on each size change (window points → layout units).
 /** @param {{ view: any, el: any }} params */
@@ -77,7 +86,7 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
 export const teamHead = ({
   id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
   mode = null, onMode = null, onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
-  onClose = null, closeTooltip = "Close",
+  onClose = null, closeTooltip = "Close", back = null,
 }) => {
   const { tokens, c } = ui;
   const isNeeds = ask !== null || state === "needs";
@@ -91,6 +100,12 @@ export const teamHead = ({
     // The ochre outline of a card that waits on you (the clean card); a pane of the
     // tab block has its own, on its block in the layout document (io/outline.js).
     .when(isNeeds && !isPaneOutlined, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
+    .when(back !== null && fit === "full", (el) => el
+      .child(button({ id: `${id}-back`, ui, label: getShortTitle(back?.title ?? ""), variant: "ghost", size: "sm", iconName: "left", tooltip: back?.tooltip ?? null, onClick: (cx) => {
+        cx.stop_propagation();
+        back?.onClick(cx);
+      } }))
+      .child(div().flex_none().w(1).h(tokens.space.s6).bg(c.border)))
     .child(mark)
     .child(div().flex_shrink(1).min_w(fit === "mini" ? 0 : TITLE_MIN_W).truncate().text_size(tokens.type.base).font_weight(600).text_color(titleColor).child(title))
     .when(isLeadPill, (el) => el.child(tag({ ui, label: "Lead", tone: "crown" })))

@@ -17,6 +17,8 @@ export const COMMANDS = {
   tab: { owner: "tabrow", area: "tabrow", about: "Tab n, from tab1 … tab9 (⌘1 … ⌘9)" },
   memberPrev: { owner: "tabrow", area: "tabrow", about: "Previous team member onto the stage (⌥←)" },
   memberNext: { owner: "tabrow", area: "tabrow", about: "Next team member onto the stage (⌥→)" },
+  back: { owner: "tabrow", area: "tabrow", about: "Back to the agent shown before, full screen again if it was (⌘[)" },
+  forward: { owner: "tabrow", area: "tabrow", about: "Forward again after a back (⌘])" },
   rowPrev: { owner: "tabrow", area: "sidebar", about: "Previous agent in the sidebar (⌥↑)" },
   rowNext: { owner: "tabrow", area: "sidebar", about: "Next agent in the sidebar (⌥↓)" },
   view: { owner: "tabrow", area: "sidebar", about: "Agents view n, from view1 … view9 (⌥1 … ⌥9)" },

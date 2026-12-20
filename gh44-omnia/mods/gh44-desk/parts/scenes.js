@@ -161,6 +161,13 @@ const stageChild = (tools) => {
   tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t43" }).tabs });
 };
 
+// Round 8 (spike clean-back): a sub agent opened from its lead: its head's back names the lead.
+/** @param {SceneTools} tools */
+const stageChildBack = (tools) => {
+  stageChild(tools);
+  tools.writeStore({ name: "history", value: { back: [{ id: "t41", isZoomed: false }], fwd: [] } });
+};
+
 // Slice 3.2: Focus, the stage alone (⤢ from Stage).
 /** @param {SceneTools} tools */
 const focusScene = (tools) => {
@@ -185,6 +192,7 @@ export const SCENES = {
   "stage-column": stageColumn,
   "stage-column-light": stageColumn,
   "stage-child": stageChild,
+  "stage-child-back": stageChildBack,
   "stage-child-light": stageChild,
   focus: focusScene,
   "focus-light": focusScene,

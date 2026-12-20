@@ -33,6 +33,9 @@ import { answerMember } from "../io/answer.js";
 import { readTask } from "../io/task.js";
 import { readMany } from "../io/hc.js";
 import { showToast } from "../io/toasts.js";
+import { readStore } from "../io/shared.js";
+import { getStageMember } from "../model/tabs.js";
+import { readHistory, getHistoryTarget, isBackShown } from "../model/history.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -179,6 +182,23 @@ const linksHead = ({ view, ui, pane, links }) => {
     .children(lines);
 };
 
+// Round 8 (spike clean-back): the stage member's head names where ⌘[ goes after a jump (a sub agent
+// opened from its lead: ‹ <lead>); none on a lead going down to its own sub agent.
+/** @param {{ world: any, m: DeskMember }} params @returns {import("./head.js").HeadLink | null} */
+const getHeadBack = ({ world, m }) => {
+  if (getStageMember({ tabs: readStore("tabs"), active: readStore("active") }) !== m.id) return null;
+  const target = getHistoryTarget({ history: readHistory(readStore("history")), dir: "back", current: m.id, isKnown: (id) => getMember({ world, id }) !== null });
+  const targetMember = target ? getMember({ world, id: target.id }) : null;
+  if (!targetMember || !isBackShown({ target, targetLead: targetMember.lead, current: m.id })) return null;
+  return {
+    title: targetMember.label,
+    tooltip: `Back to ${targetMember.label}  ⌘[`,
+    onClick: () => {
+      if (!isDemo() && !checking()) run("gh44-desk.back");
+    },
+  };
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const pane = readPane();
@@ -216,6 +236,7 @@ export const render = ({ view, ui }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
+    back: getHeadBack({ world, m }),
     id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),

@@ -34,6 +34,7 @@ import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES, resetScene } from "./scenes.js";
 import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
+import { stepHistory } from "../io/history.js";
 import { STEP } from "../model/nav.js";
 import { closeShownDiff } from "../io/diff.js";
 import { escapeComposer } from "../io/review.js";
@@ -237,6 +238,11 @@ export const handleCommand = ({ name, value, cx }) => {
       toggleStageMode({ cx });
       return;
     // Slice 3.3: team navigation (io/nav.js).
+    // Round 8: back and forward through the agents this window showed (io/history.js).
+    case "back":
+    case "forward":
+      stepHistory({ dir: name === "back" ? "back" : "fwd", cx });
+      return;
     case "memberPrev":
     case "memberNext":
       stepMember({ dir: name === "memberNext" ? STEP.next : STEP.prev });

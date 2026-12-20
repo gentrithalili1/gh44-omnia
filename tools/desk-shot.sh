@@ -342,6 +342,8 @@ else
   # The scratch window follows its own settings.json live.
   jq --arg a "$appearance" '.appearance = $a' "$home/settings.json" >"$home/settings.json.tmp" && mv "$home/settings.json.tmp" "$home/settings.json"
   for m in ${mods[@]+"${mods[@]}"}; do rsync -a --delete "$m/" "$home/mods/$(basename "$m")/"; done
+  # A copied mod runs gh44-omnia's tools from <mod>/../../bin (io/omnia.js): this worktree's.
+  rsync -a --delete "$ROOT/gh44-omnia/bin/" "$home/bin/"
   start_scratch
   trap 'app do layout.switch "{\"name\":\"$BLANK_LAYOUT\"}" >/dev/null 2>&1 || true; cleanup_probe "$home"' EXIT
 fi
@@ -454,9 +456,26 @@ if [[ -n "$toggle_addr" ]]; then
   app do pane.focus "{\"pane\":\"$toggle_pane\"}" >/dev/null
   for _ in 1 2 3; do app shot "$ROOT/.shots/.warm-$scene.png" >/dev/null 2>&1; done
   rm -f "$ROOT/.shots/.warm-$scene.png"
+  # Each way: its frames, then wait until Herdr lists the switched pane (the slot for Clean, a
+  # terminal pane for Terminal) so the next way starts from a landed switch. The times (ms after the
+  # switch) go to <scene>-times.txt: when each frame was taken and when the switch landed.
+  times="$ROOT/.shots/$scene-times.txt"
+  : > "$times"
+  now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
   for way in clean term; do
+    start=$(now_ms)
     app do gh44-desk.toggleMode >/dev/null
-    for k in $(seq -w 1 "$frames"); do app shot "$ROOT/.shots/$scene-$way-$k.png" >/dev/null; done
+    for k in $(seq -w 1 "$frames"); do
+      app shot "$ROOT/.shots/$scene-$way-$k.png" >/dev/null
+      echo "$way frame $k $(($(now_ms) - start))" >> "$times"
+    done
+    # In Clean the kid's terminal has no pane of its own.
+    [[ "$way" == clean ]] && want='== 0' || want='> 0'
+    for _ in $(seq 1 50); do
+      app ls | jq -e --arg t "$toggle_addr" "[.spaces[].tabs[].terminals[] | select(.terminal == \$t and .pane != null)] | length $want" >/dev/null && break
+      sleep 0.1
+    done
+    echo "$way landed by $(($(now_ms) - start))" >> "$times"
   done
   echo "$ROOT/.shots/$scene-{clean,term}-*.png"
 fi

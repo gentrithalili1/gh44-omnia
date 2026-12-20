@@ -6,7 +6,7 @@
 // team whose watcher never ran (started before it, or its children moved in) gets the same layout.
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
 // the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
-import { SLOT_PREFIX } from "./paneHead.js";
+import { getSlotPaneIds } from "./paneHead.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {{ pane: string, tab: string }} ArrangePane */
@@ -76,7 +76,7 @@ export const getRowMembers = ({ lead, tab, team, panes }) => {
   const order = panes.filter((p) => p.tab === tab).map((p) => p.pane);
   /** @param {ArrangeMember} m */
   const placeOf = (m) => {
-    const own = [m.pane, `${SLOT_PREFIX}${m.id}`].map((p) => (p ? order.indexOf(p) : -1)).filter((i) => i >= 0);
+    const own = [m.pane, ...getSlotPaneIds(m.id)].map((p) => (p ? order.indexOf(p) : -1)).filter((i) => i >= 0);
     return own.length > 0 ? Math.min(...own) : -1;
   };
   return team.filter((m) => m.lead === lead).map((m) => ({ m, at: placeOf(m) })).filter((x) => x.at >= 0)
@@ -95,7 +95,7 @@ export const getRowMembers = ({ lead, tab, team, panes }) => {
 export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = null }) => {
   const lead = team.find((m) => m.id === root);
   // A lead in Clean is in its tab through its slot (its terminal has no pane).
-  const leadPane = lead ? panes.find((p) => p.pane === lead.pane || p.pane === `${SLOT_PREFIX}${lead.id}`) ?? null : null;
+  const leadPane = lead ? panes.find((p) => p.pane === lead.pane || getSlotPaneIds(lead.id).includes(p.pane)) ?? null : null;
   if (!lead || !leadPane) return null;
   const kids = team.filter((m) => m.lead === lead.id);
   if (kids.length === 0) return null;

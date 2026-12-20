@@ -2,13 +2,15 @@
 # omnia-pane clean <terminal> | term <terminal> | outline [--clear <color>]... <color> [<terminal>...]
 #
 # One pane of a team, changed in place in hc core's herdr-app document (Omnia Desk, round 6):
-#   clean    its pane shows its clean view: the terminal block becomes a slot (block id
-#            omnia-slot:<terminal>, a gh44-desk pane drawing that member's clean view) at the same
-#            place and size. The terminal keeps running without a pane: core keep off and its
+#   clean    its pane shows its clean view: the terminal block becomes a slot (a gh44-desk pane
+#            drawing that member's clean view) at the same place and size. Its block id adopt:p:<terminal>
+#            stays, so the pane keeps the keyboard (Herdr's focus follows the block id); any other id
+#            becomes omnia-slot:<terminal>. The terminal keeps running without a pane: core keep off and its
 #            herdr.space and herdr.tab labels off first, so Herdr does not give it a new pane.
 #   term     the slot (one omnia-row --slots made, or clean left) shows the terminal again. A
 #            terminal with a pane in another tab moves here: its labels name this tab first, then
-#            one write drops its old pane and fills the slot. Core keep goes back on.
+#            one write drops its old pane and fills the slot, as block adopt:p:<terminal>. Core keep
+#            goes back on.
 #   outline  the panes of these terminals (or their slots) get a
 #            1 px border in <color>, the ochre of a pane that waits on you; every other terminal or
 #            slot pane gets it unseen (transparent) in place of none, <color> or a --clear color, so
@@ -24,8 +26,9 @@ OUTLINE_UNSEEN="#00000000"
 
 TREE_JQ='
 def slot_id($t): "omnia-slot:\($t)";
+def adopt_id($t): "adopt:p:\($t)";
 def is_term($t): .content.terminal? == $t;
-def is_slot($t): .id? == slot_id($t);
+def is_slot($t): (.id? == slot_id($t) or .id? == adopt_id($t)) and .type? == "block" and .content.terminal? == null;
 def blocks: .. | objects | select(.type? == "block");
 # The tree without the blocks of $t, splits left with one child folded into it, empty ones gone.
 def drop($t; $is_root):
@@ -78,7 +81,7 @@ clean() {
   hc keep "$t" --off > /dev/null
   hc label "$t" herdr.space= herdr.tab= > /dev/null
   write_doc '.spaces[].tabs[].root |= walk(if type == "object" and is_term($t)
-    then {id: slot_id($t), type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: $t, slot: true}}}
+    then {id: (if .id == adopt_id($t) then .id else slot_id($t) end), type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: $t, slot: true}}}
       + (if .size == null then {} else {size} end) + (if .border == null then {} else {border} end)
     else . end)' --arg t "$t"
 }
@@ -97,7 +100,7 @@ term() {
   [ -n "$old" ] && hc label "$t" "herdr.space=$space" "herdr.tab=$tab" > /dev/null
   write_doc '.spaces[].tabs[].root |= drop($t; true)
     | .spaces[].tabs[].root |= walk(if type == "object" and is_slot($t)
-        then {id: "adopt:p:\($t)", type: "block", content: {terminal: $t}}
+        then {id: adopt_id($t), type: "block", content: {terminal: $t}}
           + (if .size == null then {} else {size} end) + (if .border == null then {} else {border} end)
         else . end)' --arg t "$t"
   [ -z "$old" ] && hc label "$t" "herdr.space=$space" "herdr.tab=$tab" > /dev/null
@@ -117,7 +120,7 @@ outline() {
   terms=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))')
   write_doc '.spaces[].tabs[].root |= walk(
       if type == "object" and .type? == "block" then
-        ((.content.terminal? // (if (.id? // "" | startswith("omnia-slot:")) then .content.props.member? else null end)) as $who
+        ((.content.terminal? // (if .content.mod? == "gh44-desk" and .content.props.slot? == true then .content.props.member? else null end)) as $who
         | if $who != null and ($terms | index($who)) != null then .border = {width: $width, color: $color}
           elif $who != null and ((.border.color? // null) as $c | $c == null or ($clears + [$color] | index($c)) != null)
             then .border = {width: $width, color: $unseen}

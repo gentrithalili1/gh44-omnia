@@ -32,8 +32,9 @@
 #   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
 #            tab) gets a slot there: a gh44-desk pane showing its clean view (`omnia-pane term`
 #            gives it its terminal).
-# A slot (block id omnia-slot:<address>, also what `omnia-pane clean` leaves) counts as that sub
-# agent's pane; a slot whose sub agent ended goes.
+# A slot (a gh44-desk block with props.slot: omnia-slot:<address>, or what `omnia-pane clean` leaves
+# in the terminal's place, its block id kept) counts as that sub agent's pane; a slot whose sub
+# agent ended goes.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -53,7 +54,8 @@ MIN_ROW_PX=100
 # it and gives the same document. Herdr counts a missing weight as 1.
 LAYOUT_JQ='
 def slot_prefix: "omnia-slot:";
-def is_slot: (.id? // "") | type == "string" and startswith(slot_prefix);
+def is_slot: ((.id? // "") | type == "string" and startswith(slot_prefix))
+  or (.type? == "block" and .content.mod? == "gh44-desk" and .content.props.slot? == true);
 # The terminal a block shows: its own, or the one a slot stands for.
 def term: .content.terminal? // (if is_slot then .content.props.member? // null else null end);
 def is_kid: term as $t | $t != null and ($kids | index($t)) != null;

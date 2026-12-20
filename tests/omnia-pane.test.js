@@ -66,6 +66,22 @@ test("omnia-pane term: the slot shows its terminal again, labels and keep after 
   assert.deepEqual(h.calls(), ["doc.set", "label t2 herdr.space=s1 herdr.tab=tb1", "keep t2"]);
 });
 
+test("round 8: omnia-pane clean and term keep an adopted pane's block id, so its pane keeps the keyboard", () => {
+  const adopted = { id: "adopt:p:t2", type: "block", content: { terminal: "t2" }, size: { weight: 2 } };
+  const h = setup({ tabs: [{ id: "tb1", root: { id: "r", type: "row", children: [term("t1"), adopted] } }] });
+  assert.equal(h.run(["clean", "t2"]).status, 0);
+  assert.deepEqual(h.tabs()[0].root.children[1], { ...slot("t2", { size: { weight: 2 } }), id: "adopt:p:t2" });
+  // That slot is the member's: Clean again does nothing, Terminal brings the terminal back in it.
+  assert.equal(h.run(["clean", "t2"]).status, 0);
+  assert.equal(h.calls().filter((c) => c === "doc.set").length, 1);
+  assert.equal(h.run(["term", "t2"]).status, 0);
+  assert.deepEqual(h.tabs()[0].root.children[1], adopted);
+  // The needs outline knows it as t2's.
+  h.run(["clean", "t2"]);
+  h.run(["outline", "#d4b25e", "t2"]);
+  assert.deepEqual(h.tabs()[0].root.children[1].border, { width: 1, color: "#d4b25e" });
+});
+
 test("omnia-pane term: a terminal with a pane in another tab moves into the slot, relabelled first", () => {
   const h = setup({ tabs: [
     { id: "tb1", root: { id: "r", type: "row", children: [term("t1"), slot("t2")] } },

@@ -37,16 +37,25 @@ export const getHeadFit = (width) => {
 };
 
 export const SLOT_PREFIX = "omnia-slot:";
+// Herdr's id for the block of a terminal it adopted, adopt:p:<terminal>. omnia-pane clean keeps it
+// for the slot, so the pane keeps the keyboard across Terminal / Clean (round 8).
+export const ADOPT_PREFIX = "adopt:p:";
 // The links band between a lead and its sub agents' row (omnia-row --links): omnia-links:<lead>.
 export const LINKS_PREFIX = "omnia-links:";
 // The mod a slot pane runs (gh44-omnia/bin/omnia-pane writes it).
 const SLOT_MOD = "gh44-desk";
 
+// The ids a member's slot can have: omnia-slot:<member>, or its terminal's adopted block id.
+/** @param {string} member @returns {string[]} */
+export const getSlotPaneIds = (member) => [`${SLOT_PREFIX}${member}`, `${ADOPT_PREFIX}${member}`];
+
 // The member a slot stands for, or null for any other pane.
 /** @param {HeadPane} pane @returns {string | null} */
-export const getSlotMember = (pane) => (pane.terminal === null && pane.mod === SLOT_MOD && pane.pane.startsWith(SLOT_PREFIX)
-  ? pane.pane.slice(SLOT_PREFIX.length) || null
-  : null);
+export const getSlotMember = (pane) => {
+  if (pane.terminal !== null || pane.mod !== SLOT_MOD) return null;
+  const prefix = [SLOT_PREFIX, ADOPT_PREFIX].find((p) => pane.pane.startsWith(p));
+  return prefix ? pane.pane.slice(prefix.length) || null : null;
+};
 
 // The terminal a pane shows or stands for: its own, or its slot's member.
 /** @param {HeadPane} pane @returns {string | null} */
@@ -57,8 +66,8 @@ export const getPaneAddress = (pane) => pane.terminal ?? getSlotMember(pane);
 /** @param {{ panes: { pane: string }[], member: { id: string, pane: string | null } }} params @returns {string | null} */
 export const getMemberPane = ({ panes, member }) => {
   if (member.pane && panes.some((p) => p.pane === member.pane)) return member.pane;
-  const slot = `${SLOT_PREFIX}${member.id}`;
-  return panes.some((p) => p.pane === slot) ? slot : null;
+  const ids = getSlotPaneIds(member.id);
+  return panes.find((p) => ids.includes(p.pane))?.pane ?? null;
 };
 
 // The member a live pane holds: its slot's, by its pane id, else by its terminal (a sub-agent given a

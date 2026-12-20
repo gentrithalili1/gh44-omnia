@@ -5,7 +5,6 @@
 import { checking, terminals, panes } from "herdr";
 import { getPaneMember, getDemoPaneMember, getPaneAddress, getSlotMember, getMemberPane } from "../model/paneHead.js";
 import { getActiveTab } from "../model/tabs.js";
-import { getSlotPaneId } from "../model/cleanPane.js";
 import { getMember } from "../model/world.js";
 import { isDemo } from "./live.js";
 import { readTabs } from "./tabs.js";
@@ -45,4 +44,4 @@ export const readMemberPane = ({ member }) => getMemberPane({ panes: /** @type {
 // Does the member show through its slot (Clean, its terminal with no pane)? agent.focus would give
 // its terminal a pane again, beside the slot: the agent twice (round 8 item 3).
 /** @param {{ member: { id: string } }} params @returns {boolean} */
-export const isMemberInSlot = ({ member }) => (panes() ?? []).some((p) => p.pane === getSlotPaneId(member.id));
+export const isMemberInSlot = ({ member }) => (panes() ?? []).some((p) => getSlotMember(p) === member.id);

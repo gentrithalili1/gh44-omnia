@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getPaneModeStep, getSwitchedPane, getSlotPaneId, withSlotAgents } from "../gh44-omnia/mods/gh44-desk/model/cleanPane.js";
+import { getPaneModeStep, getSwitchedPane, withSlotAgents } from "../gh44-omnia/mods/gh44-desk/model/cleanPane.js";
 import { getPaneAddress, getPaneMember, getMemberPane } from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
 import { getDeskWorld, getMember } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -22,9 +22,20 @@ test("round 8: after the write, the member shows through its slot (Clean) or its
   const before = [term("p1", "t1"), term("p2", "t2")];
   assert.equal(getSwitchedPane({ panes: before, kind: "clean", member: "t2" }), null);
   const inClean = [term("p1", "t1"), slot("t2")];
-  assert.equal(getSwitchedPane({ panes: inClean, kind: "clean", member: "t2" })?.pane, getSlotPaneId("t2"));
+  assert.equal(getSwitchedPane({ panes: inClean, kind: "clean", member: "t2" })?.pane, "omnia-slot:t2");
   assert.equal(getSwitchedPane({ panes: inClean, kind: "term", member: "t2" }), null);
   assert.equal(getSwitchedPane({ panes: [term("p1", "t1"), term("adopt:p:t2", "t2")], kind: "term", member: "t2" })?.pane, "adopt:p:t2");
+});
+
+test("round 8: a slot that kept its terminal's adopted block id is the member's slot too", () => {
+  const kept = { pane: "adopt:p:t2", terminal: null, tab: "tb1", mod: "gh44-desk", zoomed: false };
+  assert.equal(getPaneAddress(kept), "t2");
+  assert.deepEqual(getPaneModeStep({ pane: kept, memberOfTerminal: isMember }), { kind: "term", member: "t2", isZoomed: false });
+  assert.equal(getSwitchedPane({ panes: [term("p1", "t1"), kept], kind: "clean", member: "t2" }), kept);
+  assert.equal(getMemberPane({ panes: [kept], member: { id: "t2", pane: null } }), "adopt:p:t2");
+  // The same id holding the terminal is its terminal pane, not a slot.
+  assert.deepEqual(getPaneModeStep({ pane: term("adopt:p:t2", "t2"), memberOfTerminal: isMember }), { kind: "clean", member: "t2", isZoomed: false });
+  assert.deepEqual(withSlotAgents({ agents: [], panes: [kept], last: { t2: { address: "t2", pane: "adopt:p:t2", tab: "tb1" } } }), [{ address: "t2", pane: null, tab: "tb1", focused: false }]);
 });
 
 test("a slot stands for its member: its address, its member, the member's pane", () => {

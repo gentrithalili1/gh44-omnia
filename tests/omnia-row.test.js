@@ -171,6 +171,19 @@ test("omnia-row keeps a live child's slot where it is, without --slots, and drop
   assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
 });
 
+test("round 8: omnia-row counts a slot that kept its terminal's block id (omnia-pane clean) as that child's pane", () => {
+  const kept = { ...slot("t2"), id: "adopt:p:t2" };
+  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), kept, block({ terminal: "t3" })] };
+  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
+  assert.equal(runRow({ home, args: ["--slots", "t1"] }).status, 0);
+  const ids = [];
+  const walk = (n) => { if (n.type === "block") ids.push(n.id); (n.children ?? []).forEach(walk); };
+  walk(readRoot(docFile));
+  // No second slot for t2: its kept one is in the row.
+  assert.ok(ids.includes("adopt:p:t2"));
+  assert.ok(!ids.includes("omnia-slot:t2"));
+});
+
 test("omnia-row --gap spaces the lead group, --links puts the links band between the lead and the row; a run without them keeps both", () => {
   const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), block({ terminal: "t2" }), block({ terminal: "t3" })] };
   const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });

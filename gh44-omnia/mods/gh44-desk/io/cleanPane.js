@@ -3,7 +3,8 @@
 // Terminal: `omnia-pane term <member>` writes the terminal's block back. Once Herdr lists the pane
 // that shows the member now, it takes the keyboard, and full screen if the pane before had it.
 import { run, panes, focused } from "herdr";
-import { getPaneModeStep, getSwitchedPane, getSlotPaneId } from "../model/cleanPane.js";
+import { getPaneModeStep, getSwitchedPane } from "../model/cleanPane.js";
+import { getSlotMember } from "../model/paneHead.js";
 import { MODE } from "../model/clean.js";
 import { runOmnia } from "./omnia.js";
 import { writeStore } from "./shared.js";
@@ -67,6 +68,6 @@ export const togglePaneMode = ({ memberOfTerminal, cx }) => {
 // the member has no slot (the stage's clean view: the caller switches its mode instead).
 /** @param {{ member: string, cx: any }} params @returns {Promise<OmniaOutcome> | null} */
 export const leaveMemberSlot = ({ member, cx }) => {
-  const slot = readPanes().find((p) => p.pane === getSlotPaneId(member));
+  const slot = readPanes().find((p) => getSlotMember(p) === member);
   return slot ? switchPaneMode({ kind: "term", member, isZoomed: slot.zoomed === true, cx }) : null;
 };

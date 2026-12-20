@@ -3,6 +3,7 @@
 // children's tiles to it, and a hovered owner (omnia.desk.hl) lit on its tile or island. Slice 3.5:
 // 2 · clean-view's tile waits on a permission with Allow once and Deny, and after each answer.
 // Slice 3.6: the comp's two plain terminals open as shell tabs after Omnia redesign's.
+// Slice 7.1: morph-slow plays the next morphs slower for render checks.
 import { openTeam, openShell } from "../model/tabs.js";
 import { pushToast } from "../model/toasts.js";
 import { getStoreDefault } from "../store.js";
@@ -73,6 +74,9 @@ const shellTab = ({ term, isRightOpen, ...tools }) => {
 };
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
+// How much slower morph-slow plays the morph (5.2s for the 260ms flight).
+const MORPH_SLOW_FACTOR = 20;
+
 export const CANVAS_SCENES = {
   "shell-tab": (tools) => shellTab({ ...tools, term: "t80", isRightOpen: true }),
   "shell-tab-light": (tools) => shellTab({ ...tools, term: "t80", isRightOpen: true }),
@@ -92,4 +96,7 @@ export const CANVAS_SCENES = {
   "tile-permission-column-light": tilePermissionColumn,
   "tile-permission-allowed": (tools) => tileAnswered({ ...tools, choice: "once" }),
   "tile-permission-denied": (tools) => tileAnswered({ ...tools, choice: "deny" }),
+  // Slice 7.1: the next morphs play 20 times slower for a minute, so a shot catches the ghost
+  // mid-flight. Run it after a scene: --do gh44-desk.scene:morph-slow --do gh44-desk.stage:t43.
+  "morph-slow": ({ writeStore }) => writeStore({ name: "morphSlow", value: { factor: MORPH_SLOW_FACTOR, at: Date.now() } }),
 };

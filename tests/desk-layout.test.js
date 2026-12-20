@@ -346,3 +346,68 @@ test("nesting depth: Stage and Focus fit a host argument, Grid needs the file wr
   assert.ok(depth(null) <= HOST_ARG_MAX_DEPTH);
   assert.ok(depth(tab({ layout: "grid" })) > HOST_ARG_MAX_DEPTH);
 });
+
+import { getRegionBoxes } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
+
+test("region boxes lay the Desk layout out over the window: side, tab row, canvas, right, status", () => {
+  const canvas = getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: true });
+  const layout = replaceCanvas({ layout: LAYOUT, canvas, isRightOpen: true });
+  const boxes = getRegionBoxes({ layout, width: 1440, height: 922 });
+  assert.deepEqual(boxes.side, { x: 0, y: 0, width: 272, height: 922 });
+  // The side stack shows the sidebar, not the rail.
+  assert.ok(boxes.sidebar);
+  assert.equal(boxes.rail, undefined);
+  // 1px divider after the side; the desk row pads 8px left and right.
+  assert.deepEqual(boxes.tabrow, { x: 273, y: 0, width: 1167, height: 40 });
+  assert.deepEqual(boxes.status, { x: 273, y: 894, width: 1167, height: 28 });
+  assert.deepEqual(boxes.desk, { x: 273, y: 40, width: 1167, height: 854 });
+  assert.equal(boxes.canvas.x, 281);
+  assert.equal(boxes.right.width, 344);
+  // Canvas, gap 8 plus the row's 1px divider, right island, 8px padding.
+  assert.equal(boxes.canvas.width + 9 + boxes.right.width, 1167 - 16);
+  // The stage over the 120px tiles strip; the hidden empty desk has no box.
+  assert.equal(boxes.tiles.height, TILES_STRIP_PX);
+  assert.equal(boxes["stage-isl"].height + TILES_STRIP_PX, 854);
+  assert.equal(boxes.empty, undefined);
+  // Inside the stage island's 1px border: the head, then the body showing the terminal.
+  assert.deepEqual(boxes.stagehead, { x: 282, y: 41, width: boxes.canvas.width - 2, height: 40 });
+  assert.ok(boxes.term);
+  assert.equal(boxes.clean, undefined);
+});
+
+test("region boxes: the right island closed puts the tiles column beside the stage, Grid gives each island a box", () => {
+  const closed = replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab({ focus: "t2" }), team, isRightOpen: false }), isRightOpen: false });
+  const a = getRegionBoxes({ layout: closed, width: 1440, height: 922 });
+  assert.equal(a.right, undefined);
+  assert.equal(a.tiles.width, TILES_COLUMN_PX);
+  assert.equal(a["stage-isl"].x + a["stage-isl"].width, a.tiles.x);
+  const grid = replaceCanvas({ layout: LAYOUT, canvas: getCanvasTree({ tab: tab({ layout: "grid" }), team, isRightOpen: true }), isRightOpen: true });
+  const b = getRegionBoxes({ layout: grid, width: 1440, height: 922 });
+  assert.equal(b["stage-isl"], undefined);
+  const [g1, g2, g3] = ["t1", "t2", "t3"].map((id) => b[getGridIslandId(id)]);
+  // Two columns beside the right island: t1 and t2 side by side, t3 under t1 at the column width.
+  assert.equal(g1.y, g2.y);
+  assert.equal(g2.x, g1.x + g1.width + 8);
+  assert.equal(g3.x, g1.x);
+  assert.equal(g3.width, g1.width);
+  assert.equal(g3.y, g1.y + g1.height + 8);
+});
+
+test("region boxes read padding as one number or [vertical, horizontal] and weights as shares", () => {
+  const boxes = getRegionBoxes({
+    layout: { id: "r", type: "row", padding: 10, gap: 4, children: [
+      { id: "a", type: "block", size: { px: 100 } },
+      { id: "b", type: "column", size: { weight: 1 }, padding: [2, 6], children: [{ id: "b1", type: "block" }] },
+      { id: "c", type: "block", size: { weight: 3 } },
+      { id: "d", type: "block", hidden: true },
+    ] },
+    width: 528,
+    height: 120,
+  });
+  assert.deepEqual(boxes.a, { x: 10, y: 10, width: 100, height: 100 });
+  // 528 - 20 padding - 100 - 2 gaps of 4 = 400, shared 1:3.
+  assert.deepEqual(boxes.b, { x: 114, y: 10, width: 100, height: 100 });
+  assert.deepEqual(boxes.b1, { x: 120, y: 12, width: 88, height: 96 });
+  assert.deepEqual(boxes.c, { x: 218, y: 10, width: 300, height: 100 });
+  assert.equal(boxes.d, undefined);
+});

@@ -449,3 +449,49 @@ export const isRightShown = (layout) => {
   const right = findNode(layout, NODE.right);
   return Boolean(right) && right.hidden !== true;
 };
+
+// Where each shown node of a layout sits in a window of `width` × `height` layout units (window
+// points / zoom), by id, as Herdr lays it out (spike 0.3 change 15; slice 7.1's morph): rows and
+// columns put fixed px children first and share the rest by weight (no size counts as weight 1),
+// with `gap` plus a divider's width between children; `padding` (px or [vertical, horizontal])
+// and a border's width inset the children; a stack shows its active child (else its first).
+// Hidden nodes and a stack's other children get no box. Floating blocks are left out.
+/** @param {{ layout: any, width: number, height: number }} params @returns {Record<string, import("./motion.js").Box>} */
+export const getRegionBoxes = ({ layout, width, height }) => {
+  /** @type {Record<string, import("./motion.js").Box>} */
+  const boxes = {};
+  /** @param {any} node @param {import("./motion.js").Box} box */
+  const place = (node, box) => {
+    if (!node || typeof node !== "object" || node.hidden === true) return;
+    if (typeof node.id === "string") boxes[node.id] = box;
+    const border = Number(node.border?.width ?? 0) || 0;
+    const [padV, padH] = Array.isArray(node.padding) ? node.padding.map(Number) : [Number(node.padding ?? 0) || 0, Number(node.padding ?? 0) || 0];
+    const inner = {
+      x: box.x + border + padH,
+      y: box.y + border + padV,
+      width: Math.max(0, box.width - 2 * (border + padH)),
+      height: Math.max(0, box.height - 2 * (border + padV)),
+    };
+    const children = (Array.isArray(node.children) ? node.children : []).filter((c) => c && typeof c === "object" && c.hidden !== true);
+    if (node.type === "stack") {
+      place(children.find((c) => c.id === node.active) ?? children[0], inner);
+      return;
+    }
+    if (node.type !== "row" && node.type !== "column") return;
+    const isRow = node.type === "row";
+    const spacing = (Number(node.gap ?? 0) || 0) + (Number(node.divider?.width ?? 0) || 0);
+    const fixed = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? Number(c.size.px) : 0), 0);
+    const weights = children.reduce((sum, c) => sum + (c.size?.px !== undefined ? 0 : Number(c.size?.weight ?? 1)), 0);
+    const free = Math.max(0, (isRow ? inner.width : inner.height) - fixed - spacing * Math.max(0, children.length - 1));
+    let at = isRow ? inner.x : inner.y;
+    for (const child of children) {
+      const size = child.size?.px !== undefined ? Number(child.size.px) : weights > 0 ? (free * Number(child.size?.weight ?? 1)) / weights : 0;
+      place(child, isRow
+        ? { x: at, y: inner.y, width: size, height: inner.height }
+        : { x: inner.x, y: at, width: inner.width, height: size });
+      at += size + spacing;
+    }
+  };
+  place(layout, { x: 0, y: 0, width, height });
+  return boxes;
+};

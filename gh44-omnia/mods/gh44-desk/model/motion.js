@@ -33,3 +33,33 @@ export const getMotion = ({ isReduced = false } = {}) => (isReduced
 // means on; a missing key (exit 1) or anything else means off.
 /** @param {{ code?: number | null, stdout?: string | null }} result */
 export const isReducedMotionOutput = (result) => (result?.code ?? 0) === 0 && String(result?.stdout ?? "").trim() === "1";
+
+// Boxes for the morph (slice 7.1, A10): {x, y, width, height} in layout units.
+/** @typedef {{ x: number, y: number, width: number, height: number }} Box */
+
+// GPUI's ease-out as a curve, close enough to say where a ghost is mid-flight (the comp's
+// cubic-bezier(0.2, 0, 0, 1) maps to ease-out, spike 0.3).
+/** @param {number} t */
+export const getEaseOut = (t) => {
+  const clamped = Math.min(1, Math.max(0, t));
+  return 1 - (1 - clamped) ** 3;
+};
+
+// The box `t` of the way from `from` to `to` (0 is from, 1 is to; outside 0..1 is clamped).
+/** @param {{ from: Box, to: Box, t: number }} params @returns {Box} */
+export const lerpBox = ({ from, to, t }) => {
+  const k = Math.min(1, Math.max(0, t));
+  /** @param {number} a @param {number} b */
+  const mix = (a, b) => a + (b - a) * k;
+  return { x: mix(from.x, to.x), y: mix(from.y, to.y), width: mix(from.width, to.width), height: mix(from.height, to.height) };
+};
+
+// Where a ghost is `elapsed` ms into an ease-out flight of `duration` ms.
+/** @param {{ from: Box, to: Box, elapsed: number, duration: number }} params @returns {Box} */
+export const getFlightBox = ({ from, to, elapsed, duration }) => (duration > 0
+  ? lerpBox({ from, to, t: getEaseOut(elapsed / duration) })
+  : { ...to });
+
+// Two boxes count as the same within half a pixel (layout widths are fractions).
+/** @param {Box} a @param {Box} b */
+export const isSameBox = (a, b) => ["x", "y", "width", "height"].every((k) => Math.abs(/** @type {any} */ (a)[k] - /** @type {any} */ (b)[k]) < 0.5);

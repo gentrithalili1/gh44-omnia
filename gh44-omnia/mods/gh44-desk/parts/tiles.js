@@ -17,7 +17,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, checking } from "herdr";
 import { tag, trackHover, isHovered, ringLayer, button } from "../ui/kit.js";
 import { glyph } from "../ui/glyphs.js";
-import { fadeIn } from "../ui/motion.js";
+import { fadeIn, enter, isEntered } from "../ui/motion.js";
 import { emptyState } from "./stub.js";
 import { getTileMembers, getTileNote, getTileLineLimit, getTailLines, getSessionLines, getGuideSegments, GUIDE_BAND } from "../model/tiles.js";
 import { getTileOrientation, getCanvasShape } from "../model/deskLayout.js";
@@ -252,14 +252,29 @@ export const render = ({ view, ui }) => {
   const band = team?.isLinked && members.length > 0
     ? guideBand({ ui, count: members.length, orientation, hlIndex: members.findIndex((m) => m.id === hl) })
     : null;
+  const isIn = followOrientation({ view, ui, orientation });
   if (orientation === "strip") {
     return v_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pt(tokens.size.gap))
       .when(band !== null, (el) => el.child(band))
-      .child(div().id("tiles-strip").flex().flex_row().flex_1().min_h(0).w_full().gap(tokens.size.gap).children(tiles));
+      .child(fadeIn(div().id("tiles-strip").flex().flex_row().flex_1().min_h(0).w_full().gap(tokens.size.gap).children(tiles), { isIn, motion: ui.motion, ms: ui.motion.base }));
   }
   return h_flex().id("tiles").size_full().bg(c.chrome).when(band === null, (el) => el.pl(tokens.size.gap))
     .when(band !== null, (el) => el.child(band))
-    .child(div().id("tiles-column").flex().flex_col().flex_1().min_w(0).h_full().gap(tokens.size.gap).children(tiles));
+    .child(fadeIn(div().id("tiles-column").flex().flex_col().flex_1().min_w(0).h_full().gap(tokens.size.gap).children(tiles), { isIn, motion: ui.motion, ms: ui.motion.base }));
+};
+
+// Slice 7.1 (A9 fallback, 06 change 11): the right island opens and closes at once, so the tiles
+// that move between the strip and the column fade in over motion.base, as the comp's grid columns
+// settle in 180ms. Returns whether the tiles show at full opacity.
+const ORIENT_KEY = "tiles-orientation";
+/** @param {{ view: any, ui: Ui, orientation: "strip" | "column" }} params */
+const followOrientation = ({ view, ui, orientation }) => {
+  if (checking()) return true;
+  if (view.tilesOrientation !== undefined && view.tilesOrientation !== orientation && view.asyncCx) {
+    enter({ stages: view.stages, key: ORIENT_KEY, cx: view.asyncCx, motion: ui.motion });
+  }
+  view.tilesOrientation = orientation;
+  return !(ORIENT_KEY in view.stages) || isEntered({ stages: view.stages, key: ORIENT_KEY });
 };
 
 // Live tiles read their members' screens now and every 2s (io/tails.js).

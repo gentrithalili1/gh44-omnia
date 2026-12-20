@@ -9,11 +9,14 @@
 // then blank shells, then the content again. The canvas now switches at once, as stock Herdr does.
 import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas } from "../io/canvas.js";
+import { followFocus } from "../io/follow.js";
 
 /** @param {{ view: any }} params */
 export const followStore = ({ view }) => {
   const cx = view.asyncCx;
   if (checking() || !cx) return;
+  // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
+  followFocus({ view });
   const wish = readCanvasWish();
   const key = getWishKey(wish);
   if (view.canvasWish === key) return;

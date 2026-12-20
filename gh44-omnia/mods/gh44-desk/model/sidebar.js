@@ -93,7 +93,8 @@ export const SIDEBAR_COPY = {
  * @typedef {{ id: string, name: string, space: string | null, ago: string, session?: string, count?: number }} ClosedRow
  * @typedef {{ branch: string, isCurrent: boolean }} Worktree
  * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
- * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean }} SpaceGit
+ * top: its checkout's folder (git rev-parse --show-toplevel).
+ * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean, top?: string | null }} SpaceGit
  * @typedef {{ kind: string, root?: string | null, focus?: string | null, term?: string | null, diff?: unknown } | null} ActiveTab
  */
 
@@ -327,8 +328,8 @@ const groupRow = ({ space, name, hue, members, count, foldKey, fold, hasUrgent, 
 /** @param {{ on: string | null, text: string }} params @returns {{ repo: string | null, isLinked: boolean }} */
 export const getRepoPlace = ({ on, text }) => {
   const [common, top] = text.split("\n").map((l) => l.trim());
-  if (!common || !top) return { repo: null, isLinked: false };
-  return { repo: JSON.stringify([on, common]), isLinked: common !== `${top}/.git` };
+  if (!common || !top) return { repo: null, isLinked: false, top: null };
+  return { repo: JSON.stringify([on, common]), isLinked: common !== `${top}/.git`, top };
 };
 
 // Round 5 (r5-tree-original-omnia.png): a worktree's space nests under its checkout's space, as
@@ -752,9 +753,38 @@ export const getShownCount = ({ count, isOpen }) => (count === null || count ===
 // The tree for the chosen layout: a search while one is typed or filtered, else Merged, or
 // Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
 /** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
-export const getSidebarTree = ({ side = SIDE.sections, search = null, ...input }) => {
+export const getSidebarTree = ({ side = SIDE.sections, search = null, ...rest }) => {
+  const input = withSharedFolders(rest);
   if (search && isSearching(search)) return withTreeGuides(getSearchTree({ ...input, side, search }));
   return withTreeGuides(isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
+};
+
+// Round 8: spaces open on one worktree folder (a second space opened there) show as one: the first
+// in Herdr's order keeps its rows, and the others' agents and terminals join it, never two rows with
+// the same name.
+/** @template {SectionsInput} T @param {T} input @returns {T} */
+export const withSharedFolders = (input) => {
+  const { world, git = {}, terminals = [] } = input;
+  /** @type {Map<string, string>} */
+  const firstAt = new Map();
+  /** @type {Map<string, string>} */
+  const alias = new Map();
+  for (const s of world.spaces) {
+    const g = git[s.id];
+    if (!g?.isLinked || !g.top) continue;
+    const key = JSON.stringify([s.machine, g.top]);
+    const first = firstAt.get(key);
+    if (first) alias.set(s.id, first);
+    else firstAt.set(key, s.id);
+  }
+  if (alias.size === 0) return input;
+  /** @template {{ space: string | null }} R @param {R} r @returns {R} */
+  const moved = (r) => (r.space && alias.has(r.space) ? { ...r, space: alias.get(r.space) ?? r.space } : r);
+  return {
+    ...input,
+    world: { ...world, spaces: world.spaces.filter((s) => !alias.has(s.id)), members: world.members.map(moved) },
+    terminals: terminals.map(moved),
+  };
 };
 
 // Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else

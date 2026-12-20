@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSidebarTree, getDeskTerminals, getSpaceParents, getRepoPlace, getMissingMains, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getSpaceParents, getRepoPlace, getMissingMains, withSharedFolders, SIDE, LENS, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { withDemoStarts } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { withTreeGuides, TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
-import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
+import { getDeskWorld, isProbeSpace } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 
@@ -142,9 +142,9 @@ const wtTree = ({ side = SIDE.merged, fold = { ...getStoreDefault("fold"), [FOLD
 };
 
 test("worktree spaces: git's repo and linked flag name a worktree's checkout space, on the same machine", () => {
-  assert.deepEqual(getRepoPlace({ on: null, text: "/r/app/.git\n/r/app\n" }), { repo: JSON.stringify([null, "/r/app/.git"]), isLinked: false });
-  assert.deepEqual(getRepoPlace({ on: "mini", text: "/r/app/.git\n/w/app/feat\n" }), { repo: JSON.stringify(["mini", "/r/app/.git"]), isLinked: true });
-  assert.deepEqual(getRepoPlace({ on: null, text: "" }), { repo: null, isLinked: false });
+  assert.deepEqual(getRepoPlace({ on: null, text: "/r/app/.git\n/r/app\n" }), { repo: JSON.stringify([null, "/r/app/.git"]), isLinked: false, top: "/r/app" });
+  assert.deepEqual(getRepoPlace({ on: "mini", text: "/r/app/.git\n/w/app/feat\n" }), { repo: JSON.stringify(["mini", "/r/app/.git"]), isLinked: true, top: "/w/app/feat" });
+  assert.deepEqual(getRepoPlace({ on: null, text: "" }), { repo: null, isLinked: false, top: null });
   const repo = JSON.stringify([null, "/r/app/.git"]);
   const spaces = [{ id: "main" }, { id: "feat" }, { id: "lone" }, { id: "other" }];
   const git = {
@@ -193,6 +193,32 @@ test("worktree spaces nest: space > worktree (branch, count) > lead > children, 
   const folded = wtTree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace(WT.id)]: true } });
   assert.equal(byKey(folded, "ag-t90"), undefined);
   assert.ok(byKey(folded, "ag-t41"));
+});
+
+test("round 8: two spaces on one worktree folder show as one row, with the agents and terminals of both", () => {
+  const repo = JSON.stringify([null, "/r/app/.git"]);
+  const sp = (id) => ({ id, name: "omnia-v2", branch: null, machine: "local", hue: "#000", index: 0 });
+  const world = { spaces: [sp("main"), sp("wt"), sp("again"), sp("elsewhere")], members: [{ id: "t1", space: "wt" }, { id: "t2", space: "again" }, { id: "t3", space: null }], now: NOW };
+  const git = {
+    main: { repo, isLinked: false, top: "/r/app" }, wt: { repo, isLinked: true, top: "/w/omnia-v2" },
+    again: { repo, isLinked: true, top: "/w/omnia-v2" }, elsewhere: { repo, isLinked: true, top: "/w/other" },
+  };
+  const out = withSharedFolders({ world: /** @type {any} */ (world), git, terminals: /** @type {any} */ ([{ id: "z", space: "again" }]) });
+  assert.deepEqual(out.world.spaces.map((s) => s.id), ["main", "wt", "elsewhere"]);
+  assert.deepEqual(out.world.members.map((m) => m.space), ["wt", "wt", null]);
+  assert.deepEqual(out.terminals.map((t) => t.space), ["wt"]);
+  // Main checkouts are never folded: two spaces at home or on one repo stay apart.
+  const same = { world: /** @type {any} */ (world), git: { main: git.main, wt: { ...git.main } } };
+  assert.equal(withSharedFolders(same), same);
+});
+
+test("round 8: the render checks' scratch spaces stay out of the live sidebar: desk-shot by name, or only probes in it", () => {
+  const panes = [{ tab: "a", terminal: "t1", app: "probe" }, { tab: "b", terminal: "t2", app: "claude-code" }, { tab: "b", terminal: "t3", app: "probe" }, { tab: "c", terminal: null, app: null }];
+  assert.equal(isProbeSpace({ space: { name: "omnia-v2", tabs: [{ id: "a" }] }, panes }), true);
+  assert.equal(isProbeSpace({ space: { name: "omnia-v2", tabs: [{ id: "b" }] }, panes }), false);
+  assert.equal(isProbeSpace({ space: { name: "desk-shot", tabs: [] }, panes }), true);
+  assert.equal(isProbeSpace({ space: { name: "desk-shot-r4side", tabs: [] }, panes }), true);
+  assert.equal(isProbeSpace({ space: { name: "desk-shotgun", tabs: [{ id: "c" }] }, panes }), false);
 });
 
 test("round 7 item 5: a worktree whose main checkout has no space asks for it, once a repo; a bare repo's does not", () => {

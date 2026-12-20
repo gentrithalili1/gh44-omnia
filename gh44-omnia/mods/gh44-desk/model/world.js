@@ -43,6 +43,17 @@ const PROBE_APP = "probe";
 export const isProbeTerminal = (t) => t?.app === PROBE_APP || t?.agent === PROBE_APP
   || t?.report?.app === PROBE_APP || t?.report?.agent === PROBE_APP || t?.program?.agent === PROBE_APP;
 
+// The render checks' scratch spaces: named desk-shot (desk-shot-<home> for a second scratch home),
+// or holding only probe agents. Live Desk never lists them (round 8).
+const PROBE_SPACE = /^desk-shot(-|$)/;
+/** @param {{ space: { name: string, tabs?: { id: string }[] }, panes: { tab: string, terminal: string | null, app?: string | null }[] }} params */
+export const isProbeSpace = ({ space, panes }) => {
+  if (PROBE_SPACE.test(space.name)) return true;
+  const tabs = new Set((space.tabs ?? []).map((t) => t.id));
+  const own = panes.filter((p) => tabs.has(p.tab) && p.terminal);
+  return own.length > 0 && own.every(isProbeTerminal);
+};
+
 // An agent: its program reports a status to hc, or Herdr knows it as one, or Omnia started it.
 /** @param {LiveTerminal} t */
 export const isAgentTerminal = (t) => Boolean(t.report) || Boolean(t.program?.agent) || Boolean(t.labels?.[REVIVE_AGENT_LABEL]);

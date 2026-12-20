@@ -2,7 +2,7 @@
 // (omnia.desk.demo). Every part reads it here; mods re-render when terminals, agents, spaces or
 // shared() change, so nothing polls. Thin: the model is in model/world.js.
 import { terminals, agents, spaces, panes, shared, checking } from "herdr";
-import { getDeskWorld, isProbeTerminal } from "../model/world.js";
+import { getDeskWorld, isProbeTerminal, isProbeSpace } from "../model/world.js";
 import { getDemoInput } from "../model/demo.js";
 import { withDemoStarts } from "../model/newWork.js";
 import { withDemoAnswers, withDemoAsks } from "../model/permission.js";
@@ -40,12 +40,14 @@ const buildInput = () => {
     // Slice 2.9: drags move demo agents through labels, as live.
     return withDemoDrop({ input: viewed, demo: readStore("dropDemo") });
   }
+  const livePanes = /** @type {any[]} */ (panes() ?? []);
   return {
-    // Probe agents of the render checks stay out of the live sidebar (round 6).
+    // Probe agents of the render checks stay out of the live sidebar (round 6), and so do their
+    // scratch spaces (round 8).
     terminals: /** @type {any} */ ((terminals() ?? []).filter((t) => !isProbeTerminal(t))),
     agents: /** @type {any} */ ((agents() ?? []).filter((a) => !isProbeTerminal(a))),
-    spaces: /** @type {any} */ (spaces() ?? []),
-    panes: /** @type {any} */ (panes() ?? []),
+    spaces: /** @type {any} */ ((spaces() ?? []).filter((s) => !isProbeSpace({ space: s, panes: livePanes }))),
+    panes: /** @type {any} */ (livePanes),
     spaceColors: /** @type {Record<string, string> | null} */ (shared(SPACE_COLORS_KEY) ?? null),
     quiet: /** @type {string[]} */ (readStore("quiet")),
     now,

@@ -1,6 +1,8 @@
 // B-only synthetic data, on top of shared/data.js. Shaped like what Omnia stores today:
 // custom views with nested sections (shared("agents.views") → hc doc omnia.views) and
-// membership as omnia.section.<view> labels. Nothing here is real usage data.
+// membership as omnia.section.<view> labels. A section may also hold rules ({ field, op, value },
+// 04-sidebar-ideas V1): teams that match join it on their own, computed and never labelled.
+// Nothing here is real usage data.
 
 window.B_DATA = {
   views: [
@@ -10,7 +12,7 @@ window.B_DATA = {
       sections: [
         { id: "s-omnia", name: "Omnia v2", color: "seafoam", parentId: null },
         { id: "s-review", name: "Reviews", color: "sky", parentId: "s-omnia" },
-        { id: "s-theme", name: "Theme", color: "rose", parentId: null },
+        { id: "s-theme", name: "Theme", color: "rose", parentId: null, rules: [{ field: "space", op: "is", value: "theme" }] },
         { id: "s-chores", name: "Chores", color: "ochre", parentId: null },
       ],
     },
@@ -18,7 +20,7 @@ window.B_DATA = {
 
   // omnia.section.<view> label per root agent (a lead carries its children)
   membership: {
-    week: { t41: "s-omnia", t46: "s-omnia", t62: "s-review", t51: "s-theme", t61: "s-chores", t71: "s-chores" },
+    week: { t41: "s-omnia", t46: "s-omnia", t62: "s-review", t61: "s-chores", t71: "s-chores" },
   },
 
   // Plain terminals: what their screen shows

@@ -491,9 +491,19 @@ Round 2 adds the five recommended items of `04-sidebar-ideas.md`:
 | ★4 | Keyboard tree | `↑` `↓` move, `←` `→` fold and go to the parent, `Home` `End`, `↵` opens, `Space` selects, `⌥↑` `⌥↓` move a team to the section above or below, letters and digits jump by name |
 | ★5 | Multi-select | `⌘`-click and `⇧`-click; a bar above the footer offers Move, Pin, Close; `esc` clears |
 
-Closing, moving, pinning and renaming each show a toast with Undo. Custom view rules (V1, V2) are the next step and not in the comp.
+Closing, moving, pinning and renaming each show a toast with Undo.
 
 - **Custom views.** The view editor sets a name and sections: color (click the dot to cycle), indent and outdent to nest (3 levels), delete (its agents go to Unsorted), add section. Stored in the hc doc `omnia.views` (the comp keeps it in memory).
+- **Faster ways to make a view** (section 2 of `04-sidebar-ideas.md`, plus its gap 7). The editor stays for fine edits; these four make the first step cheaper:
+
+| # | Item | In the comp |
+|---|---|---|
+| V1 | Rules (smart sections) | A section can hold rules as well as dragged teams: `space`, `status` (needs you, blocked, working, idle, done, not seen), `lead`, `machine`, `name contains`. Rules on one field match either; different fields must all hold; a chip's field flips `is` / `is not`. A team joins the first section, top to bottom, where any of its agents matches, and leaves when none does. A team you dragged in stays there. Membership is computed, so it costs no `hc label` writes. Add rules in the editor (funnel button per section) or from a section's `⋯` › Add a rule. A rule section shows a small funnel by its name; "Theme" in This week is one (`space is gh44-theme`) |
+| V2 | Filter tokens, Save as view | Search takes `is:needs`, `space:theme`, `lead:"State tokens"`, `on:mini`, with `-` to exclude. A finished token (space or `↵`) becomes a chip; the funnel in the field picks them from a menu; `⌫` removes the last one. With a filter on, results show "n agents match" and **Save as view**: a view with one section holding those rules, its name field open in the Agents header |
+| V3 | Quick view | A lead's `⋯` › Quick view of this team, or a space header's `⋯` › Quick view of this space. It opens a temporary view under a dashed "Quick view, not saved" bar with Keep and Discard. Switching to another view discards it |
+| V4 | Drop on the Agents header | Dragging a row shows a dashed "+ New view" target on the Agents header. Dropping makes a view with that agent's team in one section and opens its name field in place |
+
+Views made by V2 and V3 hide teams that are in no section, with one quiet "n other teams · Show" line; the editor's "Teams in no section" switches between Hide and Show in Unsorted. V5 (from a multi-selection) is not in the comp.
 - **Drag and drop** follows today's `drop.js`, plus the tab row:
 
 | Drag | Onto | Result |
@@ -587,6 +597,7 @@ The Factory icon tab (later) opens the pipeline in the right island. A ticket th
 | `↑` `↓` `←` `→` `Home` `End` | Move and fold in the sidebar tree; letters jump by name |
 | `F2` / `⇧F10` | Rename the focused agent / its actions |
 | `⌘`-click, `⇧`-click, `Space` | Select several agents |
+| `is:` `space:` `lead:` `on:` in search, `⌫` | Add a filter chip / remove the last one |
 | `1` `2` `3` | Answer a permission prompt in clean mode |
 | `esc` | Closes one layer: menu, peek, rename, selection, diff on stage, dialog |
 

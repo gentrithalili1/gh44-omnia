@@ -31,6 +31,7 @@
     pencil: '<path d="M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z"/>',
     move: '<path d="M2.5 5h8M8 2.5 10.5 5 8 7.5M13.5 11h-8M8 8.5 5.5 11 8 13.5"/>',
     machine: '<rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5"/>',
+    filter: '<path d="M2.5 3.5h11l-4.2 5v4.3l-2.6 1.2V8.5z"/>',
   };
   function ic(name, cls) {
     if (EXTRA[name]) return '<svg class="ico ' + (cls || "") + '" viewBox="0 0 16 16" aria-hidden="true">' + EXTRA[name] + "</svg>";
@@ -66,6 +67,12 @@
     attnOpen: false,
     renaming: null,
     query: "",
+    // Filter tokens in search (gap 7): the same { field, op, value } rules a view section holds
+    tokens: [],
+    // A view whose name is being typed in the Agents header (after Save as view or a drop on it)
+    namingView: null,
+    // Where Discard returns from a quick view (V3)
+    prevLens: "spaces",
     drafts: {},
     views: B.views,
     member: B.membership,
@@ -100,6 +107,89 @@
   function spaceChip(spaceId) {
     const sp = O.space(spaceId);
     return sp ? '<span class="sp-chip" style="--c:var(--gh44-' + sp.color + ')">' + esc(shortSpace(sp)) + "</span>" : "";
+  }
+
+  // ---------- Rules (V1) and filter tokens (gap 7) ----------
+  // A rule is { field, op, value }: field status, space, lead, machine or name; op "is" or "not".
+  // Rules on one field: any "is" may match and every "is not" must hold. Different fields: all hold.
+  // Search tokens are the same objects, so a filter saves as a view section unchanged (V2).
+  const FIELD = { status: "status", space: "space", lead: "lead", machine: "machine", name: "name" };
+  const TOKEN_FIELD = { is: "status", space: "space", lead: "lead", on: "machine" };
+  const FIELD_TOKEN = { status: "is", space: "space", lead: "lead", machine: "on" };
+  const STATUS_VALUES = ["needs", "blocked", "working", "idle", "done", "unseen"];
+  const STATUS_ALIAS = { "needs-you": "needs", "not-seen": "unseen", new: "unseen" };
+  const leadsList = function () { return D.agents.filter(function (a) { return !a.parent && O.children(a.id).length; }); };
+  const machinesList = function () { const out = []; D.spaces.forEach(function (sp) { if (out.indexOf(sp.machine) < 0) out.push(sp.machine); }); return out; };
+  const machineName = function (m) { return m === "local" ? "this computer" : m; };
+  const uid = function (p) { return p + Date.now().toString(36) + S.seq++; };
+
+  function ruleHit(a, r) {
+    switch (r.field) {
+      case "status": return r.value === "unseen" ? !!S.unseen[a.id] : a.state === r.value;
+      case "space": return a.space === r.value;
+      case "lead": return rootOf(a).id === r.value;
+      case "machine": return (O.space(a.space) || {}).machine === r.value;
+      case "name": return !!r.value && O.label(a).toLowerCase().indexOf(r.value.toLowerCase()) >= 0;
+      default: return false;
+    }
+  }
+  function matches(a, rules) {
+    const byField = {};
+    rules.forEach(function (r) { (byField[r.field] = byField[r.field] || []).push(r); });
+    return Object.keys(byField).every(function (f) {
+      const pos = byField[f].filter(function (r) { return r.op !== "not"; });
+      const neg = byField[f].filter(function (r) { return r.op === "not"; });
+      return (!pos.length || pos.some(function (r) { return ruleHit(a, r); })) && neg.every(function (r) { return !ruleHit(a, r); });
+    });
+  }
+  function valueLabel(r) {
+    switch (r.field) {
+      case "status": return r.value === "unseen" ? "not seen" : O.STATE_WORD[r.value].toLowerCase();
+      case "space": return (O.space(r.value) || {}).name || r.value;
+      case "lead": return (O.agent(r.value) || {}).name || "a closed lead";
+      case "machine": return machineName(r.value);
+      default: return "“" + r.value + "”";
+    }
+  }
+  // "space is gh44-theme": menus, tooltips, the editor
+  function ruleText(r) { return FIELD[r.field] + (r.field === "name" ? " contains " : r.op === "not" ? " is not " : " is ") + valueLabel(r); }
+  // "space:theme": the token as you type it
+  function tokenText(r) {
+    let v = r.value;
+    if (r.field === "space") v = shortSpace(O.space(r.value) || { name: r.value });
+    if (r.field === "lead") { v = (O.agent(r.value) || {}).name || r.value; if (/\s/.test(v)) v = '"' + v + '"'; }
+    return (r.op === "not" ? "-" : "") + FIELD_TOKEN[r.field] + ":" + v;
+  }
+  // One typed token to a rule; null when the key or value is unknown (it then stays text)
+  function parseToken(neg, key, raw) {
+    const field = TOKEN_FIELD[key];
+    const v = raw.replace(/^"|"$/g, "").toLowerCase();
+    if (!field || !v) return null;
+    const starts = function (s) { return String(s).toLowerCase().indexOf(v) === 0; };
+    let value = null;
+    if (field === "status") value = STATUS_ALIAS[v] || STATUS_VALUES.find(starts);
+    if (field === "space") value = (D.spaces.find(function (sp) { return starts(sp.id) || starts(shortSpace(sp)) || starts(sp.name); }) || {}).id;
+    if (field === "lead") value = (D.agents.find(function (a) { return !a.parent && starts(a.name); }) || {}).id;
+    if (field === "machine") value = v === "this" || v === "this-computer" ? "local" : machinesList().find(starts);
+    return value ? { field: field, op: neg ? "not" : "is", value: value } : null;
+  }
+  const sameRule = function (a, b) { return a.field === b.field && a.value === b.value; };
+
+  // Which section shows each team in view v. A team you dragged into a section stays there;
+  // otherwise the first section, top to bottom, whose rules match any of its agents takes it.
+  function claims(v) {
+    const mem = S.member[v.id] || {};
+    const order = sectionOrder(v).map(function (x) { return x.s; });
+    const known = order.map(function (s) { return s.id; });
+    const out = {};
+    D.agents.forEach(function (r) {
+      if (r.parent) return;
+      if (known.indexOf(mem[r.id]) >= 0) { out[r.id] = mem[r.id]; return; }
+      const members = team(r.id);
+      const hit = order.find(function (s) { return s.rules && s.rules.length && members.some(function (a) { return matches(a, s.rules); }); });
+      if (hit) out[r.id] = hit.id;
+    });
+    return out;
   }
 
   // The last lines of a member's terminal, for tiles and peek
@@ -150,11 +240,13 @@
       '<button class="icon-btn" id="collapseBtn" aria-label="Collapse sidebar" title="Collapse sidebar  ⌘B">' + ic("sidebar") + "</button>" +
       "</div>" +
       '<div class="side-full">' +
-      '<label class="side-search">' + ic("search") + '<input id="search" type="text" placeholder="Search" aria-label="Search agents, spaces and terminals" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd></label>' +
+      '<div class="side-search" id="searchBox">' + ic("search") + '<span class="tok-list" id="tokList"></span>' +
+      '<input id="search" type="text" placeholder="Search" aria-label="Search agents, spaces and terminals. Filters: is:, space:, lead:, on:" autocomplete="off" spellcheck="false"><kbd>⌘K</kbd>' +
+      '<button class="icon-btn sm s-filter" id="filterBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Filter agents" title="Filter  is:needs  space:theme  lead:&quot;…&quot;  on:mini">' + ic("filter") + "</button></div>" +
       '<button class="side-new" id="newBtn">' + ic("plus") + "New work<kbd>⌘⇧N</kbd></button>" +
       '<div class="attn-line" id="attnLine"></div>' +
-      '<div class="lens"><button class="lens-btn" id="lensBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
-      '<span class="spacer"></span><button class="icon-btn sm" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
+      '<div class="lens" data-drop-newview><button class="lens-btn" id="lensBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false"><span id="lensLabel">Spaces</span>' + ic("down") + "</button>" +
+      '<span class="spacer"></span>' + newViewPill() + '<button class="icon-btn sm" id="newViewBtn" aria-label="New custom view" title="New custom view">' + ic("views") + "</button></div>" +
       '<div class="tree" id="tree" role="tree" aria-label="Agents and terminals" aria-multiselectable="true"></div>' +
       '<div class="selbar" id="selBar" hidden></div>' +
       '<div class="side-foot" id="sideFoot"></div>' +
@@ -234,9 +326,25 @@
   }
 
   // ---------- Sections sidebar (ref-sidebar-sections.png) ----------
-  function secHead(key, title, sub, extra) {
-    return '<div class="sec-h"><button class="sec-t" data-fold="' + key + '" aria-expanded="' + !S.fold[key] + '">' + ic("down", "chev") +
-      "<span>" + title + "</span>" + (sub ? '<span class="sec-sub">· ' + esc(sub) + "</span>" : "") + "</button>" + (extra || "") + "</div>";
+  // o.naming: the view name as a field in place of the subtitle; o.attrs: extra attributes (drop target)
+  function secHead(key, title, sub, extra, o) {
+    o = o || {};
+    const naming = o.naming ? view(o.naming) : null;
+    return '<div class="sec-h' + (naming ? " naming" : "") + '"' + (o.attrs || "") + '><button class="sec-t" data-fold="' + key + '" aria-expanded="' + !S.fold[key] + '">' + ic("down", "chev") +
+      "<span>" + title + "</span>" + (naming ? '<span class="sec-sub">·</span>' : sub ? '<span class="sec-sub">· ' + esc(sub) + "</span>" : "") + "</button>" +
+      (naming ? '<input class="rename view-name" data-view-name="' + naming.id + '" value="' + esc(naming.name) + '" aria-label="Name the view" spellcheck="false">' : "") +
+      (extra || "") + "</div>";
+  }
+
+  // V4: shown on the Agents header while you drag an agent row
+  function newViewPill() { return '<span class="nv-drop" aria-hidden="true">' + ic("plus") + "New view</span>"; }
+
+  // V3: a quick view is temporary until you keep it
+  function quickBar() {
+    const v = view(S.lens);
+    if (!v || !v.temp) return "";
+    return '<div class="qv-bar" role="group" aria-label="Quick view"><span>Quick view, not saved</span><span class="spacer"></span>' +
+      '<button class="btn sm ghost" data-qv="discard">Discard</button><button class="btn sm" data-qv="keep">Keep</button></div>';
   }
 
   function worstGlyph(list) {
@@ -293,7 +401,8 @@
   function treeSections() {
     const menuBtn = '<button class="icon-btn sm" id="viewMenuBtn" data-lens-menu aria-haspopup="menu" aria-expanded="false" aria-label="Agents view: ' + esc(lensName()) + '" title="View  ⌥1 – ⌥9">' + ic("lines") + "</button>";
     return '<section class="sec" aria-label="Spaces">' + secHead("sec:spaces", "Spaces") + (S.fold["sec:spaces"] ? "" : '<div class="sec-b">' + sectionSpaces() + "</div>") + "</section>" +
-      '<section class="sec" aria-label="Agents">' + secHead("sec:agents", "Agents", lensName(), menuBtn) + (S.fold["sec:agents"] ? "" : '<div class="sec-b">' + sectionAgents() + "</div>") + "</section>" +
+      '<section class="sec" aria-label="Agents">' + secHead("sec:agents", "Agents", lensName(), newViewPill() + menuBtn, { naming: S.namingView, attrs: " data-drop-newview" }) +
+      (S.fold["sec:agents"] ? "" : quickBar() + '<div class="sec-b">' + sectionAgents() + "</div>") + "</section>" +
       '<section class="sec" aria-label="Terminals">' + secHead("sec:terms", "Terminals", "By space") + (S.fold["sec:terms"] ? "" : '<div class="sec-b">' + sectionTerminals() + "</div>") + "</section>";
   }
 
@@ -348,26 +457,32 @@
   }
 
   function treeView(v) {
-    const mem = S.member[v.id] || (S.member[v.id] = {});
+    if (!S.member[v.id]) S.member[v.id] = {};
+    const cl = claims(v);
     const roots = D.agents.filter(function (a) { return !a.parent; });
     function sectionHTML(sec, depth) {
-      const mine = roots.filter(function (a) { return mem[a.id] === sec.id; });
+      const mine = roots.filter(function (a) { return cl[a.id] === sec.id; });
       const subs = v.sections.filter(function (s) { return s.parentId === sec.id; });
       const folded = S.fold["sc:" + sec.id];
       const count = mine.reduce(function (n, a) { return n + 1 + O.children(a.id).length; }, 0);
-      const head = groupHead({ fold: "sc:" + sec.id, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"', tail: '<span class="count">' + count + "</span>", menu: "section:" + sec.id });
+      const rules = sec.rules && sec.rules.length ? sec.rules : null;
+      const said = rules ? rules.map(ruleText).join(", ") : "";
+      const head = groupHead({ fold: "sc:" + sec.id, name: sec.name || "Untitled", color: sec.color, attrs: ' data-drop-section="' + sec.id + '"' + (rules ? ' title="' + esc(sec.name + " fills itself: " + said) + '"' : ""),
+        after: rules ? '<span class="g-rule" aria-label="Fills itself: ' + esc(said) + '">' + ic("filter") + "</span>" : "", tail: '<span class="count">' + count + "</span>", menu: "section:" + sec.id });
       let body = "";
       if (!folded) {
         body = mine.map(function (r) { return teamBlock(r, { space: true }); }).join("");
         body += subs.map(function (s) { return sectionHTML(s, depth + 1); }).join("");
-        if (!mine.length && !subs.length) body = '<div class="tree-empty" data-drop-section="' + sec.id + '">Drag agents here.</div>';
+        if (!mine.length && !subs.length) body = '<div class="tree-empty" data-drop-section="' + sec.id + '">' + (rules ? "No team matches " + esc(said) + " right now." : "Drag agents here.") + "</div>";
       }
       return '<div class="grp' + (depth ? " sub" : "") + '" role="group">' + head + body + "</div>";
     }
     let html = v.sections.filter(function (s) { return !s.parentId; }).map(function (s) { return sectionHTML(s, 0); }).join("");
-    const known = v.sections.map(function (s) { return s.id; });
-    const loose = roots.filter(function (a) { return known.indexOf(mem[a.id]) < 0; });
-    if (loose.length) {
+    const loose = roots.filter(function (a) { return !cl[a.id]; });
+    // Views made from a filter or a quick view hide what is in no section, with one quiet line to show it
+    if (loose.length && v.rest === "hide") {
+      html += '<button class="rest-row" data-rest-show="' + v.id + '"><span>' + loose.length + (loose.length > 1 ? " other teams" : " other team") + '</span><span class="tail">Show</span></button>';
+    } else if (loose.length) {
       const folded = S.fold["sc:unsorted:" + v.id];
       html += '<div class="grp" role="group">' + groupHead({ fold: "sc:unsorted:" + v.id, name: "Unsorted", cls: "state-h", tail: '<span class="count">' + loose.length + "</span>", menu: "unsorted:" + v.id }) +
         (folded ? "" : loose.map(function (r) { return teamBlock(r, { space: true }); }).join("")) + "</div>";
@@ -378,18 +493,38 @@
   function treeSearch(q) {
     const ql = q.toLowerCase();
     const hit = function (s) { return String(s || "").toLowerCase().indexOf(ql) >= 0; };
+    const toks = S.tokens;
     const agents = D.agents.filter(function (a) {
       const sp = O.space(a.space);
-      return hit(a.name) || hit(a.note) || hit(sp && sp.name) || hit(O.label(a));
+      return (!toks.length || matches(a, toks)) && (!q || hit(a.name) || hit(a.note) || hit(sp && sp.name) || hit(O.label(a)));
     });
-    const terms = D.terminals.filter(function (t) { return hit(t.name) || hit(t.cmd) || hit(t.port); });
+    // Filters narrow agents only; terminals show for plain text
+    const terms = toks.length ? [] : D.terminals.filter(function (t) { return hit(t.name) || hit(t.cmd) || hit(t.port); });
     let html = "";
+    if (toks.length) {
+      // V2: what you filtered becomes a view in one click
+      html += '<div class="res-h"><span>' + (agents.length === 1 ? "1 agent matches" : agents.length + " agents match") + "</span>" +
+        '<button class="btn sm" data-save-filter title="A view with these rules: teams join and leave it as they match">' + ic("views") + "Save as view</button></div>";
+      html += agents.length ? '<div class="grp" role="group">' + agents.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("") + "</div>" :
+        '<div class="tree-empty">No agent matches right now. Saved as a view, it fills in when one does.</div>';
+      return html + unknownToken(q);
+    }
     if (agents.length) html += '<div class="grp" role="group"><div class="grp-h state-h"><span>Agents</span><span class="tail"><span>' + agents.length + "</span></span></div>" +
       agents.map(function (a) { return agentRow(a, { flat: true, space: true }); }).join("") + "</div>";
     if (terms.length) html += '<div class="grp" role="group"><div class="grp-h state-h"><span>Terminals</span></div>' + terms.map(termRow).join("") + "</div>";
     html += '<button class="start-row" data-start-text="' + esc(q) + '">' + ic("plus") + "<span>Start “" + esc(q) + "” as new work</span></button>";
-    if (!agents.length && !terms.length) html = '<div class="tree-empty">Nothing matches <b>' + esc(q) + "</b>.</div>" + html;
+    if (!agents.length && !terms.length) html = '<div class="tree-empty">Nothing matches <b>' + esc(q) + "</b>.</div>" + unknownToken(q) + html;
     return html;
+  }
+
+  // A token whose value is unknown stays text; say what the key accepts
+  function unknownToken(q) {
+    const m = /(?:^|\s)-?(is|space|lead|on):\S*/.exec(q || "");
+    if (!m) return "";
+    const field = TOKEN_FIELD[m[1]];
+    const ok = field === "status" ? STATUS_VALUES : field === "space" ? D.spaces.map(shortSpace) :
+      field === "lead" ? leadsList().map(function (a) { return /\s/.test(a.name) ? '"' + a.name + '"' : a.name; }) : machinesList();
+    return '<div class="tree-empty"><code>' + m[1] + ":</code> takes " + ok.map(function (x) { return "<code>" + esc(x) + "</code>"; }).join(" ") + ". Finish with a space.</div>";
   }
 
   function renderTree() {
@@ -397,16 +532,25 @@
     const scroll = tree.scrollTop;
     const focused = document.activeElement && tree.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     let html;
-    if (S.query) html = treeSearch(S.query);
+    if (S.query || S.tokens.length) html = treeSearch(S.query);
     else if (S.side === "sections") html = treeSections();
     else if (S.lens === "status") html = pinnedGroup() + treeStatus();
-    else if (S.lens !== "spaces" && view(S.lens)) html = pinnedGroup() + treeView(view(S.lens));
+    else if (S.lens !== "spaces" && view(S.lens)) html = quickBar() + pinnedGroup() + treeView(view(S.lens));
     else html = pinnedGroup() + treeSpaces();
     tree.innerHTML = html;
     tree.scrollTop = scroll;
     if (focused) { const el = $(focused, tree); if (el) el.focus({ preventScroll: true }); }
     const r = $("#tree .rename");
     if (r) { r.focus(); r.select(); }
+  }
+
+  // Filter tokens as chips in the search field; click one to flip is / is not
+  function renderSearchBox() {
+    $("#searchBox").classList.toggle("has-tok", S.tokens.length > 0);
+    $("#tokList").innerHTML = S.tokens.map(function (r, i) {
+      return '<span class="tok' + (r.op === "not" ? " not" : "") + '"><button class="tok-t" data-tok-flip="' + i + '" title="' + esc(ruleText(r)) + ". Click to " + (r.op === "not" ? "include" : "exclude") + '">' + esc(tokenText(r)) + "</button>" +
+        '<button class="tok-x" data-tok-del="' + i + '" aria-label="Remove filter ' + esc(tokenText(r)) + '">' + ic("x") + "</button></span>";
+    }).join("");
   }
   // A selector that finds the same tree item after a re-render
   function focusKey(el) {
@@ -480,6 +624,7 @@
     $("#collapseBtn").title = (S.collapsed ? "Expand sidebar" : "Collapse sidebar") + "  ⌘B";
     $("#side").classList.toggle("sections", S.side === "sections");
     $("#lensLabel").textContent = lensName();
+    renderSearchBox();
     renderAttn();
     renderTree();
     renderFoot();
@@ -776,17 +921,21 @@
   }
 
   // ---------- Menus: one popover, keyboard friendly ----------
-  // items: [{ label, icon, kbd, act, checked, disabled, danger }] or "-" for a rule or { head: "Label" }
+  // items: [{ label, icon or pre (html: a glyph or dot), kbd, act, checked, disabled, danger }] or "-" for a rule or { head: "Label" }
   let menuAnchor = null;
   function showMenu(items, anchor, opts) {
     const m = $("#menu");
     opts = opts || {};
+    // Inside a modal dialog the menu must live in the dialog's top layer to show and take clicks
+    const host = $("dialog[open]") || document.body;
+    if (m.parentNode !== host) host.appendChild(m);
     m.innerHTML = items.map(function (it, i) {
       if (it === "-") return "<hr>";
       if (it.head) return '<div class="lbl">' + esc(it.head) + "</div>";
       const role = typeof it.checked === "boolean" ? "menuitemradio" : "menuitem";
       return '<button role="' + role + '"' + (role === "menuitemradio" ? ' aria-checked="' + it.checked + '"' : "") + (it.disabled ? " disabled" : "") +
-        (it.danger ? ' class="danger"' : "") + ' data-mi="' + i + '">' + ic(it.icon || "right") + "<span>" + esc(it.label) + "</span>" + (it.kbd ? "<kbd>" + it.kbd + "</kbd>" : "") + "</button>";
+        (it.danger ? ' class="danger"' : "") + ' data-mi="' + i + '">' + (it.pre ? '<span class="mi-pre">' + it.pre + "</span>" : ic(it.icon || "right")) +
+        "<span>" + esc(it.label) + "</span>" + (it.kbd ? "<kbd>" + esc(it.kbd) + "</kbd>" : "") + "</button>";
     }).join("");
     m._items = items;
     m.hidden = false;
@@ -803,6 +952,8 @@
     const m = $("#menu");
     if (m.hidden) return;
     m.hidden = true;
+    // Back to body, so a dialog that re-renders its content never takes the menu with it
+    if (m.parentNode !== document.body) document.body.appendChild(m);
     if (menuAnchor && menuAnchor.setAttribute) menuAnchor.setAttribute("aria-expanded", "false");
     if (refocus && menuAnchor && menuAnchor.focus && document.contains(menuAnchor)) menuAnchor.focus();
     menuAnchor = null;
@@ -815,17 +966,174 @@
       { label: sec ? "By status" : "Status", icon: "inbox", kbd: "⌥2", checked: S.lens === "status", act: function () { setLens("status"); } }];
     if (S.views.length) {
       items.push("-", { head: "Custom views" });
-      S.views.forEach(function (v, i) { items.push({ label: v.name, icon: "views", kbd: "⌥" + (i + 3), checked: S.lens === v.id, act: function () { setLens(v.id); } }); });
+      S.views.forEach(function (v, i) { items.push({ label: v.name + (v.temp ? " · quick view" : ""), icon: "views", kbd: "⌥" + (i + 3), checked: S.lens === v.id, act: function () { setLens(v.id); } }); });
     }
     const cur = view(S.lens);
-    items.push("-", { label: "New view…", icon: "plus", act: function () { openViewEditor(null); } });
+    items.push("-", { label: "New view…", icon: "plus", act: function () { openViewEditor(null); } },
+      { label: "New view from a filter", icon: "filter", act: function () { openFilter(); } });
     if (cur) items.push({ label: "Edit “" + cur.name + "”…", icon: "note", act: function () { openViewEditor(cur.id); } });
     items.push("-", { head: "Sidebar" },
       { label: "Sections", icon: "lines", checked: sec, act: function () { S.side = "sections"; renderSide(); } },
       { label: "One tree", icon: "tree", checked: !sec, act: function () { S.side = "tree"; if (S.lens === "spaces") S.fold["sec:agents"] = false; renderSide(); } });
     showMenu(items, anchor);
   }
-  function setLens(l) { S.lens = l; renderSide(); }
+  // Leaving a quick view discards it: it was never saved
+  function setLens(l) {
+    if (l !== S.lens) dropTemp(l);
+    S.lens = l; S.namingView = null;
+    renderSide();
+  }
+  function dropTemp(keepId) {
+    const i = S.views.findIndex(function (v) { return v.temp && v.id !== keepId; });
+    if (i >= 0) { delete S.member[S.views[i].id]; S.views.splice(i, 1); }
+  }
+  function lensOrDefault(l) { return l === "spaces" || l === "status" || view(l) ? l : "spaces"; }
+
+  // Two steps in one popover: the field, then its value. o.onName adds "Name contains…".
+  function rulePicker(anchor, at, onPick, o) {
+    o = o || {};
+    const step = function (field) { return function () { showMenu(valueItems(field, onPick), anchor, { at: at }); }; };
+    const items = [{ head: o.head || "Filter by" },
+      { label: "Status", icon: "inbox", kbd: "is:", act: step("status") },
+      { label: "Space", icon: "folder", kbd: "space:", act: step("space") },
+      { label: "Lead", icon: "tree", kbd: "lead:", act: step("lead") },
+      { label: "Machine", icon: "machine", kbd: "on:", act: step("machine") }];
+    if (o.onName) items.push({ label: "Name contains…", icon: "search", act: o.onName });
+    showMenu(items, anchor, { at: at });
+  }
+  function valueItems(field, onPick) {
+    const item = function (value, label, pre, icon) {
+      const r = { field: field, op: "is", value: value };
+      return { label: label, pre: pre, icon: icon, kbd: tokenText(r), act: function () { onPick(r); } };
+    };
+    const head = { head: FIELD[field].charAt(0).toUpperCase() + FIELD[field].slice(1) + " is" };
+    if (field === "status") return [head].concat(STATUS_VALUES.map(function (s) { return item(s, s === "unseen" ? "Not seen" : O.STATE_WORD[s], s === "unseen" ? '<span class="unseen-dot"></span>' : glyph(s)); }));
+    if (field === "space") return [head].concat(D.spaces.map(function (sp) { return item(sp.id, sp.name, '<span class="sp-dot" style="background:' + spaceColor(sp.color) + '"></span>'); }));
+    if (field === "lead") return [head].concat(leadsList().map(function (a) { return item(a.id, a.name, O.glyphFor(a)); }));
+    return [head].concat(machinesList().map(function (m) { return item(m, m === "local" ? "This computer" : m, null, "machine"); }));
+  }
+
+  // Search filters (gap 7)
+  function addToken(r) {
+    if (!S.tokens.some(function (t) { return sameRule(t, r); })) S.tokens.push(r);
+    S.query = $("#search").value.trim();
+    S.collapsed = false;
+    hidePeek(); renderSide();
+    $("#search").focus();
+  }
+  function openFilter() {
+    S.collapsed = false; renderSide();
+    rulePicker($("#filterBtn"), null, addToken);
+  }
+  function clearSearch() { clearSearchState(); renderSide(); }
+  // Finished tokens (followed by a space, or any on ↵) become chips; unknown ones stay text
+  function takeTokens(input, all) {
+    const re = all ? /(^|\s)(-?)(is|space|lead|on):("[^"]+"|[^\s"]+)(?=\s|$)/g : /(^|\s)(-?)(is|space|lead|on):("[^"]+"|[^\s"]+)(?=\s)/g;
+    let changed = false;
+    const rest = input.value.replace(re, function (m, pre, neg, key, raw) {
+      const r = parseToken(neg, key, raw);
+      if (!r) return m;
+      if (!S.tokens.some(function (t) { return sameRule(t, r); })) S.tokens.push(r);
+      changed = true;
+      return pre;
+    });
+    if (changed) input.value = rest.replace(/\s{2,}/g, " ").replace(/^\s+/, "");
+    return changed;
+  }
+
+  // ---------- New views without the editor ----------
+  function showNewView(v, member, o) {
+    const prev = S.lens;
+    if (!(view(S.lens) || {}).temp) S.prevLens = S.lens;
+    dropTemp();
+    S.views.push(v);
+    S.member[v.id] = member || {};
+    S.lens = v.id;
+    S.fold["sec:agents"] = false;
+    S.namingView = o.naming && S.side === "sections" ? v.id : null;
+    hidePeek();
+    renderSide();
+    if (o.toast) toast(o.toast, function () { S.namingView = null; removeView(v.id); S.lens = lensOrDefault(prev); });
+  }
+  function removeView(id) {
+    const i = S.views.findIndex(function (x) { return x.id === id; });
+    if (i >= 0) S.views.splice(i, 1);
+    delete S.member[id];
+  }
+
+  // V2: the active filter becomes a one-section view with the same rules
+  function saveFilterAsView() {
+    const rules = S.tokens.slice();
+    if (S.query) rules.push({ field: "name", op: "is", value: S.query });
+    if (!rules.length) return;
+    const name = rules.map(function (r) {
+      const l = r.field === "status" ? (r.value === "unseen" ? "Not seen" : O.STATE_WORD[r.value]) : valueLabel(r);
+      return (r.op === "not" ? "not " : "") + l;
+    }).join(" · ");
+    const spaceRule = rules.find(function (r) { return r.field === "space" && r.op !== "not"; });
+    const color = spaceRule ? O.space(spaceRule.value).color : SECTION_COLORS[S.views.length % SECTION_COLORS.length];
+    const v = { id: uid("v"), name: name, rest: "hide", sections: [{ id: uid("s"), name: name, color: color, parentId: null, rules: rules }] };
+    S.query = ""; S.tokens = []; $("#search").value = "";
+    showNewView(v, {}, { naming: true, toast: "Saved as a view. Teams join and leave it as they match." });
+  }
+
+  // V3: a temporary view of one team or one space, with Keep and Discard
+  function quickView(kind, id) {
+    let name, color, rule;
+    if (kind === "team") { const a = O.agent(id); name = a.name; color = O.space(a.space).color; rule = { field: "lead", op: "is", value: id }; }
+    else { const sp = O.space(id); name = sp.name; color = sp.color; rule = { field: "space", op: "is", value: id }; }
+    const v = { id: uid("v"), name: name, temp: true, rest: "hide", sections: [{ id: uid("s"), name: name, color: color, parentId: null, rules: [rule] }] };
+    clearSearchState();
+    showNewView(v, {}, {});
+    const keep = $('[data-qv="keep"]');
+    if (keep) keep.focus();
+  }
+  function clearSearchState() { S.query = ""; S.tokens = []; const s = $("#search"); if (s) s.value = ""; }
+  function keepQuick() {
+    const v = view(S.lens);
+    if (!v) return;
+    delete v.temp;
+    renderSide();
+    toast("Kept “" + v.name + "” as a view. ⌥" + (S.views.indexOf(v) + 3) + " opens it.");
+  }
+  function discardQuick() {
+    dropTemp();
+    S.lens = lensOrDefault(S.prevLens);
+    renderSide();
+    const b = $("#viewMenuBtn") || $("#lensBtn");
+    if (b) b.focus();
+  }
+
+  // V4: dropping a row on the Agents header starts a view with its team in it
+  function viewFromDrop(a) {
+    const root = rootOf(a);
+    const sec = { id: uid("s"), name: root.name, color: O.space(root.space).color, parentId: null };
+    const v = { id: uid("v"), name: root.name, sections: [sec] };
+    const mem = {};
+    mem[root.id] = sec.id;
+    showNewView(v, mem, { naming: true, toast: "New view with " + root.name + (O.children(root.id).length ? "'s team" : "") + ". Name it, then drag more teams in." });
+    if (S.side !== "sections") openViewEditor(v.id);
+  }
+  function finishViewName(input, keep, refocus) {
+    const v = view(input.dataset.viewName);
+    S.namingView = null;
+    const next = input.value.trim();
+    if (v && keep && next && next !== v.name) {
+      if (v.sections.length === 1 && v.sections[0].name === v.name) v.sections[0].name = next;
+      v.name = next;
+    }
+    renderSide();
+    const h = refocus && $('#tree [data-fold="sec:agents"]');
+    if (h) h.focus();
+  }
+
+  function addRule(v, sec, r) {
+    const prev = sec.rules;
+    sec.rules = (sec.rules || []).concat([r]);
+    delete S.fold["sc:" + sec.id];
+    renderSide();
+    toast((sec.name || "The section") + " now fills itself: " + ruleText(r) + ".", function () { sec.rules = prev; });
+  }
 
   // ★2: row actions, from ⋯, right-click or ⇧F10
   function rowMenu(id, anchor, at) {
@@ -838,10 +1146,12 @@
       { label: "Rename", icon: "pencil", kbd: "F2", act: function () { startRename(a.id); } },
     ];
     if (!a.parent && n) items.push({ label: "New child of " + a.name + "…", icon: "plus", act: function () { newWork("", a.id); } });
+    if (!a.parent && n) items.push({ label: "Quick view of this team", icon: "views", act: function () { quickView("team", a.id); } });
     if (!a.parent && v) {
+      const cl = claims(v);
       items.push("-", { head: "Move to section in " + v.name });
       v.sections.forEach(function (s) {
-        items.push({ label: (s.parentId ? "  " : "") + s.name, icon: "move", checked: (S.member[v.id] || {})[a.id] === s.id, act: function () { fileInto(a, v.id, s.id); } });
+        items.push({ label: (s.parentId ? "  " : "") + s.name, icon: "move", checked: cl[a.id] === s.id, act: function () { fileInto(a, v.id, s.id); } });
       });
     }
     items.push("-",
@@ -872,11 +1182,10 @@
     let members = [];
     if (kind === "space") members = D.agents.filter(function (a) { return a.space === val; });
     else if (kind === "status") members = D.agents.filter(function (a) { return val === "unseen" ? S.unseen[a.id] : a.state === val; });
-    else if (kind === "section" || kind === "unsorted") {
-      const v = view(S.lens);
-      const mem = v ? S.member[v.id] || {} : {};
-      const known = v ? v.sections.map(function (s) { return s.id; }) : [];
-      const roots = D.agents.filter(function (a) { return !a.parent && (kind === "section" ? mem[a.id] === val : known.indexOf(mem[a.id]) < 0); });
+    const v = view(S.lens);
+    if (kind === "section" || kind === "unsorted") {
+      const cl = v ? claims(v) : {};
+      const roots = D.agents.filter(function (a) { return !a.parent && (kind === "section" ? cl[a.id] === val : !cl[a.id]); });
       roots.forEach(function (r) { members.push(r); members = members.concat(O.children(r.id)); });
     }
     const done = members.filter(function (a) { return a.state === "done"; });
@@ -884,8 +1193,22 @@
       { label: "Close done (" + done.length + ")", icon: "x", disabled: !done.length, act: function () { closeAgents(done.map(function (a) { return a.id; })); } },
       { label: "Mark all seen", icon: "check", disabled: !members.some(function (a) { return S.unseen[a.id]; }), act: function () { members.forEach(function (a) { delete S.unseen[a.id]; }); renderSide(); } },
     ];
-    if (kind === "section") items.push("-", { label: "Edit view…", icon: "note", act: function () { openViewEditor(S.lens); } });
-    if (kind === "space") items.push("-", { label: "New work in " + O.space(val).name + "…", icon: "plus", act: function () { S.nw.space = val; newWork("", null, val); } });
+    if (kind === "section" && v) {
+      // V1 from the sidebar: give a section a rule without opening the editor
+      const sec = v.sections.find(function (s) { return s.id === val; });
+      const n = sec.rules ? sec.rules.length : 0;
+      items.push("-", { label: "Add a rule…", icon: "filter", act: function () {
+        rulePicker(anchor, at, function (r) { addRule(v, sec, r); }, { head: "Fill " + (sec.name || "this section") + " with agents where", onName: function () { openViewEditor(v.id, { nameRuleFor: sec.id }); } });
+      } });
+      if (n) items.push({ label: n > 1 ? "Remove its " + n + " rules" : "Remove the rule", icon: "x", act: function () {
+        const prev = sec.rules; delete sec.rules; renderSide();
+        toast(sec.name + " no longer fills itself. Teams you dragged in stay.", function () { sec.rules = prev; });
+      } });
+      items.push({ label: "Edit view…", icon: "note", act: function () { openViewEditor(S.lens); } });
+    }
+    if (kind === "unsorted" && v) items.push("-", { label: "Hide teams in no section", icon: "views", act: function () { v.rest = "hide"; renderSide(); } });
+    if (kind === "space") items.push("-", { label: "Quick view of this space", icon: "views", act: function () { quickView("space", val); } },
+      { label: "New work in " + O.space(val).name + "…", icon: "plus", act: function () { S.nw.space = val; newWork("", null, val); } });
     showMenu(items, anchor, { at: at });
   }
 
@@ -960,28 +1283,43 @@
     walk(null, 0);
     return out;
   }
-  function openViewEditor(viewId) {
+  // o.nameRuleFor: open with a new "name contains" rule on that section, its field focused
+  function openViewEditor(viewId, o) {
     const src = viewId ? view(viewId) : null;
     editing = src ? JSON.parse(JSON.stringify(src)) : { id: "v" + Date.now(), name: "", sections: [{ id: "s" + Date.now(), name: "", color: "sky", parentId: null }], isNew: true };
+    const ruleSec = o && o.nameRuleFor ? editing.sections.find(function (s) { return s.id === o.nameRuleFor; }) : null;
+    if (ruleSec) ruleSec.rules = (ruleSec.rules || []).concat([{ field: "name", op: "is", value: "" }]);
     renderViewEditor();
     const d = $("#viewDlg");
     if (!d.open) d.showModal();
-    const first = $("#veName");
+    const first = ruleSec ? $('[data-ve-rule-text="' + ruleSec.id + ":" + (ruleSec.rules.length - 1) + '"]') : $("#veName");
     if (first) first.focus();
+  }
+  function ruleChip(sid, i, r) {
+    const k = sid + ":" + i;
+    const x = '<button class="r-x" data-ve-rule-del="' + k + '" aria-label="Remove rule ' + esc(ruleText(r)) + '">' + ic("x") + "</button>";
+    if (r.field === "name") {
+      return '<span class="rule"><span class="r-f">name contains</span><input type="text" class="r-in" data-ve-rule-text="' + k + '" value="' + esc(r.value) + '" placeholder="text" aria-label="Name contains" spellcheck="false">' + x + "</span>";
+    }
+    return '<span class="rule' + (r.op === "not" ? " not" : "") + '"><button class="r-f" data-ve-rule-op="' + k + '" title="Switch between is and is not">' + FIELD[r.field] + (r.op === "not" ? " is not" : " is") + "</button><b>" + esc(valueLabel(r)) + "</b>" + x + "</span>";
   }
   function renderViewEditor() {
     const v = editing;
     $("#viewDlg").innerHTML = '<div class="dlg-h"><b>' + (v.isNew ? "New view" : "Edit view") + '</b><span>Sections group agents your way. Leads bring their children.</span><span class="spacer"></span><button class="icon-btn" data-dlg-close aria-label="Close">' + ic("x") + "</button></div>" +
       '<div class="ve"><div><label for="veName">Name</label><input type="text" id="veName" value="' + esc(v.name) + '" placeholder="Sprint 42"></div>' +
       '<div><label>Sections</label><div class="ve-secs">' + sectionOrder(v).map(function (x) {
+        const rules = x.s.rules || [];
         return '<div class="ve-sec" style="padding-left:' + (x.depth * 22) + 'px">' +
           '<button class="color" data-ve-color="' + x.s.id + '" aria-label="Color: ' + x.s.color + '" title="Change color"><span class="sp-dot" style="background:' + spaceColor(x.s.color) + '"></span></button>' +
           '<input type="text" data-ve-name="' + x.s.id + '" value="' + esc(x.s.name) + '" placeholder="Section name" aria-label="Section name">' +
+          '<button class="icon-btn" data-ve-rule-add="' + x.s.id + '" aria-haspopup="menu" aria-expanded="false" aria-label="Add a rule to this section" title="Add a rule: matching teams join on their own">' + ic("filter") + "</button>" +
           '<button class="icon-btn" data-ve-indent="' + x.s.id + '" aria-label="Nest under the section above" title="Nest  ⌘]">' + ic("indent") + "</button>" +
           '<button class="icon-btn" data-ve-outdent="' + x.s.id + '" aria-label="Move out a level" title="Move out  ⌘[">' + ic("outdent") + "</button>" +
-          '<button class="icon-btn" data-ve-del="' + x.s.id + '" aria-label="Delete section" title="Delete section">' + ic("trash") + "</button></div>";
+          '<button class="icon-btn" data-ve-del="' + x.s.id + '" aria-label="Delete section" title="Delete section">' + ic("trash") + "</button></div>" +
+          (rules.length ? '<div class="ve-rules" style="padding-left:' + (x.depth * 22 + 28) + 'px">' + rules.map(function (r, i) { return ruleChip(x.s.id, i, r); }).join("") + "</div>" : "");
       }).join("") + '</div></div><button class="btn ve-add" data-ve-add>' + ic("plus") + " Add section</button>" +
-      '<div class="ve-note">Agents start in Unsorted. Drag them from the sidebar onto a section; drag a child onto a lead to re-parent it. Sections nest three levels deep.</div></div>' +
+      '<div class="ve-rest"><label for="veRest">Teams in no section</label><select id="veRest"><option value="show"' + (v.rest === "hide" ? "" : " selected") + '>Show in Unsorted</option><option value="hide"' + (v.rest === "hide" ? " selected" : "") + ">Hide</option></select></div>" +
+      '<div class="ve-note">Drag teams from the sidebar onto a section, or give it rules and matching teams join and leave on their own. A team shows once: where you dragged it, else in the first section that matches. Sections nest three levels deep.</div></div>' +
       '<div class="dlg-f">' + (v.isNew ? "" : '<button class="btn ghost" data-ve-delete-view>Delete view</button>') + '<span class="spacer"></span><button class="btn ghost" data-dlg-close>Cancel</button><button class="btn primary" data-ve-save>' + (v.isNew ? "Create view" : "Save") + "</button></div>";
   }
   function depthOf(v, s) { let d = 0; let p = s.parentId; while (p) { d += 1; const ps = v.sections.find(function (x) { return x.id === p; }); p = ps ? ps.parentId : null; } return d; }
@@ -1303,11 +1641,18 @@
     if (!v) { toast("Teams move between sections in a custom view. Pick one with ⌥3."); return; }
     const order = sectionOrder(v).map(function (x) { return x.s.id; });
     const mem = S.member[v.id] || (S.member[v.id] = {});
-    const at = order.indexOf(mem[root.id]);
+    const at = order.indexOf(claims(v)[root.id]);
     const next = at < 0 ? (dir > 0 ? null : order[order.length - 1]) : order[at + dir];
     if (at < 0 && dir > 0) { toast(root.name + " is already in Unsorted."); return; }
     const prev = mem[root.id];
     if (next) mem[root.id] = next; else delete mem[root.id];
+    // A rule still claims it: it can't drop to Unsorted until the rule lets go
+    const still = !next && claims(v)[root.id];
+    if (still) {
+      if (prev) mem[root.id] = prev;
+      toast(root.name + " matches the rules of " + v.sections.find(function (s) { return s.id === still; }).name + ", so it stays there.");
+      return;
+    }
     const name = next ? v.sections.find(function (s) { return s.id === next; }).name : "Unsorted";
     if (next) delete S.fold["sc:" + next];
     renderSide();
@@ -1319,6 +1664,11 @@
   function dropFor(dragId, el) {
     const a = O.agent(dragId);
     if (!a || !el || !el.closest) return null;
+    const nv = el.closest("[data-drop-newview]");
+    if (nv) {
+      const root = rootOf(a);
+      return { ok: true, el: nv, hint: "New view with " + root.name + (O.children(root.id).length ? "'s team" : ""), run: function () { viewFromDrop(a); } };
+    }
     const leadRow = el.closest(".row[data-open]");
     if (leadRow) {
       const L = O.agent(leadRow.dataset.open);
@@ -1378,10 +1728,19 @@
       if (!q("#menu")) {
         const wasFor = menuAnchor;
         closeMenu();
-        if (wasFor && (q("[data-lens-menu]") === wasFor || q("[data-row-menu], [data-term-menu], [data-group-menu]") === wasFor)) return;
+        if (wasFor && (q("[data-lens-menu]") === wasFor || q('[data-row-menu], [data-term-menu], [data-group-menu], [aria-haspopup="menu"]') === wasFor)) return;
       }
 
       if ((el = q("[data-dlg-close]"))) { el.closest("dialog").close(); return; }
+
+      // Search filters (gap 7) and the views made from them (V2, V3)
+      if ((el = q("[data-tok-del]"))) { S.tokens.splice(Number(el.dataset.tokDel), 1); renderSide(); $("#search").focus(); return; }
+      if ((el = q("[data-tok-flip]"))) { const r = S.tokens[Number(el.dataset.tokFlip)]; r.op = r.op === "not" ? "is" : "not"; renderSide(); $("#search").focus(); return; }
+      if ((el = q("#filterBtn"))) { rulePicker(el, null, addToken); return; }
+      if (q("#searchBox") && !q("button, input")) { $("#search").focus(); return; }
+      if ((el = q("[data-save-filter]"))) { saveFilterAsView(); return; }
+      if ((el = q("[data-qv]"))) { if (el.dataset.qv === "keep") keepQuick(); else discardQuick(); return; }
+      if ((el = q("[data-rest-show]"))) { const v = view(el.dataset.restShow); if (v) { v.rest = "show"; renderSide(); } return; }
       if ((el = q("[data-answer]"))) { answer(el.dataset.agent || (el.closest("[data-member]") || {}).dataset.member, el.dataset.answer); return; }
       if ((el = q("[data-close]"))) { e.stopPropagation(); closeTab(el.dataset.close); return; }
       if ((el = q("[data-row-menu]"))) { rowMenu(el.dataset.rowMenu, el); return; }
@@ -1427,6 +1786,39 @@
         if ((el = q("[data-ve-del]"))) { syncNames(); const id = el.dataset.veDel; const gone = [id]; let grew = true; while (grew) { grew = false; editing.sections.forEach(function (s) { if (gone.indexOf(s.parentId) >= 0 && gone.indexOf(s.id) < 0) { gone.push(s.id); grew = true; } }); } editing.sections = editing.sections.filter(function (s) { return gone.indexOf(s.id) < 0; }); renderViewEditor(); return; }
         if ((el = q("[data-ve-indent]"))) { syncNames(); indent(el.dataset.veIndent, 1); return; }
         if ((el = q("[data-ve-outdent]"))) { syncNames(); indent(el.dataset.veOutdent, -1); return; }
+        if ((el = q("[data-ve-rule-add]"))) {
+          syncNames();
+          const sid = el.dataset.veRuleAdd;
+          const s = editing.sections.find(function (x) { return x.id === sid; });
+          const after = function (focusSel) { renderViewEditor(); const f = $(focusSel); if (f) f.focus(); };
+          rulePicker(el, null, function (r) {
+            if (!(s.rules || []).some(function (x) { return sameRule(x, r); })) s.rules = (s.rules || []).concat([r]);
+            after('[data-ve-rule-add="' + sid + '"]');
+          }, { head: "Fill " + (s.name || "this section") + " with agents where", onName: function () {
+            s.rules = (s.rules || []).concat([{ field: "name", op: "is", value: "" }]);
+            after('[data-ve-rule-text="' + sid + ":" + (s.rules.length - 1) + '"]');
+          } });
+          return;
+        }
+        if ((el = q("[data-ve-rule-del]"))) {
+          syncNames();
+          const p = el.dataset.veRuleDel.split(":");
+          const s = editing.sections.find(function (x) { return x.id === p[0]; });
+          s.rules.splice(Number(p[1]), 1);
+          if (!s.rules.length) delete s.rules;
+          renderViewEditor();
+          const f = $('[data-ve-rule-add="' + p[0] + '"]'); if (f) f.focus();
+          return;
+        }
+        if ((el = q("[data-ve-rule-op]"))) {
+          syncNames();
+          const p = el.dataset.veRuleOp.split(":");
+          const r = editing.sections.find(function (x) { return x.id === p[0]; }).rules[Number(p[1])];
+          r.op = r.op === "not" ? "is" : "not";
+          renderViewEditor();
+          const f = $('[data-ve-rule-op="' + el.dataset.veRuleOp + '"]'); if (f) f.focus();
+          return;
+        }
         if ((el = q("[data-ve-save]"))) { saveView(); return; }
         if ((el = q("[data-ve-delete-view]"))) { deleteView(); return; }
       }
@@ -1456,7 +1848,13 @@
     function syncNames() {
       if (!editing) return;
       const n = $("#veName"); if (n) editing.name = n.value;
+      const rest = $("#veRest"); if (rest) editing.rest = rest.value;
       $$("[data-ve-name]").forEach(function (i) { const s = editing.sections.find(function (x) { return x.id === i.dataset.veName; }); if (s) s.name = i.value; });
+      $$("[data-ve-rule-text]").forEach(function (i) {
+        const p = i.dataset.veRuleText.split(":");
+        const s = editing.sections.find(function (x) { return x.id === p[0]; });
+        if (s && s.rules && s.rules[Number(p[1])]) s.rules[Number(p[1])].value = i.value.trim();
+      });
     }
     function indent(id, dir) {
       const order = sectionOrder(editing);
@@ -1476,9 +1874,14 @@
       syncNames();
       const v = editing;
       if (!v.name.trim()) { toast("Give the view a name."); $("#veName").focus(); return; }
-      v.sections.forEach(function (s) { if (!s.name.trim()) s.name = "Untitled"; });
+      v.sections.forEach(function (s) {
+        if (!s.name.trim()) s.name = "Untitled";
+        // A "name contains" rule left empty matches nothing: drop it
+        if (s.rules) { s.rules = s.rules.filter(function (r) { return r.field !== "name" || r.value; }); if (!s.rules.length) delete s.rules; }
+      });
       const isNew = v.isNew;
       delete v.isNew;
+      delete v.temp;
       if (isNew) { S.views.push(v); S.member[v.id] = {}; }
       else { const i = S.views.findIndex(function (x) { return x.id === v.id; }); S.views[i] = v; }
       S.lens = v.id; editing = null;
@@ -1495,7 +1898,12 @@
       renderSide();
       toast("Deleted “" + gone.name + "”. Agents keep running.", function () { S.views.splice(i, 0, gone); S.lens = gone.id; });
     }
-    $("#viewDlg").addEventListener("close", function () { editing = null; });
+    // close fires a task later: only take a menu down that still lives in this dialog
+    $("#viewDlg").addEventListener("close", function () { editing = null; if ($("#menu").parentNode === this) closeMenu(); });
+    // esc in a dialog closes an open menu first, then the dialog
+    $$("dialog.b-dlg").forEach(function (d) {
+      d.addEventListener("cancel", function (e) { if (!$("#menu").hidden) { e.preventDefault(); closeMenu(true); } });
+    });
 
     document.addEventListener("change", function (e) {
       const t = e.target;
@@ -1515,7 +1923,11 @@
 
     document.addEventListener("input", function (e) {
       const t = e.target;
-      if (t.id === "search") { S.query = t.value.trim(); hidePeek(); renderTree(); return; }
+      if (t.id === "search") {
+        if (takeTokens(t, false)) renderSearchBox();
+        S.query = t.value.trim(); hidePeek(); renderTree();
+        return;
+      }
       if (t.dataset && t.dataset.input) S.drafts[t.dataset.input] = t.value;
       if (t.id === "nwText") S.nwDraft = t.value;
     });
@@ -1536,17 +1948,20 @@
       }
       if (t.dataset && t.dataset.shell) { e.preventDefault(); t.value = ""; toast("Sent to the terminal."); return; }
       if (t.dataset && t.dataset.rename) { e.preventDefault(); finishRename(t, true); return; }
+      if (t.dataset && t.dataset.viewName) { e.preventDefault(); finishViewName(t, true, true); return; }
       if (t.id === "nwText" && !e.shiftKey) { e.preventDefault(); startNew(); return; }
       if (t.id === "search") {
         e.preventDefault();
+        // ↵ first finishes a typed token, then opens the first result
+        if (takeTokens(t, true)) { S.query = t.value.trim(); renderSearchBox(); renderTree(); return; }
         const first = $("#tree .row[data-open], #tree .row[data-term]");
         if (first) {
           if (first.dataset.open) openAgent(first.dataset.open); else openShell(first.dataset.term);
-          S.query = ""; t.value = ""; renderTree(); t.blur();
-        } else if (S.query) { const q = S.query; S.query = ""; t.value = ""; renderTree(); newWork(q); }
+          clearSearch(); t.blur();
+        } else if (S.query && !S.tokens.length) { const q = S.query; clearSearch(); newWork(q); }
         return;
       }
-      if (t.id === "veName" || (t.dataset && t.dataset.veName)) { e.preventDefault(); saveView(); }
+      if (t.id === "veName" || (t.dataset && (t.dataset.veName || t.dataset.veRuleText))) { e.preventDefault(); saveView(); }
     });
 
     // Global keys
@@ -1590,7 +2005,8 @@
         if (!$("#menu").hidden) { closeMenu(true); return; }
         if (!$("#peek").hidden) { hidePeek(); if (!Object.keys(S.sel).length) return; }
         if (e.target.dataset && e.target.dataset.rename) { finishRename(e.target, false); return; }
-        if (e.target.id === "search" && S.query) { S.query = ""; e.target.value = ""; renderTree(); return; }
+        if (e.target.dataset && e.target.dataset.viewName) { finishViewName(e.target, false, true); return; }
+        if (e.target.id === "search" && (S.query || S.tokens.length)) { clearSearch(); e.target.focus(); return; }
         if (Object.keys(S.sel).length) { clearSel(); return; }
         const t = tab();
         if (t && t.kind === "team" && t.diff) { morph(function () { t.diff = null; }); return; }
@@ -1671,7 +2087,17 @@
       }
     }, true);
     // Leaving a rename field keeps the new name
-    $("#tree").addEventListener("focusout", function (e) { if (e.target.dataset && e.target.dataset.rename && S.renaming) finishRename(e.target, true); });
+    $("#tree").addEventListener("focusout", function (e) {
+      if (e.target.dataset && e.target.dataset.rename && S.renaming) finishRename(e.target, true);
+      if (e.target.dataset && e.target.dataset.viewName && S.namingView) finishViewName(e.target, true);
+    });
+    // Backspace in an empty search removes the last filter chip
+    $("#search").addEventListener("keydown", function (e) {
+      if (e.key !== "Backspace" || e.target.value || !S.tokens.length) return;
+      e.preventDefault();
+      S.tokens.pop();
+      renderSide();
+    });
 
     // Hover: highlight a plan owner's island or tile
     document.addEventListener("mouseover", function (e) {
@@ -1713,6 +2139,7 @@
         e.dataTransfer.setData("text/plain", O.label(O.agent(row.dataset.open)));
         e.dataTransfer.effectAllowed = "move";
         row.classList.add("dragging");
+        $("#side").classList.add("drag-agent");
         hidePeek();
       } else if (tb) {
         S.drag = { kind: "tab", id: tb.dataset.tab };
@@ -1759,6 +2186,7 @@
     });
     function endDrag() {
       S.drag = null; dropAt = null; clearDrop();
+      $("#side").classList.remove("drag-agent");
       hint.classList.remove("show");
       $$(".dragging").forEach(function (x) { x.classList.remove("dragging"); });
     }
@@ -1784,5 +2212,6 @@
   O.on(renderAll);
   renderAll();
   window.addEventListener("resize", function () { hidePeek(); closeMenu(); });
-  window.BDesk = { S: S, renderAll: renderAll, openAgent: openAgent, focusMember: focusMember, setLayout: setLayout, newWork: newWork, jumpAttention: jumpAttention, openViewEditor: openViewEditor, openSettings: openSettings, showPeek: showPeek, rowMenu: rowMenu };
+  window.BDesk = { S: S, renderAll: renderAll, openAgent: openAgent, focusMember: focusMember, setLayout: setLayout, newWork: newWork, jumpAttention: jumpAttention, openViewEditor: openViewEditor, openSettings: openSettings, showPeek: showPeek, rowMenu: rowMenu,
+    groupMenu: groupMenu, quickView: quickView, viewFromDrop: viewFromDrop, addToken: addToken, claims: claims };
 })();

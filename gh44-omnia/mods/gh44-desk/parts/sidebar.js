@@ -5,28 +5,30 @@
 // replied since last opened carry the not-seen dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
-// polled from init; demo mode takes them from the comp's world. Search (2.7), the view menu (2.8),
-// row menus (2.5) and New work (6.1) arrive later: their controls are drawn, not yet wired.
+// polled from init; demo mode takes them from the comp's world. New work opens the dialog; search
+// (2.7), the view menu (2.8) and row menus (2.5) arrive later: their controls are drawn, not yet wired.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, shared, checking } from "herdr";
+import { shared, checking } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { field, kbd, row, iconButton, hoverLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSidebarTree, getDeskTerminals, getSpaceTarget, isMerged } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, isMerged } from "../model/sidebar.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { putOnStage } from "../io/stage.js";
-import { showTab } from "../io/tabs.js";
+import { openSpace } from "../io/spaces.js";
+import { openNewWork } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
+import { sideFade } from "./sideFade.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -46,7 +48,6 @@ const PORT_CHIP = { px: 5, py: 1 };
 // The empty hint's line height: sm text at 1.5 (desk.css .tree-empty).
 const EMPTY_LINE_H = 18;
 const MACHINE_KEY = "omnia.machine.names";
-const NEW_COMMAND = "gh44-desk.new";
 const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
   moreTip: "Actions  ⇧F10",
@@ -232,31 +233,6 @@ const tileOf = ({ ui, hue }) => {
 
 /** @param {{ ui: Ui, text: string, color: string }} params */
 const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).whitespace_nowrap().child(text);
-
-// A space row click or a worktree row click (desk.js openSpace).
-/** @param {{ space: string }} params */
-const openSpace = ({ space }) => {
-  const world = readWorld();
-  const target = getSpaceTarget({ world, tabs: readStore("tabs"), space });
-  switch (target.kind) {
-    case "tab":
-      showTab({ id: target.id });
-      return;
-    case "agent":
-      putOnStage({ id: target.id });
-      return;
-    case "new":
-      writeStore({ name: "nw", value: { ...readStore("nw"), space: target.space } });
-      try {
-        run(NEW_COMMAND);
-      } catch (error) {
-        console.log(`gh44-desk: New work in ${target.space}: ${error}`);
-      }
-      return;
-    default:
-      throw new Error(`unknown space target ${JSON.stringify(target)}`);
-  }
-};
 
 // A closed row: the toast at once; live, the reopen runs and its row leaves when the session is live again.
 /** @param {{ ctx: Ctx, id: string, name: string, cx: any }} params */
@@ -448,7 +424,8 @@ export const render = ({ view, ui }) => {
   });
   /** @type {Ctx} */
   const ctx = { ui, view, data, fold };
-  return v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
+  // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
+  return sideFade(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
     .child(v_flex().flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
       .child(field({ id: "side-search", ui, children: [
         icon({ name: "search", size: tokens.size.icon, color: c.textSubtle }),
@@ -456,12 +433,12 @@ export const render = ({ view, ui }) => {
         kbd({ ui, text: "⌘K" }),
         iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", tooltip: "Filter  is:needs  space:theme  lead:\"…\"  on:mini" }),
       ] }))
-      .child(row({ id: "side-new", ui, height: tokens.size.ctlH, indent: tokens.space.s4, gap: tokens.space.s4, children: [
+      .child(row({ id: "side-new", ui, height: tokens.size.ctlH, indent: tokens.space.s4, gap: tokens.space.s4, onClick: () => openNewWork(), children: [
         icon({ name: "plus", size: tokens.size.icon, color: c.action }),
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
         kbd({ ui, text: "⌘⇧N" }),
       ] })))
     // desk.css: Merged has no section heads, so its tree starts 12px down (.side:not(.sections) .tree).
     .child(v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(isMerged(side) ? tokens.space.s5 : tokens.space.s2).pb(tokens.space.s6)
-      .children(drawTree({ ctx, rows })));
+      .children(drawTree({ ctx, rows }))), { view, motion: ui.motion, isShown: readStore("collapsed") !== true });
 };

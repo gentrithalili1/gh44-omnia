@@ -25,6 +25,7 @@ import { startTaskWatch, readTask } from "../io/task.js";
 import { startChangesWatch, readChangeGroups } from "../io/changes.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, cycleActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
+import { toggleSidebar, setCollapsed, syncSide } from "../io/side.js";
 import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES } from "./scenes.js";
 import { followStore } from "./conductor.js";
@@ -110,7 +111,9 @@ export const render = ({ view, ui }) => {
   const shown = tabs.find((t) => t.id === active) ?? null;
   const layout = shown?.kind === "team" ? shown.layout : null;
   const { overview, changes } = getRightBadges(readBadgeInput({ world, root: shown?.kind === "team" ? shown.root ?? null : null }));
-  return h_flex().id("tabrow").size_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.size.gap).pr(tokens.space.s4).bg(c.chrome)
+  // Beside the 56px rail, macOS's window buttons reach into the tab row: the tabs start after them (slice 2.4).
+  const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
+  return h_flex().id("tabrow").size_full().min_w(0).items_center().gap(tokens.space.s2).pl(inset).pr(tokens.space.s4).bg(c.chrome)
     .child(h_flex().id("tabs").flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
       .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world }))))
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
@@ -142,6 +145,8 @@ export const init = ({ cx }) => {
   startTaskWatch({ cx });
   startChangesWatch({ cx });
   if (!checking()) syncRight({ right: readStore("right") });
+  // The side stack as omnia.desk.collapsed remembers it: sidebar or rail (slice 2.4).
+  syncSide();
   // Settings › Open at start (slice 6.2).
   runOpenAtStart({ cx, putOnStage });
 };
@@ -208,6 +213,13 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "startWork":
       runQueuedStarts({ cx });
+      return;
+    // Slice 2.4: ⌘B folds the sidebar to the rail and back; ⌘K expands it first (search lands in 2.7).
+    case "toggleSidebar":
+      toggleSidebar();
+      return;
+    case "search":
+      setCollapsed({ isCollapsed: false });
       return;
     case "settings":
       openSettings();

@@ -1,14 +1,17 @@
 // The sidebar head (40px, a window_drag block): room for the traffic lights, the Omnia brand, the
 // Sections or Merged switch (desk.js buildSide: round 3, one quiet two-icon control; the choice
-// lives in omnia.desk.side, so it holds between visits) and the collapse button (wired in 2.4).
-// props().variant "rail" is the collapsed head (the rail's top: traffic lights only).
+// lives in omnia.desk.side, so it holds between visits) and the collapse button (⌘B, slice 2.4).
+// props().variant "rail" is the collapsed head: room for macOS's window buttons only, which overlap
+// the 56px rail, so the rail itself carries the expand button (06 change 90).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props } from "herdr";
 import { icon } from "../ui/icons.js";
 import { seg, iconButton } from "../ui/kit.js";
 import { readStore, writeStore } from "../io/shared.js";
-import { SIDE } from "../model/sidebar.js";
+import { toggleSidebar } from "../io/side.js";
+import { SIDE, getCollapseCopy } from "../model/sidebar.js";
+import { sideFade } from "./sideFade.js";
 
 // Copy from comps/b/desk.js buildSide, verbatim.
 const SIDE_OPTIONS = [
@@ -16,13 +19,14 @@ const SIDE_OPTIONS = [
   { value: SIDE.merged, iconName: "tree", tooltip: "Merged: one tree of spaces with their agents and terminals", ariaLabel: "Merged" },
 ];
 const SIDE_GROUP_LABEL = "Sidebar layout";
-const COLLAPSE_TIP = "Collapse sidebar  ⌘B";
 
 /** @param {{ view: any, ui: import("../ui/kit.js").Ui }} params */
-export const render = ({ ui }) => {
+export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const isRail = props()?.variant === "rail";
-  return h_flex().id("sidehead").size_full().items_center().gap(tokens.space.s3).bg(c.chrome).pr(tokens.space.s4)
+  const isCollapsed = readStore("collapsed") === true;
+  const collapse = getCollapseCopy(isCollapsed);
+  return sideFade(h_flex().id("sidehead").size_full().items_center().gap(tokens.space.s3).bg(c.chrome).pr(tokens.space.s4)
     .child(div().flex_none().w(tokens.size.trafficW))
     .when(!isRail, (el) => el
       .child(h_flex().items_center().gap(tokens.space.s3).whitespace_nowrap()
@@ -33,5 +37,12 @@ export const render = ({ ui }) => {
         id: "side-seg", ui, options: SIDE_OPTIONS, value: String(readStore("side")), isLabelShown: false, groupLabel: SIDE_GROUP_LABEL,
         onChange: (value) => writeStore({ name: "side", value }),
       }))
-      .child(iconButton({ id: "collapse", ui, iconName: "sidebar", tooltip: COLLAPSE_TIP })));
+      .child(iconButton({
+        id: "collapse", ui, iconName: "sidebar", tooltip: collapse.tooltip,
+        onClick: () => {
+          // The head hides under the pointer: forget the hover, so the button is not lit on expand.
+          ui.pointer.hovered = null;
+          toggleSidebar();
+        },
+      }))), { view, motion: ui.motion, isShown: isRail === isCollapsed });
 };

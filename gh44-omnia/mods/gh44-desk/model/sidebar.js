@@ -498,3 +498,90 @@ export const getClosedRows = (model, { now, formatAgo }) => model.agents
 export const getWorktrees = ({ checkouts, branch }) => checkouts
   .filter((c) => c.branch)
   .map((c) => ({ branch: /** @type {string} */ (c.branch), isCurrent: c.branch === branch }));
+
+// ── The rail (slice 2.4, desk.js renderRail) ──
+
+// The side stack's two children and their widths (desk.css --side-w, .desk.collapsed). Collapsing
+// selects the rail and resizes the stack to 56; expanding goes back to the width it had (272 when
+// it never had another), as spike C2's API does it.
+export const SIDE_STACK = { id: "side", sidebar: "sidebar", rail: "rail" };
+export const SIDE_PX = { sidebar: 272, rail: 56 };
+
+/**
+ * @typedef {{ space: string, name: string, short: string, hue: string, urgent: string | null, isCurrent: boolean, tooltip: string }} RailTile
+ */
+
+// One tile per space of the window (desk.js renderRail): its first two letters without "gh44-", its
+// most urgent state as a folded space shows it, the current marker on the space of the shown team,
+// and "name · counts" as the tooltip.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, tab?: ActiveTab, unseen?: ReadonlySet<string> | null }} params
+ * @returns {RailTile[]}
+ */
+export const getRailTiles = ({ world, tab = null, unseen = null }) => {
+  const deskRoot = getDeskRoot({ world, tab });
+  const deskSpace = deskRoot ? world.members.find((m) => m.id === deskRoot)?.space ?? null : null;
+  return world.spaces.map((sp) => {
+    const members = world.members.filter((m) => m.space === sp.id);
+    return {
+      space: sp.id,
+      name: sp.name,
+      short: getShortSpaceName(sp.name).slice(0, 2),
+      hue: sp.hue,
+      urgent: getUrgentState({ members, isOpen: false, unseen }),
+      isCurrent: deskSpace === sp.id,
+      tooltip: `${sp.name} · ${getCountsLine({ members })}`,
+    };
+  });
+};
+
+// The collapse button's label and tooltip (desk.js renderSide).
+/** @param {boolean} isCollapsed */
+export const getCollapseCopy = (isCollapsed) => {
+  const label = isCollapsed ? "Expand sidebar" : "Collapse sidebar";
+  return { label, tooltip: `${label}  ⌘B` };
+};
+
+// What to send so the side stack shows the wished state, from the side node layout() reads back:
+// the child to select (null when it already shows), the width to set (null when it has it), and the
+// sidebar width to remember before collapsing (null when there is nothing new to keep).
+/**
+ * @param {{ node: { active?: string, size?: { px?: number } } | null, isCollapsed: boolean, sidebarPx?: number | null }} params
+ * @returns {{ select: string | null, px: number | null, keepPx: number | null }}
+ */
+export const getSidePlan = ({ node, isCollapsed, sidebarPx = null }) => {
+  const active = node?.active ?? SIDE_STACK.sidebar;
+  const px = typeof node?.size?.px === "number" ? node.size.px : null;
+  const child = isCollapsed ? SIDE_STACK.rail : SIDE_STACK.sidebar;
+  const width = isCollapsed ? SIDE_PX.rail : sidebarPx && sidebarPx > SIDE_PX.rail ? sidebarPx : SIDE_PX.sidebar;
+  const isSidebarShown = active === SIDE_STACK.sidebar;
+  return {
+    select: active === child ? null : child,
+    // A shown sidebar keeps the width it was dragged to; only the rail is held at 56.
+    px: px === width || (!isCollapsed && isSidebarShown) ? null : width,
+    keepPx: isCollapsed && isSidebarShown && px !== null && px > SIDE_PX.rail ? px : null,
+  };
+};
+
+// A whole layout tree with the side stack as the store wishes it (rail at 56, or the sidebar at its
+// width or the remembered one). The conductor writes layout() back with layout.set, and layout()
+// can lag a select or resize sent just before: without this, a canvas write right after ⌘B would put
+// the old side back. A new tree; the one passed in is not changed.
+/** @param {{ layout: any, isCollapsed: boolean, sidebarPx?: number | null }} params */
+export const withSideWish = ({ layout, isCollapsed, sidebarPx = null }) => {
+  /** @param {any} node @returns {any} */
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return node;
+    if (node.id === SIDE_STACK.id) {
+      const plan = getSidePlan({ node, isCollapsed, sidebarPx });
+      return {
+        ...node,
+        active: plan.select ?? node.active ?? SIDE_STACK.sidebar,
+        ...(plan.px !== null ? { size: { ...(node.size ?? {}), px: plan.px } } : {}),
+      };
+    }
+    if (!Array.isArray(node.children)) return node;
+    return { ...node, children: node.children.map(walk) };
+  };
+  return walk(layout);
+};

@@ -82,6 +82,10 @@ export const STORE = {
   diffInfo: { key: "omnia.desk.diffInfo", initial: null },
   // Slice 5.4: demo mode's Stage and Discard (model/diff.js DemoDiffState)
   diffDemo: { key: "omnia.desk.diffDemo", initial: {} },
+  // Slice 2.4: collapses and expands of the sidebar, counted so the side that shows fades in (a hidden copy may not render)
+  sideFlips: { key: "omnia.desk.sideFlips", initial: 0 },
+  // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
+  sidePx: { key: "omnia.desk.sidePx", initial: 272 },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

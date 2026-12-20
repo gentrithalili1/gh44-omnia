@@ -18,6 +18,7 @@ import {
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
 import { getAppearance } from "../model/tokens.js";
+import { withSideWish } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 
@@ -127,8 +128,10 @@ export const syncCanvas = (_params = {}) => {
     const isStageShownNow = findNode(current, NODE.stageIsland)?.hidden !== true;
     const isStageShown = findNode(canvas, NODE.stageIsland)?.hidden !== true;
     if (isStageShownNow && !isStageShown) writeStore({ name: "stageAgent", value: focused()?.agent ?? null });
-    const next = replaceCanvas({ layout: current, canvas, isRightOpen: wish.isRightOpen });
-    if (!next) return;
+    const replaced = replaceCanvas({ layout: current, canvas, isRightOpen: wish.isRightOpen });
+    if (!replaced) return;
+    // The side stack as omnia.desk.collapsed wishes it (slice 2.4): layout() may lag a ⌘B just sent.
+    const next = withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
     lastWrite = { key, at: now };
     writeLayout({ next, onDone: () => {
       if (!isStageShownNow && isStageShown) refocusStage({ wish });

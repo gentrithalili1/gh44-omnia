@@ -92,6 +92,17 @@ const sidebarMerged = (tools) => {
   tools.writeStore({ name: "side", value: "merged" });
 };
 
+// Slice 2.4: the sidebar collapsed to the 56px rail (⌘B): Expand, Search, New work, then a tile per
+// space with its urgent state, Omnia redesign's space current. The comp's three tabs and dots.
+/** @param {SceneTools} tools */
+const rail = (tools) => {
+  sidebarSections(tools);
+  tools.writeStore({ name: "sidePx", value: 272 });
+  tools.writeStore({ name: "collapsed", value: true });
+  tools.run("layout.select", { stack: "side", child: "rail" });
+  tools.run("layout.resize", { id: "side", px: 56 });
+};
+
 // Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, the right island
 // open: its four children in a strip under the stage (the comp's default at 1440).
 /** @param {SceneTools} tools */
@@ -171,6 +182,8 @@ export const SCENES = {
   "sidebar-status-light": sidebarStatus,
   "sidebar-merged": sidebarMerged,
   "sidebar-merged-light": sidebarMerged,
+  rail,
+  "rail-light": rail,
   ...NEW_WORK_SCENES,
   ...RIGHT_SCENES,
   ...SETTINGS_SCENES,

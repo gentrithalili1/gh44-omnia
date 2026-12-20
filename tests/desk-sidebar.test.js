@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
-  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged,
+  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -408,4 +408,70 @@ test("the layout switch: Merged picks the merged tree, anything else Sections; M
   assert.equal(getSidebarTree({ world, fold: {} })[0].kind, "section");
   assert.equal(getLensAt({ n: 1, side: SIDE.merged }), null);
   assert.equal(getStoreDefault("side"), SIDE.sections);
+});
+
+// ── Slice 2.4: the rail ──
+
+test("the rail on the demo world: one tile per space with two letters, its urgent state, the shown team's space current", () => {
+  const world = getDeskWorld(getDemoInput({ now: NOW }));
+  const tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0];
+  const tiles = getRailTiles({ world, tab, unseen: demoUnseen() });
+  assert.deepEqual(tiles.map((t) => `${t.short} ${t.urgent} ${t.isCurrent ? "current" : "-"}`), [
+    "om needs current",
+    "th blocked -",
+    "br needs -",
+    "he quiet -",
+  ]);
+  assert.equal(tiles[0].tooltip, "gh44-omnia · 1 need you · 3 working · 1 done · 1 idle");
+  assert.equal(tiles[0].hue, "seafoam");
+  assert.equal(tiles[3].name, "herdr-mods");
+});
+
+test("rail tiles: done shows only while not seen, working beats done, no tab marks no space current", () => {
+  const world = {
+    now: NOW,
+    spaces: [{ id: "a", name: "gh44-alpha", hue: "sky" }, { id: "b", name: "beta", hue: "sage" }, { id: "c", name: "c", hue: "rose" }],
+    members: [
+      { id: "t1", root: "t1", space: "a", state: "done" },
+      { id: "t2", root: "t2", space: "b", state: "done" },
+      { id: "t3", root: "t3", space: "b", state: "working" },
+    ],
+  };
+  const tiles = getRailTiles({ world: /** @type {any} */ (world), tab: null, unseen: new Set(["t1", "t2"]) });
+  assert.deepEqual(tiles.map((t) => [t.short, t.urgent, t.isCurrent]), [["al", "done", false], ["be", "working", false], ["c", null, false]]);
+  assert.equal(getRailTiles({ world: /** @type {any} */ (world) })[0].urgent, null);
+  assert.equal(tiles[2].tooltip, "c · ");
+});
+
+test("the collapse button says Collapse or Expand sidebar with ⌘B, as the comp does", () => {
+  assert.deepEqual(getCollapseCopy(false), { label: "Collapse sidebar", tooltip: "Collapse sidebar  ⌘B" });
+  assert.deepEqual(getCollapseCopy(true), { label: "Expand sidebar", tooltip: "Expand sidebar  ⌘B" });
+});
+
+test("side plan: collapse selects the rail at 56 and keeps the width; expand goes back to it; nothing when it already matches", () => {
+  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 300 } }, isCollapsed: true, sidebarPx: 272 }), { select: "rail", px: SIDE_PX.rail, keepPx: 300 });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: 300 }), { select: "sidebar", px: 300, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: true, sidebarPx: 300 }), { select: null, px: null, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 272 } }, isCollapsed: false, sidebarPx: 272 }), { select: null, px: null, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 340 } }, isCollapsed: false, sidebarPx: 272 }), { select: null, px: null, keepPx: null });
+  // No remembered width (or a rail-sized one) expands to the comp's 272; a node without active is the sidebar.
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: null }), { select: "sidebar", px: 272, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: 56 }), { select: "sidebar", px: 272, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { size: { px: 272 } }, isCollapsed: true }), { select: "rail", px: 56, keepPx: 272 });
+  // The rail dragged wider stays the rail but goes back to 56; a sidebar at 56 is not a width to keep.
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 120 } }, isCollapsed: true }), { select: null, px: 56, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 56 } }, isCollapsed: true }), { select: "rail", px: null, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: null, isCollapsed: true }), { select: "rail", px: 56, keepPx: null });
+});
+
+test("a canvas write keeps the side stack as the store wishes it, without changing the tree passed in", () => {
+  const layout = { id: "root", children: [{ id: "side", type: "stack", active: "sidebar", size: { px: 300 }, min: 56, children: [{ id: "sidebar" }, { id: "rail" }] }, { id: "work" }] };
+  const collapsed = withSideWish({ layout, isCollapsed: true, sidebarPx: 272 });
+  assert.deepEqual(collapsed.children[0], { ...layout.children[0], active: "rail", size: { px: 56 } });
+  assert.equal(layout.children[0].active, "sidebar");
+  assert.equal(collapsed.children[1], layout.children[1]);
+  const expanded = withSideWish({ layout: collapsed, isCollapsed: false, sidebarPx: 300 });
+  assert.deepEqual([expanded.children[0].active, expanded.children[0].size.px], ["sidebar", 300]);
+  // Already as wished: the sidebar keeps the width it was dragged to.
+  assert.deepEqual(withSideWish({ layout, isCollapsed: false, sidebarPx: 272 }).children[0], layout.children[0]);
 });

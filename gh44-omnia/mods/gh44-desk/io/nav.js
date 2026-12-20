@@ -15,6 +15,7 @@ import { putOnStage } from "./stage.js";
 import { readTabs, focusGridMember } from "./tabs.js";
 import { readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
+import { revealRow } from "./tree.js";
 
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -107,7 +108,10 @@ export const stepRow = ({ dir }) => {
     unseen: readUnseen(), lens: String(readStore("lens")),
   });
   const next = getStepId({ ids: getRowAgentIds({ rows }), current: stageIdOf(tab), dir });
-  if (next) openAgent({ id: next });
+  if (!next) return;
+  openAgent({ id: next });
+  // Slice 2.6: the sidebar scrolls the reached row into view (desk.js stepRow).
+  revealRow(next);
 };
 
 // ⌘⇧A (desk.js jumpAttention): the oldest wait, then the next on each press.

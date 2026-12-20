@@ -100,6 +100,14 @@ export const STORE = {
   menuOverlay: { key: "omnia.desk.menuOverlay", initial: null },
   // Slice 2.5: what the menus did to the demo world (model/menus.js MenuDemo; demo ids can match real addresses)
   menuDemo: { key: "omnia.desk.menuDemo", initial: {} },
+  // Slice 2.6: the sidebar's multi-select (model/treeNav.js TreeSelection): { ids, anchor }
+  sel: { key: "omnia.desk.sel", initial: { ids: [], anchor: null } },
+  // Slice 2.6: the sidebar tree has the keyboard: { id } (the keyboard row's agent, or null) | null
+  treeFocus: { key: "omnia.desk.treeFocus", initial: null },
+  // Slice 2.6: put the keyboard on the sidebar tree, at a row key or where it was (isMenu: open its menu): { key, at, isMenu } | null
+  treeAsk: { key: "omnia.desk.treeAsk", initial: null },
+  // Slice 2.6: scroll an agent's row into view (⌥↑ ⌥↓ from outside the tree): { id, at } | null
+  treeReveal: { key: "omnia.desk.treeReveal", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

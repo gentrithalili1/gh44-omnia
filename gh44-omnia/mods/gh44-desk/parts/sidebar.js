@@ -9,15 +9,17 @@
 // (2.7) and the view menu (2.8) arrive later: their controls are drawn, not yet wired.
 // Slice 2.5: ⋯ and a right-click open the row, terminal and group menus (io/rowActions.js), and
 // Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps.
+// Slice 2.6: the tree is one Tab stop with the keyboard on a row (04 ★4, desk.js treeKey; rules in
+// model/treeNav.js), and ⌘-click, ⇧-click and Space select agents for the bar under it (★5).
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { shared, checking } from "herdr";
+import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
+import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
-import { field, kbd, row, iconButton, hoverLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
+import { field, kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSidebarTree, getDeskTerminals, isMerged } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals } from "../model/sidebar.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -33,16 +35,31 @@ import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideFade } from "./sideFade.js";
 import { isUnseenDotsOn } from "../io/settings.js";
-import { openRowMenu, queueRowAction, reopenDemoClose } from "../io/rowActions.js";
+import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, getRenameOutcome, withDemoClosed } from "../model/menus.js";
+import {
+  getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar,
+  TYPE_AHEAD_MS, TREE_COPY,
+} from "../model/treeNav.js";
+import { getRowAgentIds } from "../model/nav.js";
+import { readSelection, writeSelection, clearSelection, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, moreHot: string | null,
- *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState }} SideData */
+ *   menuBox: { left: number, top: number, width: number, height: number } | null, rename: RenameState, tree: TreeState }} SideData */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
-/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]> }} Ctx */
+/**
+ * The keyboard tree (slice 2.6). stop: the keyboard row's key (one Tab stop, kept across renders);
+ * isKeyboard: the ring shows only after a key, as :focus-visible; heights: each cell's height in
+ * window px (on_size_change), origin: the tree's window point once the pointer crossed it, for the
+ * box of a menu ⇧F10 opens; ask and reveal: the last store requests handled.
+ * @typedef {{ handle: any, scroll: any, stop: string | null, isKeyboard: boolean, buffer: string, bufferGen: number,
+ *   heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number, ask: number, reveal: number,
+ *   pointerMenuAt: number, rows: SidebarRow[] }} TreeState
+ */
+/** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>, keyRow: string | null, sel: Set<string>, rows: SidebarRow[] }} Ctx */
 
 // desk.css: rows start their glyph 20px in (children 40px), the tree line runs at 26px with an
 // 8px tick at 14px, a group's body is indented 18px, the twisty sits 2px in and 6px down, ⋯ sits
@@ -73,7 +90,9 @@ const COPY = {
 
 /** @returns {SideData} */
 const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(), moreHot: null,
-  menuBox: null, rename: { input: null, id: null, at: 0 } });
+  menuBox: null, rename: { input: null, id: null, at: 0 },
+  tree: { handle: null, scroll: null, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
+    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] } });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -108,9 +127,11 @@ const poll = ({ view, cx, every, read }) => {
 
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
-  dataOf(view);
+  const data = dataOf(view);
   if (checking()) return;
-  cx.bind_keys(RENAME_KEYS);
+  cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS]);
+  data.tree.handle = cx.focus_handle();
+  data.tree.scroll = ScrollHandle.new();
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
     const input = readInput();
@@ -156,6 +177,7 @@ const boxOf = (e) => (e?.local_position && e?.bounds
 const withContextMenu = (el, { ctx, menuKey }) => (menuKey
   ? /** @type {any} */ (el).on_mouse_down("right", (/** @type {any} */ e, /** @type {any} */ cx) => {
     cx.stop_propagation();
+    ctx.data.tree.pointerMenuAt = Date.now();
     openRowMenu({ menuKey, spot: getMenuSpot({ box: null, pointer: e.position }), ports: portsOf({ ctx, menuKey }) });
   })
   : el);
@@ -185,6 +207,7 @@ const moreButton = ({ ctx, id, isShown, tooltip, menuKey }) => {
     .on_click((_e, cx) => {
       cx.stop_propagation();
       if (!menuKey) return;
+      data.tree.pointerMenuAt = Date.now();
       openRowMenu({ menuKey, spot: getMenuSpot({ box: data.menuBox, pointer: null }), ports: portsOf({ ctx, menuKey }) });
       data.menuBox = null;
     }), { isIn: isShown || isHot, motion: ui.motion });
@@ -201,19 +224,26 @@ const treeLines = ({ ui, isLast }) => [
 // a right tail; an optional second line; the twisty, tree lines and ⋯ over it.
 /**
  * @param {{ ctx: Ctx, id: string, depth: number, isChild?: boolean, isLastChild?: boolean, lead: any, name: any, tail?: any[], sub?: any,
- *   isCurrent?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null, onClick?: ((cx: any) => void) | null }} params
+ *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuTip?: string | null, menuKey?: string | null, tooltip?: string | null,
+ *   onClick?: ((cx: any, e: any) => void) | null }} params
  */
-const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null }) => {
+const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuTip = null, menuKey = null, tooltip = null, onClick = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
   const moreId = `${id}-more`;
   const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
   const hasMore = menuTip !== null;
+  // desk.css: a selected row (.row.sel) keeps its lavender fill under the pointer; the keyboard's
+  // row gets the 2px ring inside it (§4.17, so the scroll area never clips it).
   const box = div().id(id).relative().w_full().min_h(tokens.size.rowH).flex_none().rounded(radius)
-    .when(onClick !== null, (el) => el.cursor_pointer().on_click((_e, cx) => onClick?.(cx)))
+    .when(onClick !== null, (el) => el.cursor_pointer().on_click((e, cx) => onClick?.(cx, e)))
     .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.selected, radius }))
-    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent, color: c.hover, radius }))
+    .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent && !isSel, color: c.hover, radius }))
+    .child(ringLayer({ id: `${id}-ring`, ui, isOn: ctx.keyRow === id, radius }))
+    .role("tree_item").aria_selected(isSel)
+    .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
     .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(isChild ? ROW_PAD.child : ROW_PAD.lead).pr(tokens.space.s3)
       .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s4)
         .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
@@ -241,8 +271,11 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
   const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
   const color = { text: c.text, muted: c.textMuted, needs: c.needsText, blocked: c.blockedText }[tone];
   const head = row({
-    id, ui, indent: tokens.space.s2, gap: tokens.space.s3, tooltip,
-    onClick: () => toggleFold({ fold, key: foldKey }),
+    id, ui, indent: tokens.space.s2, gap: tokens.space.s3, tooltip, isFocused: ctx.keyRow === id,
+    onClick: () => {
+      holdTree({ ctx, key: id });
+      toggleFold({ fold, key: foldKey });
+    },
     children: [
       chevron({ id: `${id}-chev`, ui, isOpen }),
       ...(lead ? [lead] : []),
@@ -368,6 +401,303 @@ const renameField = ({ ctx, id, label }) => {
     .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
 };
 
+// ── The keyboard tree and multi-select (slice 2.6, desk.js treeKey, selectRow) ──
+
+const TREE_CONTEXT = "DeskTree";
+// ⌥↑ ⌥↓ are Desk's row steps in keys.json (mod:gh44-desk); while the tree has the keyboard they move
+// the row's team a section instead (desk.js skips stepRow in the tree), so the tree binds them in
+// its own, deeper key context. If keys.json still wins, the tab row asks io/tree.js first (treeFocus).
+const TREE_KEYS = [
+  { keystroke: "alt-up", action: "desk-tree-move-up", context: TREE_CONTEXT },
+  { keystroke: "alt-down", action: "desk-tree-move-down", context: TREE_CONTEXT },
+];
+// The sidebar head above the list (layout #sidehead, 40px): the tree's window origin until the
+// pointer has crossed it once.
+const SIDEHEAD_PX = 40;
+// After a menu the pointer opened, Herdr's "focus" for this copy is not a reason to take the keyboard.
+const POINTER_MENU_MS = 60_000;
+// A store request (treeAsk, treeReveal) older than this is history, not a request.
+const ASK_FRESH_MS = 3000;
+// A treeAsk with isMenu opens the row's menu this long after the focus, once heights are measured.
+const MENU_ASK_MS = 300;
+
+/** @param {SidebarRow | null | undefined} r */
+const agentIdOf = (r) => (r?.kind === "agent" ? r.id : null);
+
+const zoomOf = () => Number(settings()?.zoom ?? 1) || 1;
+
+// The tree took the keyboard (a click on a head, ⌘-click, a key): remember the row, tell the tab row.
+/** @param {{ ctx: Ctx, key: string, isKeyboard?: boolean }} params */
+const holdTree = ({ ctx, key, isKeyboard = false }) => {
+  const tree = ctx.data.tree;
+  tree.stop = key;
+  tree.isKeyboard = isKeyboard;
+  if (tree.handle && !tree.handle.is_focused()) tree.handle.focus();
+  writeTreeFocus({ id: agentIdOf(ctx.rows.find((r) => r.key === key)) });
+};
+
+// The keyboard left for the stage (an agent, a space, a shell opened): the tree no longer holds it.
+/** @param {{ ctx: Ctx }} params */
+const leaveTree = ({ ctx }) => {
+  ctx.data.tree.isKeyboard = false;
+  writeTreeFocus(null);
+};
+
+// What a click or ↵ does to a row (desk.js click handlers). A head folds and keeps the keyboard; an
+// agent opens (a plain click drops the selection first), a space or worktree its space, a terminal
+// its shell tab, a closed row reopens: those give the keyboard to the stage.
+/** @param {{ ctx: Ctx, r: SidebarRow, cx: any }} params */
+const activateRow = ({ ctx, r, cx }) => {
+  ctx.data.tree.stop = r.key;
+  switch (r.kind) {
+    case "section":
+    case "machine":
+    case "group":
+    case "stateGroup":
+      toggleFold({ fold: ctx.fold, key: r.foldKey });
+      return;
+    case "space":
+    case "worktree":
+      leaveTree({ ctx });
+      openSpace({ space: r.space });
+      return;
+    case "agent":
+      leaveTree({ ctx });
+      if (ctx.sel.size > 0) clearSelection();
+      putOnStage({ id: r.id });
+      return;
+    case "terminal":
+      leaveTree({ ctx });
+      openShellTab({ term: r.id });
+      return;
+    case "closed":
+      leaveTree({ ctx });
+      reopen({ ctx, id: r.id, name: r.name, cx });
+      return;
+    case "empty":
+      return;
+    default:
+      throw new Error(`unknown sidebar row ${JSON.stringify(r)}`);
+  }
+};
+
+// ⌘-click, ctrl-click or Space toggle an agent; ⇧-click selects the visible agent rows from the anchor.
+/** @param {{ ctx: Ctx, id: string, isRange: boolean }} params */
+const selectAgent = ({ ctx, id, isRange }) => {
+  const sel = readSelection();
+  writeSelection(isRange ? selectRange({ sel, visibleIds: getRowAgentIds({ rows: ctx.rows }), id }) : toggleSelected({ sel, id }));
+};
+
+/** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow, cx: any, e: any }} params */
+const handleAgentClick = ({ ctx, r, cx, e }) => {
+  const mods = e?.modifiers ?? {};
+  if (mods.platform || mods.control || mods.shift) {
+    selectAgent({ ctx, id: r.id, isRange: Boolean(mods.shift) });
+    holdTree({ ctx, key: r.key });
+    cx.notify();
+    return;
+  }
+  activateRow({ ctx, r, cx });
+};
+
+// The menu of the keyboard's row (⇧F10), under the row as the ⋯ opens it (06 change 123).
+/** @param {{ ctx: Ctx, r: SidebarRow }} params */
+const openKeyMenu = ({ ctx, r }) => {
+  const menuKey = "menuKey" in r && typeof r.menuKey === "string" ? r.menuKey : null;
+  if (!menuKey) return;
+  const tree = ctx.data.tree;
+  const zoom = zoomOf();
+  const { tokens } = ctx.ui;
+  const origin = tree.origin ?? { x: 0, y: SIDEHEAD_PX * zoom + tree.topH };
+  const box = getRowBox({
+    rows: ctx.rows, key: r.key, heights: tree.heights, origin, padTop: treePadTop({ ctx }), padX: tokens.space.s4, indent: tokens.size.indent,
+    width: tree.width, scrollY: tree.scroll?.offset().y ?? 0, zoom,
+  });
+  tree.pointerMenuAt = 0;
+  openRowMenu({ menuKey, spot: getMenuSpot({ box, pointer: null }), ports: portsOf({ ctx, menuKey }) });
+};
+
+// The tree's top padding: Merged has no section heads, so its tree starts 12px down (desk.css
+// .side:not(.sections) .tree).
+/** @param {{ ctx: Ctx }} params */
+const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens.space.s2 : ctx.ui.tokens.space.s5);
+
+// Move the keyboard to a row and scroll it into view (desk.js go: scrollIntoView nearest). The
+// tree's direct children are its rows, one each, so the row's index is the child's.
+/** @param {{ ctx: Ctx, key: string | null }} params */
+const goTo = ({ ctx, key }) => {
+  if (!key) return;
+  ctx.data.tree.stop = key;
+  const at = ctx.rows.findIndex((r) => r.key === key);
+  if (at >= 0) ctx.data.tree.scroll?.scroll_to_item(at);
+};
+
+// One key on the tree (desk.js treeKey). Returns whether the tree used it.
+/** @param {{ ctx: Ctx, keystroke: string, keyChar?: string | null, modifiers?: any, cx: any }} params */
+const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) => {
+  const { data, rows } = ctx;
+  const tree = data.tree;
+  // The rename field inside the tree has its own keys.
+  if (data.rename.id) return false;
+  const key = getTreeStop({ rows, stop: tree.stop });
+  const r = rows.find((x) => x.key === key) ?? null;
+  /** @param {import("../model/treeNav.js").TreeMove} move */
+  const apply = (move) => {
+    switch (move.kind) {
+      case "fold":
+      case "unfold":
+        toggleFold({ fold: ctx.fold, key: move.foldKey });
+        return;
+      case "go":
+        goTo({ ctx, key: move.key });
+        return;
+      case "none":
+        return;
+      default:
+        throw new Error(`unknown tree move ${JSON.stringify(move)}`);
+    }
+  };
+  switch (keystroke) {
+    case "down":
+      goTo({ ctx, key: stepTree({ rows, key, step: "next" }) });
+      break;
+    case "up":
+      goTo({ ctx, key: stepTree({ rows, key, step: "prev" }) });
+      break;
+    case "home":
+      goTo({ ctx, key: stepTree({ rows, key, step: "home" }) });
+      break;
+    case "end":
+      goTo({ ctx, key: stepTree({ rows, key, step: "end" }) });
+      break;
+    case "right":
+      apply(getRightMove({ rows, key }));
+      break;
+    case "left":
+      apply(getLeftMove({ rows, key }));
+      break;
+    case "enter":
+      if (!r) return false;
+      activateRow({ ctx, r, cx });
+      cx.notify();
+      return true;
+    case "space":
+      if (!r) return false;
+      if (r.kind !== "agent") {
+        activateRow({ ctx, r, cx });
+        cx.notify();
+        return true;
+      }
+      selectAgent({ ctx, id: r.id, isRange: false });
+      break;
+    case "f2":
+      if (r?.kind !== "agent") return false;
+      startRename(r.id);
+      break;
+    case "shift-f10":
+    case "menu":
+      if (!r) return false;
+      openKeyMenu({ ctx, r });
+      break;
+    case "alt-up":
+    case "alt-down":
+      if (r?.kind !== "agent") return false;
+      moveTeamSection({ id: r.id, dir: keystroke === "alt-up" ? -1 : 1 });
+      break;
+    case "escape":
+      // esc clears the selection; with none, it goes on to the tab row's esc (one layer each).
+      if (!clearSelection()) return false;
+      break;
+    case "tab":
+    case "shift-tab":
+      leaveTree({ ctx });
+      cx.notify();
+      return false;
+    default: {
+      if (!isTypeAheadKey({ keyChar, modifiers })) return false;
+      tree.buffer += String(keyChar).toLowerCase();
+      tree.bufferGen += 1;
+      const gen = tree.bufferGen;
+      cx.timer.after(TYPE_AHEAD_MS, () => {
+        if (tree.bufferGen === gen) tree.buffer = "";
+      });
+      goTo({ ctx, key: getTypeAheadKey({ rows, key, buffer: tree.buffer }) });
+    }
+  }
+  tree.isKeyboard = true;
+  writeTreeFocus({ id: agentIdOf(rows.find((x) => x.key === tree.stop)) });
+  cx.notify();
+  return true;
+};
+
+// Herdr's "focus" for this copy (pane.go onto it, or a popup over it closed): the tree takes the
+// keyboard where it was, unless the pointer opened that popup (it acted on a row with the mouse).
+/** @param {{ view: any, cx: any }} params */
+export const handleFocus = ({ view, cx }) => {
+  const tree = dataOf(view).tree;
+  if (!tree.handle) return;
+  if (Date.now() - tree.pointerMenuAt < POINTER_MENU_MS) {
+    tree.pointerMenuAt = 0;
+    return;
+  }
+  tree.handle.focus();
+  tree.isKeyboard = true;
+  writeTreeFocus({ id: agentIdOf(tree.rows.find((r) => r.key === getTreeStop({ rows: tree.rows, stop: tree.stop }))) });
+  cx.notify();
+};
+
+// Requests other parts left in the store: take the keyboard (treeAsk), show a row (treeReveal,
+// ⌥↑ ⌥↓ from outside the tree). Focus moves on a timer, never from render (06 change 39).
+/** @param {{ view: any, ctx: Ctx }} params */
+const syncTreeAsks = ({ view, ctx }) => {
+  const tree = ctx.data.tree;
+  const now = Date.now();
+  const reveal = /** @type {{ id?: string, at?: number } | null} */ (readStore("treeReveal"));
+  const revealAt = Number(reveal?.at ?? 0);
+  if (revealAt > tree.reveal) {
+    tree.reveal = revealAt;
+    const at = ctx.rows.findIndex((r) => r.kind === "agent" && r.id === reveal?.id);
+    if (now - revealAt < ASK_FRESH_MS && at >= 0) {
+      tree.stop = ctx.rows[at].key;
+      tree.scroll?.scroll_to_item(at);
+    }
+  }
+  const ask = /** @type {{ key?: string | null, at?: number, isMenu?: boolean } | null} */ (readStore("treeAsk"));
+  const askAt = Number(ask?.at ?? 0);
+  if (askAt <= tree.ask || checking() || !view.asyncCx || !tree.handle) return;
+  tree.ask = askAt;
+  if (now - askAt >= ASK_FRESH_MS) return;
+  view.asyncCx.timer.after(0, (/** @type {any} */ cx) => {
+    if (ask?.key) goTo({ ctx, key: ask.key });
+    tree.handle.focus();
+    tree.isKeyboard = true;
+    const r = ctx.rows.find((x) => x.key === getTreeStop({ rows: ctx.rows, stop: tree.stop }));
+    writeTreeFocus({ id: agentIdOf(r) });
+    // A scene's ⇧F10: the row's menu as the keyboard opens it, once the cells have their heights.
+    if (ask?.isMenu && r) cx.timer.after(MENU_ASK_MS, () => openKeyMenu({ ctx, r }));
+    cx.notify();
+  });
+};
+
+// The bar under the tree at two or more selected agents (desk.js renderSelBar, desk.css .selbar).
+/** @param {{ ui: Ui, count: number, side: string }} params */
+const selBar = ({ ui, count, side }) => {
+  const { tokens, c } = ui;
+  const bar = getSelBar({ count, side });
+  if (!bar.isShown) return null;
+  /** @param {"move" | "pin" | "close"} act @param {string} label */
+  const act = (act, label) => button({ id: `sel-${act}`, ui, label, variant: "ghost", size: "sm", onClick: () => runSelAction(act) });
+  return h_flex().id("selbar").flex_none().w_full().items_center().gap(tokens.space.s1).py(tokens.space.s3).px(tokens.space.s4)
+    .border_t(1).border_color(c.hairline).bg(c.chrome)
+    .child(div().flex_none().pl(tokens.space.s2).pr(tokens.space.s3).whitespace_nowrap().text_size(tokens.type.xs).font_weight(600).text_color(c.text).child(bar.text))
+    .when(bar.hasMove, (el) => el.child(act("move", TREE_COPY.move)))
+    .child(act("pin", TREE_COPY.pin))
+    .child(act("close", TREE_COPY.close))
+    .child(div().flex_1())
+    .child(iconButton({ id: "sel-clear", ui, iconName: "x", size: "sm", tooltip: TREE_COPY.clearTip, onClick: () => runSelAction("clear") })
+      .accessibility_label(TREE_COPY.clear));
+};
+
 /** @param {{ ctx: Ctx, r: SidebarRow }} params */
 const drawRow = ({ ctx, r }) => {
   const { ui } = ctx;
@@ -394,14 +724,14 @@ const drawRow = ({ ctx, r }) => {
           ...(r.urgent ? [urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldWorktrees(r.name) }) : null,
-        onClick: () => openSpace({ space: r.space }),
+        onClick: (cx) => activateRow({ ctx, r, cx }),
       });
     case "worktree":
       return itemRow({
         ctx, id: r.key, depth: r.depth, isChild: true, isLastChild: r.isLastChild, tooltip: r.tooltip,
         lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
-        onClick: () => openSpace({ space: r.space }),
+        onClick: (cx) => activateRow({ ctx, r, cx }),
       });
     case "group":
       return groupHead({
@@ -416,7 +746,8 @@ const drawRow = ({ ctx, r }) => {
         mt: r.isClosed ? tokens.space.s3 : 0,
       });
     case "agent": {
-      const isBright = r.isCurrent || r.isOnDesk;
+      const isSel = ctx.sel.has(r.id);
+      const isBright = r.isCurrent || r.isOnDesk || isSel;
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
@@ -424,11 +755,11 @@ const drawRow = ({ ctx, r }) => {
       const sub = r.sub
         ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s4).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
-          .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textSubtle).child(r.sub.msg))
+          .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(r.isCurrent || isSel ? c.onActive : c.textSubtle).child(r.sub.msg))
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       return itemRow({
-        ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, tooltip: isRenaming ? null : r.tooltip,
+        ctx, id: r.key, depth: r.depth, isChild: r.isChild, isLastChild: r.isLastChild, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
         menuTip: isRenaming ? null : COPY.moreTip, menuKey: isRenaming ? null : r.menuKey,
         lead: glyph({ id: `${r.key}-glyph`, state: r.state, tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
@@ -437,7 +768,7 @@ const drawRow = ({ ctx, r }) => {
           ...(r.chip ? [tag({ ui, label: r.chip })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
-        onClick: isRenaming ? null : () => putOnStage({ id: r.id }),
+        onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
       });
     }
     case "terminal":
@@ -448,15 +779,15 @@ const drawRow = ({ ctx, r }) => {
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
           .font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textMuted).child(`:${port}`)),
         // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell).
-        onClick: () => openShellTab({ term: r.id }),
+        onClick: (cx) => activateRow({ ctx, r, cx }),
       });
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
       const color = isHot ? c.text : c.textSubtle;
       return div().id(`${r.key}-rw`).w_full().flex_none().ml(r.depth * tokens.size.indent).pr(r.depth * tokens.size.indent)
         .child(row({
-          id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip,
-          onClick: (cx) => reopen({ ctx, id: r.id, name: r.name, cx }),
+          id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
+          onClick: (cx) => activateRow({ ctx, r, cx }),
           children: [
             icon({ name: "restore", size: tokens.size.icon, color }),
             div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(r.name),
@@ -479,8 +810,11 @@ const sectionHead = ({ ctx, r }) => {
   const { tokens, c } = ui;
   return h_flex().w_full().items_center().gap(tokens.space.s2)
     .child(div().flex_1().min_w(0).child(row({
-      id: r.key, ui, indent: tokens.space.s2, gap: tokens.space.s3,
-      onClick: () => toggleFold({ fold, key: r.foldKey }),
+      id: r.key, ui, indent: tokens.space.s2, gap: tokens.space.s3, isFocused: ctx.keyRow === r.key,
+      onClick: () => {
+        holdTree({ ctx, key: r.key });
+        toggleFold({ fold, key: r.foldKey });
+      },
       children: [
         chevron({ id: `${r.key}-chev`, ui, isOpen: r.isOpen }),
         div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(r.title),
@@ -490,30 +824,33 @@ const sectionHead = ({ ctx, r }) => {
     .when(r.hasViewMenu, (el) => el.child(iconButton({ id: "view-menu", ui, iconName: "lines", size: "sm", tooltip: COPY.viewTip })));
 };
 
-// A run of rows: a group's rows end with 2px before the next group (desk.css .grp margin-bottom).
-/** @param {{ ctx: Ctx, body: SidebarRow[] }} params */
-const drawRows = ({ ctx, body }) => body.map((r, i) => {
-  const drawn = drawRow({ ctx, r });
-  const isGroupEnd = i > 0 && (r.kind === "group" || r.kind === "machine");
-  return isGroupEnd ? div().w_full().pt(ctx.ui.tokens.space.s1).child(drawn) : drawn;
-});
-
-// Rows into sections: each section a block with its head, its body under it, a hairline between.
-// Merged has no section rows: its groups stand in the tree as they are.
+// Rows into cells, one per row, so the keyboard's row is the scroll area's child of the same index
+// (ScrollHandle.scroll_to_item). A section head's cell carries its section's top padding and the
+// hairline above it, the section's last cell its bottom padding (desk.css .sec: s3 each way, the
+// body s1 under the head); a group starts 2px below the group before it (desk.css .grp
+// margin-bottom). Merged has no section rows: its groups stand in the tree as they are. Each cell
+// reports its height, for the box of a menu ⇧F10 opens.
 /** @param {{ ctx: Ctx, rows: SidebarRow[] }} params */
 const drawTree = ({ ctx, rows }) => {
   const { tokens, c } = ctx.ui;
-  if (rows[0]?.kind !== "section") return drawRows({ ctx, body: rows });
-  /** @type {{ head: import("../model/sidebar.js").SectionRow, body: SidebarRow[] }[]} */
-  const sections = [];
-  for (const r of rows) {
-    if (r.kind === "section") sections.push({ head: r, body: [] });
-    else sections.at(-1)?.body.push(r);
-  }
-  return sections.map(({ head, body }) => v_flex().id(`${head.key}-sec`).w_full().py(tokens.space.s3)
-    .when(!head.isFirst, (el) => el.border_t(1).border_color(c.hairline))
-    .child(sectionHead({ ctx, r: head }))
-    .when(body.length > 0, (el) => el.child(v_flex().w_full().pt(tokens.space.s1).children(drawRows({ ctx, body })))));
+  const heights = ctx.data.tree.heights;
+  const isSections = rows[0]?.kind === "section";
+  return rows.map((r, i) => {
+    const next = rows[i + 1];
+    const isSectionEnd = isSections && (!next || next.kind === "section");
+    const prev = rows[i - 1];
+    const isGroupStart = (r.kind === "group" || r.kind === "machine") && Boolean(prev) && prev.kind !== "section";
+    const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
+    return div().id(`cell-${r.key}`).w_full().flex_none()
+      .when(r.kind === "section", (el) => el.pt(tokens.space.s3).when(!r.isFirst, (x) => x.border_t(1).border_color(c.hairline))
+        .when(!isSectionEnd, (x) => x.pb(tokens.space.s1)))
+      .when(isGroupStart, (el) => el.pt(tokens.space.s1))
+      .when(isSectionEnd, (el) => el.pb(tokens.space.s3))
+      .on_size_change((/** @type {{ height: number }} */ size) => {
+        heights[r.key] = size.height;
+      })
+      .child(drawn);
+  });
 };
 
 // The sidebar's extras: polled ones live, the comp's in demo mode.
@@ -542,11 +879,51 @@ export const render = ({ view, ui }) => {
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
     machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")),
   });
+  const tree = data.tree;
+  tree.rows = rows;
+  // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
+  const checkIds = checking() ? getRowAgentIds({ rows }).slice(0, 2) : [];
+  const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();
+  // The ring shows while the tree has the keyboard and a key moved it (desk.css :focus-visible).
+  const isKeyOn = checking() || (Boolean(tree.handle?.is_focused()) && tree.isKeyboard);
   /** @type {Ctx} */
-  const ctx = { ui, view, data, fold, ports: extras.ports };
+  const ctx = { ui, view, data, fold, ports: extras.ports, keyRow: isKeyOn ? getTreeStop({ rows, stop: tree.stop }) : null, sel: new Set(sel.ids), rows };
+  syncTreeAsks({ view, ctx });
+  /** @param {string} keystroke @param {any} cx */
+  const onAction = (keystroke, cx) => {
+    if (handleTreeKey({ ctx, keystroke, cx })) cx.stop_propagation();
+  };
+  // role tree, one Tab stop (desk.js renderTree): the keyboard's row is kept in tree.stop.
+  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
+    .role("tree").accessibility_label(TREE_COPY.treeLabel)
+    .on_size_change((/** @type {{ width: number }} */ size) => {
+      tree.width = size.width;
+    })
+    .on_mouse_move((/** @type {any} */ e) => {
+      if (e?.local_position) tree.origin = { x: e.position.x - e.local_position.x, y: e.position.y - e.local_position.y };
+    })
+    // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
+    .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (!tree.isKeyboard && readStore("treeFocus") === null) return;
+      leaveTree({ ctx });
+      cx.notify();
+    })
+    .children(drawTree({ ctx, rows }));
+  if (tree.handle) {
+    list = list.key_context(TREE_CONTEXT).track_focus(tree.handle).tab_index(0)
+      .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+        if (handleTreeKey({ ctx, keystroke: e.keystroke, keyChar: e.key_char, modifiers: e.modifiers ?? {}, cx })) cx.stop_propagation();
+      })
+      .on_action("desk-tree-move-up", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-up", cx))
+      .on_action("desk-tree-move-down", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-down", cx));
+  }
+  if (tree.scroll) list = list.track_scroll(tree.scroll);
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
   return sideFade(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
-    .child(v_flex().flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
+    .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
+      .on_size_change((/** @type {{ height: number }} */ size) => {
+        tree.topH = size.height;
+      })
       .child(field({ id: "side-search", ui, children: [
         icon({ name: "search", size: tokens.size.icon, color: c.textSubtle }),
         div().flex_1().min_w(0).text_color(c.textSubtle).child("Search"),
@@ -558,7 +935,9 @@ export const render = ({ view, ui }) => {
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
         kbd({ ui, text: "⌘⇧N" }),
       ] })))
-    // desk.css: Merged has no section heads, so its tree starts 12px down (.side:not(.sections) .tree).
-    .child(v_flex().id("tree").flex_1().min_h(0).overflow_y_scroll().px(tokens.space.s4).pt(isMerged(side) ? tokens.space.s5 : tokens.space.s2).pb(tokens.space.s6)
-      .children(drawTree({ ctx, rows }))), { view, motion: ui.motion, isShown: readStore("collapsed") !== true });
+    .child(list)
+    .when(sel.ids.length > 0, (el) => {
+      const bar = selBar({ ui, count: sel.ids.length, side });
+      return bar ? el.child(bar) : el;
+    }), { view, motion: ui.motion, isShown: readStore("collapsed") !== true });
 };

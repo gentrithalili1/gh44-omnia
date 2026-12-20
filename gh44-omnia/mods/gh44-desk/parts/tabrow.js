@@ -36,6 +36,7 @@ import { STEP } from "../model/nav.js";
 import { closeShownDiff } from "../io/diff.js";
 import { escapeComposer } from "../io/review.js";
 import { toggleStageMode } from "../io/mode.js";
+import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -216,9 +217,16 @@ export const handleCommand = ({ name, value, cx }) => {
       stepMember({ dir: name === "memberNext" ? STEP.next : STEP.prev });
       return;
     case "rowPrev":
-    case "rowNext":
+    case "rowNext": {
+      // Slice 2.6: while the sidebar tree has the keyboard, ⌥↑ ⌥↓ move the row's team a section.
+      const treeFocus = readTreeFocus();
+      if (treeFocus) {
+        if (treeFocus.id) moveTeamSection({ id: treeFocus.id, dir: name === "rowNext" ? STEP.next : STEP.prev });
+        return;
+      }
       stepRow({ dir: name === "rowNext" ? STEP.next : STEP.prev });
       return;
+    }
     case "attention":
       jumpAttention();
       return;
@@ -246,6 +254,8 @@ export const handleCommand = ({ name, value, cx }) => {
     case "escape":
       // Slice 5.5: a review comment being written closes first, then the diff.
       if (escapeComposer()) return;
+      // Slice 2.6: then the sidebar's selection (desk.js clearSel).
+      if (clearSelection()) return;
       closeShownDiff();
       return;
     default:

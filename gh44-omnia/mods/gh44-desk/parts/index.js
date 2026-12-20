@@ -22,7 +22,7 @@ import * as shell from "./shell.js";
 
 /** @typedef {{ render: (p: { view: any, ui: import("../ui/kit.js").Ui }) => any, init?: (p: { view: any, cx: any }) => void,
  *   handleCommand?: (p: { view: any, name: string, value: string | null, cx: any }) => void | Promise<void>,
- *   close?: (p: { view: any, cx: any }) => void | Promise<void> }} Part */
+ *   close?: (p: { view: any, cx: any }) => void | Promise<void>, handleFocus?: (p: { view: any, cx: any }) => void }} Part */
 
 /** @type {Record<string, Part>} */
 export const PARTS = { sidehead, sidebar, rail, tabrow, stagehead, gridhead, tiles, clean, diff, right, status, toast, menu, peek, newWork, settings, viewEditor, term, shell };

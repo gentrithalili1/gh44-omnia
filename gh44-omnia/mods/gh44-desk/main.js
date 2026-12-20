@@ -12,6 +12,8 @@ import { createPointer, makeUi } from "./ui/kit.js";
 import { readReducedMotion } from "./io/system.js";
 
 const UNKNOWN_PART = "unknown";
+// What Herdr sends a focusable mod copy that gets the keyboard (herdr.d.ts nextCommand).
+const HERDR_FOCUS = "focus";
 
 export default class Desk extends View {
   init(_props, cx) {
@@ -40,6 +42,12 @@ export default class Desk extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const { name, value } = parseCommand(await nextCommand());
+        // Herdr's own "focus" (pane.go onto this copy, or a popup over it closed) goes to this copy's
+        // part, not to a command owner (slice 2.6: the sidebar tree takes the keyboard).
+        if (name === HERDR_FOCUS) {
+          PARTS[this.part]?.handleFocus?.({ view: this, cx });
+          continue;
+        }
         if (!isOwnCommand({ part: this.part, name })) continue;
         try {
           await PARTS[this.part]?.handleCommand?.({ view: this, name, value, cx });

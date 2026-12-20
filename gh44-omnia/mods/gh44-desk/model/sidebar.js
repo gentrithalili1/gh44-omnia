@@ -3,7 +3,7 @@
 // (machines, their spaces, the worktrees of a space with more than one checkout), Agents · By space
 // (Pinned, one group per space with its teams, Recently closed) and Terminals · By space. Each row
 // carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
-// parts/sidebar.js only draws, and the keyboard tree (2.6) walks the same list.
+// parts/sidebar.js only draws, and the keyboard tree (2.6, model/treeNav.js) walks the same list.
 import { getTeam } from "./team.js";
 import { getUrgentState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
@@ -96,7 +96,7 @@ export const SIDEBAR_COPY = {
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null }} GroupRow
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
  *   tone: "needs" | "blocked" | null, menuKey: string | null }} StateGroupRow
- * @typedef {{ kind: "agent", key: string, depth: number, id: string, label: string, state: string, isLead: boolean, isChild: boolean, isLastChild: boolean,
+ * @typedef {{ kind: "agent", key: string, depth: number, id: string, lead: string | null, label: string, state: string, isLead: boolean, isChild: boolean, isLastChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
@@ -215,7 +215,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, isLastC
   const isAttn = isAttention(m.state);
   const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
   return {
-    kind: "agent", key: `${keyPrefix}-${m.id}`, depth, id: m.id, label: m.label, state: m.state,
+    kind: "agent", key: `${keyPrefix}-${m.id}`, depth, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
     isLead: world.members.some((x) => x.lead === m.id), isChild, isLastChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,

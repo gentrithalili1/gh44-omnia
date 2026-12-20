@@ -245,7 +245,7 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     // Slice 4.1: ⌘\ flips the stage member between Terminal and Clean (io/mode.js).
     case "toggleMode":
-      toggleStageMode();
+      toggleStageMode({ cx });
       return;
     // Slice 3.3: team navigation (io/nav.js).
     case "memberPrev":

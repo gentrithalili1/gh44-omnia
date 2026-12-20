@@ -14,7 +14,7 @@
 // the keyboard when omnia.desk.focusInput names this copy's member (a switch to Clean).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { props, checking } from "herdr";
+import { props, checking, panes as livePanes } from "herdr";
 import { glyph } from "../ui/glyphs.js";
 import { hoverLayer, trackHover, isHovered, ringLayer } from "../ui/kit.js";
 import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk } from "../model/permission.js";
@@ -32,6 +32,8 @@ import { showToast } from "../io/toasts.js";
 import { setMemberMode } from "../io/mode.js";
 import { answerCleanPermission, answerCleanQuestion, sendCleanMessage, readFocusAsk } from "../io/cleanAsk.js";
 import { readAddressMember } from "../io/paneMember.js";
+import { claimCleanPane, leaveMemberCleanPane } from "../io/cleanPane.js";
+import { getCleanPaneOf } from "../model/cleanPane.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/clean.js").CleanBlock} CleanBlock */
@@ -125,6 +127,27 @@ const isCleanShown = ({ member }) => props()?.slot === true
   || getMemberMode({ modes: readStore("modes"), id: member.id }) === MODE.clean;
 
 // ── Reading ──
+
+// The last read and screen of each member, kept while Herdr runs and shared by every copy (module
+// scope is the mod's): a new clean pane starts from them instead of "Reading the transcript…".
+const LAST = { reads: /** @type {Record<string, any>} */ ({}), screens: /** @type {Record<string, any>} */ ({}) };
+
+// A clean pane (Clean per pane, io/cleanPane.js) claims itself when the head that split it has not
+// yet: it is recorded as its member's, zoomed and focused. Its props name the member's own pane.
+const CLAIM_AFTER_MS = [0, 16, 60, 150, 300];
+/** @param {{ cx: any }} params */
+const claimOwnPane = ({ cx }) => {
+  const own = props() ?? {};
+  if (own.slot !== true || typeof own.from !== "string" || typeof own.member !== "string") return;
+  const member = own.member;
+  const pane = own.from;
+  for (const ms of CLAIM_AFTER_MS) {
+    cx.timer.after(ms, () => {
+      const panes = /** @type {any[]} */ (livePanes() ?? []);
+      if (!getCleanPaneOf({ cleanPanes: readStore("cleanPanes"), panes, member })) claimCleanPane({ member, pane });
+    });
+  }
+};
 
 /** @param {{ view: any, cx: any, member: DeskMember }} params */
 const readMember = async ({ view, cx, member }) => {
@@ -342,7 +365,7 @@ const toastAnswer = ({ label, outcome }) => {
 const handleAnswer = ({ m, answer, cx }) => {
   switch (answer.kind) {
     case "terminal":
-      setMemberMode({ id: m.id, mode: MODE.term });
+      if (!leaveMemberCleanPane({ member: m.id })) setMemberMode({ id: m.id, mode: MODE.term });
       return;
     case "permission":
       cx.spawn(async (/** @type {any} */ acx) => toastAnswer({ label: m.label, outcome: await answerCleanPermission({ world: readWorld(), member: m, choice: answer.choice, cx: acx }) }));
@@ -617,8 +640,11 @@ export const handleFocus = ({ view }) => {
 
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
-  view.clean = { reads: {}, keys: {}, reading: new Set(), handles: [], handleOf: {}, order: [], counts: {}, screens: {} };
+  // reads and screens are the module's (over9k's LAST): a clean pane opened again draws at once from
+  // the last read, then reads only what is new.
+  view.clean = { reads: LAST.reads, keys: {}, reading: new Set(), handles: [], handleOf: {}, order: [], counts: {}, screens: LAST.screens };
   if (checking()) return;
+  claimOwnPane({ cx });
   // ScrollHandles are made in init (gpui-base).
   view.clean.handles = Array.from({ length: SCROLL_HANDLES }, () => ScrollHandle.new());
   // Slice 4.2: the ❯ input (one per copy, holding each member's draft) and the ask block's keyboard stop.

@@ -1,5 +1,6 @@
 // Focus zooms the stage member's pane (round 6; model/stage.js getZoomStep). Stage shows the team's
-// own panes and never zooms. The one place Desk zooms: run by the conductor on each tab row render,
+// own panes and never zooms. The one place Desk zooms for a layout (Clean zooms its clean pane,
+// io/cleanPane.js): run by the conductor on each tab row render,
 // it asks only when the member, the layout or the panes of its tab change, so a zoom the person
 // ends by hand stays ended until then. Leaving Focus ends the zoom Desk made there, never the
 // person's own (a pane head's zoom, ⌘⇧↵). putOnStage asks again (askZoomAgain). Only one asker,
@@ -15,6 +16,10 @@ let lastKey = null;
 // The tab whose zoom Desk made for Focus, until it ends it.
 /** @type {string | null} */
 let deskZoom = null;
+
+// Is this tab's zoom Focus's? Then the conductor zooms it again itself (io/cleanPane.js leaves it).
+/** @param {string} tab */
+export const isDeskZoomTab = (tab) => deskZoom === tab;
 
 // The next render asks again, even with nothing changed (a member put on the stage once more).
 export const askZoomAgain = () => {

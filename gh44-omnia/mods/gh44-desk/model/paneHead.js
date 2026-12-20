@@ -8,10 +8,12 @@
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
 import { getWaitText } from "./states.js";
+import { getCleanPaneOf } from "./cleanPane.js";
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
 /** @typedef {{ pane: string, terminal: string | null, tab: string, mod?: string, title?: string, name?: string | null, cwd?: string | null, branch?: string | null, focused?: boolean, zoomed?: boolean }} HeadPane */
 /** @typedef {"lead" | "child" | "agent" | "plain"} PaneRole */
+/** @typedef {import("./cleanPane.js").CleanPanes} CleanPanes */
 
 // Render checks (tools/desk-shot.sh --kids, --split) start probe terminals under these names in the
 // probe tab: kid i stands for the shown team's i-th child, the split for a pane the person made.
@@ -43,23 +45,31 @@ export const getSlotMember = (pane) => (pane.terminal === null && pane.mod === S
   ? pane.pane.slice(SLOT_PREFIX.length) || null
   : null);
 
-// The terminal a pane shows or stands for: its own, or its slot's member.
-/** @param {HeadPane} pane @returns {string | null} */
-export const getPaneAddress = (pane) => pane.terminal ?? getSlotMember(pane);
+// The member a clean pane stands for (Clean per pane, model/cleanPane.js: a gh44-desk pane split
+// beside the member's own pane and zoomed), or null for any other pane.
+/** @param {{ pane: HeadPane, cleanPanes?: CleanPanes | null }} params @returns {string | null} */
+export const getCleanPaneMember = ({ pane, cleanPanes }) => (pane.terminal === null ? cleanPanes?.[pane.pane]?.member ?? null : null);
 
-// The pane a member shows in: its own while it is still a pane, else its slot, else null.
-/** @param {{ panes: { pane: string }[], member: { id: string, pane: string | null } }} params @returns {string | null} */
-export const getMemberPane = ({ panes, member }) => {
+// The terminal a pane shows or stands for: its own, its slot's member or its clean pane's.
+/** @param {HeadPane} pane @param {CleanPanes | null} [cleanPanes] @returns {string | null} */
+export const getPaneAddress = (pane, cleanPanes = null) => pane.terminal ?? getSlotMember(pane) ?? getCleanPaneMember({ pane, cleanPanes });
+
+// The pane a member shows in: its clean pane while it is in Clean (its own pane waits behind that
+// one's zoom), else its own while it is still a pane, else its slot, else null.
+/** @param {{ panes: { pane: string }[], member: { id: string, pane: string | null }, cleanPanes?: CleanPanes | null }} params @returns {string | null} */
+export const getMemberPane = ({ panes, member, cleanPanes = null }) => {
+  const clean = getCleanPaneOf({ cleanPanes, panes: /** @type {any[]} */ (panes), member: member.id });
+  if (clean) return clean;
   if (member.pane && panes.some((p) => p.pane === member.pane)) return member.pane;
   const slot = `${SLOT_PREFIX}${member.id}`;
   return panes.some((p) => p.pane === slot) ? slot : null;
 };
 
-// The member a live pane holds: its slot's, by its pane id, else by its terminal (a sub-agent
-// given a pane).
-/** @param {{ members: DeskMember[], pane: HeadPane }} params @returns {DeskMember | null} */
-export const getPaneMember = ({ members, pane }) => {
-  const slot = getSlotMember(pane);
+// The member a live pane holds: its slot's or clean pane's, by its pane id, else by its terminal (a
+// sub-agent given a pane).
+/** @param {{ members: DeskMember[], pane: HeadPane, cleanPanes?: CleanPanes | null }} params @returns {DeskMember | null} */
+export const getPaneMember = ({ members, pane, cleanPanes = null }) => {
+  const slot = getSlotMember(pane) ?? getCleanPaneMember({ pane, cleanPanes });
   if (slot) return members.find((m) => m.id === slot) ?? null;
   return members.find((m) => m.pane === pane.pane) ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
 };

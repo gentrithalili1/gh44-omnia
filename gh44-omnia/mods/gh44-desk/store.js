@@ -138,6 +138,11 @@ export const STORE = {
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },
+  // Round 6 (over9k's switch): the clean panes Clean split beside their member's pane, as panes()
+  // has no mod props: { [clean pane]: { member, pane, wasZoomed } } (model/cleanPane.js)
+  cleanPanes: { key: "omnia.desk.cleanPanes", initial: {} },
+  // Round 6: a Clean split not yet claimed: { member, pane, before, wasZoomed, at } | null
+  cleanPending: { key: "omnia.desk.cleanPending", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

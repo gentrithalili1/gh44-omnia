@@ -10,6 +10,9 @@ import { getActiveTab } from "../model/tabs.js";
 import { readStore, writeStore } from "./shared.js";
 import { readTabs } from "./tabs.js";
 import { syncCanvas } from "./canvas.js";
+import { togglePaneMode } from "./cleanPane.js";
+import { readWorld, isDemo } from "./live.js";
+import { getMember } from "../model/world.js";
 
 /** @param {{ id: string, mode: "term" | "clean" | string }} params */
 export const setMemberMode = ({ id, mode }) => {
@@ -20,8 +23,12 @@ export const setMemberMode = ({ id, mode }) => {
   syncCanvas();
 };
 
-// ⌘\: the shown tab's stage member flips (no-op on a shell tab or with a diff on the stage).
-export const toggleStageMode = () => {
+// ⌘\: the focused pane flips, as its head's switch does (io/cleanPane.js: a member's terminal pane
+// to Clean, a clean pane back); else the shown tab's stage member (Grid's islands; no-op on a shell
+// tab or with a diff on the stage).
+/** @param {{ cx: any }} params */
+export const toggleStageMode = ({ cx }) => {
+  if (!isDemo() && togglePaneMode({ memberOfTerminal: (terminal) => getMember({ world: readWorld(), id: terminal })?.id ?? null, cx })) return;
   const step = getModeToggle({ tab: getActiveTab(readTabs()), modes: readStore("modes") });
   if (step) setMemberMode(step);
 };

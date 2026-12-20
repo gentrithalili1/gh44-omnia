@@ -47,6 +47,8 @@ export const NEW_WORK_COPY = {
   searchWhere: "Search repos and spaces",
   searchType: "Search lead agents",
   noMatch: "No match",
+  name: "Name",
+  nameOptional: "optional",
   branchPlaceholder: "branch name",
   branchTip: "The new worktree's branch",
   branchMissing: "Name the new worktree's branch to start.",
@@ -61,8 +63,6 @@ export const NEW_WORK_COPY = {
   addContext: "Add context  ⌘K",
   skills: "Skills  /",
   barHint: "↵ start · ⇧↵ new line",
-  expandField: "Expand",
-  collapseField: "Collapse",
   files: "Files…",
   folder: "Folder…",
   issueOrPr: "Issue or PR…",
@@ -432,6 +432,10 @@ export const fitChoice = ({ choice, lead }) => (choice.type === "child" && !lead
 /** @param {string} text */
 export const getStartName = (text) => getQuickName(text.trim());
 
+// The work's name: the one typed in New work's Name row, else the prompt's first words.
+/** @param {{ name?: string | null, text: string }} params */
+export const getWorkName = ({ name = null, text }) => name?.trim().replace(/\s+/g, " ") || getStartName(text);
+
 // An hc terminal name from a display name.
 /** @param {string} name */
 export const getHcName = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, HC_NAME_MAX).replace(/-+$/, "");
@@ -484,14 +488,14 @@ const getRepoCheckout = ({ checkout, branch, worktrees }) => {
 // A lead's first message is the lead brief with its topic; its words still name the branch.
 /**
  * @param {{ text: string, prompt?: string | null, choice: NwChoice, space: NwSpace | null, lead: NwLead | null, nonce: string, brief?: string | null,
- *   branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} params
+ *   branch?: string | null, spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], workName?: string | null }} params
  * @returns {StartPlan}
  */
-export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, brief = null, branch = null, spaceRepos = [], worktrees = [] }) => {
+export const getStartPlan = ({ text, prompt = null, choice, space, lead, nonce, brief = null, branch = null, spaceRepos = [], worktrees = [], workName = null }) => {
   const task = text.trim();
   // What Claude gets: the prompt (pasted images named by path), else the words.
   const said = prompt?.trim() || task;
-  const name = getStartName(task);
+  const name = getWorkName({ name: workName, text: task });
   const isLeadType = choice.type === "lead";
   const labels = { [START_LABEL]: nonce, [NAME_LABEL]: name, ...(isLeadType ? { [ROLE_LABEL]: LEAD_ROLE } : {}) };
   const repo = getChoiceRepo({ choice, spaceRepos });

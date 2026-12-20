@@ -8,7 +8,7 @@
 // worktrees and its open PRs and issues (gh); and keeps pasted images in a folder of their own. Thin.
 import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
 import {
-  getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getStartToast, findStarted,
+  getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
   getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER,
 } from "../model/newWork.js";
@@ -30,7 +30,7 @@ import { showToast } from "./toasts.js";
 /** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
 /** @typedef {import("../model/newWork.js").NwWorktree} NwWorktree */
 /**
- * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null,
+ * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
  *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
  */
 
@@ -78,8 +78,10 @@ let salt = 0;
 // scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
 // picks live in the store.
 // A render-check scene opens it with a menu open, or as if Start was pressed (press: "start").
-/** @param {{ text?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | null }} [params] */
-export const openNewWork = ({ text = null, lead = null, space = null, menu = null, press = null } = {}) => {
+/**
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null, press?: "start" | null }} [params]
+ */
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -94,6 +96,7 @@ export const openNewWork = ({ text = null, lead = null, space = null, menu = nul
     writeStore({ name: "nwLead", value: pre.lead });
   }
   if (text) writeStore({ name: "nwDraft", value: text });
+  if (name) writeStore({ name: "nwName", value: name });
   if (open) closeOverlay(String(open));
   const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", ...DIALOG_BOX, props: { part: "newWork", ...(menu ? { menu } : {}), ...(press ? { press } : {}) } });
   writeStore({ name: "nwOverlay", value: id });
@@ -312,16 +315,17 @@ export const forgetNewWork = (id) => {
  * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, spaceRepos?: SpaceRepo[],
  *   worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[] }} params
  */
-export const requestStart = ({ text, prompt = null, choice, lead, branch = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [] }) => {
+export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [] }) => {
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, spaceRepos, worktrees };
+  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees };
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
   if (choice.type !== "child") writeStore({ name: "nwWhere", value: addRecentWhere({ recent: readStore("nwWhere"), value: getWhereValue(choice) }) });
   writeStore({ name: "nwDraft", value: "" });
+  writeStore({ name: "nwName", value: "" });
   run("gh44-desk.startWork");
 };
 
@@ -336,7 +340,7 @@ export const runQueuedStarts = ({ cx }) => {
       try {
         await (isDemo() ? startDemo({ request, cx }) : startLive({ request, cx }));
       } catch (error) {
-        showToast({ text: `Could not start ${getStartName(request.text)}: ${firstLine(error)}` });
+        showToast({ text: `Could not start ${getWorkName({ name: request.name, text: request.text })}: ${firstLine(error)}` });
       }
     });
   }
@@ -357,7 +361,7 @@ const readPlan = async (request) => {
   const brief = request.choice.type === "lead" ? await readBrief() : null;
   const plan = getStartPlan({
     text: request.text, prompt: request.prompt ?? null, choice: request.choice, space, lead, nonce: request.id, brief,
-    branch: request.branch ?? null, spaceRepos: request.spaceRepos ?? [], worktrees: request.worktrees ?? [],
+    branch: request.branch ?? null, spaceRepos: request.spaceRepos ?? [], worktrees: request.worktrees ?? [], workName: request.name ?? null,
   });
   const spaceName = plan.kind === "child" ? world.spaces.find((s) => s.id === lead?.space)?.name ?? null : space?.name ?? null;
   return { plan, spaceName, folder: space?.folder ?? null };
@@ -455,10 +459,10 @@ const startLive = async ({ request, cx }) => {
   const { plan, spaceName } = await readPlan(request);
   const known = /** @type {any[]} */ (terminals() ?? []).map((t) => t.address);
   const match = await launch({ plan, nonce: request.id, known });
-  showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuOn() }) });
+  showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });
   const address = await waitForAgent({ match, cx });
   if (!address) {
-    showToast({ text: `${getStartName(request.text)} started, but Desk did not find it. It shows in the sidebar once it reports.` });
+    showToast({ text: `${getWorkName({ name: request.name, text: request.text })} started, but Desk did not find it. It shows in the sidebar once it reports.` });
     return;
   }
   // Labels the CLI could not set (an older install, or tab.new and space.new, which take none).
@@ -466,8 +470,12 @@ const startLive = async ({ request, cx }) => {
   setStartMode(address);
   putOnStage({ id: address });
   cx.notify();
-  if (isHaikuOn()) await nameWithHaiku({ address, text: request.text });
+  if (isHaikuNaming(request)) await nameWithHaiku({ address, text: request.text });
 };
+
+// Haiku renames the new agent only when the person typed no name (Settings › Rename with Haiku on).
+/** @param {StartRequest} request */
+const isHaikuNaming = (request) => isHaikuOn() && !request.name;
 
 // Haiku names the new agent from its prompt (gh44-agents autoName): its omnia.name label.
 /** @param {{ address: string, text: string }} params */
@@ -484,15 +492,15 @@ const startDemo = async ({ request, cx }) => {
   const { plan, spaceName } = await readPlan(request);
   const started = /** @type {any[]} */ (readStore("nwDemo") ?? []);
   const address = `${DEMO_ADDRESS_PREFIX}${started.length}`;
-  const name = getStartName(request.text);
+  const name = getWorkName({ name: request.name, text: request.text });
   const space = plan.kind === "child" ? getMember({ world: readWorld(), id: plan.lead })?.space ?? null : request.choice.space;
   const terminal = getDemoStartTerminal({ address, nonce: request.id, name, plan, space, lead: plan.kind === "child" ? plan.lead : null, now: Date.now() });
   writeStore({ name: "nwDemo", value: [...started, terminal] });
   setStartMode(address);
   putOnStage({ id: address });
-  showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuOn() }) });
+  showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });
   cx.notify();
-  if (!isHaikuOn()) return;
+  if (!isHaikuNaming(request)) return;
   await cx.sleep(DEMO_NAME_MS);
   const now = /** @type {any[]} */ (readStore("nwDemo") ?? []);
   writeStore({

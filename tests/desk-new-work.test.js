@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getPreselection, pickSpace, getTabLead, getCheckoutOptions, getTypeGroups, getTypeLabel, getMachineOptions, getOptionLabel,
-  fitChoice, getStartName, getHcName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
+  fitChoice, getStartName, getWorkName, getHcName, getStartNonce, getLabelArgs, getCliArgs, getStartPlan, getStartArgs, getStartToast,
   findStarted, getPickerQuery, insertPick, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
@@ -300,6 +300,12 @@ test("names: the prompt's first words, an hc name, a branch, a nonce", () => {
   assert.equal(getStartName("Fix the #171 review comments in the layout recipe"), "Fix the #171 review");
   assert.equal(getHcName("Fix the #171 review"), "fix-the-171-review");
   assert.equal(getHcName("!!!"), "");
+  // A name typed in the Name row wins; blank falls back to the prompt's words.
+  assert.equal(getWorkName({ name: "  Theme   tokens ", text: "Fix the #171 review comments" }), "Theme tokens");
+  assert.equal(getWorkName({ name: " ", text: "Fix the #171 review comments in the layout recipe" }), "Fix the #171 review");
+  const named = getStartPlan({ text: "Fix the tests", choice: { space: "sp1", checkout: "current", type: "child", machine: "local" }, space: SP1, lead: LEAD, nonce: "n3", workName: "Flaky CI" });
+  assert.deepEqual(getCliArgs({ plan: named, hasLabels: true }).slice(0, 2), ["--name", "flaky-ci"]);
+  assert.equal(named.labels["omnia.name"], "Flaky CI");
   assert.match(getStartNonce({ now: NOW, salt: 12345 }), /^n[a-z0-9]+$/);
   assert.notEqual(getStartNonce({ now: NOW, salt: 1 }), getStartNonce({ now: NOW, salt: 2 }));
 });

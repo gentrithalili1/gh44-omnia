@@ -51,12 +51,14 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 /** @typedef {"where" | "checkout" | "type" | "machine"} PickerKey */
 /** @typedef {"list" | "docs" | "note"} PlusMode */
 
-// desk.css #nwDlg: 760 wide, the field at least 112 tall (220 expanded), 15px text; the bar under
-// it (+ and /). The field and its bar sit in an inset well (bg-subtle, a hairline, lavender while
-// typing); the bar's buttons keep the same gap to the well's left and bottom edges.
+// desk.css #nwDlg: 760 wide, the field 200 tall, 15px text; the bar under it (+ and /). The Name row,
+// the field and its bar sit in an inset well (bg-subtle, a hairline, lavender while typing); the
+// bar's buttons keep the same gap to the well's left and bottom edges. The Name row is one line with
+// a hairline under it.
 const PANEL_W = 760;
-const TEXT_H = 112;
-const TEXT_H_EXPANDED = 220;
+const TEXT_H = 200;
+const NAME_ROW_H = 36;
+const NAME_LABEL_W = 40;
 // The + menu: its width, the Instructions field's height.
 const PLUS_W = 280;
 const NOTE_H = 64;
@@ -82,11 +84,12 @@ const DRAFT_PAUSE_MS = 400;
 const PATHS_MS = 15_000;
 const SKILLS_MS = 10_000;
 const STAGE_KEY = "panel";
-// Tab order: the field, + (Add context), the four pickers (a new worktree's branch field stands for
+// Tab order: the Name row, the field, + (Add context), the four pickers (a new worktree's branch field stands for
 // the checkout), Cancel, Start.
-const STOPS = ["text", "plus", "machine", "where", "checkout", "type", "cancel", "start"];
+const STOPS = ["name", "text", "plus", "machine", "where", "checkout", "type", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
+const NAME_CONTEXT = "DeskNwName";
 const PICK_CONTEXT = "DeskNwPick";
 const BRANCH_CONTEXT = "DeskNwBranch";
 const DIALOG_CONTEXT = "DeskNw";
@@ -102,7 +105,7 @@ const ATTACH_KEYS = [
 ].flatMap((k) => [DIALOG_CONTEXT, `${TASK_CONTEXT} > Input`, `${PICK_CONTEXT} > Input`].map((context) => ({ ...k, context })));
 // esc closes the dialog from its fields (an Input would keep it from Herdr's own esc). The / @ #
 // list and a select's menu bind their own esc, deeper, so it closes only them.
-const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, BRANCH_CONTEXT]
+const ESCAPE_KEYS = [DIALOG_CONTEXT, TASK_CONTEXT, BRANCH_CONTEXT, NAME_CONTEXT]
   .flatMap((context) => [context, `${context} > Input`])
   .map((context) => ({ keystroke: "escape", action: "nw-close", context }));
 const KEYS = [
@@ -119,6 +122,11 @@ const KEYS = [
     { keystroke: "tab", action: "nw-pick" },
     { keystroke: "escape", action: "nw-pick-dismiss" },
   ].map((k) => ({ ...k, context: `${PICK_CONTEXT} > Input` })),
+  ...[
+    { keystroke: "enter", action: "nw-name-done" },
+    { keystroke: "tab", action: "nw-next" },
+    { keystroke: "shift-tab", action: "nw-prev" },
+  ].map((k) => ({ ...k, context: `${NAME_CONTEXT} > Input` })),
   ...[
     { keystroke: "enter", action: "nw-start" },
     { keystroke: "down", action: "nw-branch-menu" },
@@ -155,7 +163,7 @@ const KEYS = [
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
  *   draftAt: number, isStarted: boolean, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
- *   isExpanded: boolean, isTextFocused: boolean }} NwState
+ *   name: any, isNameFocused: boolean, isTextFocused: boolean }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -169,6 +177,8 @@ export const init = ({ view, cx }) => {
   const draft = readStore("nwDraft");
   input.set_value(draft && typeof draft === "object" ? /** @type {any} */ (draft) : String(draft ?? ""));
   input.set_soft_wrap(true);
+  // The Name row: empty unless typed (never filled from the prompt).
+  const name = InputState.new({ value: String(readStore("nwName") ?? "") });
   const search = InputState.new({ value: "" });
   const branch = InputState.new({ value: "" });
   const docs = InputState.new({ value: "" });
@@ -182,7 +192,7 @@ export const init = ({ view, cx }) => {
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, isStarted: false, closedMenu: null, closedAt: 0,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
-    isExpanded: false, isTextFocused: false,
+    name, isNameFocused: false, isTextFocused: false,
   };
   view.newWork = nw;
   cx.bind_keys(KEYS);
@@ -210,6 +220,22 @@ export const init = ({ view, cx }) => {
   branch.on("change", (_e, cx) => {
     // A typed branch clears "Name the new worktree's branch".
     if (nw.problem === "branch" && branch.value().trim()) nw.problem = null;
+    cx.notify();
+  });
+  name.on("change", (_e, cx) => {
+    nw.draftAt = Date.now();
+    cx.timer.after(DRAFT_PAUSE_MS, () => {
+      if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.isStarted) return;
+      writeStore({ name: "nwName", value: name.value() });
+    });
+    cx.notify();
+  });
+  name.on("focus", (_e, cx) => {
+    nw.isNameFocused = true;
+    cx.notify();
+  });
+  name.on("blur", (_e, cx) => {
+    nw.isNameFocused = false;
     cx.notify();
   });
   branch.on("focus", (_e, cx) => {
@@ -247,7 +273,10 @@ export const close = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
   const current = readStore("nwOverlay");
-  if (!nw.isStarted && (current === null || current === nw.overlay)) writeStore({ name: "nwDraft", value: readDraft(nw) });
+  if (!nw.isStarted && (current === null || current === nw.overlay)) {
+    writeStore({ name: "nwDraft", value: readDraft(nw) });
+    writeStore({ name: "nwName", value: nw.name.value() });
+  }
   // A draft that keeps an image keeps its folder (the day-old sweep clears it); else it goes now.
   if (!nw.isStarted && nw.imageDir && !hasPastedImage(nw.input.value())) {
     void nw.imageDir.then((dir) => (dir ? removeImageFolder(dir) : null));
@@ -396,7 +425,7 @@ const handleStart = ({ view, cx }) => {
   nw.isStarted = true;
   requestStart({
     text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
-    branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null,
+    branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null, name: nw.name.value().trim() || null,
   });
   closeDialog(nw);
 };
@@ -406,6 +435,7 @@ const handleCancel = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
   writeStore({ name: "nwDraft", value: readDraft(nw) });
+  writeStore({ name: "nwName", value: nw.name.value() });
   closeDialog(nw);
 };
 
@@ -423,11 +453,13 @@ const handleTab = ({ view, step, cx }) => {
   const hasBranch = isLocal && choice.checkout === NEW_WORKTREE;
   // A remote start has no checkout to tab to.
   const stops = isLocal ? STOPS : STOPS.filter((s) => s !== "checkout");
-  const at = nw.isBranchFocused ? stops.indexOf("checkout") : stops.findIndex((s) => (s === "text" ? false : nw.handles[s]?.is_focused()));
-  const next = stops[((at < 0 ? 0 : at) + step + stops.length) % stops.length];
+  const found = stops.findIndex((s) => nw.handles[s]?.is_focused());
+  const at = nw.isNameFocused ? stops.indexOf("name") : nw.isBranchFocused ? stops.indexOf("checkout") : found >= 0 ? found : stops.indexOf("text");
+  const next = stops[(at + step + stops.length) % stops.length];
   nw.menu = null;
   nw.plusMode = "list";
-  if (next === "text") nw.input.focus();
+  if (next === "name") nw.name.focus();
+  else if (next === "text") nw.input.focus();
   else if (next === "checkout" && hasBranch) nw.branch.focus();
   else nw.handles[next].focus();
   cx.notify();
@@ -1072,8 +1104,6 @@ const bar = ({ view, ui }) => {
   const { tokens, c } = ui;
   const slashId = "nw-slash";
   const isSlashHover = isHovered({ ui, id: slashId });
-  const nw = stateOf(view);
-  const isExpanded = Boolean(nw?.isExpanded);
   return h_flex().id("nw-bar").flex_none().w_full().items_center().gap(tokens.space.s3).px(tokens.space.s4).pb(tokens.space.s4)
     .child(plusMenu({ view, ui }))
     .child(trackHover(div().id(slashId).relative().flex_none().size(tokens.size.ctlHSm).flex().items_center().justify_center()
@@ -1083,27 +1113,8 @@ const bar = ({ view, ui }) => {
       .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => insertTrigger({ view, trigger: "/", cx })), { ui, id: slashId }))
     .child(div().flex_1())
-    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint))
-    .child(iconButton({
-      id: "nw-expand", ui, iconName: isExpanded ? "collapse" : "expand", size: "sm", idleColor: c.textMuted,
-      tooltip: isExpanded ? NEW_WORK_COPY.collapseField : NEW_WORK_COPY.expandField,
-      onClick: (cx) => handleExpand({ view, cx }),
-    }));
+    .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(NEW_WORK_COPY.barHint));
 };
-
-// The expand button: the field taller, or back; the text keeps the keyboard.
-/** @param {{ view: any, cx: any }} params */
-const handleExpand = ({ view, cx }) => {
-  const nw = stateOf(view);
-  if (!nw) return;
-  nw.isExpanded = !nw.isExpanded;
-  nw.input.focus();
-  cx.notify();
-};
-
-// The field's text height: taller while expanded.
-/** @param {NwState | null} nw */
-const getTextH = (nw) => (nw?.isExpanded ? TEXT_H_EXPANDED : TEXT_H);
 
 // A new worktree's checkout: its branch typed in place (the New agent box's checkout part), required
 // and never guessed, and the chevron that opens the checkout menu.
@@ -1145,7 +1156,7 @@ const pickList = ({ view, ui, list }) => {
   // The text's box: under the head, the well's padding and border, and the body's own padding.
   const { top } = getPickPlace({
     text: nw.input.value(), spans: nw.input.tokens(), cursor: nw.input.selected_range().end,
-    textTop: tokens.size.headH + 1 + tokens.space.s5 + 1 + tokens.space.s4, textW: PANEL_W - 4 * tokens.space.s5 - 2, textH: getTextH(nw) - tokens.space.s4,
+    textTop: tokens.size.headH + 1 + tokens.space.s5 + 1 + NAME_ROW_H + 1 + tokens.space.s4, textW: PANEL_W - 4 * tokens.space.s5 - 2, textH: TEXT_H - tokens.space.s4,
     lineH: TEXT_LINE_H, charW: TEXT_CHAR_W, listH, roomH: DIALOG_BOX.height, gap: PICK_GAP,
   });
   const box = v_flex().id("nw-pick").absolute().top(top).left(tokens.space.s5).right(tokens.space.s5)
@@ -1200,7 +1211,7 @@ const tokenChip = ({ ui, nw, ctx }) => {
 const body = ({ view, ui, list }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
-  const box = div().id("nw-body").relative().h(getTextH(nw)).w_full().px(tokens.space.s5).pt(tokens.space.s4);
+  const box = div().id("nw-body").relative().h(TEXT_H).w_full().px(tokens.space.s5).pt(tokens.space.s4);
   if (!nw) {
     return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
   }
@@ -1242,6 +1253,26 @@ const body = ({ view, ui, list }) => {
       cx.notify();
     })
     .child(textarea);
+};
+
+// The Name row at the top of the well: "Name", the field, "optional" until it has the keyboard. ↵
+// moves to the prompt; the name becomes the agent's (empty: named from the prompt).
+/** @param {{ view: any, ui: Ui }} params */
+const nameRow = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const nw = stateOf(view);
+  const row = h_flex().id("nw-name").flex_none().w_full().h(NAME_ROW_H).items_center().gap(tokens.space.s4).px(tokens.space.s5)
+    .border_b(1).border_color(c.hairline)
+    .child(div().flex_none().w(NAME_LABEL_W).text_size(tokens.type.sm).text_color(c.textSubtle).child(NEW_WORK_COPY.name));
+  if (!nw) return row.child(div().flex_1());
+  return row.key_context(NAME_CONTEXT)
+    .on_action("nw-name-done", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      nw.input.focus();
+      cx.notify();
+    })
+    .child(div().flex_1().min_w(0).child(Input.new(nw.name).w_full().text_size(tokens.type.base).font_weight(500).text_color(c.text)))
+    .when(!nw.isNameFocused && nw.name.value() === "", (/** @type {any} */ el) => el.child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle)
+      .child(NEW_WORK_COPY.nameOptional)));
 };
 
 // "[machine] / [where] / [checkout] → [type]", the New agent box's order. Another machine drops
@@ -1336,6 +1367,7 @@ export const render = ({ view, ui }) => {
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => handleCancel({ view }) })))
     .child(div().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .child(v_flex().id("nw-well").w_full().rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
+        .child(nameRow({ view, ui }))
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))

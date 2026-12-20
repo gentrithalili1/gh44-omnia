@@ -45,6 +45,8 @@ export const STORE = {
   nwWhere: { key: "omnia.desk.nwWhere", initial: [] },
   // New work text not yet started
   nwDraft: { key: "omnia.desk.nwDraft", initial: "" },
+  // The New work Name row's text not yet started (empty: named from the prompt)
+  nwName: { key: "omnia.desk.nwName", initial: "" },
   // Settings dialog values (comp S.settings)
   settings: { key: "omnia.desk.settings", initial: { startMode: "last", layout: "stage", peek: true, reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)

@@ -28,6 +28,7 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "toasts", value: [] });
   writeStore({ name: "nwDemo", value: [] });
   writeStore({ name: "nwDraft", value: "" });
+  writeStore({ name: "nwName", value: "" });
   writeStore({ name: "nw", value: getStoreDefault("nw") });
 };
 
@@ -66,6 +67,14 @@ const newWorkRepo = (tools) => {
   base(tools);
   openNewWork({ text: "Show who created a job, THU-5448" });
   tools.writeStore({ name: "nw", value: { space: null, repo: "frontend", checkout: "new", type: "agent", machine: "local" } });
+};
+
+// A named prompt on a main checkout: the Name row holds "Flaky CI", the 200 tall field the prompt.
+/** @param {SceneTools} tools */
+const newWorkNamed = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "nw", value: { space: "omnia", repo: null, checkout: "main", type: "agent", machine: "local" } });
+  openNewWork({ text: "The desk tests fail on CI only: find the flaky one and fix it", name: "Flaky CI" });
 };
 
 // Start with a new worktree and no branch: the branch field marked, "Name the new worktree's branch
@@ -134,5 +143,7 @@ export const NEW_WORK_SCENES = {
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,
   "new-work-no-branch": newWorkNoBranch,
+  "new-work-named": newWorkNamed,
+  "new-work-named-light": newWorkNamed,
   "new-work-no-branch-light": newWorkNoBranch,
 };

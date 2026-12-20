@@ -8,6 +8,7 @@
   },
   "titlebar": "none",
   "traffic_lights": [16, 20],
+  "link_handlers": ["gh44-desk"],
   "background": "chrome",
   "terminal_padding": [6, 18],
   "divider": {

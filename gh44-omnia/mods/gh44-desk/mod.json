@@ -5,5 +5,6 @@
   "palette": [
     { "title": "Omnia Desk: New work", "command": "gh44-desk.new", "words": "omnia desk new work agent start task" },
     { "title": "Omnia Desk: Demo", "command": "gh44-desk.demo", "words": "omnia desk demo synthetic world prototype" }
-  ]
+  ],
+  "link_handlers": [{ "kind": "url", "pattern": "^https?://omnia\\.localhost/agent/" }]
 }

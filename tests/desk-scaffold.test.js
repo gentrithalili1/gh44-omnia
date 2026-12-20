@@ -134,3 +134,13 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
     assert.ok(existsSync(new URL(`parts/${node.content.props.part}.js`, DESK)), `${node.id} → part ${node.content.props.part}`);
   }
 });
+
+test("an agent link clicked in a terminal reaches Desk's link.js, never the browser (as gh44-omnia's gh44-agents)", () => {
+  const mod = JSON.parse(readFileSync(new URL("../gh44-omnia/mods/gh44-desk/mod.json", import.meta.url), "utf8"));
+  assert.deepEqual(LAYOUT.link_handlers, ["gh44-desk"]);
+  const [handler] = mod.link_handlers;
+  assert.equal(handler.kind, "url");
+  assert.match("http://omnia.localhost/agent/t2cp", new RegExp(handler.pattern));
+  assert.doesNotMatch("https://github.com/x/agent/t2cp", new RegExp(handler.pattern));
+  assert.ok(existsSync(new URL("../gh44-omnia/mods/gh44-desk/link.js", import.meta.url)));
+});

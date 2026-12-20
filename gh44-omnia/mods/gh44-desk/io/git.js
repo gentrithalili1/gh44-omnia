@@ -32,11 +32,13 @@ const readPlace = async ({ cwd, on, branch }) => {
 };
 
 /**
- * Every space's git, by space id. A space whose git cannot be read is left out (no worktrees, no ↓).
- * @param {{ spaces: any[], panes: any[] }} params
+ * Every space's git, by space id. A space not in a repo is left out (no worktrees, no ↓); one whose
+ * read fails (a machine away, a folder gone) keeps its last answer, so its worktree space stays
+ * nested under its repo's (round 8 item 5).
+ * @param {{ spaces: any[], panes: any[], last?: Record<string, import("../model/sidebar.js").SpaceGit> }} params
  * @returns {Promise<Record<string, import("../model/sidebar.js").SpaceGit>>}
  */
-export const readSpacesGit = async ({ spaces, panes }) => {
+export const readSpacesGit = async ({ spaces, panes, last = {} }) => {
   if (checking()) return {};
   /** @type {Record<string, import("../model/sidebar.js").SpaceGit>} */
   const out = {};
@@ -46,8 +48,10 @@ export const readSpacesGit = async ({ spaces, panes }) => {
     try {
       const got = await readPlace({ cwd, on, branch: s.branch ?? null });
       if (got) out[s.id] = got;
+      else if (last[s.id]) out[s.id] = last[s.id];
     } catch (error) {
-      // A machine that is away or a folder that is gone: no worktrees this round, the next look tries again.
+      // A machine that is away: what it said last time, and the next look tries again.
+      if (last[s.id]) out[s.id] = last[s.id];
       console.log(`gh44-desk: git for ${s.name}: ${error}`);
     }
   }));

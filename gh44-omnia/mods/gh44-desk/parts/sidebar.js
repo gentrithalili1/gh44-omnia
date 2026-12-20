@@ -70,7 +70,7 @@ import { closePeek } from "../io/peek.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
-/** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[],
+/** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
  *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportH: number }} SideData */
@@ -130,7 +130,7 @@ const COPY = {
 };
 
 /** @returns {SideData} */
-const emptyData = () => ({ ports: {}, git: {}, closed: [], closedModel: null, roots: new Map(), records: new Map(),
+const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedModel: null, roots: new Map(), records: new Map(),
   rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
@@ -143,10 +143,13 @@ const dataOf = (view) => {
   return view.side;
 };
 
+// How often a loop with isDue asks it whether to read before its time is up.
+const DUE_CHECK_MS = 1_000;
+
 // One loop per source: read, keep, redraw on a change, sleep. Demo mode reads nothing (its data is
-// the comp's), and check runs no loop.
-/** @param {{ view: any, cx: any, every: number, read: (data: SideData) => Promise<Partial<SideData>> }} params */
-const poll = ({ view, cx, every, read }) => {
+// the comp's), and check runs no loop. isDue: read again before every is up, once it says so.
+/** @param {{ view: any, cx: any, every: number, read: (data: SideData) => Promise<Partial<SideData>>, isDue?: ((data: SideData) => boolean) | null }} params */
+const poll = ({ view, cx, every, read, isDue = null }) => {
   cx.spawn(async (cx) => {
     for (;;) {
       if (!isDemo()) {
@@ -163,7 +166,8 @@ const poll = ({ view, cx, every, read }) => {
           console.log(`gh44-desk: sidebar poll: ${error}`);
         }
       }
-      await cx.sleep(every);
+      if (!isDue) await cx.sleep(every);
+      else for (let waited = 0; waited < every && !(!isDemo() && isDue(dataOf(view))); waited += DUE_CHECK_MS) await cx.sleep(DUE_CHECK_MS);
     }
   });
 };
@@ -180,12 +184,15 @@ export const init = ({ view, cx }) => {
   data.treeBox = { holder, entity: cx.new(TreeBox, { holder }), key: "" };
   initSearch({ data });
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
-  poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
+  // Round 8 item 5: a space new to the window has its git read within a second, so a worktree's
+  // space nests under its repo's at once (gh44-spaces shows a space once its git is known); one
+  // whose read fails keeps what git last said (lib/spaces gitBySpace keeps it too).
+  poll({ view, cx, every: GIT_EVERY_MS, read: async (d) => {
     const input = readInput();
-    const git = await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [] });
+    const git = await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [], last: d.git });
     openMissingMains({ spaces: input.spaces, git });
-    return { git };
-  } });
+    return { git, gitRead: input.spaces.map((/** @type {{ id: string }} */ s) => s.id) };
+  }, isDue: (d) => readInput().spaces.some((/** @type {{ id: string }} */ s) => !d.gitRead.includes(s.id)) });
   poll({ view, cx, every: CLOSED_EVERY_MS, read: async (d) => {
     const { model, rows } = await readClosed({ records: d.records });
     return { closedModel: model, closed: rows };

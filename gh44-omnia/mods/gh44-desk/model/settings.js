@@ -37,7 +37,7 @@ export const SETTING_OPTIONS = {
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
   startMode: [{ value: "last", label: "Last used" }, { value: "term", label: "Terminal" }, { value: "clean", label: "Clean" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
-  icons: [{ value: "glyphs", label: "Plain glyphs" }, { value: "astronauts", label: "Astronauts" }],
+  icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
 const SWITCH_KEYS = /** @type {const} */ (["peek", "unseenDots", "renameWithHaiku", "reports"]);
@@ -181,7 +181,7 @@ export const SETTINGS_SECTIONS = {
     title: "Appearance",
     rows: [
       selectRow("theme", "Theme", "GH44 dark or light"),
-      selectRow("icons", "Agent icons", "Plain glyphs, or the astronaut set"),
+      selectRow("icons", "Agent icons", "Minimalist rings, or the astronaut set"),
     ],
   },
 };

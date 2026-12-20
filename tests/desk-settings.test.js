@@ -85,7 +85,7 @@ test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["startMode", "reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
   assert.equal(SETTINGS_SECTIONS.desk.rows[0].description, "Stage puts the focused member big and the rest of the team as live tiles");
-  assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Plain glyphs", "Astronauts"]);
+  assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
 });
 
 test("Keyboard is the comp's read-only list of 17 keys plus Herdr's split and settings keys (round 4)", () => {

@@ -18,6 +18,10 @@ const ARRANGE_TIMEOUT_MS = 15_000;
 
 /** @type {string | null} */
 let lastKey = null;
+// Runs for one key whose layout something else then replaced: a few, so a layout omnia-row cannot
+// make does not run it on every render.
+const MAX_HEALS = 2;
+let heals = 0;
 
 // The size of the tab the team shows in (Herdr's tab block in Desk's layout), in layout units, or
 // null when there is no window to read it from: the rows wrap and shorten to fit it.
@@ -40,7 +44,13 @@ export const followArrange = ({ view, wish }) => {
   const { tab, team } = wish;
   if (!tab || tab.kind !== "team") return;
   const ask = getArrangeAsk({ root: tab.root, team, panes: /** @type {import("../model/arrange.js").ArrangePane[]} */ (panes() ?? []), paneGaps: layoutOptions()?.pane_gaps ?? null, tabSize: readTabSize() });
-  if (!ask || ask.key === lastKey) return;
+  if (!ask) return;
+  if (ask.key === lastKey) {
+    if (ask.isLaidOut || heals >= MAX_HEALS) return;
+    heals += 1;
+  } else {
+    heals = 0;
+  }
   lastKey = ask.key;
   isRunning = true;
   view.asyncCx.spawn(async () => {

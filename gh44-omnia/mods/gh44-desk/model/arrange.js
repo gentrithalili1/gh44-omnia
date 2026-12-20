@@ -6,7 +6,7 @@
 // team whose watcher never ran (started before it, or its children moved in) gets the same layout.
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
 // the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
-import { getSlotPaneIds } from "./paneHead.js";
+import { getSlotPaneIds, SPINE_PREFIX } from "./paneHead.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {{ pane: string, tab: string }} ArrangePane */
@@ -21,11 +21,20 @@ export const DEFAULT_TEAM_GAP = 8;
 export const LINKS_BAND_PX = SIZE.headH;
 // omnia-row's MIN_ROW_PX: --fit-height never makes a row shorter.
 const MIN_ROW_PX = 100;
+
+// Each row's count when n sub agents wrap at most `cols` to a row: as even as can be, the first rows
+// taking one more (omnia-row's $counts).
+/** @param {{ n: number, cols: number }} params @returns {number[]} */
+export const getRowCounts = ({ n, cols }) => {
+  const rows = Math.max(1, Math.ceil(n / cols));
+  return Array.from({ length: rows }, (_, k) => Math.floor(n / rows) + (k < n % rows ? 1 : 0));
+};
 // Each row of sub agents keeps this height and the lead takes the rest of the window.
 export const ROW_HEIGHT_PX = 230;
-// Sub agents wrap into another row when they would get narrower than this, so each stays readable
-// (a full-screen laptop still fits four in a row).
-export const MIN_PANE_W = 260;
+// Sub agents stay in one row until a pane would get narrower than this, then wrap into another.
+// Layout units are points: on a Retina display (every Mac's) this is 260 screen pixels. GPUI does
+// not tell a mod the display's scale, so the rule counts in the screen pixels a person sees there.
+export const MIN_PANE_W = 130;
 // The lead keeps at least this much: below it the rows get shorter instead (omnia-row --fit-height).
 export const LEAD_MIN_PX = 160;
 // The spine beside the rows, where the trunk runs down (omnia-row's SPINE_PX).
@@ -90,7 +99,7 @@ export const getRowMembers = ({ lead, tab, team, panes }) => {
 // --links puts the band with the lines between the lead and the row (round 8 item 1).
 /**
  * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown, tabSize?: TabSize | null }} params
- * @returns {{ lead: string, key: string, args: string[] } | null}
+ * @returns {{ lead: string, key: string, args: string[], isLaidOut: boolean } | null}
  */
 export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = null }) => {
   const lead = team.find((m) => m.id === root);
@@ -105,12 +114,18 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = nu
   // The tab's size counts only through what omnia-row does with it: the columns and the rows'
   // height, so resizing the window lays the tab out again only when one of them changes.
   const { cols, fit } = getTeamGrid({ tabSize, paneGaps });
-  const rows = Math.ceil(kids.length / cols);
+  const counts = getRowCounts({ n: kids.length, cols });
+  const rows = counts.length;
+  // The tab holds Desk's layout: its spine with these rows. Another omnia-row (an older install's
+  // omnia-child) may lay the tab out its own way after Desk did, with the same key.
+  const spine = `${SPINE_PREFIX}${lead.id}/${counts.join(",")}`;
+  const isLaidOut = panes.some((p) => p.tab === leadPane.tab && p.pane === spine);
   const rowH = Math.max(MIN_ROW_PX, Math.min(ROW_HEIGHT_PX, Math.floor(fit / rows) - LINKS_BAND_PX));
   return {
     lead: lead.id,
     key: `${lead.id}|${leadPane.tab}|${gap}|${cols}|${rowH}|${places.join(",")}`,
     args: getArrangeFlags(paneGaps, tabSize).concat(["--slots", lead.id]),
+    isLaidOut,
   };
 };
 

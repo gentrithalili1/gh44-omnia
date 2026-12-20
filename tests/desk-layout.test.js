@@ -222,8 +222,10 @@ test("every Pane gaps choice makes real gaps: an unseen frame the focus line tak
   for (const { value } of gaps.choices) {
     const pane = gaps.set[value]?.term?.content?.pane;
     // Round 8: each pane a window of its own on the chrome, no frame but the keyboard's focus line.
-    // The frame is there unseen at the focus line's width, so focus never resizes a pane.
-    assert.deepEqual(pane?.border, { width: 1, color: "#00000000" }, value);
+    // The frame is there unseen at the focus line's width, so focus never resizes a pane: in the
+    // gaps' chrome, not clear, which would show the pane's dark base as a ring around a pane that
+    // paints chrome (the team's lines: a band or the spine).
+    assert.deepEqual(pane?.border, { width: 1, color: "chrome" }, value);
     assert.ok(Number(pane?.gap) >= 4, value);
     assert.deepEqual(pane?.focus, { width: 1, color: "ansi5" }, value);
   }

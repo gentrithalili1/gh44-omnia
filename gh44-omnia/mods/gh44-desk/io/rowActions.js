@@ -151,7 +151,31 @@ const readPaneMenu = ({ world, value }) => {
   return getPaneMenu({
     pane, terminal, isInTab: own !== null, isToProgram: term.labels?.["herdr.right-click"] === "program",
     parent: parent ? { name: parent.name || parent.address } : null, lead: getSplitLead({ members: world.members, member, tab }),
+    member: member?.id ?? null,
   });
+};
+
+// ⌘W and ⌘⇧W (gh44-desk.closeTab, gh44-desk.closePane). Unbound, Desk ran Herdr's own tab.close
+// and pane.close, which end an agent without asking (tab.close asks only for a space's last tab).
+// ⌘W closes the shown Desk tab, as its ×: its agents keep running, Undo brings it back. ⌘⇧W closes
+// the focused pane: an agent's asks first, with its sub agents, as every Close of an agent does.
+export const closeFocusedTab = () => {
+  if (checking()) return;
+  const active = readStore("active");
+  if (typeof active === "string" && active) tabsIo.closeTabWithUndo({ id: active });
+};
+
+export const closeFocusedPane = () => {
+  if (checking()) return;
+  const world = readWorld();
+  const at = focused();
+  const own = at?.pane ? /** @type {any[]} */ (panes() ?? []).find((p) => p.pane === at.pane) ?? null : null;
+  const member = own ? readPaneMember({ world, pane: own }) : at?.terminal ? getMember({ world, id: at.terminal }) : null;
+  if (member) {
+    askCloseAgents([member.id]);
+    return;
+  }
+  if (at?.pane && !isDemo()) run("pane.close", { pane: at.pane });
 };
 
 // Round 8: ⌘D and ⌘⇧D (gh44-desk.split:right|down). In a team tab the focused pane's split is New
@@ -343,7 +367,7 @@ const runRowAction = async ({ action, cx }) => {
       return;
     }
     case "reopenClosed":
-      await reopenFromMenu({ id: String(action.id), name: String(action.name ?? action.id), scope: action.scope === "one" ? "one" : "all" });
+      await reopenFromMenu({ id: String(action.id), name: String(action.name ?? action.id), scope: action.scope === "one" ? "one" : "all", cx });
       return;
     case "hideClosed":
       hideClosed(String(action.key));
@@ -534,7 +558,9 @@ const closeAgents = (ids) => {
     for (const top of tops) {
       const member = getMember({ world, id: top });
       const ids = getCloseSet({ members: world.members, ids: [top] }).gone;
-      m = addDemoClose({ menu: m, close: { id: top, name: member?.name ?? top, space: member?.space ?? null, at: now, ids } });
+      const team = ids.map((id) => getMember({ world, id })).filter((x) => x !== null)
+        .map((x) => ({ id: x.id, name: x.label ?? x.name, lead: x.lead ?? null }));
+      m = addDemoClose({ menu: m, close: { id: top, name: member?.name ?? top, space: member?.space ?? null, at: now, ids, team } });
     }
     writeStore({ name: "menuDemo", value: m });
     showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
@@ -581,7 +607,7 @@ const reopenAgents = async ({ ids, cx }) => {
     for (let i = 0; i < REOPEN_WAIT.tries; i += 1) {
       const { model } = await readClosed({ records });
       if (model.agents.some((a) => a.address === id)) {
-        const outcome = await reopenClosed({ model, address: id });
+        const outcome = await reopenClosed({ model, address: id, cx });
         if (outcome.status === "failed") showToast({ text: ROW_TOASTS.failed({ what: "reopen", name: outcome.name, reason: outcome.reason }) });
         break;
       }
@@ -715,8 +741,8 @@ const renameMachine = (machine) => {
 
 // Reopen from a closed row's menu: the whole team (all) or only the lead (one). Demo: a close the
 // row menu made comes back.
-/** @param {{ id: string, name: string, scope: "all" | "one" }} params */
-const reopenFromMenu = async ({ id, name, scope }) => {
+/** @param {{ id: string, name: string, scope: "all" | "one", cx: any }} params */
+const reopenFromMenu = async ({ id, name, scope, cx }) => {
   showToast({ text: ROW_TOASTS.reopening(name) });
   if (isDemo()) {
     reopenDemoClose(id);
@@ -724,7 +750,7 @@ const reopenFromMenu = async ({ id, name, scope }) => {
   }
   const { model } = await readClosed({ records: new Map() });
   const session = model.agents.find((a) => a.address === id)?.session ?? "";
-  const outcome = await reopenClosed({ model, address: id, scope });
+  const outcome = await reopenClosed({ model, address: id, scope, cx });
   if (outcome.status === "failed") showToast({ text: ROW_TOASTS.failed({ what: "reopen", name: outcome.name, reason: outcome.reason }) });
   // A reopened session shows again when it closes again (gh44-agents unhideClosed).
   if (session) writeStore({ name: "closedHidden", value: readHidden().filter((k) => k !== session) });

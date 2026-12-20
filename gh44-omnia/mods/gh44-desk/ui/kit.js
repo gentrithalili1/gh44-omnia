@@ -155,9 +155,9 @@ export const button = ({ id, ui, label, variant = "default", size = "md", iconNa
 // icon (the tab row's +: 14 in a 28 box); idleColor the resting color (fg-muted in dialogs).
 /**
  * @param {{ id: string, ui: Ui, iconName: string, size?: "md" | "sm", isPressed?: boolean, isDisabled?: boolean, isFocused?: boolean,
- *   badge?: Badge, tooltip?: string | null, onClick?: Handler | null, iconSize?: number | null, idleColor?: string | null }} params
+ *   badge?: Badge, tooltip?: string | null, onClick?: Handler | null, iconSize?: number | null, idleColor?: string | null, ariaLabel?: string | null }} params
  */
-export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, isDisabled = false, isFocused = false, badge = null, tooltip = null, onClick = null, iconSize = null, idleColor = null }) => {
+export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, isDisabled = false, isFocused = false, badge = null, tooltip = null, onClick = null, iconSize = null, idleColor = null, ariaLabel = null }) => {
   const { tokens, c } = ui;
   const isSmall = size === "sm";
   const box = isSmall ? tokens.size.ctlHSm : tokens.size.ctlH;
@@ -174,7 +174,9 @@ export const iconButton = ({ id, ui, iconName, size = "md", isPressed = false, i
       .when(hasCount, (b) => b.pl(tokens.space.s3).pr(tokens.space.s3))
       .child(icon({ name: iconName, size: iconSize ?? (isSmall ? tokens.size.icon : tokens.size.iconLg), color }))
       .when(hasCount, (b) => b.child(div().font_family(ui.mono).text_size(tokens.type.xs).text_color(color).child(String(badge?.kind === "count" ? badge.n : "")))))
-    .when(badge?.kind === "dot", (b) => b.child(div().absolute().top(3).right(3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.needs)));
+    .when(badge?.kind === "dot", (b) => b.child(div().absolute().top(3).right(3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.needs)))
+    // An icon-only button names itself for a screen reader (ariaLabel).
+    .when(Boolean(ariaLabel), (b) => b.role("button").accessibility_label(ariaLabel ?? ""));
   const tracked = trackHover(clickable(el, { onClick, isDisabled }), { ui, id });
   return tooltip ? tracked.tooltip(tooltip) : tracked;
 };

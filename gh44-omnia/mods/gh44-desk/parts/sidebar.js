@@ -128,6 +128,11 @@ const COPY = {
   reopening: (name) => `Reopening ${name} with claude --resume in its space.`,
   /** @param {string} name @param {string} reason */
   reopenFailed: (name, reason) => `Could not reopen ${name}: ${reason}`,
+  /** @param {string} name */
+  restore: (name) => `Restore ${name}`,
+  /** @param {number} n */
+  restoreTeam: (n) => `Restore the lead and its ${n - 1} sub agent${n === 2 ? "" : "s"}`,
+  restoreOne: "Restore with claude --resume",
 };
 
 /** @returns {SideData} */
@@ -380,7 +385,8 @@ const tileOf = ({ ui, id, hue, state }) => {
 /** @param {{ ui: Ui, text: string, color: string }} params */
 const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).whitespace_nowrap().child(text);
 
-// A closed row: the toast at once; live, the reopen runs and its row leaves when the session is live again.
+// A closed row's restore (its icon, or enter on it): the toast at once; live, the restore runs and
+// its row leaves when the session is live again. A lead brings its whole team back.
 /** @param {{ ctx: Ctx, id: string, name: string, cx: any }} params */
 const reopen = ({ ctx, id, name, cx }) => {
   showToast({ text: COPY.reopening(name) });
@@ -392,10 +398,11 @@ const reopen = ({ ctx, id, name, cx }) => {
   if (!ctx.data.closedModel) return;
   const model = ctx.data.closedModel;
   cx.spawn(async (cx) => {
-    const outcome = await reopenClosed({ model, address: id });
+    const outcome = await reopenClosed({ model, address: id, cx });
     switch (outcome.status) {
       case "done":
       case "gone":
+      case "busy":
         break;
       case "failed":
         showToast({ text: COPY.reopenFailed(outcome.name, outcome.reason) });
@@ -1299,19 +1306,26 @@ const drawRow = ({ ctx, r }) => {
         // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell); not on a drag's release.
         onClick: (cx) => { if (!isDragClick(ctx.data.drag)) activateRow({ ctx, r, cx }); },
       });
+    // Round 9: a closed lead with its closed team under it on tree lines, as the live tree. The
+    // restore icon restores (a lead: its whole team); a click on the name restores nothing.
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
       const color = isHot ? c.text : c.textSubtle;
-      return div().id(`${r.key}-rw`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
-        .child(withContextMenu(row({
-          id: r.key, ui, indent: ROW_PAD.lead, gap: tokens.space.s4, tooltip: r.tooltip, isFocused: ctx.keyRow === r.key,
-          onClick: (cx) => activateRow({ ctx, r, cx }),
-          children: [
-            crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion }),
-            div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(r.name),
-            mono({ ui, text: r.ago, color }),
-          ],
-        }), { ctx, menuKey: r.menuKey }));
+      const restoreId = `${r.key}-restore`;
+      return itemRow({
+        ctx, id: r.key, guide: r.guide, depth: r.depth, menuKey: r.menuKey,
+        lead: crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion }),
+        name: div().min_w(0).truncate().text_size(tokens.type.sm).font_weight(r.isLead ? 600 : 400).text_color(color).child(r.name),
+        tail: [
+          mono({ ui, text: r.ago, color }),
+          // A glyph-tall box, so the 24px button keeps the row at its 28px.
+          div().flex_none().h(tokens.size.glyph).flex().items_center().child(iconButton({
+            id: restoreId, ui, iconName: "restore", size: "sm", ariaLabel: COPY.restore(r.name),
+            tooltip: r.count > 1 ? COPY.restoreTeam(r.count) : COPY.restoreOne,
+            onClick: (cx) => reopen({ ctx, id: r.id, name: r.name, cx }),
+          })),
+        ],
+      });
     }
     // Round 4 item 7: a tree hint is one quiet line at row height, its text where a row's glyph
     // starts, the rest in its tooltip (an empty section's "Drag agents here" is a drop target too).

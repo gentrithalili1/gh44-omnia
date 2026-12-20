@@ -84,6 +84,9 @@ export const MENU_COPY = {
   /** @param {string} name */
   sendBack: (name) => `Send back to ${name}`,
   closePane: "Close pane",
+  // A close confirm's line for the sub agents that end with it.
+  /** @param {number} n */
+  alsoEnds: (n) => `This also ends ${n} sub agent${n === 1 ? "" : "s"}.`,
 };
 
 /**
@@ -222,11 +225,12 @@ export const parsePaneMenuValue = (value) => {
  * A terminal pane's menu (round 8): Herdr's (mods/menu, its order and wording), Desk-drawn, so a
  * team tab offers New sub agent… where Herdr offers Split right and Split down. isInTab: the pane is
  * a tab's (a layout block's terminal has nothing to split, zoom or close); isToProgram: right-clicks
- * go to the program; parent: a kept sub agent's parent, for Send back.
- * @param {{ pane: string, terminal: string, isInTab: boolean, isToProgram: boolean, parent: { name: string } | null, lead: string | null }} params
+ * go to the program; parent: a kept sub agent's parent, for Send back. member: the agent the pane
+ * shows, whose Close pane asks first as every Close of an agent does (closing its pane ends it).
+ * @param {{ pane: string, terminal: string, isInTab: boolean, isToProgram: boolean, parent: { name: string } | null, lead: string | null, member?: string | null }} params
  * @returns {MenuEntry[]}
  */
-export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead }) => {
+export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead, member = null }) => {
   /** @param {string} command @param {Record<string, unknown>} args @returns {MenuAction} */
   const herdr = (command, args) => ({ kind: "herdrPane", command, args });
   const splits = lead
@@ -247,7 +251,10 @@ export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead
     ? item({ key: "rightClicks", label: MENU_COPY.rightClicksToMenu, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "menu" }) })
     : item({ key: "rightClicks", label: MENU_COPY.rightClicksToPane, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "program" }) }));
   if (parent) items.push(item({ key: "sendBack", label: MENU_COPY.sendBack(parent.name), icon: "outdent", action: herdr("terminal.park", { terminal }) }));
-  if (isInTab) items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: herdr("pane.close", { pane }) }));
+  if (isInTab) {
+    const close = member ? { kind: "close", ids: [member] } : herdr("pane.close", { pane });
+    items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: close }));
+  }
   return items;
 };
 
@@ -363,7 +370,10 @@ export const getClosedKey = (row) => row.session || row.id;
 /** @param {{ rows: import("./sidebar.js").ClosedRow[], hidden: unknown }} params */
 export const withoutHidden = ({ rows, hidden }) => {
   const keys = new Set(Array.isArray(hidden) ? hidden : []);
-  return keys.size ? rows.filter((r) => !keys.has(getClosedKey(r))) : rows;
+  if (keys.size === 0) return rows;
+  // A close removed takes its team's rows with it.
+  const gone = new Set(rows.filter((r) => keys.has(getClosedKey(r))).map((r) => r.id));
+  return rows.filter((r) => !gone.has(r.id) && !gone.has(r.top ?? r.id));
 };
 
 // Remove from list keeps the newest this many (gh44-agents' CLOSED_HIDDEN_KEPT).
@@ -545,12 +555,8 @@ export const getCloseAsk = ({ members, ids }) => {
   const who = tops.map((id) => byId.get(id))
     .map((m) => `${m?.label ?? m?.name ?? ""} (${STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (m?.state)] ?? m?.state ?? ""})`).join(", ");
   const subs = gone.length - tops.length;
-  if (tops.length === 1) {
-    const team = subs === 0 ? "" : subs === 1 ? " Its sub agent stops too." : ` Its ${subs} sub agents stop too.`;
-    return { title: "Close this agent?", detail: `${who} will stop.${team}` };
-  }
-  const team = subs === 0 ? "" : subs === 1 ? " 1 sub agent stops with them." : ` ${subs} sub agents stop with them.`;
-  return { title: `Close ${gone.length} agents?`, detail: `${who} will stop.${team}` };
+  const team = subs === 0 ? "" : ` ${MENU_COPY.alsoEnds(subs)}`;
+  return { title: tops.length === 1 ? "Close this agent?" : `Close ${gone.length} agents?`, detail: `${who} will stop.${team}` };
 };
 
 // Round 7 item 2: what Close space ends besides the space's panes, in close order: every agent of
@@ -670,7 +676,8 @@ export const getPaneTitle = ({ n, name }) => (n ? `${n} · ${name}` : name);
 
 /**
  * A demo close: the closed top agent (one Recently closed row) and every agent it took along.
- * @typedef {{ id: string, name: string, space: string | null, at: number, ids: string[] }} DemoClose
+ * team: who closed with it (each name and lead), so Recently closed nests them as the live list does.
+ * @typedef {{ id: string, name: string, space: string | null, at: number, ids: string[], team?: { id: string, name: string, lead: string | null }[] }} DemoClose
  * @typedef {{ names: Record<string, string>, pinned: Record<string, boolean>, stopped: string[], closed: DemoClose[] }} MenuDemo
  */
 
@@ -720,7 +727,14 @@ export const withDemoMenu = ({ input, menu }) => {
 /** @param {{ menu: unknown, rows: import("./sidebar.js").ClosedRow[] }} params @returns {import("./sidebar.js").ClosedRow[]} */
 export const withDemoClosed = ({ menu, rows }) => {
   const m = readMenuDemo(menu);
-  const own = [...m.closed].sort((a, b) => b.at - a.at).map((c) => ({ id: c.id, name: c.name, space: c.space, ago: "now", count: c.ids.length }));
+  const own = [...m.closed].sort((a, b) => b.at - a.at).flatMap((c) => {
+    const team = Array.isArray(c.team) ? c.team : [];
+    /** @param {{ id: string, nest: number }} params @returns {import("./sidebar.js").ClosedRow[]} */
+    const under = ({ id, nest }) => team.filter((t) => t.lead === id && t.id !== c.id)
+      .flatMap((t) => [{ id: t.id, name: t.name, space: c.space, ago: "now", top: c.id, nest, isLead: team.some((x) => x.lead === t.id) },
+        ...under({ id: t.id, nest: nest + 1 })]);
+    return [{ id: c.id, name: c.name, space: c.space, ago: "now", count: c.ids.length, top: c.id, nest: 0, isLead: c.ids.length > 1 }, ...under({ id: c.id, nest: 1 })];
+  });
   const ownIds = new Set(own.map((r) => r.id));
   return [...own, ...rows.filter((r) => !ownIds.has(r.id))];
 };

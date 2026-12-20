@@ -178,12 +178,12 @@ test("a close takes a lead's whole team and lists it once; children end before t
   assert.deepEqual(getCloseSet({ members, ids: ["gone"] }), { gone: [], tops: [] });
 });
 
-test("round 8 item 6: a Close asks first, naming who stops with its state and the sub agents that go too", () => {
+test("round 8 item 6: a Close asks first, naming who stops with its state and the sub agents it also ends", () => {
   const word = (/** @type {string} */ id) => `${member(id).label} (${({ working: "Working", quiet: "Working", needs: "Needs you", blocked: "Blocked", done: "Done", idle: "Idle" })[member(id).state]})`;
   assert.deepEqual(getCloseAsk({ members, ids: ["t42"] }), { title: "Close this agent?", detail: `${word("t42")} will stop.` });
-  assert.deepEqual(getCloseAsk({ members, ids: ["t41"] }), { title: "Close this agent?", detail: `${word("t41")} will stop. Its 4 sub agents stop too.` });
+  assert.deepEqual(getCloseAsk({ members, ids: ["t41"] }), { title: "Close this agent?", detail: `${word("t41")} will stop. This also ends 4 sub agents.` });
   assert.deepEqual(getCloseAsk({ members, ids: ["t42", "t62"] }), { title: "Close 2 agents?", detail: `${word("t42")}, ${word("t62")} will stop.` });
-  assert.deepEqual(getCloseAsk({ members, ids: ["t41", "t62"] }), { title: "Close 6 agents?", detail: `${word("t41")}, ${word("t62")} will stop. 4 sub agents stop with them.` });
+  assert.deepEqual(getCloseAsk({ members, ids: ["t41", "t62"] }), { title: "Close 6 agents?", detail: `${word("t41")}, ${word("t62")} will stop. This also ends 4 sub agents.` });
   assert.equal(getCloseAsk({ members, ids: ["gone"] }), null);
   assert.deepEqual(getCloseOrder({ members, gone: ["t41", "t42", "t43"] }), ["t42", "t43", "t41"]);
 });
@@ -252,7 +252,8 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   let menu = readMenuDemo(null);
   assert.deepEqual(menu, { names: {}, pinned: {}, stopped: [], closed: [] });
   menu = { ...menu, names: { t42: "audit-2" }, pinned: { t46: true }, stopped: ["t44"] };
-  menu = addDemoClose({ menu, close: { id: "t51", name: "State tokens", space: "theme", at: 5, ids: ["t51", "t52", "t53"] } });
+  const team = [{ id: "t51", name: "State tokens", lead: null }, { id: "t52", name: "1 · tokens", lead: "t51" }, { id: "t53", name: "1 · tokens-dark", lead: "t52" }];
+  menu = addDemoClose({ menu, close: { id: "t51", name: "State tokens", space: "theme", at: 5, ids: ["t51", "t52", "t53"], team } });
   const shown = getDeskWorld(withDemoMenu({ input, menu }));
   const byId = new Map(shown.members.map((m) => [m.id, m]));
   assert.equal(byId.get("t42")?.label, "1 · audit-2");
@@ -261,12 +262,26 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   assert.equal(byId.get("t44")?.msg, "Stopped by you");
   for (const id of ["t51", "t52", "t53"]) assert.equal(byId.has(id), false, id);
   const rows = withDemoClosed({ menu, rows: getDemoSidebar().closed });
-  assert.deepEqual(rows[0], { id: "t51", name: "State tokens", space: "theme", ago: "now", count: 3 });
-  assert.equal(rows.length, getDemoSidebar().closed.length + 1);
+  // Round 9: the closed lead, then its team nested under it.
+  assert.deepEqual(rows.slice(0, 3), [
+    { id: "t51", name: "State tokens", space: "theme", ago: "now", count: 3, top: "t51", nest: 0, isLead: true },
+    { id: "t52", name: "1 · tokens", space: "theme", ago: "now", top: "t51", nest: 1, isLead: true },
+    { id: "t53", name: "1 · tokens-dark", space: "theme", ago: "now", top: "t51", nest: 2, isLead: false },
+  ]);
+  assert.equal(rows.length, getDemoSidebar().closed.length + 3);
+  // Remove from list on the close takes its team's rows with it.
+  assert.deepEqual(withoutHidden({ rows, hidden: ["t51"] }).map((r) => r.id), getDemoSidebar().closed.map((r) => r.id));
   const back = dropDemoClose({ menu, id: "t51" });
   assert.equal(getDeskWorld(withDemoMenu({ input, menu: back })).members.some((m) => m.id === "t52"), true);
   // An unchanged menu state leaves the world as it was.
   assert.deepEqual(withDemoMenu({ input, menu: {} }).terminals, input.terminals);
+});
+
+test("round 9: a pane menu's Close pane on an agent asks first, as every Close; a plain pane's is Herdr's", () => {
+  const plain = getPaneMenu({ pane: "p1", terminal: "t9", isInTab: true, isToProgram: false, parent: null, lead: null });
+  assert.deepEqual(itemOf(plain, "closePane").action, { kind: "herdrPane", command: "pane.close", args: { pane: "p1" } });
+  const agent = getPaneMenu({ pane: "p1", terminal: "t41", isInTab: true, isToProgram: false, parent: null, lead: null, member: "t41" });
+  assert.deepEqual(itemOf(agent, "closePane").action, { kind: "close", ids: ["t41"] });
 });
 
 test("a pane menu outside a team: Herdr's items, Split right and Split down", () => {

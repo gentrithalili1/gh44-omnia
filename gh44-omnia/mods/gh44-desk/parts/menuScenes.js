@@ -129,6 +129,15 @@ const closed = (tools) => {
   queueRowAction({ kind: "close", ids: ["t62"], isConfirmed: true });
 };
 
+// Round 9: Close on the State tokens lead: Recently closed shows it with its team nested under it
+// on tree lines, each row with its restore icon.
+/** @param {SceneTools} tools */
+const closedTeam = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
+  queueRowAction({ kind: "close", ids: ["t51"], isConfirmed: true });
+};
+
 // Rename done: audit is 1 · audit-2 and the toast offers Undo.
 /** @param {SceneTools} tools */
 const renamed = (tools) => {
@@ -138,6 +147,8 @@ const renamed = (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const MENU_SCENES = {
+  "closed-team": closedTeam,
+  "closed-team-light": closedTeam,
   "menu-row": menuRow,
   "menu-row-light": menuRow,
   "menu-lead": menuLead,

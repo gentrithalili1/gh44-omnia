@@ -1,19 +1,35 @@
 // Recently closed for the sidebar (lib/agents/closed.js, as gh44-agents reads it): finished Claude
 // terminals from `hc ls --all`, each read once with `hc get` (a finished terminal never changes),
-// and Reopen, which resumes the session with `claude --resume` where it was: a lead brings its
-// team back under it. Thin: the model is lib/agents/closed.js.
-import { hc, terminals, checking, exec } from "herdr";
+// and Restore, which resumes each session with `claude --resume`: a lead in a new tab of its space
+// with its whole team under it (round 9, model/restore.js), then shown. Thin: the model is
+// lib/agents/closed.js.
+import { hc, terminals, checking, exec, panes, spaces } from "herdr";
 import {
-  getClosedModel, readClosedCandidates, getReopenPlan, getReopenArgs, readReopenedAddress, formatClosedAgo, getUntitledSessions, readSessionTitles,
+  getClosedModel, readClosedCandidates, getReopenPlan, getReopenArgs, getRejoinPlan, readReopenedAddress, formatClosedAgo, getUntitledSessions, readSessionTitles,
+  getLiveSession, isReopenBusy,
 } from "../lib/agents/closed.js";
 import { getClosedRows } from "../model/sidebar.js";
+import { getRestorePlacement, getShownPlacement } from "../model/restore.js";
+import { getSlotMember } from "../model/paneHead.js";
 import { readStore } from "./shared.js";
+import { putOnStage } from "./stage.js";
 
 // How often the sidebar looks for newly closed agents.
 export const CLOSED_EVERY_MS = 15_000;
 
 /** @typedef {ReturnType<typeof getClosedModel>} ClosedModel */
-/** @typedef {{ status: "done", count: number } | { status: "gone" } | { status: "failed", name: string, reason: string }} ReopenOutcome */
+/** @typedef {{ status: "done", count: number } | { status: "gone" } | { status: "busy", name: string } | { status: "failed", name: string, reason: string }} ReopenOutcome */
+
+// A restored lead goes on the stage once the world lists it: this often, this many times.
+const STAGE_WAIT = { everyMs: 250, tries: 40 };
+const LEAD_LABEL = "omnia.lead";
+// Herdr's space and tab ids: a prefix and 32 hex digits.
+const ID_HEX = 32;
+const HEX = 16;
+/** @param {"sp" | "tb"} prefix */
+const newId = (prefix) => `${prefix}${Array.from({ length: ID_HEX }, () => Math.floor(Math.random() * HEX).toString(HEX)).join("")}`;
+/** @type {Map<string, number>} session → when a Restore started it, so a second click does not start it twice */
+const startedAt = new Map();
 
 const TITLE_TIMEOUT_MS = 5_000;
 // Prints "<session>\t<line>" per session given: its transcript's last /rename, else its last
@@ -77,27 +93,69 @@ export const readClosed = async ({ records }) => {
   return { model, rows: getClosedRows(model, { now, formatAgo: formatClosedAgo }) };
 };
 
+// Where a live agent shows now (its pane's or its slot's tab), for a sub agent restored under it.
+/** @param {string} address */
+const readShownPlacement = (address) => getShownPlacement({
+  address, panes: /** @type {any[]} */ (panes() ?? []), spaces: /** @type {any[]} */ (spaces() ?? []), slotMemberOf: (p) => getSlotMember(/** @type {any} */ (p)),
+});
+
 /**
- * Reopen a closed agent and, for a lead, its team (scope all; one: only the lead, its row menu's
- * Reopen only the lead): each step resumes its session where it was, a child under its reopened lead.
- * @param {{ model: ClosedModel, address: string, scope?: "all" | "one" }} params @returns {Promise<ReopenOutcome>}
+ * Restore a closed agent and, for a lead, its team (scope all; one: only the lead, its row menu's
+ * Reopen only the lead). Each step resumes its own session (revive.session, revive.cwd,
+ * revive.flags): the lead in a new tab of its space, each sub agent under its restored lead (hc
+ * parent, its number) in the lead's tab, and the sub agents that run again on their own go back
+ * under it (omnia.lead). A sub agent restored alone opens under its lead when that one runs. With
+ * cx, the restored lead goes on the stage, so its team is laid out in its tab.
+ * @param {{ model: ClosedModel, address: string, scope?: "all" | "one", cx?: any }} params @returns {Promise<ReopenOutcome>}
  */
-export const reopenClosed = async ({ model, address, scope = "all" }) => {
+export const reopenClosed = async ({ model, address, scope = "all", cx = null }) => {
   if (checking()) return { status: "gone" };
-  const liveNames = readLive().map((t) => t.name).filter(Boolean);
-  const plan = getReopenPlan({ model, address, scope, liveNames });
+  const live = readLive();
+  const plan = getReopenPlan({ model, address, scope, liveNames: live.map((t) => t.name).filter(Boolean) });
   if (plan.length === 0) return { status: "gone" };
+  /** @param {string} old */
+  const nameOf = (old) => model.agents.find((a) => a.address === old)?.name ?? old;
+  const finishedAt = (/** @type {string} */ old) => model.agents.find((a) => a.address === old)?.finishedAt ?? 0;
+  const steps = plan.map((step) => ({ session: step.session, finishedAt: finishedAt(step.address) }));
+  const liveSessions = new Set(/** @type {string[]} */ (live.map(getLiveSession).filter((x) => x !== null)));
+  if (isReopenBusy({ steps, liveSessions, startedAt })) return { status: "busy", name: nameOf(address) };
+  const spaceIds = /** @type {any[]} */ (spaces() ?? []).map((s) => s.id);
   /** @type {Map<string, string>} old address → new one */
   const started = new Map();
+  /** @type {Map<string, import("../model/restore.js").Placement>} old address → where it opened */
+  const placed = new Map();
   for (const step of plan) {
-    const parent = step.parent ? started.get(step.parent) ?? null : null;
-    const opened = await hc(getReopenArgs({ step, placement: { space: step.space, tab: step.tab }, parent }));
+    const parent = step.parent ? started.get(step.parent) ?? null : step.liveLead;
+    const lead = step.parent ? placed.get(step.parent) ?? null : step.liveLead ? readShownPlacement(step.liveLead) : null;
+    const placement = getRestorePlacement({ space: step.space, lead, spaceIds, newId });
+    startedAt.set(step.session, Date.now());
+    const opened = await hc(getReopenArgs({ step, placement, parent }));
     const next = readReopenedAddress(String(opened.stdout ?? ""));
     if (opened.code !== 0 || !next) {
-      const name = model.agents.find((a) => a.address === step.address)?.name ?? step.address;
-      return { status: "failed", name, reason: String(opened.stderr || opened.stdout || "hc run failed.").trim().split("\n", 1)[0] };
+      startedAt.delete(step.session);
+      return { status: "failed", name: nameOf(step.address), reason: String(opened.stderr || opened.stdout || "hc run failed.").trim().split("\n", 1)[0] };
     }
     started.set(step.address, next);
+    placed.set(step.address, placement);
   }
+  for (const r of getRejoinPlan({ model, address, scope })) {
+    const lead = started.get(r.lead);
+    if (!lead) continue;
+    const labeled = await hc(["label", r.address, `${LEAD_LABEL}=${lead}`, ...r.labels]);
+    if (labeled.code !== 0) console.log(`gh44-desk: could not put ${r.address} back under ${lead}: ${String(labeled.stderr ?? "").trim()}`);
+  }
+  const top = started.get(plan[0].address) ?? null;
+  if (top && cx) await stageWhenListed({ id: top, cx });
   return { status: "done", count: started.size };
+};
+
+// The restored lead on the stage, once the world lists it: Desk opens its team's tab and lays the
+// team out there.
+/** @param {{ id: string, cx: any }} params */
+const stageWhenListed = async ({ id, cx }) => {
+  for (let i = 0; i < STAGE_WAIT.tries; i += 1) {
+    if (putOnStage({ id }).status === "shown") return;
+    await cx.sleep(STAGE_WAIT.everyMs);
+  }
+  console.log(`gh44-desk: restored ${id} did not show up to go on the stage`);
 };

@@ -89,8 +89,10 @@ export const SIDEBAR_COPY = {
  * A plain terminal (not an agent) as the sidebar lists it.
  * @typedef {{ id: string, name: string, cmd: string, space: string | null, machine: string | null }} DeskTerminal
  * session: its Claude session (Copy session id, Remove from list), "" when none; count: the agents a
- * Reopen all brings back (a lead and everything closed under it).
- * @typedef {{ id: string, name: string, space: string | null, ago: string, session?: string, count?: number }} ClosedRow
+ * Restore brings back (a lead and everything closed under it). A closed lead's sub agents follow it
+ * as rows of their own: top, the close it belongs to (its own id on a close's row); nest, its level
+ * under it; isLead, it led agents.
+ * @typedef {{ id: string, name: string, space: string | null, ago: string, session?: string, count?: number, top?: string, nest?: number, isLead?: boolean }} ClosedRow
  * @typedef {{ branch: string, isCurrent: boolean }} Worktree
  * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
  * top: its checkout's folder (git rev-parse --show-toplevel).
@@ -122,7 +124,8 @@ export const SIDEBAR_COPY = {
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
- * @typedef {{ kind: "closed", key: string, depth: number, id: string, name: string, ago: string, tooltip: string, menuKey: string }} ClosedItemRow
+ * @typedef {{ kind: "closed", key: string, depth: number, nest: number, id: string, name: string, ago: string, tooltip: string, menuKey: string,
+ *   isLead: boolean, count: number }} ClosedItemRow
  * @typedef {{ kind: "empty", key: string, depth: number, text: string, tooltip?: string, runs?: import("./search.js").TextRun[] }} EmptyRow
  * @typedef {{ kind: "resultHead", key: string, depth: 0, text: string, hasSave: boolean }} ResultHeadRow
  * @typedef {{ kind: "resultGroup", key: string, depth: 0, name: string, count: number | null }} ResultGroupRow
@@ -459,12 +462,15 @@ const closedRows = ({ closed, fold }) => {
   if (closed.length === 0) return [];
   /** @type {SidebarRow} */
   const head = {
-    kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
+    kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.filter((c) => (c.top ?? c.id) === c.id).length,
+    foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
     isClosed: true, tone: null, menuKey: null,
   };
   if (fold[FOLD.closed]) return [head];
+  // Each close with its team under it on tree lines, as the live tree draws a lead's (round 9).
   return [head, ...closed.map((c) => /** @type {SidebarRow} */ ({
-    kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip, menuKey: `closed:${c.id}`,
+    kind: "closed", key: `cl-${c.id}`, depth: 1, nest: c.nest ?? 0, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip, menuKey: `closed:${c.id}`,
+    isLead: c.isLead === true, count: c.count ?? 1,
   }))];
 };
 
@@ -804,29 +810,44 @@ export const getSpaceTarget = ({ world, tabs, space }) => {
   return { kind: "new", space };
 };
 
-// Recently closed rows from lib/agents/closed.js's model: one row per close (a lead counts once,
-// its team comes back with it), newest first, "3h ago" shortened to the comp's "3h".
+// Recently closed rows from lib/agents/closed.js's model: one per close, newest first, each with
+// every closed agent under it right after, a level deeper per generation (round 9: the live tree's
+// look); "3h ago" shortened to the comp's "3h". A close's count adds the sub agents that run again
+// on their own (model.revived): its Restore takes them back too.
 /**
- * @param {{ agents: { address: string, name: string, space: string, finishedAt: number, lead: string | null }[] }} model
+ * @param {{ agents: { address: string, name: string, space: string, finishedAt: number, lead: string | null, session?: string, labels?: Record<string, string> }[],
+ *   revived?: { address: string, lead: string }[] }} model
  * @param {{ now: number, formatAgo: (p: { finishedAt: number, now: number }) => string }} params
  * @returns {ClosedRow[]}
  */
-export const getClosedRows = (model, { now, formatAgo }) => model.agents
-  .filter((a) => a.lead === null)
-  .map((a) => ({
-    id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, ""),
-    session: a.session ?? "", count: countClosedTeam({ agents: model.agents, address: a.address }),
-  }));
+export const getClosedRows = (model, { now, formatAgo }) => {
+  const revived = model.revived ?? [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @param {{ a: (typeof model.agents)[number], top: string, nest: number }} params @returns {ClosedRow[]} */
+  const withTeam = ({ a, top, nest }) => {
+    seen.add(a.address);
+    const kids = model.agents.filter((c) => c.lead === a.address && !seen.has(c.address));
+    const team = countClosedTeam({ agents: model.agents, address: a.address });
+    const row = {
+      id: a.address, name: a.name, space: a.space, ago: formatAgo({ finishedAt: a.finishedAt, now }).replace(/ ago$/, ""),
+      session: a.session ?? "", count: team.size + revived.filter((r) => team.has(r.lead)).length, top, nest,
+      isLead: kids.length > 0 || revived.some((r) => r.lead === a.address) || a.labels?.["omnia.role"] === "lead",
+    };
+    return [row, ...kids.flatMap((c) => withTeam({ a: c, top, nest: nest + 1 }))];
+  };
+  return model.agents.filter((a) => a.lead === null).flatMap((a) => withTeam({ a, top: a.address, nest: 0 }));
+};
 
 // A closed agent and every closed agent under it, at any depth.
-/** @param {{ agents: { address: string, lead: string | null }[], address: string }} params */
+/** @param {{ agents: { address: string, lead: string | null }[], address: string }} params @returns {Set<string>} */
 const countClosedTeam = ({ agents, address }) => {
   const team = new Set([address]);
   for (let grew = true; grew;) {
     grew = false;
     for (const a of agents) if (a.lead && team.has(a.lead) && !team.has(a.address)) { team.add(a.address); grew = true; }
   }
-  return team.size;
+  return team;
 };
 
 // The checkouts of a space's repo as worktree rows: the space's own branch is the current one.

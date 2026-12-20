@@ -47,8 +47,11 @@ export const TREE_GRID = {
  */
 
 const HEAD_KINDS = ["machine", "group", "stateGroup"];
-// Rows whose children hang on its line: the ones with an icon or mark to drop it from.
-const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent"];
+// Rows whose children hang on its line: the ones with an icon or mark to drop it from. A closed
+// lead's closed agents hang off it as a live lead's do (round 9).
+const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent", "closed"];
+// Rows whose sub agents start their icon where a chevron would.
+const AGENT_KINDS = ["agent", "closed"];
 
 // Its level in the tree: a section resets the tree; heads start it; a worktree sits under its
 // space; a worktree's space group under its checkout's (depth 1); a team member under its lead, one
@@ -62,7 +65,9 @@ const levelOf = (r) => {
       return 0;
     case "group": return r.depth;
     case "worktree": return 2;
-    case "agent": return r.depth + (r.nest ?? 0);
+    case "agent":
+    case "closed":
+      return r.depth + (r.nest ?? 0);
     default: return r.depth;
   }
 };
@@ -124,7 +129,7 @@ export const withTreeGuides = (rows) => {
   /** @param {{ r: GuideRow, p: number }} params */
   const iconPadOf = ({ r, p }) => {
     if (hasChevron(r)) return TREE_GRID.slotIcon;
-    return rows[p].kind === "agent" ? TREE_GRID.subIcon : TREE_GRID.plainIcon;
+    return AGENT_KINDS.includes(rows[p].kind) ? TREE_GRID.subIcon : TREE_GRID.plainIcon;
   };
 
   /** @type {TreeGuide[]} */

@@ -17,6 +17,8 @@ const TAB_LABEL = "herdr.tab";
 const CLAUDE_NAME = "Claude";
 // A sub agent's number under its lead: its name reads "<n> · <name>", as in the live list.
 const NUMBER_LABEL = "omnia.n";
+// A lead's count of the sub agents it started, so a restored lead numbers its next one on.
+const CHILDREN_LABEL = "omnia.children";
 // A space's name when where doesn't say, and the id of a space an agent had no label for.
 const UNKNOWN_SPACE = "Unknown space";
 const UNLABELED_SPACE_PREFIX = "unlabeled:";
@@ -25,13 +27,17 @@ const CLOSED_KEPT_MS = 24 * 60 * 60 * 1000;
 const CLOSED_KEPT_MAX = 5;
 
 /** @typedef {{ address: string, state?: string, parent?: string | null, name?: string | null, cwd?: string, where?: string, finished_ms?: number, labels?: Record<string, string> }} ClosedTerminal */
-// lead: its closed lead, the row it sits under. liveLead: its lead still runs, so it sits under No
-// lead and names it. space: where it was (herdr.space); spaceName from where, for a space now gone.
+// lead: its closed lead, the row it sits under. liveLead: its lead still runs (or runs again, its
+// session restored under a new address), so it sits under No lead and names it. space: where it was
+// (herdr.space); spaceName from where, for a space now gone.
 /**
  * @typedef {{ address: string, session: string, name: string, space: string, spaceName: string, tab: string, cwd: string,
  *   finishedAt: number, lead: string | null, liveLead: string | null, labels: Record<string, string>, hcName: string | null }} ClosedAgent
  */
 /** @typedef {import("./leads.js").Lead} ClosedLead */
+// A sub agent of a closed lead whose session runs again on its own (Herdr's Revive resumed it, out
+// of its team): address, the live terminal; lead, its closed lead; n, its number under it.
+/** @typedef {{ address: string, lead: string, n: string }} RevivedAgent */
 
 /** @param {ClosedTerminal} t */
 const whereOf = (t) => t.where ?? t.labels?.where ?? "";
@@ -67,10 +73,11 @@ const TAB_NUMBER = /^\d*$/;
 /**
  * titles: Claude's session titles by session (a /rename, else its own), for agents with no name.
  * @param {{ terminals: ClosedTerminal[], now: number, hidden: string[], titles?: Record<string, string> }} params
- * @returns {{ agents: ClosedAgent[], leads: ClosedLead[] }}
+ * @returns {{ agents: ClosedAgent[], leads: ClosedLead[], revived: RevivedAgent[] }}
  */
 export const getClosedModel = ({ terminals, now, hidden, titles = {} }) => {
-  const liveSessions = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map(sessionOf).filter(Boolean));
+  const live = terminals.filter((t) => (t.state ?? "live") === "live");
+  const liveSessions = new Set(live.map(sessionOf).filter(Boolean));
   const skipped = new Set([...liveSessions, ...hidden]);
   const closed = terminals.filter((t) => isClosedClaude(t) && isLocal(t.address));
   const sessionNames = getSessionNames(closed);
@@ -83,7 +90,13 @@ export const getClosedModel = ({ terminals, now, hidden, titles = {} }) => {
   for (const t of recent) if (!bySession.has(sessionOf(t))) bySession.set(sessionOf(t), t);
   const kept = keepNewestCloses([...bySession.values()]);
   const closedAt = new Set(kept.map((t) => t.address));
-  const liveAt = new Set(terminals.filter((t) => (t.state ?? "live") === "live").map((t) => t.address));
+  const liveAt = new Set(live.map((t) => t.address));
+  /** @type {Map<string, ClosedTerminal>} */
+  const liveBySession = new Map(live.filter((t) => sessionOf(t)).map((t) => [sessionOf(t), t]));
+  const sessionAt = new Map(terminals.map((t) => [t.address, sessionOf(t)]));
+  // A lead that runs: at its address, or at the one its session was restored to.
+  /** @param {string} address */
+  const liveOf = (address) => (liveAt.has(address) ? address : liveBySession.get(sessionAt.get(address) || "")?.address ?? null);
   /** @type {ClosedAgent[]} */
   const agents = kept.map((t) => {
     const parent = getParentOf(t);
@@ -102,13 +115,33 @@ export const getClosedModel = ({ terminals, now, hidden, titles = {} }) => {
       space: labels[SPACE_LABEL] || `${UNLABELED_SPACE_PREFIX}${spaceName}`, spaceName, tab: labels[TAB_LABEL] ?? "", cwd: labels[CWD_LABEL] || t.cwd || "",
       finishedAt: t.finished_ms ?? 0,
       lead: parent && closedAt.has(parent) ? parent : null,
-      liveLead: parent && liveAt.has(parent) ? parent : null,
+      liveLead: parent && !closedAt.has(parent) ? liveOf(parent) : null,
     };
   });
   /** @type {ClosedLead[]} */
   const leads = agents.filter((a) => a.labels[ROLE_LABEL] === LEAD_ROLE || agents.some((c) => c.lead === a.address))
     .map((a) => ({ address: a.address, space: a.space, name: a.name, followers: agents.filter((c) => c.lead === a.address).map((c) => c.address) }));
-  return { agents, leads };
+  return { agents, leads, revived: getRevived({ closed, closedAt, liveBySession, liveAt }) };
+};
+
+// The sub agents of a listed closed lead that run again out of its team: a closed terminal under it
+// whose session is live, in a terminal under no live lead. Restoring the lead takes them back.
+/**
+ * @param {{ closed: ClosedTerminal[], closedAt: Set<string>, liveBySession: Map<string, ClosedTerminal>, liveAt: Set<string> }} params
+ * @returns {RevivedAgent[]}
+ */
+const getRevived = ({ closed, closedAt, liveBySession, liveAt }) => {
+  /** @type {Map<string, RevivedAgent>} */
+  const revived = new Map();
+  for (const t of [...closed].sort((a, b) => (b.finished_ms ?? 0) - (a.finished_ms ?? 0))) {
+    const lead = getParentOf(t);
+    const now = liveBySession.get(sessionOf(t));
+    if (!lead || !closedAt.has(lead) || !now || revived.has(now.address)) continue;
+    const nowLead = getParentOf(now);
+    if (nowLead && liveAt.has(nowLead)) continue;
+    revived.set(now.address, { address: now.address, lead, n: t.labels?.[NUMBER_LABEL] ?? "" });
+  }
+  return [...revived.values()];
 };
 
 // The newest CLOSED_KEPT_MAX closes: a close is an agent whose lead isn't closed too, with every
@@ -142,9 +175,10 @@ export const formatClosedAgo = ({ finishedAt, now }) => {
   return `${Math.floor(ms / HOUR_MS)}h ago`;
 };
 
-// The labels a reopened agent gets back: its name, its role and its links. Herdr's and revive's
-// come back on their own; its lead is its new parent.
-const CARRIED_LABELS = [ROLE_LABEL, AGENT_NAME_LABEL];
+// The labels a reopened agent gets back: its name, its role, its number under its lead, a lead's
+// count of sub agents, and its links. Herdr's and revive's come back on their own; its lead is its
+// new parent.
+const CARRIED_LABELS = [ROLE_LABEL, AGENT_NAME_LABEL, NUMBER_LABEL, CHILDREN_LABEL];
 const LINK_PREFIX = "link.";
 
 // Flags that pick a session: Reopen picks its own, so these go, with their value when they take one.
@@ -170,11 +204,12 @@ const readFlags = (text) => {
   return kept;
 };
 
-// parent: the step it reopens under (an earlier step's old address), null for none. isMoved: it
-// was dragged under its lead (an omnia.lead label), so it gets the label again.
+// parent: the step it reopens under (an earlier step's old address), null for none. liveLead: a
+// step with no parent step whose lead runs: it may reopen under that one. isMoved: it was dragged
+// under its lead (an omnia.lead label), so it gets the label again.
 /**
- * @typedef {{ address: string, session: string, cwd: string, space: string, tab: string, parent: string | null, isMoved: boolean,
- *   argv: string[], labels: string[], name: string | null }} ReopenStep
+ * @typedef {{ address: string, session: string, cwd: string, space: string, tab: string, parent: string | null, liveLead: string | null,
+ *   isMoved: boolean, argv: string[], labels: string[], name: string | null }} ReopenStep
  */
 
 /**
@@ -187,7 +222,7 @@ export const getReopenPlan = ({ model, address, scope, liveNames }) => {
   const taken = new Set(liveNames);
   /** @param {ClosedAgent} a @param {string | null} parent @returns {ReopenStep} */
   const step = (a, parent) => ({
-    address: a.address, session: a.session, cwd: a.cwd, space: a.space, tab: a.tab, parent,
+    address: a.address, session: a.session, cwd: a.cwd, space: a.space, tab: a.tab, parent, liveLead: parent ? null : a.liveLead,
     isMoved: Boolean(parent) && a.labels[LEAD_LABEL] === parent,
     argv: [CLAUDE, ...readFlags(a.labels[FLAGS_LABEL]), "--resume", a.session],
     labels: Object.entries(a.labels).filter(([k, v]) => v && (CARRIED_LABELS.includes(k) || k.startsWith(LINK_PREFIX))).map(([k, v]) => `${k}=${v}`),
@@ -208,6 +243,24 @@ export const getReopenPlan = ({ model, address, scope, liveNames }) => {
 };
 
 /**
+ * The sub agents a Reopen all takes back without starting them: those of the team that run again
+ * on their own (model.revived), each with the labels that put it under its lead's new terminal
+ * (the omnia.lead label, since hc sets a parent only at the start, and its number).
+ * @param {{ model: { agents: ClosedAgent[], revived?: RevivedAgent[] }, address: string, scope: "all" | "one" }} params
+ * @returns {{ address: string, lead: string, labels: string[] }[]}
+ */
+export const getRejoinPlan = ({ model, address, scope }) => {
+  if (scope !== "all" || !model.agents.some((a) => a.address === address)) return [];
+  const team = new Set([address]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const a of model.agents) if (a.lead && team.has(a.lead) && !team.has(a.address)) { team.add(a.address); grew = true; }
+  }
+  return (model.revived ?? []).filter((r) => team.has(r.lead))
+    .map((r) => ({ address: r.address, lead: r.lead, labels: r.n ? [`${NUMBER_LABEL}=${r.n}`] : [] }));
+};
+
+/**
  * The hc run arguments for a step: a pane in that tab (placement: its own, or its new lead's),
  * under its new lead (parent) or none. Under a lead, it ends when the lead does.
  * @param {{ step: ReopenStep, placement: { space: string, tab: string }, parent: string | null }} params
@@ -217,7 +270,8 @@ export const getReopenArgs = ({ step, placement, parent }) => [
   "run", "--json", "--bg", "--keep", "--cwd", step.cwd,
   "--label", `${SPACE_LABEL}=${placement.space}`, "--label", `${TAB_LABEL}=${placement.tab}`,
   ...(parent ? ["--parent", parent] : ["--no-parent"]),
-  ...step.labels.flatMap((l) => ["--label", l]),
+  // Its number only under a lead: one reopened alone reads as its name.
+  ...step.labels.filter((l) => parent || !l.startsWith(`${NUMBER_LABEL}=`)).flatMap((l) => ["--label", l]),
   ...(parent && step.isMoved ? ["--label", `${LEAD_LABEL}=${parent}`] : []),
   ...(step.name ? ["--name", step.name] : []),
   "--", ...step.argv,

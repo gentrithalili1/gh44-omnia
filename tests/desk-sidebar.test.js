@@ -220,7 +220,7 @@ test("a space click opens its tab, else its first team, else New work in it", ()
   assert.deepEqual(getSpaceTarget({ world: { ...world, members: [] }, tabs: [], space: "omnia" }), { kind: "new", space: "omnia" });
 });
 
-test("closed rows: one per close, newest first as the model gives them, ago in the comp's short form, session and team size", () => {
+test("closed rows: one per close, newest first, each with its team nested under it; ago in the comp's short form, session and team size", () => {
   const model = { agents: [
     { address: "t9", name: "lead", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: null, session: "s-9" },
     { address: "t10", name: "child", space: "s1", finishedAt: NOW - 3 * 3_600_000, lead: "t9", session: "s-10" },
@@ -229,9 +229,38 @@ test("closed rows: one per close, newest first as the model gives them, ago in t
   ] };
   const formatAgo = ({ finishedAt, now }) => (now - finishedAt < 3_600_000 ? `${Math.floor((now - finishedAt) / 60_000)}m ago` : `${Math.floor((now - finishedAt) / 3_600_000)}h ago`);
   assert.deepEqual(getClosedRows(model, { now: NOW, formatAgo }), [
-    { id: "t9", name: "lead", space: "s1", ago: "3h", session: "s-9", count: 3 },
-    { id: "t11", name: "solo", space: "s2", ago: "2m", session: "", count: 1 },
+    { id: "t9", name: "lead", space: "s1", ago: "3h", session: "s-9", count: 3, top: "t9", nest: 0, isLead: true },
+    { id: "t10", name: "child", space: "s1", ago: "3h", session: "s-10", count: 2, top: "t9", nest: 1, isLead: true },
+    { id: "t12", name: "grandchild", space: "s1", ago: "3h", session: "s-12", count: 1, top: "t9", nest: 2, isLead: false },
+    { id: "t11", name: "solo", space: "s2", ago: "2m", session: "", count: 1, top: "t11", nest: 0, isLead: false },
   ]);
+  // A sub agent that runs again on its own counts in its lead's Restore, which takes it back.
+  const revived = getClosedRows({ ...model, revived: [{ address: "t20", lead: "t10" }] }, { now: NOW, formatAgo });
+  assert.deepEqual(revived.map((r) => [r.id, r.count]), [["t9", 4], ["t10", 3], ["t12", 1], ["t11", 1]]);
+});
+
+test("round 9: Recently closed nests a closed team on tree lines, as the live tree; the head counts closes", () => {
+  const closed = [
+    { id: "t9", name: "Omnia Redesign!", space: "s1", ago: "3m", count: 3, top: "t9", nest: 0, isLead: true },
+    { id: "t10", name: "14 · peek-on-hover", space: "s1", ago: "3m", count: 2, top: "t9", nest: 1, isLead: true },
+    { id: "t12", name: "ca-probe", space: "s1", ago: "3m", count: 1, top: "t9", nest: 2, isLead: false },
+    { id: "t11", name: "solo", space: "s2", ago: "9m", count: 1, top: "t11", nest: 0, isLead: false },
+  ];
+  const world = getDeskWorld({ terminals: [], agents: [], spaces: [], now: NOW });
+  const rows = withTreeGuides(getSectionsTree({ world, terminals: [], closed, git: {}, fold: { closed: false }, tab: null, unseen: null, lens: LENS.spaces }));
+  const head = rows.find((r) => r.key === "grp-closed");
+  assert.equal(head?.count, 2);
+  const at = (/** @type {string} */ key) => /** @type {any} */ (rows.find((r) => r.key === key));
+  // The close's row sits flat under the head; its team hangs off it, a level per generation.
+  assert.equal(at("cl-t9").guide.elbow, null);
+  assert.ok(at("cl-t9").guide.stub);
+  assert.ok(at("cl-t10").guide.elbow);
+  assert.ok(at("cl-t10").guide.inset > at("cl-t9").guide.inset);
+  assert.ok(at("cl-t12").guide.inset > at("cl-t10").guide.inset);
+  assert.equal(at("cl-t12").guide.elbow.isLast, true);
+  assert.equal(at("cl-t11").guide.elbow, null);
+  assert.equal(at("cl-t9").isLead, true);
+  assert.equal(at("cl-t9").count, 3);
 });
 
 test("worktrees: the space's own branch is the current checkout; detached ones drop out", () => {

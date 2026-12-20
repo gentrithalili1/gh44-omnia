@@ -15,7 +15,7 @@ import { getTabInfo } from "../model/tabs.js";
 import { getRightBadges } from "../model/badges.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
-import { runQueuedRowActions, runAskedClose, splitFocused } from "../io/rowActions.js";
+import { runQueuedRowActions, runAskedClose, splitFocused, closeFocusedTab, closeFocusedPane } from "../io/rowActions.js";
 import { RIGHT_KINDS } from "../model/right.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "../io/shared.js";
@@ -274,6 +274,12 @@ export const handleCommand = ({ name, value, cx }) => {
     // Round 8 item 6: the confirm dialog's Confirm on a Close (io/rowActions.js askCloseAgents).
     case "closeAsked":
       runAskedClose();
+      return;
+    case "closeTab":
+      closeFocusedTab();
+      return;
+    case "closePane":
+      closeFocusedPane();
       return;
     // Round 8: ⌘D ⌘⇧D split, or in a team tab open New sub agent (io/rowActions.js).
     case "split":

@@ -12,6 +12,7 @@ import { withDemoDrop } from "../model/drop.js";
 import { DEMO_B } from "../model/demo.js";
 import { readStore } from "./shared.js";
 import { timeCall } from "./perf.js";
+import { keepForRun } from "./runCache.js";
 
 // gh44-spaces keeps each space's color here (lib/spaces/spaceColors.js).
 const SPACE_COLORS_KEY = "space.colors";
@@ -19,9 +20,13 @@ const SPACE_COLORS_KEY = "space.colors";
 // `herdr-app check` renders every part with the demo world, so check runs every builder (05 §4).
 export const isDemo = () => checking() || readStore("demo") === true;
 
-// The model input: the demo world, or Herdr's lists plus the quiet tracker's result.
+// The model input: the demo world, or Herdr's lists plus the quiet tracker's result. Kept for the
+// run (io/runCache.js): every part reads it, often more than once a render. Read-only.
 /** @returns {import("../model/world.js").LiveInput} */
-export const readInput = () => {
+export const readInput = () => keepForRun("input", buildInput);
+
+/** @returns {import("../model/world.js").LiveInput} */
+const buildInput = () => {
   const now = Date.now();
   // Agents started with New work in demo mode join the demo world (slice 6.1).
   // Permissions answered in demo mode play out there (slice 3.5).
@@ -46,13 +51,14 @@ export const readInput = () => {
   };
 };
 
-// Built fresh on every call: a render follows each change, and a dozen terminals cost nothing.
+// Built once per run (io/runCache.js, round 5): one change re-renders every copy, and building it
+// in each read cost 13 builds an event. Read-only: callers never change it.
 // Under `herdr-app check` the store never changes, so the demo world is built once: every part
 // reads it many times, and rebuilding it each time ran past check's time budget (slice 2.8).
 /** @type {import("../model/world.js").DeskWorld | null} */
 let checkWorld = null;
 export const readWorld = () => {
-  if (!checking()) return timeCall("world.build", () => getDeskWorld(readInput()));
+  if (!checking()) return keepForRun("world", () => timeCall("world.build", () => getDeskWorld(readInput())));
   checkWorld ??= getDeskWorld(readInput());
   return checkWorld;
 };

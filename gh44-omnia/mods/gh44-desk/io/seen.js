@@ -6,6 +6,7 @@ import { getActiveTab } from "../model/tabs.js";
 import { getDemoSeen } from "../model/demo.js";
 import { readStore, writeStore } from "./shared.js";
 import { readInput, readWorld, isDemo } from "./live.js";
+import { keepForRun } from "./runCache.js";
 
 const storeName = () => (isDemo() ? "seenDemo" : "seen");
 
@@ -24,8 +25,9 @@ const readTurns = () => {
 
 const readStageId = () => getSeenStageId({ tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }) });
 
-// The addresses that carry the not-seen dot now.
-export const readUnseen = () => getUnseen({ seen: readSeen(), turns: readTurns(), stageId: readStageId() });
+// The addresses that carry the not-seen dot now, once per run (io/runCache.js): the sidebar, the
+// rail and the views read it in every render. Read-only.
+export const readUnseen = () => keepForRun("unseen", () => getUnseen({ seen: readSeen(), turns: readTurns(), stageId: readStageId() }));
 
 // Record new agents at their turn and keep the stage member seen. A store write is not for render
 // time: a render calls this through a timer on the view's AsyncContext (06 change 39), at most one

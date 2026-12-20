@@ -36,7 +36,8 @@
 #   --paneless-kid <i>  kid i starts with no pane (a sub-agent): omnia-row --slots gives it
 #                       a slot in the row (repeatable, as the three below)
 #   --away-kid <i>      kid i lives in a second tab of the probe space: it gets a slot too
-#   --clean-kid <i>     kid i's pane shows its clean view (omnia-pane clean)
+#   --clean-kid <i>     kid i's pane shows its clean view: a clean pane split beside it, as the
+#                       head's Clean does (io/cleanPane.js); the clean copy claims and zooms itself
 #   --outline-kid <i>   kid i's pane gets the needs outline (omnia-pane outline)
 #   --stop              close the probe space and the scratch window, and exit
 #
@@ -75,6 +76,7 @@ split=false
 paneless_kids=()
 away_kids=()
 clean_kids=()
+clean_addrs=()
 outline_kids=()
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
 # The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
@@ -215,6 +217,11 @@ ensure_probe_pane() {
 # omnia-row lays the tab out as Desk does live (--slots), then omnia-pane sets the
 # states asked for. Both are this checkout's.
 is_in() { local x="$1" y; shift; for y in "$@"; do [[ "$y" == "$x" ]] && return 0; done; return 1; }
+# Is this block id in hc core's layout document?
+has_block() {
+  [[ -n "$1" ]] && jq -nc '{jsonrpc: "2.0", id: 1, method: "doc.get", params: {name: "herdr-app"}}' | hc connect | head -1 \
+    | jq -e --arg id "$1" '[.result.value | .. | objects | select(.id? == $id)] | length > 0' > /dev/null
+}
 start_team() {
   local lead="$1" tab="$2" space i address="" away_tab="" labels addr
   local -a addresses=()
@@ -235,7 +242,7 @@ start_team() {
   done
   # Wait for the last child's pane here, then the lead on top and the children in one row.
   "$ROOT/gh44-omnia/bin/omnia-row" --slots "$lead" ${address:+"$address"} || die "omnia-row could not lay out the probe tab"
-  for i in ${clean_kids[@]+"${clean_kids[@]}"}; do "$ROOT/gh44-omnia/bin/omnia-pane" clean "${addresses[$((i - 1))]}" || die "omnia-pane clean kid $i failed"; done
+  for i in ${clean_kids[@]+"${clean_kids[@]}"}; do clean_addrs+=("${addresses[$((i - 1))]}"); done
   if [[ ${#outline_kids[@]} -gt 0 ]]; then
     local color outlined=()
     color="$(node -e 'import(process.argv[1]).then((m) => console.log(m.getOutlineColor(process.argv[2])))' "$DESK_MOD/model/outline.js" "${appearance:-dark}")"
@@ -247,6 +254,29 @@ start_team() {
       --label "herdr.space=$space" --label "herdr.tab=$tab" -- "$PROBE_AGENT" desk-shot-split > /dev/null
     sleep 1
   fi
+}
+
+# --clean-kid: each kid's clean pane splits beside its pane, after the scene: the scene puts the lead
+# on the stage (pane.focus), and focus takes a tab's zoom along (spiked), so a clean pane claimed
+# before it would lose its zoom to the lead.
+split_clean_kids() {
+  local addr kid_pane clean_pane try
+  for addr in ${clean_addrs[@]+"${clean_addrs[@]}"}; do
+    # Herdr lists a kid's pane a moment after it starts (omnia-row waits only for the last one), and
+    # a document write landing right after the split can drop it (the newest document wins): split
+    # again until the clean pane is in the document.
+    for try in $(seq 1 25); do
+      kid_pane="$(app ls | jq -r --arg t "$addr" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane) // empty')"
+      if [[ -n "$kid_pane" ]]; then
+        clean_pane="$(app do pane.split "$(jq -cn --arg p "$kid_pane" --arg m "$addr" \
+          '{direction: "right", pane: $p, mod: "gh44-desk", props: {part: "clean", member: $m, slot: true, from: $p}}')" | jq -r '.pane // empty')"
+        sleep 0.5
+        has_block "$clean_pane" && break
+      fi
+      sleep 0.2
+    done
+    has_block "${clean_pane:-}" || die "the clean pane of $addr did not split"
+  done
 }
 
 start_scratch() {
@@ -322,6 +352,7 @@ if [[ -n "$shown" ]]; then
 fi
 
 for a in ${actions[@]+"${actions[@]}"}; do run_action "$a"; sleep 0.3; done
+split_clean_kids
 # A window in the background draws, and runs its timers, only when a shot asks for a frame. Warm-up
 # shots make a scene's render-time requests run on time: the sidebar reads a scene's treeAsk while
 # it is fresh (3 s), and ⇧F10's menu opens 300 ms after the focus, before the real shot. Each is
@@ -341,8 +372,10 @@ sleep "$wait_s"
 if [[ -n "${probe:-}" ]]; then
   # Focus the probe again only when the window lost it: agent.focus also takes the keyboard back
   # from the sidebar tree, and the tree scenes' ring (and ⇧F10's menu) then never drew.
+  # Not with a clean kid: its clean pane has the keyboard and the tab's zoom, and agent.focus would
+  # move the zoom to the lead's pane (focus takes a zoom along, spiked).
   shown_agent="$(app status | jq -r '.agent // empty')"
-  if [[ "$shown_agent" != "$probe" ]]; then
+  if [[ "$shown_agent" != "$probe" && ${#clean_kids[@]} -eq 0 ]]; then
     for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
     shown_agent="$(app status | jq -r '.agent // empty')"
   fi

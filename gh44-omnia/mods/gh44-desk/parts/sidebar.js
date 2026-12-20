@@ -186,7 +186,7 @@ export const init = ({ view, cx }) => {
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   // Round 8 item 5: a space new to the window has its git read within a second, so a worktree's
   // space nests under its repo's at once (gh44-spaces shows a space once its git is known); one
-  // whose read fails keeps what git last said (lib/spaces gitBySpace keeps it too).
+  // whose read fails keeps what git last said (gh44-spaces markGone keeps it too).
   poll({ view, cx, every: GIT_EVERY_MS, read: async (d) => {
     const input = readInput();
     const git = await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [], last: d.git });

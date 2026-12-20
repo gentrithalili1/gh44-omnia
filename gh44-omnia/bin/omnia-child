@@ -18,7 +18,8 @@
 # 2, 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Sub agent <n> ·
 # <name> (<address>)" on stderr, then the sub agent's address (t7): follow it with hc read, hc wait
 # and hc send.
-# It keeps running when its parent ends.
+# It ends when its lead's program ends: hc runs it with the lead as its parent and without
+# --outlive-parent.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 

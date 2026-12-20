@@ -1,0 +1,96 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  getHeadFit, getPaneMember, getDemoPaneMember, getPaneRole, getPaneMeta, getPlainTitle, getFolderText,
+  HEAD_FULL_W, HEAD_COMPACT_W, HEAD_TIGHT_W, DEMO_KID_PREFIX, DEMO_SPLIT_NAME,
+} from "../gh44-omnia/mods/gh44-desk/model/paneHead.js";
+import { getArrangeAsk } from "../gh44-omnia/mods/gh44-desk/model/arrange.js";
+
+const NOW = 1_000_000_000;
+const MINUTE = 60_000;
+// t1 leads t2, t3 (t3 waits on you) and t5; t3 leads t4; t9 is a lone agent.
+const member = (id, lead, extra = {}) => ({ id, lead, label: id, n: null, name: id, root: "t1", isLeadRole: false, space: null, branch: "omnia-v2", pane: `p${id.slice(1)}`, isPinned: false, state: "working", reason: null, msg: null, since: NOW - 6 * MINUTE, labels: {}, ...extra });
+const members = [
+  member("t1", null), member("t2", "t1"), member("t3", "t1", { state: "needs" }), member("t4", "t3"), member("t5", "t1", { pane: null }),
+  member("t9", null, { root: "t9" }),
+];
+
+test("round 6: a head drops the quiet line below 520, ⋯ below 340, the switch below 240", () => {
+  assert.equal(getHeadFit(HEAD_FULL_W), "full");
+  assert.equal(getHeadFit(HEAD_FULL_W - 1), "compact");
+  assert.equal(getHeadFit(HEAD_COMPACT_W), "compact");
+  assert.equal(getHeadFit(HEAD_COMPACT_W - 1), "tight");
+  assert.equal(getHeadFit(HEAD_TIGHT_W), "tight");
+  assert.equal(getHeadFit(HEAD_TIGHT_W - 1), "mini");
+  assert.equal(getHeadFit(0), "mini");
+});
+
+test("a live pane holds the member with its pane id, else the one with its terminal", () => {
+  assert.equal(getPaneMember({ members, pane: { pane: "p2", terminal: "t2", tab: "A" } })?.id, "t2");
+  // A sub-agent given a pane after Desk read the world: found by its terminal.
+  assert.equal(getPaneMember({ members, pane: { pane: "p77", terminal: "t5", tab: "A" } })?.id, "t5");
+  // A split the person made holds no member.
+  assert.equal(getPaneMember({ members, pane: { pane: "p50", terminal: "t50", tab: "A" } }), null);
+  assert.equal(getPaneMember({ members, pane: { pane: "p51", terminal: null, tab: "A", mod: "files" } }), null);
+});
+
+test("demo probes stand for the shown team: kid i is the i-th child in tree order, the split none, the rest the lead", () => {
+  const at = (name) => getDemoPaneMember({ members, root: "t1", terminalName: name })?.id ?? null;
+  assert.equal(at(null), "t1");
+  assert.equal(at("desk-shot-pane"), "t1");
+  // Tree order: t2, t3, then t3's child t4, then t5.
+  assert.deepEqual([1, 2, 3, 4].map((i) => at(`${DEMO_KID_PREFIX}${i}`)), ["t2", "t3", "t4", "t5"]);
+  assert.equal(at(`${DEMO_KID_PREFIX}9`), null);
+  assert.equal(at(`${DEMO_KID_PREFIX}x`), null);
+  assert.equal(at(DEMO_SPLIT_NAME), null);
+  assert.equal(getDemoPaneMember({ members, root: "nope", terminalName: null }), null);
+});
+
+test("a child is linked when its lead's pane is in the same tab; leads, lone agents and splits never", () => {
+  const role = (id, tabMemberIds) => getPaneRole({ members, member: members.find((m) => m.id === id) ?? null, tabMemberIds });
+  assert.deepEqual(role("t2", ["t1", "t2", "t3"]), { role: "child", isLinked: true });
+  assert.deepEqual(role("t2", ["t2", null]), { role: "child", isLinked: false });
+  // A grandchild links to its own lead, the child above it.
+  assert.deepEqual(role("t4", ["t1", "t3", "t4"]), { role: "child", isLinked: true });
+  assert.deepEqual(role("t1", ["t1", "t2"]), { role: "lead", isLinked: false });
+  assert.deepEqual(role("t9", ["t9"]), { role: "agent", isLinked: false });
+  assert.deepEqual(role("nope", ["t1"]), { role: "plain", isLinked: false });
+  // omnia.role=lead keeps the Lead pill with no child live.
+  assert.equal(getPaneRole({ members: [member("t8", null, { isLeadRole: true })], member: member("t8", null, { isLeadRole: true }), tabMemberIds: [] }).role, "lead");
+});
+
+test("the quiet line: a lead's children · branch · ctx, a child's age · ctx, a lone agent's branch · ctx, a split's folder", () => {
+  const meta = (id, role, contextText = "61k ctx", folder = null) => getPaneMeta({ members, member: members.find((m) => m.id === id) ?? null, role, contextText, folder, now: NOW });
+  assert.deepEqual(meta("t1", "lead"), ["3 children", "omnia-v2", "61k ctx"]);
+  assert.deepEqual(meta("t2", "child"), ["6m", "61k ctx"]);
+  assert.deepEqual(meta("t2", "child", null), ["6m"]);
+  assert.deepEqual(meta("t9", "agent"), ["omnia-v2", "61k ctx"]);
+  assert.deepEqual(meta("nope", "plain", null, "~/code"), ["~/code"]);
+  assert.deepEqual(meta("nope", "plain", null, null), []);
+  assert.throws(() => meta("t1", "boss"), /unknown pane role/);
+});
+
+test("a split's name: its given name, its program's title, its mod, else Terminal; folders under home as ~", () => {
+  assert.equal(getPlainTitle({ pane: "p", terminal: "t", tab: "A", name: "logs", title: "zsh" }), "logs");
+  assert.equal(getPlainTitle({ pane: "p", terminal: "t", tab: "A", name: null, title: "zsh" }), "zsh");
+  assert.equal(getPlainTitle({ pane: "p", terminal: null, tab: "A", mod: "files", title: "" }), "files");
+  assert.equal(getPlainTitle({ pane: "p", terminal: "t", tab: "A" }), "Terminal");
+  assert.equal(getPlainTitle({ pane: "p", terminal: "t1z1", tab: "A", title: "t1z1" }), "Terminal");
+  assert.equal(getFolderText({ cwd: "/Users/g/code", home: "/Users/g" }), "~/code");
+  assert.equal(getFolderText({ cwd: "/Users/g", home: "/Users/g" }), "~");
+  assert.equal(getFolderText({ cwd: "/Users/gx", home: "/Users/g" }), "/Users/gx");
+  assert.equal(getFolderText({ cwd: null, home: "/Users/g" }), null);
+});
+
+test("round 6: Desk asks omnia-row again when the lead's tab gains or loses a child's pane, not for splits", () => {
+  const panes = [{ pane: "p1", tab: "A" }, { pane: "p2", tab: "A" }, { pane: "p3", tab: "A" }, { pane: "p4", tab: "B" }, { pane: "p50", tab: "A" }];
+  const ask = (extra = {}) => getArrangeAsk({ root: "t1", team: members, panes, ...extra });
+  assert.deepEqual(ask(), { lead: "t1", key: "t1|A|p2,p3" });
+  // A split the person made (p50) changes nothing; a child's pane in another tab does not count.
+  assert.equal(ask({ panes: panes.filter((p) => p.pane !== "p50") })?.key, ask()?.key);
+  assert.notEqual(ask({ panes: panes.filter((p) => p.pane !== "p3") })?.key, ask()?.key);
+  // No child pane in the tab, a paneless lead, no root: nothing to lay out.
+  assert.equal(ask({ panes: [{ pane: "p1", tab: "A" }] }), null);
+  assert.equal(ask({ team: members.map((m) => (m.id === "t1" ? { ...m, pane: null } : m)) }), null);
+  assert.equal(ask({ root: null }), null);
+});

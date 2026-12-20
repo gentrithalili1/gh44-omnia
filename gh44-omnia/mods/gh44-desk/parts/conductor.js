@@ -11,6 +11,7 @@ import { checking } from "herdr";
 import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_MS } from "../io/canvas.js";
 import { followFocus } from "../io/follow.js";
 import { followZoom } from "../io/zoom.js";
+import { followArrange } from "../io/arrange.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -22,6 +23,8 @@ export const followStore = ({ view }) => {
   const wish = readCanvasWish();
   // Focus zooms the stage member's pane; Stage shows the team's own panes (round 6).
   followZoom({ view, wish });
+  // The lead on top and its children in one row under it, again when the tab's panes change.
+  followArrange({ view, wish });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land (round 6).
   if (view.canvasWish === key && (Date.now() - (view.canvasSyncAt ?? 0) < CANVAS_SETTLE_MS || !isCanvasBehind(wish))) return;

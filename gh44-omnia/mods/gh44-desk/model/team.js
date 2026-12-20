@@ -5,6 +5,7 @@
 // is a root (an agent with no live lead) and everyone under it; a tab shows one team (03 §4.2).
 import { getParentOf, ROLE_LABEL, LEAD_ROLE } from "../lib/agents/leads.js";
 import { getDisplayName } from "../lib/agents/names.js";
+import { getLabelRank } from "../lib/agents/ranks.js";
 
 export const N_LABEL = "omnia.n";
 export const CHILDREN_LABEL = "omnia.children";
@@ -12,7 +13,8 @@ export const CHILDREN_LABEL = "omnia.children";
 /**
  * A terminal as terminals() gives it (the fields teams use).
  * @typedef {{ address: string, name?: string | null, parent?: string | null, state?: string, labels?: Record<string, string> | null }} TeamTerminal
- * @typedef {{ id: string, name: string, n: number | null, lead: string | null, isLeadRole: boolean }} TeamMember
+ * rank: its place among its siblings, the omnia.rank label a drag sets (gh44-agents ranks.js); null: unranked.
+ * @typedef {{ id: string, name: string, n: number | null, lead: string | null, isLeadRole: boolean, rank?: number | null }} TeamMember
  */
 
 // Its number under its lead (omnia.n), or null.
@@ -36,6 +38,7 @@ export const getTeamMembers = ({ terminals }) => {
       n: getNumber(t.labels),
       lead: parent && parent !== t.address && ids.has(parent) ? parent : null,
       isLeadRole: t.labels?.[ROLE_LABEL] === LEAD_ROLE,
+      rank: getLabelRank(t.labels ?? undefined),
     };
   });
 };
@@ -44,12 +47,13 @@ export const getTeamMembers = ({ terminals }) => {
 /** @param {{ n: number | null, name: string }} member */
 export const getLabel = (member) => (member.n ? `${member.n} · ${member.name}` : member.name);
 
-// Children of one member, by number (unnumbered last, in input order).
-/** @param {{ members: TeamMember[], id: string }} params @returns {TeamMember[]} */
+// Children of one member: ranked ones first by rank (a drag among them sets it, as gh44-agents
+// orders a lead's agents), then by number (unnumbered last, in input order).
+/** @template {TeamMember} T @param {{ members: T[], id: string }} params @returns {T[]} */
 export const getChildren = ({ members, id }) => members
   .map((m, i) => ({ m, i }))
   .filter(({ m }) => m.lead === id)
-  .sort((a, b) => (a.m.n ?? Infinity) - (b.m.n ?? Infinity) || a.i - b.i)
+  .sort((a, b) => (a.m.rank ?? Infinity) - (b.m.rank ?? Infinity) || (a.m.n ?? Infinity) - (b.m.n ?? Infinity) || a.i - b.i)
   .map(({ m }) => m);
 
 // The root of a member's team: up through live leads. In a label loop (a leads b, b leads a) the

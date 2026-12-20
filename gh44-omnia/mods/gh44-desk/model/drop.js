@@ -6,11 +6,15 @@
 // runs the move.
 import { getLeadMove, LEAD_LABEL } from "../lib/agents/leads.js";
 import { SHARED_KEYS } from "../lib/agents/stores.js";
-import { getNextN, N_LABEL, CHILDREN_LABEL } from "./team.js";
+import { getRankDrop } from "../lib/agents/ranks.js";
+import { getNextN, getChildren, N_LABEL, CHILDREN_LABEL } from "./team.js";
 import { getView, getMembership } from "./views.js";
 
 // How far the pointer moves (px) before a press becomes a drag: less stays a click (RECIPE).
 export const DRAG_THRESHOLD = 4;
+// A top lead's row, for one of its siblings: a drag over its top this many px drops before it, the
+// rest moves under it (gh44-agents dragDrop.js LEAD_TOP_EDGE).
+export const LEAD_TOP_EDGE = 8;
 // A folded lead or group a drop moves into opens after the drag rests on it this long (RECIPE).
 export const EXPAND_MS = 500;
 // The list scrolls while the pointer is this close to its top or bottom (px), or this far past it.
@@ -67,23 +71,70 @@ export const DROP_COPY = {
   failed: ({ name, reason }) => `Could not move ${name}: ${reason}`,
   /** @param {string} who */
   unsent: (who) => `Could not tell ${who}.`,
+  // Round 8 item 8: reorder, gh44-agents' and gh44-spaces' words (drop.js, groupDrag.js).
+  moveHere: "Move here",
+  alreadyHere: "Already here",
+  /** @param {{ name: string, isDown: boolean }} p */
+  moveBeside: ({ name, isDown }) => `Move ${isDown ? "after" : "before"} ${name}`,
+  spaceMachine: "Spaces stay on their machine",
+  worktreeStays: "Worktrees stay under their checkout",
+  spaceBeside: "Drop on a space beside it",
+  termSpace: "Terminals stay in their space",
+  /** @param {string} name */
+  reordered: (name) => `Moved ${name}.`,
 };
 
 /**
- * Where a drag is over (parts/sidebar.js getRowTarget, the tab row):
- * @typedef {{ kind: "agent", id: string } | { kind: "space", space: string } | { kind: "section", viewId: string, sectionId: string }
+ * What is dragged (round 8 item 8): an agent row (kind left out: an agent), a space (a Spaces row,
+ * an Agents or Merged space group's head) or a terminal row.
+ * @typedef {{ kind?: "agent" | "space" | "terminal", id: string }} DragSource
+ * Where on a row the pointer is: down the row and its height (layout px). Left out: its middle.
+ * @typedef {{ y: number, height: number }} RowSpot
+ * Where a drag is over (parts/sidebar.js getRowTarget, the tab row). isRanked: an agent row of a
+ * view a drag orders (By space, Merged); isHead: a space group's head, not a Spaces row.
+ * @typedef {{ kind: "agent", id: string, isRanked?: boolean, spot?: RowSpot | null } | { kind: "space", space: string, isHead?: boolean }
+ *   | { kind: "terminal", id: string, spot?: RowSpot | null } | { kind: "section", viewId: string, sectionId: string }
  *   | { kind: "newView" } | { kind: "tabrow" }} DropTarget
- * What a release there runs (io/drop.js runDrop):
+ * What a release there runs (io/drop.js runDrop). rank / termRank: the omnia.rank labels a reorder
+ * sets; spaceMove: one space.move (index from 1, gh44-spaces spaceOrder.js).
+ * @typedef {{ id: string, rank: number }} RankSet
  * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
- *   | { kind: "openTab", id: string } | { kind: "newView", id: string }} DropAction
- * @typedef {{ isOk: boolean, hint: string, action: DropAction | null }} Drop
- * @typedef {{ id: string, name: string, lead: string | null, root: string, space: string | null, labels?: Record<string, string> }} DropMember
+ *   | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
+ *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }} DropAction
+ * line: a reorder shows a 2px line on that edge of the row, no ring.
+ * @typedef {{ isOk: boolean, hint: string, action: DropAction | null, line?: "top" | "bottom" | null }} Drop
+ * @typedef {{ id: string, name: string, lead: string | null, root: string, space: string | null, labels?: Record<string, string>, n?: number | null,
+ *   rank?: number | null, isLeadRole?: boolean }} DropMember
+ * Herdr's spaces in order; parent: the checkout a worktree space nests under (null: top level).
+ * @typedef {{ id: string, name: string, machine: string | null, parent: string | null }} OrderedSpace
+ * The terminals as the list shows them (in their space, ranked first), each with its rank.
+ * @typedef {{ id: string, name: string, space: string | null, rank: number | null }} OrderedTerminal
  */
 
 /** @param {string} hint @returns {Drop} */
 const refuse = (hint) => ({ isOk: false, hint, action: null });
-/** @param {string} hint @param {DropAction} action @returns {Drop} */
-const allow = (hint, action) => ({ isOk: true, hint, action });
+/** @param {string} hint @param {DropAction} action @param {"top" | "bottom" | null} [line] @returns {Drop} */
+const allow = (hint, action, line = null) => (line ? { isOk: true, hint, action, line } : { isOk: true, hint, action });
+
+// The row edge a spot is nearer: top half or bottom half (a spot left out: bottom, the middle).
+/** @param {RowSpot | null | undefined} spot @returns {"top" | "bottom"} */
+const edgeOf = (spot) => (spot && spot.y < spot.height / 2 ? "top" : "bottom");
+
+// The rank drop of `id` before (top) or after (bottom) row `to` among rows (as shown, ranked first).
+/** @param {{ rows: { id: string, rank: number | null }[], id: string, to: string, edge: "top" | "bottom", kind: "rank" | "termRank" }} params @returns {Drop} */
+const rankDrop = ({ rows, id, to, edge, kind }) => {
+  const at = rows.findIndex((r) => r.id === to);
+  const drop = getRankDrop({ rows, id, slot: edge === "top" ? at : at + 1 });
+  return drop.status === "move" ? allow(DROP_COPY.moveHere, { kind, id, ranks: drop.ranks }, edge) : refuse(DROP_COPY.alreadyHere);
+};
+
+// An agent's siblings as the tree shows them: a top agent among its space's top agents, a sub agent
+// among its lead's agents in its space (gh44-agents leads.js getSubRowSiblings).
+/** @param {{ members: DropMember[], a: DropMember }} params */
+const getSiblings = ({ members, a }) => {
+  const rows = a.lead ? getChildren({ members: /** @type {any[]} */ (members), id: a.lead }) : members.filter((m) => !m.lead);
+  return /** @type {DropMember[]} */ (rows).filter((m) => m.space === a.space).map((m) => ({ id: m.id, rank: m.rank ?? null }));
+};
 
 /** @param {string} id */
 const isRemote = (id) => id.includes(REMOTE_MARK);
@@ -106,12 +157,15 @@ const isInTeam = ({ members, lead, id }) => {
  * null where nothing happens (no agent, the row itself, a section of no view). Round 7 item 4:
  * gh44-omnia's rules (gh44-agents/drop.js). An agent never leaves its space; a sub agent stays
  * under its lead; a top agent goes under any agent of its space, never under its own team.
- * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words.
- * @param {{ drag: { id: string }, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
- *   tabs?: { kind: string, root?: string | null }[] }} params
+ * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words. A space or
+ * a terminal drag reads spaces or terminals (getSpaceDrop, getTerminalDrop).
+ * @param {{ drag: DragSource, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
+ *   tabs?: { kind: string, root?: string | null }[], spaces?: OrderedSpace[], terminals?: OrderedTerminal[] }} params
  * @returns {Drop | null}
  */
-export const getDeskDrop = ({ drag, target, members, views = [], tabs = [] }) => {
+export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spaces = [], terminals = [] }) => {
+  if (drag.kind === "space") return getSpaceDrop({ spaces, from: drag.id, target });
+  if (drag.kind === "terminal") return getTerminalDrop({ terminals, from: drag.id, target });
   const byId = new Map(members.map((m) => [m.id, m]));
   const a = byId.get(drag.id);
   if (!a || !target) return null;
@@ -126,11 +180,26 @@ export const getDeskDrop = ({ drag, target, members, views = [], tabs = [] }) =>
       const to = byId.get(target.id);
       if (!to || to.id === a.id) return null;
       if (to.space !== a.space) return refuse(DROP_COPY.staySpace);
+      // Round 8 item 8 (gh44-agents rankSlotTarget, leadTopSlotTarget): in a view a drag orders,
+      // a sibling's row is a slot, its top half before it, its bottom half after; a top lead's row
+      // only over its top edge, the rest of it moves under the lead.
+      const isLeadRow = to.isLeadRole === true || hasTeam(to.id);
+      const isTopLead = isLeadRow && !to.lead;
+      const isSibling = Boolean(target.isRanked) && to.lead === a.lead;
+      if (isSibling && (!isTopLead || (target.spot?.y ?? Infinity) < LEAD_TOP_EDGE)) {
+        return rankDrop({ rows: getSiblings({ members, a }), id: a.id, to: to.id, edge: isTopLead ? "top" : edgeOf(target.spot), kind: "rank" });
+      }
       if (stays) return stays;
-      if (isRemote(a.id) || isRemote(to.id)) return refuse(DROP_COPY.remote);
-      if (isInTeam({ members, lead: a.id, id: to.id })) return refuse(DROP_COPY.cycle);
-      return allow(DROP_COPY.moveUnder(to.name), { kind: "reparent", id: a.id, to: to.id });
+      // Under a lead's row, or anywhere in its team: under the team's top lead (a lead's block is
+      // one target in gh44-agents). A plain agent's row takes no one.
+      const lead = isLeadRow ? to : to.lead ? byId.get(to.root) ?? null : null;
+      if (!lead) return null;
+      if (isRemote(a.id) || isRemote(lead.id)) return refuse(DROP_COPY.remote);
+      if (isInTeam({ members, lead: a.id, id: lead.id })) return refuse(DROP_COPY.cycle);
+      return allow(DROP_COPY.moveUnder(lead.name), { kind: "reparent", id: a.id, to: lead.id });
     }
+    case "terminal":
+      return null;
     case "space":
       if (target.space !== a.space) return refuse(DROP_COPY.staySpace);
       return stays ?? refuse(DROP_COPY.topLevel);
@@ -151,27 +220,88 @@ export const getDeskDrop = ({ drag, target, members, views = [], tabs = [] }) =>
   }
 };
 
+// A space dragged onto a space's row or group head (gh44-spaces spaceOrder.js getSpaceDrop,
+// gh44-agents groupDrag.js): its one space.move, inside its machine and its level of the tree (a
+// checkout among checkouts, a worktree among its checkout's worktrees). Moving down it lands after
+// the target's worktrees, moving up before the target. A Spaces row shows a line on that edge, a
+// group head its ring (isHead). Anything but a space's row takes no space.
+/** @param {{ spaces: OrderedSpace[], from: string, target: DropTarget | null }} params @returns {Drop | null} */
+export const getSpaceDrop = ({ spaces, from, target }) => {
+  if (target?.kind !== "space") return null;
+  const fromIndex = spaces.findIndex((s) => s.id === from);
+  const toIndex = spaces.findIndex((s) => s.id === target.space);
+  if (fromIndex === -1 || toIndex === -1) return null;
+  if (fromIndex === toIndex) return refuse(DROP_COPY.alreadyHere);
+  const [source, dest] = [spaces[fromIndex], spaces[toIndex]];
+  if ((source.machine ?? null) !== (dest.machine ?? null)) return refuse(DROP_COPY.spaceMachine);
+  if (source.parent !== dest.parent) return refuse(source.parent ? DROP_COPY.worktreeStays : DROP_COPY.spaceBeside);
+  const rest = spaces.map((s) => s.id).filter((id) => id !== from);
+  const isDown = fromIndex < toIndex;
+  const last = isDown ? spaces.filter((s) => s.id === dest.id || s.parent === dest.id).at(-1)?.id ?? dest.id : dest.id;
+  const index = isDown ? rest.indexOf(last) + 2 : rest.indexOf(dest.id) + 1;
+  return allow(DROP_COPY.moveBeside({ name: dest.name, isDown }), { kind: "spaceMove", id: from, index }, target.isHead ? null : isDown ? "bottom" : "top");
+};
+
+// A terminal dragged onto a terminal's row (gh44-running groupTerminals.js getTerminalDrop): its
+// space's terminals reorder by rank, its top half before the row, its bottom half after; it never
+// leaves its space. Anything but a terminal's row takes no terminal.
+/** @param {{ terminals: OrderedTerminal[], from: string, target: DropTarget | null }} params @returns {Drop | null} */
+export const getTerminalDrop = ({ terminals, from, target }) => {
+  if (target?.kind !== "terminal") return null;
+  const source = terminals.find((t) => t.id === from);
+  const dest = terminals.find((t) => t.id === target.id);
+  if (!source || !dest || source.id === dest.id) return null;
+  if (source.space !== dest.space) return refuse(DROP_COPY.termSpace);
+  return rankDrop({ rows: terminals.filter((t) => t.space === source.space), id: from, to: dest.id, edge: edgeOf(target.spot), kind: "termRank" });
+};
+
+// Each space's place for a drag: Herdr's order, with the checkout each worktree space nests under
+// (model/sidebar.js getSpaceParents).
+/** @param {{ spaces: { id: string, name: string, machine: string | null }[], parents: Record<string, string> }} params @returns {OrderedSpace[]} */
+export const getOrderedSpaces = ({ spaces, parents }) => spaces.map((s) => ({ id: s.id, name: s.name, machine: s.machine ?? null, parent: parents[s.id] ?? null }));
+
 // The section an empty section's hint row belongs to ("Drag agents here."): its key is empty-sc-<id>.
 const EMPTY_SECTION_PREFIX = "empty-sc-";
 // Space groups that take a drop: Agents By space (as-) and Merged (sp-); the Terminals groups (tm-) don't.
 const SPACE_GROUP_PREFIXES = ["as-", "sp-"];
 const OTHER_SPACE = "elsewhere";
+// Agent rows of a space's tree (By space, Merged, a custom view's teams); Pinned, By status and
+// search rows have their own prefixes and never reorder.
+const RANKED_AGENT_PREFIX = "ag-";
+
+/** @param {import("./sidebar.js").SidebarRow} row */
+const isSpaceGroup = (row) => row.kind === "group" && row.space !== OTHER_SPACE && SPACE_GROUP_PREFIXES.some((p) => row.key.startsWith(p));
+
+/**
+ * What a press on a row drags, besides an agent row (parts/sidebar.js itemRow): a Spaces row or a
+ * space group's head drags its space (gh44-spaces, gh44-agents), a terminal row its terminal
+ * (gh44-running). null: the row does not drag.
+ * @param {import("./sidebar.js").SidebarRow} row @returns {DragSource | null}
+ */
+export const getRowSource = (row) => {
+  if (row.kind === "space" || isSpaceGroup(row)) return { kind: "space", id: /** @type {{ space: string }} */ (row).space };
+  if (row.kind === "terminal") return { kind: "terminal", id: row.id };
+  return null;
+};
 
 /**
  * The drop target a sidebar row is (desk.js data-open, data-drop-space, data-drop-section): an
  * agent row, a space row or space group head, a section head or its empty hint; else null.
- * lens: the shown view, for an empty section's hint.
- * @param {{ row: import("./sidebar.js").SidebarRow, lens: string }} params
+ * lens: the shown view, for an empty section's hint. isRanked: the tree's agent rows reorder (By
+ * space, Merged); spot: where on the row the pointer is. Round 8 item 8: a terminal row too.
+ * @param {{ row: import("./sidebar.js").SidebarRow, lens: string, isRanked?: boolean, spot?: RowSpot | null }} params
  * @returns {DropTarget | null}
  */
-export const getRowTarget = ({ row, lens }) => {
+export const getRowTarget = ({ row, lens, isRanked = false, spot = null }) => {
   switch (row.kind) {
     case "agent":
-      return { kind: "agent", id: row.id };
+      return { kind: "agent", id: row.id, isRanked: isRanked && row.key.startsWith(RANKED_AGENT_PREFIX), spot };
+    case "terminal":
+      return { kind: "terminal", id: row.id, spot };
     case "space":
       return { kind: "space", space: row.space };
     case "group":
-      return row.space !== OTHER_SPACE && SPACE_GROUP_PREFIXES.some((p) => row.key.startsWith(p)) ? { kind: "space", space: row.space } : null;
+      return isSpaceGroup(row) ? { kind: "space", space: row.space, isHead: true } : null;
     case "viewSection":
       return { kind: "section", viewId: row.viewId, sectionId: row.sectionId };
     // Slice 2.10 (desk.js data-drop-newview): the Agents header, Sections only, makes a view.
@@ -238,28 +368,42 @@ export const getLeadMovePlan = ({ terminals, members, agent, to }) => {
 
 // ── Demo mode: moves land in omnia.desk.dropDemo as labels, never in hc (06 change 30) ──
 
-/** @typedef {{ labels: LabelSet }} DropDemo */
+// spaces: the space order a space drag left (round 8 item 8), null: the demo's own.
+/** @typedef {{ labels: LabelSet, spaces?: string[] | null }} DropDemo */
 
 /** @param {unknown} demo @returns {DropDemo} */
 export const readDropDemo = (demo) => {
   const labels = /** @type {any} */ (demo)?.labels;
-  return { labels: labels && typeof labels === "object" ? labels : {} };
+  const spaces = /** @type {any} */ (demo)?.spaces;
+  return { labels: labels && typeof labels === "object" ? labels : {}, spaces: Array.isArray(spaces) ? spaces : null };
 };
 
 // What a move writes, on top of what demo mode wrote before.
 /** @param {{ demo: unknown, labels: LabelSet }} params @returns {DropDemo} */
 export const addDropDemo = ({ demo, labels }) => {
-  const before = readDropDemo(demo).labels;
+  const { labels: before, spaces } = readDropDemo(demo);
   const next = { ...before };
   for (const [address, set] of Object.entries(labels)) next[address] = { ...(before[address] ?? {}), ...set };
-  return { labels: next };
+  return { labels: next, spaces };
 };
 
-// The demo world with demo mode's labels on its terminals: "" takes a label off, as hc does.
-/** @template {{ terminals: LabelTerminal[] }} T @param {{ input: T, demo: unknown }} params @returns {T} */
+// A space.move in demo mode: the space at index (from 1) of the order without it, as Herdr does.
+/** @param {{ demo: unknown, ids: string[], id: string, index: number }} params @returns {DropDemo} */
+export const moveDemoSpace = ({ demo, ids, id, index }) => {
+  const rest = ids.filter((x) => x !== id);
+  rest.splice(Math.max(0, index - 1), 0, id);
+  return { ...readDropDemo(demo), spaces: rest };
+};
+
+// The demo world with demo mode's labels on its terminals ("" takes a label off, as hc does) and
+// its spaces in the order a drag left (spaces it does not name keep their place after).
+/** @template {{ terminals: LabelTerminal[], spaces?: { id: string }[] }} T @param {{ input: T, demo: unknown }} params @returns {T} */
 export const withDemoDrop = ({ input, demo }) => {
-  const labels = readDropDemo(demo).labels;
-  if (Object.keys(labels).length === 0) return input;
+  const { labels, spaces: order } = readDropDemo(demo);
+  const at = (/** @type {string} */ id) => (order?.includes(id) ? order.indexOf(id) : Infinity);
+  const spaces = order && input.spaces ? input.spaces.map((sp, i) => ({ sp, i })).sort((a, b) => at(a.sp.id) - at(b.sp.id) || a.i - b.i).map(({ sp }) => sp) : null;
+  const sorted = spaces ? { ...input, spaces } : input;
+  if (Object.keys(labels).length === 0) return sorted;
   const terminals = input.terminals.map((t) => {
     const set = labels[t.address];
     if (!set) return t;
@@ -270,7 +414,7 @@ export const withDemoDrop = ({ input, demo }) => {
     }
     return { ...t, labels: next };
   });
-  return { ...input, terminals };
+  return { ...sorted, terminals };
 };
 
 // A render scene holds a drag in omnia.desk.drag (isScene) this long, so a later scene never

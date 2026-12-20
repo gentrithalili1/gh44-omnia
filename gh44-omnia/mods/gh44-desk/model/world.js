@@ -31,7 +31,7 @@ export const LOCAL_MACHINE = "local";
  *   spaceColors?: Record<string, string> | null, quiet?: string[] | null, now: number }} LiveInput
  * @typedef {{ id: string, name: string, branch: string | null, machine: string, hue: string, index: number }} DeskSpace
  * @typedef {{ id: string, name: string, n: number | null, label: string, lead: string | null, root: string,
- *   isLeadRole: boolean, space: string | null, branch: string | null, pane: string | null, isPinned: boolean,
+ *   isLeadRole: boolean, rank?: number | null, space: string | null, branch: string | null, pane: string | null, isPinned: boolean,
  *   state: string, reason: string | null, msg: string | null, since: number | null, labels: Record<string, string> }} DeskMember
  * @typedef {{ spaces: DeskSpace[], members: DeskMember[], now: number }} DeskWorld
  */
@@ -112,7 +112,10 @@ export const getDeskWorld = ({ terminals, agents, spaces, panes = [], spaceColor
       ...state,
     };
   });
-  return { spaces: deskSpaces, members, now };
+  // Round 8 item 8: ranked first by rank (a drag sets omnia.rank, gh44-agents' order), unranked
+  // after in Herdr's order. Ranks only compare within a group, and a group keeps this order.
+  const ordered = members.map((m, i) => ({ m, i })).sort((a, b) => (a.m.rank ?? Infinity) - (b.m.rank ?? Infinity) || a.i - b.i).map(({ m }) => m);
+  return { spaces: deskSpaces, members: ordered, now };
 };
 
 /** @param {{ world: DeskWorld, id: string | null | undefined }} params */

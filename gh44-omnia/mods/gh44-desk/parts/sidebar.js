@@ -350,6 +350,8 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
   const head = row({
     id, ui, indent: tokens.space.s2, gap: tokens.space.s3, tooltip, isFocused: ctx.keyRow === id,
     onClick: () => {
+      // Round 8 item 8: a space group's head drags its space; that drag's release is no click.
+      if (isDragClick(ctx.data.drag)) return;
       holdTree({ ctx, key: id });
       toggleFold({ fold, key: foldKey });
     },
@@ -1206,7 +1208,8 @@ const drawRow = ({ ctx, r }) => {
           ...(r.urgent ? [urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldWorktrees(r.name) }) : null,
-        onClick: (cx) => activateRow({ ctx, r, cx }),
+        // Round 8 item 8: the release of a drag of its space is no click.
+        onClick: (cx) => { if (!isDragClick(ctx.data.drag)) activateRow({ ctx, r, cx }); },
       });
     case "worktree":
       return itemRow({
@@ -1293,8 +1296,8 @@ const drawRow = ({ ctx, r }) => {
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
         tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
           .font_family(ui.mono).text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textMuted).child(`:${port}`)),
-        // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell).
-        onClick: (cx) => activateRow({ ctx, r, cx }),
+        // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell); not on a drag's release.
+        onClick: (cx) => { if (!isDragClick(ctx.data.drag)) activateRow({ ctx, r, cx }); },
       });
     case "closed": {
       const isHot = isHovered({ ui, id: r.key });
@@ -1433,7 +1436,7 @@ const drawTree = ({ ctx, rows }) => {
       .on_size_change((/** @type {{ height: number }} */ size, /** @type {any} */ cx) => cellHeightOn({ heights, key: r.key, height: size.height, cx }))
       .child(drawn)
       .children(treeLines({ ui: ctx.ui, guide: r.guide, padTop }));
-    return withDropTarget(cell, { drag: ctx.data.drag, held: ctx.held, row: r });
+    return withDropTarget(cell, { drag: ctx.data.drag, held: ctx.held, row: r, ui: ctx.ui });
   });
 };
 
@@ -1635,7 +1638,7 @@ export const render = ({ view, ui }) => {
   // Slice 2.9: what a drag's rules read at its next event, and the drag to draw (a scene's held one
   // too; under check one held over Omnia redesign, so check builds the ring, the dim and the hint).
   const drag = data.drag;
-  drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), heights: tree.heights,
+  drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), heights: tree.heights, side, git: extras.git ?? {},
     paneAt: (/** @type {number} */ y) => {
       const panes = getTreePanes(tree.rows);
       const box = getPaneAt({ boxes: paneBoxesOf({ ctx, panes }), y });

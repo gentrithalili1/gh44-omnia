@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getDeskDrop, getRowTarget, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo,
+  getDeskDrop, getRowTarget, getRowSource, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo, moveDemoSpace, getOrderedSpaces,
   isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, getTabDropIndex, DROP_COPY, EDGE_ZONE,
 } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -25,12 +25,80 @@ const views = [{
 /** @param {string} id @param {any} target @param {any} [extra] */
 const drop = (id, target, extra = {}) => getDeskDrop({ drag: { id }, target, members, views, ...extra });
 
-test("round 7 item 4, gh44-omnia's rules: a top agent goes under any agent of its space", () => {
+test("round 8 item 8, gh44-omnia's rules: a top agent goes under a lead of its space, or anywhere in its team", () => {
   assert.deepEqual(drop("t46", { kind: "agent", id: "t41" }), { isOk: true, hint: "Move under Omnia redesign", action: { kind: "reparent", id: "t46", to: "t41" } });
-  // Under a sub agent too, and a lead with its team under another lead.
-  assert.deepEqual(drop("t46", { kind: "agent", id: "t43" }).action, { kind: "reparent", id: "t46", to: "t43" });
-  const lead = [...members, { id: "t44", name: "other lead", lead: null, root: "t44", space: "omnia", n: null, labels: {} }];
+  // A lead's team is one target: a sub agent's row moves it under the team's top lead.
+  assert.deepEqual(drop("t46", { kind: "agent", id: "t43" }).action, { kind: "reparent", id: "t46", to: "t41" });
+  // A lead with its team under another lead; omnia.role=lead makes a lead before it has a team.
+  const lead = [...members, { id: "t44", name: "other lead", lead: null, root: "t44", space: "omnia", n: null, labels: {}, isLeadRole: true }];
   assert.equal(getDeskDrop({ drag: { id: "t41" }, target: { kind: "agent", id: "t44" }, members: lead }).hint, "Move under other lead");
+  // A plain agent's row takes no one.
+  const plain = [...members, { id: "t47", name: "spare", lead: null, root: "t47", space: "omnia", n: null, labels: {} }];
+  assert.equal(getDeskDrop({ drag: { id: "t47" }, target: { kind: "agent", id: "t46" }, members: plain }), null);
+});
+
+test("round 8 item 8: in By space and Merged, siblings reorder by rank (gh44-agents)", () => {
+  const ranked = [
+    { id: "t41", name: "Omnia redesign", lead: null, root: "t41", space: "omnia", n: null, labels: {}, rank: 1 },
+    { id: "t42", name: "audit", lead: "t41", root: "t41", space: "omnia", n: 1, labels: {} },
+    { id: "t43", name: "clean-view", lead: "t41", root: "t41", space: "omnia", n: 2, labels: {} },
+    { id: "t46", name: "fix new-agent focus", lead: null, root: "t46", space: "omnia", n: null, labels: {}, rank: 2 },
+    { id: "t47", name: "spare", lead: null, root: "t47", space: "omnia", n: null, labels: {} },
+  ];
+  /** @param {string} id @param {string} to @param {number} y */
+  const over = (id, to, y) => getDeskDrop({ drag: { id }, target: { kind: "agent", id: to, isRanked: true, spot: { y, height: 32 } }, members: ranked });
+  // A plain sibling's row: top half before it, bottom half after it, with a line on that edge.
+  assert.deepEqual(over("t47", "t46", 10), { isOk: true, hint: "Move here", action: { kind: "rank", id: "t47", ranks: [{ id: "t47", rank: 1.5 }] }, line: "top" });
+  assert.deepEqual(over("t47", "t46", 30), { isOk: false, hint: "Already here", action: null });
+  assert.deepEqual(over("t46", "t47", 30).action, { kind: "rank", id: "t46", ranks: [{ id: "t47", rank: 2 }, { id: "t46", rank: 3 }] });
+  // A top lead's row: its top 8px drops before it, the rest moves under it.
+  assert.deepEqual(over("t46", "t41", 4).action, { kind: "rank", id: "t46", ranks: [{ id: "t46", rank: 0 }] });
+  assert.equal(over("t46", "t41", 4).line, "top");
+  assert.equal(over("t46", "t41", 20).action.kind, "reparent");
+  // A sub agent reorders among its lead's agents, and nowhere else.
+  assert.deepEqual(over("t43", "t42", 5).action, { kind: "rank", id: "t43", ranks: [{ id: "t43", rank: 1 }] });
+  assert.equal(over("t43", "t46", 5).hint, "Stays under Omnia redesign");
+  // Out of By space and Merged (By status, Pinned, a custom view), a row is no slot.
+  assert.equal(getDeskDrop({ drag: { id: "t47" }, target: { kind: "agent", id: "t46", spot: { y: 5, height: 32 } }, members: ranked }), null);
+});
+
+test("round 8 item 8: a space reorders within its machine and level (gh44-spaces)", () => {
+  const spaces = getOrderedSpaces({
+    spaces: [{ id: "a", name: "A", machine: "local" }, { id: "a1", name: "A wt", machine: "local" }, { id: "b", name: "B", machine: "local" },
+      { id: "c", name: "C", machine: "local" }, { id: "r", name: "R", machine: "box" }],
+    parents: { a1: "a" },
+  });
+  /** @param {string} from @param {string} to @param {boolean} [isHead] */
+  const move = (from, to, isHead = false) => getDeskDrop({ drag: { kind: "space", id: from }, target: { kind: "space", space: to, isHead }, members: [], spaces });
+  // Up: before the target; down: after the target's worktrees. A Spaces row shows a line, a head its ring.
+  assert.deepEqual(move("c", "a"), { isOk: true, hint: "Move before A", action: { kind: "spaceMove", id: "c", index: 1 }, line: "top" });
+  assert.deepEqual(move("a", "b"), { isOk: true, hint: "Move after B", action: { kind: "spaceMove", id: "a", index: 3 }, line: "bottom" });
+  assert.equal(move("a", "b", true).line, undefined);
+  assert.equal(move("a", "a").hint, "Already here");
+  assert.equal(move("a", "r").hint, "Spaces stay on their machine");
+  assert.equal(move("a1", "b").hint, "Worktrees stay under their checkout");
+  assert.equal(move("b", "a1").hint, "Drop on a space beside it");
+  assert.equal(getDeskDrop({ drag: { kind: "space", id: "a" }, target: { kind: "agent", id: "t41" }, members, spaces }), null);
+});
+
+test("round 8 item 8: a terminal reorders within its space (gh44-running)", () => {
+  const terminals = [{ id: "x1", name: "dev", space: "omnia", rank: null }, { id: "x2", name: "test", space: "omnia", rank: null }, { id: "x3", name: "db", space: "theme", rank: null }];
+  /** @param {string} from @param {string} to @param {number} y */
+  const over = (from, to, y) => getDeskDrop({ drag: { kind: "terminal", id: from }, target: { kind: "terminal", id: to, spot: { y, height: 28 } }, members: [], terminals });
+  assert.deepEqual(over("x2", "x1", 4), { isOk: true, hint: "Move here", action: { kind: "termRank", id: "x2", ranks: [{ id: "x2", rank: 1 }] }, line: "top" });
+  assert.deepEqual(over("x1", "x2", 20).action, { kind: "termRank", id: "x1", ranks: [{ id: "x2", rank: 1 }, { id: "x1", rank: 2 }] });
+  assert.equal(over("x1", "x2", 4).hint, "Already here");
+  assert.equal(over("x1", "x3", 4).hint, "Terminals stay in their space");
+  assert.equal(getDeskDrop({ drag: { kind: "terminal", id: "x1" }, target: { kind: "agent", id: "t41" }, members, terminals }), null);
+});
+
+test("round 8 item 8: rows that drag a space or a terminal", () => {
+  assert.deepEqual(getRowSource(/** @type {any} */ ({ kind: "space", space: "omnia", key: "sp-omnia" })), { kind: "space", id: "omnia" });
+  assert.deepEqual(getRowSource(/** @type {any} */ ({ kind: "group", space: "omnia", key: "as-omnia" })), { kind: "space", id: "omnia" });
+  assert.deepEqual(getRowSource(/** @type {any} */ ({ kind: "terminal", id: "t80", key: "term-t80" })), { kind: "terminal", id: "t80" });
+  assert.equal(getRowSource(/** @type {any} */ ({ kind: "group", space: "omnia", key: "tm-omnia" })), null);
+  assert.equal(getRowSource(/** @type {any} */ ({ kind: "group", space: "elsewhere", key: "as-elsewhere" })), null);
+  assert.equal(getRowSource(/** @type {any} */ ({ kind: "agent", id: "t41", key: "ag-t41" })), null);
 });
 
 test("refusals: other space, its own team, a sub agent stays under its lead", () => {
@@ -80,17 +148,20 @@ test("an unknown target kind throws", () => {
 });
 
 test("row targets: agents, space rows and groups, sections and their empty hint", () => {
-  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "ag-t41" }), lens: "spaces" }), { kind: "agent", id: "t41" });
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "ag-t41" }), lens: "spaces" }), { kind: "agent", id: "t41", isRanked: false, spot: null });
+  // Round 8 item 8: a tree's agent row is a slot in By space and Merged; Pinned's never.
+  assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "ag-t41" }), lens: "spaces", isRanked: true }).isRanked, true);
+  assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "pin-t41" }), lens: "spaces", isRanked: true }).isRanked, false);
   assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "space", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
-  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "as-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
-  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "as-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia", isHead: true });
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia", isHead: true });
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "tm-omnia" }), lens: "spaces" }), null);
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "elsewhere", key: "as-elsewhere" }), lens: "spaces" }), null);
   assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "viewSection", viewId: "week", sectionId: "s-omnia", key: "sc-s-omnia" }), lens: "week" }),
     { kind: "section", viewId: "week", sectionId: "s-omnia" });
   assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "empty", key: "empty-sc-s-new" }), lens: "week" }), { kind: "section", viewId: "week", sectionId: "s-new" });
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "empty", key: "empty-agents" }), lens: "week" }), null);
-  assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "terminal", id: "t80", key: "term-t80" }), lens: "spaces" }), null);
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "terminal", id: "t80", key: "term-t80" }), lens: "spaces" }), { kind: "terminal", id: "t80", spot: null });
 });
 
 test("expand keys: a folded lead, group or section opens; an open one or a leaf does not", () => {
@@ -155,8 +226,24 @@ test("demo labels: a move shows in the demo world and its Undo takes it back", (
   const back = getDeskWorld(withDemoDrop({ input, demo: undone })).members.find((m) => m.id === "t46");
   assert.equal(back.lead, null);
   assert.equal(back.n, null);
-  assert.deepEqual(readDropDemo(undefined), { labels: {} });
+  assert.deepEqual(readDropDemo(undefined), { labels: {}, spaces: null });
   assert.equal(withDemoDrop({ input, demo: {} }), input);
+});
+
+test("round 8 item 8, demo mode: a space.move and ranks show in the demo world", () => {
+  const input = getDemoInput({ now: 1_000_000 });
+  const ids = input.spaces.map((s) => s.id);
+  const last = ids.at(-1) ?? "";
+  const demo = moveDemoSpace({ demo: addDropDemo({ demo: null, labels: {} }), ids, id: last, index: 1 });
+  assert.equal(withDemoDrop({ input, demo }).spaces[0].id, last);
+  assert.equal(getDeskWorld(withDemoDrop({ input, demo })).spaces.length, ids.length);
+  // A rank puts a top agent first among its space's top agents, and a sub agent first among its lead's.
+  const world = getDeskWorld(input);
+  const roots = world.members.filter((m) => !m.lead && m.space === world.members.find((x) => x.id === "t46")?.space);
+  const lastRoot = roots.at(-1)?.id ?? "";
+  const ranked = getDeskWorld(withDemoDrop({ input, demo: addDropDemo({ demo, labels: { [lastRoot]: { "omnia.rank": "1" }, t43: { "omnia.rank": "1" } } }) }));
+  assert.equal(ranked.members.filter((m) => !m.lead && m.space === roots[0].space)[0].id, lastRoot);
+  assert.equal(ranked.spaces[0].id, last);
 });
 
 test("demo labels: detaching a child makes it a root of its own", () => {

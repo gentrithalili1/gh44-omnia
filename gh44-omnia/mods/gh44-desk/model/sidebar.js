@@ -12,6 +12,7 @@ import { getAttention } from "./attention.js";
 import { getNoteText } from "./permission.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
+import { getLabelRank } from "../lib/agents/ranks.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./views.js";
@@ -174,8 +175,10 @@ export const getDeskTerminals = ({ terminals, panes = [], spaces }) => {
     };
   });
   const order = new Map(spaces.map((s, i) => [s.id, i]));
+  // Round 8 item 8: in its space, ranked first by rank (a drag sets omnia.rank, as gh44-running).
+  const rank = (/** @type {number} */ i) => getLabelRank(plain[i].labels ?? undefined) ?? Infinity;
   return out.map((t, i) => ({ t, i }))
-    .sort((a, b) => (order.get(a.t.space ?? "") ?? Infinity) - (order.get(b.t.space ?? "") ?? Infinity) || a.i - b.i)
+    .sort((a, b) => (order.get(a.t.space ?? "") ?? Infinity) - (order.get(b.t.space ?? "") ?? Infinity) || rank(a.i) - rank(b.i) || a.i - b.i)
     .map(({ t }) => t);
 };
 

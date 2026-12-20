@@ -5,6 +5,7 @@
 // a real drag. drag-moved runs a real demo drop (io/drop.js) and shows its toast.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
+import { FOLD } from "../model/sidebar.js";
 import { closeRowMenu } from "../io/rowActions.js";
 import { writeSelection } from "../io/tree.js";
 import { NO_SELECTION } from "../model/treeNav.js";
@@ -58,6 +59,19 @@ const dragSection = (tools) => base(tools, { lens: "week", drag: { id: "t71", ov
 /** @param {SceneTools} tools */
 const dragTabrow = (tools) => base(tools, { drag: { id: "t46", over: null, x: 300, y: 0, isOverTabs: true, width: 1168 } });
 
+// Round 8 item 8: learn tidy over the top half of its sibling's row (both top agents of brain):
+// the 2px line on that row's top edge, "Move here", no ring.
+/** @param {SceneTools} tools */
+const dragReorder = (tools) => base(tools, { drag: { id: "t62", over: "ag-t61", x: 120, y: 300, spotY: 10, spotH: 32 } });
+
+// Round 8 item 8: the Spaces row gh44-brain dragged over gh44-omnia: the line on its top edge,
+// "Move before gh44-omnia".
+/** @param {SceneTools} tools */
+const dragSpace = (tools) => {
+  base(tools, { drag: { id: "brain", source: "space", over: "sp-omnia", x: 120, y: 60 } });
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
+};
+
 // learn tidy's tab dragged onto Omnia redesign's: it dims, the 2px line shows before Omnia redesign.
 /** @param {SceneTools} tools */
 const dragTab = (tools) => base(tools, { drag: { id: "", tabId: "team:t61", before: "team:t41" } });
@@ -77,4 +91,6 @@ export const DRAG_SCENES = {
   "drag-tabrow": dragTabrow,
   "drag-tab": dragTab,
   "drag-moved": dragMoved,
+  "drag-reorder": dragReorder,
+  "drag-space": dragSpace,
 };

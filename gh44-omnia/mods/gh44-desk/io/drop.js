@@ -5,12 +5,14 @@
 // omnia.desk.dropDemo and the demo world shows them (model/drop.js withDemoDrop), and no note goes
 // out (demo ids can match real terminals). Thin: the rules are model/drop.js.
 import { run, checking } from "herdr";
-import { getLeadMovePlan, addDropDemo, DROP_COPY } from "../model/drop.js";
+import { getLeadMovePlan, addDropDemo, moveDemoSpace, DROP_COPY } from "../model/drop.js";
+import { getDeskTerminals } from "../model/sidebar.js";
 import { getMoveNotes } from "../lib/agents/leads.js";
 import { openTeam } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
+import { SHARED_KEYS } from "../lib/agents/stores.js";
 import { putOnStage } from "./stage.js";
 import { syncCanvas } from "./canvas.js";
 import { showToast } from "./toasts.js";
@@ -90,8 +92,7 @@ const showUnderLead = ({ id, root }) => {
     writeStore({ name: "tabs", value: rest });
     return;
   }
-  const layout = /** @type {{ layout?: string }} */ (readStore("settings"))?.layout;
-  const next = openTeam({ tabs: rest, active: null, root, focus: id, layout });
+  const next = openTeam({ tabs: rest, active: null, root, focus: id });
   writeStore({ name: "tabs", value: next.tabs });
   writeStore({ name: "active", value: next.active });
   syncCanvas({ hasTab: true });
@@ -123,6 +124,57 @@ const moveUnderLead = async ({ id, to }) => {
   showToast({ text: `${DROP_COPY.moved({ name: agent.name, lead: lead.name, n: plan.n })} ${notes}`, undo: { kind: "drop", op } });
 };
 
+// Round 8 item 8: the omnia.rank labels of a reorder, and the ones its Undo writes back.
+/** @param {{ ranks: import("../model/drop.js").RankSet[], labelsOf: (id: string) => Record<string, string> | null | undefined }} params */
+const getRankLabelSets = ({ ranks, labelsOf }) => ({
+  labels: /** @type {LabelSet} */ (Object.fromEntries(ranks.map((r) => [r.id, { [SHARED_KEYS.rankLabel]: String(r.rank) }]))),
+  undo: /** @type {LabelSet} */ (Object.fromEntries(ranks.map((r) => [r.id, { [SHARED_KEYS.rankLabel]: labelsOf(r.id)?.[SHARED_KEYS.rankLabel] ?? "" }]))),
+});
+
+// An agent among its siblings (gh44-agents moveToRank): the ranks its drop gave, then a toast
+// whose Undo puts the ranks back.
+/** @param {{ id: string, ranks: import("../model/drop.js").RankSet[] }} params */
+const moveToRank = async ({ id, ranks }) => {
+  const world = readWorld();
+  const name = getMember({ world, id })?.name ?? id;
+  const { labels, undo } = getRankLabelSets({ ranks, labelsOf: (x) => getMember({ world, id: x })?.labels });
+  const isDemoMode = isDemo();
+  try {
+    await writeLabels({ labels, isDemoMode });
+  } catch (error) {
+    showToast({ text: DROP_COPY.failed({ name, reason: firstLine(error) }) });
+    return;
+  }
+  /** @type {DropUndo} */
+  const op = { labels: undo, isDemo: isDemoMode };
+  showToast({ text: DROP_COPY.reordered(name), undo: { kind: "drop", op } });
+};
+
+// A terminal among its space's terminals (gh44-running moveRunning): the ranks, no toast; one only
+// when hc refuses.
+/** @param {{ id: string, ranks: import("../model/drop.js").RankSet[] }} params */
+const moveTerminal = async ({ id, ranks }) => {
+  const input = readInput();
+  const { labels } = getRankLabelSets({ ranks, labelsOf: () => null });
+  try {
+    await writeLabels({ labels, isDemoMode: isDemo() });
+  } catch (error) {
+    const name = getDeskTerminals(input).find((t) => t.id === id)?.name ?? id;
+    showToast({ text: DROP_COPY.failed({ name, reason: firstLine(error) }) });
+  }
+};
+
+// A space in Herdr's order (gh44-spaces): one space.move; demo mode keeps the order in its store.
+/** @param {{ id: string, index: number }} params */
+const moveSpace = ({ id, index }) => {
+  if (checking()) return;
+  if (isDemo()) {
+    writeStore({ name: "dropDemo", value: moveDemoSpace({ demo: readStore("dropDemo"), ids: readInput().spaces.map((s) => s.id), id, index }) });
+    return;
+  }
+  run("space.move", { id, index });
+};
+
 /**
  * What a release runs (model/drop.js getDeskDrop's action).
  * @param {{ action: DropAction }} params
@@ -140,6 +192,15 @@ export const runDrop = async ({ action }) => {
       return;
     case "newView":
       await newViewFromDrop({ id: action.id });
+      return;
+    case "rank":
+      await moveToRank({ id: action.id, ranks: action.ranks });
+      return;
+    case "termRank":
+      await moveTerminal({ id: action.id, ranks: action.ranks });
+      return;
+    case "spaceMove":
+      moveSpace({ id: action.id, index: action.index });
       return;
     default:
       throw new Error(`unknown drop action ${JSON.stringify(action)}`);

@@ -38,7 +38,7 @@ const PLAIN_ICON = "terminal";
 /**
  * @typedef {{
  *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLeadPill?: boolean, meta?: string[],
- *   isFocused?: boolean, isZoomed?: boolean, link?: "line" | "lit" | "needs" | null, ask?: PendingAsk | null,
+ *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, link?: "line" | "lit" | "needs" | null, ask?: PendingAsk | null,
  *   mode?: "term" | "clean" | null, onMode?: ((mode: string, cx: any) => void) | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
@@ -79,7 +79,7 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
 
 /** @param {TeamHeadParams} params */
 export const teamHead = ({
-  id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, link: linkTone = null, ask = null,
+  id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, link: linkTone = null, ask = null,
   mode = null, onMode = null, onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
   onClose = null, closeTooltip = "Close",
 }) => {
@@ -92,9 +92,9 @@ export const teamHead = ({
   return h_flex().id(id).relative().size_full().min_w(0).overflow_hidden().items_center().gap(tokens.space.s4)
     .pl(linkTone ? LINKED_PAD : tokens.space.s6).pr(tokens.space.s4)
     .bg(isNeeds ? c.needsSubtle : c.island).border_b(1).border_color(isNeeds ? c.needsLine : c.hairline)
-    // The ochre outline of a pane that waits on you: the frame's look is the tab block's, one for
-    // every pane, so the header carries it (06 R6-H3).
-    .when(isNeeds, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
+    // The ochre outline of a card that waits on you (a Grid island, the clean card); a pane of the
+    // tab block has its own, on its block in the layout document (io/outline.js).
+    .when(isNeeds && !isPaneOutlined, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
     .when(linkTone !== null, (el) => el.child(link({ id, ui, tone: linkTone ?? "line" })))
     .child(mark)
     .child(div().flex_shrink(1).min_w(fit === "mini" ? 0 : TITLE_MIN_W).truncate().text_size(tokens.type.base).font_weight(600).text_color(titleColor).child(title))

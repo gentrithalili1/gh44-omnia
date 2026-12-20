@@ -12,6 +12,7 @@ import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_M
 import { followFocus } from "../io/follow.js";
 import { followZoom } from "../io/zoom.js";
 import { followArrange } from "../io/arrange.js";
+import { followOutline } from "../io/outline.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -25,6 +26,8 @@ export const followStore = ({ view }) => {
   followZoom({ view, wish });
   // The lead on top and its children in one row under it, again when the tab's panes change.
   followArrange({ view, wish });
+  // The ochre outline around every pane that waits on you (round 6).
+  followOutline({ view });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land (round 6).
   if (view.canvasWish === key && (Date.now() - (view.canvasSyncAt ?? 0) < CANVAS_SETTLE_MS || !isCanvasBehind(wish))) return;

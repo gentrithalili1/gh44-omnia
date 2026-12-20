@@ -19,7 +19,7 @@
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
 // Slice 2.11: 450ms on an agent row that is not on the desk opens its peek beside the row
 // (parts/sidebarPeek.js); a scroll of the tree closes it.
-import { div } from "gpui-kit";
+import { div, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
@@ -27,7 +27,8 @@ import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, spaceTile, badge, tag, dot } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { getSidebarTree, getDeskTerminals, getShownCount } from "../model/sidebar.js";
+import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey } from "../model/sidebar.js";
+import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
 import { isAstronauts } from "../model/settings.js";
 import { getActiveTab } from "../model/tabs.js";
@@ -177,6 +178,9 @@ export const init = ({ view, cx }) => {
   cx.bind_keys([...RENAME_KEYS, ...TREE_KEYS, ...SEARCH_KEYS, ...VIEW_NAME_KEYS]);
   data.tree.handle = cx.focus_handle();
   data.tree.scroll = ScrollHandle.new();
+  // Round 5: the tree in a retained view of its own (TreeBox), made here: cx.new is refused in render.
+  const holder = { draw: /** @type {(() => any) | null} */ (null) };
+  data.treeBox = { holder, entity: cx.new(TreeBox, { holder }), key: "" };
   initSearch({ data });
   poll({ view, cx, every: PORTS_EVERY_MS, read: async (d) => ({ ports: await readPorts({ terminals: getDeskTerminals(readInput()), roots: d.roots }) }) });
   poll({ view, cx, every: GIT_EVERY_MS, read: async () => {
@@ -1434,6 +1438,94 @@ const readExtras = (data) => {
   return { ...demo, closed: withDemoClosed({ menu: readStore("menuDemo"), rows: demo.closed }) };
 };
 
+// The values the tree's own handlers change (the keyboard's row, a drag in progress), read again
+// at each draw: the tree redraws itself on those without its parent (TreeBox).
+// isKeyOn, held: the parent's reads of this render, reused there; read here when left out.
+/** @param {{ base: Omit<Ctx, "keyRow" | "held">, isKeyOn?: boolean, held?: any }} params @returns {Ctx} */
+const withTreeLocal = ({ base, isKeyOn, held }) => {
+  const tree = base.data.tree;
+  // The ring shows while the tree has the keyboard and a key moved it (desk.css :focus-visible).
+  const isKey = isKeyOn ?? (checking() || (Boolean(tree.handle?.is_focused()) && tree.isKeyboard));
+  const heldNow = held !== undefined ? held : getHeld({ drag: base.data.drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
+  return { ...base, keyRow: isKey ? getTreeStop({ rows: base.rows, stop: tree.stop }) : null, held: heldNow };
+};
+
+// The tree box: the list and, while a drag is held, its hint near the pointer (slice 2.9).
+/** @param {{ ctx: Ctx }} params */
+const treeBox = ({ ctx }) => {
+  const { ui, data, rows, held } = ctx;
+  const { tokens } = ui;
+  const tree = data.tree;
+  const drag = data.drag;
+  /** @param {string} keystroke @param {any} cx */
+  const onAction = (keystroke, cx) => {
+    if (handleTreeKey({ ctx, keystroke, cx })) cx.stop_propagation();
+  };
+  // role tree, one Tab stop (desk.js renderTree): the keyboard's row is kept in tree.stop.
+  // Round 4 item 7: the sidebar's one scroll area, vertical only, with the stock scrollbar.
+  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
+    .role("tree").accessibility_label(TREE_COPY.treeLabel)
+    .on_size_change((/** @type {{ width: number }} */ size) => {
+      tree.width = size.width;
+    })
+    .on_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (e?.local_position) tree.origin = { x: e.position.x - e.local_position.x, y: e.position.y - e.local_position.y };
+      // A drag over no target: nothing lit (target rows stop this move).
+      handleListAway({ drag, cx });
+    })
+    .on_scroll_wheel(() => handlePeekScroll())
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
+    // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
+    .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (!tree.isKeyboard && readStore("treeFocus") === null) return;
+      leaveTree({ ctx });
+      cx.notify();
+    })
+    .children(drawTree({ ctx, rows }));
+  if (tree.handle) {
+    list = list.key_context(TREE_CONTEXT).track_focus(tree.handle).tab_index(0)
+      .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+        if (handleTreeKey({ ctx, keystroke: e.keystroke, keyChar: e.key_char, modifiers: e.modifiers ?? {}, cx })) cx.stop_propagation();
+      })
+      .on_action("desk-tree-move-up", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-up", cx))
+      .on_action("desk-tree-move-down", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-down", cx));
+  }
+  if (tree.scroll) list = list.track_scroll(tree.scroll);
+  // The list in a box of its own, so the drag hint draws over it near the pointer (slice 2.9).
+  return v_flex().id("tree-box").relative().flex_1().min_h(0)
+    .child(list)
+    .when(held !== null, (el) => el.child(dragHint({ ui, held: /** @type {any} */ (held) })));
+};
+
+// Round 5 (item 4): the tree as a retained view. Herdr re-renders every copy on each hc event and
+// store write, but a view made with cx.new renders only when notified: the sidebar's render keeps
+// the model and the key (model/sidebar.js getTreeBoxKey) and notifies this view a tick later when
+// the key changed (a notify or set_props during render throws). Its handlers notify it directly.
+// holder.draw is the parent's last draw.
+class TreeBox extends View {
+  /** @param {any} props */
+  constructor(props) {
+    super(props);
+    this.holder = props?.holder ?? null;
+  }
+
+  /** @param {any} props */
+  init(props) {
+    this.holder = props?.holder ?? this.holder;
+  }
+
+  /** @param {any} props */
+  update(props) {
+    this.holder = props?.holder ?? this.holder;
+  }
+
+  render() {
+    const draw = this.holder?.draw;
+    return draw ? timeRender("sidebar.tree", draw) : div().id("tree-box").flex_1().min_h(0);
+  }
+}
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1482,44 +1574,29 @@ export const render = ({ view, ui }) => {
   const drag = data.drag;
   drag.env = { rows, lens: String(readStore("lens")), world, views, tabs: /** @type {any[]} */ (readStore("tabs")), scroll: tree.scroll, heights: tree.heights };
   const held = getHeld({ drag, scene: checking() ? { ...CHECK_HELD, at: Date.now() } : readStore("drag") });
+  // Round 5: the tree redraws only when what it draws changed (TreeBox; model/sidebar.js getTreeBoxKey).
+  const base = { ui, view, data, fold, ports: extras.ports, sel: new Set(sel.ids), rows };
   /** @type {Ctx} */
-  const ctx = { ui, view, data, fold, ports: extras.ports, keyRow: isKeyOn ? getTreeStop({ rows, stop: tree.stop }) : null, sel: new Set(sel.ids), rows, held };
+  const ctx = withTreeLocal({ base, isKeyOn, held });
   syncTreeAsks({ view, ctx });
-  /** @param {string} keystroke @param {any} cx */
-  const onAction = (keystroke, cx) => {
-    if (handleTreeKey({ ctx, keystroke, cx })) cx.stop_propagation();
-  };
-  // role tree, one Tab stop (desk.js renderTree): the keyboard's row is kept in tree.stop.
-  // Round 4 item 7: the sidebar's one scroll area, vertical only, with the stock scrollbar.
-  let list = v_flex().id("tree").flex_1().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4).pt(treePadTop({ ctx })).pb(tokens.space.s6)
-    .role("tree").accessibility_label(TREE_COPY.treeLabel)
-    .on_size_change((/** @type {{ width: number }} */ size) => {
-      tree.width = size.width;
-    })
-    .on_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
-      if (e?.local_position) tree.origin = { x: e.position.x - e.local_position.x, y: e.position.y - e.local_position.y };
-      // A drag over no target: nothing lit (target rows stop this move).
-      handleListAway({ drag, cx });
-    })
-    .on_scroll_wheel(() => handlePeekScroll())
-    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
-    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
-    // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
-    .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
-      if (!tree.isKeyboard && readStore("treeFocus") === null) return;
-      leaveTree({ ctx });
-      cx.notify();
-    })
-    .children(drawTree({ ctx, rows }));
-  if (tree.handle) {
-    list = list.key_context(TREE_CONTEXT).track_focus(tree.handle).tab_index(0)
-      .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
-        if (handleTreeKey({ ctx, keystroke: e.keystroke, keyChar: e.key_char, modifiers: e.modifiers ?? {}, cx })) cx.stop_propagation();
-      })
-      .on_action("desk-tree-move-up", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-up", cx))
-      .on_action("desk-tree-move-down", (/** @type {any} */ _e, /** @type {any} */ cx) => onAction("alt-down", cx));
+  const box = data.treeBox;
+  /** @type {any} */
+  let treeEl;
+  if (box) {
+    box.holder.draw = () => treeBox({ ctx: withTreeLocal({ base }) });
+    const key = getTreeBoxKey({
+      rows, fold, selIds: sel.ids, keyRow: ctx.keyRow, isKeyOn, hovered: ui.pointer.hovered ?? null, held, settle: drag.settle, ports: extras.ports,
+      icons: /** @type {any} */ (readStore("settings"))?.icons ?? null, namingView: readStore("namingView"), viewNameId: data.viewName.id,
+      renameId: data.rename.id, hoverDemo, look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`,
+    });
+    if (key !== box.key) {
+      box.key = key;
+      view.asyncCx?.timer.after(0, (/** @type {any} */ cx) => cx.notify(box.entity));
+    }
+    treeEl = box.entity;
+  } else {
+    treeEl = treeBox({ ctx });
   }
-  if (tree.scroll) list = list.track_scroll(tree.scroll);
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
   return sideSlide(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
     .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
@@ -1532,10 +1609,7 @@ export const render = ({ view, ui }) => {
         div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
         kbd({ ui, text: "⌘⇧N", color: subtleOn({ ui, id: "side-new" }) }),
       ] })))
-    // The list in a box of its own, so the drag hint draws over it near the pointer (slice 2.9).
-    .child(v_flex().id("tree-box").relative().flex_1().min_h(0)
-      .child(list)
-      .when(held !== null, (el) => el.child(dragHint({ ui, held: /** @type {any} */ (held) }))))
+    .child(treeEl)
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, count: sel.ids.length, side, data });
       return bar ? el.child(bar) : el;

@@ -827,3 +827,23 @@ export const withSideWish = ({ layout, isCollapsed, sidebarPx = null }) => {
   };
   return walk(layout);
 };
+
+// Round 5 (item 4): the sidebar's tree is a retained view (parts/sidebar.js TreeBox) that redraws
+// only when this key changes, not on every hc event or store write. The key holds everything the
+// tree draws: the rows (tree lines, nesting, states, counts, search runs, the closed list and ports
+// live in them), the folds, the selection, the keyboard's row, the hovered id, a held drag and its
+// place, the settle mark after a drop, the crown setting, the fields being named or renamed, a
+// scene's hover and the look. Hover, keys and drags change it from the tree's own handlers, so the
+// tree redraws whichever view a handler's notify reaches. Pure.
+/**
+ * @param {{ rows: unknown[], fold: unknown, selIds: string[], keyRow: string | null, isKeyOn: boolean, hovered: string | null,
+ *   held: { id: string, x: number, y: number, width: number, at?: { key?: string, drop?: { isOk?: boolean } } | null } | null,
+ *   settle: unknown, ports: unknown, icons: unknown, namingView: unknown, viewNameId: string | null, renameId: string | null,
+ *   hoverDemo: unknown, look: string }} params
+ * @returns {string}
+ */
+export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look }) => JSON.stringify([
+  rows, fold, selIds, keyRow, isKeyOn, hovered,
+  held ? [held.id, held.x, held.y, held.width, held.at?.key ?? null, held.at?.drop?.isOk ?? null] : null,
+  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look,
+]);

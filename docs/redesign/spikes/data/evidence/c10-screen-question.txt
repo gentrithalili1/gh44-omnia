@@ -1,0 +1,12 @@
+▏   ❯ Use the AskUserQuestion tool to ask me which color I prefer, red or blue. Do nothing else.
+▏
+    ● Philosophizing… 1m 44s
+────
+  Ask · Color
+  Which color do you prefer?
+  ❯ 1. Red
+       Choose red
+    2. Blue
+       Choose blue
+    3. Type something else
+  ↑/↓ to navigate · enter to select · esc to cancel

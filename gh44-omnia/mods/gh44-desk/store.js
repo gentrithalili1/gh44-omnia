@@ -61,6 +61,9 @@ export const STORE = {
   nwStart: { key: "omnia.desk.nwStart", initial: [] },
   // Agents started in demo mode, as terminals the demo world adds (model/newWork.js withDemoStarts)
   nwDemo: { key: "omnia.desk.nwDemo", initial: [] },
+  // Slice 2.2: the demo world's seen map, kept apart from the live one (demo ids can match real
+  // addresses): { [address]: turn }, null for the comp's start (model/demo.js getDemoSeen)
+  seenDemo: { key: "omnia.desk.seenDemo", initial: null },
 };
 
 export const STORE_NAMES = Object.keys(STORE);

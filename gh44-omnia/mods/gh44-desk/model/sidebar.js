@@ -8,10 +8,21 @@ import { getTeam } from "./team.js";
 import { getUrgentState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
 import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
+import { getAttention } from "./attention.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
 import { getTerminalRows } from "../lib/running/running.js";
 
 const SPACE_LABEL = "herdr.space";
+// By status (desk.js treeStatus): the groups top to bottom with the comp's names.
+export const STATUS_GROUPS = [
+  { key: "needs", name: "Needs you" },
+  { key: "blocked", name: "Blocked" },
+  { key: "unseen", name: "Done, not seen" },
+  { key: "working", name: "Working" },
+  { key: "idle", name: "Idle" },
+  { key: "done", name: "Done" },
+];
+
 // The group of rows whose space this window does not show.
 export const OTHER_SPACE = "elsewhere";
 export const OTHER_SPACE_NAME = "Other spaces";
@@ -33,7 +44,12 @@ export const FOLD = {
   lead: (id) => `ld:${id}`,
   /** @param {string} space */
   termSpace: (space) => `tm:${space}`,
+  /** @param {string} group */
+  status: (group) => `st:${group}`,
 };
+
+// The Agents section's lens (omnia.desk.lens): By space, By status, or a custom view's id (2.8).
+export const LENS = { spaces: "spaces", status: "status" };
 
 // Copy from comps/b/desk.js, verbatim.
 export const SIDEBAR_COPY = {
@@ -41,6 +57,7 @@ export const SIDEBAR_COPY = {
   agents: "Agents",
   terminals: "Terminals",
   bySpace: "By space",
+  byStatus: "By status",
   pinned: "Pinned",
   closed: "Recently closed",
   noAgents: "No agents yet.",
@@ -67,7 +84,8 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, isLastChild: boolean, tooltip: string }} WorktreeRow
  * @typedef {{ kind: "group", key: string, depth: 0, space: string, name: string, hue: string | null, count: number, urgent: string | null,
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null }} GroupRow
- * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean }} StateGroupRow
+ * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
+ *   tone: "needs" | "blocked" | null, menuKey: string | null }} StateGroupRow
  * @typedef {{ kind: "agent", key: string, depth: number, id: string, label: string, state: string, isLead: boolean, isChild: boolean, isLastChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
@@ -130,7 +148,7 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
 /**
  * @typedef {{ world: import("./world.js").DeskWorld, terminals?: DeskTerminal[], ports?: Record<string, number[]>, closed?: ClosedRow[],
  *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab, unseen?: ReadonlySet<string> | null,
- *   machineNames?: unknown, offline?: string[] }} SectionsInput
+ *   machineNames?: unknown, offline?: string[], lens?: string }} SectionsInput
  */
 
 // Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
@@ -233,17 +251,71 @@ const groupRow = ({ space, name, hue, members, count, foldKey, fold, unseen, has
 /** @param {{ world: import("./world.js").DeskWorld, sp: import("./world.js").DeskSpace, members: { state: string }[] }} params */
 const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}`, getCountsLine({ members })].filter(Boolean).join(" · ");
 
-// Agents · By space (desk.js sectionAgents): Pinned, the spaces with agents, Other spaces, Recently closed.
+// By status's groups with their members (desk.js treeStatus): Needs you and Blocked oldest wait
+// first; Done, not seen takes every unseen agent that neither waits nor works; Working (quiet too),
+// Idle and Done the rest, in world order. Empty groups drop out.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params
+ * @returns {{ key: string, name: string, members: import("./world.js").DeskMember[] }[]}
+ */
+export const getStatusGroups = ({ world, unseen = null }) => {
+  const isWorking = (/** @type {string} */ state) => state === "working" || state === "quiet";
+  const isNotSeen = (/** @type {import("./world.js").DeskMember} */ m) => Boolean(unseen?.has(m.id)) && !isAttention(m.state) && !isWorking(m.state);
+  const waiting = getAttention({ members: world.members });
+  /** @param {string} key */
+  const membersOf = (key) => {
+    switch (key) {
+      case "needs":
+      case "blocked":
+        return waiting.filter((m) => m.state === key);
+      case "unseen":
+        return world.members.filter(isNotSeen);
+      case "working":
+        return world.members.filter((m) => isWorking(m.state));
+      case "idle":
+      case "done":
+        return world.members.filter((m) => m.state === key && !isNotSeen(m));
+      default:
+        throw new Error(`unknown status group ${key}`);
+    }
+  };
+  return STATUS_GROUPS.map((g) => ({ ...g, members: membersOf(g.key) })).filter((g) => g.members.length > 0);
+};
+
+// By status: flat rows under each group, "lead › name" in the tooltip and a space chip on leads
+// and lone agents. Each group has a menu (2.5: Close done, Mark all seen).
+/**
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
+ * @returns {SidebarRow[]}
+ */
+const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, unseen }).flatMap((g) => {
+  const foldKey = FOLD.status(g.key);
+  const isOpen = !fold[foldKey];
+  /** @type {SidebarRow} */
+  const head = {
+    kind: "stateGroup", key: `st-${g.key}`, depth: 0, name: g.name, count: g.members.length, foldKey, isOpen, isClosed: false,
+    tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`,
+  };
+  if (!isOpen) return [head];
+  return [head, ...g.members.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: `st-${g.key}` }))];
+});
+
+// Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
+// By status, then Recently closed.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, closed = [], fold, tab = null, unseen = null }) => {
+const agentRows = ({ world, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces }) => {
   /** @type {SidebarRow[]} */
   const rows = [];
   const pinned = world.members.filter((m) => m.isPinned);
   if (pinned.length > 0) {
-    rows.push({ kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned], isClosed: false });
+    rows.push({
+      kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
+      isClosed: false, tone: null, menuKey: null,
+    });
     if (!fold[FOLD.pinned]) for (const m of pinned) rows.push(agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: "pin" }));
   }
-  const spaceIds = [...world.spaces.map((s) => s.id), null];
+  if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab, unseen }));
+  const spaceIds = lens === LENS.status ? [] : [...world.spaces.map((s) => s.id), null];
   for (const id of spaceIds) {
     const roots = world.members.filter((m) => m.root === m.id && m.space === id);
     if (roots.length === 0) continue;
@@ -261,7 +333,10 @@ const agentRows = ({ world, closed = [], fold, tab = null, unseen = null }) => {
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
   if (closed.length > 0) {
-    rows.push({ kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed], isClosed: true });
+    rows.push({
+      kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.length, foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
+      isClosed: true, tone: null, menuKey: null,
+    });
     if (!fold[FOLD.closed]) {
       for (const c of closed) rows.push({ kind: "closed", key: `cl-${c.id}`, depth: 1, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip });
     }
@@ -298,6 +373,18 @@ const terminalRows = ({ world, terminals = [], ports = {}, fold, tab = null }) =
   return rows;
 };
 
+// The Agents section's subtitle (desk.js lensName). Custom views (2.8) name themselves.
+/** @param {string | undefined} lens */
+export const getLensName = (lens) => (lens === LENS.status ? SIDEBAR_COPY.byStatus : SIDEBAR_COPY.bySpace);
+
+// ⌥n's lens (desk.js keys): ⌥1 By space, ⌥2 By status, ⌥3… the custom views in order (2.8), or
+// null when there is none. Merged has no lens, so no ⌥n.
+/** @param {{ n: number, side: string, viewIds?: string[] }} params @returns {string | null} */
+export const getLensAt = ({ n, side, viewIds = [] }) => {
+  if (side === "merged") return null;
+  return [LENS.spaces, LENS.status, ...viewIds][n - 1] ?? null;
+};
+
 // The whole Sections sidebar, top to bottom (desk.js treeSections). A folded section keeps its head.
 /** @param {SectionsInput} input @returns {SidebarRow[]} */
 export const getSectionsTree = (input) => {
@@ -310,7 +397,7 @@ export const getSectionsTree = (input) => {
   return [
     section({ key: "sec-spaces", title: SIDEBAR_COPY.spaces, sub: null, foldKey: FOLD.spaces, isFirst: true }),
     ...(fold[FOLD.spaces] ? [] : spacesRows(full)),
-    section({ key: "sec-agents", title: SIDEBAR_COPY.agents, sub: SIDEBAR_COPY.bySpace, foldKey: FOLD.agents, isFirst: false, hasViewMenu: true }),
+    section({ key: "sec-agents", title: SIDEBAR_COPY.agents, sub: getLensName(input.lens), foldKey: FOLD.agents, isFirst: false, hasViewMenu: true }),
     ...(fold[FOLD.agents] ? [] : agentRows(full)),
     section({ key: "sec-terms", title: SIDEBAR_COPY.terminals, sub: SIDEBAR_COPY.bySpace, foldKey: FOLD.terms, isFirst: false }),
     ...(fold[FOLD.terms] ? [] : terminalRows(full)),

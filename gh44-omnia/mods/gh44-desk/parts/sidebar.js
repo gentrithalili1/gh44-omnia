@@ -1,5 +1,7 @@
 // The sidebar (272px, chrome): search, New work, then the Sections tree of round 3
-// (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space, Terminals · By space.
+// (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space or By status (⌥1, ⌥2;
+// slice 2.2), Terminals · By space. Rows finished or replied since last opened carry the not-seen
+// dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
 // polled from init; demo mode takes them from the comp's world. Search (2.7), the view menu (2.8),
@@ -23,6 +25,7 @@ import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
+import { readUnseen, syncSeen } from "../io/seen.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
@@ -189,14 +192,14 @@ const itemRow = ({ ctx, id, depth, isChild = false, isLastChild = false, lead, n
 // on the right. Pointing at one with ⋯ steps the tail left (round 3).
 /**
  * @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, lead?: any, name: string, after?: any, count?: number | null, tail?: any,
- *   tone?: "text" | "muted", textSize?: number, menuKey?: string | null, tooltip?: string | null, mt?: number }} params
+ *   tone?: "text" | "muted" | "needs" | "blocked", textSize?: number, menuKey?: string | null, tooltip?: string | null, mt?: number }} params
  */
 const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", textSize, menuKey = null, tooltip = null, mt = 0 }) => {
   const { ui, data, fold } = ctx;
   const { tokens, c } = ui;
   const moreId = `${id}-more`;
   const isHot = isHovered({ ui, id }) || data.moreHot === moreId;
-  const color = tone === "muted" ? c.textMuted : c.text;
+  const color = { text: c.text, muted: c.textMuted, needs: c.needsText, blocked: c.blockedText }[tone];
   const head = row({
     id, ui, indent: tokens.space.s2, gap: tokens.space.s3, tooltip,
     onClick: () => toggleFold({ fold, key: foldKey }),
@@ -317,7 +320,11 @@ const drawRow = ({ ctx, r }) => {
         tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
       });
     case "stateGroup":
-      return groupHead({ ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: "muted", mt: r.isClosed ? tokens.space.s3 : 0 });
+      // desk.css .state-h: muted, Needs you and Blocked in their state's text color.
+      return groupHead({
+        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
+        mt: r.isClosed ? tokens.space.s3 : 0,
+      });
     case "agent": {
       const isBright = r.isCurrent || r.isOnDesk;
       const name = h_flex().min_w(0).items_center()
@@ -414,10 +421,7 @@ const drawTree = ({ ctx, rows }) => {
 
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
-const readExtras = (data) => {
-  if (!isDemo()) return { ports: data.ports, git: data.git, closed: data.closed, unseen: null };
-  return getDemoSidebar();
-};
+const readExtras = (data) => (isDemo() ? getDemoSidebar() : { ports: data.ports, git: data.git, closed: data.closed });
 
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
@@ -428,10 +432,11 @@ export const render = ({ view, ui }) => {
   const world = readWorld();
   const fold = /** @type {Record<string, boolean>} */ (readStore("fold"));
   const extras = readExtras(data);
+  syncSeen({ view });
   const rows = getSectionsTree({
     world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
-    tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: extras.unseen,
-    machineNames: isDemo() ? null : shared(MACHINE_KEY),
+    tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
+    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens: String(readStore("lens")),
   });
   /** @type {Ctx} */
   const ctx = { ui, view, data, fold };

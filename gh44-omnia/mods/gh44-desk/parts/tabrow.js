@@ -20,6 +20,7 @@ import { DEMO_SHARED } from "../model/demo.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
+import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { readTabs, showTab, showTabAt, closeTabWithUndo, setActiveLayout, toggleRight, syncRight } from "../io/tabs.js";
 import { syncCanvas } from "../io/canvas.js";
@@ -176,6 +177,9 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     case "tab":
       showTabAt({ n: Number(value) });
+      return;
+    case "view":
+      setLensAt({ n: Number(value) });
       return;
     case "overview":
     case "changes":

@@ -61,6 +61,9 @@ const toastUndo = (tools) => {
 const sidebarSections = (tools) => {
   tabs(tools);
   tools.writeStore({ name: "side", value: "sections" });
+  tools.writeStore({ name: "lens", value: "spaces" });
+  // The comp's not-seen dots (model/demo.js DEMO_UNSEEN), whatever earlier scenes opened.
+  tools.writeStore({ name: "seenDemo", value: null });
 };
 
 // Slice 2.1: the same with Spaces open (machines, space tiles, worktrees) and Recently closed open.
@@ -68,6 +71,13 @@ const sidebarSections = (tools) => {
 const sidebarSpacesOpen = (tools) => {
   sidebarSections(tools);
   tools.writeStore({ name: "fold", value: {} });
+};
+
+// Slice 2.2: Agents · By status (⌥2): Needs you, Blocked, Done, not seen, Working, Idle, with the dots.
+/** @param {SceneTools} tools */
+const sidebarStatus = (tools) => {
+  sidebarSections(tools);
+  tools.writeStore({ name: "lens", value: "status" });
 };
 
 // Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, the right island
@@ -116,5 +126,7 @@ export const SCENES = {
   "sidebar-sections-light": sidebarSections,
   "sidebar-spaces-open": sidebarSpacesOpen,
   "sidebar-spaces-open-light": sidebarSpacesOpen,
+  "sidebar-status": sidebarStatus,
+  "sidebar-status-light": sidebarStatus,
   ...NEW_WORK_SCENES,
 };

@@ -15,6 +15,8 @@ const KIND_OF_REASON = { Permission: "permission", Question: "question" };
 const STATUS_OF_STATE = { working: "working", needs: "blocked", blocked: "error", done: "done", idle: "idle" };
 const DEMO_APP = "claude-code";
 const UNIT_MS = { m: MINUTE_MS, h: HOUR_MS };
+// Every demo agent has ended one turn (hc's turn counter); getDemoSeen sets who saw it.
+const DEMO_TURN = 1;
 
 // "6m", "1h" → ms; anything else 0.
 /** @param {string | undefined} since */
@@ -63,6 +65,7 @@ export const getDemoInput = ({ now }) => {
       status: STATUS_OF_STATE[/** @type {keyof typeof STATUS_OF_STATE} */ (a.state)],
       report: reportOf(a),
       status_ms: now - getDemoAge(a.since),
+      turn: DEMO_TURN,
       labels: labelsOf(a),
       program: { agent: true },
     })),
@@ -94,12 +97,17 @@ export const getDemoInput = ({ now }) => {
 export const DEMO_ADDRESSES = [...DEMO_SHARED.agents.map((a) => a.id), ...DEMO_SHARED.terminals.map((t) => t.id)];
 
 // Agents finished or replied since they were last on the stage, as the comp starts (desk.js
-// S.unseen). Slice 2.2 tracks the real ones in omnia.desk.seen.
+// S.unseen).
 export const DEMO_UNSEEN = ["t42", "t46", "t62"];
 
+// The demo's seen map before anyone opens an agent (omnia.desk.seenDemo, model/unseen.js): every
+// agent seen at its turn, except DEMO_UNSEEN, seen one turn earlier.
+/** @returns {Record<string, number>} */
+export const getDemoSeen = () => Object.fromEntries(DEMO_SHARED.agents.map((a) => [a.id, DEMO_UNSEEN.includes(a.id) ? DEMO_TURN - 1 : DEMO_TURN]));
+
 // The sidebar's extras in demo mode (slice 2.1): port chips, each space's checkouts and how far it
-// is behind, Recently closed, and the not-seen set, from the comp's world.
-/** @returns {{ ports: Record<string, number[]>, git: Record<string, import("./sidebar.js").SpaceGit>, closed: import("./sidebar.js").ClosedRow[], unseen: Set<string> }} */
+// is behind, and Recently closed, from the comp's world.
+/** @returns {{ ports: Record<string, number[]>, git: Record<string, import("./sidebar.js").SpaceGit>, closed: import("./sidebar.js").ClosedRow[] }} */
 export const getDemoSidebar = () => ({
   ports: Object.fromEntries(DEMO_SHARED.terminals.filter((t) => t.port).map((t) => [t.id, [t.port]])),
   git: Object.fromEntries(Object.entries(DEMO_B.worktrees).map(([space, wts]) => [space, {
@@ -107,5 +115,4 @@ export const getDemoSidebar = () => ({
     behind: wts.find((w) => w.behind)?.behind ?? 0,
   }])),
   closed: DEMO_SHARED.closed.map((c) => ({ id: c.id, name: c.name, space: c.space, ago: c.ago })),
-  unseen: new Set(DEMO_UNSEEN),
 });

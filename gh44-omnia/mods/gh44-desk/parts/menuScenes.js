@@ -1,18 +1,24 @@
 // Render-check scenes of the sidebar's menus and rename (slice 2.5), spread into parts/scenes.js.
 // All on the demo world: the comp's three tabs with Omnia redesign shown and the Sections sidebar,
-// then a menu under a row's ⋯, a rename field, or what a pick left (its toast, Recently closed).
+// then a row's right-click menu (round 6 item 6: no ⋯ on any row), a rename field, or what a pick
+// left (its toast, Recently closed).
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { openRowMenu, closeRowMenu, startRename, queueRowAction } from "../io/rowActions.js";
+import { getDemoSidebar } from "../model/demo.js";
+import { getSpaceFacts } from "../model/menus.js";
+import { FOLD } from "../model/sidebar.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
-// Where each scene's menu opens, in window px of the scratch window (1280 × 820 at zoom 0.8889):
-// 4px under the ⋯ of the row it belongs to (desk.js showMenu), read off the sidebar-sections shot.
+// Where each scene's right-click lands, in window px of the scratch window (1280 × 820 at zoom
+// 0.8889): on the row's name, read off the sidebar-sections shot.
 const SPOT = {
-  audit: { x: 218, y: 243 },
-  lead: { x: 218, y: 219 },
-  omnia: { x: 218, y: 193 },
+  audit: { x: 120, y: 232 },
+  lead: { x: 120, y: 208 },
+  omnia: { x: 120, y: 182 },
+  space: { x: 110, y: 120 },
+  term: { x: 120, y: 704 },
 };
 
 // The comp's tabs, Sections By space, the comp's dots, no menu, no rename, the demo world untouched.
@@ -35,27 +41,56 @@ const base = ({ run, writeStore }) => {
   writeStore({ name: "seenDemo", value: null });
   writeStore({ name: "menuDemo", value: {} });
   writeStore({ name: "renaming", value: null });
+  writeStore({ name: "hoverDemo", value: null });
 };
 
-// ⋯ on 1 · audit (a done child): Open, Rename F2, Pin, Copy session id, Stop off, Close.
+// Right-click on 1 · audit (a done child): Open, Rename… F2, Pin to the top, Copy session id, Stop off, Close.
 /** @param {SceneTools} tools */
 const menuRow = (tools) => {
   base(tools);
   openRowMenu({ menuKey: "agent:t42", spot: SPOT.audit });
 };
 
-// ⋯ on Omnia redesign (a lead): New child of Omnia redesign…, Close the team.
+// Right-click on Omnia redesign (a lead): New agent… first, Quick view, Close the team.
 /** @param {SceneTools} tools */
 const menuLead = (tools) => {
   base(tools);
   openRowMenu({ menuKey: "agent:t41", spot: SPOT.lead });
 };
 
-// ⋯ on the gh44-omnia group: Close done (1), Mark all seen, New work in gh44-omnia….
+// The demo's git for a space: the comp's spaces are each their repo's main checkout.
+/** @param {string} space */
+const factsOf = (space) => getSpaceFacts(getDemoSidebar().git[space]);
+
+// Right-click on the gh44-omnia group in Agents: the space menu (New agent…, New tab, the worktree
+// items, Rename…, Quick view, Mark all seen, Close done (1), Close space).
 /** @param {SceneTools} tools */
 const menuGroup = (tools) => {
   base(tools);
-  openRowMenu({ menuKey: "space:omnia", spot: SPOT.omnia });
+  openRowMenu({ menuKey: "space:omnia", spot: SPOT.omnia, facts: factsOf("omnia") });
+};
+
+// Right-click on the gh44-omnia row in Spaces: the same space menu.
+/** @param {SceneTools} tools */
+const menuSpace = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
+  tools.writeStore({ name: "hoverDemo", value: "sp-omnia" });
+  openRowMenu({ menuKey: "space:omnia", spot: SPOT.space, facts: factsOf("omnia") });
+};
+
+// Right-click on omnia-decision under Terminals: Open, Rename…, Open localhost:4444, Restart, Stop, Close.
+/** @param {SceneTools} tools */
+const menuTerm = (tools) => {
+  base(tools);
+  openRowMenu({ menuKey: "term:t80", spot: SPOT.term, ports: [4444] });
+};
+
+// The pointer on Omnia redesign: the row lights, no ⋯; its tail keeps its place.
+/** @param {SceneTools} tools */
+const rowHover = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "hoverDemo", value: "ag-t41" });
 };
 
 // Rename on 1 · audit: the row is a field with the name selected.
@@ -88,6 +123,10 @@ export const MENU_SCENES = {
   "menu-lead-light": menuLead,
   "menu-group": menuGroup,
   "menu-group-light": menuGroup,
+  "menu-space": menuSpace,
+  "menu-space-light": menuSpace,
+  "menu-term": menuTerm,
+  "row-hover": rowHover,
   rename,
   "rename-light": rename,
   "menu-closed": closed,

@@ -116,7 +116,7 @@ export const togglePaneMode = ({ memberOfTerminal, cx }) => {
 };
 
 // Open in terminal from a clean pane's ask block: the member's clean pane closes. False when the
-// member has none (the stage or Grid's clean view: the caller switches its mode instead).
+// member has none (the stage's clean view: the caller switches its mode instead).
 /** @param {{ member: string }} params @returns {boolean} */
 export const leaveMemberCleanPane = ({ member }) => {
   const cleanPane = getCleanPaneOf({ cleanPanes: readStore("cleanPanes"), panes: readPanes(), member });

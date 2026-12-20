@@ -5,7 +5,8 @@
 // closing, reordering and the tab row's info; slice 3.6 opens plain terminals as shell tabs.
 import { STATE_RANK } from "./states.js";
 
-export const TAB_LAYOUTS = ["stage", "grid", "focus"];
+// Round 7 removed Grid: a tab stored on it shows the default (getLiveTabs).
+export const TAB_LAYOUTS = ["stage", "focus"];
 export const DEFAULT_LAYOUT = "stage";
 
 /**
@@ -97,11 +98,7 @@ export const reorderTab = ({ tabs, id, index }) => {
   return [...rest.slice(0, at), tabs[from], ...rest.slice(at)];
 };
 
-// Put `focus` on a team tab's stage.
-/** @param {{ tabs: DeskTab[], id: string, focus: string }} params @returns {DeskTab[]} */
-export const setFocus = ({ tabs, id, focus }) => tabs.map((t) => (t.id === id && t.kind === "team" ? { ...t, focus } : t));
-
-// A team tab's layout (Stage, Grid, Focus); the one it leaves is kept for ⤢ (desk.js setLayout).
+// A team tab's layout (Stage, Focus); the one it leaves is kept for ⤢ (desk.js setLayout).
 /** @param {{ tabs: DeskTab[], id: string, layout: string }} params @returns {DeskTab[]} */
 export const setTabLayout = ({ tabs, id, layout }) => {
   if (!TAB_LAYOUTS.includes(layout)) throw new Error(`unknown tab layout: ${layout}`);
@@ -119,7 +116,8 @@ export const getTabAt = ({ tabs, n }) => tabs[n - 1] ?? null;
 // The tabs that still hold something: a team tab whose root is no longer a team root (closed, or
 // moved under a lead) drops out, a stage member that left the team falls back to the root, and
 // when the shown tab dropped out its right neighbour shows, else its left one. Shell tabs stay
-// while their terminal lives (terminalIds null: not known, keep them). Read-only: the stored tabs
+// while their terminal lives (terminalIds null: not known, keep them). A team tab on a layout Desk
+// no longer has (Grid, before round 7) shows the default. Read-only: the stored tabs
 // stay as they were, so a world that is still loading takes nothing away.
 /** @param {TabState & { members: TabMember[], terminalIds?: string[] | null }} params @returns {TabState} */
 export const getLiveTabs = ({ tabs, active, members, terminalIds = null }) => {
@@ -128,7 +126,9 @@ export const getLiveTabs = ({ tabs, active, members, terminalIds = null }) => {
   const terminalSet = terminalIds ? new Set(terminalIds) : null;
   /** @param {DeskTab} t */
   const isLive = (t) => (t.kind === "team" ? roots.has(t.root ?? "") : !terminalSet || terminalSet.has(t.term ?? ""));
-  const live = tabs.filter(isLive).map((t) => (t.kind === "team" && rootOf.get(t.focus ?? "") !== t.root ? { ...t, focus: t.root } : t));
+  /** @param {DeskTab} t @returns {DeskTab} */
+  const withKnownLayout = (t) => (t.kind === "team" && !TAB_LAYOUTS.includes(t.layout) ? { ...t, layout: DEFAULT_LAYOUT } : t);
+  const live = tabs.filter(isLive).map(withKnownLayout).map((t) => (t.kind === "team" && rootOf.get(t.focus ?? "") !== t.root ? { ...t, focus: t.root } : t));
   if (live.some((t) => t.id === active)) return { tabs: live, active };
   const at = tabs.findIndex((t) => t.id === active);
   if (at < 0) return { tabs: live, active: null };

@@ -14,7 +14,7 @@ import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
-import { readTabs, focusGridMember } from "./tabs.js";
+import { readTabs } from "./tabs.js";
 import { readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { revealRow } from "./tree.js";
@@ -23,7 +23,6 @@ import { readMemberPane } from "./paneMember.js";
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 
-const GRID = "grid";
 const CLEAN = "clean";
 
 /** @param {DeskTab | null} tab */
@@ -42,8 +41,7 @@ export const openAgent = ({ id }) => {
 };
 
 // The stage member again: the keyboard goes to its clean input (parts/clean.js follows
-// omnia.desk.focusInput), else to its terminal: the stage's agent block (plus its pane), or in Grid
-// its own terminal block. Demo mode sends nothing to Herdr (demo ids can match real terminals).
+// omnia.desk.focusInput), else to its terminal: the stage's agent block (plus its pane). Demo mode sends nothing to Herdr (demo ids can match real terminals).
 /** @param {{ tab: DeskTab, member: DeskMember }} params */
 const refocusMember = ({ tab, member }) => {
   const modes = /** @type {Record<string, string>} */ (readStore("modes"));
@@ -52,10 +50,6 @@ const refocusMember = ({ tab, member }) => {
     return;
   }
   if (isDemo() || checking()) return;
-  if (tab.layout === GRID) {
-    run("pane.focus", { terminal: member.id });
-    return;
-  }
   run("agent.focus", { terminal: member.id });
   const pane = readMemberPane({ member });
   if (pane) run("pane.focus", { pane });
@@ -81,9 +75,7 @@ export const focusMember = ({ id }) => {
     case "move":
       if (!tab) return;
       writeStore({ name: "tabs", value: moveTabFocus({ tabs: state.tabs, id: tab.id, focus: id }) });
-      // Grid moves the focus line and hands the member's own terminal block the keyboard.
-      if (tab.layout === GRID) focusGridMember({ id });
-      else putOnStage({ id });
+      putOnStage({ id });
       return;
     default:
       throw new Error(`unknown focus step: ${JSON.stringify(step)}`);

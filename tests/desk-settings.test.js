@@ -41,10 +41,12 @@ test("sanitizeSettings keeps a false switch", () => {
 });
 
 test("setSetting returns the whole value after a valid change, null otherwise", () => {
-  const next = setSetting({ settings: { layout: "grid" }, key: "peek", value: false });
+  const next = setSetting({ settings: { layout: "focus" }, key: "peek", value: false });
   assert.equal(next?.peek, false);
-  assert.equal(next?.layout, "grid");
+  assert.equal(next?.layout, "focus");
   assert.equal(setSetting({ settings: {}, key: "layout", value: "mosaic" }), null);
+  // Round 7 removed Grid: a stored one is the default again.
+  assert.equal(setSetting({ settings: { layout: "grid" }, key: "peek", value: false })?.layout, "stage");
   assert.equal(setSetting({ settings: {}, key: "nope", value: 1 }), null);
   assert.equal(setSetting({ settings: {}, key: "peek", value: "off" }), null);
   assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" })?.closeLeadTab, "ask");
@@ -94,8 +96,8 @@ test("Keyboard is the comp's read-only list of 17 keys plus Herdr's split and se
 });
 
 test("getRowValue reads the sidebar layout and theme from where they live", () => {
-  const settings = sanitizeSettings({ layout: "grid" });
-  assert.equal(getRowValue({ key: "layout", settings, side: "sections", appearance: "dark" }), "grid");
+  const settings = sanitizeSettings({ layout: "focus" });
+  assert.equal(getRowValue({ key: "layout", settings, side: "sections", appearance: "dark" }), "focus");
   assert.equal(getRowValue({ key: "side", settings, side: "merged", appearance: "dark" }), "merged");
   assert.equal(getRowValue({ key: "side", settings, side: null, appearance: "dark" }), "sections");
   assert.equal(getRowValue({ key: "theme", settings, side: null, appearance: "light" }), "light");

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, setFocus, setTabLayout, getTabAt, getLiveTabs, getTabInfo,
+  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, setTabLayout, getTabAt, getLiveTabs, getTabInfo,
   openShell, getShellTabId, getShellTerm, SHELL_LAYOUT,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
@@ -72,12 +72,12 @@ test("reorder moves a tab to an index; out-of-range indexes clamp", () => {
   assert.equal(reorderTab({ tabs, id: "nope", index: 0 }), tabs);
 });
 
-test("focus, layout and ⌘n", () => {
+test("layout and ⌘n", () => {
   const { tabs } = tabsOf(["t1", "t2"]);
-  assert.equal(setFocus({ tabs, id: "team:t2", focus: "t7" })[1].focus, "t7");
-  const grid = setTabLayout({ tabs, id: "team:t1", layout: "grid" })[0];
-  assert.deepEqual([grid.layout, grid.prevLayout], ["grid", "stage"]);
-  assert.throws(() => setTabLayout({ tabs, id: "team:t1", layout: "nope" }), /unknown tab layout/);
+  const focus = setTabLayout({ tabs, id: "team:t1", layout: "focus" })[0];
+  assert.deepEqual([focus.layout, focus.prevLayout], ["focus", "stage"]);
+  // Round 7 removed Grid.
+  assert.throws(() => setTabLayout({ tabs, id: "team:t1", layout: "grid" }), /unknown tab layout/);
   assert.equal(getTabAt({ tabs, n: 2 })?.root, "t2");
   assert.equal(getTabAt({ tabs, n: 3 }), null);
 });
@@ -98,6 +98,12 @@ test("a tab whose root closed or joined another team drops out; the neighbour sh
   const moved = members.map((m) => (m.id === "t5" ? { ...m, root: "t1" } : m));
   assert.deepEqual(getLiveTabs({ ...state, active: "team:t5", members: moved }), { tabs: [state.tabs[0]], active: "team:t1" });
   assert.deepEqual(getLiveTabs({ tabs: state.tabs, active: null, members: [] }), { tabs: [], active: null });
+});
+
+test("round 7: a tab stored on Grid shows Stage", () => {
+  const { tabs } = tabsOf(["t1"]);
+  const live = getLiveTabs({ tabs: [{ ...tabs[0], layout: "grid" }], active: "team:t1", members });
+  assert.equal(live.tabs[0].layout, "stage");
 });
 
 test("a stage member that left the team falls back to its root; shell tabs follow their terminal", () => {

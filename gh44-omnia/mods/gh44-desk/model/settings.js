@@ -31,7 +31,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
 export const SETTING_OPTIONS = {
   openAtStart: [{ value: "last", label: "Tabs from last time" }, { value: "needs", label: "Needs you first" }],
   closeLeadTab: [{ value: "keep", label: "Keep agents running" }, { value: "ask", label: "Ask to stop the team" }],
-  layout: [{ value: "stage", label: "Stage" }, { value: "grid", label: "Grid" }, { value: "focus", label: "Focus" }],
+  layout: [{ value: "stage", label: "Stage" }, { value: "focus", label: "Focus" }],
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
@@ -110,7 +110,7 @@ export const KEYBOARD_ROWS = [
   ["⌘1 – ⌘9", "Tab n"],
   ["⌥← ⌥→", "Previous / next team member"],
   ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"],
-  ["⌘⌥L", "Cycle Stage, Grid, Focus"],
+  ["⌘⌥L", "Cycle Stage, Focus"],
   ["⌘⇧O ⌘⇧G", "Overview / Changes"],
   ["⌘⇧A", "Open the oldest wait, then the next"],
   ["⌘D ⌘⇧D", "Split the stage's pane right / down (Herdr)"],

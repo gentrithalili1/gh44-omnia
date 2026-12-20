@@ -16,20 +16,13 @@
 // - shell (slice 3.6): a plain terminal's tab. With a pane it is the tab block as above; paneless,
 //   the terminal in the term block, as a card. Demo terminals are the comp's ids, so demo mode draws
 //   the comp's shell output there (part shell).
-// - grid (slice 3.2): one island per member in tree order, 2 columns with the right island open and
-//   3 closed (desk.css auto-fit minmax(360px, 1fr) at 1440), rows of equal height, 8px apart. Each
-//   island is its own head (part gridhead) over a stack of the member's terminal and clean view.
-//   With a diff on the stage, the stage island (showing the diff) is the first cell. The focused
-//   member's island has the focus line, so a focus change in Grid is a rewrite (about 30 ms).
+// Round 7 removed Grid (one island per member): a stored tab on it shows Stage (model/tabs.js).
 import { getTokens, SIZE } from "./tokens.js";
-import { getTeam } from "./team.js";
 import { TAB_LAYOUTS, DEFAULT_LAYOUT } from "./tabs.js";
 
 const CANVAS_ID = "canvas";
 export const NODE = {
   canvas: CANVAS_ID,
-  // Grid only: the card that holds a diff as the grid's first cell (hidden without one).
-  stageIsland: "stage-isl",
   stageHead: "stagehead",
   stageBody: "stage-body",
   term: "term",
@@ -47,22 +40,12 @@ const TERM_CHILDREN = [NODE.term, NODE.solo];
 const MOD = "gh44-desk";
 // Herdr's theme names for what a layout file cannot blend (06 change 20): the keyboard-focus line.
 const FOCUS_THEME_COLOR = "ansi5";
-// Grid columns (desk.css .canvas[data-layout="grid"]: 360px minimum, so 2 beside the right island
-// and 3 without it in the comp's 1440px window).
-const GRID_COLUMNS_RIGHT_OPEN = 2;
-const GRID_COLUMNS_RIGHT_CLOSED = 3;
-// A grid island's node ids: grid-<address>, its head, its stack and the stack's two children.
-export const GRID_PREFIX = "grid-";
 
 /**
  * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, layout?: string, diff?: unknown }} CanvasTab
- * @typedef {{ shape: "empty" | "stage" | "focus" | "grid" | "shell", columns: number }} CanvasShape
+ * @typedef {{ shape: "empty" | "stage" | "focus" | "shell" }} CanvasShape
  * @typedef {{ id: string, lead?: string | null }} CanvasMember
  */
-
-// Grid columns: fewer beside the right island.
-/** @param {{ isRightOpen: boolean }} params */
-export const getGridColumns = ({ isRightOpen }) => (isRightOpen ? GRID_COLUMNS_RIGHT_OPEN : GRID_COLUMNS_RIGHT_CLOSED);
 
 // The member on the stage: the tab's focus while it is in the team, else the lead (desk.js
 // renderCanvas resets a lost focus to the root).
@@ -73,18 +56,16 @@ export const getStageFocus = ({ tab, team }) => {
 };
 
 // What the canvas shows. team: the shown tab's members (any order).
-/** @param {{ tab: CanvasTab | null, team: { id: string }[], isRightOpen: boolean }} params @returns {CanvasShape} */
-export const getCanvasShape = ({ tab, team, isRightOpen }) => {
-  if (tab?.kind === "shell" && tab.term) return { shape: "shell", columns: 0 };
-  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty", columns: 0 };
-  const layout = tab.layout ?? "stage";
+/** @param {{ tab: CanvasTab | null, team: { id: string }[] }} params @returns {CanvasShape} */
+export const getCanvasShape = ({ tab, team }) => {
+  if (tab?.kind === "shell" && tab.term) return { shape: "shell" };
+  if (!tab || tab.kind !== "team" || team.length === 0) return { shape: "empty" };
+  const layout = tab.layout ?? DEFAULT_LAYOUT;
   switch (layout) {
     case "focus":
-      return { shape: "focus", columns: 0 };
-    case "grid":
-      return { shape: "grid", columns: getGridColumns({ isRightOpen }) };
+      return { shape: "focus" };
     case "stage":
-      return { shape: "stage", columns: 0 };
+      return { shape: "stage" };
     default:
       throw new Error(`unknown tab layout: ${layout}`);
   }
@@ -158,18 +139,6 @@ const cardLook = ({ appearance, isHl }) => ({
 /** @param {{ isHidden: boolean }} params */
 const stageHeadNode = ({ isHidden }) => ({ id: NODE.stageHead, type: "block", size: { px: SIZE.headH }, hidden: isHidden, content: modContent({ part: "stagehead" }) });
 
-// Grid's stage card: the head over the stage body, the grid's first cell while it holds a diff,
-// else hidden (06 change 37).
-/** @param {{ isHidden: boolean, stageBody: string, appearance: string }} params */
-const stageCard = ({ isHidden, stageBody, appearance }) => ({
-  id: NODE.stageIsland,
-  type: "column",
-  size: { weight: 1 },
-  hidden: isHidden,
-  ...cardLook({ appearance, isHl: false }),
-  children: [stageHeadNode({ isHidden: false }), stageBodyNode({ isHidden: false, stageBody, termContent: TAB_CONTENT })],
-});
-
 // Is the stage a card (its head over one view) rather than the tab's own panes, each with its head?
 // A card: the clean view, a diff, or a term block that is not the tab block (a paneless agent or
 // shell, the demo shell part).
@@ -185,11 +154,6 @@ const emptyBlock = ({ isHidden }) => ({
   content: modContent({ part: "empty" }),
 });
 
-/** @param {string} member */
-export const getGridIslandId = (member) => `${GRID_PREFIX}${member}`;
-/** @param {string} member */
-const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
-
 // A shell tab's terminal on the stage: its tab when it has a pane (pane.focus picks it), a paneless
 // terminal's own block, or in demo mode the comp's output (the demo ids can match real terminals,
 // 06 change 30).
@@ -197,84 +161,6 @@ const getGridStackId = (member) => `${GRID_PREFIX}${member}-body`;
 const shellContent = ({ term, isDemo, isStageInTab }) => {
   if (isDemo) return modContent({ part: "shell", extra: { term } });
   return isStageInTab ? TAB_CONTENT : { terminal: term };
-};
-
-// A member's terminal in a grid island. Demo members are the comp's ids, which can match real
-// terminals (06 change 30), so in demo mode a look-alike part draws the comp's session instead.
-/** @param {{ member: string, isDemo: boolean }} params */
-const gridTermContent = ({ member, isDemo }) => (isDemo ? modContent({ part: "term", extra: { member } }) : { terminal: member });
-
-// One grid island (desk.js island): the head, then the member's terminal or clean view. Its line
-// is the focus line when it holds the tab's focus, else the island line (06 change 51); lavender
-// while its member is the hovered owner (isHl, desk.js .isl.hl).
-/** @param {{ member: string, isFocus: boolean, mode: string, appearance: string, isDemo: boolean, isHl?: boolean }} params */
-const gridIsland = ({ member, isFocus, mode, appearance, isDemo, isHl = false }) => {
-  const id = getGridIslandId(member);
-  const { color } = getTokens({ appearance });
-  return {
-    id,
-    type: "column",
-    size: { weight: 1 },
-    resizable: false,
-    radius: SIZE.islandRadius,
-    border: { width: 1, color: isHl ? color.focus : isFocus ? color.focusLine : color.islandBorder },
-    focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
-    children: [
-      { id: `${id}-head`, type: "block", size: { px: SIZE.headH }, content: modContent({ part: "gridhead", extra: { member } }) },
-      {
-        id: getGridStackId(member),
-        type: "stack",
-        active: mode === NODE.clean ? `${id}-clean` : `${id}-term`,
-        children: [
-          { id: `${id}-term`, type: "block", content: gridTermContent({ member, isDemo }) },
-          { id: `${id}-clean`, type: "block", content: modContent({ part: "clean", extra: { member } }) },
-        ],
-      },
-    ],
-  };
-};
-
-// A team in tree order (the lead, then each child and its children), members the tree misses last.
-/** @param {{ team: CanvasMember[], root: string }} params @returns {string[]} */
-export const getTeamOrder = ({ team, root }) => {
-  const ordered = getTeam({ members: /** @type {any[]} */ (team.map((m) => ({ ...m, lead: m.lead ?? null }))), root }).map((m) => m.id);
-  return [...ordered, ...team.map((m) => m.id).filter((id) => !ordered.includes(id))];
-};
-
-// Cells into rows of `columns`. With more cells than columns the last row keeps the column width
-// (fillers after it); one row stretches its cells (CSS grid auto-fit drops the empty tracks).
-/** @template T @param {{ cells: T[], columns: number }} params @returns {{ cells: T[], fillers: number }[]} */
-export const getGridRows = ({ cells, columns }) => {
-  if (columns <= 0 || cells.length === 0) return [];
-  if (cells.length <= columns) return [{ cells, fillers: 0 }];
-  const rows = [];
-  for (let at = 0; at < cells.length; at += columns) {
-    const row = cells.slice(at, at + columns);
-    rows.push({ cells: row, fillers: columns - row.length });
-  }
-  return rows;
-};
-
-// The grid's rows: the diff island first when the tab has one, then one island per member.
-/**
- * @param {{ tab: CanvasTab, team: CanvasMember[], columns: number, modes: Record<string, string>, appearance: string, isDemo: boolean, stage: any, hl: string | null }} params
- */
-const gridRows = ({ tab, team, columns, modes, appearance, isDemo, stage, hl }) => {
-  const order = getTeamOrder({ team, root: tab.root ?? "" });
-  const focus = order.includes(tab.focus ?? "") ? tab.focus : tab.root;
-  const islands = order.map((member) => gridIsland({ member, isFocus: !tab.diff && member === focus, mode: modes[member] ?? NODE.term, appearance, isDemo, isHl: member === hl }));
-  const cells = tab.diff ? [stage, ...islands] : islands;
-  return getGridRows({ cells, columns }).map((row, i) => ({
-    id: `${GRID_PREFIX}row-${i}`,
-    type: "row",
-    size: { weight: 1 },
-    gap: SIZE.gap,
-    resizable: false,
-    children: [
-      ...row.cells,
-      ...Array.from({ length: row.fillers }, (_, k) => ({ id: `${GRID_PREFIX}fill-${i}-${k}`, type: "row", size: { weight: 1 }, children: [] })),
-    ],
-  }));
 };
 
 // Which child of the stage body shows: the tab's diff (5.4), the member's clean view (4.1), else
@@ -289,33 +175,14 @@ export const getStageBodyChild = ({ tab, modes = null }) => {
 
 // The `#canvas` subtree for this state. stageBody: the stage body's active child when written (the
 // conductor passes the current one; layout.select changes it without a rewrite while the canvas
-// stays a card or stays the tab's panes). modes: Terminal or Clean per member (omnia.desk.modes),
-// for the grid islands' stacks. isDemo: grid islands draw the comp's sessions instead of
-// terminals. hl: the member a hovered owner in the right island names (omnia.desk.hl); its card's
-// or island's line turns lavender.
+// stays a card or stays the tab's panes). isDemo: a shell tab draws the comp's output. hl: the
+// member a hovered owner in the right island names (omnia.desk.hl); its card's line turns lavender.
 /**
- * @param {{ tab: CanvasTab | null, team: CanvasMember[], isRightOpen: boolean, appearance?: string, stageBody?: string, modes?: Record<string, string> | null, isDemo?: boolean, hl?: string | null, isStageInTab?: boolean }} params
+ * @param {{ tab: CanvasTab | null, team: CanvasMember[], appearance?: string, stageBody?: string, isDemo?: boolean, hl?: string | null, isStageInTab?: boolean }} params
  */
-export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", stageBody = NODE.term, modes = null, isDemo = false, hl = null, isStageInTab = true }) => {
-  const { shape, columns } = getCanvasShape({ tab, team, isRightOpen });
+export const getCanvasTree = ({ tab, team, appearance = "dark", stageBody = NODE.term, isDemo = false, hl = null, isStageInTab = true }) => {
+  const { shape } = getCanvasShape({ tab, team });
   const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
-  if (shape === "grid" && tab) {
-    // The stage card shows only to hold a diff; hidden, it stays in the tree (06 change 37).
-    const hasDiff = Boolean(tab.diff);
-    const stage = stageCard({ isHidden: !hasDiff, stageBody: body, appearance });
-    return {
-      id: NODE.canvas,
-      type: "column",
-      size: { weight: 1 },
-      gap: SIZE.gap,
-      resizable: false,
-      children: [
-        ...gridRows({ tab, team, columns, modes: modes ?? {}, appearance, isDemo, stage, hl }),
-        ...(hasDiff ? [] : [stage]),
-        emptyBlock({ isHidden: true }),
-      ],
-    };
-  }
   const isShell = shape === "shell" && Boolean(tab?.term);
   const termContent = isShell
     ? shellContent({ term: tab?.term ?? "", isDemo, isStageInTab })
@@ -337,12 +204,10 @@ export const getCanvasTree = ({ tab, team, isRightOpen, appearance = "dark", sta
 };
 
 // Does the stage follow the window's focus (its tab block, or a paneless agent's block)? Not while
-// the stage body is hidden (no tab), or its Grid card is (no diff), or it holds a paneless shell's
-// terminal: the conductor puts the stage member back when this turns true (06 change 37).
+// the stage body is hidden (no tab), or it holds a paneless shell's terminal: the conductor puts
+// the stage member back when this turns true (06 change 37).
 /** @param {any} canvas */
 export const isAgentOnStage = (canvas) => {
-  const card = findNode(canvas, NODE.stageIsland);
-  if (card?.hidden === true) return false;
   const body = findNode(canvas, NODE.stageBody);
   if (!body || body.hidden === true) return false;
   const content = stageTermNode(body)?.content;
@@ -361,7 +226,7 @@ export const isAgentDrawn = (canvas) => isAgentOnStage(canvas)
 /** @param {any} canvas @returns {string | null} */
 export const getStageTerminal = (canvas) => {
   const body = findNode(canvas, NODE.stageBody);
-  if (!body || body.hidden === true || findNode(canvas, NODE.stageIsland)?.hidden === true) return null;
+  if (!body || body.hidden === true) return null;
   const terminal = stageTermNode(body)?.content?.terminal;
   return typeof terminal === "string" ? terminal : null;
 };
@@ -371,29 +236,15 @@ export const getStageTerminal = (canvas) => {
 /** @param {{ tab: CanvasTab | null, team: { id: string }[], hl: string | null }} params */
 const isStageHl = ({ tab, team, hl }) => Boolean(hl && tab && tab.kind === "team" && !tab.diff && getStageFocus({ tab, team }) === hl);
 
-// Every stack the conductor selects without a rewrite: the stage body, and in Grid each island's
-// terminal or clean view (layout.select {stack, child}).
-/** @param {{ canvas: any, stageBody: string, modes?: Record<string, string> | null }} params @returns {{ stack: string, child: string }[]} */
-export const getStackSelections = ({ canvas, stageBody, modes = null }) => {
-  /** @type {{ stack: string, child: string }[]} */
+// The stack the conductor selects without a rewrite: the stage body (layout.select {stack, child}).
+/** @param {{ canvas: any, stageBody: string }} params @returns {{ stack: string, child: string }[]} */
+export const getStackSelections = ({ canvas, stageBody }) => {
   const active = findNode(canvas, NODE.stageBody)?.active;
   const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
-  const out = [{ stack: NODE.stageBody, child: body === NODE.term && active === NODE.solo ? NODE.solo : body }];
-  /** @param {any} node */
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return;
-    const id = String(node.id ?? "");
-    if (node.type === "stack" && id.startsWith(GRID_PREFIX) && id.endsWith("-body")) {
-      const member = id.slice(GRID_PREFIX.length, -"-body".length);
-      out.push({ stack: id, child: `${getGridIslandId(member)}-${modes?.[member] === NODE.clean ? NODE.clean : NODE.term}` });
-    }
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(canvas);
-  return out;
+  return [{ stack: NODE.stageBody, child: body === NODE.term && active === NODE.solo ? NODE.solo : body }];
 };
 
-// The layout a tab goes to on ⌘⇧L: Stage, Grid, Focus, round (desk.js).
+// The layout a tab goes to on ⌘⌥L: Stage, Focus, round (desk.js).
 /** @param {string | null | undefined} layout */
 export const getNextLayout = (layout) => {
   const at = TAB_LAYOUTS.indexOf(layout ?? DEFAULT_LAYOUT);
@@ -460,7 +311,7 @@ export const replaceCanvas = ({ layout, canvas, isRightOpen }) => {
 
 // How deep a value nests, each object and array one level: Herdr refuses a `run` argument deeper
 // than HOST_ARG_MAX_DEPTH ("a host argument may not nest more than 16 levels deep"). The Desk
-// layout with a Stage or Focus canvas is exactly 16 deep; Grid's rows make it 18.
+// layout with a Stage or Focus canvas is exactly 16 deep.
 export const HOST_ARG_MAX_DEPTH = 16;
 /** @param {unknown} value @returns {number} */
 export const getNestingDepth = (value) => {

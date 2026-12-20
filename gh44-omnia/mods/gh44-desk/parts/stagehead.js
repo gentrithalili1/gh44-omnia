@@ -50,7 +50,7 @@ const readContextText = ({ view, m }) => {
 };
 
 // Read the head member's context size now (on a member change, and every 10s). readMember: the
-// member this head shows (the stage member here, a grid island's member in parts/gridhead.js).
+// member this head shows (the stage member).
 /** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
 const refreshContext = async ({ view, cx, readMember }) => {
   if (checking() || isDemo() || view.isReadingContext) return;
@@ -78,7 +78,7 @@ const handleMaximize = () => {
 // The head's root: island color. It notes when it is narrower than the comp's 560px (the diff and
 // shell heads drop pieces then) and its fit for the member head (parts/head.js).
 /** @param {{ view: any, ui: Ui, id: string }} params */
-export const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.island)
+const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.island)
   .on_size_change(({ width }, cx) => {
     // Window points → layout units (spike 0.3).
     const zoom = Number(settings()?.zoom ?? 1) || 1;
@@ -91,13 +91,13 @@ export const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.
   });
 
 // A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
-// Lead pill, its quiet line, Terminal / Clean, ⤢ and ×. The clean or paneless card and every grid
-// island head draw it; idPrefix keeps their ids apart, onMaximize is ⤢.
+// Lead pill, its quiet line, Terminal / Clean, ⤢ and ×, on the clean or paneless card. idPrefix
+// keeps its ids apart, onMaximize is ⤢.
 /**
  * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
  *   readMember: () => DeskMember | null, onMaximize: () => void, maximizeTooltip?: string }} params
  */
-export const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize, maximizeTooltip = "Focus on this agent  ⌘⌥L" }) => {
+const memberHead = ({ view, ui, world, m, idPrefix, readMember, onMaximize, maximizeTooltip = "Focus on this agent  ⌘⌥L" }) => {
   if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
     view.contextFor = m.id;
     view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
@@ -145,7 +145,7 @@ export const init = ({ view, cx }) => {
 };
 
 /** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
-export const startContextReads = ({ view, cx, readMember }) => {
+const startContextReads = ({ view, cx, readMember }) => {
   if (checking()) return;
   cx.timer.every(CONTEXT_MS, (cx) => void refreshContext({ view, cx, readMember }));
 };

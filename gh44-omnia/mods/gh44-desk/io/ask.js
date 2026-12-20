@@ -26,7 +26,7 @@ const readDemoQuestions = () => /** @type {any} */ (readStore("questionDemo")) ?
 export const readDemoSends = () => /** @type {any} */ (readStore("sendDemo")) ?? {};
 
 // A demo member's comp session after the answer given to it, its answered question and the
-// messages sent to it (Tiles, Grid's demo islands, clean mode).
+// messages sent to it (clean mode).
 /** @param {string} id @returns {import("../model/permission.js").DemoEntry[]} */
 export const readDemoSession = (id) => withDemoAskSession({
   entries: getDemoSession({

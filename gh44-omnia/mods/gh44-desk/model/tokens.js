@@ -203,7 +203,6 @@ export const SIZE = {
   viewDialogW: 520,
   settingsNavW: 180,
   canvasBreak: 900,
-  gridCellMinW: 360,
   trafficLights: [16, 20],
   trafficW: 76,
 };

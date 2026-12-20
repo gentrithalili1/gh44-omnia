@@ -379,11 +379,11 @@ if [[ -n "${probe:-}" ]]; then
     for a in ${pre_actions[@]+"${pre_actions[@]}"}; do run_action "$a"; done
     shown_agent="$(app status | jq -r '.agent // empty')"
   fi
-  # Round 6: on Stage the stage body sits in the canvas itself (no stage-isl); in Grid inside it.
-  stage_hidden="$(jq -r '[.nodes["stage-isl"].hidden, .nodes["stage-body"].hidden] | any' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
+  # Round 6: on Stage the stage body sits in the canvas itself.
+  stage_hidden="$(jq -r '[.nodes["stage-body"].hidden] | any' "$home/layouts/.state/gh44-desk.json" 2>/dev/null || echo false)"
   # From slice 3.1 the conductor writes hidden into the layout itself (layout.set).
   if [[ "$stage_hidden" != true ]]; then
-    stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-isl" or .id? == "stage-body") | .hidden == true] | any' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
+    stage_hidden="$(jq -r '[.. | objects | select(.id? == "stage-body") | .hidden == true] | any' "$home/layouts/gh44-desk.json" 2>/dev/null || echo false)"
   fi
   # The same holds when the stage body shows its diff or clean view (slice 5.4): the agent block
   # is an inactive stack child, not drawn, and the window reports a fallback agent.

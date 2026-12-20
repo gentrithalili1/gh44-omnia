@@ -49,7 +49,7 @@ import {
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 
-const LAYOUT_NAMES = { stage: "Stage", grid: "Grid", focus: "Focus" };
+const LAYOUT_NAMES = { stage: "Stage", focus: "Focus" };
 // ⌘1 … ⌘9 reach the first nine tabs.
 const NUMBERED_TABS = 9;
 

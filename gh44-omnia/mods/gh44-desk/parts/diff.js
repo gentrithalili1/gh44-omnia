@@ -75,7 +75,7 @@ const RC_KEYS = [
 ].map((k) => ({ ...k, context: `${RC_CONTEXT} > Input` }));
 
 // Under `herdr-app check` no tab is open: the comp's omnia-task diff stands in, so check runs the
-// island and its head (the member head still runs in parts/gridhead.js).
+// island and its head.
 /** @type {TabDiff} */
 const CHECK_DIFF = { path: "gh44-omnia/bin/omnia-task", author: "t44", worktree: null };
 

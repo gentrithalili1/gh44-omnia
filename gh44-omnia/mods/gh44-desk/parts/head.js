@@ -1,6 +1,5 @@
-// One header for every pane Desk shows (round 6): a pane of the stage's tab block (parts/panehead.js),
-// a Grid island (parts/gridhead.js) and the clean or paneless card (parts/stagehead.js) draw the
-// same 40px row, as gh44-omnia's pane header does: the status glyph, the name (a lead's with the
+// One header for every pane Desk shows (round 6): a pane of the stage's tab block (parts/panehead.js)
+// and the clean or paneless card (parts/stagehead.js) draw the same 40px row, as gh44-omnia's pane header does: the status glyph, the name (a lead's with the
 // gold Lead pill, a child's as `n · name`), a quiet line (children · branch · ctx, or age · ctx),
 // then a permission's Allow once and Deny inline, Terminal / Clean, ⋯ (Herdr's pane menu), zoom
 // and close. A child under its lead's pane carries the link: a line from the header's top edge,
@@ -93,7 +92,7 @@ export const teamHead = ({
   return h_flex().id(id).relative().size_full().min_w(0).overflow_hidden().items_center().gap(tokens.space.s4)
     .pl(linkTone ? LINKED_PAD : tokens.space.s6).pr(tokens.space.s4)
     .bg(isNeeds ? c.needsSubtle : c.island).border_b(1).border_color(isNeeds ? c.needsLine : c.hairline)
-    // The ochre outline of a card that waits on you (a Grid island, the clean card); a pane of the
+    // The ochre outline of a card that waits on you (the clean card); a pane of the
     // tab block has its own, on its block in the layout document (io/outline.js).
     .when(isNeeds && !isPaneOutlined, (el) => el.child(div().id(`${id}-needs`).absolute().top(0).left(0).size_full().border(1).border_color(c.needsLine)))
     .when(linkTone !== null, (el) => el.child(link({ id, ui, tone: linkTone ?? "line" })))

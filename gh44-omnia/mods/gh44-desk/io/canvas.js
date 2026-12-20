@@ -10,10 +10,10 @@
 // - The no-tab shape keeps the stage island in the tree, hidden, with the empty desk shown.
 // - The tree is the live layout() with only #canvas replaced and the right island set from the
 //   store, so the sidebar, its size and other clicks stay as they are.
-import { run, checking, layout, focused, settings, terminals, panes, shared, appHome, readTextFile, writeTextFile } from "herdr";
+import { run, checking, layout, focused, settings, terminals, panes } from "herdr";
 import {
-  getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown, getNestingDepth,
-  isAgentDrawn, getStageTerminal, getStageFocus, HOST_ARG_MAX_DEPTH, NODE,
+  getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown,
+  isAgentDrawn, getStageTerminal, getStageFocus, NODE,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
@@ -21,7 +21,7 @@ import { getAppearance } from "../model/tokens.js";
 import { withSideWish } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
-import { timeAsync, countCall } from "./perf.js";
+import { countCall } from "./perf.js";
 import { readMemberPane } from "./paneMember.js";
 
 // layout() may still show the old tree for a moment after layout.set: the same write within this
@@ -79,10 +79,10 @@ const readStageInTab = ({ tab, team }) => {
 /** @param {CanvasWish} wish */
 export const getWishKey = (wish) => {
   const canvas = getCanvasTree(wish);
-  return `${getShapeKey({ canvas, isRightOpen: wish.isRightOpen })}|${JSON.stringify(getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }))}`;
+  return `${getShapeKey({ canvas, isRightOpen: wish.isRightOpen })}|${JSON.stringify(getStackSelections({ canvas, stageBody: wish.stageBody }))}`;
 };
 
-// The stage shows its agent again (Grid, the empty desk, a shell tab, the clean view or a diff →
+// The stage shows its agent again (the empty desk, a shell tab, the clean view or a diff →
 // its terminal): put the tab's stage member back on it. Live it is an agent.focus (a paned agent also takes the keyboard through its
 // pane, io/stage.js); in demo mode, the real agent the stage showed before it hid (06 change 37).
 /** @param {{ wish: CanvasWish }} params */
@@ -100,62 +100,13 @@ const refocusStage = ({ wish }) => {
   if (pane) run("pane.focus", { pane });
 };
 
-// Write the layout: layout.set (about 30 ms) when the tree fits a host argument, else the shown
-// layout's file (Grid is 2 levels too deep for `run`; a file write applies in about 107 ms and keeps
-// terminals and mod copies too, spike C9). onDone runs once the write was sent or landed.
-/** @param {{ next: any, onDone: () => void }} params */
-const writeLayout = ({ next, onDone }) => {
-  writeSeq += 1;
-  if (getNestingDepth({ layout: next }) <= HOST_ARG_MAX_DEPTH) {
-    countCall("layout.set");
-    run("layout.set", { layout: next });
-    onDone();
-    return;
-  }
-  void writeLayoutFile({ next, onDone, seq: writeSeq });
-};
-
-// Each write's number: a file write (about 107 ms, off the UI thread) that a later write overtook
-// is dropped, else it would land after it and put the older canvas back (round 6 item 5: Grid's
-// file write landing after a Stage layout.set left Grid's islands on screen, and nothing wrote again).
-let writeSeq = 0;
-
-// What Desk last wrote to a layout file, so the next write can name it as the expected snapshot
-// without reading the file first (round 5). A click, a layout.set or another writer changes the
-// file: the write is refused as stale, and the file is read and written once more.
-/** @type {{ path: string, text: string } | null} */
-let lastFileText = null;
-
-/** @param {{ path: string, text: string }} params */
-const writeOverFile = async ({ path, text }) => {
-  if (lastFileText?.path === path) {
-    try {
-      await writeTextFile(path, text, lastFileText.text);
-      return;
-    } catch {
-      // Stale: someone changed the file since; read what is there below.
-    }
-  }
-  await writeTextFile(path, text, await readTextFile(path));
-};
-
-/** @param {{ next: any, onDone: () => void, seq: number }} params */
-const writeLayoutFile = async ({ next, onDone, seq }) => {
-  const name = shared("layout");
-  if (typeof name !== "string" || !name) return;
-  if (seq !== writeSeq) return;
-  const path = `${appHome()}/layouts/${name}.json`;
-  const text = `${JSON.stringify(next, null, 2)}\n`;
-  try {
-    await timeAsync("layout.file", () => writeOverFile({ path, text }));
-    lastFileText = { path, text };
-    onDone();
-  } catch (error) {
-    // A stale snapshot (someone wrote the file meanwhile): the next sync tries again.
-    lastWrite = null;
-    lastFileText = null;
-    console.log(`gh44-desk: could not write the ${name} layout: ${error}`);
-  }
+// Write the layout with layout.set (about 30 ms, terminals and mod copies kept). Round 7 removed
+// Grid, the one canvas too deep for a `run` argument, and with it the layout file writes that
+// raced layout.set on the same file ("Layout changed elsewhere" toasts).
+/** @param {{ next: any }} params */
+const writeLayout = ({ next }) => {
+  countCall("layout.set");
+  run("layout.set", { layout: next });
 };
 
 // Bring the canvas in line with the store. Callers that change tabs, the right island or the
@@ -188,19 +139,18 @@ export const syncCanvas = () => {
     // The side stack as omnia.desk.collapsed wishes it (slice 2.4): layout() may lag a ⌘B just sent.
     const next = withSideWish({ layout: replaced, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
     lastWrite = { key, at: now };
-    writeLayout({ next, onDone: () => {
-      if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
-      if (isNewShell && !isDemo()) run("pane.focus", { terminal: shellTerm });
-    } });
+    writeLayout({ next });
+    if (!isAgentShownNow && isAgentShown) refocusStage({ wish });
+    if (isNewShell && !isDemo()) run("pane.focus", { terminal: shellTerm });
     return;
   }
-  // Same shape: only the stacks move (the stage body, Grid's terminal or clean per member). The
+  // Same shape: only the stage body's stack moves. The
   // stage body leaving the terminal hides the agent block, coming back draws it (slice 4.1).
   const now = Date.now();
   const isAgentShownNow = isAgentDrawn(canvasNow);
   const isAgentShown = isAgentDrawn(canvas);
   if (isAgentShownNow && !isAgentShown) saveStageAgent({ now });
-  for (const { stack, child } of getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes })) {
+  for (const { stack, child } of getStackSelections({ canvas, stageBody: wish.stageBody })) {
     const node = findNode(current, stack);
     // A stack read back without `active` shows its first child.
     const activeNow = node?.active ?? node?.children?.[0]?.id ?? null;
@@ -225,7 +175,7 @@ export const isCanvasBehind = (wish) => {
   if (!canvasNow) return false;
   const canvas = getCanvasTree(wish);
   if (getShapeKey({ canvas, isRightOpen: wish.isRightOpen }) !== getShapeKey({ canvas: canvasNow, isRightOpen: isRightShown(current) })) return true;
-  return getStackSelections({ canvas, stageBody: wish.stageBody, modes: wish.modes }).some(({ stack, child }) => {
+  return getStackSelections({ canvas, stageBody: wish.stageBody }).some(({ stack, child }) => {
     const node = findNode(current, stack);
     return (node?.active ?? node?.children?.[0]?.id ?? null) !== child;
   });

@@ -33,7 +33,7 @@ Claude Code keeps its stock look in the terminal. The optional Agent session mod
 
 ## Omnia Desk
 
-A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on the stage and its sub agents as tiles under it, in Stage, Grid or Focus. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
+A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on the stage and its sub agents as tiles under it, in Stage or Focus. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
 
 `./setup.sh` installs Desk with the rest (its mod, the `gh44-desk` layout, its key sections and `omnia-task`) and keeps the window on `gh44-omnia`. Switch to Desk and back:
 
@@ -96,7 +96,6 @@ Sidebar:
 Canvas:
 
 - [ ] A real team's tiles show its last lines (54).
-- [ ] ⌘⇧L cycles Stage, Grid and Focus with live terminals in every island; typing after a grid head click reaches that member (75).
 - [ ] ⌥←→, ⌥↑↓ and ⌘⇧A from a focused terminal and from the sidebar; typing after a refocus reaches the stage member (83).
 - [ ] Allow once on a real sub agent's tile: its prompt goes (67, 108).
 - [ ] Hover a plan step or a change group: the tile or island lights at once and clears, with no terminal flicker (97).

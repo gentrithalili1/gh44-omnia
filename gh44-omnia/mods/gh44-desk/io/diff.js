@@ -25,7 +25,6 @@ import { takeReviewFile } from "./review.js";
 /** @typedef {{ root: string, path: string, entry: string, backup: string, hadFile: boolean }} Snapshot */
 
 const SCRIPT_TIMEOUT_MS = 15_000;
-const GRID = "grid";
 
 /** @param {{ script: string, args: string[] }} params */
 const runScript = ({ script, args }) => exec("bash", ["-c", script, "bash", ...args], { timeout: SCRIPT_TIMEOUT_MS });
@@ -120,12 +119,12 @@ export const closeShownDiff = () => {
   writeStore({ name: "tabs", value: setTabDiff({ tabs: readStore("tabs"), id: shown.tabId, diff: null }) });
   const tab = tabs.find((t) => t.id === shown.tabId);
   // Stage and Focus: the stage member back in the agent block (agent.focus after the stage shows).
-  if (tab?.kind === "team" && tab.layout !== GRID) putOnStage({ id: tab.focus ?? tab.root ?? "" });
+  if (tab?.kind === "team") putOnStage({ id: tab.focus ?? tab.root ?? "" });
   else syncCanvas();
   // Demo mode sends no agent.focus for demo ids: the real agent the stage showed before the diff
   // goes back, so the agent block does not draw the window's fallback (06 change 37).
   const before = readStore("stageAgent");
-  if (isDemo() && !checking() && tab?.layout !== GRID && typeof before === "string" && before) run("agent.focus", { terminal: before });
+  if (isDemo() && !checking() && typeof before === "string" && before) run("agent.focus", { terminal: before });
   return true;
 };
 

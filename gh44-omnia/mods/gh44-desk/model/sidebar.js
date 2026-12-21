@@ -740,7 +740,7 @@ const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
       { kind: "resultHead", key: "res-head", depth: 0, text: res.head?.text ?? "", hasSave: Boolean(res.head?.hasSave) },
       ...agents,
       ...(res.closed.length > 0
-        ? [{ kind: "resultGroup", key: "res-closed", depth: 0, name: SIDEBAR_COPY.closed, count: null }, ...res.closed.map(closedRow)]
+        ? /** @type {SidebarRow[]} */ ([{ kind: "resultGroup", key: "res-closed", depth: 0, name: SIDEBAR_COPY.closed, count: null }, ...res.closed.map(closedRow)])
         : []),
       ...hint("res-empty", res.empty),
       ...hint("res-unknown", res.unknown),

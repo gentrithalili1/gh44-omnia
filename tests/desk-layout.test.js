@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   getCanvasTree, getCanvasShape, getShapeKey, getStageBodyChild, replaceCanvas, findNode, isRightShown,
   getStackSelections, getNestingDepth, HOST_ARG_MAX_DEPTH,
-  NODE, getStageFocus, isAgentOnStage, getStageTerminal, isAgentDrawn, TAB_CONTENT,
+  NODE, getStageFocus, isAgentOnStage, getStageTerminal, isAgentDrawn, TAB_CONTENT, canDeskWriteLayout, DESK_LAYOUT,
 } from "../gh44-omnia/mods/gh44-desk/model/deskLayout.js";
 import { getTokens } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 
@@ -321,4 +321,14 @@ test("round 6: a paneless stage selects its solo block, and isAgentDrawn counts 
   assert.deepEqual(getStackSelections({ canvas: paneless, stageBody: "clean" })[0], { stack: "stage-body", child: "clean" });
   assert.equal(isAgentDrawn(paneless), true);
   assert.equal(isAgentDrawn(getCanvasTree({ tab: tab(), team, isRightOpen: true, stageBody: "clean" })), false);
+});
+
+test("Desk writes the layout only while gh44-desk shows: never into gh44-omnia, even when layout() still has the canvas", () => {
+  assert.equal(DESK_LAYOUT, "gh44-desk");
+  assert.equal(canDeskWriteLayout({ name: "gh44-desk", layout: LAYOUT }), true);
+  // Right after a switch away, layout() can still show Desk's tree: writing it put Desk into gh44-omnia.json,
+  // where the layout:gh44-desk keys (⌘⇧N and the rest) never apply.
+  assert.equal(canDeskWriteLayout({ name: "gh44-omnia", layout: LAYOUT }), false);
+  assert.equal(canDeskWriteLayout({ name: null, layout: LAYOUT }), false);
+  assert.equal(canDeskWriteLayout({ name: "gh44-desk", layout: { id: "root", type: "row", children: [] } }), false);
 });

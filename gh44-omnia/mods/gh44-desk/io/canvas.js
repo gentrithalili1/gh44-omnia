@@ -10,10 +10,10 @@
 // - The no-tab shape keeps the stage island in the tree, hidden, with the empty desk shown.
 // - The tree is the live layout() with only #canvas replaced and the right island set from the
 //   store, so the sidebar, its size and other clicks stay as they are.
-import { run, checking, layout, focused, settings, terminals, panes } from "herdr";
+import { run, checking, layout, focused, settings, terminals, panes, shared } from "herdr";
 import {
   getCanvasTree, getShapeKey, getStageBodyChild, getStackSelections, replaceCanvas, findNode, isRightShown,
-  isAgentDrawn, getStageTerminal, getStageFocus, NODE,
+  isAgentDrawn, getStageTerminal, getStageFocus, NODE, canDeskWriteLayout,
 } from "../model/deskLayout.js";
 import { getLiveTabs, getActiveTab } from "../model/tabs.js";
 import { isRightOpen } from "../model/right.js";
@@ -115,9 +115,8 @@ const writeLayout = ({ next }) => {
 export const syncCanvas = () => {
   if (checking()) return;
   const current = layout();
+  if (!canDeskWriteLayout({ name: shared("layout"), layout: current })) return;
   const canvasNow = findNode(current, NODE.canvas);
-  // Not the Desk layout.
-  if (!canvasNow) return;
   const wish = readCanvasWish();
   const canvas = getCanvasTree(wish);
   const key = getShapeKey({ canvas, isRightOpen: wish.isRightOpen });

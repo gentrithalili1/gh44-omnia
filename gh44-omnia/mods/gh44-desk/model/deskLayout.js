@@ -267,6 +267,14 @@ export const findNode = (node, id) => {
   return null;
 };
 
+// The one layout Desk draws in. layout.set and saved clicks go to the shown layout, and right after
+// a switch away layout() can still show Desk's tree: written then, Desk took over gh44-omnia.json,
+// where the layout:gh44-desk keys never apply. So Desk writes only while its own layout shows.
+export const DESK_LAYOUT = "gh44-desk";
+
+/** @param {{ name: unknown, layout: any }} params */
+export const canDeskWriteLayout = ({ name, layout }) => name === DESK_LAYOUT && findNode(layout, NODE.canvas) !== null;
+
 // The whole layout with `canvas` in place of its canvas node and the right island shown or hidden.
 // A new tree: the one passed in is not changed. Null when the layout has no canvas (not Desk's).
 /** @param {{ layout: any, canvas: any, isRightOpen: boolean }} params */

@@ -3,8 +3,8 @@
 // side stack follows it with layout.select and layout.resize (spike C2), at once, as Herdr's own
 // sidebar toggle does (round 5: the round 4 slide stepped a resize a frame and was not smooth).
 // Thin.
-import { run, checking, layout } from "herdr";
-import { findNode } from "../model/deskLayout.js";
+import { run, checking, layout, shared } from "herdr";
+import { findNode, canDeskWriteLayout } from "../model/deskLayout.js";
 import { getSidePlan, SIDE_STACK } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 
@@ -12,7 +12,9 @@ import { readStore, writeStore } from "./shared.js";
 // or resize is a saved click).
 export const syncSide = () => {
   if (checking()) return;
-  const node = /** @type {any} */ (findNode(layout(), SIDE_STACK.id));
+  const current = layout();
+  if (!canDeskWriteLayout({ name: shared("layout"), layout: current })) return;
+  const node = /** @type {any} */ (findNode(current, SIDE_STACK.id));
   if (!node) return;
   const plan = getSidePlan({ node, isCollapsed: readStore("collapsed") === true, sidebarPx: Number(readStore("sidePx")) });
   if (plan.keepPx !== null) writeStore({ name: "sidePx", value: plan.keepPx });

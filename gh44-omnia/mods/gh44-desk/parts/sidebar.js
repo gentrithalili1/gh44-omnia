@@ -28,7 +28,7 @@ import { PRIMARY_HOVER_OPACITY, PRIMARY_KBD_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { isAstronauts, isLogos } from "../model/settings.js";
-import { CLOSED_LOGO, getSeenState } from "../model/logos.js";
+import { CLOSED_LOGO, LOGO_SIZE, getSeenState } from "../model/logos.js";
 import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
@@ -1300,7 +1300,7 @@ const drawRow = ({ ctx, r }) => {
         .when(count !== null, (el) => el.child(div().flex_none().ml(tokens.space.s3)
           .child(badge({ ui, n: count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
       const sub = r.sub
-        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl((tokens.size.glyph + tokens.space.s3) * (isLogosOn() ? 2 : 1)).items_center().gap(tokens.space.s3)
+        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s3 + (isLogosOn() ? tokens.space.s2 + LOGO_SIZE.mark : 0)).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
@@ -1311,9 +1311,10 @@ const drawRow = ({ ctx, r }) => {
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
         tail: isRenaming ? [] : [
-          ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
           // Distill (round 4): the space name as quiet text, no pill, capped so the title keeps the room.
           ...(r.chip ? [div().flex_none().max_w(CHIP_MAX_W).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.chip)] : []),
+          // The time in its state, last on every row: in the state's color while it waits, quiet otherwise.
+          ...(r.since ? [mono({ ui, text: r.since, color: r.sinceTone === null ? subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel }) : r.sinceTone === "blocked" ? c.blockedText : c.needsText })] : []),
         ],
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label), shift: isLogosOn() && (r.guide?.inset ?? 0) > 0 ? LOGO_TWISTY_SHIFT : 0 }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),

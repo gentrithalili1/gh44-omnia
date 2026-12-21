@@ -6,7 +6,8 @@
 /** @typedef {{ key: string, icon: string, tint: boolean }} DeskLogo */
 
 // px at zoom 1. A logo is Herdr's 16px in Desk's 14px icon cell, so the icon columns stay.
-export const LOGO_SIZE = { logo: 16, crownW: 10, crownH: 6, spinInset: 2, dot: 7, ring: 1.5, tileRadius: 4, bang: 10.5, cross: 10 };
+// Every state mark is `mark` wide, whatever its shape; core is the done dot inside its halo.
+export const LOGO_SIZE = { logo: 16, crownW: 10, crownH: 6, mark: 10, core: 6, ring: 1.5, tileRadius: 3, cross: 8 };
 
 /** @type {DeskLogo} */
 export const PLAIN_LOGO = { key: "agent", icon: "icons/agent.svg", tint: true };
@@ -33,8 +34,8 @@ export const getCrownSeat = (key) => {
 };
 
 /**
- * @typedef {{ kind: "spinner" | "dot" | "ring", role: "working" | "done" | "idle" }
- *   | { kind: "bang" | "cross", role: "needsText" | "blockedText", fill: "needsSubtle" | "blockedSubtle" }} StateMark
+ * @typedef {{ kind: "spinner" | "ring", role: "working" | "idle" }
+ *   | { kind: "bang" | "cross" | "dot", role: "needsText" | "blockedText" | "done", fill: "needsSubtle" | "blockedSubtle" | "doneSubtle" }} StateMark
  */
 
 // Shape carries the state, color repeats it; an unknown state draws as idle (model/glyphs.js).
@@ -49,7 +50,7 @@ export const getStateMark = (state) => {
     case "blocked":
       return { kind: "cross", role: "blockedText", fill: "blockedSubtle" };
     case "done":
-      return { kind: "dot", role: "done" };
+      return { kind: "dot", role: "done", fill: "doneSubtle" };
     default:
       return { kind: "ring", role: "idle" };
   }

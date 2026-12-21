@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
   getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
-  parseCheckoutSpaceId, getWorktreeMenuKey,
+  parseCheckoutSpaceId, getWorktreeMenuKey, getRowTime,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { withTreeGuides } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
@@ -133,8 +133,18 @@ test("needs you rows carry a second line with the reason and words; an error onl
   assert.equal(error.since, "11m");
   assert.equal(error.sinceTone, "blocked");
   const working = rows.find((r) => r.key === "ag-t44");
-  assert.equal(working.since, null);
+  assert.equal(working.since, "4m");
+  assert.equal(working.sinceTone, null);
   assert.equal(working.sub, null);
+});
+
+test("every agent row ends with the time in its state: now under a minute, nothing when Herdr does not know", () => {
+  const now = 1_800_000_000_000;
+  assert.equal(getRowTime({ since: now - 59_000, now }), "now");
+  assert.equal(getRowTime({ since: now - 60_000, now }), "1m");
+  assert.equal(getRowTime({ since: now - 26 * 3_600_000, now }), "1d");
+  assert.equal(getRowTime({ since: null, now }), null);
+  assert.ok(demoTree().filter((r) => r.kind === "agent").every((r) => r.since));
 });
 
 test("rows of the active tab are on the desk and the stage member is current", () => {

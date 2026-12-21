@@ -64,5 +64,5 @@ test("not seen yet reads as done only for an agent that finished", () => {
 });
 
 test("the crown and the spinner ship with the mod", () => {
-  for (const file of ["logo-crown", "mark-spinner"]) assert.ok(existsSync(new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${file}.svg`, import.meta.url)));
+  for (const file of ["logo-crown", "mark-spinner", "mark-bang"]) assert.ok(existsSync(new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${file}.svg`, import.meta.url)));
 });

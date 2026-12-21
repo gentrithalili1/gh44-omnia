@@ -8,6 +8,7 @@ import { getTeam, isLead } from "./team.js";
 import { getUrgentState, getTeamState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
 import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
+import { MINUTE_MS } from "../lib/omnia/time.js";
 import { getAttention } from "./attention.js";
 import { getNoteText } from "./permission.js";
 import { getMachineLabel } from "../lib/spaces/machineNames.js";
@@ -152,6 +153,13 @@ export const SIDEBAR_COPY = {
  * @typedef {(SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
  *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide }} SidebarRow
  */
+
+// How long an agent has been in its state, at its row's end; null when Herdr does not know.
+/** @param {{ since: number | null, now: number }} params */
+export const getRowTime = ({ since, now }) => {
+  if (since === null) return null;
+  return now - since < MINUTE_MS ? "now" : getWaitText({ since, now });
+};
 
 // A space's short name in chips (desk.js shortSpace): "gh44-theme" → "theme".
 /** @param {string} name */
@@ -303,7 +311,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
     isCurrent: tab?.kind === "team" && tab.focus === m.id,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
     isUnseen,
-    since: isAttn && m.since !== null ? getWaitText({ since: m.since, now: world.now }) : null,
+    since: getRowTime({ since: m.since, now: world.now }),
     sinceTone: isAttn ? /** @type {"needs" | "blocked"} */ (m.state) : null,
     chip: hasChip && !m.lead && space ? getShortSpaceName(space.name) : null,
     // Round 3: needs you keeps a second line with the reason and the agent's words; an error shows its icon and time only.

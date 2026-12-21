@@ -9,29 +9,33 @@ import { icon, iconPath } from "./icons.js";
 
 const CLOSED_OPACITY = 0.5;
 
-// A state in a `size` cell: a spinner, a ! or × tile, a dot or a ring.
+// A state, every shape LOGO_SIZE.mark wide, centred in a `size` cell: a spinner, a ! or × tile, a dot
+// in its halo or a ring.
 /** @param {{ id: string, state: string, tokens: Tokens, motion: Motion, size?: number }} params */
 export const stateMark = ({ id, state, tokens, motion, size = tokens.size.glyph }) => {
   const mark = getStateMark(state);
   const color = tokens.color[mark.role];
-  const cell = div().id(id).flex_none().size(size).flex().items_center().justify_center().accessibility_label(getGlyphLabel(state));
-  const round = () => div().flex_none().size(LOGO_SIZE.dot).rounded(LOGO_SIZE.dot / 2);
-  switch (mark.kind) {
-    case "spinner": {
-      const el = svg(iconPath("mark-spinner")).id(`${id}-spin`).size(size - LOGO_SIZE.spinInset).flex_none().text_color(color);
-      return cell.child(motion.spinMs > 0 ? el.spin(motion.spinMs) : el);
+  const px = LOGO_SIZE.mark;
+  const shape = () => div().flex_none().size(px).flex().items_center().justify_center();
+  const draw = () => {
+    switch (mark.kind) {
+      case "spinner": {
+        const el = svg(iconPath("mark-spinner")).id(`${id}-spin`).size(px).flex_none().text_color(color);
+        return motion.spinMs > 0 ? el.spin(motion.spinMs) : el;
+      }
+      case "ring":
+        return shape().rounded(px / 2).border(LOGO_SIZE.ring).border_color(color);
+      case "dot":
+        return shape().rounded(px / 2).bg(tokens.color[mark.fill]).child(div().flex_none().size(LOGO_SIZE.core).rounded(LOGO_SIZE.core / 2).bg(color));
+      case "bang":
+        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-bang", size: px, color }));
+      case "cross":
+        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "x", size: LOGO_SIZE.cross, color }));
+      default:
+        throw new Error(`unknown state mark ${JSON.stringify(mark)}`);
     }
-    case "dot":
-      return cell.child(round().bg(color));
-    case "ring":
-      return cell.child(round().border(LOGO_SIZE.ring).border_color(color));
-    case "bang":
-      return cell.rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).text_size(LOGO_SIZE.bang).font_bold().text_color(color).child("!");
-    case "cross":
-      return cell.rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "x", size: LOGO_SIZE.cross, color }));
-    default:
-      throw new Error(`unknown state mark ${JSON.stringify(mark)}`);
-  }
+  };
+  return div().id(id).flex_none().size(size).flex().items_center().justify_center().accessibility_label(getGlyphLabel(state)).child(draw());
 };
 
 // An agent's logo in the 14px icon cell; a lead's wears the crown at its logo's own height.
@@ -51,4 +55,4 @@ export const logoMark = ({ id, logo, tokens, isLead = false, isClosed = false })
 // An icon with its state right after it; the icon alone without one.
 /** @param {{ id: string, lead: any, state: string | null, tokens: Tokens, motion: Motion }} params */
 export const withStateMark = ({ id, lead, state, tokens, motion }) => (state === null ? lead
-  : div().id(`${id}-pair`).flex_none().flex().items_center().gap(tokens.space.s3).child(lead).child(stateMark({ id: `${id}-state`, state, tokens, motion })));
+  : div().id(`${id}-pair`).flex_none().flex().items_center().gap(tokens.space.s2).child(lead).child(stateMark({ id: `${id}-state`, state, tokens, motion, size: LOGO_SIZE.mark })));

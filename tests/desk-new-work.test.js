@@ -9,7 +9,7 @@ import {
   getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
-  readSpaceRepos, withWorktreeSpaces, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
+  readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -296,6 +296,31 @@ test("each open space's repo from git, and a repo's worktrees with their spaces"
   assert.deepEqual(withWorktreeSpaces({ worktrees: [{ folder: "/w/omnia/v2", branch: "v2" }], spaces: [{ id: "c", folder: "/w/omnia/v2/" }] }), [
     { folder: "/w/omnia/v2", branch: "v2", space: "c" },
   ]);
+});
+
+test("a space works where its first terminal works, not in the folder Herdr keeps for it", () => {
+  // The frontend space kept the gh44-omnia worktree as its folder after a tab opened there; its
+  // first terminal works in frontend. Tab 1 holds only a slot whose member is gone (no cwd).
+  const space = { folder: "/w/omnia/v2", tabs: [{ id: "tb1" }, { id: "tb3" }, { id: "tb4" }] };
+  const panes = [
+    { tab: "tb1", cwd: null }, { tab: "tb3", cwd: "/c/frontend" }, { tab: "tb4", cwd: "/w/omnia/v2" },
+  ];
+  assert.equal(getSpaceFolder({ space, panes }), "/c/frontend");
+  // No terminal in it: the kept folder; none at all: null.
+  assert.equal(getSpaceFolder({ space, panes: [] }), "/w/omnia/v2");
+  assert.equal(getSpaceFolder({ space: { folder: "", tabs: [] }, panes: [] }), null);
+  // So the gh44-omnia worktree has no open space, and its start opens a new space (omnia-work).
+  const folder = getSpaceFolder({ space, panes });
+  assert.deepEqual(withWorktreeSpaces({ worktrees: [{ folder: "/w/omnia/v2", branch: "v2" }], spaces: [{ id: "frontend", folder }] }), [
+    { folder: "/w/omnia/v2", branch: "v2", space: null },
+  ]);
+});
+
+test("a worktree's open space may work in a folder inside it, never in a sibling that shares its prefix", () => {
+  const worktrees = [{ folder: "/w/omnia/v2", branch: "v2" }];
+  assert.equal(withWorktreeSpaces({ worktrees, spaces: [{ id: "a", folder: "/w/omnia/v2/gh44-omnia" }] })[0].space, "a");
+  assert.equal(withWorktreeSpaces({ worktrees, spaces: [{ id: "b", folder: "/w/omnia/v2-old" }] })[0].space, null);
+  assert.equal(withWorktreeSpaces({ worktrees, spaces: [{ id: "c", folder: null }] })[0].space, null);
 });
 
 test("names: the prompt's first words, an hc name, a branch, a nonce", () => {

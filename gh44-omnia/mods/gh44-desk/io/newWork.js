@@ -9,7 +9,7 @@
 import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes, readTextFile, writeTextFile, appHome, home, checking } from "herdr";
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
-  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces,
+  getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
   getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
@@ -18,6 +18,7 @@ import { setReposFolder } from "../lib/omnia/repos-folder.js";
 import { readLinkList } from "../lib/agents/triggers.js";
 import { getNameArgs, readNameReply } from "../lib/agents/newAgent.js";
 import { getMember } from "../model/world.js";
+import { getPaneAddress } from "../model/paneHead.js";
 import { getActiveTab } from "../model/tabs.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -143,8 +144,7 @@ export const loadNwSources = async () => {
     };
     return sourcesSeen;
   }
-  const local = /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine && typeof s.folder === "string" && s.folder)
-    .map((s) => ({ id: String(s.id), folder: String(s.folder) }));
+  const local = readLocalSpaces().flatMap((s) => (s.folder ? [{ id: s.id, folder: s.folder }] : []));
   const [git, file] = await Promise.all([
     local.length ? exec("sh", ["-c", READ_SPACE_REPOS, "sh", ...local.map((s) => s.folder)], { timeout: LIST_MS.git }).catch(() => null) : null,
     readTextFile(getNewAgentPath()).catch(() => null),
@@ -310,7 +310,7 @@ export const loadWorktrees = async ({ repo, main, spaceRepos }) => {
   if (!main) return [];
   const r = await exec("git", ["worktree", "list", "--porcelain"], { cwd: main, timeout: LIST_MS.git }).catch(() => null);
   if (r?.code !== 0) return [];
-  return withWorktreeSpaces({ worktrees: readWorktreeList(String(r.stdout ?? "")), spaces: /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine) });
+  return withWorktreeSpaces({ worktrees: readWorktreeList(String(r.stdout ?? "")), spaces: readLocalSpaces() });
 };
 
 // The # list: a repo's open PRs, then its issues (gh, in its folder); an error only when gh lists neither.
@@ -398,9 +398,8 @@ const firstLine = (error) => String(error instanceof Error ? error.message : err
 /** @param {StartRequest} request */
 const readPlan = async (request) => {
   const world = readWorld();
-  const herdrSpace = /** @type {any[]} */ (spaces() ?? []).find((s) => s.id === request.choice.space) ?? null;
   const deskSpace = world.spaces.find((s) => s.id === request.choice.space) ?? null;
-  const space = deskSpace ? { id: deskSpace.id, name: deskSpace.name, branch: deskSpace.branch, machine: deskSpace.machine, folder: herdrSpace?.folder ?? null } : null;
+  const space = deskSpace ? { id: deskSpace.id, name: deskSpace.name, branch: deskSpace.branch, machine: deskSpace.machine, folder: readSpaceFolder(deskSpace.id) } : null;
   const leadMember = request.choice.type === "child" ? getMember({ world, id: request.lead }) : null;
   const lead = leadMember ? { id: leadMember.id, name: leadMember.name, space: leadMember.space, cwd: readCwd(leadMember.id) } : null;
   const brief = request.choice.type === "lead" ? await readBrief() : null;
@@ -410,6 +409,26 @@ const readPlan = async (request) => {
   });
   const spaceName = plan.kind === "child" ? world.spaces.find((s) => s.id === lead?.space)?.name ?? null : space?.name ?? null;
   return { plan, spaceName, folder: space?.folder ?? null };
+};
+
+// Each local space with the folder it works in (model getSpaceFolder): where its first terminal
+// works, not the folder Herdr keeps for it.
+/** @returns {{ id: string, folder: string | null }[]} */
+const readLocalSpaces = () => {
+  const shown = /** @type {any[]} */ (panes() ?? []).map((p) => {
+    const address = getPaneAddress(p);
+    return { tab: String(p.tab), cwd: address ? readCwd(address) : null };
+  });
+  return /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine).map((s) => ({ id: String(s.id), folder: getSpaceFolder({ space: s, panes: shown }) }));
+};
+
+// A space's folder: a local one's as readLocalSpaces finds it, another machine's as Herdr keeps it.
+/** @param {string} id @returns {string | null} */
+const readSpaceFolder = (id) => {
+  const local = readLocalSpaces().find((s) => s.id === id);
+  if (local) return local.folder;
+  const folder = /** @type {any[]} */ (spaces() ?? []).find((s) => s.id === id)?.folder;
+  return typeof folder === "string" && folder ? folder : null;
 };
 
 // A terminal's folder: hc's cwd, else its pane's.
@@ -457,7 +476,7 @@ const launch = async ({ plan, nonce, known }) => {
       return { nonce, known, address: String(r.stdout ?? "").trim().split("\n").pop()?.trim() || null, hasLabels };
     }
     case "tab": {
-      const folder = /** @type {any[]} */ (spaces() ?? []).find((s) => s.id === plan.space)?.folder;
+      const folder = readSpaceFolder(plan.space);
       run("tab.new", { space: plan.space, name: plan.name, argv: ["claude"], task: plan.task, focus: false, ...(folder ? { folder } : {}) });
       return { nonce, known, space: plan.space, hasLabels: false };
     }

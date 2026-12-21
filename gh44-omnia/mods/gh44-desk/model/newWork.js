@@ -718,14 +718,40 @@ export const readSpaceRepos = ({ spaces, stdout }) => {
   });
 };
 
-// A repo's worktrees (lib readWorktreeList), each with the open space on its folder.
+// The folder a space works in: its first terminal's (tab then pane order, a slot's member
+// counted), the one Herdr names an unnamed space by; else the folder Herdr keeps for it. That kept
+// folder is only where its next terminal starts: a tab once opened in another repo's folder leaves
+// it there, and the space would pass for that repo's (an agent started in gh44-omnia joined the
+// frontend space).
+/**
+ * @param {{ space: { folder?: string | null, tabs?: { id: string }[] }, panes: { tab: string, cwd: string | null }[] }} params
+ * @returns {string | null}
+ */
+export const getSpaceFolder = ({ space, panes }) => {
+  for (const tab of space.tabs ?? []) {
+    const cwd = panes.find((p) => p.tab === tab.id && p.cwd)?.cwd;
+    if (cwd) return cwd;
+  }
+  return space.folder || null;
+};
+
+/** @param {string} folder */
+const trimSlash = (folder) => folder.replace(/\/+$/, "");
+
+// A repo's worktrees (lib readWorktreeList), each with the open space working in its folder (or a
+// folder inside it).
 /**
  * @param {{ worktrees: { folder: string, branch: string }[], spaces: { id: string, folder?: string | null }[] }} params
  * @returns {NwWorktree[]}
  */
-export const withWorktreeSpaces = ({ worktrees, spaces }) => worktrees.map((w) => ({
-  ...w, space: spaces.find((s) => (s.folder ?? "").replace(/\/+$/, "") === w.folder.replace(/\/+$/, ""))?.id ?? null,
-}));
+export const withWorktreeSpaces = ({ worktrees, spaces }) => worktrees.map((w) => {
+  const folder = trimSlash(w.folder);
+  const space = spaces.find((s) => {
+    const own = trimSlash(s.folder ?? "");
+    return own !== "" && (own === folder || own.startsWith(`${folder}/`));
+  });
+  return { ...w, space: space?.id ?? null };
+});
 
 // The demo world's repos folder, space repos, worktrees and # list (demo mode runs no git or gh).
 const DEMO_HOME = "/Users/demo";

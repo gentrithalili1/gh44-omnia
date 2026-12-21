@@ -21,7 +21,6 @@
  *   | { kind: "working", id: string, state: "working" | "quiet", text: string }} CleanBlock
  * @typedef {"plain" | "strong" | "em" | "code" | "link" | "image"} RunStyle
  * @typedef {{ text: string, style: RunStyle, href?: string, n?: number }} Run An image run is a prompt's [Image #n] chip.
- * @typedef {{ kind: "p", lines: Run[][] } | { kind: "list", items: Run[][] } | { kind: "code", lines: string[] }} ReplyPart
  */
 /** @typedef {{ n: number, file: string }} PromptImage A pasted image of a prompt: its [Image #n] and its file. */
 
@@ -340,60 +339,63 @@ export const getThumbSize = ({ width, height }) => {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 };
 
-const FENCE = /^\s*```/;
-const LIST_ITEM = /^\s*[-*] /;
-const HEADING = /^#{1,6}\s+/;
+const FENCE = /^\s*(```|~~~)/;
+// In a reply line: a markdown link or <autolink> (kept), a code span (a link when it holds only a web
+// address), or a bare web address.
+const REPLY_INLINE = /\[[^\]\n]+\]\([^)\s]+\)|<[^>\s]+>|`([^`]+)`|(^|[^\w/.:@-])((?:https?:\/\/|(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d)[^\s<>"'`]*)/g;
+// Markdown's punctuation, escaped in text that is not markdown (a prompt is what you typed).
+const MARKDOWN_PUNCT = /[\\`*_{}[\]<>()#+\-.!|~&]/g;
+// A markdown line break: a source line break stays one, as Claude Code's terminal shows it.
+const HARD_BREAK = "  ";
 
-// A reply as the comp's markdown draws it (session.js markdown): paragraphs split by blank lines,
-// a run of `- ` lines as a list, code fences kept line by line, headings as strong lines.
-/** @param {string} text @returns {ReplyPart[]} */
-export const getReplyParts = (text) => {
-  /** @type {ReplyPart[]} */
-  const parts = [];
-  /** @type {ReplyPart | null} */
-  let open = null;
-  const close = () => {
-    if (open) parts.push(open);
-    open = null;
-  };
+/** @param {{ text: string, href: string }} link */
+const toMarkdownLink = ({ text, href }) => `[${escapeMarkdown(text)}](${href})`;
+
+// Text that is not markdown, as markdown that shows it as is: punctuation escaped, leading spaces
+// kept (four would start a code block), an empty line as one space.
+/** @param {string} text */
+export const escapeMarkdown = (text) => {
+  const escaped = text.replace(MARKDOWN_PUNCT, "\\$&");
+  const lead = escaped.length - escaped.trimStart().length;
+  return "\u00A0".repeat(lead) + escaped.slice(lead) || "\u00A0";
+};
+
+// A reply as the markdown Clean's selectable text view draws (round 8): each source line break kept,
+// a bare web address (https://…, localhost:4444) or a code span that holds only one as a link, code
+// fences untouched.
+/** @param {string} text */
+export const getReplyMarkdown = (text) => {
   let isFence = false;
-  for (const line of text.replace(/\r/g, "").split("\n")) {
+  return text.replace(/\r/g, "").split("\n").map((line) => {
     if (FENCE.test(line)) {
-      if (isFence) {
-        isFence = false;
-        close();
-      } else {
-        close();
-        isFence = true;
-        open = { kind: "code", lines: [] };
-      }
-      continue;
+      isFence = !isFence;
+      return line;
     }
-    if (isFence && open?.kind === "code") {
-      open.lines.push(line);
-      continue;
-    }
-    if (!line.trim()) {
-      close();
-      continue;
-    }
-    if (LIST_ITEM.test(line)) {
-      if (open?.kind !== "list") {
-        close();
-        open = { kind: "list", items: [] };
-      }
-      open.items.push(getInlineRuns(line.replace(LIST_ITEM, "")));
-      continue;
-    }
-    if (open?.kind !== "p") {
-      close();
-      open = { kind: "p", lines: [] };
-    }
-    const heading = HEADING.test(line);
-    open.lines.push(heading ? [{ text: line.replace(HEADING, ""), style: "strong" }] : getInlineRuns(line));
-  }
-  close();
-  return parts;
+    if (isFence || !line.trim()) return line;
+    const linked = line.replace(REPLY_INLINE, (m, code, before, address) => {
+      if (code !== undefined) return WEB_ADDRESS.test(code) ? toMarkdownLink({ text: code, href: getAddressLink(code).href }) : m;
+      if (address === undefined) return m;
+      const link = getAddressLink(address);
+      return `${before}${toMarkdownLink(link)}${link.rest}`;
+    });
+    return `${linked}${HARD_BREAK}`;
+  }).join("\n");
+};
+
+// A prompt's line (its runs, no image chip) as markdown: its words as typed, its addresses as links.
+/** @param {Run[]} runs */
+export const getPromptMarkdown = (runs) => {
+  const text = runs.map((r) => (r.style === "link" && r.href ? toMarkdownLink({ text: r.text, href: r.href }) : escapeMarkdown(r.text))).join("");
+  return text || "\u00A0";
+};
+
+// A link's words in markdown this file made: what a click on `url` names (its address when not found).
+/** @param {{ markdown: string, url: string }} params */
+export const getMarkdownLinkText = ({ markdown, url }) => {
+  const end = markdown.indexOf(`](${url})`);
+  const start = end < 0 ? -1 : markdown.lastIndexOf("[", end);
+  if (start < 0) return url;
+  return markdown.slice(start + 1, end).replace(/\\(.)/g, "$1");
 };
 
 // Runs as words for a wrapping row: each word keeps its style (a link's words their href) and

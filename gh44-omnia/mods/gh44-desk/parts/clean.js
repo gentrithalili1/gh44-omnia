@@ -23,15 +23,18 @@
 // chips in its words and as thumbnails under them (their paths and the "open it with Read" line
 // left out); a click on either, or on an image chip in the input, opens the full-window viewer
 // (parts/imageView.js). Web addresses in prompts and replies (https://…, localhost:4444) open in
-// the browser.
+// the browser. A message's words are selectable (a drag selects, ⌘C copies) and its copy button at
+// its right, shown while the pointer is on it, copies it whole.
 import { div, image } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
 import { props, checking } from "herdr";
 import { glyph } from "../ui/glyphs.js";
 import { hoverLayer, trackHover, isHovered, iconButton } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { getCleanAsk, getDigitAnswer, getInputPlaceholder, getSessionLabel, getDemoAsk, getAnswerSteps } from "../model/permission.js";
-import { getCleanBlocks, getReplyParts, getRunWords, getPromptRuns, getThumbSize, getMemberMode, MODE, THUMB } from "../model/clean.js";
+import {
+  getCleanBlocks, getReplyMarkdown, getPromptMarkdown, getMarkdownLinkText, getRunWords, getPromptRuns, getThumbSize, getMemberMode, MODE, THUMB,
+} from "../model/clean.js";
 import { getMember } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
 import { getWaitText } from "../model/states.js";
@@ -79,6 +82,10 @@ const LINE_HEIGHT = 1.6;
 const CH = TEXT * 0.6;
 const MARK_W = 2 * CH;
 const READ_W = 108 * CH;
+// A message's copy button (24px) is taller than a line of text: it reaches this far past the line.
+const COPY_NUDGE = 2;
+// The copy button shows its check this long after a click.
+const COPIED_MS = 1_500;
 // The prompt band's lavender bar (clean.css: inset 2px 0 0 var(--o-action)).
 const BAR_W = 2;
 // A live member's transcript is read again this often while it works (03 §2.4).
@@ -218,6 +225,8 @@ const COPY = {
   promptImagesFrom: (label) => `Your prompt to ${label}`,
   /** @param {string} label */
   inputImagesFrom: (label) => `In your message to ${label}, not sent yet`,
+  copyMessage: "Copy message",
+  copied: "Copied",
 };
 // A thumbnail's number tag: 11px mono on the island, its corner inset.
 const THUMB_TAG_INSET = 4;
@@ -405,26 +414,38 @@ const inline = ({ ui, runs, id, onImage = null }) => {
   }));
 };
 
-/** @param {{ ui: Ui, text: string, id: string }} params */
-const replyBody = ({ ui, text, id }) => {
+// Words as a selectable text view (round 8: a drag selects, ⌘C copies), its links as handleLink's.
+/** @param {{ id: string, markdown: string }} params */
+const textView = ({ id, markdown }) => div().w_full().min_w(0).child(TextView.markdown(id, markdown).selectable(true).raw_html(false)
+  .on_link_click((/** @type {string} */ url, /** @type {any} */ cx) => handleLink({ href: url, text: getMarkdownLinkText({ markdown, url }), cx })));
+
+/** @param {{ text: string, id: string }} params */
+const replyBody = ({ text, id }) => div().flex_1().min_w(0).child(textView({ id: `${id}-tv`, markdown: getReplyMarkdown(text) }));
+
+// A message's copy button at its right (round 8): there while the pointer is on the message (its
+// slot keeps the room otherwise); a click copies the message's text and shows a check for a moment.
+/** @param {{ view: any, ui: Ui, key: string, text: string }} params */
+const copyButton = ({ view, ui, key, text }) => {
   const { tokens, c } = ui;
-  const parts = getReplyParts(text);
-  return v_flex().flex_1().min_w(0).children(parts.map((part, i) => {
-    const pid = `${id}-${i}`;
-    const el = v_flex().w_full().min_w(0).when(i < parts.length - 1, (x) => x.mb(tokens.space.s4));
-    switch (part.kind) {
-      case "p":
-        return el.children(part.lines.map((runs, j) => inline({ ui, runs, id: `${pid}-${j}` })));
-      case "list":
-        // clean.css: each item on its own line behind a subtle "-".
-        return el.children(part.items.map((runs, j) => h_flex().w_full().items_start()
-          .child(div().flex_none().w(MARK_W).text_color(c.textSubtle).child("-"))
-          .child(div().flex_1().min_w(0).child(inline({ ui, runs, id: `${pid}-${j}` })))));
-      case "code":
-        return el.text_color(c.textCode).children(part.lines.map((line) => div().w_full().child(line || " ")));
-      default:
-        throw new Error(`unknown reply part: ${/** @type {any} */ (part).kind}`);
-    }
+  const slot = div().flex_none().w(tokens.size.ctlHSm);
+  const isCopied = view.clean.copied?.key === key;
+  if (text === "" || (!isCopied && view.clean.hoverBlock !== key)) return slot;
+  return slot.my(-COPY_NUDGE).child(iconButton({
+    id: `cl-copy-${key}`, ui, iconName: isCopied ? "check" : "copy", size: "sm", tooltip: isCopied ? COPY.copied : COPY.copyMessage,
+    ariaLabel: COPY.copyMessage, idleColor: isCopied ? c.done : null,
+    onClick: (/** @type {any} */ cx) => {
+      cx.stop_propagation();
+      cx.write_to_clipboard(text);
+      const copied = { key, at: Date.now() };
+      view.clean.copied = copied;
+      cx.notify();
+      cx.spawn(async (/** @type {any} */ acx) => {
+        await acx.sleep(COPIED_MS);
+        if (view.clean.copied !== copied) return;
+        view.clean.copied = null;
+        acx.notify();
+      });
+    },
   }));
 };
 
@@ -493,8 +514,8 @@ const skillChip = ({ ui, name }) => div().flex_none().px(ui.tokens.space.s2).rou
 // A sub agent's report as its reply (round 7 item 15): a card with the state's bar, its glyph, its
 // name as its pane title (`1 · joke-1`, a link that focuses it) and state, then the result as
 // markdown.
-/** @param {{ ui: Ui, block: Extract<CleanBlock, { kind: "report" }> }} params */
-const reportCard = ({ ui, block }) => {
+/** @param {{ ui: Ui, block: Extract<CleanBlock, { kind: "report" }>, copy: any }} params */
+const reportCard = ({ ui, block, copy }) => {
   const { tokens, c } = ui;
   const id = `cl-${block.id}`;
   const nameId = `${id}-name`;
@@ -514,15 +535,16 @@ const reportCard = ({ ui, block }) => {
         .child(block.label), { ui, id: nameId }))
       .child(div().flex_none().text_color(c.textMuted).child(block.word))
       .child(div().flex_1())
-      .child(div().flex_none().text_size(KEY_TEXT).text_color(c.textSubtle).child(COPY.subAgent)))
+      .child(div().flex_none().text_size(KEY_TEXT).text_color(c.textSubtle).child(COPY.subAgent))
+      .child(copy))
     .when(block.result !== "", (x) => x.child(div().w_full().min_w(0).mt(tokens.space.s3).pl(MARK_W + CH)
-      .child(replyBody({ ui, text: block.result, id: `${id}-b` })))));
+      .child(replyBody({ text: block.result, id: `${id}-b` })))));
 };
 
 // Text Omnia or another agent typed in (the lead brief, an agent's message), not you: one line,
 // ◆ and its title, the first words dimmed after it; a click opens the whole text under it.
-/** @param {{ view: any, ui: Ui, block: Extract<CleanBlock, { kind: "note" }>, memberId: string }} params */
-const noteView = ({ view, ui, block, memberId }) => {
+/** @param {{ view: any, ui: Ui, block: Extract<CleanBlock, { kind: "note" }>, memberId: string, copy: any }} params */
+const noteView = ({ view, ui, block, memberId, copy }) => {
   const { tokens, c } = ui;
   const id = `cl-${block.id}`;
   const key = `${memberId}:${block.id}:${block.text.length}`;
@@ -534,7 +556,8 @@ const noteView = ({ view, ui, block, memberId }) => {
     .child(div().flex_none().w(MARK_W).text_color(c.action).child("◆"))
     .child(div().flex_none().font_weight(600).child(title))
     .child(div().flex_none().text_color(c.textSubtle).child(isOpen ? "▾" : "▸"))
-    .when(!isOpen, (x) => x.child(div().flex_1().min_w(0).truncate().text_color(c.textSubtle).child(preview)))
+    .child(div().flex_1().min_w(0).truncate().text_color(c.textSubtle).child(isOpen ? "" : preview))
+    .child(copy)
     .tooltip(isOpen ? COPY.hideNote : COPY.showNote)
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
       if (isOpen) view.clean.openNotes.delete(key);
@@ -544,11 +567,12 @@ const noteView = ({ view, ui, block, memberId }) => {
   return v_flex().w_full().min_w(0).mb(tokens.space.s5).pl(tokens.space.s4)
     .child(line)
     .when(isOpen, (x) => x.child(div().w_full().min_w(0).mt(tokens.space.s3).pl(MARK_W + CH).text_color(c.textMuted)
-      .child(replyBody({ ui, text: block.text, id: `${id}-b` }))));
+      .child(replyBody({ text: block.text, id: `${id}-b` }))));
 };
 
-/** @param {{ view: any, ui: Ui, block: CleanBlock, isFirst: boolean, memberId: string }} params */
-const blockView = ({ view, ui, block, isFirst, memberId }) => {
+// copy: the message's copy button (copyButton), at the right of its first line.
+/** @param {{ view: any, ui: Ui, block: CleanBlock, isFirst: boolean, memberId: string, copy: any }} params */
+const blockView = ({ view, ui, block, isFirst, memberId, copy }) => {
   const { tokens, c } = ui;
   switch (block.kind) {
     case "prompt": {
@@ -565,7 +589,8 @@ const blockView = ({ view, ui, block, isFirst, memberId }) => {
       };
       const words = (/** @type {string} */ text, /** @type {string} */ wid) => {
         const runs = getPromptRuns(text);
-        if (runs.every((r) => r.style === "plain")) return div().w_full().min_w(0).child(text || " ");
+        // Words and addresses are selectable text; a line with an image chip keeps its pieces.
+        if (!runs.some((r) => r.style === "image")) return textView({ id: wid, markdown: getPromptMarkdown(runs) });
         return inline({ ui, runs, id: wid, onImage: (n) => handleImage(n) });
       };
       const lines = block.lines.map((line, j) => {
@@ -582,23 +607,27 @@ const blockView = ({ view, ui, block, isFirst, memberId }) => {
         .bg(c.prompt).font_weight(600).text_color(c.text)
         .child(div().absolute().left(0).top(0).bottom(0).w(BAR_W).bg(c.action))
         .child(div().flex_none().w(MARK_W).text_color(c.action).child("❯"))
-        .child(v_flex().flex_1().min_w(0).children(lines));
+        .child(v_flex().flex_1().min_w(0).children(lines))
+        .child(copy);
     }
     case "reply":
       // .tc-reply: the clay dot, then the markdown.
       return h_flex().id(`cl-${block.id}`).w_full().items_start().gap(CH).mb(tokens.space.s5).pl(tokens.space.s4)
         .child(div().flex_none().w(MARK_W).text_color(c.brand).child("●"))
-        .child(replyBody({ ui, text: block.text, id: `cl-${block.id}-b` }));
+        .child(replyBody({ text: block.text, id: `cl-${block.id}-b` }))
+        .child(copy);
     case "report":
-      return reportCard({ ui, block });
+      return reportCard({ ui, block, copy });
     case "note":
-      return noteView({ view, ui, block, memberId });
+      return noteView({ view, ui, block, memberId, copy });
     case "skill":
       // A skill the agent ran (its Skill tool call), as Claude Code marks it.
       return h_flex().id(`cl-${block.id}`).w_full().items_center().gap(CH).mb(tokens.space.s5).pl(tokens.space.s4).text_color(c.textSubtle)
         .child(div().flex_none().w(MARK_W).text_color(c.action).child("✦"))
         .child(div().flex_none().child(COPY.ranSkill))
-        .child(skillChip({ ui, name: `/${block.name}` }));
+        .child(skillChip({ ui, name: `/${block.name}` }))
+        .child(div().flex_1())
+        .child(copy);
     case "working":
       // .tc-working: the spinning glyph and "Working · 6m".
       return h_flex().id("cl-working").w_full().items_center().gap(CH).mt(tokens.space.s5).pl(tokens.space.s4).text_color(c.textSubtle)
@@ -1391,13 +1420,23 @@ export const render = ({ view, ui }) => {
   const blocks = getCleanBlocks({ entries, state: m.state, wait: getWaitText({ since: m.since, now: world.now }), showReports: isReportsOn(), labels });
   const cleanAsk = readCleanAsk({ view, m });
   /** @type {any[]} */
-  // A right-click on a message offers to copy it.
-  const children = blocks.map((block, i) => div().id(`cl-menu-${block.id}`).w_full().min_w(0)
-    .on_mouse_down("right", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-      cx.stop_propagation();
-      openCleanMenu({ m, text: getCleanBlockText(block) });
-    })
-    .child(blockView({ view, ui, block, isFirst: i === 0, memberId: m.id })));
+  // A right-click on a message offers to copy it; the pointer on it shows its copy button.
+  const children = blocks.map((block, i) => {
+    const key = `${m.id}:${block.id}`;
+    const text = getCleanBlockText(block);
+    return div().id(`cl-menu-${block.id}`).w_full().min_w(0)
+      .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
+        const next = isOn ? key : view.clean.hoverBlock === key ? null : view.clean.hoverBlock;
+        if (next === view.clean.hoverBlock) return;
+        view.clean.hoverBlock = next;
+        cx.notify();
+      })
+      .on_mouse_down("right", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+        cx.stop_propagation();
+        openCleanMenu({ m, text });
+      })
+      .child(blockView({ view, ui, block, isFirst: i === 0, memberId: m.id, copy: copyButton({ view, ui, key, text }) }));
+  });
   if (isLive && !read) children.unshift(note({ ui, text: `Reading the transcript of ${m.label}…` }));
   else if (isLive && read?.path === null) children.unshift(note({ ui, text: `No transcript of ${m.label} on this machine. ⌘\\ shows its terminal.` }));
   if (cleanAsk) children.push(waitMarker({ ui, m }));
@@ -1437,6 +1476,8 @@ export const init = ({ view, cx }) => {
     openNotes: new Set(),
     // Prompt image files asked for (io/imageView.js loadCleanImage), so each is read once.
     imageWaits: new Set(),
+    // The message under the pointer (`<member>:<block id>`), and the one just copied with its copy button.
+    hoverBlock: null, copied: null,
   };
   if (checking()) return;
   // ScrollHandles are made in init (gpui-base).

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  getTranscriptEntries, getCleanBlocks, getWorkingLine, parseChildReport, getInlineRuns, getReplyParts, getRunWords,
+  getTranscriptEntries, getCleanBlocks, getWorkingLine, parseChildReport, getInlineRuns, getReplyMarkdown, getPromptMarkdown, getPromptRuns, escapeMarkdown, getMarkdownLinkText, getRunWords,
   getTranscriptStep, getModeToggle, getMemberMode, MAX_BLOCKS,
 } from "../gh44-omnia/mods/gh44-desk/model/clean.js";
 import { DEMO_SHARED } from "../gh44-omnia/mods/gh44-desk/model/demoData.js";
@@ -101,13 +101,28 @@ test("inline runs: strong, em and code, code inside strong stays code", () => {
   assert.deepEqual(getInlineRuns("a * b * c"), [{ text: "a * b * c", style: "plain" }]);
 });
 
-test("reply parts: paragraphs, lists, fences and headings", () => {
-  const parts = getReplyParts("## Plan\nFirst line\nsecond\n\n- one\n- `two`\n\n```js\nconst a = 1;\n\nb();\n```\nafter");
-  assert.deepEqual(parts.map((p) => p.kind), ["p", "list", "code", "p"]);
-  assert.deepEqual(parts[0].kind === "p" && parts[0].lines[0], [{ text: "Plan", style: "strong" }]);
-  assert.equal(parts[0].kind === "p" && parts[0].lines.length, 3);
-  assert.deepEqual(parts[1].kind === "list" && parts[1].items[1], [{ text: "two", style: "code" }]);
-  assert.deepEqual(parts[2].kind === "code" && parts[2].lines, ["const a = 1;", "", "b();"]);
+test("reply markdown: line breaks kept, bare addresses and address code spans as links, fences untouched", () => {
+  const md = getReplyMarkdown("## Plan\nsee localhost:4444/x. or `https://a.b/c`, keep [x](https://y.z) and `npm i`\n\n```js\nconst a = \"localhost:3000\";\n```");
+  assert.deepEqual(md.split("\n"), [
+    "## Plan  ",
+    "see [localhost:4444/x](http://localhost:4444/x). or [https://a\\.b/c](https://a.b/c), keep [x](https://y.z) and `npm i`  ",
+    "",
+    "```js",
+    "const a = \"localhost:3000\";",
+    "```",
+  ]);
+});
+
+test("prompt markdown: what you typed shows as is, addresses as links", () => {
+  assert.equal(escapeMarkdown("    *hi* [a](b) #1 <div>"), "\u00A0\u00A0\u00A0\u00A0\\*hi\\* \\[a\\]\\(b\\) \\#1 \\<div\\>");
+  assert.equal(escapeMarkdown(""), "\u00A0");
+  assert.equal(getPromptMarkdown(getPromptRuns("open localhost:4444, ok_1")), "open [localhost:4444](http://localhost:4444), ok\\_1");
+});
+
+test("markdown link text: the words a clicked link names, its address when not found", () => {
+  const markdown = "ask [1 · joke\\-1](http://omnia.localhost/agent/t267) now";
+  assert.equal(getMarkdownLinkText({ markdown, url: "http://omnia.localhost/agent/t267" }), "1 · joke-1");
+  assert.equal(getMarkdownLinkText({ markdown, url: "https://x.y" }), "https://x.y");
 });
 
 test("run words: words keep style and the space after them", () => {

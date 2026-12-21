@@ -23,7 +23,7 @@ import { props, closeOverlay, exec, spaces, checking, home, pickFolder } from "h
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
-  getStartProblem, getPickerQuery, getLinkMatches,
+  getStartProblem, getSuggestedWorktree, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
   getHandoff, getOpeningPrompt,
@@ -208,7 +208,8 @@ const KEYS = [
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
- *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, problem: "branch" | null,
+ *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
+ *   problem: "branch" | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
@@ -244,7 +245,7 @@ export const init = ({ view, cx }) => {
   const nw = {
     input, overlay: props()?.overlay ?? null,
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text" && s !== "name"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, problem: null, isBranchFocused: false,
+    stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
     draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
@@ -279,8 +280,11 @@ export const init = ({ view, cx }) => {
     cx.notify();
   });
   branch.on("change", (_e, cx) => {
+    const value = branch.value();
+    // Typing your own stops the field following the prompt's ticket; clearing it follows again.
+    nw.isBranchEdited = value !== "" && value !== nw.branchSuggested;
     // A typed branch clears "Name the new worktree's branch".
-    if (nw.problem === "branch" && branch.value().trim()) nw.problem = null;
+    if (nw.problem === "branch" && value.trim()) nw.problem = null;
     nw.draftAt = Date.now();
     cx.timer.after(DRAFT_PAUSE_MS, () => {
       if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
@@ -312,6 +316,7 @@ export const init = ({ view, cx }) => {
     nw.isBranchFocused = false;
     cx.notify();
   });
+  followTicket(nw);
   input.focus();
   const len = input.value().length;
   input.set_selected_range({ start: len, end: len });
@@ -492,6 +497,7 @@ const loadPrompt = ({ nw, draft }) => {
     writeStore({ name: "nw", value: draft.choice });
     writeStore({ name: "nwLead", value: draft.lead });
   }
+  followTicket(nw);
   nw.draftId = draft?.id ?? null;
   nw.opened = draft ? getDraftPrompt(draft) : EMPTY_PROMPT;
   nw.problem = null;
@@ -619,12 +625,31 @@ const handleChange = ({ view, cx }) => {
     nw.pickIndex = 0;
   }
   if (query) loadPickerSource({ view, trigger: query.trigger, cx });
+  syncBranch(nw);
   nw.draftAt = Date.now();
   cx.timer.after(DRAFT_PAUSE_MS, () => {
     if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
     keepOpenDraft(nw);
   });
   cx.notify();
+};
+
+// The branch field follows the prompt's ticket until you type in it (the New agent box's syncBranch).
+/** @param {NwState} nw */
+const syncBranch = (nw) => {
+  const suggested = getSuggestedWorktree({ text: nw.input.value(), isChild: readWhere(nw).isChild });
+  if (nw.isBranchEdited || suggested === nw.branchSuggested) return;
+  nw.branchSuggested = suggested;
+  nw.branch.set_value(suggested);
+};
+
+// A prompt put in the field (opened, a draft): its branch counts as typed unless it is its ticket's.
+/** @param {NwState} nw */
+const followTicket = (nw) => {
+  const value = nw.branch.value();
+  nw.branchSuggested = getSuggestedWorktree({ text: nw.input.value(), isChild: readWhere(nw).isChild });
+  nw.isBranchEdited = value !== "" && value !== nw.branchSuggested;
+  syncBranch(nw);
 };
 
 /** @param {NwState} nw */
@@ -1064,6 +1089,8 @@ const writeChoice = ({ key, value, nw }) => {
       const leadSpace = lead ? getMember({ world, id: lead })?.space ?? null : null;
       if (lead) writeStore({ name: "nwLead", value: lead });
       writeStore({ name: "nw", value: leadSpace ? { ...pickSpace({ world, choice, space: leadSpace }), type } : { ...choice, type } });
+      // Under a lead the ticket's branch is lowercase (omnia-child's name for it).
+      syncBranch(nw);
       return;
     }
     case "checkout":
@@ -1271,9 +1298,9 @@ const plusMenu = ({ view, ui }) => {
   }
   const isDocs = nw.plusMode === "docs";
   const input = isDocs
-    ? h_flex().h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focusLine)
+    ? h_flex().h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focus)
       .child(div().flex_1().min_w(0).key_context(PLUS_FIELD_CONTEXT).child(Input.new(nw.docs).w_full().text_size(tokens.type.sm).text_color(c.text)))
-    : div().h(NOTE_H).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focusLine)
+    : div().h(NOTE_H).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focus)
       .child(div().size_full().key_context(PLUS_NOTE_CONTEXT).child(Textarea.new(nw.note).size_full().text_size(tokens.type.sm).text_color(c.text)));
   return popup.content(v_flex().id("nw-plus-field").mt(tokens.space.s2).w(PLUS_W).p(tokens.space.s2).gap(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
@@ -1318,8 +1345,8 @@ const bar = ({ view, ui }) => {
     }));
 };
 
-// A new worktree's checkout: its branch typed in place (the New agent box's checkout part), required
-// and never guessed, and the chevron that opens the checkout menu.
+// A new worktree's checkout: its branch typed in place (the New agent box's checkout part), filled
+// from a ticket in the prompt, else required, and the chevron that opens the checkout menu.
 /** @param {{ view: any, ui: Ui, groups: NwGroup[] }} params */
 const branchChildren = ({ view, ui, groups }) => {
   const { tokens, c } = ui;
@@ -1396,7 +1423,7 @@ const body = ({ view, ui, list }) => {
     .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
     .when(!isFull, (/** @type {any} */ el) => el.h(TEXT_H));
   if (!nw) {
-    return box.child(div().text_size(tokens.type.md).text_color(c.textMuted).child(NEW_WORK_COPY.placeholder));
+    return box.child(div().text_size(tokens.type.md).text_color(c.textSubtle).child(NEW_WORK_COPY.placeholder));
   }
   box.on_drop((/** @type {{ paths: string[] }} */ { paths }, /** @type {any} */ cx) => handleDrop({ view, paths, cx }));
   /** @param {number} step @param {any} cx */
@@ -1408,7 +1435,7 @@ const body = ({ view, ui, list }) => {
   const textarea = Textarea.new(nw.input).size_full().text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.text)
     .token((/** @type {any} */ ctx) => tokenChip({ ui, ctx, state: readChipState({ nw, ctx }) }))
     .on_token_click((/** @type {any} */ e, /** @type {any} */ cx) => handleTokenClick({ view, token: e.token, cx }));
-  const placeholder = div().absolute().top(tokens.space.s4).left(tokens.space.s5).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textMuted)
+  const placeholder = div().absolute().top(tokens.space.s4).left(tokens.space.s5).text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`).text_color(c.textSubtle)
     .child(NEW_WORK_COPY.placeholder);
   if (nw.input.value() === "") box.child(placeholder);
   if (list) {
@@ -1639,7 +1666,7 @@ export const render = ({ view, ui }) => {
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
-      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focusLine : c.hairline)
+      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focus : c.hairline)
         .child(nameRow({ view, ui }))
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))

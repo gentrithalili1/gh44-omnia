@@ -13,7 +13,7 @@
 // instructions, the repo's recent tokens), pasted images (each a file, named by path in the prompt:
 // lib/agents/handover.js), and pinned repos in [where] (hub/new-agent.json, shared with the box).
 import {
-  getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getRepoGroups, getRepoFolder,
+  getQuickName, getWorkPromptArgs, getStartPlan as getRepoStartPlan, getChildArgs, getSuggestedBranch, getRepoGroups, getRepoFolder,
   AUTO_REPO, MAIN_CHECKOUT, NEW_WORKTREE, toWorktreeValue, readWorktreeValue,
 } from "../lib/agents/newAgent.js";
 import { getLeadPrompt } from "../lib/agents/leads.js";
@@ -463,8 +463,13 @@ export const getHcName = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "
 /** @param {string} typed */
 export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").replace(/-{2,}/g, "-").replace(/^[-/.]+|[-/.]+$/g, "");
 
-// Why Start cannot go yet: no words, or a new worktree on this computer with no branch typed (a
-// branch is never guessed from the prompt). null: it can start.
+// The branch a new worktree's field fills in until you type in it: a ticket's ID in the prompt (as
+// the New agent box does; lowercase under a lead, as omnia-child names it); "" for none.
+/** @param {{ text: string, isChild: boolean }} params */
+export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
+
+// Why Start cannot go yet: no words, or a new worktree on this computer with no branch (typed, or
+// a ticket's; never guessed from other words or a PR link). null: it can start.
 /** @param {{ text: string, checkout: string, branch: string, isLocal: boolean }} params @returns {"empty" | "branch" | null} */
 export const getStartProblem = ({ text, checkout, branch, isLocal }) => {
   if (!text.trim()) return "empty";

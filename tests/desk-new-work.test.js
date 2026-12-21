@@ -6,7 +6,7 @@ import {
   findStarted, getPickerQuery, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
-  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getLinkMatches,
+  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getSuggestedWorktree, getLinkMatches,
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
@@ -259,12 +259,22 @@ test("a machine pick keeps a space there, else a new space; this computer keeps 
   assert.deepEqual(pickMachine({ world, choice: { ...choice, space: "sp3", machine: "mini" }, machine: "mini" }).space, "sp3");
 });
 
+test("a new worktree's branch fills from a ticket in the prompt (lowercase under a lead), else none", () => {
+  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448 created by", isChild: false }), "THU-5448");
+  assert.equal(getSuggestedWorktree({ text: "https://linear.app/join/issue/thu-77/show-creator", isChild: false }), "THU-77");
+  assert.equal(getSuggestedWorktree({ text: "Fix THU-5448", isChild: true }), "thu-5448");
+  // Plain words, a PR link or lowercase prose name no branch.
+  assert.equal(getSuggestedWorktree({ text: "Fix the login", isChild: false }), "");
+  assert.equal(getSuggestedWorktree({ text: "Fix https://github.com/o/web/pull/51", isChild: false }), "");
+  assert.equal(getSuggestedWorktree({ text: "covid-19 dashboard", isChild: false }), "");
+});
+
 test("a new worktree's branch is typed and cleaned, never guessed: Start waits for it", () => {
   assert.equal(cleanBranch("  my new feature!! "), "my-new-feature");
   assert.equal(cleanBranch("feat/THU-12 fix"), "feat/THU-12-fix");
   assert.equal(cleanBranch("/-x-/"), "x");
   const start = (extra) => getStartProblem({ text: "Fix THU-5448 https://github.com/o/web/pull/51", checkout: "new", branch: "", isLocal: true, ...extra });
-  // A ticket or PR in the prompt names no branch.
+  // The field is what counts: an empty one waits, whatever the prompt says.
   assert.equal(start({}), "branch");
   assert.equal(start({ branch: " !! " }), "branch");
   assert.equal(start({ branch: "fix login" }), null);

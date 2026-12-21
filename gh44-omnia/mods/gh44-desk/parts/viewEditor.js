@@ -407,7 +407,7 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
     return chip
       .child(div().flex_none().px(tokens.space.s2).text_color(c.textMuted).whitespace_nowrap().child(VIEW_COPY.nameContains))
       .child(div().id(`${id}-in`).flex_none().w(RULE_FIELD_W).h(RULE_H).px(tokens.space.s2).flex().items_center().rounded(radius).bg(c.island).border(1)
-        .border_color(stateOf(view)?.focusKey === key ? c.focusLine : c.hairline).accessibility_label(VIEW_COPY.nameContainsLabel)
+        .border_color(stateOf(view)?.focusKey === key ? c.focus : c.hairline).accessibility_label(VIEW_COPY.nameContainsLabel)
         .child(input ? Input.new(input).flex_1().min_w(0).text_size(tokens.type.xs).text_color(value ? c.text : c.textMuted) : div().child(value)))
       .child(close);
   }

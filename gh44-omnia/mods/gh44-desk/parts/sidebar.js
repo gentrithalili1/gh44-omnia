@@ -24,8 +24,7 @@ import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark } from "../ui/crew.js";
-import { fadeIn } from "../ui/motion.js";
-import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot } from "../ui/kit.js";
+import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, fieldLines } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
@@ -470,7 +469,7 @@ const renameField = ({ ctx, id, label }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   return div().id(`rename-${id}`).flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(RENAME_PAD_X)
-    .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
+    .rounded(tokens.radius.sm).border(1).border_color(c.focus).bg(c.island)
     .key_context(RENAME_CONTEXT)
     .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
@@ -530,7 +529,7 @@ const viewNameField = ({ ctx }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   return div().id("view-name").flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(tokens.space.s3)
-    .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
+    .rounded(tokens.radius.sm).border(1).border_color(c.focus).bg(c.island)
     .key_context(VIEW_NAME_CONTEXT)
     .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
@@ -780,8 +779,7 @@ const searchBox = ({ ctx, search, world }) => {
     .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
       .accessibility_label(SEARCH_COPY.filterLabel));
   const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(c.hairline).cursor_text()
-    .child(fadeIn(div().id(`${id}-hover`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.border), { isIn: isHover && !isFocused, motion: ui.motion }))
-    .child(fadeIn(div().id(`${id}-focus`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(c.focusLine), { isIn: isFocused, motion: ui.motion }))
+    .children(fieldLines({ id, ui, radius, isHover, isFocused }))
     .child(h_flex().relative().w_full().min_h(tokens.size.ctlH - 2).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1)
       .pl(tokens.space.s4).pr(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
       .child(div().flex_none().mr(tokens.space.s2).flex().items_center().child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))

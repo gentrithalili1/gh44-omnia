@@ -60,7 +60,7 @@ const startedAgent = (tools) => {
 };
 
 // Round 6: a repo of the repos folder with no open space, a ticket in the task: the new worktree's
-// branch field stays empty (a ticket names no branch).
+// branch field holds the ticket.
 /** @param {SceneTools} tools */
 const newWorkRepo = (tools) => {
   base(tools);

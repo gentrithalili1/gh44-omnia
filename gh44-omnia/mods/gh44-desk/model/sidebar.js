@@ -19,6 +19,7 @@ import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./v
 import { withTreeGuides } from "./treeGuides.js";
 
 const SPACE_LABEL = "herdr.space";
+const TAB_LABEL = "herdr.tab";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
 const STATUS_GROUPS = [
   { key: "needs", name: "Needs you" },
@@ -167,10 +168,15 @@ const SERVICE_NAMES = ["gh44-oncall"];
  * @returns {DeskTerminal[]}
  */
 export const getDeskTerminals = ({ terminals, panes = [], spaces }) => {
-  const plain = terminals.filter((t) => (t.state ?? "live") === "live" && !isAgentTerminal(t) && !SERVICE_NAMES.includes(t.name));
   const spaceById = new Map(spaces.map((s) => [s.id, s]));
   const paned = new Map(getTerminalRows({ panes, spaces: spaces.map((s) => ({ ...s, machine: s.machine ?? null, tabs: s.tabs ?? [] })) })
     .map((r) => [r.terminal, r]));
+  const tabIds = new Set(spaces.flatMap((s) => (s.tabs ?? []).map((tab) => tab.id)));
+  // Closing a terminal's tab takes its pane at once; its shell ends a moment later. Until then it
+  // has no pane and its tab is gone: it is closed already, never a row named by its command line.
+  /** @param {any} t */
+  const isClosing = (t) => !paned.has(t.address) && Boolean(t.labels?.[TAB_LABEL]) && !tabIds.has(t.labels[TAB_LABEL]);
+  const plain = terminals.filter((t) => (t.state ?? "live") === "live" && !isAgentTerminal(t) && !SERVICE_NAMES.includes(t.name) && !isClosing(t));
   const out = plain.map((t) => {
     const row = paned.get(t.address);
     const labelSpace = t.labels?.[SPACE_LABEL] ?? null;
@@ -178,7 +184,7 @@ export const getDeskTerminals = ({ terminals, panes = [], spaces }) => {
     const argv = Array.isArray(t.argv) ? t.argv.join(" ") : "";
     return {
       id: t.address,
-      name: row?.title || t.name || argv || t.address,
+      name: row?.title || t.name || t.title || argv || t.address,
       cmd: argv || row?.title || "",
       space,
       machine: space ? spaceById.get(space)?.machine ?? null : null,

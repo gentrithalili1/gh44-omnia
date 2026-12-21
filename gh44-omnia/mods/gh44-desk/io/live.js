@@ -12,6 +12,8 @@ import { withDemoViews } from "../model/views.js";
 import { withDemoDrop } from "../model/drop.js";
 import { DEMO_B } from "../model/demo.js";
 import { readStore } from "./shared.js";
+import { readUnseen } from "./seen.js";
+import { withSeenDone } from "../model/unseen.js";
 import { timeCall } from "./perf.js";
 import { keepForRun } from "./runCache.js";
 
@@ -69,8 +71,12 @@ const buildInput = () => {
 // reads it many times, and rebuilding it each time ran past check's time budget (slice 2.8).
 /** @type {import("../model/world.js").DeskWorld | null} */
 let checkWorld = null;
-export const readWorld = () => {
-  if (!checking()) return keepForRun("world", () => timeCall("world.build", () => getDeskWorld(readInput())));
+// The world as hc reports it, done for good: io/seen.js reads its agents' turns from it.
+export const readRawWorld = () => {
+  if (!checking()) return keepForRun("rawWorld", () => timeCall("world.build", () => getDeskWorld(readInput())));
   checkWorld ??= getDeskWorld(readInput());
   return checkWorld;
 };
+
+// The world Desk draws: a done agent stays done only until it is seen (model/unseen.js withSeenDone).
+export const readWorld = () => (checking() ? readRawWorld() : keepForRun("world", () => withSeenDone({ world: readRawWorld(), unseen: readUnseen() })));

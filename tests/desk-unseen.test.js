@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isUnseen, getUnseen, markSeen, getSeenUpdate, getTurns, getSeenStageId } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
+import { isUnseen, getUnseen, markSeen, getSeenUpdate, getTurns, getSeenStageId, withSeenDone } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 
 test("unseen: the turn moved since it was last on the stage, and it is not on the stage now", () => {
   assert.equal(isUnseen({ turn: 3, seenAt: 2, isOnStage: false }), true);
@@ -57,4 +57,11 @@ test("the seen stage member: a team tab's focus, else its root; nothing under a 
   assert.equal(getSeenStageId({ tab: { kind: "team", root: "r", focus: "f", diff: { file: "x" } } }), null);
   assert.equal(getSeenStageId({ tab: { kind: "shell", term: "t9" } }), null);
   assert.equal(getSeenStageId({ tab: null }), null);
+});
+
+test("done lasts only until seen: a seen done agent reads as idle, an unseen one stays done, others keep their state", () => {
+  const world = { spaces: [], now: 0, members: [{ id: "a", state: "done" }, { id: "b", state: "done" }, { id: "c", state: "needs" }] };
+  const out = withSeenDone({ world, unseen: new Set(["b"]) });
+  assert.deepEqual(out.members.map((m) => [m.id, m.state]), [["a", "idle"], ["b", "done"], ["c", "needs"]]);
+  assert.equal(withSeenDone({ world: out, unseen: new Set(["b"]) }), out);
 });

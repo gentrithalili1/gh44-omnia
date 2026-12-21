@@ -5,7 +5,7 @@ import { getTurns, getUnseen, getSeenUpdate, getSeenStageId, markSeen } from "..
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSeen } from "../model/demo.js";
 import { readStore, writeStore } from "./shared.js";
-import { readInput, readWorld, isDemo } from "./live.js";
+import { readInput, readRawWorld, isDemo } from "./live.js";
 import { keepForRun } from "./runCache.js";
 
 const storeName = () => (isDemo() ? "seenDemo" : "seen");
@@ -19,7 +19,7 @@ const readSeen = () => {
 
 // Turns of the world's agents only: plain terminals never get a dot.
 const readTurns = () => {
-  const ids = new Set(readWorld().members.map((m) => m.id));
+  const ids = new Set(readRawWorld().members.map((m) => m.id));
   return getTurns({ terminals: readInput().terminals.filter((t) => ids.has(t.address)) });
 };
 

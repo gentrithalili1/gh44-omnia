@@ -229,6 +229,18 @@ test("terminals: paned ones take their tab's space and pane name, paneless ones 
   assert.equal(empty.find((r) => r.key === "empty-agents").text, "No agents yet.");
 });
 
+test("a terminal whose tab just closed is gone at once; a paneless one is named by its title before its command line", () => {
+  const spaces = [{ id: "s1", name: "web", machine: null, tabs: [{ id: "tab1", name: "main" }] }];
+  const terminals = [
+    // Its tab closed, its shell not ended yet: no /bin/zsh row on the way out.
+    { address: "t1", state: "live", argv: ["/bin/zsh", "-l"], labels: { "herdr.space": "s1", "herdr.tab": "gone-tab" }, program: { agent: false } },
+    // hc run --bg: no pane, its tab still open.
+    { address: "t2", state: "live", name: "server", argv: ["sh", "-c", "serve"], labels: { "herdr.space": "s1", "herdr.tab": "tab1" }, program: { agent: false } },
+    { address: "t3", state: "live", title: "pnpm dev", argv: ["/bin/zsh", "-l"], labels: { "herdr.space": "s1" }, program: { agent: false } },
+  ];
+  assert.deepEqual(getDeskTerminals({ terminals, panes: [], spaces }).map((t) => [t.id, t.name]), [["t2", "server"], ["t3", "pnpm dev"]]);
+});
+
 test("a shell tab makes its terminal row current", () => {
   const rows = demoTree({ tab: { id: "shell:t80", kind: "shell", term: "t80" } });
   assert.equal(rows.find((r) => r.key === "term-t80").isCurrent, true);

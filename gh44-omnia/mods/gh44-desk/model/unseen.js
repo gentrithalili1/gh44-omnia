@@ -58,3 +58,15 @@ export const getSeenUpdate = ({ seen, turns, stageId }) => {
 // (desk.js renderAll).
 /** @param {{ tab: { kind: string, focus?: string | null, root?: string | null, diff?: unknown } | null }} params @returns {string | null} */
 export const getSeenStageId = ({ tab }) => (tab?.kind === "team" && !tab.diff ? tab.focus ?? tab.root ?? null : null);
+
+/**
+ * Done only until seen, as gh44-omnia's rows (Herdr turns an agent's done into idle once you look):
+ * a done agent off the not-seen set reads as idle on every surface, so its check does not stay.
+ * @template {{ members: { id: string, state: string }[] }} W
+ * @param {{ world: W, unseen: ReadonlySet<string> }} params
+ * @returns {W}
+ */
+export const withSeenDone = ({ world, unseen }) => {
+  if (!world.members.some((m) => m.state === "done" && !unseen.has(m.id))) return world;
+  return { ...world, members: world.members.map((m) => (m.state === "done" && !unseen.has(m.id) ? { ...m, state: "idle" } : m)) };
+};

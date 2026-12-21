@@ -5,8 +5,10 @@
 # Clean / Terminal switch writes the same document itself (mods/gh44-desk/io/cleanPane.js, round 8).
 #   outline  the panes of these terminals (or their slots) get a
 #            1 px border in <color>, the ochre of a pane that waits on you; every other terminal or
-#            slot pane gets it unseen (transparent) in place of none, <color> or a --clear color, so
-#            an outline coming or going never resizes a pane. Writes only when something changes.
+#            slot pane gets the resting border (the theme's hover color, as the sidebar's right
+#            border) in place of none, the old unseen one, <color> or a --clear color, so an outline
+#            coming or going never resizes a pane. Both are rounded as Desk's islands. Writes only
+#            when something changes.
 # Each write is compare-and-set on the document's version and retries when Herdr writes between.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
@@ -14,7 +16,12 @@ source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 DOC=herdr-app
 TRIES=25 STEP=0.2
 OUTLINE_WIDTH=1
+# Every pane's frame at rest: a theme color, so it follows the appearance. Panes written before
+# carry the unseen one, which turns into it.
+OUTLINE_REST=hover
 OUTLINE_UNSEEN="#00000000"
+# Desk's island radius (model/tokens.js SIZE.islandRadius).
+OUTLINE_RADIUS=8
 
 core() {
   local reply
@@ -53,12 +60,12 @@ outline() {
   write_doc '.spaces[].tabs[].root |= walk(
       if type == "object" and .type? == "block" then
         ((.content.terminal? // (if .content.mod? == "gh44-desk" and .content.props.slot? == true then .content.props.member? else null end)) as $who
-        | if $who != null and ($terms | index($who)) != null then .border = {width: $width, color: $color}
-          elif $who != null and ((.border.color? // null) as $c | $c == null or ($clears + [$color] | index($c)) != null)
-            then .border = {width: $width, color: $unseen}
+        | if $who != null and ($terms | index($who)) != null then .border = {width: $width, color: $color} | .radius = $radius
+          elif $who != null and ((.border.color? // null) as $c | $c == null or ($clears + [$color, $unseen, $rest] | index($c)) != null)
+            then .border = {width: $width, color: $rest} | .radius = $radius
           else . end)
       else . end)' \
-    --arg color "$color" --arg unseen "$OUTLINE_UNSEEN" --argjson terms "$terms" --argjson width "$OUTLINE_WIDTH" \
+    --arg color "$color" --arg unseen "$OUTLINE_UNSEEN" --arg rest "$OUTLINE_REST" --argjson radius "$OUTLINE_RADIUS" --argjson terms "$terms" --argjson width "$OUTLINE_WIDTH" \
     --argjson clears "$(printf '%s\n' ${clears[@]+"${clears[@]}"} | jq -Rsc 'split("\n") | map(select(length > 0))')"
 }
 

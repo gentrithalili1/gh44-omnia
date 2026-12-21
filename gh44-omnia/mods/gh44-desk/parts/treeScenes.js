@@ -113,11 +113,28 @@ const treeRollup = (tools, { isWorktreeFolded = false } = {}) => {
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, ...(isWorktreeFolded ? { [`sp:${WORKTREE.id}`]: true } : {}) } });
 };
 
+// Folded with every agent idle, a group says nothing: the worktree's row has no ring at its end and
+// the quiet space's square no ring in it.
+/** @type {{ id: string, index: number, name: string, branch: string, machine: string | null }} */
+const QUIET_SPACE = { id: "demo-quiet", index: 6, name: "quiet", branch: "main", machine: null };
+/** @type {Record<string, unknown>} */
+const QUIET_AGENT = {
+  address: "t95", name: "Resting", parent: null, state: "live", status: "idle", report: null, status_ms: null, turn: 1, program: { agent: true },
+  labels: { "herdr.space": QUIET_SPACE.id, "omnia.role": "lead" }, newSpace: QUIET_SPACE,
+};
+/** @param {SceneTools} tools */
+const treeRollupIdle = (tools) => {
+  treeRollup(tools, { isWorktreeFolded: true });
+  tools.writeStore({ name: "nwDemo", value: [GRANDCHILD, ...WORKTREE_TEAM.map((a) => ({ ...a, status: "idle" })), QUIET_AGENT] });
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, [`sp:${WORKTREE.id}`]: true, [`sp:${QUIET_SPACE.id}`]: true } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const TREE_SCENES = {
   "tree-rollup": treeRollup,
   "tree-rollup-light": treeRollup,
   "tree-rollup-worktree": (tools) => treeRollup(tools, { isWorktreeFolded: true }),
+  "tree-rollup-idle": treeRollupIdle,
   "tree-lines": treeLines,
   "tree-lines-light": treeLines,
   "tree-lines-sections": (tools) => treeLines(tools, { side: "sections" }),

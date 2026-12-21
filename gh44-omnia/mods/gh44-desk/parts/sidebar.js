@@ -375,11 +375,11 @@ const urgentGlyph = ({ ui, state, id }) => (state ? glyph({ id, state, tokens: u
 
 // A space's square in its colour with the white mark of the most urgent state under it (round 8,
 // gh44-omnia's space icon); the other-agents group a server.
-/** @param {{ ui: Ui, id: string, hue: string | null, state: string | null }} params */
-const tileOf = ({ ui, id, hue, state }) => {
+/** @param {{ ui: Ui, id: string, hue: string | null, state: string | null, isBare?: boolean }} params */
+const tileOf = ({ ui, id, hue, state, isBare = false }) => {
   if (!hue) return icon({ name: "server", size: ui.tokens.size.icon, color: ui.c.textSubtle });
   const { color } = getSpaceColors({ hue, appearance: ui.tokens.appearance });
-  return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion });
+  return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion, isBare });
 };
 
 /** @param {{ ui: Ui, text: string, color: string }} params */
@@ -969,7 +969,7 @@ const rowBoxOf = ({ ctx, key }) => {
   const isHead = spot.at < 0;
   return getRowBox({
     rows: isHead ? [/** @type {SidebarRow} */ (spot.pane.head)] : spot.pane.rows, key, heights: tree.heights, origin,
-    padTop: isHead ? 0 : bodyPadTop({ pane: spot.pane, ui: ctx.ui }), padX: tokens.space.s4, indent: tokens.size.indent, width: tree.width,
+    padTop: isHead ? 0 : bodyPadTop({ pane: spot.pane, ui: ctx.ui }), padX: isHead ? tokens.space.s4 : bodyPadLeft({ pane: spot.pane, ui: ctx.ui }), indent: tokens.size.indent, width: tree.width,
     scrollY: isHead ? 0 : scrollOf({ tree, key: spot.pane.key })?.offset().y ?? 0, zoom, before: isHead ? box?.top ?? 0 : box?.bodyTop ?? 0,
   });
 };
@@ -995,6 +995,11 @@ const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens
 // A pane's scroll area's top padding: Merged's and a search's 12px; none under a section head.
 /** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
 const bodyPadTop = ({ pane, ui }) => (pane.head ? 0 : ui.tokens.space.s5);
+
+// A pane's scroll area's left padding: under a section head (Spaces, Agents, Terminals) its rows
+// sit a small step in from the head.
+/** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
+const bodyPadLeft = ({ pane, ui }) => ui.tokens.space.s4 + (pane.head ? ui.tokens.space.s4 : 0);
 
 // Show a row: scroll its pane to it (desk.js scrollIntoView nearest). A pane's scroll area's
 // children are its rows, one each, so the row's index there is the child's. A head does not scroll.
@@ -1232,7 +1237,7 @@ const drawRow = ({ ctx, r }) => {
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           lead: r.isWorktree
             ? icon({ name: "branch", size: tokens.size.icon, color: r.hue ? getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color : c.textSubtle })
-            : tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }),
+            : tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }),
           tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":
@@ -1480,7 +1485,7 @@ const drawPanes = ({ ctx, rows }) => {
   return panes.map((pane, i) => {
     const fixed = sized[pane.key];
     const scroll = scrollOf({ tree, key: pane.key });
-    let body = v_flex().id(`body-${pane.key}`).w_full().min_h(0).overflow_y_scrollbar().overflow_x_hidden().px(tokens.space.s4)
+    let body = v_flex().id(`body-${pane.key}`).w_full().min_h(0).overflow_y_scrollbar().overflow_x_hidden().pl(bodyPadLeft({ pane, ui: ctx.ui })).pr(tokens.space.s4)
       .pt(bodyPadTop({ pane, ui: ctx.ui }))
       .when(!pane.head, (el) => el.flex_1())
       .when(Boolean(pane.head), (el) => el.flex_auto())

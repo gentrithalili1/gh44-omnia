@@ -164,6 +164,19 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
 });
 
+test("folded with every agent idle, a space group's square is bare; open, it keeps its idle ring", () => {
+  const input = getDemoInput({ now: NOW });
+  const base = getDeskWorld(input);
+  const world = { ...base, members: base.members.map((m) => ({ ...m, state: "idle" })) };
+  const tree = (fold) => getSectionsTree({ world, terminals: getDeskTerminals(input), fold, tab: null, unseen: null, lens: LENS.spaces });
+  const folded = tree({ ...getStoreDefault("fold"), [FOLD.agentSpace("omnia")]: true }).find((r) => r.key === "as-omnia");
+  assert.equal(folded.mark, null);
+  assert.equal(folded.isBare, true);
+  const open = tree(getStoreDefault("fold")).find((r) => r.key === "as-omnia");
+  assert.equal(open.mark, "idle");
+  assert.equal(open.isBare, false);
+});
+
 test("Recently closed has no section of its own (a search filter now); Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {
   const open = demoTree({ fold: { [FOLD.spaces]: true } });
   assert.equal(open.some((r) => r.kind === "closed" || r.key === "grp-closed"), false);

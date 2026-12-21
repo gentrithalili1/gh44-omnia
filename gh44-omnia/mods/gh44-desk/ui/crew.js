@@ -20,6 +20,8 @@ const AGENTS_ART = "mods/gh44-agents/icons/omnia";
 const DESK_ART = `${ICON_DIR}/crew`;
 const UNITS = 16;
 const HIDDEN = "transparent";
+// The layers of a space's status ring (lib/agents/crew.js getSpaceMark).
+const SPACE_RING = "space-ring";
 
 /** @param {CrewLayer} layer @param {number} px */
 const fileOf = (layer, px) => getLayerFile({ layer, px }).replace(AGENTS_ART, DESK_ART);
@@ -92,14 +94,16 @@ export const crewMark = ({ id, state, role = "agent", size, motion }) => {
 
 // A space's square in its `color` with the white space-ring of `state`, the most urgent Desk state
 // under it (null: no agents, the faint dashed ring), as gh44-spaces and gh44-agents draw it.
-/** @param {{ id: string, color: string, state: string | null, size: number, motion: Motion }} params */
-export const spaceMark = ({ id, color, state, size, motion }) => {
+// isBare: the square alone, no ring (a folded group whose agents are all idle).
+/** @param {{ id: string, color: string, state: string | null, size: number, motion: Motion, isBare?: boolean }} params */
+export const spaceMark = ({ id, color, state, size, motion, isBare = false }) => {
   const t = /** @type {Record<string, string>} */ (theme() ?? {});
   const crewState = state ? getCrewState(state) : null;
   const spaceState = !crewState || crewState === "closed" ? "none" : crewState;
   /** @type {Record<string, string>} */
   const colors = { main: color, ...getFamilyTones(t) };
   const layers = getFamilyIcon({ kind: "space", style: getStyle(), spaceState })
+    .filter((l) => !isBare || !l.name.startsWith(SPACE_RING))
     .map((l, i) => drawLayer({ id: `${id}-${i}`, layer: l, px: size, color: colors[l.tone], isStill: motion.isReduced }));
   return div().id(id).relative().size(size).flex_none().children(layers);
 };

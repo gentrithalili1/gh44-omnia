@@ -122,9 +122,11 @@ const dropTerminal = ({ node, t, isRoot }) => {
   return { ...node, children: kept };
 };
 
-// A block's size and border, carried to what takes its place.
+// A block's size, border and radius (omnia-pane outline's frame), carried to what takes its place.
 /** @param {Record<string, any>} node */
-const getPlace = (node) => ({ ...(node.size == null ? {} : { size: node.size }), ...(node.border == null ? {} : { border: node.border }) });
+const getPlace = (node) => ({
+  ...(node.size == null ? {} : { size: node.size }), ...(node.border == null ? {} : { border: node.border }), ...(node.radius == null ? {} : { radius: node.radius }),
+});
 
 /** @param {{ value: any, change: (root: any) => any }} params */
 const withRoots = ({ value, change }) => ({

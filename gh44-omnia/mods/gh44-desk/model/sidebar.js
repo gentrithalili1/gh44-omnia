@@ -109,9 +109,10 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
  *   menuKey: string }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
- * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end.
+ * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end;
+ * isBare: folded with every agent idle, its square without a ring.
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
- *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
+ *   isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean,
  *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
@@ -318,13 +319,19 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) =>
  *   isWorktree?: boolean }} params
  * @returns {GroupRow}
  */
-const groupRow = ({ space, name, hue, members, count, foldKey, fold, hasUrgent, menuKey, keyPrefix, tooltip, isWorktree = false }) => ({
-  kind: "group", key: `${keyPrefix}-${space}`, depth: isWorktree ? 1 : 0, space, name, hue, count,
-  // Round 8: a space's square always shows the most urgent state under it; a worktree only folded.
-  mark: hasUrgent && !isWorktree ? getTeamState({ members }) : null,
-  urgent: hasUrgent && isWorktree && fold[foldKey] ? getTeamState({ members }) : null,
-  foldKey, isOpen: !fold[foldKey], tooltip, menuKey, isWorktree,
-});
+const groupRow = ({ space, name, hue, members, count, foldKey, fold, hasUrgent, menuKey, keyPrefix, tooltip, isWorktree = false }) => {
+  const state = hasUrgent ? getTeamState({ members }) : null;
+  // Folded, all idle says nothing: its square bare, no ring at its end.
+  const isFoldedIdle = Boolean(fold[foldKey]) && state === "idle";
+  return {
+    kind: "group", key: `${keyPrefix}-${space}`, depth: isWorktree ? 1 : 0, space, name, hue, count,
+    // Round 8: a space's square always shows the most urgent state under it; a worktree only folded.
+    mark: !isWorktree && !isFoldedIdle ? state : null,
+    isBare: !isWorktree && isFoldedIdle,
+    urgent: isWorktree && fold[foldKey] && !isFoldedIdle ? state : null,
+    foldKey, isOpen: !fold[foldKey], tooltip, menuKey, isWorktree,
+  };
+};
 
 // A space's place in a repo, from `git rev-parse --path-format=absolute --git-common-dir
 // --show-toplevel`: its repo (machine and git folder) and whether its folder is a linked worktree

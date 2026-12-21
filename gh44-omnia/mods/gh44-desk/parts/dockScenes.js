@@ -3,7 +3,8 @@
 // sidebar-dock is Gentrit's (only Agents open: Terminals docks above the footer), sidebar-dock-two
 // opens Spaces too (both share the height, Terminals still docks), sidebar-dock-folded folds all
 // three (the heads stack on top), sidebar-dock-terms opens only Terminals (Spaces and Agents stay
-// on top, Terminals takes the height).
+// on top, Terminals takes the height). sidebar-dock-sized opens all three with Spaces and Agents
+// resized by hand, the pointer on the line under Agents.
 import { openTeam } from "../model/tabs.js";
 import { FOLD } from "../model/sidebar.js";
 
@@ -28,6 +29,13 @@ const SPACES_AGENTS = dockScene({ spaces: false, agents: false, terms: true });
 const ALL_FOLDED = dockScene({ spaces: true, agents: true, terms: true });
 const TERMS_ONLY = dockScene({ spaces: true, agents: true, terms: false });
 
+/** @param {SceneTools} tools */
+const SIZED = (tools) => {
+  dockScene({ spaces: false, agents: false, terms: false })(tools);
+  tools.writeStore({ name: "sectionH", value: { "sec-spaces": 90, "sec-agents": 200 } });
+  tools.writeStore({ name: "hoverDemo", value: "split-sec-agents" });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const DOCK_SCENES = {
   "sidebar-dock": AGENTS_ONLY,
@@ -35,4 +43,5 @@ export const DOCK_SCENES = {
   "sidebar-dock-two": SPACES_AGENTS,
   "sidebar-dock-folded": ALL_FOLDED,
   "sidebar-dock-terms": TERMS_ONLY,
+  "sidebar-dock-sized": SIZED,
 };

@@ -19,6 +19,8 @@ export const STORE = {
   lens: { key: "omnia.desk.lens", initial: "spaces" },
   // Folded groups by key ("sp:<space>", "sec:<section>")
   fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true } },
+  // Sidebar sections resized by hand: { [pane key]: its rows' height in px at zoom 1 } (model/sectionSplit.js)
+  sectionH: { key: "omnia.desk.sectionH", initial: /** @type {Record<string, number>} */ ({}) },
   // Agents opened since their last finish or reply: { [address]: turn }
   seen: { key: "omnia.desk.seen", initial: {} },
   // Toasts waiting or shown: [{ id, text, undo?, at }]

@@ -4,6 +4,7 @@
 // (Pinned, one group per space with its teams) and Terminals · By space. Each row
 // carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
 // parts/sidebar.js only draws, and the keyboard tree (2.6, model/treeNav.js) walks the same list.
+import { MIN_ROWS } from "./sectionSplit.js";
 import { getTeam, isLead } from "./team.js";
 import { getUrgentState, getTeamState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
@@ -1072,19 +1073,19 @@ export const withSideWish = ({ layout, isCollapsed, sidebarPx = null }) => {
 // tree draws: the rows (tree lines, nesting, states, counts, search runs, the closed list and ports
 // live in them), the folds, the selection, the keyboard's row, the hovered id, a held drag and its
 // place, the settle mark after a drop, the crown setting, the fields being named or renamed, a
-// scene's hover, the view control's open menu and the look. Hover, keys and drags change it from the tree's own handlers, so the
+// scene's hover, the view control's open menu, the look and the sections' heights set by hand. Hover, keys and drags change it from the tree's own handlers, so the
 // tree redraws whichever view a handler's notify reaches. Pure.
 /**
  * @param {{ rows: unknown[], fold: unknown, selIds: string[], keyRow: string | null, isKeyOn: boolean, hovered: string | null,
  *   held: { id: string, x: number, y: number, width: number, at?: { key?: string, drop?: { isOk?: boolean } } | null } | null,
  *   settle: unknown, ports: unknown, icons: unknown, namingView: unknown, viewNameId: string | null, renameId: string | null,
- *   hoverDemo: unknown, isViewMenuOpen: boolean, look: string }} params
+ *   hoverDemo: unknown, isViewMenuOpen: boolean, look: string, sectionH?: unknown }} params
  * @returns {string}
  */
-export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look }) => JSON.stringify([
+export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look, sectionH = null }) => JSON.stringify([
   rows, fold, selIds, keyRow, isKeyOn, hovered,
   held ? [held.id, held.x, held.y, held.width, held.at?.key ?? null, held.at?.drop?.isOk ?? null] : null,
-  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look,
+  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look, sectionH,
 ]);
 
 // The one pane of Merged and a search (getTreePanes).
@@ -1154,11 +1155,13 @@ export const getPaneAt = ({ boxes, y }) => boxes.find((b) => y >= b.top && y < b
 // section sits half empty. The last open section takes what is left (flex), so it is not in the
 // result; a folded section is its head. pads: each pane's scroll padding (top plus bottom).
 // avail: the tree's height under its top padding; 0 when not measured yet (the result is empty).
+// fixed: the heights set by hand (rows without the head, window px; model/sectionSplit.js). Those come
+// first, cut down where the other open sections would lose their last MIN_ROWS rows.
 /**
- * @param {{ panes: TreePane[], heights: Record<string, number>, pads: Record<string, number>, avail: number, rowH: number }} params
+ * @param {{ panes: TreePane[], heights: Record<string, number>, pads: Record<string, number>, avail: number, rowH: number, fixed?: Record<string, number> }} params
  * @returns {Record<string, number>}
  */
-export const getPaneHeights = ({ panes, heights, pads, avail, rowH }) => {
+export const getPaneHeights = ({ panes, heights, pads, avail, rowH, fixed = {} }) => {
   if (avail <= 0) return {};
   const headOf = (/** @type {TreePane} */ p) => (p.head ? heights[p.head.key] ?? rowH : 0);
   const open = panes.filter((p) => p.isOpen);
@@ -1166,7 +1169,15 @@ export const getPaneHeights = ({ panes, heights, pads, avail, rowH }) => {
   let room = avail - panes.reduce((sum, p) => sum + headOf(p), 0);
   /** @type {Map<string, number>} */
   const given = new Map();
-  let left = [...open].sort((a, b) => /** @type {number} */ (want.get(a.key)) - /** @type {number} */ (want.get(b.key)));
+  const min = Math.min(MIN_ROWS * rowH, Math.max(0, room) / Math.max(1, open.length));
+  for (const p of open) {
+    if (p.isLastOpen || fixed[p.key] === undefined) continue;
+    const others = open.length - given.size - 1;
+    const height = Math.max(min, Math.min(fixed[p.key], room - others * min));
+    given.set(p.key, height);
+    room -= height;
+  }
+  let left = open.filter((p) => !given.has(p.key)).sort((a, b) => /** @type {number} */ (want.get(a.key)) - /** @type {number} */ (want.get(b.key)));
   while (left.length > 0) {
     const share = Math.max(0, room) / left.length;
     const fits = left.filter((p) => /** @type {number} */ (want.get(p.key)) <= share);

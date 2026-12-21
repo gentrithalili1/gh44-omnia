@@ -33,6 +33,7 @@ import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
+import { splitGrip, readSplitHeights, handleSplitMove, handleSplitUp } from "./sidebarSplit.js";
 import { getHeadPad, getLabelGap, getEndPad, SIDE_COLUMNS } from "../model/sideGrid.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
@@ -84,10 +85,10 @@ import {
  * window px (on_size_change), origin: the tree's window point once the pointer crossed it, for the
  * box of a menu ⇧F10 opens; ask and reveal: the last store requests handled. Round 6 item 5:
  * scrolls, one ScrollHandle per pane (null under check), paneH each pane's height and height the
- * tree's, in window px.
+ * tree's, in window px. split: a drag of the line between two sections (parts/sidebarSplit.js).
  * @typedef {{ handle: any, scrolls: Record<string, any> | null, paneH: Record<string, number>, height: number, stop: string | null, isKeyboard: boolean,
  *   buffer: string, bufferGen: number, heights: Record<string, number>, origin: { x: number, y: number } | null, topH: number, width: number,
- *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[] }} TreeState
+ *   ask: number, reveal: number, pointerMenuAt: number, rows: SidebarRow[], split: import("../model/sectionSplit.js").SectionSplit | null }} TreeState
  */
 /** @typedef {{ ui: Ui, view: any, data: SideData, fold: Record<string, boolean>, ports: Record<string, number[]>,
  *   git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[], keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
@@ -146,7 +147,7 @@ const COPY = {
 const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedModel: null, roots: new Map(), records: new Map(),
   rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
-    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
+    ask: 0, reveal: 0, pointerMenuAt: 0, rows: [], split: null },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
   viewName: { input: null, id: null, at: 0 } });
 
@@ -1511,7 +1512,8 @@ const drawTree = ({ ctx, rows }) => {
 // else an even share, and it scrolls past that. Until the tree is measured (the first draw) it
 // takes its rows' height up to a half (two open) or a third (three). A folded section is its head.
 // Merged and a search are one pane that fills the tree. A cell or the tree changing height draws
-// the tree again (cellHeightOn), so the split follows rows that come, go or wrap.
+// the tree again (cellHeightOn), so the split follows rows that come, go or wrap. A section resized
+// by hand keeps that height (parts/sidebarSplit.js); its grip is on the next section's top edge.
 /** @param {{ ctx: Ctx, rows: SidebarRow[] }} params */
 const drawPanes = ({ ctx, rows }) => {
   const { tokens } = ctx.ui;
@@ -1524,7 +1526,7 @@ const drawPanes = ({ ctx, rows }) => {
   const padOf = (/** @type {import("../model/sidebar.js").TreePane} */ p, /** @type {number} */ i) => bodyPadTop({ pane: p, ui: ctx.ui }) + (i === panes.length - 1 ? tokens.space.s6 : 0);
   const sized = getPaneHeights({
     panes, heights: tree.heights, pads: Object.fromEntries(panes.map((p, i) => [p.key, padOf(p, i) * zoom])),
-    avail: tree.height > 0 ? tree.height - treePadTop({ ctx }) * zoom : 0, rowH: tokens.size.rowH * zoom,
+    avail: tree.height > 0 ? tree.height - treePadTop({ ctx }) * zoom : 0, rowH: tokens.size.rowH * zoom, fixed: readSplitHeights({ tree, zoom }),
   });
   return panes.map((pane, i) => {
     const fixed = sized[pane.key];
@@ -1537,7 +1539,8 @@ const drawPanes = ({ ctx, rows }) => {
       .children(pane.rows.map((r) => cellOf.get(r.key)));
     if (scroll) body = body.track_scroll(scroll);
     const head = pane.head ? div().id(`head-${pane.key}`).w_full().flex_none().px(tokens.space.s4).child(cellOf.get(pane.head.key)) : null;
-    return v_flex().id(`pane-${pane.key}`).w_full()
+    const grip = splitGrip({ ui: ctx.ui, tree, panes, index: i });
+    return v_flex().id(`pane-${pane.key}`).relative().w_full()
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.paneH[pane.key] = size.height;
       })
@@ -1547,7 +1550,8 @@ const drawPanes = ({ ctx, rows }) => {
       .when(Boolean(pane.head) && pane.isOpen && !pane.isLastOpen && fixed === undefined, (el) => (openCount > 2 ? el.max_h_1_3() : el.max_h_1_2()).flex_none())
       .when(!pane.isOpen, (el) => el.flex_none())
       .when(head !== null, (el) => el.child(head))
-      .when(pane.isOpen, (el) => el.child(body));
+      .when(pane.isOpen, (el) => el.child(body))
+      .when(grip !== null, (el) => el.child(grip));
   });
 };
 
@@ -1607,8 +1611,14 @@ const treeBox = ({ ctx }) => {
       // A drag over no target: nothing lit (target rows stop this move).
       handleListAway({ drag, cx });
     })
-    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleListMove({ drag, e, cx }))
-    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleListUp({ drag, cx }))
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => {
+      handleSplitMove({ tree, rowH: ui.tokens.size.rowH * zoomOf(), zoom: zoomOf(), e, cx });
+      handleListMove({ drag, e, cx });
+    })
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      handleSplitUp({ tree, zoom: zoomOf(), cx });
+      handleListUp({ drag, cx });
+    })
     // A press elsewhere takes the keyboard away: the ring goes and the tab row's ⌥↑ ⌥↓ step rows again.
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => {
       if (!tree.isKeyboard && readStore("treeFocus") === null) return;
@@ -1744,7 +1754,7 @@ export const render = ({ view, ui }) => {
     const key = getTreeBoxKey({
       rows, fold, selIds: sel.ids, keyRow: ctx.keyRow, isKeyOn, hovered: ui.pointer.hovered ?? null, held, settle: drag.settle, ports: extras.ports,
       icons: /** @type {any} */ (readStore("settings"))?.icons ?? null, namingView: readStore("namingView"), viewNameId: data.viewName.id,
-      renameId: data.rename.id, hoverDemo, isViewMenuOpen: isViewMenu(readOpenMenu()), look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`,
+      renameId: data.rename.id, hoverDemo, isViewMenuOpen: isViewMenu(readOpenMenu()), look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`, sectionH: tree.split?.sizes ?? readStore("sectionH"),
     });
     if (key !== box.key) {
       box.key = key;

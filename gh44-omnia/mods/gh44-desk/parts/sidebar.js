@@ -224,7 +224,7 @@ const menuArgsOf = ({ ctx, menuKey }) => {
   const { kind, value } = parseMenuKey(menuKey);
   return {
     ports: kind === "term" ? ctx.ports[value] ?? [] : [],
-    facts: kind === "space" ? getSpaceFacts(ctx.git[value]) : null,
+    facts: kind === "space" || kind === "wtrow" ? getSpaceFacts(ctx.git[value]) : null,
     closed: kind === "closed" ? ctx.closed.find((c) => c.id === value) ?? null : null,
   };
 };

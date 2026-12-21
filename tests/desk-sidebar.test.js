@@ -484,9 +484,9 @@ test("a worktree whose main checkout has no space nests under a stand-in for it:
   assert.equal(kind, "checkout");
   assert.deepEqual(parseCheckoutMenuValue(value), { space: head.space, kids: ["wt"] });
   const done = { ...world.members[0], state: "done" };
-  const menu = getCheckoutMenu({ space: head.space, kids: ["wt"], members: [done], unseen: null });
+  const menu = getCheckoutMenu({ kids: ["wt"], members: [done], unseen: null });
   assert.deepEqual(menu.filter((i) => i.kind !== "rule").map((i) => [i.key, i.action.kind, i.action.space ?? null]), [
-    ["openSpace", "openSpace", head.space], ["newWorktree", "worktree", "wt"], ["openWorktree", "worktree", "wt"], ["markSeen", "markSeen", null], ["closeDone", "close", null],
+    ["newWorktree", "worktree", "wt"], ["openWorktree", "worktree", "wt"], ["markSeen", "markSeen", null], ["closeDone", "close", null],
   ]);
   assert.deepEqual(menu.find((i) => i.key === "closeDone").action.ids, [done.id]);
   assert.equal(head.hue, "rose");

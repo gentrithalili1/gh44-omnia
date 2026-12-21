@@ -9,7 +9,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
-import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS } from "../model/menus.js";
+import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS, MENU_SIZE } from "../model/menus.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
@@ -39,6 +39,9 @@ const KEYS = [
 ].map((k) => ({ ...k, context: CONTEXT }));
 // desk.css .menu .lbl: xs text with s3 above and s2 below; <hr>: 1px with s2 above and below.
 const HEAD_PAD = { top: 6, bottom: 4 };
+// A head is MENU_SIZE.headH tall, the height the overlay box counts it at: GPUI's default line
+// height (1.618 × 11px) drew it 3px taller, so a menu with heads lost its bottom padding.
+const HEAD_LINE = `${MENU_SIZE.headH - HEAD_PAD.top - HEAD_PAD.bottom}px`;
 // desk.css .sp-dot: a space's 8px color dot.
 const SPACE_DOT = 8;
 
@@ -141,8 +144,8 @@ const handlePick = ({ view, entry, cx }) => {
 // ── Pieces ──
 
 /** @param {{ ui: Ui, entry: import("../model/menus.js").MenuHead }} params */
-const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full().px(ui.tokens.space.s4).pt(HEAD_PAD.top).pb(HEAD_PAD.bottom)
-  .text_size(ui.tokens.type.xs).text_color(ui.c.textMuted).truncate().child(entry.label);
+const head = ({ ui, entry }) => div().id(`mh-${entry.key}`).flex_none().w_full().h(MENU_SIZE.headH).px(ui.tokens.space.s4).pt(HEAD_PAD.top).pb(HEAD_PAD.bottom)
+  .text_size(ui.tokens.type.xs).line_height(HEAD_LINE).text_color(ui.c.textMuted).truncate().child(entry.label);
 
 /** @param {{ ui: Ui, entry: import("../model/menus.js").MenuRule }} params */
 const ruleLine = ({ ui, entry }) => div().id(`mr-${entry.key}`).flex_none().w_full().py(ui.tokens.space.s2)

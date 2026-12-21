@@ -27,7 +27,6 @@ export const SESSION_LABEL = "revive.session";
 // Copy from comps/b/desk.js, verbatim.
 export const MENU_COPY = {
   open: "Open",
-  openSpace: "Open space",
   // Round 6 item 6: gh44-omnia's right-click wording (gh44-agents menus.js, gh44-spaces
   // spaceMenus.js, gh44-running main.js; Herdr's stock space menu).
   rename: "Rename…",
@@ -262,8 +261,8 @@ export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead
 export const PANE_COMMANDS = ["pane.rename", "pane.split", "pane.zoom", "terminal.right_click", "terminal.park"];
 
 /**
- * What a space's menu knows of its folder (io/git.js): a repo gets the worktree items, a linked
- * worktree also Remove worktree….
+ * What a space's menu knows of its folder (io/git.js): a repo's main checkout gets New worktree…
+ * and Open worktree…, a linked worktree Remove worktree….
  * @typedef {{ isRepo: boolean, isLinked: boolean }} SpaceFacts
  */
 
@@ -275,18 +274,20 @@ export const getSpaceFacts = (git) => ({ isRepo: Boolean(git?.repo), isLinked: B
  * (round 6 item 6). gh44-omnia's space menu first (New agent…, New tab, the worktree items,
  * Rename…), then Desk's own (Quick view, Mark all seen, Close done), then Remove worktree… and
  * Close space. New worktree…, Open worktree… and Remove worktree… are Herdr's worktree dialog;
- * Rename… is Herdr's own rename prompt.
- * @param {{ space: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, canQuickView?: boolean, facts?: SpaceFacts }} params
+ * Rename… is Herdr's own rename prompt. A worktree row (isWorktreeRow) and a linked worktree's
+ * space get no New worktree… or Open worktree….
+ * @param {{ space: string, members: MenuMember[], unseen: ReadonlySet<string> | null, side: string, canQuickView?: boolean, facts?: SpaceFacts,
+ *   isWorktreeRow?: boolean }} params
  * @returns {MenuEntry[]}
  */
-export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = false, facts = { isRepo: false, isLinked: false } }) => {
+export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = false, facts = { isRepo: false, isLinked: false }, isWorktreeRow = false }) => {
   const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey: `space:${space}`, members, unseen }), unseen });
   /** @type {MenuEntry[]} */
   const items = [
     item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWork", space } }),
     item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "newTab", space } }),
   ];
-  if (facts.isRepo) {
+  if (facts.isRepo && !facts.isLinked && !isWorktreeRow) {
     items.push(
       item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
       item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
@@ -313,38 +314,26 @@ export const parseCheckoutMenuValue = (value) => {
 
 /**
  * A main checkout's stand-in (model/sidebar.js withCheckoutSpaces): no Herdr space behind it, so
- * Open space opens the checkout, the worktree items open Herdr's dialog on a worktree space of the
- * same repo, and Mark all seen and Close done cover the agents of its worktrees.
- * @param {{ space: string, kids: string[], members: MenuMember[], unseen: ReadonlySet<string> | null }} params
+ * the worktree items open Herdr's dialog on a worktree space of the same repo, and Mark all seen
+ * and Close done cover the agents of its worktrees. A click on the row opens the checkout.
+ * @param {{ kids: string[], members: MenuMember[], unseen: ReadonlySet<string> | null }} params
  * @returns {MenuEntry[]}
  */
-export const getCheckoutMenu = ({ space, kids, members, unseen }) => {
+export const getCheckoutMenu = ({ kids, members, unseen }) => {
   const { done, notSeen, all } = getGroupCounts({ group: members.filter((m) => kids.includes(m.space ?? "")), unseen });
   const repoSpace = kids[0] ?? null;
   return [
-    item({ key: "openSpace", label: MENU_COPY.openSpace, icon: "plus", action: { kind: "openSpace", space } }),
     ...(repoSpace
       ? [
         item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "new" } }),
         item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "open" } }),
+        rule("r1"),
       ]
       : []),
-    rule("r1"),
     item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
   ];
 };
-
-/**
- * A worktree row whose checkout is not open as a space (round 6 item 6): Herdr's worktree dialog
- * on its repo's space, to open one or make a new one.
- * @param {{ space: string }} params
- * @returns {MenuEntry[]}
- */
-export const getWorktreeMenu = ({ space }) => [
-  item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
-  item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
-];
 
 /**
  * A machine head's menu (gh44-spaces' machine menu, round 6): New space and New agent… there, its

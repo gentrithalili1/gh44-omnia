@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getCheckoutMenu, parseCheckoutMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -17,7 +17,6 @@ import { getMember } from "../model/world.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
-import { openSpace } from "./spaces.js";
 import { putOnStage } from "./stage.js";
 import { openNewWork } from "./newWork.js";
 import { markSeenNow, readUnseen } from "./seen.js";
@@ -67,12 +66,12 @@ const getOpenShellTab = () => {
 const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.terminal === id)?.pane ?? null;
 
 /**
- * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wt:<space>`
- * (a worktree not open as a space), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
+ * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wtrow:<space>`
+ * (a worktree row open as a space), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
  * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7), or a
  * terminal pane's: `pane:<pane> <terminal>` (round 8).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
- * repo and worktree (the sidebar polls io/git.js), for `space:` menus; closed: the Recently closed
+ * repo and worktree (the sidebar polls io/git.js), for `space:` and `wtrow:` menus; closed: the Recently closed
  * row (the sidebar polls io/closed.js), for `closed:` menus.
  * @param {{ menuKey: string, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null,
  *   closed?: import("../model/sidebar.js").ClosedRow | null }} params @returns {MenuEntry[]}
@@ -94,11 +93,14 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       return world.spaces.some((s) => s.id === value)
         ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined })
         : [];
-    case "wt":
-      return world.spaces.some((s) => s.id === value) ? getWorktreeMenu({ space: value }) : [];
+    // A worktree row open as a space: its space's menu without New worktree… and Open worktree….
+    case "wtrow":
+      return world.spaces.some((s) => s.id === value)
+        ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined, isWorktreeRow: true })
+        : [];
     case "checkout": {
-      const { space, kids } = parseCheckoutMenuValue(value);
-      return getCheckoutMenu({ space, kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members, unseen: readUnseen() });
+      const { kids } = parseCheckoutMenuValue(value);
+      return getCheckoutMenu({ kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members, unseen: readUnseen() });
     }
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
@@ -357,9 +359,6 @@ const runRowAction = async ({ action, cx }) => {
     // Round 6 item 6: a space's menu, as gh44-omnia's and Herdr's own (stock commands and dialogs).
     case "newTab":
       if (!isDemo()) run("tab.new", { space: String(action.space) });
-      return;
-    case "openSpace":
-      openSpace({ space: String(action.space) });
       return;
     case "renameSpace":
       if (!isDemo()) run("space.rename", { id: String(action.space) });

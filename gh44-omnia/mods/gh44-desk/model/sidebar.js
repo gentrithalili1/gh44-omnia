@@ -108,7 +108,7 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, mark: string | null,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
- *   menuKey: string }} WorktreeRow
+ *   menuKey: string | null }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
  * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end;
  * isBare: folded with every agent idle, its square without a ring.
@@ -245,11 +245,11 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       wts.forEach((w) => {
         const kid = kids.find((k) => (k.branch ?? k.name) === w.branch)?.id ?? null;
         // Round 6 item 6: a checkout open as a space (the repo's own, or a worktree's space) gets
-        // that space's menu; one not open yet, Herdr's worktree dialog on the repo's space.
+        // that space's menu without New worktree… and Open worktree…; one not open yet, none.
         const open = kid ?? (w.isCurrent ? sp.id : null);
         rows.push({
           kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
-          isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`, menuKey: open ? `space:${open}` : `wt:${sp.id}`,
+          isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`, menuKey: open ? `wtrow:${open}` : null,
         });
       });
     }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getWorktreeMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, getPaneMenu, getPaneMenuKey, parsePaneMenuValue, getSplitLead, PANE_COMMANDS, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -106,11 +106,25 @@ test("a space's menu: gh44-omnia's items, the worktree ones by its git, then Des
   const repo = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }) });
   assert.deepEqual(keys(repo), ["newAgent", "newTab", "newWorktree", "openWorktree", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
   assert.deepEqual(itemOf(repo, "openWorktree").action, { kind: "worktree", space: "omnia", step: "open" });
-  const linked = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: true }) });
-  assert.deepEqual(itemOf(linked, "removeWorktree").action, { kind: "worktree", space: "omnia", step: "remove" });
-  assert.deepEqual(keys(linked).slice(-2), ["removeWorktree", "closeSpace"]);
+  assert.equal(itemOf(repo, "openSpace"), undefined);
   assert.deepEqual(getSpaceFacts(null), { isRepo: false, isLinked: false });
-  assert.deepEqual(keys(getWorktreeMenu({ space: "omnia" })), ["openWorktree", "newWorktree"]);
+});
+
+test("a worktree row's menu and a linked worktree's: no New worktree… or Open worktree…, the other items stay", () => {
+  const linked = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: true }) });
+  assert.deepEqual(keys(linked), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "removeWorktree", "closeSpace"]);
+  assert.deepEqual(itemOf(linked, "removeWorktree").action, { kind: "worktree", space: "omnia", step: "remove" });
+  // The repo's own checkout as a worktree row shares its space with the space row: the row decides.
+  const row = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }), isWorktreeRow: true });
+  assert.deepEqual(keys(row), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+});
+
+test("a main checkout's stand-in menu: the worktree items on its first worktree's space, no Open space", () => {
+  const stand = getCheckoutMenu({ kids: ["omnia"], members, unseen: null });
+  assert.deepEqual(keys(stand), ["newWorktree", "openWorktree", "-", "markSeen", "closeDone"]);
+  assert.deepEqual(itemOf(stand, "newWorktree").action, { kind: "worktree", space: "omnia", step: "new" });
+  // No worktree space open: no worktree items, and no rule to lead the menu.
+  assert.deepEqual(keys(getCheckoutMenu({ kids: [], members, unseen: null })), ["markSeen", "closeDone"]);
 });
 
 test("a machine's menu: New space and New agent… there, Rename…, Collapse all with more than one machine", () => {

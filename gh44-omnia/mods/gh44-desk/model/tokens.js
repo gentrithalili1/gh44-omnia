@@ -128,7 +128,6 @@ export const ROLES = {
   focus: { from: "lavender" },
   // A focus ring at rest: the focus color at no alpha, so the box keeps its size (gh44-agents' NO_RING).
   ringOff: { alpha: "lavender", amount: 0 },
-  brand: { from: "clay" },
   working: { from: "sky" },
   workingSubtle: { from: "skySubtle" },
   needs: { from: "ochre" },
@@ -182,7 +181,6 @@ export const SIZE = {
   iconSm: 12,
   iconXs: 10,
   glyph: 14,
-  brand: 18,
   dot: 8,
   dotBadge: 6,
   spaceTile: 14,
@@ -202,7 +200,6 @@ export const SIZE = {
   viewDialogW: 520,
   settingsNavW: 180,
   canvasBreak: 900,
-  trafficLights: [16, 20],
   trafficW: 76,
 };
 

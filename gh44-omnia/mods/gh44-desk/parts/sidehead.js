@@ -1,4 +1,5 @@
-// The sidebar head (40px, a window_drag block): room for the traffic lights, the Omnia brand, the
+// The sidebar head (40px, a window_drag block): room for the traffic lights, which the layout's
+// traffic_lights centers on this row, then empty room to drag the window by, the
 // Sections or Merged switch (desk.js buildSide: round 3, one quiet two-icon control; the choice
 // lives in omnia.desk.side, so it holds between visits) and the collapse button (⌘B, slice 2.4).
 // props().variant "rail" is the collapsed head: room for macOS's window buttons only, which overlap
@@ -6,7 +7,6 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props } from "herdr";
-import { icon } from "../ui/icons.js";
 import { seg, iconButton } from "../ui/kit.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { toggleSidebar } from "../io/side.js";
@@ -30,9 +30,6 @@ export const render = ({ view, ui }) => {
   return sideSlide(h_flex().id("sidehead").size_full().items_center().gap(tokens.space.s3).bg(c.chrome).pr(getEndPad({ size: tokens.size.ctlH, from: 0 }))
     .child(div().flex_none().w(tokens.size.trafficW))
     .when(!isRail, (el) => el
-      .child(h_flex().items_center().gap(tokens.space.s3).whitespace_nowrap()
-        .child(icon({ name: "brand", size: tokens.size.brand, color: c.brand }))
-        .child(div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child("Omnia")))
       .child(div().flex_1())
       .child(seg({
         id: "side-seg", ui, options: SIDE_OPTIONS, value: String(readStore("side")), isLabelShown: false, groupLabel: SIDE_GROUP_LABEL,

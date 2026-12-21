@@ -1,6 +1,7 @@
 // The sidebar's shared icon columns (model/sideGrid.js) in every view, and where its two head menus open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { getSidebarTree, getDeskTerminals, SIDE, LENS } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { SIDE_COLUMNS, getHeadPad, getLabelGap, getEndPad } from "../gh44-omnia/mods/gh44-desk/model/sideGrid.js";
@@ -129,4 +130,16 @@ test("the funnel stays lit through both steps of its menu, the view control thro
   for (const key of ["filter:pick", "filter:status"]) assert.deepEqual([isFilterMenu(key), isViewMenu(key)], [true, false]);
   assert.deepEqual([isFilterMenu("lens:"), isViewMenu("lens:")], [false, true]);
   for (const key of [null, "agent:t41", "section:week/s-theme"]) assert.deepEqual([isFilterMenu(key), isViewMenu(key)], [false, false]);
+});
+
+// macOS draws a window button as a 12px disc this far into the spot traffic_lights gives (measured
+// in a scratch window: [16, 20] put the close button's center on 23, 28).
+const LIGHT_MID = { x: 7, y: 8 };
+
+test("title row: the traffic lights sit on its middle, the close button on the head icons' column, in the sidebar and the rail", () => {
+  const layout = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-desk.json", import.meta.url), "utf8"));
+  const heightOf = (id, node = layout) => (node.id === id ? node.size.px : (node.children ?? []).map((n) => heightOf(id, n)).find(Boolean));
+  const [x, y] = layout.traffic_lights;
+  for (const id of ["sidehead", "railhead", "tabrow"]) assert.equal(y + LIGHT_MID.y, heightOf(id) / 2, id);
+  assert.equal(x + LIGHT_MID.x, SIDE_COLUMNS.head);
 });

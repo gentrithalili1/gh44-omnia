@@ -7,7 +7,7 @@
     "dark": "gh44-dark"
   },
   "titlebar": "none",
-  "traffic_lights": [16, 20],
+  "traffic_lights": [15, 12],
   "link_handlers": ["gh44-desk"],
   "terminal_menu": "gh44-desk",
   "background": "chrome",

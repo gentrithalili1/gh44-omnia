@@ -50,6 +50,31 @@ test("plain roles are exactly the gh44 palette value: no new hex", () => {
   assert.equal(light.onActive, PALETTE.light.fg);
 });
 
+// WCAG contrast of two opaque colors.
+/** @param {{ a: string, b: string }} p */
+const contrastOf = ({ a, b }) => {
+  const [hi, lo] = [a, b].map((hex) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  }).sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("text stays readable (4.5:1) on a sidebar row at rest and on the current one", () => {
+  for (const appearance of APPEARANCES) {
+    const { color } = getTokens({ appearance });
+    const pairs = { rowRest: ["textMuted", "rowSubtle", "needsText", "blockedText"], rowCurrent: ["text", "onActive", "needsText", "blockedText"] };
+    for (const [fill, texts] of Object.entries(pairs)) {
+      for (const text of texts) assert.ok(contrastOf({ a: color[text], b: color[fill] }) >= 4.5, `${appearance} ${text} on ${fill}`);
+    }
+  }
+});
+
+test("an agent's or terminal's row at rest is 30% of the selected fill", () => {
+  assert.equal(getTokens({ appearance: "dark" }).color.rowRest, "#1D1E23");
+  assert.equal(getTokens({ appearance: "light" }).color.rowRest, "#EAE3DA");
+});
+
 test("blends follow CSS color-mix in srgb", () => {
   assert.equal(mixColors({ a: "#000000", b: "#FFFFFF", amount: 0.5 }), "#808080");
   assert.equal(mixColors({ a: "#FF0000", b: "#0000FF", amount: 1 }), "#FF0000");

@@ -24,13 +24,13 @@ export const stateMark = ({ id, state, tokens, motion, size = tokens.size.glyph 
         return motion.spinMs > 0 ? el.spin(motion.spinMs) : el;
       }
       case "ring":
-        return shape().rounded(px / 2).border(LOGO_SIZE.ring).border_color(color);
+        return icon({ name: "mark-ring", size: px, color });
       case "dot":
         return shape().rounded(px / 2).bg(tokens.color[mark.fill]).child(div().flex_none().size(LOGO_SIZE.core).rounded(LOGO_SIZE.core / 2).bg(color));
       case "bang":
         return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-bang", size: px, color }));
       case "cross":
-        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "x", size: LOGO_SIZE.cross, color }));
+        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-cross", size: px, color }));
       default:
         throw new Error(`unknown state mark ${JSON.stringify(mark)}`);
     }

@@ -305,10 +305,10 @@ const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: is
 // its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number, lead: any, name: any, tail?: any[], sub?: any,
- *   isCurrent?: boolean, isSel?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
+ *   isCurrent?: boolean, isSel?: boolean, isTinted?: boolean, twistyEl?: any, menuKey?: string | null, tooltip?: string | null,
  *   onClick?: ((cx: any, e: any) => void) | null, dragId?: string | null }} params
  */
-const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
+const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isCurrent = false, isSel = false, isTinted = false, twistyEl = null, menuKey = null, tooltip = null, onClick = null, dragId = null }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   const radius = tokens.radius.sm;
@@ -322,7 +322,8 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
     .when(onClick !== null, (el) => el.cursor_pointer().on_click((e, cx) => onClick?.(cx, e)))
     .when(dragId !== null, (el) => el.on_mouse_down("left", (/** @type {any} */ e) => pressRow({ drag, id: String(dragId), e }))
       .opacity(isDragged({ held: ctx.held, id: String(dragId) }) ? DRAG_DIM : 1))
-    .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.selected, radius }))
+    .child(hoverLayer({ id: `${id}-rest`, ui, isOn: isTinted && !isHot && !isCurrent && !isSel, color: c.rowRest, radius }))
+    .child(hoverLayer({ id: `${id}-cur`, ui, isOn: isCurrent, color: c.rowCurrent, radius }))
     .child(hoverLayer({ id: `${id}-multi`, ui, isOn: isSel, color: c.multiSelected, radius }))
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHot && !isCurrent && !isSel, color: c.hover, radius }))
     .child(ringLayer({ id: `${id}-ring`, ui, isOn: ctx.keyRow === id, radius }))
@@ -349,7 +350,7 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
 // Secondary text steps up on raised rows (desk.css:33-34, light contrast): fg-subtle reads as
 // fg-muted on a hovered row and as on-active on the current or selected row.
 /** @param {{ ui: Ui, id: string, isActive?: boolean }} params */
-const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : isHovered({ ui, id }) ? ui.c.textMuted : ui.c.textSubtle);
+const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : isHovered({ ui, id }) ? ui.c.textMuted : ui.c.rowSubtle);
 
 // A group header (desk.css .grp-h): chevron, a lead (tile, icon), the name, extras, the count, a tail
 // on the right. A right-click opens its menu (menuKey).
@@ -1312,7 +1313,7 @@ const drawRow = ({ ctx, r }) => {
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, isTinted: true, tooltip: isRenaming ? null : r.tooltip,
         menuKey: isRenaming ? null : r.menuKey,
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
@@ -1329,10 +1330,11 @@ const drawRow = ({ ctx, r }) => {
     }
     case "terminal":
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.cmd || null, menuKey: r.menuKey,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isTinted: true, tooltip: r.cmd || null, menuKey: r.menuKey,
         lead: icon({ name: "terminal", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.name),
-        tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(c.surface)
+        // The chip steps off the row's fill: surface is too close to a tinted row's.
+        tail: r.ports.map((port) => div().flex_none().px(PORT_CHIP.px).py(PORT_CHIP.py).rounded(tokens.radius.sm).bg(r.isCurrent ? c.surface : c.selected)
           .font_family(ui.mono).text_size(tokens.type.xs).text_color(r.isCurrent ? c.onActive : c.textMuted).child(`:${port}`)),
         // A plain terminal opens as a shell tab (slice 3.6, desk.js openShell); not on a drag's release.
         onClick: (cx) => { if (!isDragClick(ctx.data.drag)) activateRow({ ctx, r, cx }); },

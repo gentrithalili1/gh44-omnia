@@ -105,6 +105,12 @@ export const ROLES = {
   surface: { from: "surface" },
   hover: { from: "surfaceHover" },
   selected: { from: "surfaceActive" },
+  // An agent's or a terminal's row at rest in the sidebar: 30% of the selected fill (docs/redesign/spikes/agent-tint).
+  rowRest: { mix: ["surfaceActive", "bgSubtle"], amount: 0.3 },
+  // The sidebar's current row: a step past selected, so it stands out among tinted rows.
+  rowCurrent: { dark: { mix: ["fgFaint", "border"], amount: 0.15 }, light: { mix: ["border", "surfaceActive"], amount: 0.6 } },
+  // Small text on a row at rest: light needs a step more than textSubtle to stay readable on the tint.
+  rowSubtle: { dark: { from: "fgSubtle" }, light: { from: "fgMuted" } },
   multiSelected: { from: "lavenderSubtle" },
   hairline: { from: "borderSubtle" },
   border: { from: "border" },

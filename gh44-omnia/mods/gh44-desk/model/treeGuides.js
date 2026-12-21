@@ -11,9 +11,9 @@
 
 // px at zoom 1, from a row's left edge: gh44-omnia's tree grid (gh44-agents kids(), subRow()), the
 // same at every level. A chevron (a twisty, or a head's) starts `mark` into its box and its icon
-// `chevronSlot` further. A row with no chevron keeps that slot free, so its icon lines up with its
-// siblings'; an agent's sub agent starts its icon where a chevron would (gh44-omnia's
-// subRow). A parent's children hang off a line from its icon's middle, their box starts `boxGap`
+// `chevronSlot` further. An agent or terminal with no chevron starts its icon where the chevron would
+// (gh44-omnia's subRow), so its name gets the room; a space or worktree keeps that slot free, so its
+// icon lines up with its siblings'. A parent's children hang off a line from its icon's middle, their box starts `boxGap`
 // right of it, and every elbow ends `elbowGap` before the chevron's spot: the same width on every row.
 export const TREE_GRID = {
   mark: 4,
@@ -51,8 +51,8 @@ const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent", "close
 // (gh44-agents statusMark, sectionMark), Pinned's pin.
 /** @param {GuideRow} r */
 const isGuideRow = (r) => (r.kind === "stateGroup" ? Boolean(r.hasTile) : GUIDE_KINDS.includes(r.kind));
-// Rows whose sub agents start their icon where a chevron would.
-const AGENT_KINDS = ["agent", "closed"];
+// Rows that start their icon where a chevron would when they have none.
+const LEAF_KINDS = ["agent", "closed", "terminal"];
 
 // Its level in the tree: a section resets the tree; heads start it; a worktree sits under its
 // space; a worktree's space group under its checkout's (depth 1); a team member under its lead, one
@@ -120,13 +120,10 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && isGuideRow(rows[p]);
-  // Where a guided row's icon starts: after the chevron's slot, its own chevron or not (a sub agent
-  // of an agent without one: at the chevron's spot). Per row, as gh44-omnia: a sibling's chevron never moves it.
-  /** @param {{ r: GuideRow, p: number }} params */
-  const iconPadOf = ({ r, p }) => {
-    if (hasChevron(r)) return TREE_GRID.slotIcon;
-    return AGENT_KINDS.includes(rows[p].kind) ? TREE_GRID.subIcon : TREE_GRID.slotIcon;
-  };
+  // Where a guided row's icon starts: after its chevron, or at the chevron's spot on a leaf without
+  // one. Per row, as gh44-omnia: a sibling's chevron never moves it.
+  /** @param {GuideRow} r */
+  const iconPadOf = (r) => (!hasChevron(r) && LEAF_KINDS.includes(r.kind) ? TREE_GRID.subIcon : TREE_GRID.slotIcon);
 
   /** @type {TreeGuide[]} */
   const guides = [];
@@ -145,7 +142,7 @@ export const withTreeGuides = (rows) => {
     const pg = isUnder ? guides[p] : null;
     const lineX = pg ? markMidOf({ r: rows[p], inset: pg.inset, iconPad: pg.iconPad }) : null;
     const inset = lineX !== null ? lineX + TREE_GRID.boxGap : r.depth * TREE_GRID.indent;
-    const iconPad = isUnder ? iconPadOf({ r, p }) : TREE_GRID.slotIcon;
+    const iconPad = isUnder ? iconPadOf(r) : TREE_GRID.slotIcon;
     open = open.slice(0, Math.max(level - 1, 0));
     const rails = open.filter((x) => typeof x === "number");
     const hasElbow = lineX !== null && r.kind !== "empty";

@@ -53,11 +53,12 @@ test("columns: a search's results sit on the same icon column", () => {
   for (const r of found) assert.equal(markMidOf(r), SIDE_COLUMNS.mark, r.key);
 });
 
-test("columns: teams under a group share one icon column, a lone agent under a lead", () => {
+test("columns: teams under a group share one icon column; a lone agent's icon sits where a lead's chevron starts", () => {
   for (const lens of VIEWS) {
     const under = rowsIn(lens).filter((r) => r.kind === "agent" && !r.isChild && r.guide.elbow && r.guide.rails.length === 0);
     assert.ok(under.length > 0, lens);
-    assert.equal(new Set(under.map(markMidOf)).size, 1, lens);
+    const iconMids = (/** @type {boolean} */ hasTwisty) => new Set(under.filter((r) => Boolean(r.hasTwisty) === hasTwisty).map((r) => markMidOf(r) - (hasTwisty ? TREE_GRID.chevronSlot : 0)));
+    assert.equal(new Set([...iconMids(true), ...iconMids(false)]).size, 1, lens);
   }
 });
 

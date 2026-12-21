@@ -1,7 +1,7 @@
 // Agent icons on Logos (model/logos.js): which logo an agent shows, where a lead's crown sits, and its state's mark.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { getLogo, getCrownSeat, getStateMark, getSeenState, PLAIN_LOGO, LOGO_SIZE } from "../gh44-omnia/mods/gh44-desk/model/logos.js";
 import { DESK_STATES } from "../gh44-omnia/mods/gh44-desk/model/states.js";
 import { getTokens, APPEARANCES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
@@ -63,6 +63,14 @@ test("not seen yet reads as done only for an agent that finished", () => {
   assert.equal(getSeenState({ state: "needs", isUnseen: true }), "needs");
 });
 
-test("the crown and the spinner ship with the mod", () => {
-  for (const file of ["logo-crown", "mark-spinner", "mark-bang"]) assert.ok(existsSync(new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${file}.svg`, import.meta.url)));
+const iconUrl = (/** @type {string} */ file) => new URL(`../gh44-omnia/mods/gh44-desk/ui/icons/${file}.svg`, import.meta.url);
+
+test("the crown ships with the mod", () => {
+  assert.ok(existsSync(iconUrl("logo-crown")));
+});
+
+test("the drawn state marks share one 10 grid, and the spinner is the idle ring's size and weight", () => {
+  const [spinner, ring, bang, cross] = ["mark-spinner", "mark-ring", "mark-bang", "mark-cross"].map((file) => readFileSync(iconUrl(file), "utf8"));
+  for (const art of [spinner, ring, bang, cross]) assert.match(art, /viewBox="0 0 10 10"/);
+  for (const art of [spinner, ring]) assert.match(art, /stroke-width="1.5".*r="4.25"/);
 });

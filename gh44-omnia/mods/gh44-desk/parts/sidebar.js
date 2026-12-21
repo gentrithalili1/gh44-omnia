@@ -1473,8 +1473,8 @@ const cellHeightOn = ({ heights, key, height, cx }) => {
 // Rows into cells, one per row, so the keyboard's row is its pane's scroll area's child of the same
 // index there (ScrollHandle.scroll_to_item; drawPanes). A section head's cell carries its section's top padding and the
 // hairline above it, the section's last cell its bottom padding (desk.css .sec: s3 each way, the
-// body s1 under the head); a group starts 2px below the group before it (desk.css .grp
-// margin-bottom). Merged has no section rows: its groups stand in the tree as they are. Each cell
+// body s1 under the head); rows stand 2px apart, so two lit ones never touch,
+// and a group starts 4px below the one before it. Merged has no section rows: its groups stand in the tree as they are. Each cell
 // reports its height, for the box of a menu ⇧F10 opens.
 /** @param {{ ctx: Ctx, rows: SidebarRow[] }} params */
 const drawTree = ({ ctx, rows }) => {
@@ -1485,13 +1485,15 @@ const drawTree = ({ ctx, rows }) => {
     const next = rows[i + 1];
     const isSectionEnd = isSections && (!next || next.kind === "section");
     const prev = rows[i - 1];
-    const isGroupStart = (r.kind === "group" || r.kind === "stateGroup" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
+    const isGroupStart = (r.kind === "group" || r.kind === "stateGroup" || r.kind === "machine" || r.kind === "viewSection");
+    // The first row under a section's head has the head's own padding.
+    const isSpaced = r.kind !== "section" && Boolean(prev) && prev.kind !== "section";
     const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
-    const padTop = isGroupStart ? tokens.space.s1 : 0;
+    const padTop = !isSpaced ? 0 : isGroupStart ? tokens.space.s2 : tokens.space.s1;
     const cell = div().id(`cell-${r.key}`).relative().w_full().flex_none()
       .when(r.kind === "section", (el) => el.pt(tokens.space.s3).when(!r.isFirst, (x) => x.border_t(1).border_color(c.hairline))
         .when(!isSectionEnd, (x) => x.pb(tokens.space.s1)))
-      .when(isGroupStart, (el) => el.pt(tokens.space.s1))
+      .when(padTop > 0, (el) => el.pt(padTop))
       .when(isSectionEnd, (el) => el.pb(tokens.space.s3))
       .on_size_change((/** @type {{ height: number }} */ size, /** @type {any} */ cx) => cellHeightOn({ heights, key: r.key, height: size.height, cx }))
       .child(drawn)

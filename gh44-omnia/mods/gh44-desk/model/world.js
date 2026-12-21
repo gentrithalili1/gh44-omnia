@@ -23,7 +23,7 @@ export const LOCAL_MACHINE = "local";
 /**
  * @typedef {{ agent?: boolean, key?: string, name?: string | null, icon?: string | null, tint?: boolean }} LiveProgram
  * @typedef {{ address: string, name?: string | null, parent?: string | null, state?: string, status?: string | null,
- *   report?: import("./states.js").Report | null, status_ms?: number | null, labels?: Record<string, string> | null,
+ *   report?: import("./states.js").Report | null, status_ms?: number | null, created_ms?: number | null, labels?: Record<string, string> | null,
  *   argv?: string[] | null, cwd?: string | null, program?: LiveProgram | null }} LiveTerminal
  * @typedef {{ address: string, pane?: string | null, space: string, tab?: string | null, title?: string | null,
  *   pane_name?: string | null, pinned?: boolean, program?: LiveProgram | null }} LiveAgent
@@ -113,7 +113,9 @@ export const getDeskWorld = ({ terminals, agents, spaces, panes = [], spaceColor
     // A paneless child without a space label sits in its lead's space, then its root's.
     const space = ownSpace(m.id) ?? (m.lead ? ownSpace(m.lead) : null) ?? ownSpace(root);
     const a = agentOf.get(m.id);
-    const state = getMemberState({ status: t.status, report: t.report, labels: t.labels, statusMs: t.status_ms ?? null, isQuiet: quietSet.has(m.id) });
+    // hc leaves status_ms null until an agent reports its first state (a fresh start, a revived
+    // agent, a program without hooks): it has been in that state since its terminal started.
+    const state = getMemberState({ status: t.status, report: t.report, labels: t.labels, statusMs: t.status_ms ?? t.created_ms ?? null, isQuiet: quietSet.has(m.id) });
     return {
       ...m,
       label: getLabel(m),

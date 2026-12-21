@@ -145,6 +145,23 @@ test("every agent row ends with the time in its state: now under a minute, nothi
   assert.ok(demoTree().filter((r) => r.kind === "agent").every((r) => r.since));
 });
 
+test("an agent that has not reported a state yet still shows its time, from its terminal's start, in every view", () => {
+  const input = getDemoInput({ now: NOW });
+  // Leads and children alike: hc leaves status_ms null until the first report.
+  const fresh = input.terminals.map((t) => (t.program?.agent === false ? t : { ...t, status_ms: null, created_ms: NOW - 2 * 60_000 }));
+  const live = { ...input, terminals: fresh };
+  const extras = getDemoSidebar();
+  for (const [side, lens] of [[SIDE.sections, LENS.spaces], [SIDE.sections, LENS.status], [SIDE.sections, LENS.lead], [SIDE.merged, LENS.spaces]]) {
+    const rows = getSidebarTree({
+      side, world: getDeskWorld(live), terminals: getDeskTerminals(live), ports: extras.ports, closed: extras.closed, git: extras.git,
+      fold: {}, tab: null, unseen: null, lens, search: null, views: [],
+    });
+    const agents = rows.filter((r) => r.kind === "agent");
+    assert.ok(agents.length > 0, `${side} ${lens}`);
+    assert.deepEqual(agents.filter((r) => r.since !== "2m").map((r) => r.key), [], `${side} ${lens}`);
+  }
+});
+
 test("rows of the active tab are on the desk and the stage member is current", () => {
   const tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t43" }).tabs[0];
   const rows = demoTree({ tab });

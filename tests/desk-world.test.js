@@ -116,3 +116,17 @@ test("agents: a status report, Herdr's agent program, or Omnia's revive label", 
   assert.equal(isAgentTerminal({ address: "a", labels: { "revive.agent": "claude" } }), true);
   assert.equal(isAgentTerminal({ address: "a", report: null, labels: {} }), false);
 });
+
+test("since: Herdr's status_ms, else the terminal's start while an agent has not reported yet", () => {
+  const agent = { state: "live", labels: {}, program: { agent: true } };
+  const world = getDeskWorld({
+    terminals: [
+      { ...agent, address: "t1", status: "working", report: { state: "working" }, status_ms: NOW - 60_000, created_ms: NOW - 3_600_000 },
+      { ...agent, address: "t2", parent: "t1", status: null, report: null, status_ms: null, created_ms: NOW - 120_000 },
+      { ...agent, address: "t3", status: null, report: null, created_ms: NOW - 5_000 },
+      { ...agent, address: "t4", status: null, report: null },
+    ],
+    agents: [], spaces: [], now: NOW,
+  });
+  assert.deepEqual(world.members.map((m) => [m.id, m.since]), [["t1", NOW - 60_000], ["t2", NOW - 120_000], ["t3", NOW - 5_000], ["t4", null]]);
+});

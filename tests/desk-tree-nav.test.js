@@ -39,7 +39,6 @@ test("type-ahead names are the row's own words, lower case", () => {
   assert.equal(getRowName(byKey("as-omnia")), "gh44-omnia");
   assert.equal(getRowName(byKey("ag-t43")), "2 · clean-view");
   assert.equal(getRowName(byKey("term-t80")), "omnia-decision");
-  assert.equal(getRowName(byKey("grp-closed")), "recently closed");
 });
 
 test("fold keys: heads, a lead with a team; a child has none", () => {
@@ -96,7 +95,6 @@ test("← folds an open row, a child goes to its lead, others to the head above"
   assert.deepEqual(getLeftMove({ rows, key: "term-t80" }), { kind: "go", key: "tm-omnia" });
   // A folded head goes up to the head above it; the first section has nowhere to go.
   assert.deepEqual(getLeftMove({ rows, key: "sec-spaces" }), { kind: "none" });
-  assert.deepEqual(getLeftMove({ rows, key: "grp-closed" }), { kind: "go", key: "as-mods" });
   const folded = demo({ fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true } }).rows;
   assert.deepEqual(getLeftMove({ rows: folded, key: "ag-t41" }), { kind: "go", key: "as-omnia" });
   assert.deepEqual(getLeftMove({ rows, key: "gone" }), { kind: "none" });

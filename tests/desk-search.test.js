@@ -66,7 +66,7 @@ test("an unknown token with nothing found says what its key takes", () => {
   const rows = tree({ query: "is:sleeping", tokens: [] });
   assert.deepEqual(rows.map(line), [
     "~ Nothing matches is:sleeping.",
-    "~ is: takes needs blocked working idle done unseen. Finish with a space.",
+    "~ is: takes needs blocked working idle done unseen closed. Finish with a space.",
     "+ Start “is:sleeping” as new work",
   ]);
   assert.deepEqual(rows[1].runs.slice(0, 3), [{ text: "is:", kind: "code" }, { text: " takes ", kind: "plain" }, { text: "needs", kind: "code" }]);

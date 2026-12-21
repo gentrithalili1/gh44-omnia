@@ -73,7 +73,7 @@ Desk was built overnight on a locked screen: render scenes showed only the demo 
 Install and window:
 
 - [ ] `herdr-app check gh44-omnia/mods/gh44-desk` passes on an idle machine; under load it can say "interrupted" (198).
-- [ ] `./desk-try.sh --switch`: the sidebar lists the real spaces, teams, terminals with port chips, worktrees with `↓n` and Recently closed; a closed row reopens (49).
+- [ ] `./desk-try.sh --switch`: the sidebar lists the real spaces, teams, terminals with port chips, worktrees with `↓n`; the search's `is:closed` filter (funnel › Recently closed) lists closed agents and a closed row reopens (49).
 - [ ] `docs/redesign/spikes/c12/pointer-check.sh` passes; on FAIL set `IS_TABROW_DROP` to `false` in `model/drop.js` (166).
 - [ ] Settings › Appearance › Theme flips the real window (85).
 - [ ] ⌘W a tab in the light theme: the toast shows "Closed the tab. …" with Undo (199).

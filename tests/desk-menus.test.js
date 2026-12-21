@@ -231,8 +231,8 @@ test("a rename keeps a new name on ↵ or blur, and nothing on esc, an empty fie
 
 test("toasts are the comp's words", () => {
   assert.equal(ROW_TOASTS.renamed("audit-2"), "Renamed to audit-2 (Herdr pane title, kept on resume).");
-  assert.equal(ROW_TOASTS.closed({ name: "audit", count: 1 }), "Closed audit. Reopen from Recently closed.");
-  assert.equal(ROW_TOASTS.closed({ name: "Omnia redesign", count: 5 }), "Closed 5 agents. Reopen from Recently closed.");
+  assert.equal(ROW_TOASTS.closed({ name: "audit", count: 1 }), "Closed audit. Reopen from search, is:closed.");
+  assert.equal(ROW_TOASTS.closed({ name: "Omnia redesign", count: 5 }), "Closed 5 agents. Reopen from search, is:closed.");
   assert.equal(ROW_TOASTS.pinned({ isOn: true, name: "audit", count: 1 }), "Pinned audit.");
   assert.equal(ROW_TOASTS.pinned({ isOn: false, name: "audit", count: 2 }), "Unpinned 2 agents.");
   assert.equal(ROW_TOASTS.stopped("1 · audit"), "Sent ctrl+c to 1 · audit. It keeps its session.");

@@ -337,9 +337,9 @@ const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : i
 // on the right. A right-click opens its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, lead?: any, name: string, after?: any, count?: number | null, tail?: any,
- *   tone?: "text" | "muted" | "needs" | "blocked", textSize?: number, menuKey?: string | null, tooltip?: string | null, mt?: number }} params
+ *   tone?: "text" | "muted" | "needs" | "blocked", textSize?: number, menuKey?: string | null, tooltip?: string | null }} params
  */
-const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", textSize, menuKey = null, tooltip = null, mt = 0 }) => {
+const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", textSize, menuKey = null, tooltip = null }) => {
   const { ui, fold } = ctx;
   const { tokens, c } = ui;
   const isHot = isHovered({ ui, id });
@@ -364,7 +364,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail ? [tail] : []),
     ],
   });
-  return div().id(`${id}-gh`).relative().w_full().flex_none().mt(mt)
+  return div().id(`${id}-gh`).relative().w_full().flex_none()
     .child(withContextMenu(head, { ctx, menuKey }))
     // Slice 2.9: a space group or section a drop moves into gets the ring over its head.
     .when(ctx.held !== null, (el) => el.children(dropLayers({ ui, id: `${id}-gh`, isLit: isDropLit({ held: ctx.held, key: id }), radius: tokens.radius.sm })));
@@ -1239,7 +1239,7 @@ const drawRow = ({ ctx, r }) => {
       // desk.css .state-h: muted, Needs you and Blocked in their state's text color.
       return groupHead({
         ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
-        mt: r.isClosed ? tokens.space.s3 : 0, tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
+        tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
       });
     // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): its color dot, the funnel
     // when rules fill it, the count, the urgent state; ⋯ opens its menu (rules, Edit view…).
@@ -1506,6 +1506,10 @@ const drawPanes = ({ ctx, rows }) => {
 // Under check, a drag held over a lead (slice 2.9): the dragged row, the ring and the hint get built.
 const CHECK_HELD = { isScene: true, id: "t46", over: "ag-t41", x: 60, y: 80 };
 
+// Under check, the Recently closed filter, so check builds the closed rows (they show only in search).
+/** @type {import("../model/rules.js").Rule} */
+const CHECK_CLOSED = { field: "status", op: "is", value: "closed" };
+
 // The sidebar's extras: polled ones live, the comp's in demo mode.
 /** @param {SideData} data */
 const readExtras = (data) => {
@@ -1634,7 +1638,7 @@ export const render = ({ view, ui }) => {
   // Check draws the tree and the search rows under it (their keys differ), so it builds both.
   // Check also draws the comp's custom view (slice 2.8), whose section rows have their own keys.
   const rows = checking()
-    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-")),
+    ? [...treeFor(null), ...treeFor(search), ...treeFor({ query: "zz is:nope", tokens: [] }), ...treeFor({ query: "", tokens: [CHECK_CLOSED] }).filter((r) => r.kind === "closed" || r.key === "res-closed"), ...treeFor(null, views[0]?.id ?? "").filter((r) => r.key.startsWith("sc-")),
       ...(checkQuick ? treeFor(null, checkQuick.id, [checkQuick]).filter((r) => r.kind === "quickBar") : [])]
     : treeFor(search);
   const tree = data.tree;

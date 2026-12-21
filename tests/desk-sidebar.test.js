@@ -66,7 +66,6 @@ test("the Sections tree on the demo world matches the comp's sidebar, row for ro
     "  address-review #171",
     "herdr-mods 1 ■quiet",
     "  pane header context",
-    "Recently closed 2",
     "Terminals",
     "gh44-omnia 1",
     "  $ omnia-decision :4444",
@@ -76,7 +75,7 @@ test("the Sections tree on the demo world matches the comp's sidebar, row for ro
 });
 
 test("Spaces open: machines with laptop or server and ssh, tiles with count, ↓behind, urgent state, worktrees only above one checkout", () => {
-  const rows = demoTree({ fold: { closed: true } });
+  const rows = demoTree({ fold: {} });
   const spaces = rows.slice(1, rows.findIndex((r) => r.kind === "section" && r.title === "Agents"));
   assert.deepEqual(spaces.map(line), [
     "[This computer]",
@@ -165,9 +164,10 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
 });
 
-test("Recently closed opens to its rows; Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {
+test("Recently closed has no section of its own (a search filter now); Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {
   const open = demoTree({ fold: { [FOLD.spaces]: true } });
-  assert.deepEqual(open.filter((r) => r.kind === "closed").map(line), ["  ↺ spike read-view 3h", "  ↺ oncall triage 6h"]);
+  assert.equal(open.some((r) => r.kind === "closed" || r.key === "grp-closed"), false);
+  assert.equal(demoMerged({ fold: {} }).some((r) => r.kind === "closed" || r.key === "grp-closed"), false);
   const input = getDemoInput({ now: NOW });
   input.agents = input.agents.map((a) => (a.address === "t41" ? { ...a, pinned: true } : a));
   const world = getDeskWorld(input);
@@ -178,7 +178,6 @@ test("Recently closed opens to its rows; Pinned shows flat, with space chips on 
   const pinned = rows.filter((r) => r.key.startsWith("pin-"));
   assert.deepEqual(pinned.map((r) => [r.id, r.chip]), [["t41", "omnia"], ["t43", null]]);
   assert.match(pinned[1].tooltip, /^Omnia redesign › 2 · clean-view · Needs you · Permission: /);
-  assert.equal(rows.some((r) => r.kind === "stateGroup" && r.isClosed), false, "no closed group when nothing closed");
 });
 
 test("terminals: paned ones take their tab's space and pane name, paneless ones their label; empty shows the hint", () => {
@@ -239,7 +238,7 @@ test("closed rows: one per close, newest first, each with its team nested under 
   assert.deepEqual(revived.map((r) => [r.id, r.count]), [["t9", 4], ["t10", 3], ["t12", 1], ["t11", 1]]);
 });
 
-test("round 9: Recently closed nests a closed team on tree lines, as the live tree; the head counts closes", () => {
+test("round 9: the Recently closed filter nests a closed team on tree lines, as the live tree", () => {
   const closed = [
     { id: "t9", name: "Omnia Redesign!", space: "s1", ago: "3m", count: 3, top: "t9", nest: 0, isLead: true },
     { id: "t10", name: "14 · peek-on-hover", space: "s1", ago: "3m", count: 2, top: "t9", nest: 1, isLead: true },
@@ -247,9 +246,10 @@ test("round 9: Recently closed nests a closed team on tree lines, as the live tr
     { id: "t11", name: "solo", space: "s2", ago: "9m", count: 1, top: "t11", nest: 0, isLead: false },
   ];
   const world = getDeskWorld({ terminals: [], agents: [], spaces: [], now: NOW });
-  const rows = withTreeGuides(getSectionsTree({ world, terminals: [], closed, git: {}, fold: { closed: false }, tab: null, unseen: null, lens: LENS.spaces }));
-  const head = rows.find((r) => r.key === "grp-closed");
-  assert.equal(head?.count, 2);
+  const rows = getSidebarTree({ world, terminals: [], closed, git: {}, fold: {}, tab: null, unseen: null, lens: LENS.spaces,
+    search: { query: "", tokens: [{ field: "status", op: "is", value: "closed" }] } });
+  assert.deepEqual(rows.slice(0, 2).map((r) => [r.kind, r.text ?? r.name]), [["resultHead", "4 agents match"], ["resultGroup", "Recently closed"]]);
+  assert.equal(rows[0].hasSave, false, "closed agents are not a view's");
   const at = (/** @type {string} */ key) => /** @type {any} */ (rows.find((r) => r.key === key));
   // The close's row sits flat under the head; its team hangs off it, a level per generation.
   assert.equal(at("cl-t9").guide.elbow, null);
@@ -309,7 +309,6 @@ test("By status on the demo world matches the comp: groups in order, oldest wait
     "  State tokens",
     "  1 · build-states",
     "  pane header context",
-    "Recently closed 2",
   ]);
 });
 
@@ -339,7 +338,7 @@ test("By status: opening a not-seen agent moves it to its own state's group; fol
   const opened = agentsSection(demoTree({ lens: LENS.status, unseen: demoUnseen("t42") })).map(line);
   assert.ok(opened.includes("Done, not seen 2"));
   assert.ok(opened.includes("Done 1"));
-  assert.equal(opened.at(-2), "  1 · audit", "Done sits last, before Recently closed");
+  assert.equal(opened.at(-1), "  1 · audit", "Done sits last");
   const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.status("working")]: true } })).map(line);
   assert.ok(folded.includes("Working 6"));
   assert.ok(!folded.includes("  task-doc") && !folded.includes("  3 · task-doc"));
@@ -378,7 +377,7 @@ const demoMerged = ({ fold = { ...getStoreDefault("fold"), [FOLD.mergedSpace("mo
   });
 };
 
-test("the Merged tree on the demo world matches the comp: each space with its teams then its terminals, Recently closed last", () => {
+test("the Merged tree on the demo world matches the comp: each space with its teams then its terminals", () => {
   assert.deepEqual(demoMerged().map(line), [
     "gh44-omnia 6 ■needs",
     "  Omnia redesign",
@@ -397,7 +396,6 @@ test("the Merged tree on the demo world matches the comp: each space with its te
     "  learn tidy",
     "  address-review #171",
     "herdr-mods 1 ■quiet",
-    "Recently closed 2",
   ]);
 });
 
@@ -418,7 +416,7 @@ test("Merged: no section rows and no lens; space heads keep the space menu, tile
   assert.equal(rows.find((r) => r.key === "ag-t41").isCurrent, true);
   const open = demoMerged({ fold: {} });
   assert.deepEqual(open.slice(open.findIndex((r) => r.key === "sp-mods")).map(line), [
-    "herdr-mods 1 ■quiet", "  pane header context", "Recently closed 2", "  ↺ spike read-view 3h", "  ↺ oncall triage 6h",
+    "herdr-mods 1 ■quiet", "  pane header context",
   ]);
 });
 

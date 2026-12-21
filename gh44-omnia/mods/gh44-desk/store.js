@@ -21,8 +21,8 @@ export const STORE = {
   lens: { key: "omnia.desk.lens", initial: "spaces" },
   // Terminal or Clean per agent address: { [address]: "term" | "clean" }
   modes: { key: "omnia.desk.modes", initial: {} },
-  // Folded groups by key ("sp:<space>", "sec:<section>", "closed")
-  fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true, closed: true } },
+  // Folded groups by key ("sp:<space>", "sec:<section>")
+  fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true } },
   // Agents opened since their last finish or reply: { [address]: turn }
   seen: { key: "omnia.desk.seen", initial: {} },
   // Toasts waiting or shown: [{ id, text, undo?, at }]

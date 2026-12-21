@@ -20,6 +20,9 @@ export const FIELD = { status: "status", space: "space", lead: "lead", machine: 
 const TOKEN_FIELD = { is: "status", space: "space", lead: "lead", on: "machine" };
 const FIELD_TOKEN = { status: "is", space: "space", lead: "lead", machine: "on" };
 export const STATUS_VALUES = ["needs", "blocked", "working", "idle", "done", "unseen"];
+// `is:closed`: the search's Recently closed filter. Only closed agents carry it, so it is a search
+// filter, not a view rule (views claim live teams).
+export const CLOSED_STATUS = "closed";
 const STATUS_ALIAS = { "needs-you": "needs", "not-seen": "unseen", new: "unseen" };
 // `on:this` and `on:this-computer` name this machine.
 const THIS_MACHINE = ["this", "this-computer"];
@@ -33,6 +36,8 @@ export const RULE_COPY = {
   closedLead: "a closed lead",
   notSeen: "not seen",
   notSeenTitle: "Not seen",
+  closed: "recently closed",
+  closedTitle: "Recently closed",
   contains: " contains ",
   isNot: " is not ",
   is: " is ",
@@ -106,6 +111,7 @@ export const matches = ({ member, rules, world, unseen = null }) => {
 export const valueLabel = ({ rule, world }) => {
   switch (rule.field) {
     case "status":
+      if (rule.value === CLOSED_STATUS) return RULE_COPY.closed;
       return rule.value === "unseen" ? RULE_COPY.notSeen : String(STATE_WORDS[/** @type {keyof typeof STATE_WORDS} */ (rule.value)] ?? rule.value).toLowerCase();
     case "space":
       return spaceOf(world, rule.value)?.name ?? rule.value;
@@ -151,7 +157,7 @@ export const parseToken = ({ isNot, key, raw, world }) => {
   let value = null;
   switch (field) {
     case "status":
-      value = STATUS_ALIAS[/** @type {keyof typeof STATUS_ALIAS} */ (v)] ?? STATUS_VALUES.find(starts) ?? null;
+      value = STATUS_ALIAS[/** @type {keyof typeof STATUS_ALIAS} */ (v)] ?? [...STATUS_VALUES, CLOSED_STATUS].find(starts) ?? null;
       break;
     case "space":
       value = world.spaces.find((sp) => starts(sp.id) || starts(shortSpace(sp.name)) || starts(sp.name))?.id ?? null;
@@ -199,7 +205,7 @@ export const getUnknownToken = ({ query, world }) => {
   const field = TOKEN_FIELD[/** @type {keyof typeof TOKEN_FIELD} */ (key)];
   switch (field) {
     case "status":
-      return { key, values: [...STATUS_VALUES] };
+      return { key, values: [...STATUS_VALUES, CLOSED_STATUS] };
     case "space":
       return { key, values: world.spaces.map((s) => shortSpace(s.name)) };
     case "lead":
@@ -233,14 +239,17 @@ export const readRules = (raw) => (Array.isArray(raw) ? raw : []).filter((r) => 
  * @typedef {{ kind: "glyph", state: string, role?: "lead" | "agent" } | { kind: "spaceDot", hue: string | null } | { kind: "unseenDot" }} MenuPre
  */
 
-// Step one: the field (desk.js rulePicker). Each item opens step two for its field.
-/** @param {{ head?: string }} [params] */
-export const getRuleFieldItems = ({ head = "Filter by" } = {}) => [
+// Step one: the field (desk.js rulePicker). Each item opens step two for its field. hasClosed: the
+// search's funnel ends with Recently closed, which filters at once (`is:closed`).
+/** @param {{ head?: string, hasClosed?: boolean }} [params] */
+export const getRuleFieldItems = ({ head = "Filter by", hasClosed = false } = {}) => [
   { kind: "head", key: "h", label: head },
   { kind: "item", key: "status", label: "Status", icon: "inbox", kbd: "is:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "status" } },
   { kind: "item", key: "space", label: "Space", icon: "folder", kbd: "space:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "space" } },
   { kind: "item", key: "lead", label: "Lead", icon: "tree", kbd: "lead:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "lead" } },
   { kind: "item", key: "machine", label: "Machine", icon: "laptop", kbd: "on:", isDisabled: false, isDanger: false, isChecked: null, action: { kind: "ruleField", field: "machine" } },
+  ...(hasClosed ? [{ kind: "item", key: "closed", label: RULE_COPY.closedTitle, icon: "restore", kbd: `is:${CLOSED_STATUS}`, isDisabled: false, isDanger: false,
+    isChecked: null, action: { kind: "addFilter", rule: { field: "status", op: "is", value: CLOSED_STATUS } } }] : []),
 ];
 
 // Step two: the field's values (desk.js valueItems), each with its token as the kbd hint.

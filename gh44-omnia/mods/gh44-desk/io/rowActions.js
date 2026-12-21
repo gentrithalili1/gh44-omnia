@@ -111,7 +111,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "status":
       return getGroupMenu({ menuKey, members: world.members, unseen: readUnseen() });
     case "filter":
-      return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems() : getRuleValueItems({ field: value, world }));
+      return /** @type {MenuEntry[]} */ (value === "pick" ? getRuleFieldItems({ hasClosed: true }) : getRuleValueItems({ field: value, world }));
     // Slice 2.8: the view menu, a section's or Unsorted's menu, the selection bar's Move, a section's rule picker.
     case "lens":
       return getLensMenu({ lens: String(readStore("lens")), views: readViewList() });

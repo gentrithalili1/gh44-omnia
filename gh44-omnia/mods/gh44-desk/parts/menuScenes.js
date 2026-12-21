@@ -98,11 +98,15 @@ const menuMachine = (tools) => {
   openRowMenu({ menuKey: "machine:local", spot: SPOT.machine });
 };
 
+// Recently closed lives in the search: its filter (`is:closed`) shows the closed rows.
+/** @param {SceneTools} tools */
+const showClosed = (tools) => tools.writeStore({ name: "search", value: { query: "", tokens: [{ field: "status", op: "is", value: "closed" }] } });
+
 // Right-click on a Recently closed row: Reopen, Copy session id (off: demo rows have none), Remove from list.
 /** @param {SceneTools} tools */
 const menuClosedRow = (tools) => {
   base(tools);
-  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
+  showClosed(tools);
   tools.writeStore({ name: "hoverDemo", value: "cl-t39" });
   openRowMenu({ menuKey: "closed:t39", spot: SPOT.closed, closed: getDemoSidebar().closed.find((c) => c.id === "t39") ?? null });
 };
@@ -125,16 +129,16 @@ const rename = (tools) => {
 /** @param {SceneTools} tools */
 const closed = (tools) => {
   base(tools);
-  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
+  showClosed(tools);
   queueRowAction({ kind: "close", ids: ["t62"], isConfirmed: true });
 };
 
-// Round 9: Close on the State tokens lead: Recently closed shows it with its team nested under it
-// on tree lines, each row with its restore icon.
+// Round 9: Close on the State tokens lead: the search's Recently closed filter shows it with its
+// team nested under it on tree lines, each row with its restore icon.
 /** @param {SceneTools} tools */
 const closedTeam = (tools) => {
   base(tools);
-  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), closed: false } });
+  showClosed(tools);
   queueRowAction({ kind: "close", ids: ["t51"], isConfirmed: true });
 };
 

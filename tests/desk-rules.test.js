@@ -82,7 +82,7 @@ test("takeTokens: a token followed by a space becomes a rule; ↵ takes the last
 });
 
 test("getUnknownToken says what a key takes", () => {
-  assert.deepEqual(getUnknownToken({ query: "is:zz", world }), { key: "is", values: STATUS_VALUES });
+  assert.deepEqual(getUnknownToken({ query: "is:zz", world }), { key: "is", values: [...STATUS_VALUES, "closed"] });
   assert.deepEqual(getUnknownToken({ query: "foo space:", world }), { key: "space", values: ["omnia", "theme", "brain", "herdr-mods"] });
   assert.deepEqual(getUnknownToken({ query: "-lead:x", world }), { key: "lead", values: ['"Omnia redesign"', '"State tokens"'] });
   assert.deepEqual(getUnknownToken({ query: "on:", world }), { key: "on", values: ["local", "mini"] });
@@ -109,6 +109,11 @@ test("the two-step picker: fields, then values with their tokens as hints", () =
   const fields = getRuleFieldItems();
   assert.deepEqual(fields.map((e) => e.kind === "item" ? `${e.label} ${e.kbd}` : e.label), ["Filter by", "Status is:", "Space space:", "Lead lead:", "Machine on:"]);
   assert.deepEqual(fields[1].action, { kind: "ruleField", field: "status" });
+  // The search's funnel ends with Recently closed, which filters at once; a view's picker has none.
+  const search = getRuleFieldItems({ hasClosed: true });
+  assert.deepEqual(search.at(-1).label, "Recently closed");
+  assert.equal(search.at(-1).kbd, "is:closed");
+  assert.deepEqual(search.at(-1).action, { kind: "addFilter", rule: { field: "status", op: "is", value: "closed" } });
   const status = getRuleValueItems({ field: "status", world });
   assert.equal(status[0].label, "Status is");
   assert.deepEqual(status.slice(1).map((e) => e.label), ["Needs you", "Blocked", "Working", "Idle", "Done", "Not seen"]);
@@ -122,4 +127,12 @@ test("the two-step picker: fields, then values with their tokens as hints", () =
   const machines = getRuleValueItems({ field: "machine", world });
   assert.deepEqual(machines.slice(1).map((e) => `${e.label} ${e.icon}`), ["This computer laptop", "mini server"]);
   assert.equal(machines[0].label, "Machine is");
+});
+
+test("is:closed: the Recently closed filter parses, reads and never matches a live agent", () => {
+  const rule = parseToken({ isNot: false, key: "is", raw: "closed", world });
+  assert.deepEqual(rule, { field: "status", op: "is", value: "closed" });
+  assert.equal(tokenText({ rule, world }), "is:closed");
+  assert.equal(ruleText({ rule, world }), "status is recently closed");
+  assert.equal(world.members.some((m) => ruleHit({ member: m, rule, world })), false);
 });

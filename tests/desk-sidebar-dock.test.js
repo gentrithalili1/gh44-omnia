@@ -18,7 +18,7 @@ const treeOf = ({ side = "sections", fold = {} } = {}) => {
   const extras = getDemoSidebar({ started: null });
   return getSidebarTree({
     side, world: getDeskWorld(input), terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git,
-    fold: { [FOLD.closed]: true, ...fold }, lens: "spaces", views: [],
+    fold: { ...fold }, lens: "spaces", views: [],
   });
 };
 

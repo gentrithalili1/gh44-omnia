@@ -105,7 +105,7 @@ export const ROW_TOASTS = {
   /** @param {string} label */
   stopped: (label) => `Sent ctrl+c to ${label}. It keeps its session.`,
   /** @param {{ name: string, count: number }} params */
-  closed: ({ name, count }) => `Closed ${count > 1 ? `${count} agents` : name}. Reopen from Recently closed.`,
+  closed: ({ name, count }) => `Closed ${count > 1 ? `${count} agents` : name}. Reopen from search, is:closed.`,
   /** @param {string} name */
   restarted: (name) => `Restarted ${name} (ctrl+c, then the same command).`,
   /** @param {string} name */

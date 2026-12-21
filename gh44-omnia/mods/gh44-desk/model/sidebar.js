@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // The Sections sidebar as a flat row model (03 §4.4, §4.5, §4.18; desk.js treeSections): Spaces
 // (machines, their spaces, the worktrees of a space with more than one checkout), Agents · By space
-// (Pinned, one group per space with its teams, Recently closed) and Terminals · By space. Each row
+// (Pinned, one group per space with its teams) and Terminals · By space. Each row
 // carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
 // parts/sidebar.js only draws, and the keyboard tree (2.6, model/treeNav.js) walks the same list.
 import { getTeam } from "./team.js";
@@ -33,12 +33,11 @@ const STATUS_GROUPS = [
 export const OTHER_SPACE = "elsewhere";
 const OTHER_SPACE_NAME = "Other spaces";
 
-// Fold keys (omnia.desk.fold): true is folded. Spaces and Recently closed start folded (store.js).
+// Fold keys (omnia.desk.fold): true is folded. Spaces starts folded (store.js).
 export const FOLD = {
   spaces: "sec:spaces",
   agents: "sec:agents",
   terms: "sec:terms",
-  closed: "closed",
   pinned: "pn",
   /** @param {string} machine */
   machine: (machine) => `mc:${machine}`,
@@ -113,7 +112,7 @@ export const SIDEBAR_COPY = {
  * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end.
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
  *   foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
- * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean, isClosed: boolean,
+ * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean,
  *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
@@ -431,7 +430,7 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
   const isOpen = !fold[foldKey];
   /** @type {SidebarRow} */
   const head = {
-    kind: "stateGroup", key: `st-${g.key}`, depth: 0, name: g.name, count: g.members.length, foldKey, isOpen, isClosed: false,
+    kind: "stateGroup", key: `st-${g.key}`, depth: 0, name: g.name, count: g.members.length, foldKey, isOpen,
     tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`,
   };
   if (!isOpen) return [head];
@@ -450,29 +449,19 @@ const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
   /** @type {SidebarRow} */
   const head = {
     kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
-    isClosed: false, tone: null, menuKey: null,
+    tone: null, menuKey: null,
   };
   if (fold[FOLD.pinned]) return [head];
   return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, hasChip, keyPrefix: "pin" }))];
 };
 
-// Recently closed (desk.js closedGroup): only when something closed, folded by default.
-/** @param {{ closed: ClosedRow[], fold: Record<string, boolean> }} params @returns {SidebarRow[]} */
-const closedRows = ({ closed, fold }) => {
-  if (closed.length === 0) return [];
-  /** @type {SidebarRow} */
-  const head = {
-    kind: "stateGroup", key: "grp-closed", depth: 0, name: SIDEBAR_COPY.closed, count: closed.filter((c) => (c.top ?? c.id) === c.id).length,
-    foldKey: FOLD.closed, isOpen: !fold[FOLD.closed],
-    isClosed: true, tone: null, menuKey: null,
-  };
-  if (fold[FOLD.closed]) return [head];
-  // Each close with its team under it on tree lines, as the live tree draws a lead's (round 9).
-  return [head, ...closed.map((c) => /** @type {SidebarRow} */ ({
-    kind: "closed", key: `cl-${c.id}`, depth: 1, nest: c.nest ?? 0, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip, menuKey: `closed:${c.id}`,
-    isLead: c.isLead === true, count: c.count ?? 1,
-  }))];
-};
+// A Recently closed row (search's `is:closed`): each close with its team under it on tree lines, as
+// the live tree draws a lead's (round 9).
+/** @param {ClosedRow} c @returns {ClosedItemRow} */
+const closedRow = (c) => ({
+  kind: "closed", key: `cl-${c.id}`, depth: 0, nest: c.nest ?? 0, id: c.id, name: c.name, ago: c.ago, tooltip: SIDEBAR_COPY.reopenTip, menuKey: `closed:${c.id}`,
+  isLead: c.isLead === true, count: c.count ?? 1,
+});
 
 // One plain terminal (desk.js termRow) with its port chips.
 /** @param {{ t: DeskTerminal, ports: Record<string, number[]>, tab: ActiveTab, depth?: number }} params @returns {TerminalRow} */
@@ -482,9 +471,9 @@ const terminalRow = ({ t, ports, tab, depth = 1 }) => ({
 });
 
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
-// By status, then Recently closed.
+// By status.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, git = {}, closed = [], fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
+const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
   const view = getView({ views, id: lens });
   // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
   /** @type {SidebarRow[]} */
@@ -496,7 +485,7 @@ const agentRows = ({ world, git = {}, closed = [], fold, tab = null, unseen = nu
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
     rows.push(...getViewTree({ view, world, fold, tab, unseen }));
-    return [...rows, ...closedRows({ closed, fold })];
+    return rows;
   }
   const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
   const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
@@ -526,7 +515,7 @@ const agentRows = ({ world, git = {}, closed = [], fold, tab = null, unseen = nu
     }
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
-  return [...rows, ...closedRows({ closed, fold })];
+  return rows;
 };
 
 // Terminals · By space (desk.js sectionTerminals): a group per space with terminals, rows with port chips.
@@ -632,7 +621,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
   const all = loose.flatMap((r) => teamOf(r.id));
   /** @type {SidebarRow} */
   const head = {
-    kind: "stateGroup", key: `sc-unsorted-${view.id}`, depth: 0, name: VIEW_COPY.unsorted, count: loose.length, foldKey, isOpen, isClosed: false,
+    kind: "stateGroup", key: `sc-unsorted-${view.id}`, depth: 0, name: VIEW_COPY.unsorted, count: loose.length, foldKey, isOpen,
     tone: null, menuKey: `unsorted:${view.id}`, urgent: getUrgentState({ members: all, isOpen, unseen }),
   };
   return [...rows, head, ...(isOpen ? teams(loose, 1) : [])];
@@ -668,12 +657,12 @@ export const getSectionsTree = (input) => {
 
 // The Merged sidebar (round 3 item 3, desk.js treeMerged): Pinned on top, then every space of the
 // window as a group holding its teams and then its terminals ("No agents yet." when it has
-// neither), then Recently closed. No sections, so no lens. Agents and terminals whose space this
+// neither). No sections, so no lens. Agents and terminals whose space this
 // window does not show close the list under Other spaces, as in Sections.
 /** @param {SectionsInput} input @returns {SidebarRow[]} */
 export const getMergedTree = (input) => {
   const fold = input.fold ?? {};
-  const { world, git = {}, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
+  const { world, git = {}, terminals = [], ports = {}, tab = null, unseen = null } = input;
   /** @type {SidebarRow[]} */
   const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: false })];
   const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
@@ -719,18 +708,19 @@ export const getMergedTree = (input) => {
     if (own.length === 0 && kids.length === 0) rows.push(empty(space, 1));
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
-  return [...rows, ...closedRows({ closed, fold })];
+  return rows;
 };
 
 // Search in place of the tree (slice 2.7, desk.js treeSearch), in both layouts. Plain text: an
 // Agents group (flat rows, the lead in the tooltip, a space chip on leads), a Terminals group, then
 // "Start '…' as new work"; nothing found says so first, with what an unfinished token takes. Filter
-// tokens: "n agents match" (Save as view in Sections, slice 2.10), the agents, the no-match line.
+// tokens: "n agents match" (Save as view in Sections, slice 2.10), the agents, the no-match line;
+// `is:closed` adds Recently closed under its own group, a close with its team nested and restorable.
 /** @param {SectionsInput & { side?: string, search: import("./search.js").SearchState }} input @returns {SidebarRow[]} */
 const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
   const fold = input.fold ?? {};
-  const { world, terminals = [], ports = {}, tab = null, unseen = null } = input;
-  const res = getSearchResults({ world, terminals, ports, unseen, search, isMerged: isMerged(side) });
+  const { world, terminals = [], ports = {}, closed = [], tab = null, unseen = null } = input;
+  const res = getSearchResults({ world, terminals, ports, closed, unseen, search, isMerged: isMerged(side) });
   const agents = res.agents.map((m) => agentRow({ world, m, depth: 0, tab, fold, unseen, isFlat: true, keyPrefix: "sr" }));
   /** @param {string} key @param {import("./search.js").TextRun[] | null} runs @returns {SidebarRow[]} */
   const hint = (key, runs) => (runs ? [{ kind: "empty", key, depth: 0, text: runs.map((r) => r.text).join(""), runs }] : []);
@@ -738,6 +728,9 @@ const getSearchTree = ({ side = SIDE.sections, search, ...input }) => {
     return [
       { kind: "resultHead", key: "res-head", depth: 0, text: res.head?.text ?? "", hasSave: Boolean(res.head?.hasSave) },
       ...agents,
+      ...(res.closed.length > 0
+        ? [{ kind: "resultGroup", key: "res-closed", depth: 0, name: SIDEBAR_COPY.closed, count: null }, ...res.closed.map(closedRow)]
+        : []),
       ...hint("res-empty", res.empty),
       ...hint("res-unknown", res.unknown),
     ];

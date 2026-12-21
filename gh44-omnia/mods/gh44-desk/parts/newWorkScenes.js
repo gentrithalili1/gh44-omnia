@@ -80,8 +80,8 @@ const newWorkNamed = (tools) => {
 
 // Two saved drafts in the rail, the named one open: its words, name and branch back in the dialog,
 // "Draft · saved 3h" in the head.
-/** @param {SceneTools} tools @param {{ isFull?: boolean, press?: "railDelete" | null }} [options] */
-const newWorkDrafts = (tools, { isFull = false, press = null } = {}) => {
+/** @param {SceneTools} tools @param {{ isFull?: boolean, press?: "railDelete" | null, isRailOpen?: boolean }} [options] */
+const newWorkDrafts = (tools, { isFull = false, press = null, isRailOpen = true } = {}) => {
   base(tools);
   const now = Date.now();
   const none = /** @type {string | null} */ (null);
@@ -96,6 +96,7 @@ const newWorkDrafts = (tools, { isFull = false, press = null } = {}) => {
   };
   tools.writeStore({ name: "nwDrafts", value: [{ ...theme, content: theme.text }, { ...audit, content: audit.text }] });
   tools.writeStore({ name: "nw", value: choice });
+  tools.writeStore({ name: "nwRail", value: isRailOpen });
   // As a click on its rail row, then full screen, hand it over.
   openNewWork({ isFull, press, prompt: { content: theme.text, name: theme.name, branch: theme.branch, draftId: theme.id } });
 };
@@ -104,6 +105,10 @@ const newWorkDrafts = (tools, { isFull = false, press = null } = {}) => {
 // taking what the window leaves; the bar says ⌘↵ start · ↵ new line.
 /** @param {SceneTools} tools */
 const newWorkFull = (tools) => newWorkDrafts(tools, { isFull: true });
+
+// The head's drafts toggle clicked off: no rail, the dialog alone, the toggle unpressed ("Show drafts").
+/** @param {SceneTools} tools */
+const newWorkDraftsHidden = (tools) => newWorkDrafts(tools, { isRailOpen: false });
 
 // Tab in the rail, then ⌫: the first draft goes, "Draft deleted · Undo ⌘Z" shows on top, the
 // keyboard's ring on the row left.
@@ -194,6 +199,7 @@ export const NEW_WORK_SCENES = {
   "new-work-no-branch": newWorkNoBranch,
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
+  "new-work-drafts-hidden": newWorkDraftsHidden,
   "new-work-close": newWorkClose,
   "new-work-wide": newWorkWide,
   "new-work-wide-light": newWorkWide,

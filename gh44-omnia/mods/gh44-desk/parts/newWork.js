@@ -557,8 +557,25 @@ const handleUndoDelete = ({ view, cx }) => {
 /** @param {NwState} nw */
 const readRailRows = (nw) => getDraftRows({ drafts: readNwDrafts(), spaces: readWorld().spaces, now: Date.now(), order: nw.railOrder });
 
+// The rail shows while there is a draft (or one just deleted) and its head toggle leaves it open.
+const isRailOpen = () => readStore("nwRail") !== false;
+
 /** @param {NwState} nw */
-const hasRailShown = (nw) => readNwDrafts().length > 0 || nw.deleted !== null;
+const hasDrafts = (nw) => readNwDrafts().length > 0 || nw.deleted !== null;
+
+/** @param {NwState} nw */
+const hasRailShown = (nw) => hasDrafts(nw) && isRailOpen();
+
+// The head's drafts toggle: hides or shows the rail, and keeps the choice for the next open.
+/** @param {{ view: any, cx: any }} params */
+const handleRailToggle = ({ view, cx }) => {
+  const nw = stateOf(view);
+  const isOpen = isRailOpen();
+  writeStore({ name: "nwRail", value: !isOpen });
+  // A hidden rail cannot keep the keyboard.
+  if (isOpen && nw?.handles.rail?.is_focused()) nw.input.focus();
+  cx.notify();
+};
 
 // ↑ ↓ in the rail: New, then the rows.
 /** @param {{ view: any, step: number, cx: any }} params */
@@ -1591,7 +1608,9 @@ export const render = ({ view, ui }) => {
   const drafts = readNwDrafts();
   const rows = getDraftRows({ drafts, spaces: readWorld().spaces, now, order: nw?.railOrder ?? null });
   const openDraft = nw?.draftId ? drafts.find((d) => d.id === nw.draftId) ?? null : null;
-  const hasRail = rows.length > 0 || Boolean(nw?.deleted);
+  const hasDraftRows = rows.length > 0 || Boolean(nw?.deleted);
+  const isRailOn = isRailOpen();
+  const hasRail = hasDraftRows && isRailOn;
   const isRailFocused = Boolean(nw?.handles.rail?.is_focused());
   const isFull = Boolean(nw?.isFull);
   const railW = hasRail ? RAIL_W : 0;
@@ -1612,6 +1631,11 @@ export const render = ({ view, ui }) => {
         .child(icon({ name: "check", size: tokens.size.iconSm, color: c.done }))
         .child(now - (openDraft?.at ?? now) < JUST_NOW_MS ? NEW_WORK_COPY.draftSavedNow : NEW_WORK_COPY.draftStatus(getWaitText({ since: openDraft?.at ?? now, now })))))
       .child(div().flex_1())
+      .when(hasDraftRows, (/** @type {any} */ el) => el.child(iconButton({
+        id: "nw-rail-toggle", ui, iconName: "sidebar", size: "sm", isPressed: isRailOn, idleColor: c.textMuted,
+        tooltip: isRailOn ? NEW_WORK_COPY.hideDrafts : NEW_WORK_COPY.showDrafts, ariaLabel: isRailOn ? NEW_WORK_COPY.hideDrafts : NEW_WORK_COPY.showDrafts,
+        onClick: (cx) => handleRailToggle({ view, cx }),
+      })))
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))

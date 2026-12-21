@@ -46,6 +46,8 @@ export const STORE = {
   nwOpen: { key: "omnia.desk.nwOpen", initial: /** @type {unknown} */ (null) },
   // New work's saved prompts, newest first (model/newWork.js NwDraft)
   nwDrafts: { key: "omnia.desk.nwDrafts", initial: /** @type {unknown[]} */ ([]) },
+  // Whether New work shows its drafts rail (the head's toggle hides it)
+  nwRail: { key: "omnia.desk.nwRail", initial: true },
   // The New work prompt column's width, dragged from its sides (null: 760)
   nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)

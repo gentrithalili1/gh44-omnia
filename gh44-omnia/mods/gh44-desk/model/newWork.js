@@ -52,6 +52,8 @@ export const NEW_WORK_COPY = {
   nameOptional: "optional",
   drafts: "Drafts",
   newDraft: "New",
+  showDrafts: "Show drafts",
+  hideDrafts: "Hide drafts",
   saveDraft: "Save draft",
   draftSaved: "Saved to Drafts",
   draftKept: "The open prompt was kept in Drafts",

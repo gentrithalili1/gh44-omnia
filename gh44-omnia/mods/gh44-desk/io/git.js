@@ -13,6 +13,13 @@ export const GIT_EVERY_MS = 30_000;
 /** @param {{ cwd: string, on: string | null, args: string[] }} params */
 const git = ({ cwd, on, args }) => exec("git", args, { cwd, on });
 
+// A folder's repo and whether it is a linked worktree; no repo when git finds none there.
+/** @param {{ cwd: string, on: string | null }} params */
+export const readRepoPlace = async ({ cwd, on }) => {
+  const place = await git({ cwd, on, args: ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"] });
+  return getRepoPlace({ on, text: place.code === 0 ? String(place.stdout ?? "") : "" });
+};
+
 /**
  * One space's checkouts and behind count; null when its folder is not in a repo.
  * @param {{ cwd: string, on: string | null, branch: string | null }} params
@@ -23,12 +30,12 @@ const readPlace = async ({ cwd, on, branch }) => {
     git({ cwd, on, args: ["worktree", "list", "--porcelain"] }),
     git({ cwd, on, args: ["for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"] }),
     git({ cwd, on, args: ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"] }),
-    git({ cwd, on, args: ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"] }),
+    readRepoPlace({ cwd, on }),
   ]);
   if (list.code !== 0) return null;
   const checkouts = parseCheckouts({ listText: String(list.stdout ?? ""), refsText: refs.code === 0 ? String(refs.stdout ?? "") : "" });
   const behind = counts.code === 0 ? Number(String(counts.stdout ?? "").trim().split(/\s+/)[1]) || 0 : 0;
-  return { worktrees: getWorktrees({ checkouts, branch }), behind, ...getRepoPlace({ on, text: place.code === 0 ? String(place.stdout ?? "") : "" }) };
+  return { worktrees: getWorktrees({ checkouts, branch }), behind, ...place };
 };
 
 /**

@@ -1,11 +1,11 @@
 // One header for every pane Desk shows (round 6): a pane of the stage's tab block (parts/panehead.js)
 // and the paneless card (parts/stagehead.js) draw the same 40px row, as gh44-omnia's pane header
-// does: the status glyph, the name (a lead's with the gold Lead pill, a child's as `n · name`), a
-// quiet line (children · branch · ctx, or age · ctx), then a permission's Allow once and Deny
+// does: the status glyph, the name (a lead's with the gold Lead pill and its sub agent count, a
+// child's as `n · name`), where it works (repo/worktree, then the branch), then a permission's Allow once and Deny
 // inline, ⋯ (Herdr's pane menu), zoom and close. The lines from a lead to its sub agents are the links band's (parts/panehead.js),
 // which drops into the middle of each sub agent's top edge. A pane that waits on you is outlined
-// and washed in ochre. Narrow heads keep only the quiet line's first piece, then drop that piece
-// and ⋯ (model/paneHead.js getHeadFit); on a mini head the name may shrink to its glyph and a
+// and washed in ochre. Narrow heads drop the count and the repo, then the branch
+// and ⋯, then the worktree (model/paneHead.js getHeadFit); on a mini head the name may shrink to its glyph and a
 // waiting pane's zoom gives way too; close stays.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -17,18 +17,19 @@ import { getHeadFit } from "../model/paneHead.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/paneHead.js").HeadFit} HeadFit */
+/** @typedef {import("../model/paneHead.js").HeadPlace} HeadPlace */
 /** @typedef {import("../model/permission.js").PendingAsk} PendingAsk */
 
 // The links band's corner radius, the sidebar tree's elbow (R5-T1).
 export const LINK_RADIUS = 5;
-// A title gives way only on a mini head, past this (about "4 · dir…"): the quiet line and ⋯ go first.
+// A title gives way only on a mini head, past this (about "4 · dir…"): the place and ⋯ go first.
 const TITLE_MIN_W = 56;
 // A plain pane's program mark.
 const PLAIN_ICON = "terminal";
 
 /**
  * @typedef {{
- *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLeadPill?: boolean, meta?: string[],
+ *   id: string, ui: Ui, fit: HeadFit, state: string | null, title: string, isLeadPill?: boolean, count?: string | null, place?: HeadPlace | null,
  *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, ask?: PendingAsk | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
@@ -68,9 +69,32 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
     .child(button({ id: `${id}-deny`, ui, label: "Deny", variant: "ghost", size: "sm", onClick: (cx) => onAnswer("deny", cx) }));
 };
 
+// Where the pane works: the repo quiet, its worktree lit (a main checkout's folder with the folder
+// mark), then the branch; both truncate when the head is short. The whole path is the tooltip.
+/** @param {{ id: string, ui: Ui, place: HeadPlace, fit: HeadFit }} params */
+const placeLine = ({ id, ui, place, fit }) => {
+  const { tokens, c } = ui;
+  const { repo, folder, isWorktree, branch, path } = place;
+  const mark = (/** @type {string} */ name) => icon({ name, size: tokens.size.icon, color: c.textSubtle });
+  const isBranchShown = branch !== null && fit !== "tight";
+  const folderEl = folder === null ? null : h_flex().id(`${id}-folder`).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s3)
+    .when(path !== null, (el) => el.tooltip(path))
+    .child(mark(isWorktree ? "tree" : "folder"))
+    .child(h_flex().flex_shrink(1).min_w(0)
+      .when(repo !== null && fit === "full", (el) => el.child(div().flex_none().text_color(c.textSubtle).child(`${repo}/`)))
+      .child(div().flex_shrink(1).min_w(0).truncate().text_color(c.text).child(folder)));
+  return h_flex().id(id).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s5).ml(tokens.space.s4)
+    .font_family(ui.mono).text_size(tokens.type.sm).text_color(c.textMuted)
+    .when(folderEl !== null, (el) => el.child(folderEl))
+    .when(isBranchShown, (el) => el.child(h_flex().id(`${id}-branch`).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s3)
+      .tooltip(`Branch ${branch}`)
+      .child(mark("branch"))
+      .child(div().flex_shrink(1).min_w(0).truncate().child(branch))));
+};
+
 /** @param {TeamHeadParams} params */
 export const teamHead = ({
-  id, ui, fit, state, title, logo = null, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
+  id, ui, fit, state, title, logo = null, isLeadPill = false, count = null, place = null, isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
   onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
   onClose = null, closeTooltip = "Close",
 }) => {
@@ -89,10 +113,9 @@ export const teamHead = ({
     .child(mark)
     .child(div().flex_shrink(1).min_w(fit === "mini" ? 0 : TITLE_MIN_W).truncate().text_size(tokens.type.base).font_weight(600).text_color(titleColor).child(title))
     .when(isLeadPill, (el) => el.child(tag({ ui, label: "Lead", tone: "crown" })))
-    .when(fit === "full" && meta.length > 0 && ask === null, (el) => el.child(div().flex_shrink(1).min_w(0).truncate()
-      .text_size(tokens.type.xs).text_color(c.textSubtle).font_family(ui.mono).child(meta.join(" · "))))
-    .when(fit === "compact" && meta.length > 0 && ask === null && !isLeadPill, (el) => el.child(div().flex_none()
-      .text_size(tokens.type.xs).text_color(c.textSubtle).font_family(ui.mono).child(meta[0])))
+    .when(fit === "full" && count !== null && ask === null, (el) => el.child(div().flex_none()
+      .text_size(tokens.type.xs).text_color(c.textSubtle).font_family(ui.mono).child(count)))
+    .when(fit !== "mini" && place !== null && ask === null, (el) => el.child(placeLine({ id: `${id}-place`, ui, place: /** @type {HeadPlace} */ (place), fit })))
     .child(div().flex_1().min_w(tokens.space.s2))
     .when(ask !== null && onAnswer !== null, (el) => el.child(answerGroup({ id, ui, ask: /** @type {PendingAsk} */ (ask), fit, onAnswer: /** @type {any} */ (onAnswer) })))
     // ⋯, zoom, close.

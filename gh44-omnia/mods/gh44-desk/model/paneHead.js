@@ -2,11 +2,12 @@
 // The pane header (round 6, parts/panehead.js): Herdr draws one copy on each pane of the stage's tab
 // block, lead, child or a split the person made, as gh44-omnia's gh44-pane does. This file decides
 // what a header shows: which member its pane holds, its role in the team (the lead, a child linked
-// to a lead pane above it, a lone agent, or a plain pane), the quiet line after the name, and what
+// to a lead pane above it, a lone agent, or a plain pane), where it works (repo, worktree, branch), and what
 // fits at its width.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
-import { getWaitText, STATE_RANK } from "./states.js";
+import { STATE_RANK } from "./states.js";
+import { repoName } from "../lib/spaces/spaceGit.js";
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
 /** @typedef {{ pane: string, terminal: string | null, tab: string, mod?: string, title?: string, name?: string | null, cwd?: string | null, branch?: string | null, focused?: boolean, zoomed?: boolean }} HeadPane */
@@ -19,8 +20,8 @@ export const DEMO_KID_PREFIX = "desk-shot-kid-";
 const DEMO_KID_NAME = /^desk-shot[\w-]*?-kid-(.*)$/;
 export const DEMO_SPLIT_NAME = "desk-shot-split";
 
-// Header widths (layout units) where pieces drop out, widest first: all but the quiet line's first
-// piece below `full`, that piece and ⋯ below `compact`, the title's least width below `tight`
+// Header widths (layout units) where pieces drop out, widest first: the sub agent count and the repo
+// below `full`, the branch and ⋯ below `compact`, the worktree and the title's least width below `tight`
 // (parts/head.js).
 export const HEAD_FULL_W = 520;
 export const HEAD_COMPACT_W = 340;
@@ -79,27 +80,9 @@ export const getHeadState = ({ members, member, role }) => {
     .reduce((worst, m) => (STATE_RANK[m.state] < STATE_RANK[worst] ? m.state : worst), member.state);
 };
 
-// The quiet line after the name: a lead's "n children · branch · ctx", a child's "age · ctx", a lone
-// agent's "branch · ctx", a plain pane's folder. Empty parts drop out.
-/**
- * @param {{ members: DeskMember[], member: DeskMember | null, role: PaneRole, contextText: string | null, folder?: string | null, now: number }} params
- * @returns {string[]}
- */
-export const getPaneMeta = ({ members, member, role, contextText, folder = null, now }) => {
-  if (!member) return folder ? [folder] : [];
-  switch (role) {
-    case "lead":
-      return [getChildrenText(getChildren({ members, id: member.id }).length), member.branch ?? "", contextText ?? ""].filter(Boolean);
-    case "child":
-      return [getWaitText({ since: member.since, now }), contextText ?? ""].filter(Boolean);
-    case "agent":
-      return [member.branch ?? "", contextText ?? ""].filter(Boolean);
-    case "plain":
-      return folder ? [folder] : [];
-    default:
-      throw new Error(`unknown pane role: ${/** @type {any} */ (role)}`);
-  }
-};
+// A lead's "3 sub agents", else null.
+/** @param {{ members: DeskMember[], member: DeskMember, role: PaneRole }} params @returns {string | null} */
+export const getHeadCount = ({ members, member, role }) => (role === "lead" ? getChildrenText(getChildren({ members, id: member.id }).length) : null);
 
 // A plain pane's name: the name someone gave it, else its program's title (Herdr falls back to the
 // terminal's bare address, which is never shown), else its mod's name.
@@ -111,6 +94,33 @@ export const getPlainTitle = (pane) => pane.name || (pane.title && pane.title !=
 export const getFolderText = ({ cwd, home }) => {
   if (!cwd) return null;
   return home && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd;
+};
+
+/** @typedef {ReturnType<typeof import("./sidebar.js").getRepoPlace>} RepoPlace */
+/** @typedef {{ repo: string | null, folder: string | null, isWorktree: boolean, branch: string | null, path: string | null }} HeadPlace */
+
+/** @param {string} path */
+const getBase = (path) => path.replace(/\/+$/, "").split("/").pop() ?? path;
+
+// Where a pane works, as its head shows it: `repo/worktree` and the branch in a linked worktree, the
+// repo's folder and the branch in its main checkout, the folder alone outside a repo. path: the whole
+// folder, for the tooltip.
+/** @param {{ repoPlace: RepoPlace | null, cwd: string | null, home: string | null, branch: string | null }} params @returns {HeadPlace} */
+export const getHeadPlace = ({ repoPlace, cwd, home, branch }) => {
+  const path = getFolderText({ cwd, home });
+  if (!repoPlace?.repo || !repoPlace.top) return { repo: null, folder: path, isWorktree: false, branch, path };
+  const common = JSON.parse(repoPlace.repo)[1];
+  return { repo: repoPlace.isLinked ? repoName(common) : null, folder: getBase(repoPlace.top), isWorktree: repoPlace.isLinked, branch, path };
+};
+
+const MAIN_BRANCH = "main";
+
+// The demo world has no folders: its main branch stands for the checkout, any other for a worktree.
+/** @param {{ repo: string | null, branch: string | null }} params @returns {RepoPlace | null} */
+export const getDemoRepoPlace = ({ repo, branch }) => {
+  if (!repo) return null;
+  const isLinked = branch !== null && branch !== MAIN_BRANCH;
+  return { repo: JSON.stringify([null, `/demo/${repo}/.git`]), isLinked, top: isLinked ? `/demo/worktrees/${repo}/${branch.replaceAll("/", "-")}` : `/demo/${repo}` };
 };
 
 // The spine beside a lead's rows of sub agents (omnia-row --links --cols): omnia-spine:<lead>/<counts>.

@@ -24,7 +24,6 @@ export const DESK_COPIES = [
   ...["spaceColors", "worktreeList", "machineNames", "spaceGit"].map((name) => [`gh44-spaces/${name}.js`, `gh44-desk/lib/spaces/${name}.js`]),
   // machineNames.js imports ./stores.js; gh44-spaces' stores.js is itself a copy of gh44-agents'.
   ["gh44-agents/stores.js", "gh44-desk/lib/spaces/stores.js"],
-  ["gh44-pane/context.js", "gh44-desk/lib/pane/context.js"],
   ...["diff", "blocks", "comments", "feedback", "agent"].map((name) => [`gh44-omnia/review/${name}.js`, `gh44-desk/lib/review/${name}.js`]),
   ["gh44-omnia/context/transcript-read.js", "gh44-desk/lib/context/transcript-read.js"],
   ["gh44-omnia/guards.js", "gh44-desk/lib/omnia/guards.js"],

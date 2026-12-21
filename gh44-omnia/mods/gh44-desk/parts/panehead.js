@@ -1,28 +1,26 @@
 // The pane header (round 6): the stage's tab block draws one copy on every pane of the shown tab
 // (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
-// pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, ⋯ (the pane
+// pill and count, a child's `n · name`), its repo, worktree and branch, a permission's Allow once and Deny, ⋯ (the pane
 // menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom) and close.
 // Demo mode maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane
 // commands.
 // Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
 // its head draws one tree from the lead down into the middle of each sub agent's pane.
 import { div } from "gpui-kit";
-import { props, checking, panes, run, home, settings } from "herdr";
+import { props, checking, panes, spaces, run, settings } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
 import { readTeamLines, getRowTones, bandLines, bracketLines, spineLines } from "./teamLines.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
+import { getPaneRole, getHeadState, getHeadCount, getPlainTitle, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
 import { LINKS_BAND_PX } from "../model/arrange.js";
-import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
 import { readTaskDoc } from "../model/taskDoc.js";
 import { getMember } from "../model/world.js";
 import { MENU_COPY, getPaneMenuKey } from "../model/menus.js";
-import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readPaneMember } from "../io/paneMember.js";
 import { queueRowAction, openRowMenu } from "../io/rowActions.js";
-import { readContextTokens } from "../io/context.js";
+import { readHeadPlace, startPlaceReads } from "../io/place.js";
 import { readDemoSession } from "../io/ask.js";
 import { answerMember } from "../io/answer.js";
 import { readTask } from "../io/task.js";
@@ -33,9 +31,7 @@ import { showToast } from "../io/toasts.js";
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 /** @typedef {import("../model/paneHead.js").HeadPane} HeadPane */
 
-// How often a head reads its agent's context size (gh44-pane's pace), and the screen lines a
-// waiting agent's permission dialog is read from.
-const CONTEXT_MS = 10_000;
+// The screen lines a waiting agent's permission dialog is read from.
 const ASK_LINES = 40;
 
 // The pane this copy heads. Under `herdr-app check` (no pane) a stand-in, so check runs the head.
@@ -48,29 +44,12 @@ const readPane = () => {
   return { pane: "check", terminal: null, tab: "check", focused: true, zoomed: false };
 };
 
-/** @param {{ view: any, m: DeskMember }} params */
-const readContextText = ({ view, m }) => {
-  if (isDemo()) return getDemoContextText(DEMO_SHARED.agents.find((a) => a.id === m.id)?.ctx);
-  return view.context?.id === m.id ? getContextText(view.context.tokens) : null;
-};
-
-// The context size of this head's agent, now and every 10s (live only).
-/** @param {{ view: any, cx: any }} params */
-const refreshContext = async ({ view, cx }) => {
-  if (checking() || isDemo() || view.isReadingContext) return;
-  const pane = readPane();
-  const m = pane ? readPaneMember({ world: readWorld(), pane }) : null;
-  if (!m) return;
-  view.isReadingContext = true;
-  try {
-    const tokens = await readContextTokens({ terminal: m.id, session: m.labels["revive.session"] ?? null });
-    if (view.context?.id === m.id && view.context.tokens === tokens) return;
-    view.context = { id: m.id, tokens };
-    cx.notify();
-  } finally {
-    view.isReadingContext = false;
-  }
-};
+// The folder this head's pane is in, on its space's machine.
+/** @param {HeadPane | null} pane */
+const getPaneFolder = (pane) => (pane ? {
+  cwd: pane.cwd ?? null,
+  on: /** @type {any[]} */ (spaces() ?? []).find((s) => (s.tabs ?? []).some((/** @type {any} */ t) => t.id === pane.tab))?.machine ?? null,
+} : null);
 
 // A waiting agent's dialog, read once each time it starts waiting (live only).
 /** @param {{ view: any, cx: any, m: DeskMember }} params */
@@ -174,23 +153,23 @@ export const render = ({ view, ui }) => {
     .on_click(() => {
       if (isLive) run("pane.focus", { pane: pane.pane });
     });
+  const place = readHeadPlace({
+    view, folder: getPaneFolder(pane), branch: pane.branch ?? m?.branch ?? null,
+    demoRepo: world.spaces.find((s) => s.id === m?.space)?.name ?? null,
+  });
   if (!m) {
-    // A split the person made, a plain terminal or a mod pane: its name and folder, ⋯, zoom, close.
+    // A split the person made, a plain terminal or a mod pane: its name and place, ⋯, zoom, close.
     return root.child(teamHead({
       id, ui, fit, state: null, title: getPlainTitle(pane), isFocused, isZoomed: pane.zoomed === true,
-      meta: getPaneMeta({ members: world.members, member: null, role: "plain", contextText: null, folder: getFolderText({ cwd: pane.cwd, home: home() }), now: world.now }),
+      place,
       onMenu, onZoom, onClose: isLive ? () => queueRowAction({ kind: "closePane", pane: pane.pane }) : () => {},
     }));
-  }
-  if (view.contextFor !== m.id && view.asyncCx && !checking()) {
-    view.contextFor = m.id;
-    view.asyncCx.timer.after(0, (/** @type {any} */ cx) => void refreshContext({ view, cx }));
   }
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
     id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
-    meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
+    count: getHeadCount({ members: world.members, member: m, role }), place,
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
     onMenu, onZoom,
     // Round 9: this pane closes as a window: it asks to end the agent.
@@ -201,6 +180,5 @@ export const render = ({ view, ui }) => {
 
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
-  if (checking()) return;
-  cx.timer.every(CONTEXT_MS, (/** @type {any} */ cx) => void refreshContext({ view, cx }));
+  startPlaceReads({ view, cx, readFolder: () => getPaneFolder(readPane()) });
 };

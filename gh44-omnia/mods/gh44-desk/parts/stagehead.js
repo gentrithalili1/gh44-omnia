@@ -1,22 +1,21 @@
 // The stage card's head (40px): shown only while the stage is one card, a diff, or a paneless
 // agent's or shell's terminal (round 6). The team's panes each draw their own head
 // (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
-// (parts/head.js): glyph, `n · name`, the gold Lead pill, its quiet line (children · branch · ctx,
-// or age · ctx, the context size read every 10s) and ×. No ⤢: the card already fills the stage
+// (parts/head.js): glyph, `n · name`, the gold Lead pill and count, its repo, worktree and
+// branch, and ×. No ⤢: the card already fills the stage
 // (round 8 removed the Focus layout). A shell tab draws its terminal's head instead (slice 3.6,
 // parts/shell.js), a diff the diff's.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { focused, checking, settings } from "herdr";
+import { focused, checking, settings, terminals } from "herdr";
 import { islandHead } from "../ui/kit.js";
-import { getMember } from "../model/world.js";
+import { getMember, LOCAL_MACHINE } from "../model/world.js";
 import { getStageMember } from "../model/tabs.js";
-import { getContextText, getDemoContextText, NARROW_HEAD_W } from "../model/stage.js";
-import { getHeadFit, getPaneRole, getHeadState, getPaneMeta } from "../model/paneHead.js";
-import { DEMO_SHARED } from "../model/demo.js";
+import { NARROW_HEAD_W } from "../model/stage.js";
+import { getHeadFit, getPaneRole, getHeadState, getHeadCount } from "../model/paneHead.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
-import { readContextTokens } from "../io/context.js";
+import { readHeadPlace, startPlaceReads } from "../io/place.js";
 import { queueRowAction } from "../io/rowActions.js";
 import { MENU_COPY } from "../model/menus.js";
 import { teamHead } from "./head.js";
@@ -24,9 +23,6 @@ import { shellHead, startShellPorts } from "./shell.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
-
-// How often the head reads the stage member's context size (gh44-pane's pace).
-const CONTEXT_MS = 10_000;
 
 // The member the stage shows: the active tab's, else (live) the agent the stage block shows now.
 /** @param {{ world: import("../model/world.js").DeskWorld }} params */
@@ -38,29 +34,15 @@ const readStageMember = ({ world }) => {
   return getMember({ world, id: focused()?.agent ?? null });
 };
 
-// The context size: the comp's figure in demo mode, else the last read for this member.
-/** @param {{ view: any, m: DeskMember }} params */
-const readContextText = ({ view, m }) => {
-  if (isDemo()) return getDemoContextText(DEMO_SHARED.agents.find((a) => a.id === m.id)?.ctx);
-  return view.context?.id === m.id ? getContextText(view.context.tokens) : null;
-};
-
-// Read the head member's context size now (on a member change, and every 10s). readMember: the
-// member this head shows (the stage member).
-/** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
-const refreshContext = async ({ view, cx, readMember }) => {
-  if (checking() || isDemo() || view.isReadingContext) return;
-  const m = readMember();
-  if (!m) return;
-  view.isReadingContext = true;
-  try {
-    const tokens = await readContextTokens({ terminal: m.id, session: m.labels["revive.session"] ?? null });
-    if (view.context?.id === m.id && view.context.tokens === tokens) return;
-    view.context = { id: m.id, tokens };
-    cx.notify();
-  } finally {
-    view.isReadingContext = false;
-  }
+// The folder the member's terminal is in, on its space's machine (a paneless agent has no pane to ask).
+/** @param {{ world: import("../model/world.js").DeskWorld, m: DeskMember | null }} params */
+const getMemberFolder = ({ world, m }) => {
+  if (!m) return null;
+  const machine = world.spaces.find((s) => s.id === m.space)?.machine ?? LOCAL_MACHINE;
+  return {
+    cwd: /** @type {any[]} */ (terminals() ?? []).find((t) => t.address === m.id)?.cwd ?? null,
+    on: machine === LOCAL_MACHINE ? null : machine,
+  };
 };
 
 // The head's root: island color. It notes when it is narrower than the comp's 560px (the shell
@@ -79,21 +61,17 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
   });
 
 // A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
-// Lead pill, its quiet line and ×, on the paneless card. idPrefix
+// Lead pill, its place and ×, on the paneless card. idPrefix
 // keeps its ids apart.
 /**
- * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
- *   readMember: () => DeskMember | null }} params
+ * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string }} params
  */
-const memberHead = ({ view, ui, world, m, idPrefix, readMember }) => {
-  if (!checking() && view.context?.id !== m.id && view.asyncCx && view.contextFor !== m.id) {
-    view.contextFor = m.id;
-    view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
-  }
+const memberHead = ({ view, ui, world, m, idPrefix }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   return teamHead({
     id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead",
-    meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
+    count: getHeadCount({ members: world.members, member: m, role }),
+    place: readHeadPlace({ view, folder: getMemberFolder({ world, m }), branch: m.branch, demoRepo: world.spaces.find((s) => s.id === m.space)?.name ?? null }),
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
@@ -114,19 +92,16 @@ export const render = ({ view, ui }) => {
       div().text_size(tokens.type.base).text_color(c.textSubtle).child("Pick an agent in the sidebar to put it on the stage."),
     ] }));
   }
-  return root.child(memberHead({ view, ui, world, m, idPrefix: "stagehead", readMember: () => readStageMember({ world: readWorld() }) }));
+  return root.child(memberHead({ view, ui, world, m, idPrefix: "stagehead" }));
 };
 
-// The head reads its member's context size every 10s (live only).
+// The head asks git again for its member's place every 30s (live only).
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
   if (checking()) return;
-  startContextReads({ view, cx, readMember: () => readStageMember({ world: readWorld() }) });
+  startPlaceReads({ view, cx, readFolder: () => {
+    const world = readWorld();
+    return getMemberFolder({ world, m: readStageMember({ world }) });
+  } });
   startShellPorts({ view, cx });
-};
-
-/** @param {{ view: any, cx: any, readMember: () => DeskMember | null }} params */
-const startContextReads = ({ view, cx, readMember }) => {
-  if (checking()) return;
-  cx.timer.every(CONTEXT_MS, (cx) => void refreshContext({ view, cx, readMember }));
 };

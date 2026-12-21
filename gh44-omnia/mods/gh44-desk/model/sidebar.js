@@ -376,7 +376,7 @@ const groupRow = ({ space, name, hue, members, count, foldKey, fold, hasUrgent, 
 // A space's place in a repo, from `git rev-parse --path-format=absolute --git-common-dir
 // --show-toplevel`: its repo (machine and git folder) and whether its folder is a linked worktree
 // (its top's .git is not the repo's), as gh44-spaces reads it.
-/** @param {{ on: string | null, text: string }} params @returns {{ repo: string | null, isLinked: boolean }} */
+/** @param {{ on: string | null, text: string }} params @returns {{ repo: string | null, isLinked: boolean, top: string | null }} */
 export const getRepoPlace = ({ on, text }) => {
   const [common, top] = text.split("\n").map((l) => l.trim());
   if (!common || !top) return { repo: null, isLinked: false, top: null };

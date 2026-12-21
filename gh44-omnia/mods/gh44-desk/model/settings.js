@@ -15,7 +15,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultType: "agent",
   defaultCheckout: "new",
   renameWithHaiku: true,
-  icons: "glyphs",
+  icons: "logos",
 });
 
 /** @typedef {typeof SETTINGS_DEFAULTS} DeskSettings */
@@ -31,7 +31,7 @@ export const SETTING_OPTIONS = {
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
-  icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
+  icons: [{ value: "logos", label: "Logos" }, { value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
 const SWITCH_KEYS = /** @type {const} */ (["unseenDots", "renameWithHaiku"]);
@@ -160,7 +160,7 @@ export const SETTINGS_SECTIONS = {
     title: "Appearance",
     rows: [
       selectRow("theme", "Theme", "GH44 dark or light"),
-      selectRow("icons", "Agent icons", "Minimalist rings, or the astronaut set"),
+      selectRow("icons", "Agent icons", "Each agent's logo with its status beside it, rings, or the astronaut set"),
     ],
   },
 };
@@ -260,3 +260,7 @@ export const getCrewState = (state) => {
 
 /** @param {unknown} settings */
 export const isAstronauts = (settings) => sanitizeSettings(settings).icons === "astronauts";
+
+// The agent's own logo with its state beside it (model/logos.js), in place of a state icon.
+/** @param {unknown} settings */
+export const isLogos = (settings) => sanitizeSettings(settings).icons === "logos";

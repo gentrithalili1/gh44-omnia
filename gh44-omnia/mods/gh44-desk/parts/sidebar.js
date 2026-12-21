@@ -27,7 +27,9 @@ import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY, PRIMARY_KBD_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { isAstronauts } from "../model/settings.js";
+import { isAstronauts, isLogos } from "../model/settings.js";
+import { CLOSED_LOGO, getSeenState } from "../model/logos.js";
+import { logoMark, stateMark, withStateMark } from "../ui/logos.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
@@ -96,6 +98,9 @@ const ROW_PAD = { y: 4, lead: TREE_GRID.slotIcon };
 // The ring icons' art is centred on 9 of 16 units (room for the crown): a row lifts them to its
 // middle. A whole pixel, or the working arc shimmers as it turns (ui/crew.js).
 const RING_LIFT = 1;
+// A logo is wider than its 14px cell: a nested lead's chevron steps back from it. A top one keeps
+// the chevrons' column (model/sideGrid.js).
+const LOGO_TWISTY_SHIFT = -2;
 // A tree line's elbow: its rounded corner, and the line's width (gh44-omnia's).
 const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
@@ -209,11 +214,11 @@ export const init = ({ view, cx }) => {
 const toggleFold = ({ fold, key }) => writeStore({ name: "fold", value: { ...fold, [key]: !fold[key] } });
 
 // The twisty that folds a lead's team or a space's worktrees, over the row's left edge (desk.css .disc).
-/** @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, tooltip: string }} params */
-const twisty = ({ ctx, id, foldKey, isOpen, tooltip }) => {
+/** @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, tooltip: string, shift?: number }} params */
+const twisty = ({ ctx, id, foldKey, isOpen, tooltip, shift = 0 }) => {
   const { ui, fold } = ctx;
   const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).absolute().left(TWISTY.x).top(TWISTY.y).size(TWISTY.size).cursor_pointer()
+  return trackHover(div().id(id).absolute().left(TWISTY.x + shift).top(TWISTY.y).size(TWISTY.size).cursor_pointer()
     .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
       .child(chevron({ id: `${id}-chev`, ui, isOpen, color: isHover ? ui.c.text : ui.c.textSubtle })))
     .tooltip(tooltip)
@@ -281,14 +286,17 @@ const rowEndOf = (ui) => ui.tokens.space.s4 + ui.tokens.space.s3;
 /** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number }} params */
 const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size.indent;
 
-// A ring on its row's middle; a Pilot's art fills its box already.
+// Agent icons on Logos: a row's state is a mark after its icon (ui/logos.js).
+const isLogosOn = () => isLogos(readStore("settings"));
+
+// A ring on its row's middle; a Pilot's art fills its box already, and a logo and its mark sit centred.
 /** @param {any} mark */
-const lifted = (mark) => (isAstronauts(readStore("settings")) ? mark : mark.top(-RING_LIFT));
+const lifted = (mark) => (isAstronauts(readStore("settings")) || isLogosOn() ? mark : mark.top(-RING_LIFT));
 
 // An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
 // its team's most urgent state (round 8, r.mark).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
+const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: isLogosOn() ? getSeenState({ state: r.mark, isUnseen: r.isUnseen && isUnseenDotsOn() }) : r.mark, logo: r.logo, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
@@ -322,7 +330,7 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
     .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
     .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(guide?.iconPad ?? ROW_PAD.lead).pr(tokens.space.s3)
       .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s3)
-        .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
+        .child(div().flex_none().min_w(tokens.size.glyph).h(tokens.size.glyph).flex().items_center().justify_center().child(lead))
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
         .when(tail.length > 0, (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail))))
       .when(sub !== null, (el) => el.child(sub)));
@@ -387,8 +395,12 @@ const urgentGlyph = ({ ui, state, id }) => (state ? lifted(glyph({ id, state, to
 const tileOf = ({ ui, id, hue, state, isBare = false }) => {
   if (!hue) return icon({ name: "server", size: ui.tokens.size.icon, color: ui.c.textSubtle });
   const { color } = getSpaceColors({ hue, appearance: ui.tokens.appearance });
-  return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion, isBare });
+  return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion, isBare: isBare || isLogosOn() });
 };
+
+// On Logos, a head's or a space's icon with its state after it; the icon as is in the other styles.
+/** @param {{ ui: Ui, id: string, lead: any, state: string | null }} params */
+const markedLead = ({ ui, id, lead, state }) => (isLogosOn() ? withStateMark({ id, lead, state, tokens: ui.tokens, motion: ui.motion }) : lead);
 
 /** @param {{ ui: Ui, text: string, color: string }} params */
 const mono = ({ ui, text, color }) => div().flex_none().font_family(ui.mono).text_size(ui.tokens.type.xs).text_color(color).whitespace_nowrap().child(text);
@@ -1217,7 +1229,7 @@ const drawRow = ({ ctx, r }) => {
     case "space":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }),
+        lead: markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }), state: r.mark }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
           .when(r.count > 0, (el) => el.child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }))),
@@ -1243,9 +1255,9 @@ const drawRow = ({ ctx, r }) => {
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           tone: r.isWorktree ? "muted" : "text",
           lead: r.isWorktree
-            ? icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle })
-            : tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }),
-          tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
+            ? markedLead({ ui, id: r.key, lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }), state: r.urgent })
+            : markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }), state: r.isOpen ? null : r.mark }),
+          tail: isLogosOn() ? null : urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":
       // Needs you and Blocked in their state's text color. By status and Unsorted wear a neutral
@@ -1255,6 +1267,7 @@ const drawRow = ({ ctx, r }) => {
         ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "text", menuKey: r.menuKey,
         lead: r.icon ? icon({ name: r.icon, size: tokens.size.icon, color: c.textSubtle })
           : r.family ? familyMark({ id: `${r.key}-tile`, kind: r.family, size: tokens.size.spaceTile, motion: ui.motion })
+          : r.hasTile && r.mark && isLogosOn() ? stateMark({ id: `${r.key}-tile`, state: r.mark, tokens, motion: ui.motion })
           : r.hasTile ? spaceMark({ id: `${r.key}-tile`, color: c.textSubtle, state: r.mark, size: tokens.size.spaceTile, motion: ui.motion }) : null,
       });
     // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): a square in its color, as a
@@ -1263,7 +1276,7 @@ const drawRow = ({ ctx, r }) => {
       return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
         .child(groupHead({
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
-          lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }),
+          lead: markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }), state: r.isOpen ? null : r.mark }),
         }));
     // desk.css .rest-row: "n other teams" subtle, "Show" in the action color on the right.
     case "rest":
@@ -1283,11 +1296,11 @@ const drawRow = ({ ctx, r }) => {
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
-        .when(r.isUnseen && isUnseenDotsOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)))
+        .when(r.isUnseen && isUnseenDotsOn() && !isLogosOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)))
         .when(count !== null, (el) => el.child(div().flex_none().ml(tokens.space.s3)
           .child(badge({ ui, n: count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
       const sub = r.sub
-        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s3).items_center().gap(tokens.space.s3)
+        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl((tokens.size.glyph + tokens.space.s3) * (isLogosOn() ? 2 : 1)).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
@@ -1302,7 +1315,7 @@ const drawRow = ({ ctx, r }) => {
           // Distill (round 4): the space name as quiet text, no pill, capped so the title keeps the room.
           ...(r.chip ? [div().flex_none().max_w(CHIP_MAX_W).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.chip)] : []),
         ],
-        twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
+        twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label), shift: isLogosOn() && (r.guide?.inset ?? 0) > 0 ? LOGO_TWISTY_SHIFT : 0 }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
         dragId: isRenaming ? null : r.id,
       });
@@ -1325,7 +1338,8 @@ const drawRow = ({ ctx, r }) => {
       const restoreId = `${r.key}-restore`;
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, menuKey: r.menuKey,
-        lead: lifted(crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion })),
+        lead: isLogosOn() ? logoMark({ id: `${r.key}-icon`, logo: CLOSED_LOGO, tokens, isLead: r.isLead, isClosed: true })
+          : lifted(crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion })),
         name: div().min_w(0).truncate().text_size(tokens.type.sm).font_weight(r.isLead ? 600 : 400).text_color(color).child(r.name),
         tail: [
           mono({ ui, text: r.ago, color }),

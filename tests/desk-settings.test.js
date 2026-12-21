@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, STOP_COPY, DEFAULT_SETTINGS_TAB,
   sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getOpenAtStart,
-  shouldAskToStop, setAppearanceText, getCrewState, isAstronauts,
+  shouldAskToStop, setAppearanceText, getCrewState, isAstronauts, isLogos,
 } from "../gh44-omnia/mods/gh44-desk/model/settings.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 
@@ -17,7 +17,7 @@ test("sanitizeSettings keeps the store's first shape (the comp's four keys and i
   const stored = getStoreDefault("settings");
   const out = sanitizeSettings(stored);
   assert.equal("startMode" in out, false);
-  assert.equal(out.icons, "glyphs");
+  assert.equal(out.icons, "logos");
   assert.equal(out.unseenDots, true);
   assert.equal(out.renameWithHaiku, true);
 });
@@ -88,7 +88,7 @@ test("each section has the comp's rows and copy", () => {
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
-  assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
+  assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Logos", "Minimalist", "Astronauts"]);
 });
 
 test("Keyboard is the comp's read-only list of keys (round 8: no ⌘⌥L) plus Herdr's split and settings keys (round 4)", () => {
@@ -158,4 +158,10 @@ test("getCrewState maps Desk states to the astronaut's, and leaves plan states p
 test("isAstronauts follows Agent icons", () => {
   assert.equal(isAstronauts({}), false);
   assert.equal(isAstronauts({ icons: "astronauts" }), true);
+});
+
+test("isLogos: the default; a stored Minimalist or Astronauts stays", () => {
+  assert.equal(isLogos({}), true);
+  assert.equal(isLogos({ icons: "glyphs" }), false);
+  assert.equal(isLogos({ icons: "astronauts" }), false);
 });

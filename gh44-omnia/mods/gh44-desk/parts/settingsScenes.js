@@ -1,6 +1,6 @@
 // Render-check scenes of Settings (slice 6.2), spread into parts/scenes.js. All on the demo world:
 // the comp's three tabs with Omnia redesign shown, settings at their defaults, then the dialog on
-// one section; the stop-the-team question; the desk with astronaut icons.
+// one section; the stop-the-team question; the desk with logos, and with astronaut icons.
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeTabWithUndo } from "../io/tabs.js";
@@ -46,12 +46,21 @@ const astronauts = (tools) => {
   tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), icons: "astronauts" } });
 };
 
+// Agent icons on Logos: a Claude lead, a Codex lead and an agent alone, in tabs and rows.
+/** @param {SceneTools} tools */
+const logos = (tools) => {
+  base(tools);
+  tools.writeStore({ name: "settings", value: { ...getStoreDefault("settings"), icons: "logos" } });
+};
+
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
   ...["general", "sidebar", "newwork", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
   ["settings-stop-team", stopTeam],
   ["settings-stop-team-light", stopTeam],
+  ["logos", logos],
+  ["logos-light", logos],
   ["astronauts", astronauts],
   ["astronauts-light", astronauts],
 ]);

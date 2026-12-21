@@ -92,7 +92,7 @@ const memberHead = ({ view, ui, world, m, idPrefix, readMember }) => {
   }
   const { role } = getPaneRole({ members: world.members, member: m });
   return teamHead({
-    id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead",
+    id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead",
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),

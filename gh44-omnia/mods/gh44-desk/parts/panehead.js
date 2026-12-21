@@ -189,7 +189,7 @@ export const render = ({ view, ui }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
-    id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
+    id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, logo: m.logo, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
     onMenu, onZoom,

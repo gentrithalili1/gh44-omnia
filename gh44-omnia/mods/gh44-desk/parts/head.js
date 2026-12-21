@@ -32,6 +32,7 @@ const PLAIN_ICON = "terminal";
  *   isFocused?: boolean, isZoomed?: boolean, isPaneOutlined?: boolean, ask?: PendingAsk | null,
  *   onAnswer?: ((choice: "once" | "deny", cx: any) => void) | null, onMenu?: ((cx: any) => void) | null,
  *   onZoom?: ((cx: any) => void) | null, zoomTooltip?: string, onClose?: ((cx: any) => void) | null, closeTooltip?: string,
+ *   logo?: import("../model/logos.js").DeskLogo | null,
  * }} TeamHeadParams
  */
 
@@ -69,7 +70,7 @@ const answerGroup = ({ id, ui, ask, fit, onAnswer }) => {
 
 /** @param {TeamHeadParams} params */
 export const teamHead = ({
-  id, ui, fit, state, title, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
+  id, ui, fit, state, title, logo = null, isLeadPill = false, meta = [], isFocused = true, isZoomed = false, isPaneOutlined = false, ask = null,
   onAnswer = null, onMenu = null, onZoom = null, zoomTooltip = isZoomed ? "Show all panes  ⌘⇧↵" : "Zoom  ⌘⇧↵",
   onClose = null, closeTooltip = "Close",
 }) => {
@@ -77,7 +78,7 @@ export const teamHead = ({
   const isNeeds = ask !== null || state === "needs";
   const mark = state === null
     ? icon({ name: PLAIN_ICON, size: tokens.size.icon, color: isFocused ? c.textMuted : c.textSubtle })
-    : glyph({ id: `${id}-glyph`, state, tokens, motion: ui.motion, isLabelled: true });
+    : glyph({ id: `${id}-glyph`, state, tokens, motion: ui.motion, isLabelled: true, logo, role: logo && isLeadPill ? "lead" : "agent" });
   const titleColor = isFocused ? c.text : c.textMuted;
   return h_flex().id(id).relative().size_full().min_w(0).overflow_hidden().items_center().gap(tokens.space.s4)
     .pl(tokens.space.s6).pr(tokens.space.s4)

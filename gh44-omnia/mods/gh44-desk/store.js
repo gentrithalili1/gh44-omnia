@@ -39,7 +39,7 @@ export const STORE = {
   // The New work prompt column's width, dragged from its sides (null: 760)
   nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)
-  settings: { key: "omnia.desk.settings", initial: { layout: "stage", reports: true, icons: "glyphs" } },
+  settings: { key: "omnia.desk.settings", initial: { layout: "stage", reports: true, icons: "logos" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
   demo: { key: "omnia.desk.demo", initial: false },
   // Round 5: bumped by gh44-desk.perf:poke, a shared write that re-renders every copy as an hc

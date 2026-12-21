@@ -76,7 +76,7 @@ const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held }) =
   const textColor = isActive || isHover ? c.text : c.textMuted;
   const lead = info.kind === "shell"
     ? icon({ name: "terminal", size: tokens.size.icon, color: textColor })
-    : info.state ? glyph({ id: `${id}-glyph`, state: info.state, tokens, motion: ui.motion }) : null;
+    : info.state ? glyph({ id: `${id}-glyph`, state: info.state, tokens, motion: ui.motion, logo: info.logo, role: info.logo && info.count !== null ? "lead" : "agent" }) : null;
   const tip = index < NUMBERED_TABS ? `${info.title}  ⌘${index + 1}` : info.title;
   return trackHover(div().id(id).relative().flex().flex_shrink(1).min_w(0).max_w(tokens.size.tabMaxW).h(tokens.size.ctlH).rounded(radius).cursor_pointer()
     .child(hoverLayer({ id: `${id}-sel`, ui, isOn: isActive, color: c.island, radius }))

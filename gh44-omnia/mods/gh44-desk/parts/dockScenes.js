@@ -20,7 +20,7 @@ const dockScene = (folded) => ({ run, writeStore }) => {
   writeStore({ name: "side", value: "sections" });
   writeStore({ name: "lens", value: "spaces" });
   writeStore({ name: "seenDemo", value: null });
-  writeStore({ name: "fold", value: { [FOLD.spaces]: folded.spaces, [FOLD.agents]: folded.agents, [FOLD.terms]: folded.terms, [FOLD.closed]: true } });
+  writeStore({ name: "fold", value: { [FOLD.spaces]: folded.spaces, [FOLD.agents]: folded.agents, [FOLD.terms]: folded.terms } });
 };
 
 const AGENTS_ONLY = dockScene({ spaces: true, agents: false, terms: true });

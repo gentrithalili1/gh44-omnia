@@ -67,7 +67,6 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 // a hairline under it.
 const TEXT_H = 200;
 const NAME_ROW_H = 36;
-const NAME_LABEL_W = 40;
 // Full screen: the dialog's inset from the window's edges, and about how much of its height is not
 // the field (head, Name row, bar, the line of picks, footer), for where the / @ # list goes.
 const FULL_INSET = 24;
@@ -1465,22 +1464,26 @@ const body = ({ view, ui, list }) => {
     .child(textarea);
 };
 
-// The Name row at the top of the well: "Name", the field, "optional" until it has the keyboard. ↵
-// moves to the prompt; the name becomes the agent's (empty: named from the prompt).
+// The Name row at the top of the well: the field with "Name" as its placeholder (the body's look),
+// "optional" until it has the keyboard. ↵ moves to the prompt; the name becomes the agent's (empty:
+// named from the prompt).
 /** @param {{ view: any, ui: Ui }} params */
 const nameRow = ({ view, ui }) => {
   const { tokens, c } = ui;
   const nw = stateOf(view);
+  const placeholder = div().absolute().top(0).left(0).h_full().flex().items_center().text_size(tokens.type.md).line_height(`${TEXT_LINE_H}px`)
+    .text_color(c.textSubtle).whitespace_nowrap().child(NEW_WORK_COPY.name);
   const row = h_flex().id("nw-name").flex_none().w_full().h(NAME_ROW_H).items_center().gap(tokens.space.s4).px(tokens.space.s5)
-    .border_b(1).border_color(c.hairline)
-    .child(div().flex_none().w(NAME_LABEL_W).text_size(tokens.type.sm).text_color(c.textSubtle).child(NEW_WORK_COPY.name));
-  if (!nw) return row.child(div().flex_1());
+    .border_b(1).border_color(c.hairline);
+  if (!nw) return row.child(div().relative().flex_1().h_full().child(placeholder));
   return row.key_context(NAME_CONTEXT)
     .on_action("nw-name-done", (/** @type {any} */ _e, /** @type {any} */ cx) => {
       nw.input.focus();
       cx.notify();
     })
-    .child(div().flex_1().min_w(0).child(Input.new(nw.name).w_full().text_size(tokens.type.base).font_weight(500).text_color(c.text)))
+    .child(div().relative().flex_1().min_w(0).h_full().flex().items_center().accessibility_label(NEW_WORK_COPY.name)
+      .when(nw.name.value() === "", (/** @type {any} */ el) => el.child(placeholder))
+      .child(Input.new(nw.name).w_full().text_size(tokens.type.md).font_weight(500).text_color(c.text)))
     .when(!nw.isNameFocused && nw.name.value() === "", (/** @type {any} */ el) => el.child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle)
       .child(NEW_WORK_COPY.nameOptional)));
 };

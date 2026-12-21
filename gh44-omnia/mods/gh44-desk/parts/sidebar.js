@@ -5,7 +5,7 @@
 // replied since last opened carry the not-seen dot (io/seen.js).
 // model/sidebar.js builds the rows; this part draws them at desk.css sizes and handles clicks.
 // Ports, worktrees, ↓behind and Recently closed come from io/ports.js, io/git.js and io/closed.js,
-// polled from init; demo mode takes them from the comp's world. New work opens the dialog.
+// polled from init; demo mode takes them from the comp's world. New opens the New picker.
 // Slice 2.5: a right-click opens the row, terminal, space and group menus (io/rowActions.js), and
 // Rename turns the agent's row into a field: ↵ keeps, esc cancels, leaving it keeps. Round 6 item 6:
 // no ⋯ on any row, as in gh44-omnia; ⇧F10 or the menu key opens the keyboard's row's menu.
@@ -24,7 +24,7 @@ import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
-import { PRIMARY_HOVER_OPACITY, PRIMARY_KBD_OPACITY } from "../ui/kit.js";
+import { PRIMARY_HOVER_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { isAstronauts, isLogos } from "../model/settings.js";
@@ -42,6 +42,8 @@ import { putOnStage } from "../io/stage.js";
 import { openShellTab } from "../io/tabs.js";
 import { startInSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
+import { openNewPicker } from "../io/newPicker.js";
+import { NEW_PICKER_COPY } from "../model/newPicker.js";
 import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
 import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
@@ -71,7 +73,7 @@ import {
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
- *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
+ *   newBox: { left: number, top: number, width: number, height: number } | null, viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
  *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
@@ -119,7 +121,6 @@ const NV_ICON = 12;
 // The Agents section's head row (model/sidebar.js getSectionsTree).
 const AGENTS_KEY = "sec-agents";
 const MACHINE_KEY = "omnia.machine.names";
-const NEW_WORK = "New work";
 const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
   /** @param {string} lens */
@@ -146,7 +147,7 @@ const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedMo
   rename: { input: null, id: null, at: 0 },
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
-  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
+  search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, newBox: null, moveBox: null, drag: emptyDrag(),
   viewName: { input: null, id: null, at: 0 } });
 
 /** @param {any} view @returns {SideData} */
@@ -1654,22 +1655,28 @@ class TreeBox extends View {
   }
 }
 
-// New work, the sidebar's primary action: a solid bar in the theme's primary button colors.
-/** @param {{ ui: Ui }} params */
-const newWorkButton = ({ ui }) => {
+// New, the sidebar's primary action: a solid bar in the theme's primary button colors. It opens the
+// New picker under it (a space, or work); ⌘⇧N opens New work itself.
+/** @param {{ ui: Ui, data: SideData }} params */
+const newButton = ({ ui, data }) => {
   const { tokens, c } = ui;
   const id = "side-new";
   const radius = tokens.radius.md;
   const size = tokens.size.iconLg;
   const isHover = isHovered({ ui, id });
   return trackHover(div().id(id).relative().flex_none().w_full().h(tokens.size.ctlH).rounded(radius).bg(c.actionSolid).cursor_pointer()
-    .role("button").accessibility_label(NEW_WORK)
+    .role("button").accessibility_label(NEW_PICKER_COPY.button)
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0))
     .child(h_flex().relative().size_full().items_center().gap(getLabelGap({ size })).pl(getHeadPad({ size, from: tokens.size.gutter })).pr(tokens.space.s3)
       .child(icon({ name: "plus", size, color: c.onSolid }))
-      .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.onSolid).child(NEW_WORK))
-      .child(kbd({ ui, text: "⌘⇧N", color: c.onSolid }).opacity(PRIMARY_KBD_OPACITY)))
-    .on_click(() => openNewWork()), { ui, id });
+      .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.onSolid).child(NEW_PICKER_COPY.button)))
+    .on_mouse_down("left", (/** @type {any} */ e) => {
+      data.newBox = boxOf(e);
+    })
+    .on_click(() => {
+      data.tree.pointerMenuAt = Date.now();
+      openNewPicker({ spot: getMenuSpot({ box: data.newBox, pointer: null }) });
+    }), { ui, id });
 };
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -1753,7 +1760,7 @@ export const render = ({ view, ui }) => {
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
       })
-      .child(newWorkButton({ ui }))
+      .child(newButton({ ui, data }))
       .child(searchBox({ ctx, search, world })))
     .child(treeEl)
     .when(sel.ids.length > 0, (el) => {

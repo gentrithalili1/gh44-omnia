@@ -5,6 +5,8 @@
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { openRowMenu, closeRowMenu, startRename, queueRowAction } from "../io/rowActions.js";
+import { openNewPicker } from "../io/newPicker.js";
+import { loadNwSources, toggleFolder } from "../io/newWork.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { getSpaceFacts } from "../model/menus.js";
 import { FOLD } from "../model/sidebar.js";
@@ -21,6 +23,7 @@ const SPOT = {
   term: { x: 120, y: 704 },
   machine: { x: 100, y: 66 },
   closed: { x: 120, y: 620 },
+  new: { x: 8, y: 68 },
 };
 
 // The comp's tabs, Sections By space, the comp's dots, no menu, no rename, the demo world untouched.
@@ -87,6 +90,31 @@ const menuTerm = (tools) => {
   openRowMenu({ menuKey: "term:t80", spot: SPOT.term, ports: [4444] });
 };
 
+// The New picker under the New button: at rest, with the join folder folded, and with words typed.
+/** @param {SceneTools} tools */
+const newPicker = (tools) => {
+  base(tools);
+  openNewPicker({ spot: SPOT.new });
+};
+/** @param {SceneTools} tools */
+const newPickerFolded = (tools) => {
+  base(tools);
+  void loadNwSources().then(async (sources) => {
+    if (!sources.collapsed.includes("join")) await toggleFolder({ folder: "join" });
+    openNewPicker({ spot: SPOT.new });
+  });
+};
+/** @param {SceneTools} tools */
+const newPickerSearch = (tools) => {
+  base(tools);
+  openNewPicker({ spot: SPOT.new, query: "front" });
+};
+/** Tab on gateway: the picker closes and New work opens with gateway picked. @param {SceneTools} tools */
+const newPickerTask = (tools) => {
+  base(tools);
+  openNewPicker({ spot: SPOT.new, query: "gateway", press: "tab" });
+};
+
 // Right-click on This computer in Spaces: New space, New agent…, Rename…, Collapse all (two machines).
 /** @param {SceneTools} tools */
 const menuMachine = (tools) => {
@@ -149,6 +177,11 @@ const renamed = (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const MENU_SCENES = {
+  "new-picker": newPicker,
+  "new-picker-light": newPicker,
+  "new-picker-folded": newPickerFolded,
+  "new-picker-task": newPickerTask,
+  "new-picker-search": newPickerSearch,
   "closed-team": closedTeam,
   "closed-team-light": closedTeam,
   "menu-row": menuRow,

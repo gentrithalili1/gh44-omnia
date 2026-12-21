@@ -5,8 +5,9 @@
 // shows a pin at its end: lit while pinned, else on hover; a click pins or unpins without picking.
 // A group with a fold (a repos folder) folds on a click on its title: a chevron before the title, its
 // count after it while folded (the New agent box's repo menu).
-// Presentational: parts/newWork.js owns the state (the highlight, the search and scroll handles)
-// and passes the handlers.
+// The New picker (parts/newPicker.js) adds onTab (tab, and a button on the lit row) and a footer line.
+// Presentational: parts/newWork.js and parts/newPicker.js own the state (the highlight, the search
+// and scroll handles) and pass the handlers.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { hoverLayer, trackHover, isHovered } from "../ui/kit.js";
@@ -27,7 +28,7 @@ const MENU_ACTIONS = [
   { keystroke: "up", action: "nw-menu-prev" },
   { keystroke: "down", action: "nw-menu-next" },
   { keystroke: "enter", action: "nw-menu-pick" },
-  { keystroke: "tab", action: "nw-menu-pick" },
+  { keystroke: "tab", action: "nw-menu-tab" },
   { keystroke: "escape", action: "nw-menu-close" },
 ];
 // The menu's keys: on the list (space picks too), and in its search field, where space types.
@@ -81,6 +82,19 @@ const pinButton = ({ id, ui, repo, isPinned, isRowLit, onPin, pinCopy }) => {
     });
 };
 
+// The lit row's second action (tab's), as a small text button; no hover of its own, as the pin.
+/** @param {{ id: string, ui: Ui, label: string, onClick: (cx: any) => void }} params */
+const tabButton = ({ id, ui, label, onClick }) => {
+  const { tokens, c } = ui;
+  return div().id(id).flex_none().px(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textMuted).whitespace_nowrap().cursor_pointer()
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      onClick(cx);
+    })
+    .child(label);
+};
+
 // A group's title; a folder's folds on a click (chevron, and its count while folded).
 /** @param {{ id: string, ui: Ui, item: MenuTitle, onFold: ((fold: string, cx: any) => void) | null }} params */
 const titleRow = ({ id, ui, item, onFold }) => {
@@ -103,11 +117,13 @@ const titleRow = ({ id, ui, item, onFold }) => {
  * @param {{ id: string, ui: Ui, groups: NwGroup[], value: string | null, index: number, search: any | null, searchPlaceholder?: string,
  *   emptyText: string, focus: any, scroll: any, width: number, onMove: (step: number, cx: any) => void, onPick: (value: string, cx: any) => void,
  *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void, onPin?: ((repo: string, cx: any) => void) | null, pinCopy?: { pin: string, unpin: string },
- *   onFold?: ((fold: string, cx: any) => void) | null }} params
+ *   onFold?: ((fold: string, cx: any) => void) | null,
+ *   onTab?: ((value: string, cx: any) => void) | null, tabAction?: { label: string, isShown: (value: string) => boolean } | null, maxRows?: number, footer?: string }} params
  */
 export const selectMenu = ({
   id, ui, groups, value, index, search, searchPlaceholder = "", emptyText, focus, scroll, width, onMove, onPick, onClose, onMouseDownOut,
   onPin = null, pinCopy = { pin: "Pin", unpin: "Unpin" }, onFold = null,
+  onTab = null, tabAction = null, maxRows = MENU_ROWS, footer = "",
 }) => {
   const { tokens, c } = ui;
   const { items, options } = getMenuItems(groups);
@@ -125,13 +141,16 @@ export const selectMenu = ({
           .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: c.textMuted }))))
         .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
         .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
+        .when(isLit && Boolean(onTab && tabAction?.isShown(option.value)), (/** @type {any} */ b) => b.child(tabButton({
+          id: `${rowId}-tab`, ui, label: tabAction?.label ?? "", onClick: (cx) => onTab?.(option.value, cx),
+        })))
         .when(Boolean(option.pin && onPin), (/** @type {any} */ b) => b.child(pinButton({ id: `${rowId}-pin`, ui, repo: option.pin ?? "", isPinned: Boolean(option.isPinned), isRowLit: isLit, onPin, pinCopy })))
         .child(div().flex_none().size(tokens.size.icon)
           .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action })))))
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(option.value, cx)), { ui, id: rowId });
   });
   const titles = items.length - options.length;
-  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, MENU_ROWS * tokens.size.rowH + 2 * TITLE_H);
+  const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, maxRows * tokens.size.rowH + 2 * TITLE_H);
   const searchField = search
     ? h_flex().id(`${id}-search`).relative().flex_none().h(tokens.size.ctlH).mb(tokens.space.s2).px(tokens.space.s4).gap(tokens.space.s3).items_center()
       .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
@@ -150,10 +169,17 @@ export const selectMenu = ({
       if (option) onPick(option.value, cx);
       else onClose(cx);
     })
+    .on_action("nw-menu-tab", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      const option = options[lit];
+      if (option) (onTab ?? onPick)(option.value, cx);
+      else onClose(cx);
+    })
     .on_action("nw-menu-close", (/** @type {any} */ _e, /** @type {any} */ cx) => onClose(cx))
     .on_mouse_down_out((/** @type {any} */ _e, /** @type {any} */ cx) => onMouseDownOut(cx))
     .when(searchField !== null, (/** @type {any} */ el) => el.child(searchField))
     .child(items.length === 0
       ? div().h(tokens.size.rowH).px(tokens.space.s4).flex().items_center().text_size(tokens.type.sm).text_color(c.textMuted).child(emptyText)
-      : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows));
+      : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows))
+    .when(footer !== "", (/** @type {any} */ el) => el.child(div().flex_none().h(tokens.size.ctlHSm).mt(tokens.space.s2).px(tokens.space.s4).pt(tokens.space.s2)
+      .border_t(1).border_color(c.hairline).text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(footer)));
 };

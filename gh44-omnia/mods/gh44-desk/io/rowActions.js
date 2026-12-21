@@ -20,6 +20,7 @@ import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { openNewWork } from "./newWork.js";
+import { openFolderSpace, chooseReposFolder } from "./newPicker.js";
 import { markSeenNow, readUnseen } from "./seen.js";
 import { showToast } from "./toasts.js";
 import { setLabels, interrupt, keys, send } from "./hc.js";
@@ -405,6 +406,13 @@ const runRowAction = async ({ action, cx }) => {
     // Round 6: a machine head's menu and a Recently closed row's.
     case "newSpace":
       if (!isDemo()) run("space.new", { machine: toHerdrMachine(String(action.machine)) });
+      return;
+    // The New picker's folder picks (io/newPicker.js), which outlive its overlay.
+    case "openFolderSpace":
+      await openFolderSpace();
+      return;
+    case "chooseReposFolder":
+      await chooseReposFolder();
       return;
     case "newWorkOn": {
       const space = readWorld().spaces.find((s) => s.machine === action.machine)?.id ?? null;

@@ -10,7 +10,7 @@ import { run, exec, openOverlay, closeOverlay, terminals, agents, spaces, panes,
 import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
-  getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
+  pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -80,29 +80,29 @@ let salt = 0;
 // ── Opening ──
 
 // Opens the dialog (desk.js newWork). lead: from a lead's menu (a child of it); space: from a
-// space's menu; text: from a search without results; menu: a menu open at once (render-check
+// space's menu; where: a [where] value (the New picker's place); text: from a search without results; menu: a menu open at once (render-check
 // scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
 // picks live in the store.
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 // place: a custom view's section the new agent lands in (a section's New agent…); a fresh open
 // without it lands nowhere, a reopen in place (full screen) keeps it.
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, checkout?: string | null, menu?: "plus" | "where" | null,
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | null,
  *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null }} [params]
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, where = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
   if (checking()) return;
   if (place || !readStore("nwOverlay")) writeStore({ name: "nwPlace", value: place });
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
   const settings = /** @type {Record<string, unknown>} */ (readStore("settings") ?? {});
   const open = readStore("nwOverlay");
-  if (!open || lead || space) {
+  if (!open || lead || space || where) {
     const pre = getPreselection({
       world, tab, last: readStore("nw"), lead, space, checkout,
       defaults: { type: /** @type {string | null} */ (settings.defaultType ?? null), checkout: /** @type {string | null} */ (settings.defaultCheckout ?? null) },
     });
-    writeStore({ name: "nw", value: pre.choice });
+    writeStore({ name: "nw", value: where ? pickWhere({ world, choice: pre.choice, value: where, spaceRepos: sourcesSeen?.spaceRepos ?? [] }) : pre.choice });
     writeStore({ name: "nwLead", value: pre.lead });
   }
   // It opens blank, or with what it is handed: words from outside (a search with no results, a

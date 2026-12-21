@@ -1,8 +1,8 @@
-// The rail (tokens railW, chrome): the collapsed sidebar. Expand, New work and Search (the
+// The rail (tokens railW, chrome): the collapsed sidebar. Expand, New and Search (the
 // sidebar's order), a hairline, the view button, then one cell per group of the view the sidebar is
 // on (model/rail.js): the group's mark with its most urgent state and how many agents are in it, its
 // name, and a segment per team. A rest on a cell opens its peek (parts/railPeek.js); a click opens
-// its space or its most urgent agent. New work and Search expand the sidebar first. macOS keeps its
+// its space or its most urgent agent. New opens its picker beside it; Search expands the sidebar first. macOS keeps its
 // window buttons over the rail's head (06 change 90), so the expand button heads the rail.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -18,9 +18,9 @@ import { readStore } from "../io/shared.js";
 import { syncSeen } from "../io/seen.js";
 import { openSpace } from "../io/spaces.js";
 import { putOnStage } from "../io/stage.js";
-import { openNewWork } from "../io/newWork.js";
+import { openNewPicker } from "../io/newPicker.js";
 import { openRowMenu } from "../io/rowActions.js";
-import { setCollapsed, toggleSidebar } from "../io/side.js";
+import { toggleSidebar } from "../io/side.js";
 import { focusSearch } from "../io/search.js";
 import { readViewList } from "../io/views.js";
 import { readRailGroups, readPeek, setPeekCell, openPeek, closePeek, closePeekUnlessKept } from "../io/railPeek.js";
@@ -30,17 +30,18 @@ import { railMark, segmentBar } from "./railMarks.js";
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/rail.js").RailGroup} RailGroup */
 // cell: the one the pointer is on; gen: bumped on each enter, leave and click, so an older timer does nothing.
-/** @typedef {{ cell: string | null, gen: number, tops: Record<string, number>, viewportH: number, viewTop: { left: number, top: number, width: number, height: number } | null }} RailHover */
+/** @typedef {{ cell: string | null, gen: number, tops: Record<string, number>, viewportH: number, viewTop: { left: number, top: number, width: number, height: number } | null,
+ *   newTop: { left: number, top: number, width: number, height: number } | null }} RailHover */
 
 const HAIRLINE_W = 24;
 const CELL = { w: 58, minH: 44, labelW: 54, lineH: 15, topH: 16, barW: 40, barMaxW: 14 };
 const MARK_PX = 12;
 const LENS_MENU = "lens:";
-const COPY = { search: "Search  ⌘K", newWork: "New work  ⌘⇧N" };
+const COPY = { search: "Search  ⌘K", new: "New" };
 
 /** @param {any} view @returns {RailHover} */
 const hoverOf = (view) => {
-  view.railHover ??= { cell: null, gen: 0, tops: {}, viewportH: 0, viewTop: null };
+  view.railHover ??= { cell: null, gen: 0, tops: {}, viewportH: 0, viewTop: null, newTop: null };
   return view.railHover;
 };
 
@@ -156,8 +157,6 @@ const viewButton = ({ ui, hover }) => {
     }));
 };
 
-const expandSidebar = () => setCollapsed({ isCollapsed: false });
-
 // A rail button that expands the sidebar hides the rail under the pointer, which then never sees the
 // pointer leave: forget the hover, so the button is not lit when the rail shows again.
 /** @param {{ ui: Ui, then: () => void }} params */
@@ -180,13 +179,14 @@ export const render = ({ view, ui }) => {
   const viewEl = viewButton({ ui, hover });
   return sideSlide(v_flex().id("rail").size_full().bg(c.chrome).items_center().gap(tokens.space.s3).pt(tokens.space.s2).overflow_hidden()
     .child(iconButton({ id: "rail-expand", ui, iconName: "sidebar", tooltip: expand.tooltip, onClick: () => actAndForgetHover({ ui, then: toggleSidebar }) }))
-    .child(iconButton({
-      id: "rail-new", ui, iconName: "plus", tooltip: COPY.newWork,
-      onClick: () => actAndForgetHover({ ui, then: () => {
-        expandSidebar();
-        openNewWork();
-      } }),
-    }))
+    .child(div().id("rail-new-box").flex_none()
+      .on_mouse_move((/** @type {any} */ e) => {
+        if (e.local_position && e.bounds) hover.newTop = { left: e.position.x - e.local_position.x, top: e.position.y - e.local_position.y, width: e.bounds.width, height: e.bounds.height };
+      })
+      .child(iconButton({
+        id: "rail-new", ui, iconName: "plus", tooltip: COPY.new, ariaLabel: COPY.new,
+        onClick: () => openNewPicker({ spot: getMenuSpot({ box: hover.newTop, pointer: null }) }),
+      })))
     .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: () => focusSearch() }) }))
     .child(div().flex_none().w(HAIRLINE_W).h(1).my(tokens.space.s2).bg(c.hairline))
     .when(viewEl !== null, (el) => el.child(viewEl))

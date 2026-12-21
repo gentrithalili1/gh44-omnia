@@ -1,4 +1,4 @@
-// Collapsing the sidebar to the 56px rail (slice 2.4, desk.js S.collapsed): ⌘B, the collapse button,
+// Collapsing the sidebar to the rail (slice 2.4, desk.js S.collapsed): ⌘B, the collapse button,
 // the rail's expand button, search and New work on the rail. omnia.desk.collapsed is the wish; the
 // side stack follows it with layout.select and layout.resize (spike C2), at once, as Herdr's own
 // sidebar toggle does (round 5: the round 4 slide stepped a resize a frame and was not smooth).

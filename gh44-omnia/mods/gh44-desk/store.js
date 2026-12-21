@@ -11,7 +11,7 @@ export const STORE = {
   tabs: { key: "omnia.desk.tabs", initial: [] },
   // The shown tab's id
   active: { key: "omnia.desk.active", initial: null },
-  // Sidebar collapsed to the 56px rail
+  // Sidebar collapsed to the rail
   collapsed: { key: "omnia.desk.collapsed", initial: false },
   // Sidebar layout: "sections" | "merged" (03 §4.18 item 3)
   side: { key: "omnia.desk.side", initial: "sections" },

@@ -23,7 +23,7 @@
       "id": "side",
       "type": "stack",
       "size": { "px": 272 },
-      "min": 56,
+      "min": 70,
       "max": 480,
       "active": "sidebar",
       "children": [

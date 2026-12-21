@@ -109,12 +109,10 @@ export const render = ({ view, ui }) => {
   const { tabs, active } = readTabs({ world });
   const terminals = getDeskTerminals(readInput()).map((t) => ({ address: t.id, name: t.name }));
   followStore({ view });
-  // Beside the 56px rail, macOS's window buttons reach into the tab row: the tabs start after them (slice 2.4).
-  const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
   // Slice 2.9: drags in the row (parts/tabDrag.js).
   const drag = tabDragOf(view);
   const held = getTabHeld({ state: drag, members: world.members, isCheck: checking(), firstTab: tabs[0]?.id ?? null });
-  return h_flex().id("tabrow").relative().size_full().min_w(0).items_center().gap(tokens.space.s2).pl(inset).pr(tokens.space.s4).bg(c.chrome)
+  return h_flex().id("tabrow").relative().size_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.size.gap).pr(tokens.space.s4).bg(c.chrome)
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleTabRowMove({ state: drag, e, cx }))
     .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTabRowUp({ state: drag, cx, members: readWorld().members }))
     .on_mouse_move((/** @type {any} */ _e, /** @type {any} */ cx) => handleRowAway({ state: drag, cx }))

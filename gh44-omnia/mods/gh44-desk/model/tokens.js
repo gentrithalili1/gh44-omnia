@@ -165,7 +165,8 @@ export const RADIUS = { sm: 4, md: 6, lg: 8 };
 // 03 §4.17 and desk.css, in px at zoom 1.
 export const SIZE = {
   sideW: 272,
-  railW: 56,
+  // The collapsed sidebar and the side stack's min in the layout: macOS's window buttons (to 68) fit in it.
+  railW: 70,
   rightW: 344,
   gap: 8,
   islandRadius: 8,

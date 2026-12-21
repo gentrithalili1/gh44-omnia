@@ -666,26 +666,26 @@ test("the collapse button says Collapse or Expand sidebar with ⌘B, as the comp
   assert.deepEqual(getCollapseCopy(true), { label: "Expand sidebar", tooltip: "Expand sidebar  ⌘B" });
 });
 
-test("side plan: collapse selects the rail at 56 and keeps the width; expand goes back to it; nothing when it already matches", () => {
+test("side plan: collapse selects the rail at its width and keeps the width; expand goes back to it; nothing when it already matches", () => {
   assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 300 } }, isCollapsed: true, sidebarPx: 272 }), { select: "rail", px: SIDE_PX.rail, keepPx: 300 });
-  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: 300 }), { select: "sidebar", px: 300, keepPx: null });
-  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: true, sidebarPx: 300 }), { select: null, px: null, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: SIDE_PX.rail } }, isCollapsed: false, sidebarPx: 300 }), { select: "sidebar", px: 300, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: SIDE_PX.rail } }, isCollapsed: true, sidebarPx: 300 }), { select: null, px: null, keepPx: null });
   assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 272 } }, isCollapsed: false, sidebarPx: 272 }), { select: null, px: null, keepPx: null });
   assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 340 } }, isCollapsed: false, sidebarPx: 272 }), { select: null, px: null, keepPx: null });
   // No remembered width (or a rail-sized one) expands to the comp's 272; a node without active is the sidebar.
-  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: null }), { select: "sidebar", px: 272, keepPx: null });
-  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 56 } }, isCollapsed: false, sidebarPx: 56 }), { select: "sidebar", px: 272, keepPx: null });
-  assert.deepEqual(getSidePlan({ node: { size: { px: 272 } }, isCollapsed: true }), { select: "rail", px: 56, keepPx: 272 });
-  // The rail dragged wider stays the rail but goes back to 56; a sidebar at 56 is not a width to keep.
-  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 120 } }, isCollapsed: true }), { select: null, px: 56, keepPx: null });
-  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: 56 } }, isCollapsed: true }), { select: "rail", px: null, keepPx: null });
-  assert.deepEqual(getSidePlan({ node: null, isCollapsed: true }), { select: "rail", px: 56, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: SIDE_PX.rail } }, isCollapsed: false, sidebarPx: null }), { select: "sidebar", px: 272, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: SIDE_PX.rail } }, isCollapsed: false, sidebarPx: SIDE_PX.rail }), { select: "sidebar", px: 272, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { size: { px: 272 } }, isCollapsed: true }), { select: "rail", px: SIDE_PX.rail, keepPx: 272 });
+  // The rail dragged wider stays the rail but goes back to its width; a sidebar that narrow is not a width to keep.
+  assert.deepEqual(getSidePlan({ node: { active: "rail", size: { px: 120 } }, isCollapsed: true }), { select: null, px: SIDE_PX.rail, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: { active: "sidebar", size: { px: SIDE_PX.rail } }, isCollapsed: true }), { select: "rail", px: null, keepPx: null });
+  assert.deepEqual(getSidePlan({ node: null, isCollapsed: true }), { select: "rail", px: SIDE_PX.rail, keepPx: null });
 });
 
 test("a canvas write keeps the side stack as the store wishes it, without changing the tree passed in", () => {
-  const layout = { id: "root", children: [{ id: "side", type: "stack", active: "sidebar", size: { px: 300 }, min: 56, children: [{ id: "sidebar" }, { id: "rail" }] }, { id: "work" }] };
+  const layout = { id: "root", children: [{ id: "side", type: "stack", active: "sidebar", size: { px: 300 }, min: SIDE_PX.rail, children: [{ id: "sidebar" }, { id: "rail" }] }, { id: "work" }] };
   const collapsed = withSideWish({ layout, isCollapsed: true, sidebarPx: 272 });
-  assert.deepEqual(collapsed.children[0], { ...layout.children[0], active: "rail", size: { px: 56 } });
+  assert.deepEqual(collapsed.children[0], { ...layout.children[0], active: "rail", size: { px: SIDE_PX.rail } });
   assert.equal(layout.children[0].active, "sidebar");
   assert.equal(collapsed.children[1], layout.children[1]);
   const expanded = withSideWish({ layout: collapsed, isCollapsed: false, sidebarPx: 300 });

@@ -1,6 +1,7 @@
 // Render-check scenes (tools/desk-shot.sh <scene>, 05 §4): each sets Desk's store and layout to a
 // known state on the demo world. Later slices append their scenes. A scene ending in -light is the
 // same scene; desk-shot.sh switches the scratch window to light first.
+import { SIDE_PX } from "../model/sidebar.js";
 import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeTabWithUndo } from "../io/tabs.js";
@@ -119,7 +120,7 @@ const sidebarMerged = (tools) => {
   tools.writeStore({ name: "side", value: "merged" });
 };
 
-// Slice 2.4: the sidebar collapsed to the 56px rail (⌘B): Expand, Search, New work, then a tile per
+// Slice 2.4: the sidebar collapsed to the rail (⌘B): Expand, Search, New work, then a tile per
 // space with its urgent state, Omnia redesign's space current. The comp's three tabs and dots.
 /** @param {SceneTools} tools */
 const rail = (tools) => {
@@ -127,7 +128,7 @@ const rail = (tools) => {
   tools.writeStore({ name: "sidePx", value: 272 });
   tools.writeStore({ name: "collapsed", value: true });
   tools.run("layout.select", { stack: "side", child: "rail" });
-  tools.run("layout.resize", { id: "side", px: 56 });
+  tools.run("layout.resize", { id: "side", px: SIDE_PX.rail });
 };
 
 // Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, its four children

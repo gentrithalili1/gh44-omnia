@@ -18,6 +18,7 @@ import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, getViewName, VIEW_COPY, QUICK_COPY } from "./views.js";
 import { withTreeGuides } from "./treeGuides.js";
+import { SIZE } from "./tokens.js";
 
 const SPACE_LABEL = "herdr.space";
 const TAB_LABEL = "herdr.tab";
@@ -1010,10 +1011,10 @@ export const getWorktrees = ({ checkouts, branch }) => checkouts
 // ── The rail (slice 2.4, desk.js renderRail) ──
 
 // The side stack's two children and their widths (desk.css --side-w, .desk.collapsed). Collapsing
-// selects the rail and resizes the stack to 56; expanding goes back to the width it had (272 when
+// selects the rail and resizes the stack to its width; expanding goes back to the width it had (272 when
 // it never had another), as spike C2's API does it.
 export const SIDE_STACK = { id: "side", sidebar: "sidebar", rail: "rail" };
-export const SIDE_PX = { sidebar: 272, rail: 56 };
+export const SIDE_PX = { sidebar: SIZE.sideW, rail: SIZE.railW };
 
 /**
  * @typedef {{ space: string, name: string, short: string, hue: string, urgent: string | null, isCurrent: boolean, tooltip: string }} RailTile
@@ -1065,13 +1066,13 @@ export const getSidePlan = ({ node, isCollapsed, sidebarPx = null }) => {
   const isSidebarShown = active === SIDE_STACK.sidebar;
   return {
     select: active === child ? null : child,
-    // A shown sidebar keeps the width it was dragged to; only the rail is held at 56.
+    // A shown sidebar keeps the width it was dragged to; only the rail is held at its own.
     px: px === width || (!isCollapsed && isSidebarShown) ? null : width,
     keepPx: isCollapsed && isSidebarShown && px !== null && px > SIDE_PX.rail ? px : null,
   };
 };
 
-// A whole layout tree with the side stack as the store wishes it (rail at 56, or the sidebar at its
+// A whole layout tree with the side stack as the store wishes it (rail at its width, or the sidebar at its
 // width or the remembered one). The conductor writes layout() back with layout.set, and layout()
 // can lag a select or resize sent just before: without this, a canvas write right after ⌘B would put
 // the old side back. A new tree; the one passed in is not changed.

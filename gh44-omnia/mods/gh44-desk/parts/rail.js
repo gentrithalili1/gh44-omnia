@@ -1,4 +1,4 @@
-// The rail (56px, chrome; desk.js renderRail, desk.css .rail): the collapsed sidebar. Expand, Search
+// The rail (tokens railW, chrome; desk.js renderRail, desk.css .rail): the collapsed sidebar. Expand, Search
 // and New work, a hairline, then one tile per space with its two letters, its most urgent state and
 // the current marker on the space of the shown team. Search and New work expand the sidebar first,
 // as the comp does; a tile opens its space. macOS keeps its window buttons over the rail's head

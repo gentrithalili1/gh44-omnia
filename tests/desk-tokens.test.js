@@ -81,7 +81,7 @@ test("the 03 §4.17 sizes and the base.css scales", () => {
   assert.equal(SIZE.gutter, 8);
   assert.equal(SIZE.gutterIsland, 16);
   assert.equal(SIZE.sideW, 272);
-  assert.equal(SIZE.railW, 56);
+  assert.equal(SIZE.railW, 70);
   assert.equal(SIZE.rightW, 344);
   assert.equal(SIZE.statusH, 28);
   assert.equal(SIZE.gap, 8);

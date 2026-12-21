@@ -1,17 +1,17 @@
 // Settings at work (model/settings.js, slice 6.2): read and save them, open the dialog, and the
 // places that act on them: the mode an agent opens in, what the desk shows at start, the theme in
 // Herdr's settings.json (Q23), and stopping a team when its lead's tab closes. Thin.
-import { run, openOverlay, closeOverlay, settings as herdrSettings, terminals, appHome, readTextFile, writeTextFile, checking } from "herdr";
+import { openOverlay, closeOverlay, settings as herdrSettings, terminals, appHome, readTextFile, writeTextFile, checking } from "herdr";
 import {
   sanitizeSettings, setSetting, getOpenAtStart, setAppearanceText, toSettingsTab, STOP_COPY,
 } from "../model/settings.js";
 import { getAppearance } from "../model/tokens.js";
 import { getAttention } from "../model/attention.js";
-import { getMember } from "../model/world.js";
 import { getTeamToStop } from "../lib/agents/leads.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { showToast } from "./toasts.js";
+import { endAgents } from "./paneClose.js";
 
 /** @typedef {import("../model/settings.js").DeskSettings} DeskSettings */
 
@@ -137,13 +137,10 @@ export const stopTeam = ({ lead, name }) => {
     return;
   }
   try {
-    const world = readWorld();
     const team = getTeamToStop({ lead, terminals: /** @type {any[]} */ (terminals() ?? []) });
-    for (const address of [...team.reverse(), lead]) {
-      const pane = getMember({ world, id: address })?.pane ?? null;
-      if (pane) run("pane.close", { pane });
-      else run("terminal.kill", { terminal: address });
-    }
+    // Each with every pane that shows it (model/paneClose.js), so no Clean slot stays behind.
+    const failed = endAgents({ order: [...team.reverse(), lead] });
+    if (failed.length > 0) throw new Error(failed[0].reason);
     showToast({ text: STOP_COPY.stopped(name) });
   } catch (error) {
     showToast({ text: STOP_COPY.failed({ name, reason: error instanceof Error ? error.message : String(error) }) });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, restoreTab, reorderTab, getTabAt, getLiveTabs, getTabInfo,
+  openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, dropEndedTabs, restoreTab, reorderTab, getTabAt, getLiveTabs, getTabInfo,
   openShell, getShellTabId, getShellTerm,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
@@ -51,6 +51,20 @@ test("closing another tab keeps the shown one; an unknown id changes nothing", (
   const next = closeTab({ ...state, active: "team:t2", id: "team:t1" });
   assert.equal(next.active, "team:t2");
   assert.deepEqual(closeTab({ ...state, id: "team:nope" }), { ...state, closed: null });
+});
+
+test("a confirmed Close drops the ended teams' and terminals' tabs at once: the shown one's neighbour shows, an ended stage member gives way to its lead", () => {
+  const state = openShell({ ...tabsOf(["t1", "t2", "t3"]), active: "team:t1", term: "t8" });
+  assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "shell:t8", "team:t2", "team:t3"]);
+  const shown = dropEndedTabs({ ...state, active: "team:t2", gone: ["t2", "t2a"] });
+  assert.deepEqual([shown.tabs.map((t) => t.id), shown.active], [["team:t1", "shell:t8", "team:t3"], "team:t3"]);
+  // Two neighbours in a row end: the next live one shows.
+  const chain = dropEndedTabs({ ...state, active: "team:t2", gone: ["t2", "t3"] });
+  assert.deepEqual([chain.tabs.map((t) => t.id), chain.active], [["team:t1", "shell:t8"], "shell:t8"]);
+  assert.equal(dropEndedTabs({ ...state, active: "shell:t8", gone: ["t8"] }).active, "team:t2");
+  const kid = dropEndedTabs({ tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t1k" }], active: "team:t1", gone: ["t1k"] });
+  assert.deepEqual(kid, { tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t1" }], active: "team:t1" });
+  assert.deepEqual(dropEndedTabs({ ...state, gone: ["t9"] }), { tabs: state.tabs, active: state.active });
 });
 
 test("undo puts a closed tab back where it was and shows it", () => {

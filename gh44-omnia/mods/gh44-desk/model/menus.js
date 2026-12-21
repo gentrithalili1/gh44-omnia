@@ -252,7 +252,8 @@ export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead
     : item({ key: "rightClicks", label: MENU_COPY.rightClicksToPane, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "program" }) }));
   if (parent) items.push(item({ key: "sendBack", label: MENU_COPY.sendBack(parent.name), icon: "outdent", action: herdr("terminal.park", { terminal }) }));
   if (isInTab) {
-    const close = member ? { kind: "close", ids: [member] } : herdr("pane.close", { pane });
+    // On an agent, Close pane closes that pane as a window (io/rowActions.js closePane, model/paneClose.js).
+    const close = member ? { kind: "closePane", pane } : herdr("pane.close", { pane });
     items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: close }));
   }
   return items;
@@ -558,6 +559,15 @@ export const getCloseAsk = ({ members, ids }) => {
   const team = subs === 0 ? "" : ` ${MENU_COPY.alsoEnds(subs)}`;
   return { title: tops.length === 1 ? "Close this agent?" : `Close ${gone.length} agents?`, detail: `${who} will stop.${team}` };
 };
+
+// Round 9: the confirm dialog's Confirm names the agents it asked about (gh44-desk.closeAsked:<ids>),
+// so each open dialog closes what it says. One parked ask in the store let a second ask (⌘⇧W again,
+// a × beside it) retarget the first dialog's Confirm, and left the other closing nothing.
+const ASKED_SEP = ",";
+/** @param {string[]} ids @returns {string} */
+export const getCloseAskedCommand = (ids) => `gh44-desk.closeAsked:${ids.join(ASKED_SEP)}`;
+/** @param {string | null} value @returns {string[]} */
+export const parseCloseAsked = (value) => String(value ?? "").split(ASKED_SEP).filter((id) => id !== "");
 
 // Round 7 item 2: what Close space ends besides the space's panes, in close order: every agent of
 // the space with its whole team (a paneless sub agent, or one paned in another space, outlives

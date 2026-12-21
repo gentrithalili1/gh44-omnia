@@ -35,9 +35,9 @@ export const COMMANDS = {
   shell: { owner: "tabrow", area: "tabrow", about: "Open a plain terminal as a shell tab, the terminal menu's Open (shell:<address>)" },
   rowAct: { owner: "tabrow", area: "menu", about: "Run the row actions the menus queued (omnia.desk.rowActs)" },
   split: { owner: "tabrow", area: "menu", about: "Split the focused pane (split:right ⌘D, split:down ⌘⇧D); in a team tab, New sub agent instead" },
-  closeAsked: { owner: "tabrow", area: "menu", about: "Close the agents a confirm dialog asked about (omnia.desk.closeAsk)" },
+  closeAsked: { owner: "tabrow", area: "menu", about: "Close the agents a confirm dialog asked about (closeAsked:<ids>, comma-separated)" },
   closeTab: { owner: "tabrow", area: "menu", about: "Close the shown tab, as its × (⌘W): its agents keep running" },
-  closePane: { owner: "tabrow", area: "menu", about: "Close the focused pane (⌘⇧W): an agent's asks first, with its sub agents" },
+  closePane: { owner: "tabrow", area: "menu", about: "Close the focused pane (⌘⇧W), or closePane:<pane>, as a window: one of an agent's several panes goes alone, its last asks first and ends it with its sub agents" },
   perf: { owner: "tabrow", area: "tabrow", about: "Record render and I/O timings to data/gh44-desk/perf.json (perf:on, perf:off, perf:reset, perf:poke)" },
 };
 

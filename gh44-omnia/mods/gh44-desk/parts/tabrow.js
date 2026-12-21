@@ -273,13 +273,13 @@ export const handleCommand = ({ name, value, cx }) => {
       return;
     // Round 8 item 6: the confirm dialog's Confirm on a Close (io/rowActions.js askCloseAgents).
     case "closeAsked":
-      runAskedClose();
+      runAskedClose(value);
       return;
     case "closeTab":
       closeFocusedTab();
       return;
     case "closePane":
-      closeFocusedPane();
+      closeFocusedPane({ pane: value });
       return;
     // Round 8: ⌘D ⌘⇧D split, or in a team tab open New sub agent (io/rowActions.js).
     case "split":

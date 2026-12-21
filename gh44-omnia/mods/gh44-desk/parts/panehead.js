@@ -243,7 +243,8 @@ export const render = ({ view, ui }) => {
     mode: getSlotMember(pane) === null ? "term" : "clean",
     onMode: isLive ? (mode, cx) => handleMode({ view, m, pane, mode, cx }) : () => {},
     onMenu, onZoom,
-    onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
+    // Round 9: this pane closes as a window: one of several views goes alone, the last asks to end the agent.
+    onClose: () => queueRowAction({ kind: "closePane", pane: pane.pane }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
   }));
 };

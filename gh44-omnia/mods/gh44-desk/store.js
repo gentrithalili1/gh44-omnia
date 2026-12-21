@@ -101,8 +101,6 @@ export const STORE = {
   answerDemo: { key: "omnia.desk.answerDemo", initial: {} },
   // Slice 2.5: row actions the menus asked for, run by the tab row (command rowAct): [{ id, at, action: { kind, ... } }]
   rowActs: { key: "omnia.desk.rowActs", initial: [] },
-  // Round 8 item 6: the Close waiting on its confirm dialog (command closeAsked runs it): { ids, at } | null
-  closeAsk: { key: "omnia.desk.closeAsk", initial: null },
   // Slice 2.5: the agent renamed in place in the sidebar: { id, at } | null
   renaming: { key: "omnia.desk.renaming", initial: null },
   // Slice 2.5: the open menu overlay's id, so a second menu replaces it: string | null

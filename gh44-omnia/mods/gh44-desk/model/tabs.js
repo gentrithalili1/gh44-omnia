@@ -77,6 +77,23 @@ export const closeTab = ({ tabs, active, id }) => {
   return { tabs: rest, active: next, closed: { tab: tabs[index], index } };
 };
 
+// A confirmed Close ends agents or terminals (`gone`): the tabs of teams whose lead ends, and shell
+// tabs whose terminal ends, go at once, each as closeTab would close it, so the shown tab's
+// neighbour shows before Herdr ends the panes. A shown member that ends gives the stage to its lead.
+/** @param {TabState & { gone: string[] }} params @returns {TabState} */
+export const dropEndedTabs = ({ tabs, active, gone }) => {
+  const ended = new Set(gone);
+  /** @param {DeskTab} t */
+  const isEnded = (t) => ended.has((t.kind === "team" ? t.root : t.term) ?? "");
+  /** @type {TabState} */
+  let state = { tabs, active };
+  for (const tab of tabs.filter(isEnded)) {
+    const next = closeTab({ ...state, id: tab.id });
+    state = { tabs: next.tabs, active: next.active };
+  }
+  return { tabs: state.tabs.map((t) => (t.kind === "team" && ended.has(t.focus ?? "") ? { ...t, focus: t.root } : t)), active: state.active };
+};
+
 // Undo a close: the tab goes back at its old place (or the end) and shows.
 /** @param {TabState & { tab: DeskTab, index: number }} params @returns {TabState} */
 export const restoreTab = ({ tabs, active: _active, tab, index }) => {

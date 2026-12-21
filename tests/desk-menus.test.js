@@ -277,11 +277,11 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   assert.deepEqual(withDemoMenu({ input, menu: {} }).terminals, input.terminals);
 });
 
-test("round 9: a pane menu's Close pane on an agent asks first, as every Close; a plain pane's is Herdr's", () => {
+test("round 9: a pane menu's Close pane on an agent closes that pane as a window (model/paneClose.js); a plain pane's is Herdr's", () => {
   const plain = getPaneMenu({ pane: "p1", terminal: "t9", isInTab: true, isToProgram: false, parent: null, lead: null });
   assert.deepEqual(itemOf(plain, "closePane").action, { kind: "herdrPane", command: "pane.close", args: { pane: "p1" } });
   const agent = getPaneMenu({ pane: "p1", terminal: "t41", isInTab: true, isToProgram: false, parent: null, lead: null, member: "t41" });
-  assert.deepEqual(itemOf(agent, "closePane").action, { kind: "close", ids: ["t41"] });
+  assert.deepEqual(itemOf(agent, "closePane").action, { kind: "closePane", pane: "p1" });
 });
 
 test("a pane menu outside a team: Herdr's items, Split right and Split down", () => {

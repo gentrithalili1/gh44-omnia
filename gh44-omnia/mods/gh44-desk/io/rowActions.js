@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, focused, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -35,6 +35,8 @@ import { readPaneMember } from "./paneMember.js";
 import { getCleanPaneMenu, parseCleanMenuValue } from "../model/cleanMenu.js";
 import { leaveMemberSlot } from "./cleanPane.js";
 import { setMemberMode } from "./mode.js";
+import { getPaneClose } from "../model/paneClose.js";
+import { endAgents } from "./paneClose.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -158,24 +160,54 @@ const readPaneMenu = ({ world, value }) => {
 // ⌘W and ⌘⇧W (gh44-desk.closeTab, gh44-desk.closePane). Unbound, Desk ran Herdr's own tab.close
 // and pane.close, which end an agent without asking (tab.close asks only for a space's last tab).
 // ⌘W closes the shown Desk tab, as its ×: its agents keep running, Undo brings it back. ⌘⇧W closes
-// the focused pane: an agent's asks first, with its sub agents, as every Close of an agent does.
+// the focused pane as a window (closePane below): an agent's last pane asks first, with its sub agents.
 export const closeFocusedTab = () => {
   if (checking()) return;
-  const active = readStore("active");
-  if (typeof active === "string" && active) tabsIo.closeTabWithUndo({ id: active });
+  // The shown tab as the tab row draws it: the stored one may be a tab whose team is gone.
+  const { active } = tabsIo.readTabs();
+  if (active) tabsIo.closeTabWithUndo({ id: active });
 };
 
-export const closeFocusedPane = () => {
+/** @param {{ pane?: string | null }} [params] pane: closePane:<pane> names one; else the focused pane. */
+export const closeFocusedPane = ({ pane = null } = {}) => {
   if (checking()) return;
-  const world = readWorld();
-  const at = focused();
-  const own = at?.pane ? /** @type {any[]} */ (panes() ?? []).find((p) => p.pane === at.pane) ?? null : null;
-  const member = own ? readPaneMember({ world, pane: own }) : at?.terminal ? getMember({ world, id: at.terminal }) : null;
-  if (member) {
-    askCloseAgents([member.id]);
+  if (pane) {
+    closePane({ pane });
     return;
   }
-  if (at?.pane && !isDemo()) run("pane.close", { pane: at.pane });
+  const at = focused();
+  closePane({ pane: at?.pane ?? null, terminal: at?.terminal ?? null });
+};
+
+// Round 9: a pane closes as a window does (model/paneClose.js). The agent it shows has other panes
+// (a stray copy in another tab, a slot beside its terminal): only this one goes and the agent keeps
+// running. Its last pane asks first, then ends it with its team. With no pane (the keyboard in an
+// agent block) the terminal's agent is asked about. Demo panes are probes: an agent's asks, as before.
+/** @param {{ pane: string | null, terminal?: string | null }} params */
+const closePane = ({ pane: id, terminal = null }) => {
+  const world = readWorld();
+  const all = /** @type {import("../model/paneClose.js").ClosePane[]} */ (panes() ?? []);
+  const own = id ? all.find((p) => p.pane === id) ?? null : null;
+  const member = own ? readPaneMember({ world, pane: /** @type {any} */ (own) }) : terminal ? getMember({ world, id: terminal }) : null;
+  if (!own || isDemo()) {
+    if (member) askCloseAgents([member.id]);
+    return;
+  }
+  const step = getPaneClose({ pane: own, panes: all, member: member?.id ?? null });
+  switch (step.kind) {
+    case "agent":
+      askCloseAgents([step.id]);
+      return;
+    case "view":
+    case "pane":
+      run("pane.close", { pane: step.pane });
+      return;
+    case "park":
+      run("terminal.park", { terminal: step.terminal });
+      return;
+    default:
+      throw new Error(`unknown pane close: ${/** @type {any} */ (step).kind}`);
+  }
 };
 
 // Round 8: ⌘D and ⌘⇧D (gh44-desk.split:right|down). In a team tab the focused pane's split is New
@@ -309,6 +341,9 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "resume":
       await resumeAgent(String(action.id));
+      return;
+    case "closePane":
+      closePane({ pane: String(action.pane ?? "") || null });
       return;
     case "close":
       if (action.isConfirmed === true) closeAgents(/** @type {string[]} */ (action.ids ?? []));
@@ -525,22 +560,20 @@ const resumeAgent = async (id) => {
 
 // ── Close (desk.js closeAgents): a lead takes its team; Undo reopens from Recently closed ──
 
-// Round 8 item 6: every Close (a row menu, the selection bar, a pane head's ×) asks first in Herdr's
-// confirm dialog, as gh44-omnia's cmd-w does. Its Confirm runs gh44-desk.closeAsked, which closes
-// the parked ids; Cancel leaves them parked until the next ask replaces them.
+// Round 8 item 6: every Close (a row menu, the selection bar, an agent's last pane) asks first in
+// Herdr's confirm dialog, as gh44-omnia's cmd-w does. Its Confirm runs gh44-desk.closeAsked:<ids>,
+// the ids it asked about (model/menus.js getCloseAskedCommand); Cancel closes nothing.
 /** @param {string[]} ids */
 const askCloseAgents = (ids) => {
   const ask = getCloseAsk({ members: readWorld().members, ids });
   if (!ask) return;
-  writeStore({ name: "closeAsk", value: { ids, at: Date.now() } });
-  openOverlay({ mod: "confirm", kind: "dialog", ...CLOSE_ASK_BOX, props: { ...ask, command: { name: "gh44-desk.closeAsked" } } });
+  openOverlay({ mod: "confirm", kind: "dialog", ...CLOSE_ASK_BOX, props: { ...ask, command: { name: getCloseAskedCommand(ids) } } });
 };
 
-// The tab row's closeAsked command: the Close the confirm dialog confirmed.
-export const runAskedClose = () => {
-  const asked = readStore("closeAsk");
-  writeStore({ name: "closeAsk", value: null });
-  const ids = Array.isArray(asked?.ids) ? asked.ids.filter((/** @type {unknown} */ id) => typeof id === "string") : [];
+// The tab row's closeAsked command: the Close a confirm dialog confirmed.
+/** @param {string | null} value */
+export const runAskedClose = (value) => {
+  const ids = parseCloseAsked(value);
   if (ids.length > 0) closeAgents(ids);
 };
 
@@ -566,11 +599,14 @@ const closeAgents = (ids) => {
     showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
     return;
   }
-  // Children first, so no lead ends with agents still under it.
-  for (const id of getCloseOrder({ members: world.members, gone })) {
-    const pane = getMember({ world, id })?.pane ?? null;
-    if (pane) run("pane.close", { pane });
-    else run("terminal.kill", { terminal: id });
+  tabsIo.dropEndedTabsNow({ gone });
+  // Children first, so no lead ends with agents still under it; every pane that shows one goes with
+  // it (a Clean slot left behind drew an empty pane). The panes are Herdr's now: the agent list's
+  // pane can name one Clean took away.
+  const failed = endAgents({ order: getCloseOrder({ members: world.members, gone }) });
+  if (failed.length > 0) {
+    showToast({ text: ROW_TOASTS.failed({ what: "close", name: first?.name ?? gone[0], reason: failed[0].reason }) });
+    return;
   }
   showToast({ text, undo: { kind: "rowAct", action: { kind: "reopen", ids: tops } } });
 };
@@ -588,7 +624,8 @@ const closeSpace = async ({ space, cx }) => {
     await cx.sleep(SPACE_CLOSE_WAIT.everyMs);
     if (readInput().spaces.some((s) => s.id === space)) continue;
     const live = new Set(/** @type {any[]} */ (terminals() ?? []).filter((t) => (t.state ?? "live") === "live").map((t) => t.address));
-    for (const id of order) if (live.has(id)) run("terminal.kill", { terminal: id });
+    const failed = endAgents({ order: order.filter((id) => live.has(id)) });
+    if (failed.length > 0) showToast({ text: ROW_TOASTS.failed({ what: "close", name: space, reason: failed[0].reason }) });
     return;
   }
 };
@@ -697,6 +734,7 @@ const closeTerm = (id) => {
   const { terminal } = readTerm(id);
   if (!terminal) return;
   if (!isDemo()) {
+    tabsIo.dropEndedTabsNow({ gone: [id] });
     const pane = readTermPane(id);
     if (pane) run("pane.close", { pane });
     else run("terminal.kill", { terminal: id });

@@ -2,7 +2,7 @@
 // one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
 import { run, checking, terminals, panes } from "herdr";
-import { closeTab, getLiveTabs, getTabInfo, getTabAt, openShell } from "../model/tabs.js";
+import { closeTab, dropEndedTabs, getLiveTabs, getTabInfo, getTabAt, openShell } from "../model/tabs.js";
 import { getNextRight, isRightOpen } from "../model/right.js";
 import { getClosedTabText } from "../model/toasts.js";
 import { readStore, writeStore } from "./shared.js";
@@ -89,7 +89,8 @@ export const closeTabWithUndo = ({ id }) => {
   if (!next.closed) return;
   writeTabs(next);
   if (next.active === null) syncCanvas({ hasTab: false });
-  stageTab(next.tabs.find((t) => t.id === next.active) ?? null);
+  // Only a new shown tab goes on the stage: closing another tab leaves the keyboard where it is.
+  if (next.active !== state.active) stageTab(next.tabs.find((t) => t.id === next.active) ?? null);
   const { tab, index } = next.closed;
   if (tab.kind !== "team") return;
   const { title } = getTabInfo({ tab, members: world.members });
@@ -97,6 +98,20 @@ export const closeTabWithUndo = ({ id }) => {
   // Settings › Closing a lead's tab on "Ask to stop the team" (slice 6.2).
   const root = world.members.find((m) => m.id === tab.root) ?? null;
   if (root && shouldAskToStop({ settings: readStore("settings"), root, members: world.members })) askToStopTeam({ lead: root.id, name: title });
+};
+
+// A confirmed Close (io/rowActions.js) ends `gone`: their tabs go before Herdr ends the panes
+// (model/tabs.js dropEndedTabs). Ended later, the store kept the gone tab as shown (⌘W closed
+// nothing) and Herdr moved the focus to a pane of its choice, which Desk followed to another tab.
+/** @param {{ gone: string[] }} params */
+export const dropEndedTabsNow = ({ gone }) => {
+  const state = readTabs();
+  const next = dropEndedTabs({ ...state, gone });
+  const wasShown = state.tabs.find((t) => t.id === state.active) ?? null;
+  const shown = next.tabs.find((t) => t.id === next.active) ?? null;
+  writeTabs(next);
+  if (next.active === null) syncCanvas();
+  if (shown && (shown.id !== wasShown?.id || shown.focus !== wasShown?.focus)) stageTab(shown);
 };
 
 // Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.

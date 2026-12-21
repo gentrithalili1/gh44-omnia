@@ -13,6 +13,7 @@ import { followFocus } from "../io/follow.js";
 import { followArrange } from "../io/arrange.js";
 import { followOutline } from "../io/outline.js";
 import { followDefaultView } from "../io/defaultView.js";
+import { followGhosts } from "../io/paneClose.js";
 import { timeCall } from "../io/perf.js";
 
 /** @param {{ view: any }} params */
@@ -28,6 +29,8 @@ export const followStore = ({ view }) => {
   followOutline({ view });
   // Settings › Default view: an agent pane that just opened starts in Clean when it says so (round 8).
   followDefaultView({ view });
+  // Round 9: a slot or links band whose agent ended goes, so no empty pane headed gh44-desk stays.
+  followGhosts({ view });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land, and
   // once: Herdr drops a write now and then, but one it refuses would fail again, a toast each second.

@@ -10,7 +10,9 @@
 # agents in that tab. Panes that are neither stay where they are; with no sub agent left, the lead
 # takes its place back alone. A height the user dragged the lead group to is kept. It works on a
 # tab that is not on screen, where pane.resize fails.
-#   <sub-agent>  a sub agent just opened: wait until its pane is in the document first.
+#   <sub-agent>  a sub agent just opened: wait until its pane is in the document first. A pane
+#                Herdr gave it in another tab (the focused one, when its herdr.space and herdr.tab
+#                labels were missing as it started) moves into the lead's tab.
 #   --watch  lay out the tab again each time a sub agent of <lead> opens or ends, until <lead>
 #            ends. One watcher per lead; omnia-child starts it.
 #   --gap <px>    the gap between the sub agents, and between the lead and their row when there
@@ -71,12 +73,14 @@ def is_own($p): (.id? // "") | type == "string" and (. == $p or startswith("\($p
 def with_size($s): if $s == null then del(.size) else .size = $s end;
 # Only the tab that holds the lead pane changes.
 def has_lead: any(.. | objects; term == $lead);
-def lay_out:
+def lay_out($extra):
   # The row: children of the lead in this tab, in the order their panes appear, and any other pane
   # already in the lead group (rebuilding the group must not drop a pane).
   ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead and (is_slot | not)) | .id]) as $in_group
   | ([.. | objects | select(term != null and term != $lead and
-     (is_kid or (.id as $i | $in_group | index($i)) != null))]) as $found
+     (is_kid or (.id as $i | $in_group | index($i)) != null))]) as $here
+  # The new sub agent'"'"'s pane from another tab joins the row, unless it shows here already.
+  | ($here + ([$here[] | term] as $t | $extra | map(select(term as $e | $t | index($e) | not)))) as $found
   # --slots: a slot for each child with no pane in this tab, after the ones that have one.
   | ([$found[] | term]) as $shown
   | ($found + (if $slots then [$kids[] | select(. as $k | $shown | index($k) | not)
@@ -148,7 +152,25 @@ def lay_out:
             else .children = $kept end
         else . end;
     .root |= place(true);
-.spaces |= map(.tabs |= map(if (.root | has_lead) then lay_out else . end))'
+# The tree without the new sub agent'"'"'s terminal block; a split left with one child folds into it.
+def drop_moved:
+  def drop($is_root):
+    if .type? == "block" and $moved != null and .content.terminal? == $moved then (if $is_root then . else null end)
+    elif is_split then
+      (.children | map(drop(false)) | map(select(. != null))) as $kept
+      | if ($kept | length) == (.children | length) then .
+        elif ($kept | length) == 0 then (if $is_root then . else null end)
+        elif ($kept | length) == 1 and ($is_root | not) then .size as $s | $kept[0] | with_size($s)
+        else .children = $kept end
+    else . end;
+  drop(true);
+# The new sub agent'"'"'s terminal block in a tab that does not hold the lead (Herdr put it in the
+# focused tab): it moves into the lead'"'"'s tab. Not a tab'"'"'s only pane: it stays.
+(if $moved == null or ([.spaces[].tabs[] | select(.root | has_lead)] | length) == 0 then []
+ else [.spaces[].tabs[] | select((.root | has_lead) | not) | .root | select(is_split) | .. | objects
+   | select(.type? == "block" and .content.terminal? == $moved)] | .[0:1] end) as $extra
+| .spaces |= map(.tabs |= map(if (.root | has_lead) then lay_out($extra)
+    elif ($extra | length) > 0 then .root |= drop_moved else . end))'
 
 # core <method> <params>: one hc core call; prints its result, or fails with its error.
 core() {
@@ -164,16 +186,24 @@ kids_of() {
 
 # has_pane <doc> <address>: the document gives that terminal a pane.
 has_pane() { jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? == $t)' <<< "$1" > /dev/null; }
+# is_shown <doc> <address>: that terminal has a pane or a Desk slot (omnia-slot:<address>, or a
+# gh44-desk block with props.slot for it) in the document.
+is_shown() {
+  jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? == $t
+    or ((.id? // "") == "omnia-slot:\($t)") or (.content.mod? == "gh44-desk" and .content.props.slot? == true and .content.props.member? == $t))' \
+    <<< "$1" > /dev/null
+}
 
 # lay_out <lead> [<address> <opened|ended>]: waits until that pane change is in the document, then
 # lays out the lead's tab. Retries when Herdr writes the document in between.
 lay_out() {
-  local lead=$1 address=${2:-} change=${3:-} kids doc version value i
+  local lead=$1 address=${2:-} change=${3:-} kids doc version value i moved=null
   kids=$(kids_of "$lead")
+  [ "$change" = opened ] && moved=$(jq -nc --arg a "$address" '$a')
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     doc=$(core doc.get "{\"name\":\"$DOC\"}")
     case $change in
-      opened) has_pane "$doc" "$address" && break ;;
+      opened) is_shown "$doc" "$address" && break ;;
       ended) has_pane "$doc" "$address" || break ;;
       *) break ;;
     esac
@@ -184,7 +214,7 @@ lay_out() {
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
       --argjson gap_px "$GAP" --argjson links_px "$LINKS" --argjson row_px "$ROW_HEIGHT" \
       --argjson cols "$COLS" --argjson fit_px "$FIT_HEIGHT" --argjson spine_px "$SPINE_PX" --argjson min_row "$MIN_ROW_PX" \
-      --argjson slots "$IS_SLOTS" \
+      --argjson slots "$IS_SLOTS" --argjson moved "$moved" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
     core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \

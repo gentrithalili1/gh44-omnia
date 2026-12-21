@@ -34,10 +34,12 @@ esac
 
 // herdr-app stub: the lead t1 and child t9 share one tab; `do` logs the command. PANE_RENAME_FAILS
 // makes pane.rename fail. LEAD_IN_CLEAN: t1 shows its Clean view, so its terminal is not listed.
+// ALL_IN_SLOTS: Desk shows both in slots, so the tab lists no terminal.
 const HERDR_STUB = `#!/usr/bin/env bash
 case $1 in
   ls)
-    if [ -n "\${LEAD_IN_CLEAN:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
+    if [ -n "\${ALL_IN_SLOTS:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[]}]}]}'
+    elif [ -n "\${LEAD_IN_CLEAN:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
     else echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'; fi ;;
   do)
     shift; printf 'do\\t%s\\n' "$*" >> "$HOME/calls.log"
@@ -171,4 +173,52 @@ test("a lead with no pane and no slot is not in the Herdr window", () => {
   const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_IN_CLEAN: "1" } });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "omnia-child: t1 is not in the Herdr window\n");
+});
+
+// Desk's tab: the lead and its child each in a slot (omnia-slot:<address>), no terminal pane.
+const SLOT_DOC = {
+  spaces: [{ id: "sp1", tabs: [{ id: "tb1", root: { type: "column", children: [
+    { id: "omnia-slot:t1", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t1", slot: true } } },
+    { id: "omnia-slot:t9", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t9", slot: true } } },
+  ] } }] }],
+};
+
+test("a lead in a Desk slot is placed by its herdr.space and herdr.tab labels, and its child's slot gets the title", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "doc.json"), JSON.stringify(SLOT_DOC));
+  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "herdr.space": "sp1", "herdr.tab": "tb1" }));
+  const r = runChild({ home, args: ["--name", "keys", "do it"], env: { ALL_IN_SLOTS: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label herdr.space=sp1 --label herdr.tab=tb1"), run);
+  assert.ok(r.calls.includes("do\tpane.rename --pane omnia-slot:t9 --name 1 · keys"), r.calls.join("\n"));
+  assert.doesNotMatch(r.stderr, /Could not title/);
+});
+
+test("labels naming a tab the window does not have fall back to where herdr-app ls shows the lead", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "herdr.space": "spGone", "herdr.tab": "tbGone" }));
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
+  assert.ok(run.includes("--label herdr.space=sp1 --label herdr.tab=tb1"), run);
+});
+
+test("a child that comes up without its space and tab labels gets them again", () => {
+  const home = makeHome();
+  const r = runChild({ home, args: ["--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  const child = readLabels({ home, terminal: "t9" });
+  assert.equal(child["herdr.space"], "sp1");
+  assert.equal(child["herdr.tab"], "tb1");
+});
+
+test("--dry-run prints where the child would start and starts nothing", () => {
+  const home = makeHome();
+  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "omnia.children": "2" }));
+  const r = runChild({ home, args: ["--dry-run", "--name", "x", "do it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Dry run: sub agent 3 · x of t1 in space sp1, tab tb1/);
+  assert.match(r.stdout, /^hc run .*herdr\.space=sp1/);
+  assert.ok(!r.calls.some((c) => c.startsWith("run\t") || c.startsWith("label\t")), r.calls.join("\n"));
 });

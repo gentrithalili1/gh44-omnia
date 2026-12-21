@@ -302,3 +302,32 @@ test("omnia-row clears a line pane dragged beside the lead: no layout keeps an e
   assert.doesNotMatch(JSON.stringify(readRoot(docFile2)), /omnia-spine|drag-row/);
   assert.equal(JSON.stringify(readRoot(docFile2)).split("omnia-links:t1").length, 2);
 });
+
+test("omnia-row <lead> <new child> moves the child's pane from the focused tab into the lead's tab", () => {
+  // Herdr put t3 beside t9 in another space's tab (its herdr.space and herdr.tab labels were lost).
+  const { home, docFile } = setup({ root: block({ terminal: "t1" }), terminals: [...KIDS.slice(0, 3), { address: "t9", parent: null }] });
+  const doc = JSON.parse(readFileSync(docFile, "utf8"));
+  doc.value.spaces.push({ id: "s2", tabs: [{ id: "tb2", root: { id: "r2", type: "row", children: [block({ terminal: "t9" }), block({ terminal: "t3" })] } }] });
+  writeFileSync(docFile, JSON.stringify(doc));
+  const r = runRow({ home, args: ["t1", "t3"] });
+  assert.equal(r.status, 0, r.stderr);
+  const value = JSON.parse(readFileSync(docFile, "utf8")).value;
+  assert.deepEqual(shape(value.spaces[0].tabs[0].root), { "column:1": ["t1:0.5", { "row:0.5": ["t3:1"] }] });
+  assert.deepEqual(shape(value.spaces[1].tabs[0].root), { "row:1": ["t9:1"] });
+});
+
+test("omnia-row leaves a child's pane in another tab when it is that tab's only pane, or the run names no new child", () => {
+  const { home, docFile } = setup({ root: block({ terminal: "t1" }), terminals: KIDS.slice(0, 3) });
+  const doc = JSON.parse(readFileSync(docFile, "utf8"));
+  doc.value.spaces.push({ id: "s2", tabs: [
+    { id: "tb2", root: block({ terminal: "t3" }) },
+    { id: "tb3", root: { id: "r3", type: "row", children: [block({ terminal: "t9" }), block({ terminal: "t2" })] } },
+  ] });
+  writeFileSync(docFile, JSON.stringify(doc));
+  assert.equal(runRow({ home, args: ["t1", "t3"] }).status, 0);
+  assert.equal(runRow({ home, args: ["t1"] }).status, 0);
+  const value = JSON.parse(readFileSync(docFile, "utf8")).value;
+  assert.deepEqual(shape(value.spaces[1].tabs[0].root), "t3:1");
+  assert.deepEqual(shape(value.spaces[1].tabs[1].root), { "row:1": ["t9:1", "t2:1"] });
+  assert.deepEqual(shape(value.spaces[0].tabs[0].root), "t1:1");
+});

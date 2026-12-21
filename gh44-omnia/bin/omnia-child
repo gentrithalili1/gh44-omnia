@@ -13,6 +13,8 @@
 #   --notify-lead               send a new lead its brief with hc send (Omnia started the sub agent, not the lead)
 #   --label <k=v>               a label for the sub agent's terminal (repeatable), such as omnia.start=<nonce>:
 #                               Omnia Desk finds the agent it started by it
+#   --dry-run                   print where it would start and what it would run, start nothing (a
+#                               --worktree is still made)
 # The sub agent types a one-line alert into this agent when a turn ends (omnia-alert).
 # Give the task here, so it is the first message. Each sub agent gets a number under its lead (1,
 # 2, 3..., never reused, label omnia.n) and the pane title "<n> · <name>". Prints "Sub agent <n> ·
@@ -25,7 +27,7 @@ source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
 parent=${HC_TERMINAL_ID:-}
 [ -n "$parent" ] || fail "run it from an agent in Herdr (no HC_TERMINAL_ID)"
-folder=$PWD name='' model='' effort='' is_notify=0 labels=()
+folder=$PWD name='' model='' effort='' is_notify=0 is_dry=0 labels=()
 # A label is key=value with a key hc takes (letters, digits, . _ -).
 is_label() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*=.*$ ]]; }
 while [ $# -gt 0 ]; do
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --model) need_value "$@"; model=$2; shift 2 ;;
     --effort) need_value "$@"; effort=$2; shift 2 ;;
     --notify-lead) is_notify=1; shift ;;
+    --dry-run) is_dry=1; shift ;;
     --label) need_value "$@"; is_label "$2" || fail "--label takes key=value, not $2"; labels+=(--label "$2"); shift 2 ;;
     --) shift; break ;;
     -*) fail "unknown option $1 (see --help)" ;;
@@ -66,31 +69,55 @@ if [ -n "$name" ]; then
   done
   name=$candidate
 fi
+# The parent's labels: its role, its space and tab, its children's count.
+parent_labels=$(hc get "$parent" --json 2> /dev/null | jq -c '.labels // {}' 2> /dev/null || echo '{}')
+parent_label() { jq -r --arg k "$1" '.[$k] // ""' <<< "$parent_labels"; }
+
 # A first child makes it a lead: nobody is led by it yet, by hc parent or by a sidebar drag, and it
 # wasn't started as one (omnia.role=lead: the New agent box gave it the brief in its first message).
 is_first=true
 [ -n "$(team_of "$parent")" ] && is_first=false
-[ "$(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.role"] // ""' 2> /dev/null)" = lead ] && is_first=false
+[ "$(parent_label omnia.role)" = lead ] && is_first=false
+
+# The layout document (hc core's herdr-app document): every space's tabs and their panes.
+layout_doc() { jq -nc '{jsonrpc: "2.0", id: 1, method: "doc.get", params: {name: "herdr-app"}}' | hc connect | head -1; }
+# jq: a block that shows terminal $a, its own terminal block or a Desk slot standing for it (a
+# gh44-desk block with id omnia-slot:<a>, adopt:p:<a> as Clean keeps it, or props.slot and member).
+SHOWS='def shows($a): .type? == "block" and (.content.terminal? == $a
+  or ((.content.terminal? // null) == null and .content.mod? == "gh44-desk"
+    and ((.id? // "") == "omnia-slot:\($a)" or (.id? // "") == "adopt:p:\($a)"
+      or (.content.props.slot? == true and .content.props.member? == $a))));'
 
 # The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
-# No --outlive-parent: hc ends the child when its lead's program ends.
-read -r space tab <<< "$(herdr-app ls | jq -r --arg p "$parent" \
-  'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""')"
-# A lead shown in Clean has no terminal pane (Desk's Clean parks its terminal, so herdr-app ls
-# leaves it out): its slot in hc core's herdr-app layout document names it (a gh44-desk block,
-# props.member, id adopt:p:<lead> or omnia-slot:<lead>), in the same space and tab.
+# Its herdr.space and herdr.tab labels first, when the window has that tab: a lead in a Desk slot
+# has no terminal pane, so herdr-app ls leaves it out. Else where herdr-app ls shows its pane, else
+# its slot in the layout document.
+window=$(herdr-app ls)
+space=$(parent_label herdr.space) tab=$(parent_label herdr.tab)
+if [ -z "$space" ] || [ -z "$tab" ] \
+  || ! jq -e --arg s "$space" --arg t "$tab" 'any(.spaces[]; .id == $s and any(.tabs[]; .id == $t))' <<< "$window" > /dev/null; then
+  read -r space tab <<< "$(jq -r --arg p "$parent" \
+    'first(.spaces[] as $s | $s.tabs[] as $t | $t.terminals[] | select(.terminal == $p) | "\($s.id) \($t.id)") // ""' <<< "$window")"
+fi
 if [ -z "$space" ]; then
-  read -r space tab <<< "$(jq -nc '{jsonrpc: "2.0", id: 1, method: "doc.get", params: {name: "herdr-app"}}' | hc connect | head -1 \
-    | jq -r --arg p "$parent" 'first(.result.value.spaces[] as $s | $s.tabs[] as $t | $t.root | .. | objects
-      | select(.type? == "block" and .content.mod? == "gh44-desk" and .content.props.slot? == true and .content.props.member? == $p)
-      | "\($s.id) \($t.id)") // ""' 2> /dev/null || true)"
+  read -r space tab <<< "$(layout_doc | jq -r --arg p "$parent" "$SHOWS"' first(.result.value.spaces[] as $s | $s.tabs[] as $t
+    | $t.root | .. | objects | select(shows($p)) | "\($s.id) \($t.id)") // ""' 2> /dev/null || true)"
 fi
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
 
+# pane_of <address>: the pane that shows a terminal: its pane in herdr-app ls, else its block in the
+# layout document (a slot's id is its pane id).
+pane_of() {
+  local pane
+  pane=$(herdr-app ls | jq -r --arg a "$1" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $a) | .pane) // ""')
+  [ -n "$pane" ] || pane=$(layout_doc | jq -r --arg a "$1" "$SHOWS"' first(.result.value.spaces[].tabs[].root
+    | .. | objects | select(shows($a)) | .id) // ""' 2> /dev/null || true)
+  printf '%s\n' "$pane"
+}
+
 # Its number under this lead: 1, 2, 3..., never reused. The lead's omnia.children label counts the
 # children it started; the child keeps its own as omnia.n. Its pane is titled "<n> · <name>".
-n=$(( $(hc get "$parent" --json 2> /dev/null | jq -r '.labels["omnia.children"] // "0" | tonumber? // 0' 2> /dev/null || echo 0) + 1 ))
-hc label "$parent" "omnia.children=$n" > /dev/null 2>&1 || printf 'Could not count the sub agents of %s\n' "$parent" >&2
+n=$(( $(jq -r '.["omnia.children"] // "0" | tonumber? // 0' <<< "$parent_labels" 2> /dev/null || echo 0) + 1 ))
 
 # The child alerts its lead when a turn ends or it waits on a permission (omnia-alert).
 here=$(dirname "$(readlink -f "$0")")
@@ -101,17 +128,31 @@ cmd=("${OMNIA_CLAUDE[@]}" --settings "$alert")
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
 [ -n "$task" ] && cmd+=(-- "$task")
+# No --outlive-parent: hc ends the child when its lead's program ends.
 args=(--json --bg --keep --cwd "$folder" --label "herdr.space=$space" --label "herdr.tab=$tab" --label "omnia.n=$n")
 [ -n "$name" ] && args+=(--name "$name")
 args+=(${labels[@]+"${labels[@]}"})
+if [ "$is_dry" = 1 ]; then
+  printf 'Dry run: sub agent %s · %s of %s in space %s, tab %s, folder %s\n' "$n" "${name:-<its address>}" "$parent" "$space" "$tab" "$folder" >&2
+  printf 'hc run'; printf ' %q' "${args[@]}" -- "${cmd[@]}"; printf '\n'
+  exit 0
+fi
+hc label "$parent" "omnia.children=$n" > /dev/null 2>&1 || printf 'Could not count the sub agents of %s\n' "$parent" >&2
 # Herdr halves the last pane for each child; omnia-row puts the parent on top and its children in
 # one row of equal widths below it now, and its watcher again whenever one opens or ends.
 nohup "$here/omnia-row" --watch "$parent" > /dev/null 2>&1 &
 address=$(hc run "${args[@]}" -- "${cmd[@]}" | jq -r .address)
+# Its space and tab again when hc run lost them (seen: a sub agent started without either). Herdr
+# then gave it a pane in the focused tab: omnia-row moves that pane into the lead's tab.
+placed=$(hc get "$address" --json 2> /dev/null | jq -r '"\(.labels["herdr.space"] // "") \(.labels["herdr.tab"] // "")"' 2> /dev/null || true)
+if [ "$placed" != "$space $tab" ]; then
+  hc label "$address" "herdr.space=$space" "herdr.tab=$tab" > /dev/null 2>&1 \
+    || printf 'Could not label %s with its space and tab\n' "$address" >&2
+fi
 "$here/omnia-row" "$parent" "$address" || printf 'Could not lay out the tab of %s\n' "$parent" >&2
 # The pane title, after omnia-row waited for the pane (its layout keeps the title).
 label="$n · ${name:-$address}"
-pane=$(herdr-app ls | jq -r --arg a "$address" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $a) | .pane) // ""')
+pane=$(pane_of "$address")
 if [ -z "$pane" ] || ! herdr-app do pane.rename --pane "$pane" --name "$label" > /dev/null 2>&1; then
   printf 'Could not title the pane of %s\n' "$address" >&2
 fi

@@ -781,6 +781,7 @@ const chip = ({ ctx, rule, index, world }) => {
 
 // The search field (desk.css .side-search): icon, chips, the field, ⌘K while idle, the funnel. It
 // grows a line when chips wrap, and the funnel stays at the end of the first; its border lights on hover and takes the focus line (A16, 120ms).
+// Filled to its edge like a button, so it reads as tall as the + beside it.
 /** @param {{ ctx: Ctx, search: import("../model/search.js").SearchState, world: any }} params */
 const searchBox = ({ ctx, search, world }) => {
   const { ui, data } = ctx;
@@ -793,15 +794,15 @@ const searchBox = ({ ctx, search, world }) => {
   const isFocused = data.search.isFocused;
   const isHover = isHovered({ ui, id });
   const isBack = hasTok && value === "";
-  // The placeholder paints in the text color (06 change 57): an empty field draws in fg-subtle.
+  // The placeholder paints in the text color (06 change 57): an empty field draws in fg-muted.
   const field = input
     ? div().id("side-search-field").flex_1().min_w(SEARCH_BOX.inputMinW).h(SEARCH_BOX.line).flex().items_center()
       .accessibility_label(SEARCH_COPY.fieldLabel)
       .key_context(isBack ? SEARCH_BACK_CONTEXT : SEARCH_CONTEXT)
       .on_action("desk-search-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchEscape({ data, cx }))
       .on_action("desk-search-pop", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSearchPop({ data, cx }))
-      .child(Input.new(input).flex_1().min_w(0).text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle))
-    : div().flex_1().min_w(SEARCH_BOX.inputMinW).truncate().text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle).child(value || SEARCH_COPY.placeholder);
+      .child(Input.new(input).flex_1().min_w(0).text_size(tokens.type.sm).text_color(value ? c.text : c.textMuted))
+    : div().flex_1().min_w(SEARCH_BOX.inputMinW).truncate().text_size(tokens.type.sm).text_color(value ? c.text : c.textMuted).child(value || SEARCH_COPY.placeholder);
   const isKbd = !isFocused && !hasTok && !value;
   // The funnel lights up while its menu is open or a filter is on.
   const isLit = hasTok || isFilterMenu(readOpenMenu());
@@ -814,14 +815,14 @@ const searchBox = ({ ctx, search, world }) => {
     })
     .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", idleColor: isLit ? c.action : null, tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
       .accessibility_label(SEARCH_COPY.filterLabel));
-  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(getFieldLine({ ui, isHover, isFocused })).cursor_text()
+  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.hover).border(1).border_color(isHover || isFocused ? getFieldLine({ ui, isHover, isFocused }) : c.hover).cursor_text()
     .child(h_flex().relative().w_full().items_start()
       .pl(getHeadPad({ size: tokens.size.icon, from })).pr(getEndPad({ size: tokens.size.ctlHSm, from }))
-      .child(inLine().mr(getLabelGap({ size: tokens.size.icon })).child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))
+      .child(inLine().mr(getLabelGap({ size: tokens.size.icon })).child(icon({ name: "search", size: tokens.size.icon, color: c.textMuted })))
       .child(h_flex().flex_1().min_w(0).min_h(line).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
         .children(search.tokens.map((rule, index) => chip({ ctx, rule, index, world })))
         .child(field))
-      .when(isKbd, (el) => el.child(inLine().mr(tokens.space.s2).child(kbd({ ui, text: "⌘K" }))))
+      .when(isKbd, (el) => el.child(inLine().mr(tokens.space.s2).child(kbd({ ui, text: "⌘K", color: c.textMuted }))))
       .child(inLine().child(filter)))
     .on_click(() => input?.focus());
   return trackHover(box, { ui, id });

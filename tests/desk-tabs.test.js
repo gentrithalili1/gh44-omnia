@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, dropEndedTabs, restoreTab, reorderTab, getTabAt, getLiveTabs, getTabInfo,
-  openShell, getShellTabId, getShellTerm,
+  openShell, getShellTabId, getShellTerm, getTabCloseTip,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
 
@@ -196,4 +196,10 @@ test("demo shell output: the first line is the command; the status bar finds the
   assert.equal(getShellSpace({ term: "t81", terminals }), "theme");
   assert.equal(getShellSpace({ term: null, terminals }), null);
   assert.equal(getShellSpace({ term: "t99", terminals }), null);
+});
+
+test("a tab's × says what a hold ends", () => {
+  assert.equal(getTabCloseTip({ kind: "team", title: "Omnia", count: 5 }), "Close tab Omnia (hold to end all 5 agents)");
+  assert.equal(getTabCloseTip({ kind: "team", title: "Solo", count: null }), "Close tab Solo (hold to end the agent)");
+  assert.equal(getTabCloseTip({ kind: "shell", title: "dev", count: null }), "Close tab dev (hold to end the terminal)");
 });

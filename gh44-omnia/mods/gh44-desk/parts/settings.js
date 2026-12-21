@@ -4,23 +4,19 @@
 // (io/settings.js writeSetting). Choosing a section swaps only the pane, so the keyboard stays on
 // the nav button. Opened with io/settings.js openSettings as a dialog overlay of gh44-desk
 // ({ part: "settings" }); the panel pops in (A5) and esc closes it.
-// The same part draws the stop-the-team question (props confirm: "stopTeam") that closing a lead's
-// tab asks with Settings › Closing a lead's tab on "Ask to stop the team".
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { props, closeOverlay, checking, pickFolder } from "herdr";
 import {
-  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, STOP_COPY, toSettingsTab, getRowValue,
+  SETTINGS_COPY, SETTINGS_NAV, SETTINGS_SECTIONS, toSettingsTab, getRowValue,
 } from "../model/settings.js";
 import { iconButton, button, hoverLayer, ringLayer, field, kbd, switchControl, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
-import { readWorld } from "../io/live.js";
-import { readSettings, readAppearance, writeSetting, forgetSettings, stopTeam, SETTINGS_BOX } from "../io/settings.js";
+import { readSettings, readAppearance, writeSetting, forgetSettings, SETTINGS_BOX } from "../io/settings.js";
 import { loadReposFolder, writeReposFolder } from "../io/newWork.js";
 import { NEW_WORK_COPY } from "../model/newWork.js";
-import { getMember } from "../model/world.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/settings.js").SettingRow} SettingRow */
@@ -31,7 +27,6 @@ import { getMember } from "../model/world.js";
 const PANEL_W = 760;
 const NAV_W = 180;
 const BODY_MIN_H = 440;
-const CONFIRM_W = 440;
 // A select's menu: at least this wide; its rows are 28 (--row-h).
 const MENU_MIN_W = 160;
 // A press outside an open menu closes it; its click on the same select must not reopen it.
@@ -45,7 +40,6 @@ const STAGE_KEY = "panel";
 const DIALOG_CONTEXT = "DeskSet";
 const NAV_CONTEXT = "DeskSetNav";
 const MENU_CONTEXT = "DeskSetMenu";
-const CONFIRM_CONTEXT = "DeskStop";
 const KEYS = [
   { keystroke: "tab", action: "set-next", context: DIALOG_CONTEXT },
   { keystroke: "shift-tab", action: "set-prev", context: DIALOG_CONTEXT },
@@ -59,14 +53,11 @@ const KEYS = [
     { keystroke: "tab", action: "set-menu-pick" },
     { keystroke: "escape", action: "set-menu-close" },
   ].map((k) => ({ ...k, context: MENU_CONTEXT })),
-  { keystroke: "enter", action: "stop-team", context: CONFIRM_CONTEXT },
-  { keystroke: "tab", action: "stop-next", context: CONFIRM_CONTEXT },
-  { keystroke: "shift-tab", action: "stop-next", context: CONFIRM_CONTEXT },
 ];
 
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
- * @typedef {{ overlay: string | null, confirm: { lead: string, name: string } | null, handles: Record<string, any>,
+ * @typedef {{ overlay: string | null, handles: Record<string, any>,
  *   stages: Record<string, "from" | "to">, menu: string | null, menuIndex: number, closedMenu: string | null, closedAt: number,
  *   reposFolder: { status: "loading" } | { status: "success", value: string | null } }} SetState
  */
@@ -78,11 +69,10 @@ const stateOf = (view) => view.settingsUi ?? null;
 export const init = ({ view, cx }) => {
   if (checking() || view.part !== "settings") return;
   const p = props() ?? {};
-  const confirm = p.confirm === "stopTeam" && typeof p.lead === "string" ? { lead: p.lead, name: String(p.name ?? p.lead) } : null;
-  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "close", "menu", "keep", "stop"];
+  const names = [...SETTINGS_NAV.map((n) => `nav-${n.id}`), ...Array.from({ length: MAX_CONTROLS }, (_, i) => `ctl-${i}`), "close", "menu"];
   /** @type {SetState} */
   const set = {
-    overlay: typeof p.overlay === "string" ? p.overlay : null, confirm,
+    overlay: typeof p.overlay === "string" ? p.overlay : null,
     handles: Object.fromEntries(names.map((n) => [n, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, closedMenu: null, closedAt: 0, reposFolder: { status: "loading" },
   };
@@ -92,8 +82,7 @@ export const init = ({ view, cx }) => {
     cx.notify();
   });
   cx.bind_keys(KEYS);
-  const first = confirm ? set.handles.stop : set.handles[`nav-${readTab()}`];
-  first?.focus();
+  set.handles[`nav-${readTab()}`]?.focus();
   enter({ stages: set.stages, key: STAGE_KEY, cx, motion: view.motion });
 };
 
@@ -406,60 +395,11 @@ const head = ({ view, ui, title, note = null, closeTip }) => {
 const panelOf = ({ ui, width, children }) => v_flex().id("set-panel").relative().w(width).bg(ui.c.surface).border(1).border_color(ui.c.border)
   .rounded(ui.tokens.radius.lg).shadow_2xl().overflow_hidden().children(children);
 
-// Closing a lead's tab with "Ask to stop the team": Keep running (esc) or Stop the team (↵).
-/** @param {{ view: any, ui: Ui }} params */
-const confirmPanel = ({ view, ui }) => {
-  const { tokens, c } = ui;
-  const set = /** @type {SetState} */ (stateOf(view));
-  const { lead, name } = /** @type {{ lead: string, name: string }} */ (set.confirm);
-  const world = readWorld();
-  const n = world.members.filter((m) => m.root === lead && m.id !== lead).length;
-  const keep = () => closeDialog(set);
-  const stop = () => {
-    stopTeam({ lead, name: getMember({ world, id: lead })?.name ?? name });
-    closeDialog(set);
-  };
-  /** @param {string} stopName @param {any} el @param {() => void} onPress */
-  const focusable = (stopName, el, onPress) => el.track_focus(set.handles[stopName]).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
-    if (e.key !== "enter" && e.key !== "space") return;
-    cx.stop_propagation();
-    onPress();
-  });
-  return panelOf({
-    ui, width: CONFIRM_W,
-    children: [
-      head({ view, ui, title: STOP_COPY.title(name), closeTip: STOP_COPY.keep }),
-      div().px(tokens.space.s6).py(tokens.space.s5).text_size(tokens.type.sm).line_height(1.55).text_color(c.textMuted).child(STOP_COPY.text({ name, n })),
-      h_flex().id("stop-foot").w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
-        .border_t(1).border_color(c.hairline)
-        .child(div().flex_1())
-        .child(focusable("keep", button({ id: "stop-keep", ui, label: STOP_COPY.keep, variant: "ghost", kbdText: "esc", isFocused: set.handles.keep.is_focused(), onClick: keep }), keep))
-        .child(focusable("stop", button({ id: "stop-team", ui, label: STOP_COPY.stop, variant: "primary", kbdText: "↵", isFocused: set.handles.stop.is_focused(), onClick: stop }), stop)),
-    ],
-  });
-};
-
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const set = stateOf(view);
   const isIn = set ? isEntered({ stages: set.stages, key: STAGE_KEY }) : true;
   const root = div().id("set-root").size_full().flex().items_center().justify_center();
-  if (set?.confirm) {
-    const isKeep = set.handles.keep.is_focused();
-    return root.key_context(CONFIRM_CONTEXT)
-      .on_action("stop-team", () => {
-        if (isKeep) closeDialog(set);
-        else {
-          stopTeam({ lead: /** @type {any} */ (set.confirm).lead, name: /** @type {any} */ (set.confirm).name });
-          closeDialog(set);
-        }
-      })
-      .on_action("stop-next", (/** @type {any} */ _e, /** @type {any} */ cx) => {
-        (isKeep ? set.handles.stop : set.handles.keep).focus();
-        cx.notify();
-      })
-      .child(pop(div().id("set-pop").relative().child(confirmPanel({ view, ui })), { isIn, motion: ui.motion }));
-  }
   const tab = readTab();
   const panel = panelOf({
     ui, width: PANEL_W,

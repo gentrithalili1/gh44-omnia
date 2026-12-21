@@ -94,6 +94,16 @@ export const dropEndedTabs = ({ tabs, active, gone }) => {
   return { tabs: state.tabs.map((t) => (t.kind === "team" && ended.has(t.focus ?? "") ? { ...t, focus: t.root } : t)), active: state.active };
 };
 
+// Holding a tab's × this long ends what it shows, instead of only closing the tab.
+export const TAB_HOLD_MS = 1000;
+
+// The ×'s tooltip: what a click does, and what a hold ends.
+/** @param {{ kind: "team" | "shell", title: string, count: number | null }} info */
+export const getTabCloseTip = ({ kind, title, count }) => {
+  const ends = kind === "shell" ? "the terminal" : count === null ? "the agent" : `all ${count} agents`;
+  return `Close tab ${title} (hold to end ${ends})`;
+};
+
 // Undo a close: the tab goes back at its old place (or the end) and shows.
 /** @param {TabState & { tab: DeskTab, index: number }} params @returns {TabState} */
 export const restoreTab = ({ tabs, active: _active, tab, index }) => {

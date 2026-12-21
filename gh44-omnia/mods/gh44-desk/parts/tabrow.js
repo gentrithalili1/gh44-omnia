@@ -10,10 +10,10 @@ import { iconButton, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
-import { getTabInfo } from "../model/tabs.js";
+import { getTabInfo, getTabCloseTip } from "../model/tabs.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
-import { runQueuedRowActions, runAskedClose, splitFocused, closeFocusedTab, closeFocusedPane } from "../io/rowActions.js";
+import { runQueuedRowActions, runAskedClose, splitFocused, closeFocusedTab, closeFocusedPane, endTab } from "../io/rowActions.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, readInput } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
@@ -36,6 +36,7 @@ import { startPerfDump, setPerfOn, resetPerf } from "../io/perf.js";
 import {
   tabDragOf, pressTab, isTabDragClick, hoverTab, handleRowAway, handleTabRowMove, handleTabRowUp, getTabHeld, tabsDropLayers, dropLine, tabRowHint, DRAG_DIM,
 } from "./tabDrag.js";
+import { tabHoldOf, pressHold, cancelHold, isHoldClick, holdFill } from "./tabHold.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
@@ -44,30 +45,42 @@ import {
 const NUMBERED_TABS = 9;
 
 // A tab's × (desk.css .tab .x): 24px, a 12px icon, shown while the tab is hovered or selected.
-/** @param {{ ui: Ui, tab: DeskTab, title: string, isShown: boolean }} params */
-const closeButton = ({ ui, tab, title, isShown }) => {
+// A click closes the tab; a hold ends what it shows (parts/tabHold.js).
+/** @param {{ ui: Ui, tab: DeskTab, tip: string, isShown: boolean, hold: import("./tabHold.js").TabHold }} params */
+const closeButton = ({ ui, tab, tip, isShown, hold }) => {
   const { tokens, c } = ui;
   const id = `tab-x-${tab.id}`;
   const isHover = isHovered({ ui, id });
+  const isHeld = hold.id === tab.id;
   return trackHover(fadeIn(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.selected, radius: tokens.radius.sm }))
+    .when(isHeld, (el) => el.child(holdFill({ state: hold, id: tab.id, ui })))
     .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
-      .child(icon({ name: "x", size: tokens.size.iconSm, color: isHover ? c.text : c.textSubtle })))
-    .tooltip(`Close tab ${title}`)
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(icon({ name: "x", size: tokens.size.iconSm, color: isHover || isHeld ? c.text : c.textSubtle })))
+    .tooltip(tip)
+    .on_mouse_down("left", (_e, cx) => {
+      cx.stop_propagation();
+      pressHold({ state: hold, id: tab.id, ui, cx, onHeld: () => endTab({ id: tab.id }) });
+    })
     .on_click((_e, cx) => {
       cx.stop_propagation();
+      if (isHoldClick(hold)) return;
       closeTabWithUndo({ id: tab.id });
-    }), { isIn: isShown || isHover, motion: ui.motion }), { ui, id });
+    }), { isIn: isShown || isHover, motion: ui.motion }), {
+    ui, id,
+    onHover: (isOn, cx) => {
+      if (!isOn && isHeld) cancelHold({ state: hold, cx });
+    },
+  });
 };
 
 // One tab (desk.css .tab): 28px, radius md, the selected one on the island color with a hairline.
 // A shell tab is named after its terminal (slice 3.6): terminals, the plain ones by address.
 /**
  * @param {{ ui: Ui, tab: DeskTab, index: number, isActive: boolean, world: import("../model/world.js").DeskWorld, terminals: { address: string, name: string }[],
- *   drag: import("./tabDrag.js").TabDrag, held: import("./tabDrag.js").TabHeld }} params
+ *   drag: import("./tabDrag.js").TabDrag, held: import("./tabDrag.js").TabHeld, hold: import("./tabHold.js").TabHold }} params
  */
-const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held }) => {
+const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held, hold }) => {
   const { tokens, c } = ui;
   const id = `tab-${tab.id}`;
   const info = getTabInfo({ tab, members: world.members, terminals });
@@ -87,7 +100,7 @@ const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held }) =
       .when(lead !== null, (el) => el.child(lead))
       .child(div().min_w(0).truncate().font_weight(500).child(info.title))
       .when(info.count !== null, (el) => el.child(div().flex_none().font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textSubtle).child(String(info.count))))
-      .child(closeButton({ ui, tab, title: info.title, isShown: isActive })))
+      .child(closeButton({ ui, tab, tip: getTabCloseTip(info), isShown: isActive, hold })))
     .tooltip(tip)
     // Slice 2.9: a press may become a drag along the row; the dragged tab dims, the one it lands
     // before shows the 2px line; the release of a drag is no click.
@@ -112,13 +125,17 @@ export const render = ({ view, ui }) => {
   // Slice 2.9: drags in the row (parts/tabDrag.js).
   const drag = tabDragOf(view);
   const held = getTabHeld({ state: drag, members: world.members, isCheck: checking(), firstTab: tabs[0]?.id ?? null });
+  const hold = tabHoldOf(view);
   return h_flex().id("tabrow").relative().size_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.size.gap).pr(tokens.space.s4).bg(c.chrome)
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleTabRowMove({ state: drag, e, cx }))
-    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTabRowUp({ state: drag, cx, members: readWorld().members }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cancelHold({ state: hold, cx });
+      handleTabRowUp({ state: drag, cx, members: readWorld().members });
+    })
     .on_mouse_move((/** @type {any} */ _e, /** @type {any} */ cx) => handleRowAway({ state: drag, cx }))
     .child(h_flex().id("tabs").relative().flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
       .children(tabsDropLayers({ ui, isOver: held.agent !== null }))
-      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals, drag, held }))))
+      .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals, drag, held, hold }))))
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)

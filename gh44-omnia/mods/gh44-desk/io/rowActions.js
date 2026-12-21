@@ -171,6 +171,25 @@ export const closeFocusedTab = () => {
   if (active) tabsIo.closeTabWithUndo({ id: active });
 };
 
+// A tab's × held (parts/tabHold.js): what the tab shows ends for good, a team with its lead or a
+// terminal. The hold is the confirmation, so it does not ask; a team's toast has Undo.
+/** @param {{ id: string }} params */
+export const endTab = ({ id }) => {
+  if (checking()) return;
+  const tab = tabsIo.readTabs().tabs.find((t) => t.id === id);
+  if (!tab) return;
+  switch (tab.kind) {
+    case "team":
+      if (tab.root) closeAgents([tab.root]);
+      return;
+    case "shell":
+      if (tab.term) closeTerm(tab.term);
+      return;
+    default:
+      throw new Error(`unknown tab kind: ${/** @type {any} */ (tab).kind}`);
+  }
+};
+
 /** @param {{ pane?: string | null }} [params] pane: closePane:<pane> names one; else the focused pane. */
 export const closeFocusedPane = ({ pane = null } = {}) => {
   if (checking()) return;

@@ -1,25 +1,21 @@
 // Settings at work (model/settings.js, slice 6.2): read and save them, open the dialog, and the
-// places that act on them: what the desk shows at start, the theme in
-// Herdr's settings.json (Q23), and stopping a team when its lead's tab closes. Thin.
-import { openOverlay, closeOverlay, settings as herdrSettings, terminals, appHome, readTextFile, writeTextFile, checking } from "herdr";
+// places that act on them: what the desk shows at start, and the theme in
+// Herdr's settings.json (Q23). Thin.
+import { openOverlay, closeOverlay, settings as herdrSettings, appHome, readTextFile, writeTextFile, checking } from "herdr";
 import {
-  sanitizeSettings, setSetting, getOpenAtStart, setAppearanceText, toSettingsTab, STOP_COPY,
+  sanitizeSettings, setSetting, getOpenAtStart, setAppearanceText, toSettingsTab,
 } from "../model/settings.js";
 import { getAppearance } from "../model/tokens.js";
 import { getAttention } from "../model/attention.js";
-import { getTeamToStop } from "../lib/agents/leads.js";
 import { readStore, writeStore } from "./shared.js";
-import { readWorld, isDemo } from "./live.js";
+import { readWorld } from "./live.js";
 import { showToast } from "./toasts.js";
-import { endAgents } from "./paneClose.js";
 
 /** @typedef {import("../model/settings.js").DeskSettings} DeskSettings */
 
 // desk.css dialog.b-dlg: 760 wide. Herdr centers a dialog; the panel is centered inside a box tall
 // enough for its longest section (Keyboard), so a section switch never clips it.
 export const SETTINGS_BOX = { width: 760, height: 780 };
-// The stop-the-team question: a small dialog in the same look.
-const CONFIRM_BOX = { width: 440, height: 200 };
 // Open at start waits this long, at most, for Herdr to list the agents.
 const START_WAIT_MS = 10_000;
 const START_POLL_MS = 300;
@@ -112,35 +108,4 @@ export const runOpenAtStart = ({ cx, putOnStage }) => {
         throw new Error(`unknown start plan: ${JSON.stringify(plan)}`);
     }
   });
-};
-
-// ── General › Closing a lead's tab ──
-
-// Ask whether to stop the team of a lead whose tab just closed.
-/** @param {{ lead: string, name: string }} params */
-export const askToStopTeam = ({ lead, name }) => {
-  if (checking()) return;
-  closeSettings();
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...CONFIRM_BOX, props: { part: "settings", confirm: "stopTeam", lead, name } });
-  writeStore({ name: "settingsOverlay", value: id });
-};
-
-// Stop the lead and every agent under it (lib getTeamToStop), children first. Demo mode only says
-// so: demo ids can match real terminals.
-/** @param {{ lead: string, name: string }} params */
-export const stopTeam = ({ lead, name }) => {
-  if (checking()) return;
-  if (isDemo()) {
-    showToast({ text: STOP_COPY.stopped(name) });
-    return;
-  }
-  try {
-    const team = getTeamToStop({ lead, terminals: /** @type {any[]} */ (terminals() ?? []) });
-    // Each with its links band (model/paneClose.js), so no empty pane stays behind.
-    const failed = endAgents({ order: [...team.reverse(), lead] });
-    if (failed.length > 0) throw new Error(failed[0].reason);
-    showToast({ text: STOP_COPY.stopped(name) });
-  } catch (error) {
-    showToast({ text: STOP_COPY.failed({ name, reason: error instanceof Error ? error.message : String(error) }) });
-  }
 };

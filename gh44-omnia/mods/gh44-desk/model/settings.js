@@ -1,16 +1,13 @@
 // Pure, so tests/ can load it.
 // Settings (slice 6.2, desk.js openSettings, 03 §2.7 and §4.12): the values and their defaults, the
 // sections and rows the dialog draws (copy verbatim from the comp), and the choices the rest of
-// Desk makes from them: what the desk shows at start, whether closing
-// a tab asks to stop its team, the appearance in settings.json, the astronaut icon for a state.
-
-/** @typedef {import("./world.js").DeskMember} DeskMember */
+// Desk makes from them: what the desk shows at start, the appearance in
+// settings.json, the astronaut icon for a state.
 
 // Every setting and its default. `side` lives in its own store (omnia.desk.side, the sidebar head
 // writes it too) and `theme` in Herdr's settings.json (appearance); the dialog shows both here.
 export const SETTINGS_DEFAULTS = Object.freeze({
   openAtStart: "last",
-  closeLeadTab: "keep",
   unseenDots: true,
   defaultType: "agent",
   defaultCheckout: "new",
@@ -26,7 +23,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
 /** @type {Record<string, SettingOption[]>} */
 export const SETTING_OPTIONS = {
   openAtStart: [{ value: "last", label: "Tabs from last time" }, { value: "needs", label: "Needs you first" }],
-  closeLeadTab: [{ value: "keep", label: "Keep agents running" }, { value: "ask", label: "Ask to stop the team" }],
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
@@ -132,7 +128,6 @@ export const SETTINGS_SECTIONS = {
     title: "General",
     rows: [
       selectRow("openAtStart", "Open at start", "What the desk shows when Omnia opens"),
-      selectRow("closeLeadTab", "Closing a lead's tab", "The team keeps running; the tab only leaves the desk"),
     ],
   },
   sidebar: {
@@ -190,27 +185,6 @@ export const getOpenAtStart = ({ settings, attention }) => {
     default:
       throw new Error(`unknown openAtStart: ${openAtStart}`);
   }
-};
-
-// Closing a team tab: should Desk ask to stop the team? Only with "Ask to stop the team", and only
-// for a lead that still has agents under it (a lone agent's tab just closes).
-/** @param {{ settings: unknown, root: DeskMember | null, members: DeskMember[] }} params */
-export const shouldAskToStop = ({ settings, root, members }) => {
-  if (sanitizeSettings(settings).closeLeadTab !== "ask" || !root) return false;
-  return members.some((m) => m.id !== root.id && m.root === root.id);
-};
-
-export const STOP_COPY = {
-  /** @param {string} name */
-  title: (name) => `Stop ${name}'s team?`,
-  /** @param {{ name: string, n: number }} params */
-  text: ({ name, n }) => `The tab left the desk. ${name} and its ${n === 1 ? "agent" : `${n} agents`} keep running unless you stop them.`,
-  keep: "Keep running",
-  stop: "Stop the team",
-  /** @param {string} name */
-  stopped: (name) => `Stopped ${name}'s team.`,
-  /** @param {{ name: string, reason: string }} params */
-  failed: ({ name, reason }) => `Could not stop ${name}'s team: ${reason}`,
 };
 
 // ── Theme (Q23): Herdr's appearance in settings.json ──

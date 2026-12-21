@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, STOP_COPY, DEFAULT_SETTINGS_TAB,
+  SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, DEFAULT_SETTINGS_TAB,
   sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getOpenAtStart,
-  shouldAskToStop, setAppearanceText, getCrewState, isAstronauts, isLogos,
+  setAppearanceText, getCrewState, isAstronauts, isLogos,
 } from "../gh44-omnia/mods/gh44-desk/model/settings.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 
@@ -51,7 +51,7 @@ test("setSetting returns the whole value after a valid change, null otherwise", 
   assert.equal(setSetting({ settings: {}, key: "nope", value: 1 }), null);
   assert.equal(setSetting({ settings: {}, key: "unseenDots", value: "off" }), null);
   assert.equal(setSetting({ settings: {}, key: "peek", value: false }), null);
-  assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" })?.closeLeadTab, "ask");
+  assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" }), null);
 });
 
 test("isSwitchKey names the two switches", () => {
@@ -83,7 +83,7 @@ test("every select row has the options its value is checked against", () => {
 });
 
 test("each section has the comp's rows and copy", () => {
-  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab"]);
+  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start"]);
   assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "unseenDots"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
@@ -113,22 +113,6 @@ test("getOpenAtStart: tabs from last time, or the oldest wait", () => {
   assert.deepEqual(getOpenAtStart({ settings: {}, attention }), { kind: "restore" });
   assert.deepEqual(getOpenAtStart({ settings: { openAtStart: "needs" }, attention }), { kind: "attention", id: "t44" });
   assert.deepEqual(getOpenAtStart({ settings: { openAtStart: "needs" }, attention: [] }), { kind: "restore" });
-});
-
-test("shouldAskToStop asks only with Ask and a lead that has agents", () => {
-  const lead = { id: "t1", root: "t1" };
-  const members = [lead, { id: "t2", root: "t1" }, { id: "t5", root: "t5" }];
-  const ask = { closeLeadTab: "ask" };
-  assert.equal(shouldAskToStop({ settings: ask, root: lead, members }), true);
-  assert.equal(shouldAskToStop({ settings: {}, root: lead, members }), false);
-  assert.equal(shouldAskToStop({ settings: ask, root: members[2], members }), false);
-  assert.equal(shouldAskToStop({ settings: ask, root: null, members }), false);
-});
-
-test("the stop question counts the agents", () => {
-  assert.equal(STOP_COPY.title("Omnia redesign"), "Stop Omnia redesign's team?");
-  assert.match(STOP_COPY.text({ name: "Omnia redesign", n: 1 }), /its agent keep/);
-  assert.match(STOP_COPY.text({ name: "Omnia redesign", n: 4 }), /its 4 agents keep/);
 });
 
 test("setAppearanceText changes only the appearance value", () => {

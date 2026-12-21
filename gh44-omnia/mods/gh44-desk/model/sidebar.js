@@ -139,7 +139,7 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isBare: boolean, isLead: boolean, isChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
- *   tooltip: string, menuKey: string, count?: number }} AgentRow
+ *   tooltip: string, menuKey: string, count?: number, logo?: import("./logos.js").DeskLogo }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
  * @typedef {{ kind: "closed", key: string, depth: number, nest: number, id: string, name: string, ago: string, tooltip: string, menuKey: string,
  *   isLead: boolean, count: number }} ClosedItemRow
@@ -296,7 +296,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
   const teamState = isFolded ? getTeamState({ members: getTeam({ members: world.members, root: m.id }) }) : null;
   return {
     kind: "agent", key: `${keyPrefix}-${m.id}`, depth, nest, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
-    mark: teamState ?? m.state,
+    mark: teamState ?? m.state, logo: m.logo,
     // Folded with the whole team idle, it shows no status: its crown alone.
     isBare: teamState === "idle",
     isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,

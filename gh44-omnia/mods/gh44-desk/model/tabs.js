@@ -117,7 +117,7 @@ export const reorderTab = ({ tabs, id, index }) => {
 export const getTabAt = ({ tabs, n }) => tabs[n - 1] ?? null;
 
 /**
- * @typedef {{ id: string, root: string, name: string, state: string }} TabMember
+ * @typedef {{ id: string, root: string, name: string, state: string, logo?: import("./logos.js").DeskLogo }} TabMember
  */
 
 // The tabs that still hold something: a team tab whose root is no longer a team root (closed, or
@@ -156,7 +156,7 @@ export const getLiveTabs = ({ tabs: stored, active: storedActive, members, termi
 // count when the team has more than one. A shell tab shows its terminal's name.
 /**
  * @param {{ tab: DeskTab, members: TabMember[], terminals?: { address: string, name?: string | null }[] }} params
- * @returns {{ kind: "team" | "shell", title: string, state: string | null, count: number | null }}
+ * @returns {{ kind: "team" | "shell", title: string, state: string | null, count: number | null, logo?: import("./logos.js").DeskLogo }}
  */
 export const getTabInfo = ({ tab, members, terminals = [] }) => {
   if (tab.kind === "shell") {
@@ -166,5 +166,5 @@ export const getTabInfo = ({ tab, members, terminals = [] }) => {
   const team = members.filter((m) => m.root === tab.root);
   const root = team.find((m) => m.id === tab.root);
   const worst = team.reduce((/** @type {TabMember | null} */ w, m) => (!w || STATE_RANK[m.state] < STATE_RANK[w.state] ? m : w), null);
-  return { kind: "team", title: root?.name ?? "closed", state: worst?.state ?? null, count: team.length > 1 ? team.length : null };
+  return { kind: "team", title: root?.name ?? "closed", state: worst?.state ?? null, count: team.length > 1 ? team.length : null, ...(root?.logo ? { logo: root.logo } : {}) };
 };

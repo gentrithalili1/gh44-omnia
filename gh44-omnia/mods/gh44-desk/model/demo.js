@@ -52,6 +52,12 @@ const labelsOf = (a) => ({
 });
 
 // The demo world at `now`, as io/live.js reads the real one.
+// Herdr's program table (programs.json) for the demo's agents: Claude Code but for two.
+const DEMO_CLAUDE = { agent: true, key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false };
+const DEMO_CODEX = { agent: true, key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false };
+/** @type {Record<string, typeof DEMO_CLAUDE>} */
+const DEMO_PROGRAMS = { t43: DEMO_CODEX, t51: DEMO_CODEX };
+
 /** @param {{ now: number }} params @returns {import("./world.js").LiveInput} */
 export const getDemoInput = ({ now }) => {
   const agents = DEMO_SHARED.agents;
@@ -67,7 +73,7 @@ export const getDemoInput = ({ now }) => {
       status_ms: now - getDemoAge(a.since),
       turn: DEMO_TURN,
       labels: labelsOf(a),
-      program: { agent: true },
+      program: DEMO_PROGRAMS[a.id] ?? DEMO_CLAUDE,
     })),
     ...DEMO_SHARED.terminals.map((t) => ({
       address: t.id,

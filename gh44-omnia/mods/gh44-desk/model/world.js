@@ -5,6 +5,7 @@
 // reads the real lists, model/demo.js makes the comp's world in the same shapes.
 import { getMemberState, STATE_RANK } from "./states.js";
 import { getTeamMembers, getLabel, getRootOf } from "./team.js";
+import { getLogo } from "./logos.js";
 import { SPACE_HUES } from "./tokens.js";
 import { HUES } from "../lib/spaces/spaceColors.js";
 
@@ -20,11 +21,12 @@ const DEFAULT_HUES = HUES.map((h) => h.label.toLowerCase());
 export const LOCAL_MACHINE = "local";
 
 /**
+ * @typedef {{ agent?: boolean, key?: string, name?: string | null, icon?: string | null, tint?: boolean }} LiveProgram
  * @typedef {{ address: string, name?: string | null, parent?: string | null, state?: string, status?: string | null,
  *   report?: import("./states.js").Report | null, status_ms?: number | null, labels?: Record<string, string> | null,
- *   argv?: string[] | null, cwd?: string | null, program?: { agent?: boolean } | null }} LiveTerminal
+ *   argv?: string[] | null, cwd?: string | null, program?: LiveProgram | null }} LiveTerminal
  * @typedef {{ address: string, pane?: string | null, space: string, tab?: string | null, title?: string | null,
- *   pane_name?: string | null, pinned?: boolean, program?: { name?: string | null } | null }} LiveAgent
+ *   pane_name?: string | null, pinned?: boolean, program?: LiveProgram | null }} LiveAgent
  * @typedef {{ id: string, name: string, branch?: string | null, machine?: string | null, tabs?: { id: string, name: string }[] }} LiveSpace
  * @typedef {{ pane: string, branch?: string | null }} LivePane
  * @typedef {{ terminals: LiveTerminal[], agents: LiveAgent[], spaces: LiveSpace[], panes?: LivePane[],
@@ -32,7 +34,8 @@ export const LOCAL_MACHINE = "local";
  * @typedef {{ id: string, name: string, branch: string | null, machine: string, hue: string, index: number }} DeskSpace
  * @typedef {{ id: string, name: string, n: number | null, label: string, lead: string | null, root: string,
  *   isLeadRole: boolean, rank?: number | null, space: string | null, branch: string | null, pane: string | null, isPinned: boolean,
- *   state: string, reason: string | null, msg: string | null, since: number | null, labels: Record<string, string> }} DeskMember
+ *   state: string, reason: string | null, msg: string | null, since: number | null, labels: Record<string, string>,
+ *   logo?: import("./logos.js").DeskLogo }} DeskMember
  * @typedef {{ spaces: DeskSpace[], members: DeskMember[], now: number }} DeskWorld
  */
 
@@ -120,6 +123,7 @@ export const getDeskWorld = ({ terminals, agents, spaces, panes = [], spaceColor
       pane: a?.pane ?? null,
       isPinned: Boolean(a?.pinned),
       labels: t.labels ?? {},
+      logo: getLogo(a?.program ?? t.program),
       ...state,
     };
   });

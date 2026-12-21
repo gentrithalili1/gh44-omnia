@@ -151,14 +151,14 @@ export const getTabLead = ({ world, tab }) => {
 
 // What the dialog shows when it opens (desk.js newWork). A lead from a lead's menu preselects "a
 // child of" it; a space from a space's menu preselects that space; else the shown tab's space, else
-// the last pick (a space, or a repo picked without one). The shown tab's lead is offered as the child
-// option either way. Defaults from Settings › New work (6.2) fill a type or checkout that is not set.
+// the last pick (a space, or a repo picked without one). A worktree's menu brings its checkout
+// (wt:<folder>). The shown tab's lead is offered as the child option either way. Defaults from Settings › New work (6.2) fill a type or checkout that is not set.
 /**
  * @param {{ world: DeskWorld, tab: { kind: string, root?: string | null } | null, last: Partial<NwChoice> | null,
- *   lead?: string | null, space?: string | null, defaults?: { type?: string | null, checkout?: string | null } }} params
+ *   lead?: string | null, space?: string | null, checkout?: string | null, defaults?: { type?: string | null, checkout?: string | null } }} params
  * @returns {{ choice: NwChoice, lead: string | null }}
  */
-export const getPreselection = ({ world, tab, last, lead = null, space = null, defaults = {} }) => {
+export const getPreselection = ({ world, tab, last, lead = null, space = null, checkout = null, defaults = {} }) => {
   const known = (/** @type {string | null | undefined} */ id) => (id && world.spaces.some((s) => s.id === id) ? id : null);
   const memberSpace = (/** @type {string | null | undefined} */ id) => world.members.find((m) => m.id === id)?.space ?? null;
   const leadId = lead && world.members.some((m) => m.id === lead) ? lead : null;
@@ -173,7 +173,7 @@ export const getPreselection = ({ world, tab, last, lead = null, space = null, d
   const lastCheckout = last?.checkout && isCheckout(last.checkout) ? last.checkout : null;
   const defaultCheckout = defaults.checkout && isCheckout(defaults.checkout) ? defaults.checkout : NEW_WORKTREE;
   const machine = world.spaces.find((s) => s.id === pickedSpace)?.machine ?? LOCAL_MACHINE;
-  return { choice: { space: pickedSpace, repo: lastRepo, checkout: lastCheckout ?? defaultCheckout, type, machine }, lead: offered };
+  return { choice: { space: pickedSpace, repo: lastRepo, checkout: checkout ?? lastCheckout ?? defaultCheckout, type, machine }, lead: offered };
 };
 
 // A new space pick brings its machine along (a space lives on one machine).

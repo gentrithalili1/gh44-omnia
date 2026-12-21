@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
   getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
-  parseCheckoutSpaceId,
+  parseCheckoutSpaceId, getWorktreeMenuKey,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { withTreeGuides } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
@@ -298,8 +298,30 @@ test("round 9: the Recently closed filter nests a closed team on tree lines, as 
 });
 
 test("worktrees: the space's own branch is the current checkout; detached ones drop out", () => {
-  assert.deepEqual(getWorktrees({ checkouts: [{ branch: "main" }, { branch: null }, { branch: "omnia-v2" }], branch: "omnia-v2" }), [
-    { branch: "main", isCurrent: false }, { branch: "omnia-v2", isCurrent: true },
+  const checkouts = [{ branch: "main", path: "/r", isMain: true }, { branch: null, path: "/w/x", isMain: false }, { branch: "omnia-v2", path: "/w/v2", isMain: false }];
+  assert.deepEqual(getWorktrees({ checkouts, branch: "omnia-v2" }), [
+    { branch: "main", isCurrent: false, path: "/r", isMain: true }, { branch: "omnia-v2", isCurrent: true, path: "/w/v2", isMain: false },
+  ]);
+});
+
+test("every worktree row has a menu: an open one its space's, matched by folder before branch, one not open its folder's", () => {
+  const repo = JSON.stringify([null, "/r/.git"]);
+  const at = { machine: "local", hue: "seafoam", index: 0 };
+  const world = { members: [], terminals: [], spaces: [
+    { id: "main", name: "r", branch: "main", ...at },
+    { id: "v2", name: "v2", branch: "old-name", ...at },
+  ] };
+  const git = {
+    main: { repo, isLinked: false, top: "/r", worktrees: [
+      { branch: "main", isCurrent: false, path: "/r", isMain: true },
+      { branch: "omnia-v2", isCurrent: false, path: "/w/v2", isMain: false },
+      { branch: "test", isCurrent: false, path: "/w/test", isMain: false },
+    ] },
+    v2: { repo, isLinked: true, top: "/w/v2" },
+  };
+  const rows = getSectionsTree({ world, terminals: [], ports: {}, closed: [], git, fold: {}, tab: null, unseen: null, lens: LENS.spaces }).filter((r) => r.kind === "worktree");
+  assert.deepEqual(rows.map((r) => [r.branch, r.menuKey]), [
+    ["main", "wtrow:main"], ["omnia-v2", "wtrow:v2"], ["test", getWorktreeMenuKey({ space: "main", folder: "/w/test", isMain: false })],
   ]);
 });
 

@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -14,6 +14,7 @@ import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
 import { LOCAL_MACHINE } from "../model/world.js";
 import { getRuleFieldItems, getRuleValueItems, readRules } from "../model/rules.js";
 import { getMember } from "../model/world.js";
+import { toWorktreeValue } from "../lib/agents/newAgent.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
@@ -67,7 +68,7 @@ const readTermPane = (id) => /** @type {any[]} */ (panes() ?? []).find((p) => p.
 
 /**
  * A menu's items, read fresh from the world: `agent:<id>`, `term:<id>`, `space:<id>`, `wtrow:<space>`
- * (a worktree row open as a space), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
+ * (a worktree row open as a space), `wtfolder:<json>` (one that is not), `machine:<machine>`, `closed:<id>`, `status:<group>`, or the
  * search funnel's picker: `filter:pick` (the field), `filter:<field>` (its values; slice 2.7), or a
  * terminal pane's: `pane:<pane> <terminal>` (round 8).
  * ports: the terminal's port chips (the sidebar polls them), for `term:` menus; facts: the space's
@@ -98,6 +99,11 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       return world.spaces.some((s) => s.id === value)
         ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined, isWorktreeRow: true })
         : [];
+    // A worktree row not open as a space: a menu on its folder.
+    case "wtfolder": {
+      const worktree = parseWorktreeMenuValue(value);
+      return world.spaces.some((s) => s.id === worktree.space) ? getWorktreeMenu(worktree) : [];
+    }
     case "checkout": {
       const { kids } = parseCheckoutMenuValue(value);
       return getCheckoutMenu({ kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members, unseen: readUnseen() });
@@ -367,7 +373,13 @@ const runRowAction = async ({ action, cx }) => {
       await closeSpace({ space: String(action.space), cx });
       return;
     case "worktree":
-      openWorktreeDialog({ space: String(action.space), step: String(action.step) });
+      openWorktreeDialog({ space: String(action.space), step: String(action.step), folder: typeof action.folder === "string" ? action.folder : null });
+      return;
+    case "worktreeAgent":
+      startInWorktree({ space: String(action.space), folder: String(action.folder) });
+      return;
+    case "worktreeTab":
+      if (!isDemo()) run("space.new", { folder: String(action.folder), machine: toHerdrMachine(readSpaceMachine(String(action.space))), focus: true });
       return;
     // Round 6: a machine head's menu and a Recently closed row's.
     case "newSpace":
@@ -733,15 +745,28 @@ const closeTerm = (id) => {
 // ── Spaces (round 6 item 6) ──
 
 // Herdr's worktree dialog (the stock menu's sizes): New and Remove act on the space's checkout,
-// Open lists the repo's checkouts. Demo spaces are the comp's: no dialog.
+// Open lists the repo's checkouts. A worktree without a space goes by its folder and machine alone:
+// given a space too, the dialog would close that one. Demo spaces are the comp's: no dialog.
 const WORKTREE_BOX = { open: { width: 560, height: 480 }, other: { width: 440, height: 260 } };
 const WORKTREE_STEPS = ["new", "open", "remove"];
 
-/** @param {{ space: string, step: string }} params */
-const openWorktreeDialog = ({ space, step }) => {
+/** @param {{ space: string, step: string, folder?: string | null }} params */
+const openWorktreeDialog = ({ space, step, folder = null }) => {
   if (isDemo() || !WORKTREE_STEPS.includes(step)) return;
   const box = step === "open" ? WORKTREE_BOX.open : WORKTREE_BOX.other;
-  openOverlay({ mod: "worktree", kind: "dialog", ...box, props: { space, action: step } });
+  openOverlay({ mod: "worktree", kind: "dialog", ...box, props: { ...(folder ? { folder, machine: toHerdrMachine(readSpaceMachine(space)) || null } : { space }), action: step } });
+};
+
+/** @param {string} space */
+const readSpaceMachine = (space) => readWorld().spaces.find((s) => s.id === space)?.machine ?? LOCAL_MACHINE;
+
+// New agent… on a worktree without a space: New work with that checkout picked. New work picks no
+// checkout on another machine, so there Claude starts in the worktree right away, in a new space.
+/** @param {{ space: string, folder: string }} params */
+const startInWorktree = ({ space, folder }) => {
+  const machine = readSpaceMachine(space);
+  if (machine === LOCAL_MACHINE) openNewWork({ space, checkout: toWorktreeValue(folder) });
+  else if (!isDemo()) run("space.new", { folder, machine, argv: ["claude"], focus: true });
 };
 
 // ── Machines (round 6) ──

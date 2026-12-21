@@ -45,6 +45,8 @@ test("a space's menu preselects that space; a tab with a lead offers the child o
   const fromSpace = getPreselection({ world, tab: team("t1"), last: null, space: "sp2" });
   assert.equal(fromSpace.choice.space, "sp2");
   assert.equal(fromSpace.choice.type, "agent");
+  // A worktree row's menu brings its checkout, over the last pick.
+  assert.equal(getPreselection({ world, tab: null, last: { checkout: "new" }, space: "sp2", checkout: "wt:/w/a" }).choice.checkout, "wt:/w/a");
   assert.equal(fromSpace.lead, "t1");
   assert.equal(getTabLead({ world, tab: team("t5") }), null);
   assert.equal(getTabLead({ world, tab: { kind: "shell" } }), null);

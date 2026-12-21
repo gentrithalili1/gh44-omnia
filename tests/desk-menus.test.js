@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getSpaceFacts, getCheckoutMenu, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, withoutHidden, getGroupMembers, getCloseSet, getCloseAsk, getCloseOrder, getMenuSize, getMenuSpot, getFirstIndex, stepMenu,
   getRenameOutcome, getPaneTitle, parseMenuKey, getPaneMenu, getPaneMenuKey, parsePaneMenuValue, getSplitLead, PANE_COMMANDS, readMenuDemo, withDemoMenu, withDemoClosed, addDemoClose, dropDemoClose, MENU_COPY, ROW_TOASTS, MENU_SIZE,
 } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
+import { getWorktreeMenuKey } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 
@@ -117,6 +118,20 @@ test("a worktree row's menu and a linked worktree's: no New worktree… or Open 
   // The repo's own checkout as a worktree row shares its space with the space row: the row decides.
   const row = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }), isWorktreeRow: true });
   assert.deepEqual(keys(row), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+});
+
+test("the menu of a worktree not open as a space: New agent…, New tab, Remove worktree…, all on its folder", () => {
+  const key = getWorktreeMenuKey({ space: "omnia", folder: "/w/a:b", isMain: false });
+  const { kind, value } = parseMenuKey(key);
+  assert.equal(kind, "wtfolder");
+  const at = { space: "omnia", folder: "/w/a:b" };
+  assert.deepEqual(parseWorktreeMenuValue(value), { ...at, isMain: false });
+  const menu = getWorktreeMenu(parseWorktreeMenuValue(value));
+  assert.deepEqual(keys(menu), ["newAgent", "newTab", "-", "removeWorktree"]);
+  assert.deepEqual(itemOf(menu, "newAgent").action, { kind: "worktreeAgent", ...at });
+  assert.deepEqual(itemOf(menu, "newTab").action, { kind: "worktreeTab", ...at });
+  assert.deepEqual(itemOf(menu, "removeWorktree").action, { kind: "worktree", ...at, step: "remove" });
+  assert.deepEqual(keys(getWorktreeMenu({ ...at, isMain: true })), ["newAgent", "newTab"]);
 });
 
 test("a main checkout's stand-in menu: the worktree items on its first worktree's space, no Open space", () => {

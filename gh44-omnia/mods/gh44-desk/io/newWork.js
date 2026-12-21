@@ -83,10 +83,10 @@ let salt = 0;
 // picks live in the store.
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, menu?: "plus" | "where" | null,
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, checkout?: string | null, menu?: "plus" | "where" | null,
  *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null }} [params]
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, menu = null, press = null, isFull = false, prompt = null } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, checkout = null, menu = null, press = null, isFull = false, prompt = null } = {}) => {
   if (checking()) return;
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
@@ -94,7 +94,7 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
   const open = readStore("nwOverlay");
   if (!open || lead || space) {
     const pre = getPreselection({
-      world, tab, last: readStore("nw"), lead, space,
+      world, tab, last: readStore("nw"), lead, space, checkout,
       defaults: { type: /** @type {string | null} */ (settings.defaultType ?? null), checkout: /** @type {string | null} */ (settings.defaultCheckout ?? null) },
     });
     writeStore({ name: "nw", value: pre.choice });

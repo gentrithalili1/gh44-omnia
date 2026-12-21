@@ -117,7 +117,7 @@ export const getDemoSidebar = ({ started = [] } = {}) => {
   const git = Object.fromEntries(DEMO_SHARED.spaces.map((s) => {
     const wts = /** @type {Record<string, { b: string, cur?: boolean, behind?: number }[]>} */ (DEMO_B.worktrees)[s.id] ?? [];
     return [s.id, {
-      worktrees: wts.map((w) => ({ branch: w.b, isCurrent: Boolean(w.cur) })),
+      worktrees: wts.map((w) => ({ branch: w.b, isCurrent: Boolean(w.cur), path: `/demo/worktrees/${s.id}/${w.b}`, isMain: false })),
       behind: wts.find((w) => w.behind)?.behind ?? 0,
       repo: repoOf(s.id), isLinked: false,
     }];

@@ -102,7 +102,8 @@ export const SIDEBAR_COPY = {
  * as rows of their own: top, the close it belongs to (its own id on a close's row); nest, its level
  * under it; isLead, it led agents.
  * @typedef {{ id: string, name: string, space: string | null, ago: string, session?: string, count?: number, top?: string, nest?: number, isLead?: boolean }} ClosedRow
- * @typedef {{ branch: string, isCurrent: boolean }} Worktree
+ * path: the checkout's folder; isMain: the repo's main checkout, which git never removes.
+ * @typedef {{ branch: string, isCurrent: boolean, path?: string | null, isMain?: boolean }} Worktree
  * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
  * top: its checkout's folder (git rev-parse --show-toplevel).
  * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean, top?: string | null }} SpaceGit
@@ -244,7 +245,12 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       const kids = world.spaces.filter((w) => parents[w.id] === sp.id);
       const all = world.members.filter((m) => m.space === sp.id || kids.some((k) => k.id === m.space));
       const listed = git[sp.id]?.worktrees ?? [];
-      const wts = [...listed, ...kids.filter((k) => !listed.some((w) => w.branch === (k.branch ?? k.name))).map((k) => ({ branch: k.branch ?? k.name, isCurrent: false }))];
+      // A worktree's own space: the one whose checkout folder it is, else the one on its branch.
+      /** @param {Worktree} w */
+      const kidAt = (w) => kids.find((k) => w.path && git[k.id]?.top === w.path) ?? kids.find((k) => (k.branch ?? k.name) === w.branch) ?? null;
+      const listedKids = new Set(listed.map((w) => kidAt(w)?.id));
+      /** @type {Worktree[]} */
+      const wts = [...listed, ...kids.filter((k) => !listedKids.has(k.id)).map((k) => ({ branch: k.branch ?? k.name, isCurrent: false }))];
       const hasTree = wts.length > 1;
       const wtKey = FOLD.worktrees(sp.id);
       rows.push({
@@ -255,13 +261,14 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       });
       if (!hasTree || fold[wtKey]) continue;
       wts.forEach((w) => {
-        const kid = kids.find((k) => (k.branch ?? k.name) === w.branch)?.id ?? null;
+        const kid = kidAt(w)?.id ?? null;
         // Round 6 item 6: a checkout open as a space (the repo's own, or a worktree's space) gets
-        // that space's menu without New worktree… and Open worktree…; one not open yet, none.
-        const open = kid ?? (w.isCurrent ? sp.id : null);
+        // that space's menu without New worktree… and Open worktree…; one not open yet, a menu on its folder.
+        const open = kid ?? (w.isCurrent || (w.isMain && !git[sp.id]?.isLinked) ? sp.id : null);
         rows.push({
           kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
-          isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`, menuKey: open ? `wtrow:${open}` : null,
+          isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
+          menuKey: open ? `wtrow:${open}` : w.path ? getWorktreeMenuKey({ space: sp.id, folder: w.path, isMain: w.isMain === true }) : null,
         });
       });
     }
@@ -426,6 +433,10 @@ export const isCheckoutSpace = (id) => id.startsWith(CHECKOUT_PREFIX);
 // (model/menus.js getCheckoutMenu) reads no git.
 /** @param {{ space: string, kids: string[] }} params */
 export const getCheckoutMenuKey = ({ space, kids }) => `checkout:${JSON.stringify({ space, kids })}`;
+
+// The menu key of a worktree that is not open as a space: the space it is listed under, and its folder.
+/** @param {{ space: string, folder: string, isMain: boolean }} params */
+export const getWorktreeMenuKey = ({ space, folder, isMain }) => `wtfolder:${JSON.stringify({ space, folder, isMain })}`;
 
 // A space's menu key; a stand-in's names its worktree spaces.
 /** @overload @param {{ space: string, kids: string[] }} params @returns {string} */
@@ -978,10 +989,10 @@ const countClosedTeam = ({ agents, address }) => {
 };
 
 // The checkouts of a space's repo as worktree rows: the space's own branch is the current one.
-/** @param {{ checkouts: { branch: string | null }[], branch: string | null }} params @returns {Worktree[]} */
+/** @param {{ checkouts: { branch: string | null, path: string, isMain: boolean }[], branch: string | null }} params @returns {Worktree[]} */
 export const getWorktrees = ({ checkouts, branch }) => checkouts
   .filter((c) => c.branch)
-  .map((c) => ({ branch: /** @type {string} */ (c.branch), isCurrent: c.branch === branch }));
+  .map((c) => ({ branch: /** @type {string} */ (c.branch), isCurrent: c.branch === branch, path: c.path, isMain: c.isMain }));
 
 // ── The rail (slice 2.4, desk.js renderRail) ──
 

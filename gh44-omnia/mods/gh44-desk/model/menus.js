@@ -307,6 +307,28 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
   return items;
 };
 
+// The menu key value of a worktree not open as a space (model/sidebar.js getWorktreeMenuKey).
+/** @param {string} value @returns {{ space: string, folder: string, isMain: boolean }} */
+export const parseWorktreeMenuValue = (value) => {
+  const { space, folder, isMain } = JSON.parse(value);
+  return { space: String(space), folder: String(folder), isMain: isMain === true };
+};
+
+/**
+ * The menu of a worktree not open as a space: New agent… and New tab open it as one, Remove
+ * worktree… is Herdr's dialog on its folder. The main checkout has no Remove: git refuses it.
+ * @param {{ space: string, folder: string, isMain: boolean }} params space: the one it is listed under
+ * @returns {MenuEntry[]}
+ */
+export const getWorktreeMenu = ({ space, folder, isMain }) => [
+  item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "worktreeAgent", space, folder } }),
+  item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "worktreeTab", space, folder } }),
+  ...(isMain ? [] : [
+    rule("r1"),
+    item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "branch", action: { kind: "worktree", space, folder, step: "remove" } }),
+  ]),
+];
+
 // A stand-in's menu key value (model/sidebar.js getCheckoutMenuKey).
 /** @param {string} value @returns {{ space: string, kids: string[] }} */
 export const parseCheckoutMenuValue = (value) => {

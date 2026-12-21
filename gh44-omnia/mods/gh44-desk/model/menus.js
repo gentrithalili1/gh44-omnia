@@ -67,13 +67,13 @@ export const MENU_COPY = {
   newView: "New view…",
   newViewFromFilter: "New view from a filter",
   /** @param {string} name */
-  editView: (name) => `Edit “${name}”`,
   /** @param {{ n: number, view: string }} p */
   moveTeamsTo: ({ n, view }) => `Move ${n} teams to a section in ${view}`,
   addRule: "Add a rule…",
   /** @param {number} n */
   removeRules: (n) => (n > 1 ? `Remove its ${n} rules` : "Remove the rule"),
   editViewItem: "Edit view…",
+  editViewTip: "Edit view",
   hideRest: "Hide teams in no section",
   // Round 8: the pane menu, Herdr's own (mods/menu) with Desk's New sub agent… in a team tab.
   splitRight: "Split right",
@@ -486,7 +486,7 @@ export const getLensMenu = ({ lens, views }) => {
       key: `view-${v.id}`, label: `${getViewName(v)}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
       isChecked: lens === v.id, action: { kind: "setLens", lens: v.id },
       // A pen on the right opens the view's editor without picking the view (gh44-agents' view menu).
-      trail: { icon: "pencil", label: MENU_COPY.editView(getViewName(v)), action: { kind: "editView", viewId: v.id } },
+      trail: { icon: "pencil", label: MENU_COPY.editViewTip, action: { kind: "editView", viewId: v.id } },
     })));
   }
   items.push(
@@ -603,8 +603,8 @@ export const getSpaceCloseOrder = ({ members, space }) => {
 // .menu: padding s2, min-width 228, max-width 320; rows 28 (--row-h); <hr> 1px with s2 above and
 // below; .lbl xs text with s3 above and s2 below; a 1px border around the panel.
 export const MENU_SIZE = { pad: 4, minW: 228, maxW: 320, rowH: 28, ruleH: 9, headH: 25, border: 1 };
-// A row: s4 padding each side, a 14px icon, s4 gaps; kbd gets s5 in front of it; a trail button is 24px after a gap.
-const ROW_W = { pad: 8, icon: 14, gap: 8, kbdPad: 12, trail: 24 };
+// A row: s4 padding each side, a 14px icon, s4 gaps; kbd gets s5 in front of it; a trail button is 20px after a gap.
+const ROW_W = { pad: 8, icon: 14, gap: 8, kbdPad: 12, trail: 20 };
 // Average advance of sm (12px) sans text, and of xs (11px) mono kbd text, in px per character.
 const CHAR_W = { label: 6.6, kbd: 6.7 };
 

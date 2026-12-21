@@ -143,7 +143,7 @@ test("lens menu: By space, By status, the views with ⌥3 and a pen on the right
     const items = getLensMenu({ lens, views: [demoWeek] });
     assert.ok(!items.some((e) => e.kind === "item" && e.key === "editView"));
     const week = items.find((e) => e.kind === "item" && e.key === "view-week");
-    assert.deepEqual(week?.kind === "item" && week.trail, { icon: "pencil", label: "Edit “This week”", action: { kind: "editView", viewId: "week" } });
+    assert.deepEqual(week?.kind === "item" && week.trail, { icon: "pencil", label: "Edit view", action: { kind: "editView", viewId: "week" } });
   }
 });
 

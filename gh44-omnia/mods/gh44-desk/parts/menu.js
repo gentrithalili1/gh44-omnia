@@ -6,17 +6,17 @@
 // ↑↓ wrap, Home and End jump, ↵ or space picks, esc closes. The panel pops in (A5). A pick closes
 // the menu and goes back through the request queue (io/rowActions.js queueRowAction); Copy session
 // id and Open localhost run here, where the clipboard and the browser want a live call.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
 import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS, MENU_SIZE } from "../model/menus.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
-import { icon } from "../ui/icons.js";
+import { icon, iconPath } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { kbd, hoverLayer, iconButton } from "../ui/kit.js";
+import { kbd, hoverLayer } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -173,17 +173,23 @@ const leadOf = ({ ui, entry, iconColor }) => {
   }
 };
 
-// An item's button on the right (a custom view's pen in the view menu): it runs its own action, not the item's.
+// An item's button on the right (a custom view's pen in the view menu, as gh44-agents' view menu):
+// 20px, a 12px icon in fg-muted; hovered it fills with the border color and the icon turns fg. It
+// runs its own action, not the item's.
+const TRAIL_BOX = 20;
 /** @param {{ view: any, ui: Ui, entry: MenuItem }} params */
 const trailButton = ({ view, ui, entry }) => {
+  const { tokens, c } = ui;
   const trail = /** @type {import("../model/menus.js").MenuTrail} */ (entry.trail);
-  return iconButton({
-    id: `mi-${entry.key}-trail`, ui, iconName: trail.icon, size: "sm", idleColor: ui.c.textMuted, tooltip: trail.label, ariaLabel: trail.label,
-    onClick: (cx) => {
+  return div().id(`mi-${entry.key}-trail`).flex_none().size(TRAIL_BOX).flex().items_center().justify_center().rounded(tokens.radius.sm)
+    .text_color(c.textMuted).cursor_pointer().hover((/** @type {any} */ s) => s.bg(c.border).text_color(c.text))
+    .role("button").accessibility_label(trail.label).tooltip(trail.label)
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
       cx.stop_propagation();
       handlePick({ view, entry: { ...entry, action: trail.action }, cx });
-    },
-  }).on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation());
+    })
+    .child(svg(iconPath(trail.icon)).size(tokens.size.iconSm));
 };
 
 /** @param {{ view: any, ui: Ui, entry: MenuItem, index: number, isLit: boolean, items: MenuEntry[] }} params */
@@ -204,7 +210,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
       .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(textColor)
         .when(entry.isChecked === true, (el) => el.font_weight(600)).child(entry.label))
       .when(Boolean(entry.trail), (el) => el.child(trailButton({ view, ui, entry })))
-      .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "", color: c.textMuted })))))
+      .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(entry.trail ? 0 : tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "", color: c.textMuted })))))
     .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
       const menu = stateOf(view);
       if (!isOn || isOff || !menu || menu.index === index) return;

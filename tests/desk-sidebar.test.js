@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
-  getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
+  getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
   parseCheckoutSpaceId,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
@@ -323,30 +323,31 @@ test("the demo's not-seen set is the comp's start: audit, fix new-agent focus, a
   assert.deepEqual([...demoUnseen("t42")].sort(), ["t46", "t62"], "the stage member has no dot");
 });
 
-test("By status on the demo world matches the comp: groups in order, oldest wait first, flat rows", () => {
+test("By status on the demo world: a lead and its team move together, in the group of its loudest agent (gh44-agents)", () => {
   const rows = agentsSection(demoTree({ lens: LENS.status }));
   assert.deepEqual(rows.map(line), [
     "Agents · By status",
-    "Needs you 2",
-    "  2 · clean-view",
+    // clean-view needs you, so Omnia redesign's whole team does; audit's not-seen dot stays on its row.
+    "Needs you 6",
+    "  Omnia redesign",
+    "  └ 1 · audit",
+    "  └ 2 · clean-view",
+    "  └ 3 · task-doc",
+    "  └ 4 · directions",
     "  learn tidy",
-    "Blocked 1",
-    "  2 · herdr-theme",
-    "Done, not seen 3",
-    "  1 · audit",
+    "Blocked 3",
+    "  State tokens",
+    "  └ 1 · build-states",
+    "  └ 2 · herdr-theme",
+    "Done, not seen 2",
     "  fix new-agent focus",
     "  address-review #171",
-    "Working 6",
-    "  Omnia redesign",
-    "  3 · task-doc",
-    "  4 · directions",
-    "  State tokens",
-    "  1 · build-states",
+    "Working 1",
     "  pane header context",
   ]);
 });
 
-test("By status groups: Needs you and Blocked in their tone with a menu, rows flat with the lead in the tooltip and chips on leads", () => {
+test("By status groups: Needs you and Blocked in their tone with a menu, teams on tree lines with chips on leads", () => {
   const rows = agentsSection(demoTree({ lens: LENS.status }));
   const needs = rows.find((r) => r.key === "st-needs");
   assert.equal(needs.tone, "needs");
@@ -355,39 +356,62 @@ test("By status groups: Needs you and Blocked in their tone with a menu, rows fl
   assert.equal(rows.find((r) => r.key === "st-blocked").tone, "blocked");
   assert.equal(rows.find((r) => r.key === "st-working").tone, null);
   const child = rows.find((r) => r.kind === "agent" && r.id === "t43");
-  assert.equal(child.isChild, false, "flat: no tree lines");
-  assert.equal(child.hasTwisty, false);
+  assert.equal(child.isChild, true, "under its lead");
   assert.equal(child.depth, 1);
+  assert.equal(child.nest, 1);
   assert.equal(child.chip, null, "children carry no space chip");
-  assert.match(child.tooltip, /^Omnia redesign › 2 · clean-view · /);
+  // Its own key, so By status never reorders by rank (model/drop.js RANKED_AGENT_PREFIX).
+  assert.equal(child.key, "st-needs-t43");
   const lead = rows.find((r) => r.kind === "agent" && r.id === "t41");
   assert.equal(lead.chip, "omnia");
   assert.equal(lead.isLead, true);
+  assert.equal(lead.hasTwisty, true);
+  assert.equal(lead.foldKey, FOLD.lead("t41"));
   const audit = rows.find((r) => r.kind === "agent" && r.id === "t42");
   assert.equal(audit.isUnseen, true);
   assert.match(audit.tooltip, / · not seen yet$/);
+  // Folding the lead folds its team here too.
+  const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true } }));
+  assert.ok(!folded.some((r) => r.kind === "agent" && r.id === "t43"));
+  assert.equal(folded.find((r) => r.key === "st-needs").count, 6);
 });
 
-test("By status: opening a not-seen agent moves it to its own state's group; folding a group keeps its head", () => {
-  const opened = agentsSection(demoTree({ lens: LENS.status, unseen: demoUnseen("t42") })).map(line);
-  assert.ok(opened.includes("Done, not seen 2"));
-  assert.ok(opened.includes("Done 1"));
-  assert.equal(opened.at(-1), "  1 · audit", "Done sits last");
-  const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.status("working")]: true } })).map(line);
-  assert.ok(folded.includes("Working 6"));
-  assert.ok(!folded.includes("  task-doc") && !folded.includes("  3 · task-doc"));
+test("By status: opening a not-seen agent moves its team to its own state's group; folding a group keeps its head", () => {
+  const opened = agentsSection(demoTree({ lens: LENS.status, unseen: demoUnseen("t46") })).map(line);
+  assert.ok(opened.includes("Done, not seen 1"));
+  assert.deepEqual(opened.slice(-2), ["Idle 1", "  fix new-agent focus"]);
+  const folded = agentsSection(demoTree({ lens: LENS.status, fold: { ...getStoreDefault("fold"), [FOLD.status("blocked")]: true } })).map(line);
+  assert.ok(folded.includes("Blocked 3"));
+  assert.ok(!folded.includes("  State tokens"));
 });
 
-test("status groups: quiet counts as working; an unseen agent that waits or works stays in its state's group; empty groups drop", () => {
-  const m = (id, state, since = null) => ({ id, state, since });
-  const world = { spaces: [], members: [m("a", "quiet"), m("b", "needs", 5), m("c", "needs", 2), m("d", "done"), m("e", "working"), m("f", "idle")], now: 0 };
-  const groups = getStatusGroups({ world, unseen: new Set(["b", "e", "f"]) });
-  assert.deepEqual(groups.map((g) => [g.key, g.members.map((x) => x.id)]), [
-    ["needs", ["c", "b"]],
-    ["unseen", ["f"]],
-    ["working", ["a", "e"]],
-    ["done", ["d"]],
+test("status groups: a team sits in its loudest agent's group (needs you > blocked > working > done > idle); quiet counts as working", () => {
+  const m = (id, state, { since = null, lead = null } = {}) => ({ id, state, since, lead, root: id });
+  const team = (members) => members.map((x) => ({ ...x, root: members[0].id }));
+  const world = {
+    spaces: [], now: 0,
+    members: [
+      m("a", "quiet"),
+      ...team([m("b", "idle"), m("b1", "needs", { since: 5, lead: "b" }), m("b2", "working", { lead: "b" })]),
+      m("c", "needs", { since: 2 }),
+      ...team([m("d", "done"), m("d1", "idle", { lead: "d" })]),
+      ...team([m("e", "idle"), m("e1", "working", { lead: "e" }), m("e2", "blocked", { lead: "e" })]),
+      ...team([m("f", "idle"), m("f1", "done", { lead: "f" })]),
+      m("g", "idle"),
+    ],
+  };
+  const groups = getStatusGroups({ world, unseen: new Set(["b", "f1", "a"]) });
+  assert.deepEqual(groups.map((g) => [g.key, g.members.map((x) => x.id), g.roots.map((x) => x.id)]), [
+    // The oldest wait first: c waits since 2, b1 since 5.
+    ["needs", ["c", "b", "b1", "b2"], ["c", "b"]],
+    ["blocked", ["e", "e1", "e2"], ["e"]],
+    // Done or idle with an agent not seen; a not-seen agent that works stays in Working.
+    ["unseen", ["f", "f1"], ["f"]],
+    ["working", ["a"], ["a"]],
+    ["idle", ["g"], ["g"]],
+    ["done", ["d", "d1"], ["d"]],
   ]);
+  assert.equal(getTeamStatusKey({ team: [m("x", "idle"), m("y", "quiet")], unseen: null }), "working");
 });
 
 test("the lens: ⌥1 By space, ⌥2 By status, ⌥3 on custom views, none in Merged; the subtitle names it", () => {

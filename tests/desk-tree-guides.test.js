@@ -123,7 +123,7 @@ test("sections: machine > space > worktree all on lines; flat lists keep the 18p
   }
 });
 
-test("By status: each group's head wears its status's square and its agents hang off it (gh44-agents statusMark)", () => {
+test("By status: each group's head wears its status's square, its teams hang off it, a lead's team off the lead (gh44-agents)", () => {
   const rows = tree({ side: SIDE.sections, lens: LENS.status });
   const heads = rows.filter((r) => r.kind === "stateGroup" && r.key.startsWith("st-"));
   assert.ok(heads.length > 1);
@@ -132,17 +132,24 @@ test("By status: each group's head wears its status's square and its agents hang
     assert.equal(typeof head.mark, "string");
     const at = rows.indexOf(head);
     const end = rows.findIndex((r, i) => i > at && r.kind !== "agent");
-    const kids = rows.slice(at + 1, end === -1 ? undefined : end);
-    assert.ok(kids.length > 0, head.key);
+    const tops = rows.slice(at + 1, end === -1 ? undefined : end).filter((r) => !r.isChild);
+    assert.ok(tops.length > 0, head.key);
     assert.equal(head.guide.stub?.x, headMid);
-    for (const k of kids) {
+    for (const k of tops) {
       assert.equal(k.guide.elbow?.x, headMid);
       assert.equal(k.guide.inset, headMid + TREE_GRID.boxGap);
-      assert.equal(k.guide.iconPad, TREE_GRID.plainIcon);
+      assert.equal(k.guide.iconPad, k.hasTwisty ? TREE_GRID.slotIcon : TREE_GRID.plainIcon);
     }
-    assert.equal(kids.at(-1).guide.elbow.isLast, true);
+    assert.equal(tops.at(-1).guide.elbow.isLast, true);
   }
   assert.equal(byKey(rows, "st-needs")?.mark, "needs");
+  // Omnia redesign's team: its children hang off the lead's icon, as in By space.
+  const lead = byKey(rows, "st-needs-t41").guide;
+  const leadMid = lead.inset + TREE_GRID.slotIcon + TREE_GRID.glyph / 2;
+  assert.deepEqual(lead.stub, { x: leadMid, fromY: TREE_GRID.midY + TREE_GRID.glyph / 2 + TREE_GRID.stubGap });
+  for (const k of ["st-needs-t42", "st-needs-t45"]) assert.equal(byKey(rows, k).guide.elbow.x, leadMid);
+  // learn tidy follows the team, so the group's line runs past the children.
+  assert.deepEqual(byKey(rows, "st-needs-t42").guide.rails, [headMid]);
 });
 
 test("an empty hint sits on the grid but takes no elbow, and its parent no stub", () => {

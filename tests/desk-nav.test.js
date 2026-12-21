@@ -57,9 +57,9 @@ test("⌥↑ ⌥↓ step through the agents the sidebar shows, folds and lens in
   // A folded team hides its children, so the step skips them.
   const folded = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab, unseen: null, lens: LENS.spaces }) });
   assert.equal(getStepId({ ids: folded, current: "t41", dir: STEP.next }), "t46");
-  // By status lists waits first.
+  // By status lists waiting teams first, each lead with its team.
   const byStatus = getRowAgentIds({ rows: getSidebarTree({ side: SIDE.sections, world, fold: getStoreDefault("fold"), tab, unseen: null, lens: LENS.status }) });
-  assert.deepEqual(byStatus.slice(0, 3), ["t43", "t61", "t53"]);
+  assert.deepEqual(byStatus.slice(0, 7), ["t41", "t42", "t43", "t44", "t45", "t61", "t51"]);
 });
 
 test("an agent shown twice (Pinned and its team) counts once, at its first row", () => {

@@ -164,17 +164,19 @@ test("a Recently closed row's menu: Reopen (a team: all n, only the lead), Copy 
   assert.equal(withoutHidden({ rows, hidden: null }), rows);
 });
 
-test("group members: a space's agents, a status group's, and Done, not seen from the unseen set", () => {
+test("group members: a space's agents, a status group's whole teams, and Done, not seen from the unseen set", () => {
   assert.deepEqual(getGroupMembers({ menuKey: "space:theme", members, unseen: null }).map((m) => m.id), ["t51", "t52", "t53"]);
-  assert.deepEqual(getGroupMembers({ menuKey: "status:done", members, unseen: null }).map((m) => m.id), ["t42", "t62"]);
-  assert.deepEqual(getGroupMembers({ menuKey: "status:unseen", members, unseen: new Set(["t42", "t62"]) }).map((m) => m.id), ["t42", "t62"]);
+  // audit is done, but clean-view needs you: Omnia redesign's whole team is in Needs you.
+  assert.deepEqual(getGroupMembers({ menuKey: "status:needs", members, unseen: null }).map((m) => m.id), ["t41", "t42", "t43", "t44", "t45", "t61"]);
+  assert.deepEqual(getGroupMembers({ menuKey: "status:done", members, unseen: null }).map((m) => m.id), ["t62"]);
+  assert.deepEqual(getGroupMembers({ menuKey: "status:unseen", members, unseen: new Set(["t42", "t62"]) }).map((m) => m.id), ["t62"]);
   assert.deepEqual(getGroupMembers({ menuKey: "nope:x", members, unseen: null }), []);
 });
 
 test("the group menu: Close done (n) and Mark all seen, off when nothing applies", () => {
-  const done = getGroupMenu({ menuKey: "status:done", members, unseen: new Set(["t42"]) });
+  const done = getGroupMenu({ menuKey: "status:needs", members, unseen: new Set(["t42"]) });
   assert.deepEqual(keys(done), ["closeDone", "markSeen"]);
-  assert.equal(itemOf(done, "closeDone").label, "Close done (2)");
+  assert.equal(itemOf(done, "closeDone").label, "Close done (1)");
   assert.equal(itemOf(done, "markSeen").isDisabled, false);
   const theme = getSpaceMenu({ space: "theme", members, unseen: new Set(), side: "sections" });
   assert.equal(itemOf(theme, "closeDone").label, "Close done (0)");

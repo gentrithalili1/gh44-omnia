@@ -5,7 +5,7 @@
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
 import { getTeam, isLead } from "./team.js";
-import { isMerged, LENS } from "./sidebar.js";
+import { isMerged, getStatusGroups, LENS } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
 import { VIEW_COPY, getViewName } from "./views.js";
 import { STATE_WORDS } from "./states.js";
@@ -411,9 +411,9 @@ const getGroupCounts = ({ group, unseen }) => ({
 });
 
 /**
- * The agents a group menu acts on (desk.js groupMenu): a space's agents, or a status group's
- * (`unseen` for "Done, not seen"), a custom view's section or its Unsorted (slice 2.8, with the
- * view's claims): the teams it shows, whole.
+ * The agents a group menu acts on (desk.js groupMenu): a space's agents, or a status group's, a
+ * custom view's section or its Unsorted (slice 2.8, with the view's claims): the teams it shows,
+ * whole (a status group's from model/sidebar.js getStatusGroups).
  * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
  * @returns {MenuMember[]}
  */
@@ -431,7 +431,7 @@ export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) =
     case "space":
       return members.filter((m) => m.space === value);
     case "status":
-      return value === "unseen" ? members.filter((m) => unseen?.has(m.id)) : members.filter((m) => m.state === value);
+      return getStatusGroups({ world: /** @type {any} */ ({ members }), unseen }).find((g) => g.key === value)?.members ?? [];
     default:
       return [];
   }

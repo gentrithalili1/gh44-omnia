@@ -299,15 +299,15 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
 // agent is one row.
 /**
  * @param {{ world: import("./world.js").DeskWorld, root: import("./world.js").DeskMember, depth: number, tab: ActiveTab, fold: Record<string, boolean>,
- *   unseen: ReadonlySet<string> | null, hasChip?: boolean }} params
+ *   unseen: ReadonlySet<string> | null, hasChip?: boolean, keyPrefix?: string }} params
  * @returns {AgentRow[]}
  */
-const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) => {
+const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false, keyPrefix = "ag" }) => {
   const byId = new Map(world.members.map((m) => [m.id, m]));
   const team = getTeam({ members: world.members, root: root.id });
   const below = team.slice(1).filter((t) => byId.has(t.id));
-  if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, unseen, hasChip })];
-  const head = agentRow({ world, m: root, depth, tab, fold, unseen, hasTwisty: true, hasChip });
+  if (below.length === 0) return [agentRow({ world, m: root, depth, tab, fold, unseen, hasChip, keyPrefix })];
+  const head = agentRow({ world, m: root, depth, tab, fold, unseen, hasTwisty: true, hasChip, keyPrefix });
   if (!head.isOpen) return [head];
   // Round 5 item 5: each child sits one level under its own lead (nest), so a child's children
   // hang off its icon; a child with children folds them with its own twisty.
@@ -319,7 +319,7 @@ const teamRows = ({ world, root, depth, tab, fold, unseen, hasChip = false }) =>
     if (t.depth > hideBelow) return;
     hideBelow = Infinity;
     const m = /** @type {import("./world.js").DeskMember} */ (byId.get(t.id));
-    const row = agentRow({ world, m, depth, tab, fold, unseen, isChild: true, hasTwisty: parents.has(t.id), nest: t.depth });
+    const row = agentRow({ world, m, depth, tab, fold, unseen, isChild: true, hasTwisty: parents.has(t.id), nest: t.depth, keyPrefix });
     rows.push(row);
     if (row.hasTwisty && !row.isOpen) hideBelow = t.depth;
   });
@@ -459,40 +459,59 @@ const getSpaceTree = ({ world, git = {} }) => {
 /** @param {{ world: import("./world.js").DeskWorld, sp: import("./world.js").DeskSpace, members: { state: string }[] }} params */
 const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MACHINE ? "" : ` on ${sp.machine}`}`, getCountsLine({ members })].filter(Boolean).join(" · ");
 
-// By status's groups with their members (desk.js treeStatus): Needs you and Blocked oldest wait
-// first; Done, not seen takes every unseen agent that neither waits nor works; Working (quiet too),
-// Idle and Done the rest, in world order. Empty groups drop out.
-/**
- * @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params
- * @returns {{ key: string, name: string, mark: string, members: import("./world.js").DeskMember[] }[]}
- */
-export const getStatusGroups = ({ world, unseen = null }) => {
-  const isWorking = (/** @type {string} */ state) => state === "working" || state === "quiet";
-  const isNotSeen = (/** @type {import("./world.js").DeskMember} */ m) => Boolean(unseen?.has(m.id)) && !isAttention(m.state) && !isWorking(m.state);
-  const waiting = getAttention({ members: world.members });
-  /** @param {string} key */
-  const membersOf = (key) => {
-    switch (key) {
-      case "needs":
-      case "blocked":
-        return waiting.filter((m) => m.state === key);
-      case "unseen":
-        return world.members.filter(isNotSeen);
-      case "working":
-        return world.members.filter((m) => isWorking(m.state));
-      case "idle":
-      case "done":
-        return world.members.filter((m) => m.state === key && !isNotSeen(m));
-      default:
-        throw new Error(`unknown status group ${key}`);
-    }
-  };
-  return STATUS_GROUPS.map((g) => ({ ...g, members: membersOf(g.key) })).filter((g) => g.members.length > 0);
+// A team's By status group (gh44-agents: a lead and its team move together): its loudest state
+// (getTeamState: needs you, then an error, then working, done, idle, as gh44-agents' crew.js
+// getSpaceStates). A team neither waiting nor working with an agent not seen goes to Done, not seen.
+/** @param {{ team: import("./world.js").DeskMember[], unseen: ReadonlySet<string> | null }} params @returns {string} */
+export const getTeamStatusKey = ({ team, unseen }) => {
+  const state = getTeamState({ members: team });
+  switch (state) {
+    case "needs":
+    case "blocked":
+      return state;
+    case "working":
+    case "quiet":
+      return "working";
+    case "done":
+    case "idle":
+      return team.some((m) => unseen?.has(m.id)) ? "unseen" : state;
+    default:
+      throw new Error(`unknown team state ${state}`);
+  }
 };
 
-// By status: each group's head wears its status's square, its rows hang off it on tree lines
-// (gh44-agents), "lead › name" in the tooltip and a space chip on leads and lone agents. Each group
-// has a menu (2.5: Close done, Mark all seen).
+// By status's groups (desk.js treeStatus), whole teams in each: a team sits in the group of its
+// loudest agent (getTeamStatusKey). Needs you and Blocked put the team with the oldest wait first;
+// the rest keep world order. members: every agent the group shows, each team lead first; roots: its
+// teams' leads (or lone agents). Empty groups drop out.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params
+ * @returns {{ key: string, name: string, mark: string, members: import("./world.js").DeskMember[], roots: import("./world.js").DeskMember[] }[]}
+ */
+export const getStatusGroups = ({ world, unseen = null }) => {
+  const byId = new Map(world.members.map((m) => [m.id, m]));
+  /** @param {import("./world.js").DeskMember} root */
+  const teamOf = (root) => getTeam({ members: world.members, root: root.id }).flatMap((t) => {
+    const m = byId.get(t.id);
+    return m ? [m] : [];
+  });
+  // The oldest wait first: each team at its first waiting agent (getAttention's order), then the rest.
+  const waitAt = new Map();
+  getAttention({ members: world.members }).forEach((m, i) => { if (!waitAt.has(m.root)) waitAt.set(m.root, i); });
+  const roots = world.members.filter((m) => m.root === m.id)
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => (waitAt.get(a.m.id) ?? Infinity) - (waitAt.get(b.m.id) ?? Infinity) || a.i - b.i)
+    .map(({ m }) => ({ root: m, team: teamOf(m) }));
+  const placed = roots.map((r) => ({ ...r, key: getTeamStatusKey({ team: r.team, unseen }) }));
+  return STATUS_GROUPS.map((g) => {
+    const mine = placed.filter((p) => p.key === g.key);
+    return { ...g, members: mine.flatMap((p) => p.team), roots: mine.map((p) => p.root) };
+  }).filter((g) => g.members.length > 0);
+};
+
+// By status: each group's head wears its status's square; its teams hang off it on tree lines, a
+// lead with its team under it as By space draws them (gh44-agents), a space chip on each lead and
+// lone agent. The count is every agent shown. Each group has a menu (2.5: Close done, Mark all seen).
 /**
  * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
  * @returns {SidebarRow[]}
@@ -506,7 +525,7 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
     tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`, hasTile: true, mark: g.mark,
   };
   if (!isOpen) return [head];
-  return [head, ...g.members.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: `st-${g.key}` }))];
+  return [head, ...g.roots.flatMap((root) => teamRows({ world, root, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: `st-${g.key}` }))];
 });
 
 // Pinned (desk.js pinnedGroup): flat rows with the lead in the tooltip; a space chip only where the

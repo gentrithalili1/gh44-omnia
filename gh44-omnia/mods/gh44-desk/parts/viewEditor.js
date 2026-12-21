@@ -1,15 +1,15 @@
-// The view editor, as gh44-agents' Edit view sheet (viewSheet.js) in Desk's look: a 520px dialog
-// with the head ("Edit view", what sections do, ×), the name, the sections nested three deep (grip,
-// color, name, Add a rule, add subsection, delete) each with its rule chips, Add section, Teams in
-// no section (Show in Unsorted or Hide), the note, and the footer (Delete view, the keys, Done).
-// Every edit is saved at once (io/views.js putViewLive), so the sidebar follows as you type; Done,
-// esc or × close. New view… made the view before it opened; closed still empty, it goes again.
-// Sections move with ⌥↑ ⌥↓, nest with ⌘] ⌘[, or by dragging the grip (sideways nests). Deleting a
-// section with subsections, and Delete view, ask first in the footer. Tab and ⇧Tab walk the fields
-// and buttons. Opened by io/views.js openViewEditor as a dialog overlay of gh44-desk
+// The view editor: gh44-agents' Edit view sheet (viewSheet.js), its sizes, hover fills, tooltips and
+// focus rings, in Desk's colors. A 420px dialog: the header (pen, "Edit view", ×), the view name, the
+// sections nested three deep (grip, color, name, Add a rule, add subsection, delete) each with its
+// rule chips, Add section, Teams in no section (Desk's own), and the footer (Delete view, the keys,
+// Done). Every edit is saved at once (io/views.js putViewLive), so the sidebar follows as you type;
+// Done, ↵, esc or × close. New view… made the view before it opened; closed still empty, it goes
+// again. Sections move with ⌥↑ ⌥↓, nest with ⌘] ⌘[, or by dragging the grip (sideways nests).
+// Deleting a section with subsections, and Delete view, ask first in the footer. Tab and ⇧Tab walk
+// the fields and buttons. Opened by io/views.js openViewEditor as a dialog overlay of gh44-desk
 // ({ part: "viewEditor", viewId, nameRuleFor, isNew, focusSectionId, prevLens }). The rule picker
 // and the select are popups inside the dialog. The panel pops in (A5).
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
 import { props, closeOverlay, checking, settings } from "herdr";
 import {
@@ -20,8 +20,8 @@ import {
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems, ruleText, valueLabel, FIELD } from "../model/rules.js";
 import { DRAG_THRESHOLD } from "../model/drop.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { iconButton, button, hoverLayer, ringLayer, field, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
-import { icon } from "../ui/icons.js";
+import { hoverLayer, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
+import { icon, iconPath } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readWorld } from "../io/live.js";
@@ -51,20 +51,31 @@ import {
  */
 
 const STAGE_KEY = "panel";
-// desk.css #viewDlg 520px; .ve-sec nests 22px a level, its rules 28px past that; a 14ch name-rule field.
-const PANEL_W = 520;
-const NEST_PX = 22;
-const RULES_PX = 28;
+// gh44-agents' Edit view sheet (viewSheet.js, newAgentBox.js boxHeader and field, menuBoxes.js
+// VIEW_SHEET_BOX), px: 420 wide, 16 padding, 12 between parts; 12.5 text, a 13.5 title, 10.5
+// labels and hints; 26px text boxes (8 sides, radius 6); 28px section rows with 6 gaps, nested 18
+// a level, 4 between rows; 22px buttons (radius 5) with 13px icons; an 18px color button with a
+// 10px dot; a 12px grip; 24px footer buttons (9 sides, 12 text) 2px below the rest.
+const SHEET = {
+  width: 420, pad: 16, gap: 12, text: 12.5, title: 13.5, label: 10.5, mark: 14, headGap: 8,
+  inputH: 26, inputPad: 8, inputRadius: 6, rowH: 28, rowGap: 6, indent: 18, listGap: 4,
+  button: 22, buttonRadius: 5, icon: 13, color: 18, colorDot: 10, grip: 12, footH: 24, footPad: 9, footText: 12, footTop: 2,
+};
+// A dragged section and what moves with it.
+const DRAGGED_OPACITY = 0.4;
+// Hovered solid buttons fade a little; Delete view's red text a little more.
+const SOLID_HOVER = 0.88;
+const DANGER_HOVER = 0.8;
+// Desk's own: a 14ch name-rule field, rule chips, Teams in no section's select.
 const RULE_FIELD_W = 98;
 const RULE_H = 18;
 const RULE_X_W = 22;
-// The grip: as wide as gh44-agents' sheet.
-const GRIP_W = 12;
+const RULE_X_ICON = 10;
 const GRIP = "⠿";
 const DROP_LINE_H = 2;
+const REST_W = 150;
 // desk.css .menu .lbl, as parts/menu.js HEAD_PAD: s3 above, s2 below.
 const MENU_HEAD_PAD = { top: 6, bottom: 4 };
-const RULE_X_ICON = 10;
 const SECTION_DOT = 8;
 // The rule picker and the select's menu (desk.css .menu): 228 wide at least.
 const MENU_W = 228;
@@ -414,14 +425,15 @@ const handleTab = ({ view, isBack, cx }) => {
 };
 
 // An element in the Tab order: ↵ or Space presses it. No handle (under check): as it is.
+// Focused, a 1px ring in the focus color (gh44-agents' sheetStop).
 /**
  * @template T
- * @param {T} el @param {{ handle: FocusHandle | null | undefined, onPress: (cx: any) => void }} params
+ * @param {T} el @param {{ ui: Ui, handle: FocusHandle | null | undefined, onPress: (cx: any) => void }} params
  * @returns {T}
  */
-const tabStop = (el, { handle, onPress }) => {
-  if (!handle) return el;
-  return /** @type {any} */ (el).track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+const tabStop = (el, { ui, handle, onPress }) => {
+  if (!handle) return /** @type {any} */ (el).border(1).border_color(ui.c.ringOff);
+  return /** @type {any} */ (el).track_focus(handle).border(1).border_color(handle.is_focused() ? ui.c.focus : ui.c.ringOff).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
     if (e.key !== "enter" && e.key !== "space") return;
     cx.stop_propagation();
     onPress(cx);
@@ -429,18 +441,15 @@ const tabStop = (el, { handle, onPress }) => {
   });
 };
 
-/** @param {FocusHandle | null | undefined} handle */
-const isOn = (handle) => Boolean(handle?.is_focused());
-
 // ── Dragging a grip ──
 
-/** @param {{ ui: Ui, ve: VeState, outline: { section: ViewSection, depth: number }[] }} params */
-const getDrop = ({ ui, ve, outline }) => {
+/** @param {{ ve: VeState, outline: { section: ViewSection, depth: number }[] }} params */
+const getDrop = ({ ve, outline }) => {
   const drag = ve.drag;
   const from = drag ? outline.findIndex((l) => l.section.id === drag.id) : -1;
   if (!drag?.isMoving || from < 0) return null;
   const heights = outline.map((l) => ve.heights[l.section.id] ?? 0);
-  return getSectionTreeDrop({ outline, heights, gap: ui.tokens.space.s2, from, dy: drag.dy, dx: drag.dx, indent: NEST_PX });
+  return getSectionTreeDrop({ outline, heights, gap: SHEET.listGap, from, dy: drag.dy, dx: drag.dx, indent: SHEET.indent });
 };
 
 /** @param {{ view: any, e: any, cx: any }} params */
@@ -462,11 +471,11 @@ const handleDragMove = ({ view, e, cx }) => {
 };
 
 // The grip let go: the section (with its subsections) moves where its drop line showed.
-/** @param {{ view: any, ui: Ui, cx: any }} params */
-const handleDragEnd = ({ view, ui, cx }) => {
+/** @param {{ view: any, cx: any }} params */
+const handleDragEnd = ({ view, cx }) => {
   const ve = stateOf(view);
   if (!ve?.drag) return;
-  const drop = getDrop({ ui, ve, outline: getSectionOrder(ve.draft) });
+  const drop = getDrop({ ve, outline: getSectionOrder(ve.draft) });
   const id = ve.drag.id;
   ve.drag = null;
   if (drop?.isMoved) edit({ view, change: (draft) => nestSection({ draft, id, parentId: drop.parentId, to: drop.to }), cx });
@@ -588,39 +597,61 @@ const menuPanel = ({ view, ui, id, width, entries, lit, onPick }) => {
     }));
 };
 
-// ── Pieces ──
+// ── Pieces (gh44-agents' sheet: newAgentBox.js boxHeader, field; viewSheet.js sectionRow, footer) ──
 
-/** @param {{ ui: Ui, text: string }} params */
-const label = ({ ui, text }) => div().mb(ui.tokens.space.s2).text_size(ui.tokens.type.xs).text_color(ui.c.textMuted).child(text);
+// An icon that takes its box's text color, so a hover style on the box turns it too.
+/** @param {{ name: string, size?: number }} params */
+const glyphIcon = ({ name, size = SHEET.icon }) => svg(iconPath(name)).size(size).flex_none();
 
-// A text field (desk.css .b-dlg input): the field look around an Input; the placeholder paints in
-// the text color (06 change 57), so an empty field draws in fg-subtle.
-/** @param {{ view: any, ui: Ui, key: string, id: string, width?: number | null, fallback?: string }} params */
-const textField = ({ view, ui, key, id, width = null, fallback = "" }) => {
+// A square button in a row or the header: muted until hovered, then the hover fill and fg.
+/** @param {{ ui: Ui, id: string, iconName: string, tooltip: string, onClick: (cx: any) => void, isPressed?: boolean, size?: number, iconSize?: number }} params */
+const squareButton = ({ ui, id, iconName, tooltip, onClick, isPressed = false, size = SHEET.button, iconSize = SHEET.icon }) => {
+  const { c } = ui;
+  return div().id(id).role("button").accessibility_label(tooltip).tooltip(tooltip).size(size).flex_none().flex().items_center().justify_center()
+    .rounded(SHEET.buttonRadius).text_color(isPressed ? c.text : c.textMuted).when(isPressed, (/** @type {any} */ el) => el.bg(c.hover)).cursor_pointer()
+    .hover((/** @type {any} */ s) => s.bg(c.hover).text_color(c.text))
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onClick(cx))
+    .child(glyphIcon({ name: iconName, size: iconSize }));
+};
+
+// A footer or Add section button (24px, 9px sides, 12px text); style it after.
+/** @param {{ id: string, onClick: (cx: any) => void }} params */
+const textButton = ({ id, onClick }) => div().id(id).h(SHEET.footH).px(SHEET.footPad).flex().items_center().gap(SHEET.rowGap).rounded(SHEET.inputRadius)
+  .text_size(SHEET.footText).cursor_pointer().on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onClick(cx));
+
+// A field's label row: the label left, a hint right.
+/** @param {{ ui: Ui, text: string, hint?: string }} params */
+const labelRow = ({ ui, text, hint = "" }) => h_flex().w_full().justify_between().text_size(SHEET.label).text_color(ui.c.textMuted).child(text).child(hint);
+
+// A text box (26px, 8px sides, radius 6): the focus color on its border while it has the keyboard.
+/** @param {{ view: any, ui: Ui, key: string, id: string, fallback?: string }} params */
+const textBox = ({ view, ui, key, id, fallback = "" }) => {
+  const { c } = ui;
   const ve = stateOf(view);
   const input = ve?.inputs[key] ?? null;
   const value = input ? String(input.value()) : fallback;
-  const child = input
-    ? Input.new(input).flex_1().min_w(0).text_size(ui.tokens.type.sm).text_color(value ? ui.c.text : ui.c.textMuted)
-    : div().flex_1().min_w(0).truncate().text_color(value ? ui.c.text : ui.c.textMuted).child(value);
-  const el = field({ id, ui, width, isFocused: ve?.focusKey === key, onClick: () => input?.focus(), children: [child] });
-  return width === null ? el.flex_1().min_w(0) : el;
+  return h_flex().id(id).flex_1().min_w(0).h(SHEET.inputH).px(SHEET.inputPad).items_center().rounded(SHEET.inputRadius).border(1)
+    .border_color(ve?.focusKey === key ? c.focus : c.border).bg(c.island)
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .child(input
+      ? Input.new(input).flex_1().min_w(0).text_size(SHEET.text).text_color(value ? c.text : c.textMuted)
+      : div().flex_1().min_w(0).truncate().text_size(SHEET.text).text_color(value ? c.text : c.textMuted).child(value));
 };
 
-// A rule chip (desk.css .rule): "status is" flips to "is not", the value in 600, ×; a name rule has a field.
+// A rule chip (Desk's own; desk.css .rule): "status is" flips to "is not", the value in 600, ×; a name rule has a field.
 /** @param {{ view: any, ui: Ui, sectionId: string, rule: Rule, index: number }} params */
 const ruleChip = ({ view, ui, sectionId, rule, index }) => {
   const { tokens, c } = ui;
   const world = /** @type {any} */ (readWorld());
   const id = `ve-rule-${sectionId}-${index}`;
   const radius = tokens.radius.sm;
-  const isXHot = isHovered({ ui, id: `${id}-x` });
-  const close = trackHover(div().id(`${id}-x`).relative().flex_none().w(RULE_X_W).h_full().flex().items_center().justify_center().rounded_r(radius).cursor_pointer()
-    .child(hoverLayer({ id: `${id}-x-hover`, ui, isOn: isXHot, color: c.actionTint, radius }))
-    .child(icon({ name: "x", size: RULE_X_ICON, color: isXHot ? c.text : c.textMuted }))
-    .accessibility_label(VIEW_COPY.removeRule(ruleText({ rule, world })))
-    .tooltip(VIEW_COPY.removeRule(ruleText({ rule, world })))
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleRemoveRule({ view, sectionId, index, cx })), { ui, id: `${id}-x` });
+  const remove = VIEW_COPY.removeRule(ruleText({ rule, world }));
+  const close = div().id(`${id}-x`).flex_none().w(RULE_X_W).h_full().flex().items_center().justify_center().rounded_r(radius).cursor_pointer()
+    .text_color(c.textMuted).hover((/** @type {any} */ s) => s.bg(c.actionTint).text_color(c.text))
+    .role("button").accessibility_label(remove).tooltip(remove)
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => handleRemoveRule({ view, sectionId, index, cx }))
+    .child(glyphIcon({ name: "x", size: RULE_X_ICON }));
   const chip = h_flex().id(id).flex_none().h(tokens.size.ctlHSm).pl(tokens.space.s2).gap(tokens.space.s1).items_center().rounded(radius)
     .bg(c.actionSubtle).text_size(tokens.type.xs).text_color(c.text);
   if (rule.field === "name") {
@@ -634,44 +665,37 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
         .child(input ? Input.new(input).flex_1().min_w(0).text_size(tokens.type.xs).text_color(value ? c.text : c.textMuted) : div().child(value)))
       .child(close);
   }
-  const opId = `${id}-op`;
-  const isOpHot = isHovered({ ui, id: opId });
   return chip
-    .child(trackHover(div().id(opId).relative().flex_none().h(RULE_H).px(tokens.space.s2).flex().items_center().rounded(radius).cursor_pointer()
-      .child(hoverLayer({ id: `${opId}-hover`, ui, isOn: isOpHot, color: c.actionTint, radius }))
-      .child(div().relative().whitespace_nowrap().text_color(isOpHot ? c.text : c.textMuted).child(`${FIELD[rule.field]}${rule.op === "not" ? " is not" : " is"}`))
+    .child(div().id(`${id}-op`).flex_none().h(RULE_H).px(tokens.space.s2).flex().items_center().rounded(radius).cursor_pointer()
+      .text_color(c.textMuted).hover((/** @type {any} */ s) => s.bg(c.actionTint).text_color(c.text)).whitespace_nowrap()
       .tooltip(VIEW_COPY.opTip)
-      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => edit({ view, change: (draft) => flipDraftRule({ draft, id: sectionId, index }), cx })), { ui, id: opId }))
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => edit({ view, change: (draft) => flipDraftRule({ draft, id: sectionId, index }), cx }))
+      .child(`${FIELD[rule.field]}${rule.op === "not" ? " is not" : " is"}`))
     .child(div().flex_none().font_weight(600).whitespace_nowrap().child(valueLabel({ rule, world })))
     .child(close);
 };
 
-// The swatches under a section whose color button was pressed: a ring on its color.
+// A section's colors (its color button pressed): 18px each, the focus color around its own.
 /** @param {{ view: any, ui: Ui, section: ViewSection, depth: number }} params */
 const swatches = ({ view, ui, section, depth }) => {
   const { tokens, c } = ui;
-  return h_flex().id(`ve-swatches-${section.id}`).w_full().gap(tokens.space.s2).items_center().pl(depth * NEST_PX + GRIP_W + tokens.space.s2)
-    .children(SECTION_COLORS.map((color) => {
-      const id = `ve-swatch-${section.id}-${color}`;
-      const hue = getSpaceColors({ hue: color, appearance: tokens.appearance }).color;
-      return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
-        .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
-        .child(ringLayer({ id: `${id}-ring`, ui, isOn: color === section.color, radius: tokens.radius.sm }))
-        .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center().child(dot({ color: hue, size: SECTION_DOT })))
-        .accessibility_label(VIEW_COPY.colorLabel(color))
-        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-          const ve = stateOf(view);
-          if (ve) ve.colorOpen = null;
-          edit({ view, change: (draft) => setSectionColor({ draft, id: section.id, color }), cx });
-        }), { ui, id });
-    }));
+  return h_flex().id(`ve-swatches-${section.id}`).w_full().gap(SHEET.rowGap).items_center().pl(SHEET.grip + SHEET.rowGap + depth * SHEET.indent)
+    .children(SECTION_COLORS.map((color) => div().id(`ve-swatch-${section.id}-${color}`).size(SHEET.color).flex_none().flex().items_center().justify_center()
+      .rounded(SHEET.buttonRadius).border(1).border_color(color === section.color ? c.focus : c.ringOff).cursor_pointer().hover((/** @type {any} */ s) => s.bg(c.hover))
+      .accessibility_label(VIEW_COPY.colorLabel(color))
+      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+        const ve = stateOf(view);
+        if (ve) ve.colorOpen = null;
+        edit({ view, change: (draft) => setSectionColor({ draft, id: section.id, color }), cx });
+      })
+      .child(dot({ color: getSpaceColors({ hue: color, appearance: tokens.appearance }).color, size: SHEET.colorDot }))));
 };
 
 /**
- * One section block (desk.css .ve-sec and .ve-rules): grip (drag to move with its subsections,
- * sideways to nest), color (a click shows the swatches, ← → step), name, Add a rule, add subsection
- * (while there is room), delete; its rule chips and swatches under it. drop: where a drag lands, for
- * the line above or below this block at the landing depth.
+ * One section (gh44-agents' sectionRow), indented by its depth: grip (drag to move it with its
+ * subsections, sideways to nest), color (a click or ↵ shows the colors, ← → step), name, Add a
+ * rule (Desk's own), add subsection (while there is room), delete; its rule chips and colors under
+ * it. drop: where a drag lands, for the line above or below it at the landing depth.
  * @param {{ view: any, ui: Ui, section: ViewSection, depth: number, index: number, count: number,
  *   drop: { slot: number, depth: number, isMoved: boolean } | null, dragged: Set<string> }} params
  */
@@ -680,8 +704,6 @@ const sectionBlock = ({ view, ui, section, depth, index, count, drop, dragged })
   const ve = stateOf(view);
   const id = section.id;
   const stops = ve?.sectionStops[id] ?? null;
-  const hue = getSpaceColors({ hue: section.color, appearance: tokens.appearance }).color;
-  const colorId = `ve-color-${id}`;
   const isPicker = ve?.picker?.sectionId === id;
   const canAdd = canAddSubsection({ sections: ve?.draft.sections ?? [], id });
   const isGrabbed = Boolean(ve?.drag?.isMoving && ve.drag.id === id);
@@ -691,69 +713,68 @@ const sectionBlock = ({ view, ui, section, depth, index, count, drop, dragged })
     ve.colorOpen = ve.colorOpen === id ? null : id;
     cx.notify();
   };
-  const grip = div().id(`ve-grip-${id}`).flex_none().w(GRIP_W).h(tokens.size.ctlHSm).flex().items_center().justify_center()
-    .text_size(tokens.type.sm).text_color(isGrabbed ? c.action : c.textSubtle).cursor_grab().tooltip(VIEW_COPY.gripTip)
+  const grip = div().id(`ve-grip-${id}`).w(SHEET.grip).h_full().flex_none().flex().items_center().justify_center()
+    .text_size(SHEET.footText).text_color(isGrabbed ? c.focus : c.textSubtle).cursor_grab().tooltip(VIEW_COPY.gripTip)
     .on_mouse_down("left", (/** @type {any} */ e, /** @type {any} */ cx) => {
       if (!ve) return;
       ve.drag = { id, startX: e.position.x, startY: e.position.y, dx: 0, dy: 0, isMoving: false };
       cx.stop_propagation();
     })
     .child(GRIP);
-  const color = tabStop(trackHover(div().id(colorId).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
-    .child(hoverLayer({ id: `${colorId}-hover`, ui, isOn: isHovered({ ui, id: colorId }), color: c.hover, radius: tokens.radius.sm }))
-    .child(ringLayer({ id: `${colorId}-ring`, ui, isOn: isOn(stops?.color), radius: tokens.radius.sm }))
-    .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center().child(dot({ color: hue, size: SECTION_DOT })))
-    .tooltip(VIEW_COPY.colorTip).accessibility_label(VIEW_COPY.colorLabel(section.color))
-    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleColors(cx)), { ui, id: colorId }), { handle: stops?.color, onPress: toggleColors })
+  const color = tabStop(div().id(`ve-color-${id}`).size(SHEET.color).flex_none().flex().items_center().justify_center().rounded(SHEET.buttonRadius)
+    .cursor_pointer().hover((/** @type {any} */ s) => s.bg(c.hover)).tooltip(VIEW_COPY.colorTip).accessibility_label(VIEW_COPY.colorLabel(section.color))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleColors(cx))
+    .child(dot({ color: getSpaceColors({ hue: section.color, appearance: tokens.appearance }).color, size: SHEET.colorDot })), { ui, handle: stops?.color, onPress: toggleColors })
     .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
       if (e.key !== "left" && e.key !== "right") return;
       cx.stop_propagation();
       edit({ view, change: (draft) => setSectionColor({ draft, id, color: getSectionColorStep({ color: section.color, step: e.key === "left" ? -1 : 1 }) }), cx });
     });
-  const funnel = tabStop(iconButton({
-    id: `ve-rule-add-${id}`, ui, iconName: "filter", size: "sm", isPressed: isPicker, isFocused: isOn(stops?.rule), tooltip: VIEW_COPY.ruleAddTip,
-    ariaLabel: VIEW_COPY.ruleAddLabel, onClick: (cx) => openPicker({ view, sectionId: id, cx }),
-  }), { handle: stops?.rule, onPress: (cx) => openPicker({ view, sectionId: id, cx }) });
+  /** @param {any} cx */
+  const handlePicker = (cx) => openPicker({ view, sectionId: id, cx });
+  const funnel = tabStop(squareButton({ ui, id: `ve-rule-add-${id}`, iconName: "filter", tooltip: VIEW_COPY.ruleAddTip, isPressed: isPicker, onClick: handlePicker }),
+    { ui, handle: stops?.rule, onPress: handlePicker });
   const picker = Popup.new(`ve-picker-${id}`, funnel).anchor("top_right")
     .when(isPicker && Boolean(ve), (/** @type {any} */ el) => el.content(pop(menuPanel({
       view, ui, id: `ve-picker-menu-${id}`, width: MENU_W, entries: getPickerItems(/** @type {VeState} */ (ve)), lit: ve?.picker?.index ?? -1,
       onPick: (entry, cx) => pickRule({ view, entry, cx }),
     }).key_context(MENU_CONTEXT), { isIn: true, motion: ui.motion })));
+  /** @param {any} cx */
+  const handleAddChild = (cx) => handleAddSection({ view, cx, parentId: id });
   const addChild = canAdd
-    ? tabStop(iconButton({
-      id: `ve-add-child-${id}`, ui, iconName: "plus", size: "sm", isFocused: isOn(stops?.addChild), tooltip: VIEW_COPY.addSubsection, ariaLabel: VIEW_COPY.addSubsection,
-      onClick: (cx) => handleAddSection({ view, cx, parentId: id }),
-    }), { handle: stops?.addChild, onPress: (cx) => handleAddSection({ view, cx, parentId: id }) })
+    ? tabStop(squareButton({ ui, id: `ve-add-child-${id}`, iconName: "plus", tooltip: VIEW_COPY.addSubsection, onClick: handleAddChild }),
+      { ui, handle: stops?.addChild, onPress: handleAddChild })
     // Room for the missing button, so the deletes line up.
-    : div().flex_none().size(tokens.size.ctlHSm);
-  const remove = tabStop(iconButton({
-    id: `ve-del-${id}`, ui, iconName: "trash", size: "sm", isFocused: isOn(stops?.remove), tooltip: VIEW_COPY.deleteSection, ariaLabel: VIEW_COPY.deleteSection,
-    onClick: (cx) => handleDeleteSection({ view, id, cx }),
-  }), { handle: stops?.remove, onPress: (cx) => handleDeleteSection({ view, id, cx }) });
-  const line = h_flex().id(`ve-sec-${id}`).w_full().items_center().gap(tokens.space.s2).pl(depth * NEST_PX)
+    : div().size(SHEET.button).flex_none();
+  /** @param {any} cx */
+  const handleRemove = (cx) => handleDeleteSection({ view, id, cx });
+  const remove = tabStop(squareButton({ ui, id: `ve-del-${id}`, iconName: "x", tooltip: VIEW_COPY.deleteSection, onClick: handleRemove }),
+    { ui, handle: stops?.remove, onPress: handleRemove });
+  const row = h_flex().id(`ve-sec-${id}`).h(SHEET.rowH).gap(SHEET.rowGap).items_center().pl(depth * SHEET.indent)
     .child(grip).child(color)
-    .child(textField({ view, ui, key: `sec:${id}`, id: `ve-name-${id}`, fallback: section.name }))
+    .child(textBox({ view, ui, key: `sec:${id}`, id: `ve-name-${id}`, fallback: section.name }))
     .child(picker).child(addChild).child(remove);
   const rules = section.rules ?? [];
   const isMoved = Boolean(drop?.isMoved);
-  // The drop line starts at the depth the section would land at.
-  const dropLine = (/** @type {"top" | "bottom"} */ edge) => div().absolute().left((drop?.depth ?? depth) * NEST_PX).right(0).h(DROP_LINE_H).rounded(1).bg(c.focus)
-    .when(edge === "top", (/** @type {any} */ el) => el.top(-(tokens.space.s2 + DROP_LINE_H) / 2))
-    .when(edge === "bottom", (/** @type {any} */ el) => el.bottom(-(tokens.space.s2 + DROP_LINE_H) / 2));
-  return v_flex().id(`ve-block-${id}`).relative().w_full().gap(tokens.space.s2)
+  // The drop line starts at the depth the section would land at (the block is not indented, its row is).
+  const dropLine = (/** @type {"top" | "bottom"} */ edge) => div().absolute().left((drop?.depth ?? depth) * SHEET.indent).right(0).h(DROP_LINE_H).rounded(1).bg(c.focus)
+    .when(edge === "top", (/** @type {any} */ el) => el.top(-SHEET.listGap / 2 - 1))
+    .when(edge === "bottom", (/** @type {any} */ el) => el.bottom(-SHEET.listGap / 2 - 1));
+  return v_flex().id(`ve-block-${id}`).relative().gap(SHEET.listGap)
     .on_size_change((/** @type {any} */ size) => {
       if (ve) ve.heights[id] = size.height / zoomOf();
     })
-    .when(dragged.has(id), (/** @type {any} */ el) => el.opacity(0.4))
-    .child(line)
-    .when(rules.length > 0, (/** @type {any} */ el) => el.child(h_flex().id(`ve-rules-${id}`).w_full().flex_wrap().gap(tokens.space.s2).pl(depth * NEST_PX + GRIP_W + RULES_PX)
+    .when(dragged.has(id), (/** @type {any} */ el) => el.opacity(DRAGGED_OPACITY))
+    .child(row)
+    .when(rules.length > 0, (/** @type {any} */ el) => el.child(h_flex().id(`ve-rules-${id}`).w_full().flex_wrap().gap(tokens.space.s2)
+      .pl(depth * SHEET.indent + SHEET.grip + SHEET.rowGap + SHEET.color + SHEET.rowGap)
       .children(rules.map((rule, i) => ruleChip({ view, ui, sectionId: id, rule, index: i })))))
     .when(ve?.colorOpen === id, (/** @type {any} */ el) => el.child(swatches({ view, ui, section, depth })))
     .when(isMoved && drop?.slot === index, (/** @type {any} */ el) => el.child(dropLine("top")))
     .when(isMoved && drop?.slot === count && index === count - 1, (/** @type {any} */ el) => el.child(dropLine("bottom")));
 };
 
-// Teams in no section: a select of Show in Unsorted and Hide (desk.css .ve-rest).
+// Teams in no section (Desk's own): its label, and a select of Show in Unsorted and Hide in a text box's look.
 /** @param {{ view: any, ui: Ui }} params */
 const restRow = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -768,13 +789,15 @@ const restRow = ({ view, ui }) => {
     ve.restIndex = Math.max(0, options.findIndex((o) => o.value === value));
     cx.notify();
   };
-  const trigger = tabStop(field({
-    id: "ve-rest", ui, isFocused: Boolean(ve?.restOpen) || isOn(ve?.stops?.rest), onClick: toggle,
-    children: [div().whitespace_nowrap().child(options.find((o) => o.value === value)?.label ?? ""), icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted })],
-  }), { handle: ve?.stops?.rest, onPress: toggle });
+  const isOpen = Boolean(ve?.restOpen);
+  const trigger = tabStop(h_flex().id("ve-rest").w(REST_W).h(SHEET.inputH).px(SHEET.inputPad).gap(SHEET.rowGap).items_center().rounded(SHEET.inputRadius)
+    .border(1).border_color(isOpen ? c.focus : c.border).bg(c.island).cursor_pointer().text_size(SHEET.text).text_color(c.text)
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggle(cx))
+    .child(div().flex_1().min_w(0).truncate().child(options.find((o) => o.value === value)?.label ?? ""))
+    .child(icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted })), { ui, handle: ve?.stops?.rest, onPress: toggle });
   const entries = options.map((o) => ({ kind: "item", key: o.value, label: o.label, icon: o.value === value ? "check" : "", isChecked: o.value === value, action: { kind: "rest", rest: o.value } }));
   const select = Popup.new("ve-rest-popup", trigger).anchor("top_right")
-    .when(Boolean(ve?.restOpen), (/** @type {any} */ el) => el.content(pop(menuPanel({
+    .when(isOpen, (/** @type {any} */ el) => el.content(pop(menuPanel({
       view, ui, id: "ve-rest-menu", width: REST_MENU_W, entries, lit: ve?.restIndex ?? 0,
       onPick: (entry, cx) => {
         if (!ve) return;
@@ -782,15 +805,15 @@ const restRow = ({ view, ui }) => {
         edit({ view, change: (draft) => setDraftRest({ draft, rest: entry.action.rest }), cx });
       },
     }), { isIn: true, motion: ui.motion })));
-  return h_flex().id("ve-rest-row").w_full().items_center().justify_between().gap(tokens.space.s4)
-    .child(div().text_size(tokens.type.sm).text_color(c.textMuted).child(VIEW_COPY.rest))
+  return h_flex().id("ve-rest-row").w_full().items_center().justify_between().gap(SHEET.rowGap)
+    .child(div().text_size(SHEET.text).text_color(c.textMuted).child(VIEW_COPY.rest))
     .child(select);
 };
 
 // The footer while Delete view or a section with subsections asks: the question, Cancel, Delete.
 /** @param {{ view: any, ui: Ui, ve: VeState }} params */
 const question = ({ view, ui, ve }) => {
-  const { tokens, c } = ui;
+  const { c } = ui;
   const asked = ve.confirm;
   const viewId = ve.draft.id;
   let text = "";
@@ -800,12 +823,16 @@ const question = ({ view, ui, ve }) => {
   } else {
     text = getDeleteViewPrompt({ teamCount: readFiledRoots({ viewId, sectionIds: null }).length });
   }
+  /** @param {any} cx */
+  const handleCancel = (cx) => handleCancelConfirm({ view, cx });
+  /** @param {any} cx */
+  const handleDelete = (cx) => handleConfirm({ view, cx });
   return [
-    div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.text).child(text),
-    tabStop(button({ id: "ve-cancel", ui, label: VIEW_COPY.cancel, variant: "ghost", isFocused: isOn(ve.stops?.cancel), onClick: (cx) => handleCancelConfirm({ view, cx }) }),
-      { handle: ve.stops?.cancel, onPress: (cx) => handleCancelConfirm({ view, cx }) }),
-    tabStop(button({ id: "ve-confirm", ui, label: VIEW_COPY.confirmDelete, variant: "primary", isFocused: isOn(ve.stops?.confirm), onClick: (cx) => handleConfirm({ view, cx }) }).bg(c.blocked),
-      { handle: ve.stops?.confirm, onPress: (cx) => handleConfirm({ view, cx }) }),
+    div().flex_1().min_w(0).truncate().text_size(SHEET.footText).text_color(c.text).child(text),
+    tabStop(textButton({ id: "ve-cancel", onClick: handleCancel }).text_color(c.textMuted).hover((/** @type {any} */ s) => s.text_color(c.text)).child(VIEW_COPY.cancel),
+      { ui, handle: ve.stops?.cancel, onPress: handleCancel }),
+    tabStop(textButton({ id: "ve-confirm", onClick: handleDelete }).font_weight(500).bg(c.blocked).text_color(c.onSolid).hover((/** @type {any} */ s) => s.opacity(SOLID_HOVER))
+      .child(VIEW_COPY.confirmDelete), { ui, handle: ve.stops?.confirm, onPress: handleDelete }),
   ];
 };
 
@@ -814,37 +841,39 @@ const panel = ({ view, ui, ve }) => {
   const { tokens, c } = ui;
   const draft = ve.draft;
   const outline = getSectionOrder(draft);
-  const drop = getDrop({ ui, ve, outline });
+  const drop = getDrop({ ve, outline });
   const dragged = new Set(ve.drag?.isMoving ? getSubtreeIds({ sections: draft.sections, id: ve.drag.id }) : []);
   // Its sections went another way meanwhile: no more to ask.
   if (ve.confirm?.kind === "section" && !draft.sections.some((s) => s.id === /** @type {any} */ (ve.confirm).id)) ve.confirm = null;
-  const head = h_flex().id("ve-head").flex_none().h(tokens.size.headH).w_full().items_center().gap(tokens.space.s4).pl(tokens.space.s6).pr(tokens.space.s5)
-    .border_b(1).border_color(c.hairline)
-    .child(div().flex_none().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(VIEW_COPY.editTitle))
-    .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.textMuted).child(VIEW_COPY.sub))
-    .child(iconButton({ id: "ve-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", ariaLabel: "Close", onClick: () => closeDialog(ve) }));
-  const addSectionButton = tabStop(button({ id: "ve-add", ui, label: VIEW_COPY.addSection, iconName: "plus", isFocused: isOn(ve.stops?.add), onClick: (cx) => handleAddSection({ view, cx }) }),
-    { handle: ve.stops?.add, onPress: (cx) => handleAddSection({ view, cx }) });
-  const body = v_flex().id("ve-body").w_full().p(tokens.space.s6).gap(tokens.space.s5)
-    .child(v_flex().w_full().child(label({ ui, text: VIEW_COPY.name })).child(h_flex().w_full().child(textField({ view, ui, key: "name", id: "ve-name", fallback: draft.name }))))
-    .child(v_flex().w_full()
-      .child(h_flex().w_full().justify_between().child(label({ ui, text: VIEW_COPY.sections })).child(label({ ui, text: VIEW_COPY.sectionsHint })))
-      .child(v_flex().id("ve-secs").w_full().max_h(SECTIONS_MAX_H).overflow_y_scroll().gap(tokens.space.s2)
-        .children(outline.map(({ section, depth }, index) => sectionBlock({ view, ui, section, depth, index, count: outline.length, drop, dragged })))))
-    .child(h_flex().child(addSectionButton))
-    .child(restRow({ view, ui }))
-    .child(div().w_full().text_size(tokens.type.xs).line_height(1.5).text_color(c.textMuted).child(VIEW_COPY.note));
-  const foot = h_flex().id("ve-foot").flex_none().w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
-    .border_t(1).border_color(c.hairline)
+  const head = h_flex().id("ve-head").flex_none().gap(SHEET.headGap).items_center()
+    .child(div().flex_none().text_color(c.textMuted).child(glyphIcon({ name: "pencil", size: SHEET.mark })))
+    .child(div().flex_1().min_w(0).truncate().text_size(SHEET.title).font_weight(600).text_color(c.text).child(VIEW_COPY.editTitle))
+    .child(squareButton({ ui, id: "ve-close", iconName: "x", tooltip: VIEW_COPY.close, iconSize: SHEET.mark, onClick: () => closeDialog(ve) }));
+  /** @param {any} cx */
+  const handleAdd = (cx) => handleAddSection({ view, cx });
+  /** @param {any} cx */
+  const handleDelete = (cx) => handleDeleteView({ view, cx });
+  const sections = v_flex().w_full().gap(SHEET.listGap)
+    .child(labelRow({ ui, text: VIEW_COPY.sections, hint: VIEW_COPY.sectionsHint }))
+    .child(v_flex().id("ve-secs").w_full().max_h(SECTIONS_MAX_H).overflow_y_scroll().gap(SHEET.listGap)
+      .children(outline.map(({ section, depth }, index) => sectionBlock({ view, ui, section, depth, index, count: outline.length, drop, dragged }))))
+    .child(tabStop(textButton({ id: "ve-add", onClick: handleAdd }).self_start().text_color(c.textMuted).hover((/** @type {any} */ s) => s.text_color(c.text))
+      .child(glyphIcon({ name: "plus" })).child(VIEW_COPY.addSection), { ui, handle: ve.stops?.add, onPress: handleAdd }));
+  const foot = h_flex().id("ve-foot").mt(SHEET.footTop).gap(SHEET.rowGap).items_center()
     .children(ve.confirm ? question({ view, ui, ve }) : [
-      tabStop(button({ id: "ve-delete", ui, label: VIEW_COPY.deleteView, variant: "ghost", isFocused: isOn(ve.stops?.deleteView), onClick: (cx) => handleDeleteView({ view, cx }) }),
-        { handle: ve.stops?.deleteView, onPress: (cx) => handleDeleteView({ view, cx }) }),
-      div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(c.textMuted).child(VIEW_COPY.footHint),
-      tabStop(button({ id: "ve-done", ui, label: VIEW_COPY.done, variant: "primary", isFocused: isOn(ve.stops?.done), onClick: () => closeDialog(ve) }),
-        { handle: ve.stops?.done, onPress: () => closeDialog(ve) }),
+      tabStop(textButton({ id: "ve-delete", onClick: handleDelete }).text_color(c.blocked).hover((/** @type {any} */ s) => s.opacity(DANGER_HOVER)).child(VIEW_COPY.deleteView),
+        { ui, handle: ve.stops?.deleteView, onPress: handleDelete }),
+      div().flex_1().min_w(0).truncate().text_size(SHEET.label).text_color(c.textMuted).child(VIEW_COPY.footHint),
+      tabStop(textButton({ id: "ve-done", onClick: () => closeDialog(ve) }).font_weight(500).bg(c.actionSolid).text_color(c.onSolid).hover((/** @type {any} */ s) => s.opacity(SOLID_HOVER))
+        .child(VIEW_COPY.done), { ui, handle: ve.stops?.done, onPress: () => closeDialog(ve) }),
     ]);
-  return v_flex().id("ve-panel").relative().w(PANEL_W).max_h(VIEW_EDITOR_BOX.height).bg(c.surface).border(1).border_color(c.border)
-    .rounded(tokens.radius.lg).shadow_2xl().text_color(c.text).child(head).child(body).child(foot);
+  return v_flex().id("ve-panel").relative().w(SHEET.width).max_h(VIEW_EDITOR_BOX.height).p(SHEET.pad).gap(SHEET.gap).bg(c.surface).border(1).border_color(c.border)
+    .rounded(tokens.radius.lg).shadow_2xl().text_size(SHEET.text).text_color(c.text)
+    .child(head)
+    .child(v_flex().w_full().gap(SHEET.listGap).child(labelRow({ ui, text: VIEW_COPY.name })).child(h_flex().w_full().child(textBox({ view, ui, key: "name", id: "ve-name", fallback: draft.name }))))
+    .child(sections)
+    .child(restRow({ view, ui }))
+    .child(foot);
 };
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -855,7 +884,7 @@ export const render = ({ view, ui }) => {
   return div().id("ve-root").size_full().flex().items_center().justify_center()
     .key_context(DIALOG_CONTEXT)
     .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleDragMove({ view, e, cx }))
-    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleDragEnd({ view, ui, cx }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleDragEnd({ view, cx }))
     .when(Boolean(ve.drag?.isMoving), (/** @type {any} */ el) => el.cursor_grabbing())
     .on_action("ve-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ view, cx }))
     .on_action("ve-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, isBack: false, cx }))

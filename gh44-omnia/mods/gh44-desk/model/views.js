@@ -31,8 +31,7 @@ const DOC_WRITE_TRIES = 4;
 // Copy from comps/b/desk.js, verbatim.
 export const VIEW_COPY = {
   editTitle: "Edit view",
-  sub: "Sections group agents your way. Leads bring their sub agents.",
-  name: "Name",
+  name: "View name",
   namePlaceholder: "Sprint 42",
   sections: "Sections",
   sectionsHint: "⌥↑↓ move · ⌘] ⌘[ nest",
@@ -43,16 +42,15 @@ export const VIEW_COPY = {
   rest: "Teams in no section",
   restShow: "Show in Unsorted",
   restHide: "Hide",
-  note: "Drag teams from the sidebar onto a section, or give it rules and matching teams join and leave on their own. A team shows once: where you dragged it, else in the first section that matches. Sections nest three levels deep.",
   deleteView: "Delete view",
   cancel: "Cancel",
   confirmDelete: "Delete",
   done: "Done",
+  close: "Close",
   footHint: "tab next field · esc close",
   colorTip: "Color · ← → to change",
   /** @param {string} color */
   colorLabel: (color) => `Color: ${color}`,
-  ruleAddLabel: "Add a rule to this section",
   ruleAddTip: "Add a rule: matching teams join on their own",
   deleteSection: "Delete section",
   opTip: "Switch between is and is not",

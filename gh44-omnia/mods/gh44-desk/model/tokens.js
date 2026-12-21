@@ -126,6 +126,8 @@ export const ROLES = {
   actionSolid: { from: "lavenderSolid" },
   actionSubtle: { from: "lavenderSubtle" },
   focus: { from: "lavender" },
+  // A focus ring at rest: the focus color at no alpha, so the box keeps its size (gh44-agents' NO_RING).
+  ringOff: { alpha: "lavender", amount: 0 },
   brand: { from: "clay" },
   working: { from: "sky" },
   workingSubtle: { from: "skySubtle" },

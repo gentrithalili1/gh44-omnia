@@ -12,8 +12,8 @@ import { NO_SEARCH } from "../model/search.js";
 /** @typedef {import("../model/search.js").SearchState} SearchState */
 
 // Where the funnel's picker opens, in window px of the scratch window (1280 × 820 at zoom 0.8889):
-// 4px under the funnel, left edges lined up (desk.js rulePicker at #filterBtn).
-const FILTER_SPOT = { x: 211, y: 66 };
+// 4px under the funnel, right edges lined up.
+const FILTER_SPOT = { right: 234, y: 97 };
 
 /** @param {SceneTools} tools @param {{ search?: SearchState, side?: string, isFocused?: boolean }} [opts] */
 const base = ({ run, writeStore }, { search = NO_SEARCH, side = "sections", isFocused = true } = {}) => {

@@ -664,15 +664,36 @@ export const getMenuSize = ({ items }) => {
   return { width, height };
 };
 
-// Where the menu opens: under a box, left edges lined up, 4px below (desk.js showMenu; a header's
-// button, or the keyboard's row for ⇧F10), or at the pointer for a right-click.
+// Where the menu opens: under a box, 4px below, left edges lined up (desk.js showMenu; the
+// keyboard's row for ⇧F10) or, with isEnd, right edges (the sidebar's funnel and view control, so
+// their menus stay in the sidebar), or at the pointer for a right-click.
 const MENU_GAP = 4;
-/** @param {{ box: { left: number, top: number, width: number, height: number } | null, pointer: { x: number, y: number } | null }} params */
-export const getMenuSpot = ({ box, pointer }) => {
+/** @typedef {{ x: number, y: number } | { right: number, y: number }} MenuSpot */
+/** @param {{ box: { left: number, top: number, width: number, height: number } | null, pointer: { x: number, y: number } | null, isEnd?: boolean }} params @returns {MenuSpot | null} */
+export const getMenuSpot = ({ box, pointer, isEnd = false }) => {
+  if (box && isEnd) return { right: Math.round(box.left + box.width), y: Math.round(box.top + box.height + MENU_GAP) };
   if (box) return { x: Math.max(0, Math.round(box.left)), y: Math.round(box.top + box.height + MENU_GAP) };
   if (pointer) return { x: Math.round(pointer.x), y: Math.round(pointer.y) };
   return null;
 };
+
+// A spot from an overlay's props or a queued action, or null.
+/** @param {any} spot @returns {MenuSpot | null} */
+export const readMenuSpot = (spot) => {
+  if (typeof spot?.y !== "number") return null;
+  if (typeof spot.right === "number") return { right: spot.right, y: spot.y };
+  return typeof spot.x === "number" ? { x: spot.x, y: spot.y } : null;
+};
+
+// The window point of a menu `width` window px wide.
+/** @param {{ spot: MenuSpot, width: number }} params @returns {{ x: number, y: number }} */
+export const getMenuPoint = ({ spot, width }) => ("right" in spot ? { x: Math.max(0, Math.round(spot.right - width)), y: spot.y } : spot);
+
+// The sidebar's two head menus: which one the open menu is (io/shared.js menuKey).
+/** @param {string | null} menuKey */
+export const isFilterMenu = (menuKey) => Boolean(menuKey?.startsWith("filter:"));
+/** @param {string | null} menuKey */
+export const isViewMenu = (menuKey) => Boolean(menuKey?.startsWith("lens:"));
 
 // ── Keyboard (desk.js: ↑↓ wrap over enabled items, Home and End jump) ──
 

@@ -11,29 +11,25 @@
 
 // px at zoom 1, from a row's left edge: gh44-omnia's tree grid (gh44-agents kids(), subRow()), the
 // same at every level. A chevron (a twisty, or a head's) starts `mark` into its box and its icon
-// `chevronSlot` further. A row with no chevron starts its icon half a slot in, centred over a
-// sibling's chevron and icon; an agent's sub agent starts its icon where a chevron would (gh44-omnia's
+// `chevronSlot` further. A row with no chevron keeps that slot free, so its icon lines up with its
+// siblings'; an agent's sub agent starts its icon where a chevron would (gh44-omnia's
 // subRow). A parent's children hang off a line from its icon's middle, their box starts `boxGap`
 // right of it, and every elbow ends `elbowGap` before the chevron's spot: the same width on every row.
 export const TREE_GRID = {
   mark: 4,
   chevronSlot: 12,
   slotIcon: 16,
-  plainIcon: 10,
   subIcon: 4,
-  // A row with no guide line (search, Pinned): its icon keeps desk.css .row's 20px.
-  flatIcon: 20,
   glyph: 14,
   headMark: 16,
   headMarkSize: 14,
-  sectionDot: 8,
   boxGap: 8,
   elbowGap: 5,
   // The middle of a row's first line (its icon's), from the row's top: 28px rows, 4px padding.
   midY: 14,
   // A parent's stub starts this far under its icon.
   stubGap: 2,
-  // Rows under a head with no mark (Pinned, Recently closed) keep the 18px indent.
+  // Rows under a head with no mark keep the 18px indent.
   indent: 18,
 };
 
@@ -43,16 +39,16 @@ export const TREE_GRID = {
  * inset: where the row's box starts. iconPad: where its icon sits in the box. rails: x of each
  * ancestor line running past it.
  * @typedef {{ inset: number, iconPad: number, rails: number[], elbow: TreeElbow | null, stub: TreeStub | null }} TreeGuide
- * hasTile: a stateGroup head with a mark (By status, Unsorted), so its rows hang on its line.
+ * hasTile: a stateGroup head with a mark (By status, Unsorted, Pinned), so its rows hang on its line.
  * @typedef {{ kind: string, depth: number, key: string, nest?: number, hasTwisty?: boolean, hasTile?: boolean }} GuideRow
  */
 
-const HEAD_KINDS = ["machine", "group", "stateGroup"];
+const HEAD_KINDS = ["machine", "group", "stateGroup", "viewSection"];
 // Rows whose children hang on its line: the ones with an icon or mark to drop it from. A closed
 // lead's closed agents hang off it as a live lead's do (round 9).
 const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent", "closed"];
 // A state group draws its line only with a mark to drop it from: By status's and Unsorted's square
-// (gh44-agents statusMark, sectionMark), not Pinned's bare head.
+// (gh44-agents statusMark, sectionMark), Pinned's pin.
 /** @param {GuideRow} r */
 const isGuideRow = (r) => (r.kind === "stateGroup" ? Boolean(r.hasTile) : GUIDE_KINDS.includes(r.kind));
 // Rows whose sub agents start their icon where a chevron would.
@@ -79,19 +75,14 @@ const levelOf = (r) => {
 
 // A row that starts with a chevron: a twisty, or a head's (its mark sits about where a slot row's icon does).
 /** @param {GuideRow} r */
-const hasChevron = (r) => Boolean(r.hasTwisty) || HEAD_KINDS.includes(r.kind) || r.kind === "viewSection";
+const hasChevron = (r) => Boolean(r.hasTwisty) || HEAD_KINDS.includes(r.kind);
 
 // The middle of a row's mark, from the row's left edge.
 /** @param {{ r: GuideRow, inset: number, iconPad: number }} params */
 const markMidOf = ({ r, inset, iconPad }) => {
   if (HEAD_KINDS.includes(r.kind)) return inset + TREE_GRID.headMark + TREE_GRID.headMarkSize / 2;
-  if (r.kind === "viewSection") return inset + TREE_GRID.headMark + TREE_GRID.sectionDot / 2;
   return inset + iconPad + TREE_GRID.glyph / 2;
 };
-
-// The mark's half height, for where a stub starts under it.
-/** @param {GuideRow} r */
-const markHalfOf = (r) => (r.kind === "viewSection" ? TREE_GRID.sectionDot / 2 : TREE_GRID.glyph / 2);
 
 // Each row with its tree guide. Rows of a search, or a flat list under a head with no mark, keep
 // the 18px indent and draw no lines.
@@ -129,12 +120,12 @@ export const withTreeGuides = (rows) => {
     chain[level] = i;
   });
   const isGuided = (/** @type {number} */ p) => p >= 0 && isGuideRow(rows[p]);
-  // Where a guided row's icon starts: after its own chevron, else half a slot in (a sub agent of an
-  // agent: at the chevron's spot). Per row, as gh44-omnia: a sibling's chevron never moves it.
+  // Where a guided row's icon starts: after the chevron's slot, its own chevron or not (a sub agent
+  // of an agent without one: at the chevron's spot). Per row, as gh44-omnia: a sibling's chevron never moves it.
   /** @param {{ r: GuideRow, p: number }} params */
   const iconPadOf = ({ r, p }) => {
     if (hasChevron(r)) return TREE_GRID.slotIcon;
-    return AGENT_KINDS.includes(rows[p].kind) ? TREE_GRID.subIcon : TREE_GRID.plainIcon;
+    return AGENT_KINDS.includes(rows[p].kind) ? TREE_GRID.subIcon : TREE_GRID.slotIcon;
   };
 
   /** @type {TreeGuide[]} */
@@ -147,14 +138,14 @@ export const withTreeGuides = (rows) => {
     const p = parentOf[i];
     if (level < 0) {
       open = [];
-      guides.push({ inset: 0, iconPad: TREE_GRID.flatIcon, rails: [], elbow: null, stub: null });
+      guides.push({ inset: 0, iconPad: TREE_GRID.slotIcon, rails: [], elbow: null, stub: null });
       return;
     }
     const isUnder = isGuided(p);
     const pg = isUnder ? guides[p] : null;
     const lineX = pg ? markMidOf({ r: rows[p], inset: pg.inset, iconPad: pg.iconPad }) : null;
     const inset = lineX !== null ? lineX + TREE_GRID.boxGap : r.depth * TREE_GRID.indent;
-    const iconPad = isUnder ? iconPadOf({ r, p }) : TREE_GRID.flatIcon;
+    const iconPad = isUnder ? iconPadOf({ r, p }) : TREE_GRID.slotIcon;
     open = open.slice(0, Math.max(level - 1, 0));
     const rails = open.filter((x) => typeof x === "number");
     const hasElbow = lineX !== null && r.kind !== "empty";
@@ -163,7 +154,7 @@ export const withTreeGuides = (rows) => {
     if (level > 0) open[level - 1] = hasElbow && hasNext[i] ? lineX : null;
     const next = rows[i + 1];
     const hasChild = Boolean(next) && isGuideRow(r) && levels[i + 1] === level + 1 && next.kind !== "empty";
-    const stub = hasChild ? { x: markMidOf({ r, inset, iconPad }), fromY: TREE_GRID.midY + markHalfOf(r) + TREE_GRID.stubGap } : null;
+    const stub = hasChild ? { x: markMidOf({ r, inset, iconPad }), fromY: TREE_GRID.midY + TREE_GRID.glyph / 2 + TREE_GRID.stubGap } : null;
     guides.push({ inset, iconPad, rails, elbow, stub });
   });
   return rows.map((r, i) => ({ ...r, guide: guides[i] }));

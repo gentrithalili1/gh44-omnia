@@ -24,11 +24,14 @@ import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
+import { PRIMARY_HOVER_OPACITY, PRIMARY_KBD_OPACITY } from "../ui/kit.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, fieldLines } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
+import { isAstronauts } from "../model/settings.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
 import { timeRender } from "../io/perf.js";
 import { TREE_GRID } from "../model/treeGuides.js";
+import { getHeadPad, getLabelGap, getEndPad, SIDE_COLUMNS } from "../model/sideGrid.js";
 import { getActiveTab } from "../model/tabs.js";
 import { getDemoSidebar } from "../model/demo.js";
 import { readWorld, readInput, isDemo } from "../io/live.js";
@@ -45,7 +48,7 @@ import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
-import { getMenuSpot, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
+import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
   getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar,
   TYPE_AHEAD_MS, TREE_COPY,
@@ -56,7 +59,7 @@ import { readSearchState, writeSearchState, clearSearch } from "../io/search.js"
 import { isSearching, getTextWords, SEARCH_COPY } from "../model/search.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
 import { readViewList, setRest, saveSearchAsView, keepQuickView, discardQuickView, finishViewName } from "../io/views.js";
-import { VIEW_COPY, QUICK_COPY, getQuickView } from "../model/views.js";
+import { QUICK_COPY, getQuickView } from "../model/views.js";
 import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
   settleLayer, dragHint, DRAG_DIM,
@@ -86,10 +89,13 @@ import {
  *   git: Record<string, import("../model/sidebar.js").SpaceGit>, closed: import("../model/sidebar.js").ClosedRow[], keyRow: string | null, sel: Set<string>, rows: SidebarRow[],
  *   held: import("./sidebarDrag.js").HeldDrag | null }} Ctx */
 
-// desk.css: rows start their glyph 20px in. Round 5 item 5: where a row starts and its tree lines
+// Round 5 item 5: where a row starts and its tree lines
 // come from model/treeGuides.js (row.guide). The twisty sits on the grid's chevron slot; its click
 // area pads it to 16px. On hover only its color steps up, as every other chevron (no fill).
-const ROW_PAD = { y: 4, lead: 20 };
+const ROW_PAD = { y: 4, lead: TREE_GRID.slotIcon };
+// The ring icons' art is centred on 9 of 16 units (room for the crown): a row lifts them to its
+// middle. A whole pixel, or the working arc shimmers as it turns (ui/crew.js).
+const RING_LIFT = 1;
 // A tree line's elbow: its rounded corner, and the line's width (gh44-omnia's).
 const ELBOW_RADIUS = 7;
 const LINE_W = 1.5;
@@ -100,14 +106,15 @@ const TWISTY = {
 const PORT_CHIP = { px: 5, py: 1 };
 // An agent row's space name on the right: at most this wide, so a long one never takes the title's room.
 const CHIP_MAX_W = 72;
-// desk.css .sp-dot (8px) on a section head, .g-rule .ico (12px) for its funnel.
-const SECTION_DOT = 8;
-const RULE_ICON = 12;
+// The view control: its longest name, and the room the Agents title keeps beside it.
+const VIEW_PICK_W = 160;
+const TITLE_MIN_W = 88;
 // desk.css .nv-drop .ico: 12px.
 const NV_ICON = 12;
 // The Agents section's head row (model/sidebar.js getSectionsTree).
 const AGENTS_KEY = "sec-agents";
 const MACHINE_KEY = "omnia.machine.names";
+const NEW_WORK = "New work";
 const COPY = {
   viewTip: "View  ⌥1 – ⌥9",
   /** @param {string} lens */
@@ -266,14 +273,22 @@ const treeLines = ({ ui, guide, padTop }) => {
   ];
 };
 
+// Where a row's content ends, from the sidebar's right edge.
+/** @param {Ui} ui */
+const rowEndOf = (ui) => ui.tokens.space.s4 + ui.tokens.space.s3;
+
 // Where a row's box starts: its tree guide's inset, else one indent a level.
 /** @param {{ ui: Ui, guide: import("../model/treeGuides.js").TreeGuide | undefined, depth: number }} params */
 const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size.indent;
 
+// A ring on its row's middle; a Pilot's art fills its box already.
+/** @param {any} mark */
+const lifted = (mark) => (isAstronauts(readStore("settings")) ? mark : mark.top(-RING_LIFT));
+
 // An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
 // its team's most urgent state (round 8, r.mark).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare });
+const agentGlyph = ({ ui, r }) => lifted(glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare }));
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens
@@ -306,7 +321,7 @@ const itemRow = ({ ctx, id, guide, depth, lead, name, tail = [], sub = null, isC
     .role("tree_item").aria_selected(isSel)
     .when(ctx.keyRow === id, (el) => el.aria_active_descendant())
     .child(v_flex().relative().w_full().min_h(tokens.size.rowH).justify_center().py(ROW_PAD.y).pl(guide?.iconPad ?? ROW_PAD.lead).pr(tokens.space.s3)
-      .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s4)
+      .child(h_flex().w_full().min_w(0).items_center().gap(tokens.space.s3)
         .child(div().flex_none().size(tokens.size.glyph).flex().items_center().justify_center().child(lead))
         .child(h_flex().flex_1().min_w(0).items_center().child(name))
         .when(tail.length > 0, (el) => el.child(h_flex().flex_none().items_center().gap(tokens.space.s3).children(tail))))
@@ -330,9 +345,9 @@ const subtleOn = ({ ui, id, isActive = false }) => (isActive ? ui.c.onActive : i
 // on the right. A right-click opens its menu (menuKey).
 /**
  * @param {{ ctx: Ctx, id: string, foldKey: string, isOpen: boolean, lead?: any, name: string, after?: any, count?: number | null, tail?: any,
- *   tone?: "text" | "muted" | "needs" | "blocked", textSize?: number, menuKey?: string | null, tooltip?: string | null }} params
+ *   tone?: "text" | "muted" | "needs" | "blocked", menuKey?: string | null, tooltip?: string | null }} params
  */
-const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", textSize, menuKey = null, tooltip = null }) => {
+const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, count = null, tail = null, tone = "text", menuKey = null, tooltip = null }) => {
   const { ui, fold } = ctx;
   const { tokens, c } = ui;
   const isHot = isHovered({ ui, id });
@@ -350,7 +365,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       // A mark sits right after the chevron's 12px slot (TREE_GRID.headMark), as gh44-omnia's header.
       chevron({ id: `${id}-chev`, ui, isOpen }).when(lead !== null, (el) => el.mr(-tokens.space.s3)),
       ...(lead ? [lead] : []),
-      div().min_w(0).truncate().text_size(textSize ?? tokens.type.base).text_color(color).child(name),
+      div().min_w(0).truncate().text_size(tokens.type.base).text_color(color).child(name),
       ...(after ? [after] : []),
       ...(shown !== null ? [badge({ ui, n: shown, color: isHot ? c.textMuted : c.textSubtle })] : []),
       div().flex_1(),
@@ -364,7 +379,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
 };
 
 /** @param {{ ui: Ui, state: string | null, id: string }} params */
-const urgentGlyph = ({ ui, state, id }) => (state ? glyph({ id, state, tokens: ui.tokens, motion: ui.motion, isLabelled: true }) : null);
+const urgentGlyph = ({ ui, state, id }) => (state ? lifted(glyph({ id, state, tokens: ui.tokens, motion: ui.motion, isLabelled: true })) : null);
 
 // A space's square in its colour with the white mark of the most urgent state under it (round 8,
 // gh44-omnia's space icon); the other-agents group a server.
@@ -582,7 +597,7 @@ const SEARCH_KEYS = [
 // 18px × on a chip with a 10px icon, a field of 64px at least.
 // desk.css .tree-empty: line-height 1.5.
 const HINT_LINE = 1.5;
-const SEARCH_BOX = { line: 20, padY: 3, closeW: 18, closeIcon: 10, inputMinW: 64 };
+const SEARCH_BOX = { border: 1, line: 20, padY: 3, closeW: 18, closeIcon: 10, inputMinW: 64 };
 const FILTER_MENU = "filter:pick";
 const LENS_MENU = "lens:";
 
@@ -684,12 +699,15 @@ const handleChip = ({ data, index, isRemove, cx }) => {
   cx.notify();
 };
 
+// Which menu is open (its menu key), or null: its button in the head stays lit.
+const readOpenMenu = () => (readStore("menuOverlay") ? /** @type {string | null} */ (readStore("menuKey")) : null);
+
 // The funnel (desk.js openFilter, rulePicker): the field, then its value, in a menu under it.
 /** @param {{ ctx: Ctx, cx: any }} params */
 const openFilterPicker = ({ ctx, cx }) => {
   cx.stop_propagation();
   ctx.data.tree.pointerMenuAt = Date.now();
-  openRowMenu({ menuKey: FILTER_MENU, spot: getMenuSpot({ box: ctx.data.search.filterBox, pointer: null }) });
+  openRowMenu({ menuKey: FILTER_MENU, spot: getMenuSpot({ box: ctx.data.search.filterBox, pointer: null, isEnd: true }) });
 };
 
 // ⌘K, the rail's search and a picked filter ask for the field (omnia.desk.searchAsk); the field
@@ -749,7 +767,7 @@ const chip = ({ ctx, rule, index, world }) => {
 };
 
 // The search field (desk.css .side-search): icon, chips, the field, ⌘K while idle, the funnel. It
-// grows a line when chips wrap; its border lights on hover and takes the focus line (A16, 120ms).
+// grows a line when chips wrap, and the funnel stays at the end of the first; its border lights on hover and takes the focus line (A16, 120ms).
 /** @param {{ ctx: Ctx, search: import("../model/search.js").SearchState, world: any }} params */
 const searchBox = ({ ctx, search, world }) => {
   const { ui, data } = ctx;
@@ -772,21 +790,27 @@ const searchBox = ({ ctx, search, world }) => {
       .child(Input.new(input).flex_1().min_w(0).text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle))
     : div().flex_1().min_w(SEARCH_BOX.inputMinW).truncate().text_size(tokens.type.sm).text_color(value ? c.text : c.textSubtle).child(value || SEARCH_COPY.placeholder);
   const isKbd = !isFocused && !hasTok && !value;
-  const filter = div().id("side-filter-box").flex_none().ml_auto()
+  // The funnel lights up while its menu is open or a filter is on.
+  const isLit = hasTok || isFilterMenu(readOpenMenu());
+  const line = tokens.size.ctlH - 2 * SEARCH_BOX.border;
+  const from = tokens.size.gutter + SEARCH_BOX.border;
+  const inLine = () => h_flex().flex_none().h(line).items_center();
+  const filter = div().id("side-filter-box").flex_none().rounded(tokens.radius.sm).when(isLit, (el) => el.bg(c.actionSubtle))
     .on_mouse_down("left", (/** @type {any} */ e) => {
       data.search.filterBox = boxOf(e);
     })
-    .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
+    .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", idleColor: isLit ? c.action : null, tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
       .accessibility_label(SEARCH_COPY.filterLabel));
   const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(c.hairline).cursor_text()
     .children(fieldLines({ id, ui, radius, isHover, isFocused }))
-    .child(h_flex().relative().w_full().min_h(tokens.size.ctlH - 2).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1)
-      .pl(tokens.space.s4).pr(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
-      .child(div().flex_none().mr(tokens.space.s2).flex().items_center().child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))
-      .children(search.tokens.map((rule, index) => chip({ ctx, rule, index, world })))
-      .child(field)
-      .when(isKbd, (el) => el.child(kbd({ ui, text: "⌘K" })))
-      .child(filter))
+    .child(h_flex().relative().w_full().items_start()
+      .pl(getHeadPad({ size: tokens.size.icon, from })).pr(getEndPad({ size: tokens.size.ctlHSm, from }))
+      .child(inLine().mr(getLabelGap({ size: tokens.size.icon })).child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))
+      .child(h_flex().flex_1().min_w(0).min_h(line).flex_wrap().items_center().gap_x(tokens.space.s2).gap_y(tokens.space.s1).when(hasTok, (el) => el.py(SEARCH_BOX.padY))
+        .children(search.tokens.map((rule, index) => chip({ ctx, rule, index, world })))
+        .child(field))
+      .when(isKbd, (el) => el.child(inLine().mr(tokens.space.s2).child(kbd({ ui, text: "⌘K" }))))
+      .child(inLine().child(filter)))
     .on_click(() => input?.focus());
   return trackHover(box, { ui, id });
 };
@@ -975,10 +999,14 @@ const treePadTop = ({ ctx }) => (ctx.rows[0]?.kind === "section" ? ctx.ui.tokens
 /** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
 const bodyPadTop = ({ pane, ui }) => (pane.head ? 0 : ui.tokens.space.s5);
 
-// A pane's scroll area's left padding: under a section head (Spaces, Agents, Terminals) its rows
-// sit a small step in from the head.
+// A pane's scroll area's left padding: a section's groups start their chevron on the fold column, a
+// step in from the section's head, and a search's rows line up with them. Merged has no section
+// heads, so its groups' chevrons take the heads' column.
 /** @param {{ pane: import("../model/sidebar.js").TreePane, ui: Ui }} params */
-const bodyPadLeft = ({ pane, ui }) => ui.tokens.space.s4 + (pane.head ? ui.tokens.space.s4 : 0);
+const bodyPadLeft = ({ pane, ui }) => {
+  const isMergedTree = !pane.head && pane.rows[0]?.kind !== "resultHead";
+  return (isMergedTree ? SIDE_COLUMNS.head : SIDE_COLUMNS.fold) - TREE_GRID.mark - ui.tokens.size.iconSm / 2;
+};
 
 // Show a row: scroll its pane to it (desk.js scrollIntoView nearest). A pane's scroll area's
 // children are its rows, one each, so the row's index there is the child's. A head does not scroll.
@@ -1182,10 +1210,10 @@ const drawRow = ({ ctx, r }) => {
       return null; // sections are drawn as wrappers (drawTree)
     case "machine":
       return groupHead({
-        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, tone: "muted", textSize: tokens.type.sm, menuKey: r.menuKey,
+        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, menuKey: r.menuKey,
         lead: icon({ name: r.icon, size: tokens.size.icon, color: c.textSubtle }),
         after: r.sub ? mono({ ui, text: r.sub, color: c.textSubtle }) : null,
-        tail: r.isOnline ? dot({ color: c.done, size: tokens.size.dotBadge }).id(`${r.key}-online`).tooltip("Connected") : null,
+        tail: r.isOnline ? dot({ color: c.done, size: tokens.size.dotBadge }).id(`${r.key}-online`).mr(getEndPad({ size: tokens.size.dotBadge, from: rowEndOf(ui) })).tooltip("Connected") : null,
       });
     case "space":
       return itemRow({
@@ -1221,28 +1249,23 @@ const drawRow = ({ ctx, r }) => {
           tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":
-      // desk.css .state-h: muted, Needs you and Blocked in their state's text color. By status and
-      // Unsorted wear a neutral square with their state's mark (gh44-agents statusMark, sectionMark);
-      // their rows hang off its middle (model/treeGuides.js).
+      // Needs you and Blocked in their state's text color. By status and Unsorted wear a neutral
+      // square with their state's mark (gh44-agents statusMark, sectionMark), Pinned a pin; their
+      // rows hang off its middle (model/treeGuides.js).
       return groupHead({
-        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
-        lead: r.family ? familyMark({ id: `${r.key}-tile`, kind: r.family, size: tokens.size.spaceTile, motion: ui.motion })
+        ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "text", menuKey: r.menuKey,
+        lead: r.icon ? icon({ name: r.icon, size: tokens.size.icon, color: c.textSubtle })
+          : r.family ? familyMark({ id: `${r.key}-tile`, kind: r.family, size: tokens.size.spaceTile, motion: ui.motion })
           : r.hasTile ? spaceMark({ id: `${r.key}-tile`, color: c.textSubtle, state: r.mark, size: tokens.size.spaceTile, motion: ui.motion }) : null,
-        tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
       });
-    // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): its color dot, the funnel
-    // when rules fill it, the count, the urgent state; ⋯ opens its menu (rules, Edit view…).
-    case "viewSection": {
-      const hue = getSpaceColors({ hue: r.hue, appearance: tokens.appearance }).color;
+    // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): a square in its color, as a
+    // space group's. What fills it is in its tooltip; a right-click opens its menu (rules, Edit view…).
+    case "viewSection":
       return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
         .child(groupHead({
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
-          lead: dot({ color: hue, size: SECTION_DOT }),
-          after: r.rules ? div().id(`${r.key}-rule`).flex_none().flex().items_center().accessibility_label(VIEW_COPY.fillsLabel(r.rules))
-            .child(icon({ name: "filter", size: RULE_ICON, color: c.textSubtle })) : null,
-          tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
+          lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }),
         }));
-    }
     // desk.css .rest-row: "n other teams" subtle, "Show" in the action color on the right.
     case "rest":
       return row({
@@ -1254,17 +1277,18 @@ const drawRow = ({ ctx, r }) => {
         ],
       });
     case "agent": {
+      // By leader: a folded lead's head counts the agents under it, as every folded group does.
+      const count = getShownCount({ count: r.count ?? null, isOpen: r.isOpen });
       const isSel = ctx.sel.has(r.id);
       const isBright = r.isCurrent || r.isOnDesk || isSel;
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
         .when(r.isUnseen && isUnseenDotsOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)))
-        // By leader: a lead's head counts the agents under it (gh44-agents leadHeader).
-        .when(r.count !== undefined, (el) => el.child(div().flex_none().ml(tokens.space.s3)
-          .child(badge({ ui, n: r.count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
+        .when(count !== null, (el) => el.child(div().flex_none().ml(tokens.space.s3)
+          .child(badge({ ui, n: count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
       const sub = r.sub
-        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s4).items_center().gap(tokens.space.s3)
+        ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s3).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
@@ -1302,12 +1326,12 @@ const drawRow = ({ ctx, r }) => {
       const restoreId = `${r.key}-restore`;
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, menuKey: r.menuKey,
-        lead: crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion }),
+        lead: lifted(crewMark({ id: `${r.key}-icon`, state: "closed", size: tokens.size.glyph, motion: ui.motion })),
         name: div().min_w(0).truncate().text_size(tokens.type.sm).font_weight(r.isLead ? 600 : 400).text_color(color).child(r.name),
         tail: [
           mono({ ui, text: r.ago, color }),
           // A glyph-tall box, so the 24px button keeps the row at its 28px.
-          div().flex_none().h(tokens.size.glyph).flex().items_center().child(iconButton({
+          div().flex_none().h(tokens.size.glyph).flex().items_center().mr(getEndPad({ size: tokens.size.ctlHSm, from: rowEndOf(ui) })).child(iconButton({
             id: restoreId, ui, iconName: "restore", size: "sm", ariaLabel: COPY.restore(r.name),
             tooltip: r.count > 1 ? COPY.restoreTeam(r.count) : COPY.restoreOne,
             onClick: (cx) => reopen({ ctx, id: r.id, name: r.name, cx }),
@@ -1329,7 +1353,7 @@ const drawRow = ({ ctx, r }) => {
     }
     // Search (desk.css .res-h): "n agents match", and Save as view on the right in Sections (slice 2.10).
     case "resultHead":
-      return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(tokens.space.s2).items_center().gap(tokens.space.s3)
+      return h_flex().w_full().min_h(tokens.size.rowH).mb(tokens.space.s2).pl(ROW_PAD.lead).items_center().gap(tokens.space.s3)
         .text_size(tokens.type.sm).text_color(c.textMuted).child(div().flex_1().min_w(0).truncate().child(r.text))
         .when(r.hasSave, (el) => el.child(button({
           id: "save-filter", ui, label: SEARCH_COPY.saveAsView, iconName: "views", size: "sm", tooltip: SEARCH_COPY.saveTip,
@@ -1344,13 +1368,13 @@ const drawRow = ({ ctx, r }) => {
       return quickBar({ ui, r });
     // Search's Agents and Terminals heads (desk.js treeSearch: a .grp-h.state-h that is no button).
     case "resultGroup":
-      return h_flex().w_full().h(tokens.size.rowH).pl(tokens.space.s2).pr(tokens.space.s3).items_center().gap(tokens.space.s3)
+      return h_flex().w_full().h(tokens.size.rowH).pl(ROW_PAD.lead).pr(tokens.space.s3).items_center().gap(tokens.space.s3)
         .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.textMuted).child(r.name))
         .child(div().flex_1())
         .when(r.count !== null, (el) => el.child(mono({ ui, text: String(r.count), color: c.textSubtle })));
     case "start":
       return row({
-        id: r.key, ui, indent: tokens.space.s4, gap: tokens.space.s4, isFocused: ctx.keyRow === r.key,
+        id: r.key, ui, indent: ROW_PAD.lead, isFocused: ctx.keyRow === r.key,
         onClick: (cx) => activateRow({ ctx, r, cx }),
         children: [
           icon({ name: "plus", size: tokens.size.icon, color: c.action }),
@@ -1362,7 +1386,37 @@ const drawRow = ({ ctx, r }) => {
   }
 };
 
-// A section head (desk.css .sec-h): chevron, the title, "· By space", the view menu on Agents.
+// The Agents head's one view control: the view's name and a chevron, its menu under it (slice 2.8,
+// desk.js openMenu). It stays lit while that menu is open.
+/** @param {{ ctx: Ctx, name: string }} params */
+const viewPicker = ({ ctx, name }) => {
+  const { ui, data } = ctx;
+  const { tokens, c } = ui;
+  const id = "view-menu";
+  const radius = tokens.radius.sm;
+  const isOpen = isViewMenu(readOpenMenu());
+  const isHover = isHovered({ ui, id });
+  const color = isOpen || isHover ? c.text : c.textMuted;
+  return trackHover(div().id(id).relative().flex_initial().min_w(0).max_w(VIEW_PICK_W).h(tokens.size.ctlHSm).rounded(radius).cursor_pointer()
+    .role("button").accessibility_label(COPY.viewLabel(name)).tooltip(COPY.viewTip)
+    .child(hoverLayer({ id: `${id}-on`, ui, isOn: isOpen, color: c.selected, radius }))
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover && !isOpen, color: c.hover, radius }))
+    .child(h_flex().relative().h_full().min_w(0).items_center().gap(tokens.space.s2).pl(tokens.space.s4)
+      .pr(getEndPad({ size: tokens.size.iconSm, from: tokens.size.gutter }))
+      .child(div().min_w(0).truncate().text_size(tokens.type.sm).text_color(color).child(name))
+      .child(icon({ name: "down", size: tokens.size.iconSm, color })))
+    .on_mouse_down("left", (/** @type {any} */ e) => {
+      data.viewBox = boxOf(e);
+    })
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      cx.stop_propagation();
+      data.tree.pointerMenuAt = Date.now();
+      openRowMenu({ menuKey: LENS_MENU, spot: getMenuSpot({ box: data.viewBox, pointer: null, isEnd: true }) });
+    }), { ui, id });
+};
+
+// A section head (desk.css .sec-h): chevron, the title, and on Agents the view control. While a new
+// view is named, or an agent is dragged, the name field or the New view pill takes the control's place.
 /** @param {{ ctx: Ctx, r: import("../model/sidebar.js").SectionRow }} params */
 const sectionHead = ({ ctx, r }) => {
   const { ui, fold } = ctx;
@@ -1373,8 +1427,8 @@ const sectionHead = ({ ctx, r }) => {
   const isLit = isNewViewDrop && isDropLit({ held: ctx.held, key: r.key });
   return h_flex().w_full().relative().items_center().gap(tokens.space.s2)
     .when(isNewViewDrop, (el) => el.children(dropLayers({ ui, id: r.key, isLit, radius: tokens.radius.sm })))
-    .child(div().when(!isNaming, (el) => el.flex_1()).when(isNaming, (el) => el.flex_none()).min_w(0).child(row({
-      id: r.key, ui, indent: tokens.space.s2, gap: tokens.space.s3, isFocused: ctx.keyRow === r.key,
+    .child(div().when(!isNaming, (el) => el.flex_1()).when(isNaming, (el) => el.flex_none()).min_w(r.hasViewMenu ? TITLE_MIN_W : 0).child(row({
+      id: r.key, ui, indent: getHeadPad({ size: tokens.size.iconSm, from: tokens.size.gutter }), gap: getLabelGap({ size: tokens.size.iconSm }), isFocused: ctx.keyRow === r.key,
       onClick: () => {
         holdTree({ ctx, key: r.key });
         toggleFold({ fold, key: r.foldKey });
@@ -1382,25 +1436,11 @@ const sectionHead = ({ ctx, r }) => {
       children: [
         chevron({ id: `${r.key}-chev`, ui, isOpen: r.isOpen }),
         div().text_size(tokens.type.base).font_weight(600).text_color(c.text).child(r.title),
-        ...(isNaming ? [div().flex_none().text_size(tokens.type.base).text_color(c.textSubtle).child("·")] : []),
-        ...(r.sub && !isNaming ? [div().min_w(0).truncate().text_size(tokens.type.base).text_color(subtleOn({ ui, id: r.key })).child(`· ${r.sub}`)] : []),
       ],
     })))
     .when(isNaming, (el) => el.child(viewNameField({ ctx })))
     .when(isNewViewDrop, (el) => el.child(newViewPill({ ui, isLit })))
-    // Slice 2.8: the view menu (desk.js openMenu), under its button.
-    .when(r.hasViewMenu, (el) => el.child(div().id("view-menu-box").flex_none()
-      .on_mouse_down("left", (/** @type {any} */ e) => {
-        ctx.data.viewBox = boxOf(e);
-      })
-      .child(iconButton({
-        id: "view-menu", ui, iconName: "lines", size: "sm", tooltip: COPY.viewTip,
-        onClick: (cx) => {
-          cx.stop_propagation();
-          ctx.data.tree.pointerMenuAt = Date.now();
-          openRowMenu({ menuKey: LENS_MENU, spot: getMenuSpot({ box: ctx.data.viewBox, pointer: null }) });
-        },
-      }).accessibility_label(COPY.viewLabel(r.sub ?? "")))));
+    .when(r.hasViewMenu && !isNaming && !isNewViewDrop, (el) => el.child(viewPicker({ ctx, name: r.sub ?? "" })));
 };
 
 // A cell's measured height: kept, and a change of a pixel or more draws the tree again, so the
@@ -1427,7 +1467,7 @@ const drawTree = ({ ctx, rows }) => {
     const next = rows[i + 1];
     const isSectionEnd = isSections && (!next || next.kind === "section");
     const prev = rows[i - 1];
-    const isGroupStart = (r.kind === "group" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
+    const isGroupStart = (r.kind === "group" || r.kind === "stateGroup" || r.kind === "machine" || r.kind === "viewSection") && Boolean(prev) && prev.kind !== "section";
     const drawn = r.kind === "section" ? sectionHead({ ctx, r }) : drawRow({ ctx, r });
     const padTop = isGroupStart ? tokens.space.s1 : 0;
     const cell = div().id(`cell-${r.key}`).relative().w_full().flex_none()
@@ -1597,6 +1637,24 @@ class TreeBox extends View {
   }
 }
 
+// New work, the sidebar's primary action: a solid bar in the theme's primary button colors.
+/** @param {{ ui: Ui }} params */
+const newWorkButton = ({ ui }) => {
+  const { tokens, c } = ui;
+  const id = "side-new";
+  const radius = tokens.radius.md;
+  const size = tokens.size.iconLg;
+  const isHover = isHovered({ ui, id });
+  return trackHover(div().id(id).relative().flex_none().w_full().h(tokens.size.ctlH).rounded(radius).bg(c.actionSolid).cursor_pointer()
+    .role("button").accessibility_label(NEW_WORK)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0))
+    .child(h_flex().relative().size_full().items_center().gap(getLabelGap({ size })).pl(getHeadPad({ size, from: tokens.size.gutter })).pr(tokens.space.s3)
+      .child(icon({ name: "plus", size, color: c.onSolid }))
+      .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.onSolid).child(NEW_WORK))
+      .child(kbd({ ui, text: "⌘⇧N", color: c.onSolid }).opacity(PRIMARY_KBD_OPACITY)))
+    .on_click(() => openNewWork()), { ui, id });
+};
+
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1662,7 +1720,7 @@ export const render = ({ view, ui }) => {
     const key = getTreeBoxKey({
       rows, fold, selIds: sel.ids, keyRow: ctx.keyRow, isKeyOn, hovered: ui.pointer.hovered ?? null, held, settle: drag.settle, ports: extras.ports,
       icons: /** @type {any} */ (readStore("settings"))?.icons ?? null, namingView: readStore("namingView"), viewNameId: data.viewName.id,
-      renameId: data.rename.id, hoverDemo, look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`,
+      renameId: data.rename.id, hoverDemo, isViewMenuOpen: isViewMenu(readOpenMenu()), look: `${c.chrome}|${c.text}|${ui.motion.isReduced}`,
     });
     if (key !== box.key) {
       box.key = key;
@@ -1674,16 +1732,12 @@ export const render = ({ view, ui }) => {
   }
   // After an expand the sidebar's content fades in (slice 2.4, A8 fallback).
   return sideSlide(v_flex().id("sidebar").size_full().bg(c.chrome).overflow_hidden()
-    .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s2)
+    .child(v_flex().id("side-top").flex_none().px(gutter).pt(tokens.space.s2).gap(tokens.space.s3)
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
       })
-      .child(searchBox({ ctx, search, world }))
-      .child(row({ id: "side-new", ui, height: tokens.size.ctlH, indent: tokens.space.s4, gap: tokens.space.s4, onClick: () => openNewWork(), children: [
-        icon({ name: "plus", size: tokens.size.icon, color: c.action }),
-        div().flex_1().text_size(tokens.type.sm).font_weight(500).text_color(c.text).child("New work"),
-        kbd({ ui, text: "⌘⇧N", color: subtleOn({ ui, id: "side-new" }) }),
-      ] })))
+      .child(newWorkButton({ ui }))
+      .child(searchBox({ ctx, search, world })))
     .child(treeEl)
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, count: sel.ids.length, side, data });

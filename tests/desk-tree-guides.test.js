@@ -52,14 +52,13 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
   assert.deepEqual(kids.map((g) => g.elbow.isLast), [false, false, false, true]);
   // The space's last item ends its line.
   assert.equal(byKey(rows, "term-t80").guide.elbow.isLast, true);
-  // A lone agent beside a lead: its icon half a slot in, centred over the lead's twisty and icon;
-  // its elbow as long as the lead's.
+  // A lone agent beside a lead: its icon under the lead's, its elbow as long as the lead's.
   const lone = byKey(rows, "ag-t46").guide;
-  assert.equal(lone.iconPad, TREE_GRID.plainIcon);
+  assert.equal(lone.iconPad, TREE_GRID.slotIcon);
   assert.equal(lone.elbow.toX - lone.elbow.x, lead.elbow.toX - lead.elbow.x);
   // Folding gh44-omnia does not move gh44-brain's rows.
   const brain = byKey(rows, "ag-t61").guide;
-  assert.equal(brain.iconPad, TREE_GRID.plainIcon);
+  assert.equal(brain.iconPad, TREE_GRID.slotIcon);
   const folded = tree({ fold: { ...getStoreDefault("fold"), [FOLD.mergedSpace("omnia")]: true } });
   assert.deepEqual(byKey(folded, "ag-t61").guide, brain);
   assert.equal(byKey(rows, "sp-omnia").guide.stub.x, headMid);
@@ -106,7 +105,7 @@ test("nested: a child with children carries a twisty and a crown, its children h
   assert.equal(byKey(folded, "ag-t43").guide.stub, null);
 });
 
-test("sections: machine > space > worktree all on lines; flat lists keep the 18px indent and draw none", () => {
+test("sections: machine > space > worktree all on lines", () => {
   const rows = tree({ side: SIDE.sections, fold: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
   const space = byKey(rows, "sp-omnia").guide;
   assert.equal(space.elbow.x, headMid);
@@ -115,12 +114,6 @@ test("sections: machine > space > worktree all on lines; flat lists keep the 18p
   const spaceMid = space.inset + space.iconPad + TREE_GRID.glyph / 2;
   for (const w of wts) assert.equal(w.guide.elbow.x, spaceMid);
   assert.equal(wts.at(-1).guide.elbow.isLast, true);
-  // Pinned: flat rows under a head with no mark.
-  const pinned = tree({ side: SIDE.sections, lens: LENS.status }).filter((x) => x.kind === "agent" && x.key.startsWith("pin-"));
-  for (const r of pinned) {
-    assert.equal(r.guide.elbow, null);
-    assert.equal(r.guide.inset, r.depth * TREE_GRID.indent);
-  }
 });
 
 test("By status: each group's head wears its status's square, its teams hang off it, a lead's team off the lead (gh44-agents)", () => {
@@ -138,7 +131,7 @@ test("By status: each group's head wears its status's square, its teams hang off
     for (const k of tops) {
       assert.equal(k.guide.elbow?.x, headMid);
       assert.equal(k.guide.inset, headMid + TREE_GRID.boxGap);
-      assert.equal(k.guide.iconPad, k.hasTwisty ? TREE_GRID.slotIcon : TREE_GRID.plainIcon);
+      assert.equal(k.guide.iconPad, TREE_GRID.slotIcon);
     }
     assert.equal(tops.at(-1).guide.elbow.isLast, true);
   }
@@ -166,7 +159,7 @@ test("By leader: a lead's team hangs off its icon, the lone agents off No lead's
   assert.ok(lone.length > 1);
   for (const r of lone) {
     assert.equal(r.guide.elbow.x, headMid);
-    assert.equal(r.guide.iconPad, TREE_GRID.plainIcon);
+    assert.equal(r.guide.iconPad, TREE_GRID.slotIcon);
   }
   assert.equal(lone.at(-1).guide.elbow.isLast, true);
 });

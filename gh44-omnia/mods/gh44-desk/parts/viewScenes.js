@@ -12,9 +12,9 @@ import { openViewEditor, closeViewEditor } from "../io/views.js";
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
 // Where the menus open, in window px of the scratch window (1280 × 820 at zoom 0.8889): under the
-// Agents header's view button, right edges lined up (desk.js openMenu at #viewBtn), and under
+// Agents header's view control, right edges lined up, and under
 // Omnia v2's ⋯ in This week.
-const LENS_SPOT = { x: 210, y: 166 };
+const LENS_SPOT = { right: 235, y: 167 };
 const SECTION_SPOT = { x: 205, y: 194 };
 
 /** @param {SceneTools} tools @param {{ lens?: string, member?: Record<string, Record<string, string>> }} [opts] */

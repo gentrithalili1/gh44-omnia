@@ -4,10 +4,10 @@
 // gh44-desk.rowAct; the tab row (always shown) runs the queue with its own cx (06 change 60).
 // Demo mode never reaches Herdr: its renames, pins, stops and closes live in omnia.desk.menuDemo
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
-import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking } from "herdr";
+import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking, settings } from "herdr";
 import {
   getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getCheckoutMenu, parseCheckoutMenuValue, getWorktreeMenu, parseWorktreeMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
-  getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
+  getMenuPoint, readMenuSpot, getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
 import { getDeskTerminals, FOLD, SIDE } from "../model/sidebar.js";
@@ -232,7 +232,7 @@ export const splitFocused = ({ direction }) => {
 /**
  * Open a menu as a popup overlay (frame none: parts/menu.js draws the panel), at the pointer of a
  * right-click or under a box (a header's button, the keyboard's row). A second menu replaces the first.
- * @param {{ menuKey: string, spot: { x: number, y: number } | null, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null,
+ * @param {{ menuKey: string, spot: import("../model/menus.js").MenuSpot | null, ports?: number[], facts?: import("../model/menus.js").SpaceFacts | null,
  *   closed?: import("../model/sidebar.js").ClosedRow | null }} params
  */
 export const openRowMenu = ({ menuKey, spot, ports = [], facts = null, closed = null }) => {
@@ -241,8 +241,10 @@ export const openRowMenu = ({ menuKey, spot, ports = [], facts = null, closed = 
   if (items.length === 0) return;
   closeRowMenu();
   const size = getMenuSize({ items });
+  const zoom = Number(settings()?.zoom ?? 1) || 1;
   // spot rides along so a picker's second step opens where the first was (slice 2.7).
-  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ?? "pointer", props: { part: "menu", menuKey, ports, facts, closed, spot } });
+  const id = openOverlay({ mod: "gh44-desk", kind: "popup", frame: "none", ...size, at: spot ? getMenuPoint({ spot, width: size.width * zoom }) : "pointer", props: { part: "menu", menuKey, ports, facts, closed, spot } });
+  writeStore({ name: "menuKey", value: menuKey });
   writeStore({ name: "menuOverlay", value: id });
 };
 
@@ -409,7 +411,7 @@ const runRowAction = async ({ action, cx }) => {
     case "ruleField":
       openRowMenu({
         menuKey: typeof action.menuKey === "string" ? action.menuKey : `filter:${String(action.field)}`,
-        spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null),
+        spot: readMenuSpot(action.spot),
       });
       return;
     // Slice 2.8: custom views (io/views.js).
@@ -421,10 +423,10 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "filterView":
       startFilterView();
-      openRowMenu({ menuKey: "filter:pick", spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      openRowMenu({ menuKey: "filter:pick", spot: readMenuSpot(action.spot) });
       return;
     case "sectionRulePick":
-      openRowMenu({ menuKey: `secrule:${String(action.viewId)}/${String(action.sectionId)}`, spot: /** @type {{ x: number, y: number } | null} */ (action.spot ?? null) });
+      openRowMenu({ menuKey: `secrule:${String(action.viewId)}/${String(action.sectionId)}`, spot: readMenuSpot(action.spot) });
       return;
     case "addSectionRule": {
       const [rule] = readRules([action.rule]);

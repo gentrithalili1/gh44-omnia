@@ -36,7 +36,7 @@ const keyOf = (over = {}) => {
   const rows = over.rows ?? rowsOf();
   return getTreeBoxKey({
     rows, fold: getStoreDefault("fold"), selIds: [], keyRow: null, isKeyOn: false, hovered: null, held: null, settle: null,
-    ports: getDemoSidebar().ports, icons: null, namingView: null, viewNameId: null, renameId: null, hoverDemo: null, look: LOOK, ...over,
+    ports: getDemoSidebar().ports, icons: null, namingView: null, viewNameId: null, renameId: null, hoverDemo: null, isViewMenuOpen: false, look: LOOK, ...over,
   });
 };
 
@@ -53,6 +53,10 @@ test("no redraw: a terminal's output and a store write the tree does not read le
 test("redraw: an agent's status change", () => {
   const done = rowsOf({ edit: (input) => ({ ...input, terminals: input.terminals.map((t) => (t.address === "t44" ? { ...t, status: "done" } : t)) }) });
   assert.notEqual(keyOf({ rows: done }), keyOf());
+});
+
+test("redraw: the view control's menu opens or closes", () => {
+  assert.notEqual(keyOf({ isViewMenuOpen: true }), keyOf());
 });
 
 test("redraw: both views, a fold and the tree lines they move", () => {

@@ -74,7 +74,6 @@ export const VIEW_COPY = {
   /** @param {{ name: string, said: string }} p */
   fillsItself: ({ name, said }) => `${name} fills itself: ${said}`,
   /** @param {string} said */
-  fillsLabel: (said) => `Fills itself: ${said}`,
   /** @param {string} name */
   fillHead: (name) => `Fill ${name || "this section"} with agents where`,
   quickView: " · quick view",

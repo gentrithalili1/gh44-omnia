@@ -125,12 +125,14 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
  *   isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
  * hasTile: a By status group or Unsorted, its head a neutral square with mark's state and its rows
- * on tree lines (gh44-agents statusMark, sectionMark); Pinned has none. viewId: Unsorted's view.
+ * on tree lines (gh44-agents statusMark, sectionMark). viewId: Unsorted's view.
+ * icon: its mark is that icon in place of the square (Pinned's pin).
  * family: its mark is that gh44-agents family icon in place of the square (By leader's No lead).
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean,
- *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null, hasTile: boolean, mark: string | null, viewId?: string, family?: "nolead" }} StateGroupRow
- * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
- *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
+ *   tone: "needs" | "blocked" | null, menuKey: string | null, hasTile: boolean, mark: string | null, viewId?: string, family?: "nolead", icon?: "pin" }} StateGroupRow
+ * mark, isBare: a view section's square, as a space group's.
+ * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string,
+ *   count: number, mark: string | null, isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
  * mark: the state its icon shows: folded, its team's most urgent (itself and everyone under it); else its own.
  * isBare: folded with the whole team idle, its icon without a status ring.
@@ -578,7 +580,7 @@ const leaderRows = ({ world, fold, tab, unseen }) => {
   return [...rows, head, ...(isOpen ? lone.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: "ld" })) : [])];
 };
 
-// Pinned (desk.js pinnedGroup): flat rows with the lead in the tooltip; a space chip only where the
+// Pinned (desk.js pinnedGroup): its rows on one line under the pin, the lead in the tooltip; a space chip only where the
 // tree does not already sit under the space (hasChip off in Merged).
 /**
  * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null, hasChip: boolean }} params
@@ -590,7 +592,7 @@ const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
   /** @type {SidebarRow} */
   const head = {
     kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
-    tone: null, menuKey: null, hasTile: false, mark: null,
+    tone: null, menuKey: null, hasTile: true, mark: null, icon: "pin",
   };
   if (fold[FOLD.pinned]) return [head];
   return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, hasChip, keyPrefix: "pin" }))];
@@ -704,8 +706,9 @@ export const getLensName = (lens, views = []) => {
   return view ? getViewName(view) : SIDEBAR_COPY.bySpace;
 };
 
-// A custom view's tree (desk.js treeView): its sections nested three deep, each with its color dot,
-// the funnel when rules fill it ("… fills itself: …"), its agents' count and urgent state, its
+// A custom view's tree (desk.js treeView): its sections nested three deep, each with a square in
+// its color holding the most urgent state, its agents' count and, when rules fill it, a tooltip
+// ("… fills itself: …"), its
 // teams (a space chip on each lead) then its subsections, or an empty hint. Teams in no section
 // follow in Unsorted, or, when the view hides them, as one "n other teams · Show" row. A quick
 // view of one section (2.10) shows its teams without a head.
@@ -738,10 +741,12 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
     const foldKey = `sc:${sec.id}`;
     const isOpen = !fold[foldKey];
     const name = sec.name || VIEW_COPY.untitled;
+    const state = getTeamState({ members });
+    const isBare = !isOpen && state === "idle";
     /** @type {SidebarRow} */
     const head = {
-      kind: "viewSection", key: `sc-${sec.id}`, depth, viewId: view.id, sectionId: sec.id, name, hue: sec.color, rules: said,
-      count: members.length, urgent: getUrgentState({ members, isOpen, unseen }), foldKey, isOpen,
+      kind: "viewSection", key: `sc-${sec.id}`, depth, viewId: view.id, sectionId: sec.id, name, hue: sec.color,
+      count: members.length, mark: isBare ? null : state, isBare, foldKey, isOpen,
       tooltip: said ? VIEW_COPY.fillsItself({ name, said }) : null, menuKey: `section:${view.id}/${sec.id}`,
     };
     if (!isOpen) return [head];
@@ -766,7 +771,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
   /** @type {SidebarRow} */
   const head = {
     kind: "stateGroup", key: `sc-unsorted-${view.id}`, depth: 0, name: VIEW_COPY.unsorted, count: loose.length, foldKey, isOpen,
-    tone: null, menuKey: `unsorted:${view.id}`, urgent: getUrgentState({ members: all, isOpen, unseen }),
+    tone: null, menuKey: `unsorted:${view.id}`,
     hasTile: true, mark: getTeamState({ members: all }), viewId: view.id,
   };
   return [...rows, head, ...(isOpen ? teams(loose, 1) : [])];
@@ -1086,19 +1091,19 @@ export const withSideWish = ({ layout, isCollapsed, sidebarPx = null }) => {
 // tree draws: the rows (tree lines, nesting, states, counts, search runs, the closed list and ports
 // live in them), the folds, the selection, the keyboard's row, the hovered id, a held drag and its
 // place, the settle mark after a drop, the crown setting, the fields being named or renamed, a
-// scene's hover and the look. Hover, keys and drags change it from the tree's own handlers, so the
+// scene's hover, the view control's open menu and the look. Hover, keys and drags change it from the tree's own handlers, so the
 // tree redraws whichever view a handler's notify reaches. Pure.
 /**
  * @param {{ rows: unknown[], fold: unknown, selIds: string[], keyRow: string | null, isKeyOn: boolean, hovered: string | null,
  *   held: { id: string, x: number, y: number, width: number, at?: { key?: string, drop?: { isOk?: boolean } } | null } | null,
  *   settle: unknown, ports: unknown, icons: unknown, namingView: unknown, viewNameId: string | null, renameId: string | null,
- *   hoverDemo: unknown, look: string }} params
+ *   hoverDemo: unknown, isViewMenuOpen: boolean, look: string }} params
  * @returns {string}
  */
-export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look }) => JSON.stringify([
+export const getTreeBoxKey = ({ rows, fold, selIds, keyRow, isKeyOn, hovered, held, settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look }) => JSON.stringify([
   rows, fold, selIds, keyRow, isKeyOn, hovered,
   held ? [held.id, held.x, held.y, held.width, held.at?.key ?? null, held.at?.drop?.isOk ?? null] : null,
-  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, look,
+  settle, ports, icons, namingView, viewNameId, renameId, hoverDemo, isViewMenuOpen, look,
 ]);
 
 // The one pane of Merged and a search (getTreePanes).

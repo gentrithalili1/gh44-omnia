@@ -95,7 +95,7 @@ test("view tree: the comp's This week, sections nested, rules, counts, Unsorted"
   const heads = rows.filter((r) => r.kind === "viewSection").map((r) => [r.name, r.depth, r.count]);
   assert.deepEqual(heads.map((h) => h.slice(0, 2)), [["Omnia v2", 0], ["Reviews", 1], ["Theme", 0], ["Chores", 0]]);
   const theme = rows.find((r) => r.kind === "viewSection" && r.sectionId === "s-theme");
-  assert.ok(theme && theme.kind === "viewSection" && theme.rules && theme.tooltip?.startsWith("Theme fills itself: "));
+  assert.ok(theme && theme.kind === "viewSection" && theme.tooltip?.startsWith("Theme fills itself: "));
   const unsorted = rows.find((r) => r.kind === "stateGroup" && r.name === "Unsorted");
   assert.ok(unsorted && unsorted.kind === "stateGroup");
   const tops = world.members.filter((m) => m.root === m.id).length;

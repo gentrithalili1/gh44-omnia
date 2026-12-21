@@ -11,6 +11,7 @@ import { seg, iconButton } from "../ui/kit.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { toggleSidebar } from "../io/side.js";
 import { SIDE, getCollapseCopy } from "../model/sidebar.js";
+import { getEndPad } from "../model/sideGrid.js";
 import { sideSlide } from "./sideSlide.js";
 
 // Copy from comps/b/desk.js buildSide, verbatim.
@@ -26,7 +27,7 @@ export const render = ({ view, ui }) => {
   const isRail = props()?.variant === "rail";
   const isCollapsed = readStore("collapsed") === true;
   const collapse = getCollapseCopy(isCollapsed);
-  return sideSlide(h_flex().id("sidehead").size_full().items_center().gap(tokens.space.s3).bg(c.chrome).pr(tokens.space.s4)
+  return sideSlide(h_flex().id("sidehead").size_full().items_center().gap(tokens.space.s3).bg(c.chrome).pr(getEndPad({ size: tokens.size.ctlH, from: 0 }))
     .child(div().flex_none().w(tokens.size.trafficW))
     .when(!isRail, (el) => el
       .child(h_flex().items_center().gap(tokens.space.s3).whitespace_nowrap()

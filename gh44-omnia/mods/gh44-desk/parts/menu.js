@@ -9,7 +9,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
-import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS, MENU_SIZE } from "../model/menus.js";
+import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS, MENU_SIZE, readMenuSpot } from "../model/menus.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
@@ -23,7 +23,7 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 /** @typedef {import("../model/menus.js").MenuEntry} MenuEntry */
 /** @typedef {import("../model/menus.js").MenuItem} MenuItem */
 /** @typedef {{ handle: any, index: number, overlay: string | null, menuKey: string, ports: number[], facts: import("../model/menus.js").SpaceFacts | null,
- *   closed: import("../model/sidebar.js").ClosedRow | null, spot: { x: number, y: number } | null,
+ *   closed: import("../model/sidebar.js").ClosedRow | null, spot: import("../model/menus.js").MenuSpot | null,
  *   stages: Record<string, "from" | "to"> }} MenuState */
 
 const STAGE_KEY = "panel";
@@ -67,7 +67,7 @@ export const init = ({ view, cx }) => {
   const ports = Array.isArray(p.ports) ? p.ports.filter((x) => typeof x === "number") : [];
   const facts = p.facts && typeof p.facts === "object" ? { isRepo: p.facts.isRepo === true, isLinked: p.facts.isLinked === true } : null;
   const closed = p.closed && typeof p.closed === "object" && typeof p.closed.id === "string" ? p.closed : null;
-  const spot = p.spot && typeof p.spot.x === "number" && typeof p.spot.y === "number" ? { x: p.spot.x, y: p.spot.y } : null;
+  const spot = readMenuSpot(p.spot);
   /** @type {MenuState} */
   const menu = {
     handle: cx.focus_handle(), index: getFirstIndex({ items: readMenuItems({ menuKey, ports, facts, closed }) }),

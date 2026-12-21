@@ -107,8 +107,8 @@ const BUTTON_LOOK = {
   ghost: { bg: null, text: "textMuted", hover: "hover" },
 };
 // The primary button's hover: the comp's brightness(1.08), as on-solid at this opacity.
-const PRIMARY_HOVER_OPACITY = 0.08;
-const PRIMARY_KBD_OPACITY = 0.8;
+export const PRIMARY_HOVER_OPACITY = 0.08;
+export const PRIMARY_KBD_OPACITY = 0.8;
 
 // A button: 28px (sm 24px), radius md, 12px (sm 8px) side padding, sm (sm xs) text at weight 500.
 // size "slim" is a plain button held to 24px (desk.css .isl-head .btn, .b-toast

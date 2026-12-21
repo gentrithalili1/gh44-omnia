@@ -62,7 +62,7 @@ export const moveTeamSection = ({ id, dir }) => {
 };
 
 // The selection bar's buttons (desk.js selAction). spot: under Move, where its menu opens.
-/** @param {"move" | "pin" | "close" | "clear"} act @param {{ spot?: { x: number, y: number } | null }} [params] */
+/** @param {"move" | "pin" | "close" | "clear"} act @param {{ spot?: import("../model/menus.js").MenuSpot | null }} [params] */
 export const runSelAction = (act, { spot = null } = {}) => {
   const { ids } = readSelection();
   switch (act) {

@@ -75,6 +75,8 @@ export const STORE = {
   renaming: { key: "omnia.desk.renaming", initial: null },
   // Slice 2.5: the open menu overlay's id, so a second menu replaces it: string | null
   menuOverlay: { key: "omnia.desk.menuOverlay", initial: null },
+  // The last opened menu's key (it is open while menuOverlay is set), so its button stays lit: string | null
+  menuKey: { key: "omnia.desk.menuKey", initial: null },
   // Slice 2.5: what the menus did to the demo world (model/menus.js MenuDemo; demo ids can match real addresses)
   menuDemo: { key: "omnia.desk.menuDemo", initial: {} },
   // Round 6: Recently closed rows a row menu's Remove from list hid, by session (a demo row: its id).

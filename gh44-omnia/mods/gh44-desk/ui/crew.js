@@ -6,7 +6,7 @@
 // loop and spin. Under reduced motion every layer holds still. Same drawing as gh44-agents/crewIcon.js.
 import { div, svg } from "gpui-kit";
 import { theme } from "herdr";
-import { getCrewIcon, getCrewColors, getLayerFile, getFamilyIcon, getFamilyTones } from "../lib/agents/crew.js";
+import { getCrewIcon, getCrewColors, getLayerFile, getFamilyIcon, getFamilyTones, getFamilyColors } from "../lib/agents/crew.js";
 import { getCrewState, isAstronauts } from "../model/settings.js";
 import { readStore } from "../io/shared.js";
 import { ICON_DIR } from "./icons.js";
@@ -110,6 +110,18 @@ export const spaceMark = ({ id, color, state, size, motion, isBare = false }) =>
   const colors = { main: color, ...getFamilyTones(t) };
   const layers = getFamilyIcon({ kind: "space", style: getStyle(), spaceState })
     .filter((l) => !isBare || !l.name.startsWith(SPACE_RING))
+    .map((l, i) => drawLayer({ id: `${id}-${i}`, layer: l, px: size, color: colors[l.tone], isStill: motion.isReduced }));
+  return div().id(id).relative().size(size).flex_none().children(layers);
+};
+
+// One of gh44-agents' family icons in its own colour (lib/agents/crew.js getFamilyColors): By
+// leader's No lead head wears "nolead", as gh44-agents' No lead group.
+/** @param {{ id: string, kind: import("../lib/agents/crew.js").FamilyKind, size: number, motion: Motion }} params */
+export const familyMark = ({ id, kind, size, motion }) => {
+  const t = /** @type {Record<string, string>} */ (theme() ?? {});
+  /** @type {Record<string, string>} */
+  const colors = { main: getFamilyColors(t)[kind], ...getFamilyTones(t) };
+  const layers = getFamilyIcon({ kind, style: getStyle() })
     .map((l, i) => drawLayer({ id: `${id}-${i}`, layer: l, px: size, color: colors[l.tone], isStill: motion.isReduced }));
   return div().id(id).relative().size(size).flex_none().children(layers);
 };

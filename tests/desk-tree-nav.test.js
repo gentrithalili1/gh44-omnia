@@ -192,9 +192,10 @@ test("⌥↑ ⌥↓ explain custom views until 2.8; Merged does nothing", () => 
   assert.deepEqual(getSectionMove({ side: "merged", lens: "spaces" }), { kind: "none" });
   assert.deepEqual(getSectionMove({ side: "sections", lens: "spaces" }), { kind: "toast", text: TREE_COPY.noSections });
   assert.deepEqual(getSectionMove({ side: "sections", lens: "status" }), { kind: "toast", text: TREE_COPY.noSections });
+  assert.deepEqual(getSectionMove({ side: "sections", lens: "lead" }), { kind: "toast", text: TREE_COPY.noSections });
   assert.deepEqual(getSectionMove({ side: "sections", lens: "v1", viewIds: [] }), { kind: "toast", text: TREE_COPY.noSections });
   assert.deepEqual(getSectionMove({ side: "sections", lens: "v1", viewIds: ["v1"] }), { kind: "move" });
-  assert.equal(TREE_COPY.noSections, "Teams move between sections in a custom view. Pick one with ⌥3.");
+  assert.equal(TREE_COPY.noSections, "Teams move between sections in a custom view. Pick one with ⌥4.");
 });
 
 test("Move on the bar asks for a custom view first", () => {

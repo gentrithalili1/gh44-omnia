@@ -414,13 +414,72 @@ test("status groups: a team sits in its loudest agent's group (needs you > block
   assert.equal(getTeamStatusKey({ team: [m("x", "idle"), m("y", "quiet")], unseen: null }), "working");
 });
 
-test("the lens: ⌥1 By space, ⌥2 By status, ⌥3 on custom views, none in Merged; the subtitle names it", () => {
+// By leader (gh44-agents' By lead).
+test("By leader on the demo world: each lead heads its whole team with its count and space chip, then No lead with the lone agents", () => {
+  const rows = agentsSection(demoTree({ lens: LENS.lead }));
+  assert.deepEqual(rows.map(line), [
+    "Agents · By leader",
+    "Omnia redesign",
+    "└ 1 · audit",
+    "└ 2 · clean-view",
+    "└ 3 · task-doc",
+    "└ 4 · directions",
+    "State tokens",
+    "└ 1 · build-states",
+    "└ 2 · herdr-theme",
+    "No lead 4",
+    "  fix new-agent focus",
+    "  learn tidy",
+    "  address-review #171",
+    "  pane header context",
+  ]);
+  const lead = rows.find((r) => r.kind === "agent" && r.id === "t41");
+  assert.equal(lead.count, 4);
+  assert.equal(lead.chip, "omnia");
+  assert.equal(lead.hasTwisty, true);
+  // Its own keys: By leader never reorders by rank (model/drop.js RANKED_AGENT_PREFIX).
+  assert.equal(lead.key, "ld-t41");
+  const noLead = rows.find((r) => r.key === "ld-none");
+  assert.equal(noLead.family, "nolead");
+  assert.equal(noLead.hasTile, true);
+  assert.equal(noLead.foldKey, FOLD.noLead);
+  const lone = rows.find((r) => r.kind === "agent" && r.id === "t61");
+  assert.equal(lone.chip, "brain");
+  assert.equal(lone.count, undefined);
+  const folded = agentsSection(demoTree({ lens: LENS.lead, fold: { ...getStoreDefault("fold"), [FOLD.noLead]: true, [FOLD.lead("t41")]: true } })).map(line);
+  assert.deepEqual(folded, ["Agents · By leader", "Omnia redesign", "State tokens", "└ 1 · build-states", "└ 2 · herdr-theme", "No lead 4"]);
+});
+
+test("By leader: a lead with nobody under it yet says how to add one, on its tree line", () => {
+  const input = getDemoInput({ now: NOW });
+  const solo = {
+    address: "t95", name: "Solo lead", parent: null, state: "live", status: "idle", report: null, status_ms: NOW, turn: 1,
+    labels: { "omnia.role": "lead" }, program: { agent: true },
+  };
+  const withSolo = { ...input, terminals: [...input.terminals, solo] };
+  const extras = getDemoSidebar();
+  const rows = getSidebarTree({
+    side: SIDE.sections, world: getDeskWorld(withSolo), terminals: getDeskTerminals(withSolo), ports: extras.ports, closed: extras.closed, git: extras.git,
+    fold: getStoreDefault("fold"), tab: null, unseen: null, lens: LENS.lead, search: null, views: [],
+  });
+  const at = rows.findIndex((r) => r.key === "ld-t95");
+  assert.ok(at > 0);
+  assert.equal(rows[at].count, 0);
+  assert.deepEqual(line(rows[at + 1]), "(No agents yet · drag one here)");
+  const leadMid = rows[at].guide.inset + rows[at].guide.iconPad + 7;
+  assert.equal(rows[at + 1].guide.inset > leadMid, true, "the hint sits right of the lead's line");
+  assert.equal(rows[at + 1].guide.elbow, null);
+});
+
+test("the lens: ⌥1 By space, ⌥2 By status, ⌥3 By leader, ⌥4 on custom views, none in Merged; the subtitle names it", () => {
   assert.equal(getLensAt({ n: 1, side: "sections" }), LENS.spaces);
   assert.equal(getLensAt({ n: 2, side: "sections" }), LENS.status);
-  assert.equal(getLensAt({ n: 3, side: "sections" }), null);
-  assert.equal(getLensAt({ n: 3, side: "sections", viewIds: ["v1"] }), "v1");
+  assert.equal(getLensAt({ n: 3, side: "sections" }), LENS.lead);
+  assert.equal(getLensAt({ n: 4, side: "sections" }), null);
+  assert.equal(getLensAt({ n: 4, side: "sections", viewIds: ["v1"] }), "v1");
   assert.equal(getLensAt({ n: 2, side: "merged" }), null);
   assert.equal(getLensName(LENS.status), "By status");
+  assert.equal(getLensName(LENS.lead), "By leader");
   assert.equal(getLensName(LENS.spaces), "By space");
   assert.equal(getLensName(undefined), "By space");
 });

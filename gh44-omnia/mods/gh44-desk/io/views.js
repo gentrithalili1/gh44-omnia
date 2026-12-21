@@ -13,7 +13,7 @@ import {
 import { getClaims, ruleText, readRules } from "../model/rules.js";
 import { DEMO_B } from "../model/demo.js";
 import { DOCS } from "../store.js";
-import { LENS, FOLD, isMerged } from "../model/sidebar.js";
+import { LENS, BUILT_IN_LENSES, FOLD, isMerged } from "../model/sidebar.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
 import { readUnseen } from "./seen.js";
@@ -138,16 +138,16 @@ export const startViewsWatch = ({ cx }) => {
 
 // ── The lens ──
 
-// By space, By status or a custom view (desk.js setLens).
+// By space, By status, By leader or a custom view (desk.js setLens).
 /** @param {string} lens */
 export const setLens = (lens) => {
-  if (lens !== LENS.spaces && lens !== LENS.status && !readView(lens)) return;
+  if (!BUILT_IN_LENSES.includes(lens) && !readView(lens)) return;
   if (lens !== String(readStore("lens"))) dropQuick(lens);
   writeStore({ name: "lens", value: lens });
   writeStore({ name: "namingView", value: null });
 };
 
-// The ids ⌥3… reach.
+// The ids ⌥4… reach.
 export const readViewIds = () => readViewList().map((v) => v.id);
 
 // ── The editor (gh44-agents' Edit view sheet: every edit is saved at once, Done closes) ──
@@ -428,7 +428,7 @@ export const runViewUndo = (op) => {
 
 // A lens that still exists, else By space (desk.js lensOrDefault).
 /** @param {string} lens */
-const lensOrDefault = (lens) => (lens === LENS.spaces || lens === LENS.status || readSavedViews().some((v) => v.id === lens) ? lens : LENS.spaces);
+const lensOrDefault = (lens) => (BUILT_IN_LENSES.includes(lens) || readSavedViews().some((v) => v.id === lens) ? lens : LENS.spaces);
 
 // Leaving a quick view discards it: it was never saved (desk.js dropTemp).
 /** @param {string} [keepId] */

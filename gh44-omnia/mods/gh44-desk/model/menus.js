@@ -5,7 +5,7 @@
 // carries an action as JSON ({ kind, ... }): the menu overlay sends it back through the request
 // queue (omnia.desk.rowActs) and io/rowActions.js runs it.
 import { getTeam, isLead } from "./team.js";
-import { isMerged, getStatusGroups, LENS } from "./sidebar.js";
+import { isMerged, getStatusGroups, LENS, BUILT_IN_LENSES } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
 import { VIEW_COPY, getViewName } from "./views.js";
 import { STATE_WORDS } from "./states.js";
@@ -63,6 +63,7 @@ export const MENU_COPY = {
   showAgents: "Show agents",
   bySpace: "By space",
   byStatus: "By status",
+  byLeader: "By leader",
   customViews: "Custom views",
   newView: "New view…",
   newViewFromFilter: "New view from a filter",
@@ -468,8 +469,8 @@ export const getGroupMenu = ({ menuKey, members, unseen, menuView = null }) => {
 // ── Custom views (slice 2.8) ──
 
 /**
- * The view menu on the Agents header (desk.js openMenu): By space ⌥1, By status ⌥2, the custom
- * views ⌥3… (each with a pen on the right that opens its editor), New view…, New view from a filter.
+ * The view menu on the Agents header (desk.js openMenu): By space ⌥1, By status ⌥2, By leader ⌥3
+ * (gh44-agents' By lead), the custom views ⌥4… (each with a pen on the right that opens its editor), New view…, New view from a filter.
  * @param {{ lens: string, views: import("./views.js").DeskView[] }} params
  * @returns {MenuEntry[]}
  */
@@ -479,11 +480,13 @@ export const getLensMenu = ({ lens, views }) => {
     { kind: "head", key: "show", label: MENU_COPY.showAgents },
     item({ key: "spaces", label: MENU_COPY.bySpace, icon: "folder", kbd: "⌥1", isChecked: lens === LENS.spaces, action: { kind: "setLens", lens: LENS.spaces } }),
     item({ key: "status", label: MENU_COPY.byStatus, icon: "inbox", kbd: "⌥2", isChecked: lens === LENS.status, action: { kind: "setLens", lens: LENS.status } }),
+    item({ key: "lead", label: MENU_COPY.byLeader, icon: "crown", kbd: "⌥3", isChecked: lens === LENS.lead, action: { kind: "setLens", lens: LENS.lead } }),
   ];
+  const firstViewKey = BUILT_IN_LENSES.length + 1;
   if (views.length > 0) {
     items.push(rule("r1"), { kind: "head", key: "custom", label: MENU_COPY.customViews });
     views.forEach((v, i) => items.push(item({
-      key: `view-${v.id}`, label: `${getViewName(v)}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
+      key: `view-${v.id}`, label: `${getViewName(v)}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + firstViewKey <= 9 ? `⌥${i + firstViewKey}` : null,
       isChecked: lens === v.id, action: { kind: "setLens", lens: v.id },
       // A pen on the right opens the view's editor without picking the view (gh44-agents' view menu).
       trail: { icon: "pencil", label: MENU_COPY.editViewTip, action: { kind: "editView", viewId: v.id } },

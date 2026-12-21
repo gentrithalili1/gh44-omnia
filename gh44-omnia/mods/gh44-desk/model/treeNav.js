@@ -3,7 +3,7 @@
 // selectRow, renderSelBar, selAction). The tree walks the flat row list of model/sidebar.js: every
 // row a person can act on is an item (section, machine and group heads, spaces, worktrees, agents,
 // terminals, closed rows); empty hints are not. One Tab stop: the keyboard's item is a row key.
-import { isMerged, LENS } from "./sidebar.js";
+import { isMerged, BUILT_IN_LENSES } from "./sidebar.js";
 
 /** @typedef {import("./sidebar.js").SidebarRow} SidebarRow */
 
@@ -27,7 +27,7 @@ export const TREE_COPY = {
   clear: "Clear selection",
   clearTip: "Clear  esc",
   noView: "Make a custom view first.",
-  noSections: "Teams move between sections in a custom view. Pick one with ⌥3.",
+  noSections: "Teams move between sections in a custom view. Pick one with ⌥4.",
   treeLabel: "Agents and terminals",
 };
 
@@ -226,7 +226,7 @@ export const getPinAll = ({ ids, members }) => {
 
 // The custom views a lens can be; the built-in lenses are not views.
 /** @param {string} lens */
-const isCustomLens = (lens) => lens !== LENS.spaces && lens !== LENS.status;
+const isCustomLens = (lens) => !BUILT_IN_LENSES.includes(lens);
 
 // ⌥↑ ⌥↓ on a row (desk.js moveBetweenSections): Merged does nothing; By space and By status
 // explain where teams move; a custom view moves the team (io/tree.js, model/views.js getSectionStep).

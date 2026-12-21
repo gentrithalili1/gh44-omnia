@@ -23,7 +23,7 @@ import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
-import { crewMark, spaceMark } from "../ui/crew.js";
+import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, fieldLines } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
@@ -1225,7 +1225,8 @@ const drawRow = ({ ctx, r }) => {
       // their rows hang off its middle (model/treeGuides.js).
       return groupHead({
         ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
-        lead: r.hasTile ? spaceMark({ id: `${r.key}-tile`, color: c.textSubtle, state: r.mark, size: tokens.size.spaceTile, motion: ui.motion }) : null,
+        lead: r.family ? familyMark({ id: `${r.key}-tile`, kind: r.family, size: tokens.size.spaceTile, motion: ui.motion })
+          : r.hasTile ? spaceMark({ id: `${r.key}-tile`, color: c.textSubtle, state: r.mark, size: tokens.size.spaceTile, motion: ui.motion }) : null,
         tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
       });
     // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): its color dot, the funnel
@@ -1257,7 +1258,10 @@ const drawRow = ({ ctx, r }) => {
       const name = h_flex().min_w(0).items_center()
         .child(div().min_w(0).truncate().text_size(tokens.type.base).font_weight(r.isLead ? 600 : 400)
           .text_color(isBright || isHovered({ ui, id: r.key }) ? c.text : c.textMuted).child(r.label))
-        .when(r.isUnseen && isUnseenDotsOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)));
+        .when(r.isUnseen && isUnseenDotsOn(), (el) => el.child(div().flex_none().ml(tokens.space.s3).size(tokens.size.dotBadge).rounded(tokens.size.dotBadge / 2).bg(c.action)))
+        // By leader: a lead's head counts the agents under it (gh44-agents leadHeader).
+        .when(r.count !== undefined, (el) => el.child(div().flex_none().ml(tokens.space.s3)
+          .child(badge({ ui, n: r.count ?? 0, color: subtleOn({ ui, id: r.key, isActive: isBright }) }))));
       const sub = r.sub
         ? h_flex().w_full().min_w(0).mt(tokens.space.s1).pl(tokens.size.glyph + tokens.space.s4).items_center().gap(tokens.space.s3)
           .when(Boolean(r.sub.reason), (el) => el.child(tag({ ui, label: r.sub?.reason ?? "", tone: "needs" })))

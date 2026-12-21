@@ -4,7 +4,7 @@
 // (Pinned, one group per space with its teams) and Terminals · By space. Each row
 // carries its kind, depth (one 18px indent per level), fold key, tail, chip, count and menu key, so
 // parts/sidebar.js only draws, and the keyboard tree (2.6, model/treeNav.js) walks the same list.
-import { getTeam } from "./team.js";
+import { getTeam, isLead } from "./team.js";
 import { getUrgentState, getTeamState } from "./urgent.js";
 import { isAgentTerminal, getCountsLine, LOCAL_MACHINE } from "./world.js";
 import { isAttention, getWaitText, STATE_WORDS } from "./states.js";
@@ -41,6 +41,8 @@ export const FOLD = {
   agents: "sec:agents",
   terms: "sec:terms",
   pinned: "pn",
+  // By leader's No lead group.
+  noLead: "nl",
   /** @param {string} machine */
   machine: (machine) => `mc:${machine}`,
   /** @param {string} space */
@@ -66,7 +68,9 @@ export const SIDE = { sections: "sections", merged: "merged" };
 export const isMerged = (side) => side === SIDE.merged;
 
 // The Agents section's lens (omnia.desk.lens): By space, By status, or a custom view's id (2.8).
-export const LENS = { spaces: "spaces", status: "status" };
+export const LENS = { spaces: "spaces", status: "status", lead: "lead" };
+// The lenses every window has, in the view menu's order (⌥1 ⌥2 ⌥3); custom views follow.
+export const BUILT_IN_LENSES = [LENS.spaces, LENS.status, LENS.lead];
 
 // Copy from comps/b/desk.js, verbatim.
 export const SIDEBAR_COPY = {
@@ -75,6 +79,10 @@ export const SIDEBAR_COPY = {
   terminals: "Terminals",
   bySpace: "By space",
   byStatus: "By status",
+  byLeader: "By leader",
+  // By leader (gh44-agents groupAgents.js, main.js groupTree).
+  noLead: "No lead",
+  noTeamYet: "No agents yet · drag one here",
   pinned: "Pinned",
   closed: "Recently closed",
   noAgents: "No agents yet.",
@@ -117,8 +125,9 @@ export const SIDEBAR_COPY = {
  *   isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
  * hasTile: a By status group or Unsorted, its head a neutral square with mark's state and its rows
  * on tree lines (gh44-agents statusMark, sectionMark); Pinned has none. viewId: Unsorted's view.
+ * family: its mark is that gh44-agents family icon in place of the square (By leader's No lead).
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean,
- *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null, hasTile: boolean, mark: string | null, viewId?: string }} StateGroupRow
+ *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null, hasTile: boolean, mark: string | null, viewId?: string, family?: "nolead" }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
@@ -127,7 +136,7 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isBare: boolean, isLead: boolean, isChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
- *   tooltip: string, menuKey: string }} AgentRow
+ *   tooltip: string, menuKey: string, count?: number }} AgentRow
  * @typedef {{ kind: "terminal", key: string, depth: number, id: string, name: string, cmd: string, ports: number[], isCurrent: boolean, menuKey: string }} TerminalRow
  * @typedef {{ kind: "closed", key: string, depth: number, nest: number, id: string, name: string, ago: string, tooltip: string, menuKey: string,
  *   isLead: boolean, count: number }} ClosedItemRow
@@ -528,6 +537,36 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
   return [head, ...g.roots.flatMap((root) => teamRows({ world, root, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: `st-${g.key}` }))];
 });
 
+// By leader (gh44-agents' By lead: groupAgents.js "lead", main.js leadHeader): each lead is its own
+// head, with its count and space chip, its whole team under it on tree lines; a lead with nobody
+// yet says how to add one. Then No lead, gh44-agents' nolead mark on its head, with every lone
+// agent. Leads in world order; rows keep their own keys, so By leader never reorders by rank.
+/**
+ * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
+ * @returns {SidebarRow[]}
+ */
+const leaderRows = ({ world, fold, tab, unseen }) => {
+  const roots = world.members.filter((m) => m.root === m.id);
+  const leads = roots.filter((m) => isLead({ members: world.members, id: m.id }));
+  const lone = roots.filter((m) => !leads.includes(m));
+  /** @type {SidebarRow[]} */
+  const rows = leads.flatMap((root) => {
+    const [head, ...team] = teamRows({ world, root, depth: 0, tab, fold, unseen, hasChip: true, keyPrefix: "ld" });
+    const count = getTeam({ members: world.members, root: root.id }).length - 1;
+    /** @type {SidebarRow[]} */
+    const empty = count === 0 ? [{ kind: "empty", key: `empty-ld-${root.id}`, depth: 1, text: SIDEBAR_COPY.noTeamYet }] : [];
+    return [{ ...head, count }, ...team, ...empty];
+  });
+  if (lone.length === 0) return rows;
+  const isOpen = !fold[FOLD.noLead];
+  /** @type {SidebarRow} */
+  const head = {
+    kind: "stateGroup", key: "ld-none", depth: 0, name: SIDEBAR_COPY.noLead, count: lone.length, foldKey: FOLD.noLead, isOpen,
+    tone: null, menuKey: null, hasTile: true, mark: null, family: "nolead",
+  };
+  return [...rows, head, ...(isOpen ? lone.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, hasChip: true, keyPrefix: "ld" })) : [])];
+};
+
 // Pinned (desk.js pinnedGroup): flat rows with the lead in the tooltip; a space chip only where the
 // tree does not already sit under the space (hasChip off in Merged).
 /**
@@ -573,6 +612,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
     ...pinnedRows({ world, fold, tab, unseen, hasChip: true }),
   ];
   if (lens === LENS.status) rows.push(...statusRows({ world, fold, tab, unseen }));
+  if (lens === LENS.lead) rows.push(...leaderRows({ world, fold, tab, unseen }));
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
     rows.push(...getViewTree({ view, world, fold, tab, unseen }));
@@ -581,7 +621,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
   const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
   const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
   // A space with agents, or with a worktree space that has some (round 5: they nest under it).
-  for (const { id, kids } of lens === LENS.status ? [] : getSpaceTree({ world, git })) {
+  for (const { id, kids } of lens === LENS.spaces ? getSpaceTree({ world, git }) : []) {
     const used = kids.filter((k) => rootsOf(k).length > 0);
     if (rootsOf(id).length === 0 && used.length === 0) continue;
     const all = [...membersOf(id), ...used.flatMap(membersOf)];
@@ -648,6 +688,7 @@ const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab =
 /** @param {string | undefined} lens @param {import("./views.js").DeskView[]} [views] */
 export const getLensName = (lens, views = []) => {
   if (lens === LENS.status) return SIDEBAR_COPY.byStatus;
+  if (lens === LENS.lead) return SIDEBAR_COPY.byLeader;
   const view = getView({ views, id: lens });
   return view ? getViewName(view) : SIDEBAR_COPY.bySpace;
 };
@@ -720,12 +761,12 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
   return [...rows, head, ...(isOpen ? teams(loose, 1) : [])];
 };
 
-// ⌥n's lens (desk.js keys): ⌥1 By space, ⌥2 By status, ⌥3… the custom views in order (2.8), or
+// ⌥n's lens (desk.js keys): ⌥1 By space, ⌥2 By status, ⌥3 By leader, ⌥4… the custom views in order (2.8), or
 // null when there is none. Merged has no lens, so no ⌥n.
 /** @param {{ n: number, side: string, viewIds?: string[] }} params @returns {string | null} */
 export const getLensAt = ({ n, side, viewIds = [] }) => {
   if (isMerged(side)) return null;
-  return [LENS.spaces, LENS.status, ...viewIds][n - 1] ?? null;
+  return [...BUILT_IN_LENSES, ...viewIds][n - 1] ?? null;
 };
 
 // The whole Sections sidebar, top to bottom (desk.js treeSections). A folded section keeps its head.

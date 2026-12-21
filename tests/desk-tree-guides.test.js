@@ -66,7 +66,7 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
 });
 
 test("every elbow has one width, at every level and on every kind of row", () => {
-  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true }), tree({ side: SIDE.sections, lens: LENS.status })]) {
+  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true }), tree({ side: SIDE.sections, lens: LENS.status }), tree({ side: SIDE.sections, lens: LENS.lead })]) {
     const widths = new Set(rows.flatMap((r) => (r.guide.elbow ? [r.guide.elbow.toX - r.guide.elbow.x] : [])));
     assert.deepEqual([...widths], [TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap]);
   }
@@ -150,6 +150,25 @@ test("By status: each group's head wears its status's square, its teams hang off
   for (const k of ["st-needs-t42", "st-needs-t45"]) assert.equal(byKey(rows, k).guide.elbow.x, leadMid);
   // learn tidy follows the team, so the group's line runs past the children.
   assert.deepEqual(byKey(rows, "st-needs-t42").guide.rails, [headMid]);
+});
+
+test("By leader: a lead's team hangs off its icon, the lone agents off No lead's mark (gh44-agents By lead)", () => {
+  const rows = tree({ side: SIDE.sections, lens: LENS.lead });
+  const lead = byKey(rows, "ld-t41").guide;
+  assert.equal(lead.elbow, null, "a lead is a head of its own");
+  const leadMid = lead.inset + lead.iconPad + TREE_GRID.glyph / 2;
+  assert.equal(lead.stub.x, leadMid);
+  for (const k of ["ld-t42", "ld-t43", "ld-t44", "ld-t45"]) assert.equal(byKey(rows, k).guide.elbow.x, leadMid);
+  assert.equal(byKey(rows, "ld-t45").guide.elbow.isLast, true);
+  const noLead = byKey(rows, "ld-none");
+  assert.equal(noLead.guide.stub.x, headMid);
+  const lone = rows.slice(rows.indexOf(noLead) + 1).filter((r) => r.kind === "agent");
+  assert.ok(lone.length > 1);
+  for (const r of lone) {
+    assert.equal(r.guide.elbow.x, headMid);
+    assert.equal(r.guide.iconPad, TREE_GRID.plainIcon);
+  }
+  assert.equal(lone.at(-1).guide.elbow.isLast, true);
 });
 
 test("an empty hint sits on the grid but takes no elbow, and its parent no stub", () => {

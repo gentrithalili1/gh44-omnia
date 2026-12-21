@@ -111,7 +111,7 @@ const PRIMARY_HOVER_OPACITY = 0.08;
 const PRIMARY_KBD_OPACITY = 0.8;
 
 // A button: 28px (sm 24px), radius md, 12px (sm 8px) side padding, sm (sm xs) text at weight 500.
-// size "slim" is a plain button held to 24px (desk.css .isl-head .btn, .peek .p-act .btn, .b-toast
+// size "slim" is a plain button held to 24px (desk.css .isl-head .btn, .b-toast
 // .btn): sm text and 12px padding kept. variant: default (surface), primary (lavender solid), ghost
 // (no fill until hover). Its kbd hint is fg-muted (dialogs remap subtle to muted, desk.css), on a
 // primary button on-solid at 0.8 (base.css .btn.primary kbd).

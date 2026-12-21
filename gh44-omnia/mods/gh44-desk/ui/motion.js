@@ -53,7 +53,7 @@ export const isEntered = ({ stages, key }) => stages[key] === "to";
 /** @template T @param {T} el @param {{ isIn: boolean, motion: Motion, ms?: number }} params @returns {T} */
 export const fadeIn = (el, { isIn, motion, ms = motion.fast }) => transition(/** @type {any} */ (el).opacity(isIn ? 1 : 0), { ms, easing: motion.easing });
 
-// Fade plus a rise from `rise` px below (pop A5: menus, peek, dialogs; toast A6). The element must
+// Fade plus a rise from `rise` px below (pop A5: menus, dialogs; toast A6). The element must
 // be relative() or absolute(): the rise is its `top`.
 /** @template T @param {T} el @param {{ isIn: boolean, motion: Motion, ms?: number, rise?: number }} params @returns {T} */
 export const rise = (el, { isIn, motion, ms = motion.base, rise: px = motion.popRise }) => transition(

@@ -18,8 +18,6 @@
 // Slice 2.9: drag an agent row onto a lead, a space, a section or the tab row (parts/sidebarDrag.js).
 // Slice 2.10 (04 V2 V3 V4): Save as view on a filtered search, the quick view's Keep / Discard bar,
 // the "+ New view" drop on the Agents header while a row is dragged, and naming a new view there.
-// Slice 2.11: 1.5s on an agent row opens its peek beside the row (parts/sidebarPeek.js); a scroll
-// of the tree closes it. Round 8: while Peek is on, an agent row has no tooltip (the peek says more).
 import { div, View } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { shared, checking, settings } from "herdr";
@@ -46,7 +44,7 @@ import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
-import { isUnseenDotsOn, isPeekOn } from "../io/settings.js";
+import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
@@ -64,15 +62,13 @@ import {
   emptyDrag, pressRow, isDragClick, handleListMove, handleListUp, handleListAway, getHeld, withDropTarget, dropLayers, isDropLit, isDragged,
   settleLayer, dragHint, DRAG_DIM,
 } from "./sidebarDrag.js";
-import { emptyPeekHover, handlePeekHover, handlePeekClick, handlePeekScroll } from "./sidebarPeek.js";
-import { closePeek } from "../io/peek.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/sidebar.js").SidebarRow} SidebarRow */
 /** @typedef {{ ports: Record<string, number[]>, git: Record<string, import("../model/sidebar.js").SpaceGit>, gitRead: string[], closed: import("../model/sidebar.js").ClosedRow[],
  *   closedModel: any, roots: Map<string, number>, records: Map<string, any>, rename: RenameState, tree: TreeState, search: SearchUi,
  *   viewBox: { left: number, top: number, width: number, height: number } | null, moveBox: { left: number, top: number, width: number, height: number } | null,
- *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState, peekHover: import("./sidebarPeek.js").PeekHover, viewportW: number, viewportH: number }} SideData */
+ *   drag: import("./sidebarDrag.js").DragData, viewName: ViewNameState }} SideData */
 /** @typedef {{ input: any, isFocused: boolean, ask: number, filterBox: { left: number, top: number, width: number, height: number } | null }} SearchUi */
 /** @typedef {{ input: any, id: string | null, at: number }} RenameState */
 /** @typedef {{ input: any, id: string | null, at: number }} ViewNameState */
@@ -140,7 +136,7 @@ const emptyData = () => ({ ports: {}, git: {}, gitRead: [], closed: [], closedMo
   tree: { handle: null, scrolls: null, paneH: {}, height: 0, stop: null, isKeyboard: false, buffer: "", bufferGen: 0, heights: {}, origin: null, topH: 0, width: 0,
     ask: 0, reveal: 0, pointerMenuAt: 0, rows: [] },
   search: { input: null, isFocused: false, ask: 0, filterBox: null }, viewBox: null, moveBox: null, drag: emptyDrag(),
-  viewName: { input: null, id: null, at: 0 }, peekHover: emptyPeekHover(), viewportW: 0, viewportH: 0 });
+  viewName: { input: null, id: null, at: 0 } });
 
 /** @param {any} view @returns {SideData} */
 const dataOf = (view) => {
@@ -476,7 +472,7 @@ const renameField = ({ ctx, id, label }) => {
   return div().id(`rename-${id}`).flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(RENAME_PAD_X)
     .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
     .key_context(RENAME_CONTEXT)
-    .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => closePeek() || finishRename({ data, isKeep: false, cx }))
+    .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .tooltip(`Rename ${label}`)
     .child(Input.new(data.rename.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
@@ -536,7 +532,7 @@ const viewNameField = ({ ctx }) => {
   return div().id("view-name").flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(tokens.space.s3)
     .rounded(tokens.radius.sm).border(1).border_color(c.focusLine).bg(c.island)
     .key_context(VIEW_NAME_CONTEXT)
-    .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => closePeek() || endViewName({ data, isKeep: false, cx }))
+    .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .accessibility_label(QUICK_COPY.nameLabel)
     .child(Input.new(data.viewName.input).flex_1().min_w(0).text_size(tokens.type.base).text_color(c.text));
@@ -655,13 +651,12 @@ const handleSearchEnter = ({ data, cx }) => {
   cx.notify();
 };
 
-// esc (desk.js): an open peek closes first; then a search clears and the field keeps the
+// esc (desk.js): a search clears and the field keeps the
 // keyboard; an empty field lets it go.
 /** @param {{ data: SideData, cx: any }} params */
 const handleSearchEscape = ({ data, cx }) => {
   const input = data.search.input;
   if (!input) return;
-  if (closePeek()) return;
   if (isSearching(readSearchState()) || input.value()) endSearch({ data });
   else input.blur();
   cx.notify();
@@ -931,7 +926,6 @@ const handleAgentClick = ({ ctx, r, cx, e }) => {
     cx.notify();
     return;
   }
-  handlePeekClick({ hover: ctx.data.peekHover });
   activateRow({ ctx, r, cx });
 };
 
@@ -972,19 +966,6 @@ const rowBoxOf = ({ ctx, key }) => {
     padTop: isHead ? 0 : bodyPadTop({ pane: spot.pane, ui: ctx.ui }), padX: isHead ? tokens.space.s4 : bodyPadLeft({ pane: spot.pane, ui: ctx.ui }), indent: tokens.size.indent, width: tree.width,
     scrollY: isHead ? 0 : scrollOf({ tree, key: spot.pane.key })?.offset().y ?? 0, zoom, before: isHead ? box?.top ?? 0 : box?.bodyTop ?? 0,
   });
-};
-
-// Where an agent row's peek opens (slice 2.11): the row's top, the sidebar's right edge (the tree
-// spans the sidebar), the window's size, in window points. Null until the pointer crossed the tree.
-/** @param {{ ctx: Ctx, key: string }} params */
-const peekPlaceOf = ({ ctx, key }) => {
-  const tree = ctx.data.tree;
-  const box = tree.origin ? rowBoxOf({ ctx, key }) : null;
-  if (!box || !tree.origin) return null;
-  return {
-    rowTop: box.top, sideRight: tree.origin.x + tree.width, zoom: zoomOf(),
-    viewportW: ctx.data.viewportW || Number.POSITIVE_INFINITY, viewportH: ctx.data.viewportH || Number.POSITIVE_INFINITY,
-  };
 };
 
 // The tree's top padding, above its panes: the sections' (desk.css .tree s2). Round 6 item 5:
@@ -1090,9 +1071,9 @@ const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) =
       moveTeamSection({ id: r.id, dir: keystroke === "alt-up" ? -1 : 1 });
       break;
     case "escape":
-      // esc closes an open peek, else clears the selection; with neither, it goes on to the tab
-      // row's esc (one layer each, desk.js order).
-      if (!closePeek() && !clearSelection()) return false;
+      // esc clears the selection; with none, it goes on to the tab row's esc (one layer each,
+      // desk.js order).
+      if (!clearSelection()) return false;
       break;
     case "tab":
     case "shift-tab":
@@ -1282,10 +1263,8 @@ const drawRow = ({ ctx, r }) => {
           .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(subtleOn({ ui, id: r.key, isActive: r.isCurrent || isSel })).child(r.sub.msg))
         : null;
       const isRenaming = ctx.data.rename.id === r.id && ctx.data.rename.input !== null;
-      // Slice 2.11: the whole row, its twisty too, is the peek's hover target (desk.js .row[data-open]).
-      // Round 8: its tooltip shows only while Peek is off.
       return itemRow({
-        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming || isPeekOn() ? null : r.tooltip,
+        ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, isSel, tooltip: isRenaming ? null : r.tooltip,
         menuKey: isRenaming ? null : r.menuKey,
         lead: agentGlyph({ ui, r }),
         name: isRenaming ? renameField({ ctx, id: r.id, label: r.label }) : name, sub: isRenaming ? null : sub,
@@ -1297,9 +1276,7 @@ const drawRow = ({ ctx, r }) => {
         twistyEl: r.hasTwisty && r.foldKey ? twisty({ ctx, id: `${r.key}-disc`, foldKey: r.foldKey, isOpen: r.isOpen, tooltip: COPY.foldTeam(r.label) }) : null,
         onClick: isRenaming ? null : (cx, e) => handleAgentClick({ ctx, r, cx, e }),
         dragId: isRenaming ? null : r.id,
-      }).on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => handlePeekHover({
-        hover: ctx.data.peekHover, id: r.id, isOn, cx, place: () => peekPlaceOf({ ctx, key: r.key }),
-      }));
+      });
     }
     case "terminal":
       return itemRow({
@@ -1490,7 +1467,6 @@ const drawPanes = ({ ctx, rows }) => {
       .when(!pane.head, (el) => el.flex_1())
       .when(Boolean(pane.head), (el) => el.flex_auto())
       .when(i === panes.length - 1, (el) => el.pb(tokens.space.s6))
-      .on_scroll_wheel(() => handlePeekScroll())
       .children(pane.rows.map((r) => cellOf.get(r.key)));
     if (scroll) body = body.track_scroll(scroll);
     const head = pane.head ? div().id(`head-${pane.key}`).w_full().flex_none().px(tokens.space.s4).child(cellOf.get(pane.head.key)) : null;
@@ -1651,12 +1627,6 @@ export const render = ({ view, ui }) => {
   // A scene's pointer (round 4, demo only): the row it names draws as hovered.
   const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
   if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
-  // The window's size, for where a peek opens and how big (slice 2.11; measurements are legal in render).
-  if (!checking() && typeof window !== "undefined") {
-    const size = window.viewport_size();
-    data.viewportW = size.width;
-    data.viewportH = size.height;
-  }
   // Under check, two selected agents and the ring on the first, so check builds the bar and ring too.
   const checkIds = checking() ? getRowAgentIds({ rows }).slice(0, 2) : [];
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();

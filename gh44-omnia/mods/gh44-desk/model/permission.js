@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // A permission Claude Code waits on (03 §4.7, desk.js answer(), session.js pendingAsk): what it
 // asks (tool and command), why, and the menu it shows, so Allow once and Deny send the key of the
-// option on the screen. Pane heads (3.5) and Peek (2.11) read the same ask.
+// option on the screen. Pane heads (3.5) read the same ask.
 // Sources, best first: hc's status (report.kind permission, msg "approve Bash: touch x"), the
 // screen (`hc read`: the dialog under the last rule), the transcript's last tool call without a
 // result. The demo world's ask is the comp's session entry, and its answers play out as
@@ -259,7 +259,7 @@ export const parseAnswerMsg = (msg) => {
   return { question: m[1].trim(), labels: (m[2] ?? "").split(MSG_OPTION_GAP).map((l) => l.trim()).filter(Boolean) };
 };
 
-// An agent's words as Desk shows them (sidebar second line, tooltip, tile note, peek):
+// An agent's words as Desk shows them (sidebar second line, tooltip, tile note):
 // hc's raw request msg reads as the comp's note. "answer: Merge two sections? (Yes · No)" → "Merge
 // two sections?"; "approve Bash: python3 readview.py" → "Bash · python3 readview.py"; else as is.
 /** @param {string | null | undefined} msg @returns {string | null} */

@@ -1,5 +1,5 @@
 // gh44-desk: Omnia Desk, one mod in many layout blocks (05 Q1). props().part picks what this copy
-// draws (parts/index.js); overlays of the same mod draw menus, peek and dialogs. Every copy gets
+// draws (parts/index.js); overlays of the same mod draw menus and dialogs. Every copy gets
 // every gh44-desk.<command>; it runs only the ones its part owns (commands.js, spike 0.1 change 10).
 // Under `herdr-app check` one copy draws every part stacked, so check validates every builder.
 import { View, div } from "gpui-kit";

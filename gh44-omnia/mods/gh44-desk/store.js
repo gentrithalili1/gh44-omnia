@@ -39,7 +39,7 @@ export const STORE = {
   // The New work prompt column's width, dragged from its sides (null: 760)
   nwWidth: { key: "omnia.desk.nwWidth", initial: /** @type {number | null} */ (null) },
   // Settings dialog values (comp S.settings)
-  settings: { key: "omnia.desk.settings", initial: { layout: "stage", peek: true, reports: true, icons: "glyphs" } },
+  settings: { key: "omnia.desk.settings", initial: { layout: "stage", reports: true, icons: "glyphs" } },
   // The synthetic world from the prototype instead of hc (render checks, desk-try.sh --demo)
   demo: { key: "omnia.desk.demo", initial: false },
   // Round 5: bumped by gh44-desk.perf:poke, a shared write that re-renders every copy as an hc
@@ -106,8 +106,6 @@ export const STORE = {
   quick: { key: "omnia.desk.quick", initial: null },
   // Slice 2.10: a new view named in the Agents header: { id, at } | null
   namingView: { key: "omnia.desk.namingView", initial: null },
-  // Slice 2.11: the open peek: { id, overlay, isHot (the pointer is on it), rowId (the agent row the pointer is on), at } | null
-  peek: { key: "omnia.desk.peek", initial: null },
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },

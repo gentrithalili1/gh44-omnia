@@ -7,7 +7,7 @@ export const DURATION = { fast: 120, base: 180, slow: 260 };
 export const EASING = "ease-out";
 // The working glyph's arc turns once every 1.1s (base.css .glyph.working .arc).
 export const SPIN_MS = 1100;
-// Pop (menus, peek, dialogs): fade in and rise 4px (desk.css @keyframes pop).
+// Pop (menus, dialogs): fade in and rise 4px (desk.css @keyframes pop).
 const POP_RISE_PX = 4;
 // Toast: fade in and rise 6px (desk.css .b-toast).
 const TOAST_RISE_PX = 6;

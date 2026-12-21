@@ -1,6 +1,6 @@
 // The shown team's task doc (slice 5.2): the lead's omnia.task label names it (slice 5.1). One
 // watcher, run by the tab row (always shown), reads the doc of the active tab's team and keeps it
-// in omnia.desk.task, so the pane heads and the peek draw the same value; it waits for the
+// in omnia.desk.task, so every pane head draws the same value; it waits for the
 // next change with io/docs.js and switches as soon as another tab shows. Demo mode reads the
 // comp's tasks instead and never reaches hc. Thin.
 import { checking } from "herdr";

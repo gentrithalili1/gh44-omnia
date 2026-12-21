@@ -1,4 +1,4 @@
-// Answering a permission from a pane head or a peek (slice 5.2; desk.js answer()): the menu key goes
+// Answering a permission from a pane head (slice 5.2; desk.js answer()): the menu key goes
 // to the member's terminal with hc keys, and when the ask is an open decision in the task doc, the
 // answer is recorded there as decided by you (updateTaskDoc, compare-and-set). Demo mode sends
 // nothing: demo addresses are the comp's ids. Returns an outcome; the part picks the toast. Thin.

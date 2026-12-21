@@ -91,7 +91,6 @@ Sidebar:
 - [ ] Make a view with a rule in the editor, restart Herdr, see it come back and fill itself (160).
 - [ ] Drag a solo agent onto a lead and out again, file one into a view section, drop one on the tab row, reorder two tabs, Undo each (169).
 - [ ] Filter `is:needs`, Save as view, name it; Quick view of a team, Keep, ⌥4; drag a row onto the Agents header and name it (175).
-- [ ] Hover a sub agent of another tab's team for half a second, move onto the peek, leave; Allow once on a waiting one from the peek (180).
 
 Canvas:
 

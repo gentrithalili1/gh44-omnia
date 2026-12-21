@@ -13,16 +13,14 @@ import { SEARCH_SCENES } from "./searchScenes.js";
 import { VIEW_SCENES } from "./viewScenes.js";
 import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
-import { PEEK_SCENES } from "./peekScenes.js";
 import { DOCK_SCENES } from "./dockScenes.js";
 import { closeOverlay } from "herdr";
 import { readStore } from "../io/shared.js";
-import { closePeek } from "../io/peek.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
 // Slice 7.2: every scene starts from the same slate, so a shot never shows what an earlier scene
-// left open (a dialog, a menu, a peek, a lens, a search). Overlays close; transient keys go back to
+// left open (a dialog, a menu, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
 // desk-shot's scratch window. Tabs and folds stay.
 const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
@@ -34,7 +32,6 @@ const SCENE_RESETS = [
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */
 export const resetScene = ({ writeStore }) => {
-  closePeek();
   for (const name of SCENE_OVERLAYS) {
     const open = readStore(name);
     if (open) closeOverlay(String(open));
@@ -193,6 +190,5 @@ export const SCENES = {
   ...VIEW_SCENES,
   ...DRAG_SCENES,
   ...VIEW_FAST_SCENES,
-  ...PEEK_SCENES,
   ...DOCK_SCENES,
 };

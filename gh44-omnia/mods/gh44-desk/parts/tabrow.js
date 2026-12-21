@@ -32,7 +32,6 @@ import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
 import { STEP } from "../model/nav.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 import { startViewsWatch } from "../io/views.js";
-import { closePeek } from "../io/peek.js";
 import { startPerfDump, setPerfOn, resetPerf } from "../io/perf.js";
 import {
   tabDragOf, pressTab, isTabDragClick, hoverTab, handleRowAway, handleTabRowMove, handleTabRowUp, getTabHeld, tabsDropLayers, dropLine, tabRowHint, DRAG_DIM,
@@ -245,10 +244,8 @@ export const handleCommand = ({ name, value, cx }) => {
     case "settings":
       openSettings();
       return;
-    // esc closes one layer: an open peek first (slice 2.11, desk.js esc: hidePeek), then the
-    // sidebar's selection (slice 2.6, desk.js clearSel).
+    // esc clears the sidebar's selection (slice 2.6, desk.js clearSel).
     case "escape":
-      if (closePeek()) return;
       clearSelection();
       return;
     default:

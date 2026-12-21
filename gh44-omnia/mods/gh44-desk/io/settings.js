@@ -29,7 +29,6 @@ export const readSettings = () => sanitizeSettings(readStore("settings"));
 
 export const readAppearance = () => getAppearance(herdrSettings());
 
-export const isPeekOn = () => readSettings().peek;
 export const isUnseenDotsOn = () => readSettings().unseenDots;
 
 // One control changed: saved at once ("Saved as you change them"). Sidebar layout has its own store

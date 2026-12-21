@@ -4,7 +4,7 @@
 // gh44-desk.rowAct; the tab row (always shown) runs the queue with its own cx (06 change 60).
 // Demo mode never reaches Herdr: its renames, pins, stops and closes live in omnia.desk.menuDemo
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
-import { run, openOverlay, closeOverlay, terminals, panes, focused, hc, checking } from "herdr";
+import { run, openOverlay, closeOverlay, terminals, panes, spaces, focused, hc, checking } from "herdr";
 import {
   getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getCheckoutMenu, parseCheckoutMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
@@ -149,7 +149,6 @@ const readPaneMenu = ({ world, value }) => {
   return getPaneMenu({
     pane, terminal, isInTab: own !== null, isToProgram: term.labels?.["herdr.right-click"] === "program",
     parent: parent ? { name: parent.name || parent.address } : null, lead: getSplitLead({ members: world.members, member, tab }),
-    member: member?.id ?? null,
   });
 };
 
@@ -188,10 +187,13 @@ const closePane = ({ pane: id, terminal = null }) => {
     if (member) askCloseAgents([member.id]);
     return;
   }
-  const step = getPaneClose({ pane: own, member: member?.id ?? null });
+  const step = getPaneClose({ pane: own, member: member?.id ?? null, panes: all, spaces: /** @type {any[]} */ (spaces() ?? []) });
   switch (step.kind) {
     case "agent":
       askCloseAgents([step.id]);
+      return;
+    case "terminal":
+      run("terminal.kill", { terminal: step.terminal });
       return;
     case "pane":
       run("pane.close", { pane: step.pane });
@@ -712,15 +714,18 @@ const renameTerm = (id) => {
   run("pane.rename", { pane });
 };
 
-// Close: its pane goes (gh44-running's Close), or a terminal without one ends.
+// Close: its pane goes (gh44-running's Close), or a terminal without one ends; a space's last pane
+// ends with its terminal, so Herdr does not ask "Close space?" (model/paneClose.js getPaneClose).
 /** @param {string} id */
 const closeTerm = (id) => {
   const { terminal } = readTerm(id);
   if (!terminal) return;
   if (!isDemo()) {
     tabsIo.dropEndedTabsNow({ gone: [id] });
-    const pane = readTermPane(id);
-    if (pane) run("pane.close", { pane });
+    const all = /** @type {import("../model/paneClose.js").ClosePane[]} */ (panes() ?? []);
+    const own = all.find((p) => p.terminal === id) ?? null;
+    const step = own ? getPaneClose({ pane: own, member: null, panes: all, spaces: /** @type {any[]} */ (spaces() ?? []) }) : null;
+    if (step?.kind === "pane") run("pane.close", { pane: step.pane });
     else run("terminal.kill", { terminal: id });
   }
   showToast({ text: ROW_TOASTS.termClosed(terminal.name) });

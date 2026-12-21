@@ -277,11 +277,9 @@ test("demo mode: renames, pins, stops and closes show in the demo world, and clo
   assert.deepEqual(withDemoMenu({ input, menu: {} }).terminals, input.terminals);
 });
 
-test("round 9: a pane menu's Close pane on an agent closes that pane as a window (model/paneClose.js); a plain pane's is Herdr's", () => {
+test("a pane menu's Close pane closes that pane as a window (model/paneClose.js), an agent's or a plain one's", () => {
   const plain = getPaneMenu({ pane: "p1", terminal: "t9", isInTab: true, isToProgram: false, parent: null, lead: null });
-  assert.deepEqual(itemOf(plain, "closePane").action, { kind: "herdrPane", command: "pane.close", args: { pane: "p1" } });
-  const agent = getPaneMenu({ pane: "p1", terminal: "t41", isInTab: true, isToProgram: false, parent: null, lead: null, member: "t41" });
-  assert.deepEqual(itemOf(agent, "closePane").action, { kind: "closePane", pane: "p1" });
+  assert.deepEqual(itemOf(plain, "closePane").action, { kind: "closePane", pane: "p1" });
 });
 
 test("a pane menu outside a team: Herdr's items, Split right and Split down", () => {
@@ -291,7 +289,7 @@ test("a pane menu outside a team: Herdr's items, Split right and Split down", ()
   assert.equal(itemOf(items, "splitDown").label, "Split down");
   assert.deepEqual(itemOf(items, "splitDown").action, { kind: "herdrPane", command: "pane.split", args: { direction: "down", pane: "p1" } });
   assert.deepEqual(itemOf(items, "rightClicks").action, { kind: "herdrPane", command: "terminal.right_click", args: { terminal: "t9", to: "program" } });
-  for (const e of items) if (e.kind === "item") assert.ok(PANE_COMMANDS.includes(String(e.action.command)), e.key);
+  for (const e of items) if (e.kind === "item" && e.action.kind === "herdrPane") assert.ok(PANE_COMMANDS.includes(String(e.action.command)), e.key);
 });
 
 test("a pane menu in a team tab: New sub agent… under the lead in place of the splits", () => {

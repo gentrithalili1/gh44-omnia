@@ -226,12 +226,11 @@ export const parsePaneMenuValue = (value) => {
  * A terminal pane's menu (round 8): Herdr's (mods/menu, its order and wording), Desk-drawn, so a
  * team tab offers New sub agent… where Herdr offers Split right and Split down. isInTab: the pane is
  * a tab's (a layout block's terminal has nothing to split, zoom or close); isToProgram: right-clicks
- * go to the program; parent: a kept sub agent's parent, for Send back. member: the agent the pane
- * shows, whose Close pane asks first as every Close of an agent does (closing its pane ends it).
- * @param {{ pane: string, terminal: string, isInTab: boolean, isToProgram: boolean, parent: { name: string } | null, lead: string | null, member?: string | null }} params
+ * go to the program; parent: a kept sub agent's parent, for Send back.
+ * @param {{ pane: string, terminal: string, isInTab: boolean, isToProgram: boolean, parent: { name: string } | null, lead: string | null }} params
  * @returns {MenuEntry[]}
  */
-export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead, member = null }) => {
+export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead }) => {
   /** @param {string} command @param {Record<string, unknown>} args @returns {MenuAction} */
   const herdr = (command, args) => ({ kind: "herdrPane", command, args });
   const splits = lead
@@ -253,15 +252,14 @@ export const getPaneMenu = ({ pane, terminal, isInTab, isToProgram, parent, lead
     : item({ key: "rightClicks", label: MENU_COPY.rightClicksToPane, icon: "terminal", action: herdr("terminal.right_click", { terminal, to: "program" }) }));
   if (parent) items.push(item({ key: "sendBack", label: MENU_COPY.sendBack(parent.name), icon: "outdent", action: herdr("terminal.park", { terminal }) }));
   if (isInTab) {
-    // On an agent, Close pane closes that pane as a window (io/rowActions.js closePane, model/paneClose.js).
-    const close = member ? { kind: "closePane", pane } : herdr("pane.close", { pane });
-    items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: close }));
+    // Close pane closes that pane as a window (io/rowActions.js closePane, model/paneClose.js).
+    items.push(rule("r1"), item({ key: "closePane", label: MENU_COPY.closePane, icon: "x", isDanger: true, action: { kind: "closePane", pane } }));
   }
   return items;
 };
 
 // The Herdr commands a pane menu's items run (io/rowActions.js runs only these).
-export const PANE_COMMANDS = ["pane.rename", "pane.split", "pane.zoom", "pane.close", "terminal.right_click", "terminal.park"];
+export const PANE_COMMANDS = ["pane.rename", "pane.split", "pane.zoom", "terminal.right_click", "terminal.park"];
 
 /**
  * What a space's menu knows of its folder (io/git.js): a repo gets the worktree items, a linked

@@ -1,13 +1,14 @@
 // Pure, so tests/ can load it.
 // Closing panes as windows close (round 9). A pane's × or ⌘⇧W on an agent's pane asks first and
-// ends the agent with its team; any other pane closes as Herdr closes it. Ending a lead takes its
-// links band along: one left behind drew an empty pane headed gh44-desk.
+// ends the agent with its team; any other pane closes as Herdr closes it, a space's last shell
+// without Herdr's "Close space?" (getPaneClose). Ending a lead takes its links band along: one left
+// behind drew an empty pane headed gh44-desk.
 import { LINKS_PREFIX } from "./paneHead.js";
 
 /** @typedef {import("./paneHead.js").HeadPane} ClosePane */
 /** @typedef {{ id: string, tabs?: { id: string }[] }} CloseSpace */
 /**
- * @typedef {{ kind: "pane", pane: string } | { kind: "agent", id: string }} PaneClose
+ * @typedef {{ kind: "pane", pane: string } | { kind: "terminal", terminal: string } | { kind: "agent", id: string }} PaneClose
  * @typedef {{ command: "pane.close", args: { pane: string } } | { command: "terminal.kill", args: { terminal: string } }
  *   | { command: "space.close", args: { id: string, confirmed: true } }} EndCall
  */
@@ -16,13 +17,29 @@ import { LINKS_PREFIX } from "./paneHead.js";
 /** @param {{ pane: ClosePane, id: string }} params */
 const isLinksOf = ({ pane, id }) => pane.pane.startsWith(`${LINKS_PREFIX}${id}/`);
 
+// Whether `pane` is the only pane left in its space.
+/** @param {{ pane: ClosePane, panes: ClosePane[], spaces: CloseSpace[] }} params */
+const isLastOfSpace = ({ pane, panes, spaces }) => {
+  const space = spaces.find((s) => (s.tabs ?? []).some((t) => t.id === pane.tab));
+  if (!space) return false;
+  const tabs = new Set((space.tabs ?? []).map((t) => t.id));
+  return panes.every((p) => p.pane === pane.pane || !tabs.has(p.tab));
+};
+
 /**
  * What closing `pane` does. member: the agent it shows (asked about, then ended with its team), or
- * null (a plain terminal, a split, a mod pane: Herdr's pane.close).
- * @param {{ pane: ClosePane, member: string | null }} params
+ * null (a plain terminal, a split, a mod pane: Herdr's pane.close). A plain terminal that is its
+ * space's last pane ends with terminal.kill: pane.close there asks "Close space?", which holds only
+ * that terminal (a main checkout's worktrees stay, under its stand-in), and Herdr closes a space
+ * whose last terminal ended without asking, as an `exit` in it does.
+ * @param {{ pane: ClosePane, member: string | null, panes?: ClosePane[], spaces?: CloseSpace[] }} params
  * @returns {PaneClose}
  */
-export const getPaneClose = ({ pane, member }) => (member === null ? { kind: "pane", pane: pane.pane } : { kind: "agent", id: member });
+export const getPaneClose = ({ pane, member, panes = [], spaces = [] }) => {
+  if (member !== null) return { kind: "agent", id: member };
+  if (pane.terminal && isLastOfSpace({ pane, panes, spaces })) return { kind: "terminal", terminal: pane.terminal };
+  return { kind: "pane", pane: pane.pane };
+};
 
 // The panes that stand for agent `id` without its terminal: its links band (a lead).
 /** @param {{ panes: ClosePane[], id: string }} params @returns {ClosePane[]} */

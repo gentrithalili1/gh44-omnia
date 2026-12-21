@@ -23,6 +23,21 @@ test("a pane that shows no agent closes as Herdr closes it", () => {
   assert.deepEqual(getPaneClose({ pane: panes[4], member: null }), { kind: "pane", pane: "p8" });
 });
 
+test("a plain terminal that is its space's last pane ends with its terminal, so Herdr does not ask \"Close space?\"", () => {
+  const shell = { pane: "p1", terminal: "t1", tab: "a1" };
+  const spaces = [{ id: "s1", tabs: [{ id: "a1" }] }, { id: "s2", tabs: [{ id: "b1" }] }];
+  // The main checkout's shell, its worktree's agents in another space.
+  const all = [shell, { pane: "p2", terminal: "t2", tab: "b1" }];
+  assert.deepEqual(getPaneClose({ pane: shell, member: null, panes: all, spaces }), { kind: "terminal", terminal: "t1" });
+  // Another pane or tab in its space: Herdr closes the pane without asking.
+  assert.deepEqual(getPaneClose({ pane: shell, member: null, panes: [...all, { pane: "p3", terminal: "t3", tab: "a1" }], spaces }), { kind: "pane", pane: "p1" });
+  const twoTabs = [{ id: "s1", tabs: [{ id: "a1" }, { id: "a2" }] }];
+  assert.deepEqual(getPaneClose({ pane: shell, member: null, panes: [shell, { pane: "p4", terminal: null, tab: "a2" }], spaces: twoTabs }), { kind: "pane", pane: "p1" });
+  // A mod pane has no terminal to end: Herdr's pane.close.
+  const mod = { pane: "p5", terminal: null, tab: "a1", mod: "files" };
+  assert.deepEqual(getPaneClose({ pane: mod, member: null, panes: [mod], spaces }), { kind: "pane", pane: "p5" });
+});
+
 test("a confirmed Close ends each agent's terminal, then removes a lead's links band, children first", () => {
   assert.deepEqual(getEndCalls({ order: ["t2", "t1"], panes }), [
     // Its own pane goes with the terminal: pane.close there would ask "Close space?" a second time.

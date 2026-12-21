@@ -179,7 +179,7 @@ export const render = ({ view, ui }) => {
     return root.child(teamHead({
       id, ui, fit, state: null, title: getPlainTitle(pane), isFocused, isZoomed: pane.zoomed === true,
       meta: getPaneMeta({ members: world.members, member: null, role: "plain", contextText: null, folder: getFolderText({ cwd: pane.cwd, home: home() }), now: world.now }),
-      onMenu, onZoom, onClose: isLive ? () => run("pane.close", { pane: pane.pane }) : () => {},
+      onMenu, onZoom, onClose: isLive ? () => queueRowAction({ kind: "closePane", pane: pane.pane }) : () => {},
     }));
   }
   if (view.contextFor !== m.id && view.asyncCx && !checking()) {

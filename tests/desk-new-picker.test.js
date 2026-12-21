@@ -3,25 +3,27 @@ import assert from "node:assert/strict";
 import { getNewPickerGroups, readPick, isPlace, getPickHint, NEW_PICKER_COPY, PICK_WORK, PICK_FOLDER, PICK_REPOS_FOLDER } from "../gh44-omnia/mods/gh44-desk/model/newPicker.js";
 
 const BASE = {
-  spaces: [{ id: "sp1", name: "omnia", branch: "main" }, { id: "sp3", name: "web", branch: "main", machine: "mini" }],
-  spaceRepos: [{ space: "sp1", repo: "gh44-omnia", main: "/c/Gentrit/gh44-omnia", isWorktree: false }],
+  spaces: [{ id: "sp1", name: "omnia", branch: "main" }, { id: "wt1", name: "omnia-v2", branch: "omnia-v2" }, { id: "wt2", name: "omnia-v2", branch: "omnia-v2" }, { id: "sp3", name: "web", branch: "main", machine: "mini" }],
+  spaceRepos: [{ space: "sp1", repo: "gh44-omnia", main: "/c/Gentrit/gh44-omnia", isWorktree: false },
+    { space: "wt1", repo: "gh44-omnia", main: "/c/Gentrit/gh44-omnia", isWorktree: true }, { space: "wt2", repo: "gh44-theme", main: "/c/Gentrit/gh44-theme", isWorktree: true }],
   listed: ["Gentrit/gh44-omnia", "Gentrit/gh44-theme", "Join/frontend", "Join/gateway"],
   pinned: [], collapsed: [], hasReposFolder: true, query: "",
 };
 const titles = (groups) => groups.map((g) => g.title);
 const values = (groups) => groups.flatMap((g) => g.options.map((o) => o.value));
 
-test("the New picker lists New work and Another folder…, the repos by folder, then what is open already", () => {
+test("the New picker lists New work and Another folder…, each repo once in its folder (an open one goes to its space), and no worktrees", () => {
   const groups = getNewPickerGroups(BASE);
-  assert.deepEqual(titles(groups), [null, "Gentrit", "Join", "Open spaces", "mini"]);
-  assert.deepEqual(values(groups), [PICK_WORK, PICK_FOLDER, "repo:gh44-theme", "repo:frontend", "repo:gateway", "space:sp1", "new:mini", "space:sp3"]);
+  assert.deepEqual(titles(groups), [null, "Gentrit", "Join", "mini"]);
+  assert.deepEqual(values(groups), [PICK_WORK, PICK_FOLDER, "space:sp1", "repo:gh44-theme", "repo:frontend", "repo:gateway", "new:mini"]);
+  assert.deepEqual(groups[1].options.map((o) => [o.label, o.hint ?? null]), [["gh44-omnia", "open"], ["gh44-theme", null]]);
   assert.equal(groups[0].options[0].hint, "⌘⇧N");
 });
 
 test("a folder folds as in New work's [where], pinned repos come first, no Auto and no Recent", () => {
   const groups = getNewPickerGroups({ ...BASE, collapsed: ["Join"], pinned: ["gateway"] });
-  assert.deepEqual(titles(groups), [null, "Pinned", "Gentrit", "Join", "Open spaces", "mini"]);
-  assert.deepEqual(groups.map((g) => g.isFolded ?? null), [null, null, false, true, null, null]);
+  assert.deepEqual(titles(groups), [null, "Pinned", "Gentrit", "Join", "mini"]);
+  assert.deepEqual(groups.map((g) => g.isFolded ?? null), [null, null, false, true, null]);
 });
 
 test("typed words find repos in folded folders too, then start work with the words", () => {

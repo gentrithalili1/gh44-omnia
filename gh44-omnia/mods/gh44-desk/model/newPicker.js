@@ -1,10 +1,11 @@
 // Pure, so tests/ can load it.
 // The New picker: the list under the sidebar's New button (and the rail's +). New work and any folder
-// first, then the repos folder's repos as New work's [where] menu groups them (Pinned, folders that
-// fold, open spaces, other machines). A pick opens a space with no agent; tab writes a task there.
+// first, then the repos folder's repos, each once, as New work's [where] menu groups them (Pinned,
+// folders that fold), then a new space on each other machine. No worktrees and no list of open spaces:
+// the sidebar has those. A pick opens a space with no agent; tab writes a task there.
 // Typed words find a repo, and become the task when picked as such.
 import { NEW_WORK_COPY, filterGroups, getWhereGroups } from "./newWork.js";
-import { AUTO_REPO } from "../lib/agents/newAgent.js";
+import { LOCAL_MACHINE } from "./world.js";
 
 /** @typedef {import("./newWork.js").NwGroup} NwGroup */
 
@@ -75,8 +76,8 @@ export const getPickHint = (value) => {
   }
 };
 
-// The list: at rest New work and Another folder…, then the places, the repos before the spaces
-// already open. hasReposFolder false (Settings has none) offers to choose it. With words typed, the
+// The list: at rest New work and Another folder…, then the places. A repo whose main checkout is an
+// open space goes to that space and says open. hasReposFolder false (Settings has none) offers to choose it. With words typed, the
 // places they match (a folded folder's too), then starting work with them.
 /**
  * @param {{ spaces: import("./newWork.js").NwSpace[], spaceRepos: import("./newWork.js").SpaceRepo[], listed: string[], pinned: string[],
@@ -84,10 +85,19 @@ export const getPickHint = (value) => {
  * @returns {NwGroup[]}
  */
 export const getNewPickerGroups = ({ spaces, spaceRepos, listed, pinned, collapsed, hasReposFolder, query }) => {
-  const all = getWhereGroups({ spaces, spaceRepos, listed, recent: [], pinned, collapsed })
-    .filter((g) => !g.options.some((o) => o.value === AUTO_REPO));
-  const isRepos = (/** @type {NwGroup} */ g) => Boolean(g.fold) || g.title === NEW_WORK_COPY.pinned;
-  const places = [...all.filter(isRepos), ...all.filter((g) => !isRepos(g))];
+  const localIds = new Set(spaces.filter((s) => (s.machine ?? LOCAL_MACHINE) === LOCAL_MACHINE).map((s) => s.id));
+  /** @param {import("./newWork.js").NwOption} option */
+  const toRepoOption = (option) => {
+    const main = spaceRepos.find((s) => s.repo === option.pin && !s.isWorktree && localIds.has(s.space));
+    return main ? { ...option, value: `space:${main.space}`, hint: NEW_WORK_COPY.open } : option;
+  };
+  // No local spaces go in, so every repo stays in its folder.
+  const repos = getWhereGroups({ spaces: [], spaceRepos: [], listed, recent: [], pinned, collapsed })
+    .filter((g) => Boolean(g.fold) || g.title === NEW_WORK_COPY.pinned)
+    .map((g) => ({ ...g, options: g.options.map(toRepoOption) }));
+  const machines = [...new Set(spaces.map((s) => s.machine ?? LOCAL_MACHINE).filter((m) => m !== LOCAL_MACHINE))]
+    .map((m) => ({ title: m, options: [{ value: `new:${m}`, label: NEW_WORK_COPY.newSpace, icon: "plus" }] }));
+  const places = [...repos, ...machines];
   const words = query.trim();
   if (words) {
     return [...filterGroups({ groups: places, query }), { title: null, options: [{ value: PICK_WORK, label: NEW_PICKER_COPY.startWith(words), icon: "pencil" }] }];

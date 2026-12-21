@@ -12,7 +12,7 @@ import { readCanvasWish, getWishKey, syncCanvas, isCanvasBehind, CANVAS_SETTLE_M
 import { followFocus } from "../io/follow.js";
 import { followArrange } from "../io/arrange.js";
 import { followOutline } from "../io/outline.js";
-import { followDefaultView } from "../io/defaultView.js";
+import { followSlotRestore } from "../io/slotRestore.js";
 import { followGhosts } from "../io/paneClose.js";
 import { timeCall } from "../io/perf.js";
 
@@ -23,13 +23,13 @@ export const followStore = ({ view }) => {
   // Herdr's own keys and clicks move the window's focus: Desk's tabs follow (round 4).
   followFocus({ view });
   const wish = readCanvasWish();
+  // A pane left in Clean (gone in 2026-12) shows its terminal again, before the team is laid out.
+  const isRestoring = followSlotRestore({ view });
   // The lead on top and its children in one row under it, again when the tab's panes change.
-  followArrange({ view, wish });
+  if (!isRestoring) followArrange({ view, wish });
   // The ochre outline around every pane that waits on you (round 6).
   followOutline({ view });
-  // Settings › Default view: an agent pane that just opened starts in Clean when it says so (round 8).
-  followDefaultView({ view });
-  // Round 9: a slot or links band whose agent ended goes, so no empty pane headed gh44-desk stays.
+  // Round 9: a links band whose agent ended goes, so no empty pane headed gh44-desk stays.
   followGhosts({ view });
   const key = timeCall("conductor.wish", () => getWishKey(wish));
   // Same wish: sync again only when the layout still lags it once a write had time to land, and

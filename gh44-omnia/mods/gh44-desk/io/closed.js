@@ -10,7 +10,6 @@ import {
 } from "../lib/agents/closed.js";
 import { getClosedRows } from "../model/sidebar.js";
 import { getRestorePlacement, getShownPlacement } from "../model/restore.js";
-import { getSlotMember } from "../model/paneHead.js";
 import { readStore } from "./shared.js";
 import { putOnStage } from "./stage.js";
 
@@ -93,10 +92,10 @@ export const readClosed = async ({ records }) => {
   return { model, rows: getClosedRows(model, { now, formatAgo: formatClosedAgo }) };
 };
 
-// Where a live agent shows now (its pane's or its slot's tab), for a sub agent restored under it.
+// Where a live agent shows now (its pane's tab), for a sub agent restored under it.
 /** @param {string} address */
 const readShownPlacement = (address) => getShownPlacement({
-  address, panes: /** @type {any[]} */ (panes() ?? []), spaces: /** @type {any[]} */ (spaces() ?? []), slotMemberOf: (p) => getSlotMember(/** @type {any} */ (p)),
+  address, panes: /** @type {any[]} */ (panes() ?? []), spaces: /** @type {any[]} */ (spaces() ?? []),
 });
 
 /**

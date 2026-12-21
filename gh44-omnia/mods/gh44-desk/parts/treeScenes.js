@@ -13,10 +13,8 @@ import { NO_SELECTION } from "../model/treeNav.js";
 const base = ({ run, writeStore }, { side = "sections" } = {}) => {
   closeRowMenu();
   writeStore({ name: "collapsed", value: false });
-  writeStore({ name: "right", value: "overview" });
   run("layout.select", { stack: "side", child: "sidebar" });
   run("layout.resize", { id: "side", px: 272 });
-  run("layout.show", { id: "right" });
   run("layout.select", { stack: "stage-body", child: "term" });
   const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
   writeStore({ name: "fold", value: getStoreDefault("fold") });

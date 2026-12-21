@@ -1,9 +1,8 @@
 // Desk tabs at work (model/tabs.js, 05 Q7): read the tabs that still hold a team, show one, close
-// one with Undo, and keep the canvas and right island in step. Showing a tab puts its stage
+// one with Undo, and keep the canvas in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
 import { run, checking, terminals, panes } from "herdr";
 import { closeTab, dropEndedTabs, getLiveTabs, getTabInfo, getTabAt, openShell } from "../model/tabs.js";
-import { getNextRight, isRightOpen } from "../model/right.js";
 import { getClosedTabText } from "../model/toasts.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -114,20 +113,3 @@ export const dropEndedTabsNow = ({ gone }) => {
   if (shown && (shown.id !== wasShown?.id || shown.focus !== wasShown?.focus)) stageTab(shown);
 };
 
-// Overview or Changes: its icon tab, ⌘⇧O, ⌘⇧D, or the island's ×.
-/** @param {{ pick: string }} params */
-export const toggleRight = ({ pick }) => {
-  const right = getNextRight({ right: readStore("right"), pick });
-  // Round 5: it opens and closes at once, as Herdr's panes do (the round 4 slide is gone).
-  writeStore({ name: "right", value: right });
-  syncRight({ right });
-  // The tiles move with the right island: under the stage while it is open, beside it when closed.
-  syncCanvas();
-};
-
-// The right island block follows omnia.desk.right at once (show and hide do not animate, spike C2).
-/** @param {{ right: string }} params */
-export const syncRight = ({ right }) => {
-  if (checking()) return;
-  run(isRightOpen(right) ? "layout.show" : "layout.hide", { id: "right" });
-};

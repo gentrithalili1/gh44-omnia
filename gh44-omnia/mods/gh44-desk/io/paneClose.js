@@ -1,6 +1,6 @@
 // Ending agents with every view of them (model/paneClose.js): a confirmed Close, Stop the team, the
-// agents Close space leaves; and the sweep that takes away a slot or links band whose agent ended
-// (it exited on its own, or a layout write from before a Close put its slot back). Live only. Thin.
+// agents Close space leaves; and the sweep that takes away a links band whose lead ended (it
+// exited on its own, or a layout write from before a Close put its band back). Live only. Thin.
 import { run, panes, spaces, terminals, checking } from "herdr";
 import { getEndCalls, getGhostCalls } from "../model/paneClose.js";
 import { isDemo } from "./live.js";
@@ -8,7 +8,7 @@ import { isDemo } from "./live.js";
 /** @typedef {{ command: string, reason: string }} EndFailure */
 /** @typedef {import("../model/paneClose.js").EndCall} EndCall */
 
-// The same ghosts are swept again after this long: a stale layout write can put a closed slot back.
+// The same ghosts are swept again after this long: a stale layout write can put a closed band back.
 const GHOST_RETRY_MS = 2_000;
 
 // Every call runs, so one that fails (a pane Herdr already closed) does not leave the rest standing.

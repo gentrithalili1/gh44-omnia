@@ -33,13 +33,11 @@ esac
 `;
 
 // herdr-app stub: the lead t1 and child t9 share one tab; `do` logs the command. PANE_RENAME_FAILS
-// makes pane.rename fail. LEAD_IN_CLEAN: t1 shows its Clean view, so its terminal is not listed.
-// ALL_IN_SLOTS: Desk shows both in slots, so the tab lists no terminal.
+// makes pane.rename fail. LEAD_UNLISTED: herdr-app ls does not list t1's terminal.
 const HERDR_STUB = `#!/usr/bin/env bash
 case $1 in
   ls)
-    if [ -n "\${ALL_IN_SLOTS:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[]}]}]}'
-    elif [ -n "\${LEAD_IN_CLEAN:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
+    if [ -n "\${LEAD_UNLISTED:-}" ]; then echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'
     else echo '{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","terminals":[{"terminal":"t1","pane":"adopt:p:t1"},{"terminal":"t9","pane":"adopt:p:t9"}]}]}]}'; fi ;;
   do)
     shift; printf 'do\\t%s\\n' "$*" >> "$HOME/calls.log"
@@ -147,52 +145,31 @@ test("--help names the --label option, so Desk can tell an install that has it",
   assert.match(r.stdout, /--label <k=v>/);
 });
 
-// The layout document while t1 shows Clean in tab tb2 of space sp2 (omnia-pane clean: its block id
-// kept, a gh44-desk slot in its terminal's place); another tab holds a plain terminal.
-const CLEAN_DOC = {
+// The layout document with t1 in tab tb2 of space sp2; another tab holds a plain terminal.
+const LEAD_DOC = {
   spaces: [
     { id: "sp1", tabs: [{ id: "tb1", root: { id: "adopt:p:t5", type: "block", content: { terminal: "t5" } } }] },
     { id: "sp2", tabs: [{ id: "tb2", root: { type: "column", children: [
-      { id: "adopt:p:t1", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t1", slot: true } } },
+      { id: "adopt:p:t1", type: "block", content: { terminal: "t1" } },
     ] } }] },
   ],
 };
 
-test("a lead shown in Clean is found by its slot: the child opens in the lead's space and tab", () => {
+test("a lead herdr-app ls does not list is found by its block in the layout document", () => {
   const home = makeHome();
-  writeFileSync(join(home, "doc.json"), JSON.stringify(CLEAN_DOC));
-  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_IN_CLEAN: "1" } });
+  writeFileSync(join(home, "doc.json"), JSON.stringify(LEAD_DOC));
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_UNLISTED: "1" } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "t9\n");
   const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
   assert.ok(run.includes("--label herdr.space=sp2 --label herdr.tab=tb2"), run);
 });
 
-test("a lead with no pane and no slot is not in the Herdr window", () => {
+test("a lead with no pane is not in the Herdr window", () => {
   const home = makeHome();
-  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_IN_CLEAN: "1" } });
+  const r = runChild({ home, args: ["--name", "x", "do it"], env: { LEAD_UNLISTED: "1" } });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "omnia-child: t1 is not in the Herdr window\n");
-});
-
-// Desk's tab: the lead and its child each in a slot (omnia-slot:<address>), no terminal pane.
-const SLOT_DOC = {
-  spaces: [{ id: "sp1", tabs: [{ id: "tb1", root: { type: "column", children: [
-    { id: "omnia-slot:t1", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t1", slot: true } } },
-    { id: "omnia-slot:t9", type: "block", content: { mod: "gh44-desk", props: { part: "clean", member: "t9", slot: true } } },
-  ] } }] }],
-};
-
-test("a lead in a Desk slot is placed by its herdr.space and herdr.tab labels, and its child's slot gets the title", () => {
-  const home = makeHome();
-  writeFileSync(join(home, "doc.json"), JSON.stringify(SLOT_DOC));
-  writeFileSync(join(home, "labels", "t1"), JSON.stringify({ "herdr.space": "sp1", "herdr.tab": "tb1" }));
-  const r = runChild({ home, args: ["--name", "keys", "do it"], env: { ALL_IN_SLOTS: "1" } });
-  assert.equal(r.status, 0, r.stderr);
-  const run = r.calls.find((c) => c.startsWith("run\t")) ?? "";
-  assert.ok(run.includes("--label herdr.space=sp1 --label herdr.tab=tb1"), run);
-  assert.ok(r.calls.includes("do\tpane.rename --pane omnia-slot:t9 --name 1 · keys"), r.calls.join("\n"));
-  assert.doesNotMatch(r.stderr, /Could not title/);
 });
 
 test("labels naming a tab the window does not have fall back to where herdr-app ls shows the lead", () => {

@@ -22,13 +22,13 @@ export const getRestorePlacement = ({ space, lead, spaceIds, newId }) => {
 };
 
 /**
- * Where a live agent shows: the tab of its terminal's pane or of its slot (Clean), with that tab's
- * space. Null when neither is in the window.
- * @param {{ address: string, panes: RestorePane[], spaces: { id: string, tabs: { id: string }[] }[], slotMemberOf: (pane: RestorePane) => string | null }} params
+ * Where a live agent shows: the tab of its terminal's pane, with that tab's space. Null when it is
+ * not in the window.
+ * @param {{ address: string, panes: RestorePane[], spaces: { id: string, tabs: { id: string }[] }[] }} params
  * @returns {Placement | null}
  */
-export const getShownPlacement = ({ address, panes, spaces, slotMemberOf }) => {
-  const pane = panes.find((p) => p.terminal === address) ?? panes.find((p) => slotMemberOf(p) === address) ?? null;
+export const getShownPlacement = ({ address, panes, spaces }) => {
+  const pane = panes.find((p) => p.terminal === address) ?? null;
   const space = pane ? spaces.find((s) => s.tabs.some((t) => t.id === pane.tab)) ?? null : null;
   return pane && space ? { space: space.id, tab: pane.tab } : null;
 };

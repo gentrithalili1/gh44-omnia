@@ -192,7 +192,6 @@ export const SIZE = {
   switchKnob: 20,
   switchPad: 2,
   ring: 2,
-  sep: 16,
   chipH: 20,
   toastMaxW: 560,
   menuMinW: 228,

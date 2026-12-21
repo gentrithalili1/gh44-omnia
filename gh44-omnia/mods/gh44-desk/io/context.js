@@ -41,10 +41,9 @@ const runScript = async ({ script, args }) => {
   }
 };
 
-// The agent's transcript path, or null (looked up again after TRANSCRIPT_FIND_MS). Clean mode
-// (slice 4.1, io/transcript.js) reads the same file.
+// The agent's transcript path, or null (looked up again after TRANSCRIPT_FIND_MS).
 /** @param {{ terminal: string, session?: string | null }} params @returns {Promise<string | null>} */
-export const findTranscript = async ({ terminal, session = null }) => {
+const findTranscript = async ({ terminal, session = null }) => {
   if (checking() || !terminal || terminal.includes("/")) return null;
   const now = Date.now();
   const kept = found.get(terminal);

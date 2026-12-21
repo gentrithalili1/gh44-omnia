@@ -1,8 +1,7 @@
 // The lead on top and its children in one row under it (round 6, item 1; model/arrange.js): run by
-// the conductor on each tab row render, it runs gh44-omnia's `omnia-row --joined --row-gap <px>
-// --slots` for the shown team's lead when its children, their places in the lead's tab or Pane gaps
-// changed since the last ask: a slot for each child without a pane there (its clean view; Terminal
-// gives it the pane), the lead joined to the row so the heads' links reach it, and the children
+// the conductor on each tab row render, it runs gh44-omnia's `omnia-row` for the shown team's lead
+// when its children, their places in the lead's tab or Pane gaps changed since the last ask: the
+// children with a pane there in the row, the lead joined to the row so the heads' links reach it, and the children
 // apart by Pane gaps (the islands' gap when it is off), never touching (round 7 item 10). omnia-row
 // writes the tab only when its layout differs, retries when Herdr writes in between, and keeps a
 // height the person dragged the lead to. One run at a time; a change during a run asks again

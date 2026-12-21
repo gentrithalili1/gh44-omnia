@@ -1,7 +1,7 @@
 // Pure, so tests/ can load it.
 // Settings (slice 6.2, desk.js openSettings, 03 §2.7 and §4.12): the values and their defaults, the
 // sections and rows the dialog draws (copy verbatim from the comp), and the choices the rest of
-// Desk makes from them: the mode an agent opens in, what the desk shows at start, whether closing
+// Desk makes from them: what the desk shows at start, whether closing
 // a tab asks to stop its team, the appearance in settings.json, the astronaut icon for a state.
 
 /** @typedef {import("./world.js").DeskMember} DeskMember */
@@ -16,8 +16,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   defaultType: "agent",
   defaultCheckout: "new",
   renameWithHaiku: true,
-  defaultView: "term",
-  reports: true,
   icons: "glyphs",
 });
 
@@ -33,23 +31,17 @@ export const SETTING_OPTIONS = {
   side: [{ value: "sections", label: "Sections" }, { value: "merged", label: "Merged" }],
   defaultType: [{ value: "agent", label: "Agent" }, { value: "lead", label: "Lead" }],
   defaultCheckout: [{ value: "new", label: "+ new worktree" }, { value: "current", label: "Current checkout" }],
-  defaultView: [{ value: "term", label: "Default" }, { value: "clean", label: "Clean" }],
   theme: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }],
   icons: [{ value: "glyphs", label: "Minimalist" }, { value: "astronauts", label: "Astronauts" }],
 };
 
-const SWITCH_KEYS = /** @type {const} */ (["peek", "unseenDots", "renameWithHaiku", "reports"]);
-
-// Round 8: Start mode became Terminal view (stored as defaultView). A saved Clean carries over;
-// Terminal or Last used is Default. A saved Default view "Last used" is no option now: Default too.
-/** @param {Record<string, unknown>} raw @returns {Record<string, unknown>} */
-const withDefaultView = (raw) => (raw.defaultView === undefined && raw.startMode === "clean" ? { ...raw, defaultView: "clean" } : raw);
+const SWITCH_KEYS = /** @type {const} */ (["peek", "unseenDots", "renameWithHaiku"]);
 
 // A stored settings value made whole: every known key with a valid value (the default otherwise),
 // unknown keys dropped. Older stores (the comp's four keys) keep what they had.
 /** @param {unknown} stored @returns {DeskSettings} */
 export const sanitizeSettings = (stored) => {
-  const raw = withDefaultView(stored && typeof stored === "object" && !Array.isArray(stored) ? /** @type {Record<string, unknown>} */ (stored) : {});
+  const raw = stored && typeof stored === "object" && !Array.isArray(stored) ? /** @type {Record<string, unknown>} */ (stored) : {};
   /** @type {Record<string, unknown>} */
   const out = {};
   for (const [key, initial] of Object.entries(SETTINGS_DEFAULTS)) {
@@ -85,7 +77,7 @@ export const SETTINGS_COPY = {
   close: "Close settings",
 };
 
-/** @typedef {"general" | "sidebar" | "newwork" | "terminal" | "keyboard" | "appearance"} SettingsTab */
+/** @typedef {"general" | "sidebar" | "newwork" | "keyboard" | "appearance"} SettingsTab */
 
 // The nav, in the comp's order. Factory has no entry: it stays hidden until it ships (03 §4.13, round 3).
 /** @type {{ id: SettingsTab, label: string }[]} */
@@ -93,7 +85,6 @@ export const SETTINGS_NAV = [
   { id: "general", label: "General" },
   { id: "sidebar", label: "Sidebar" },
   { id: "newwork", label: "New work" },
-  { id: "terminal", label: "Terminal and clean" },
   { id: "keyboard", label: "Keyboard" },
   { id: "appearance", label: "Appearance" },
 ];
@@ -108,11 +99,9 @@ export const toSettingsTab = (tab) => /** @type {SettingsTab} */ (SETTINGS_NAV.s
 export const KEYBOARD_ROWS = [
   ["⌘K", "Search the sidebar"],
   ["⌘⇧N", "New work"],
-  ["⌘\\", "Terminal / Clean for the focused member"],
   ["⌘1 – ⌘9", "Tab n"],
   ["⌥← ⌥→", "Previous / next team member"],
   ["⌥↑ ⌥↓", "Previous / next agent in the sidebar"],
-  ["⌘⇧O ⌘⇧G", "Overview / Changes"],
   ["⌘⇧A", "Open the oldest wait, then the next"],
   ["⌘D ⌘⇧D", "Split the pane right / down; in a team tab, New sub agent"],
   ["⌘, ⌘⌥,", "Herdr settings / Desk settings"],
@@ -145,7 +134,6 @@ export const SETTINGS_SECTIONS = {
     rows: [
       selectRow("openAtStart", "Open at start", "What the desk shows when Omnia opens"),
       selectRow("closeLeadTab", "Closing a lead's tab", "The team keeps running; the tab only leaves the desk"),
-      selectRow("defaultView", "Terminal view", "How every agent pane opens: top agent, lead or sub agent. Its own switch still flips it"),
     ],
   },
   sidebar: {
@@ -164,12 +152,6 @@ export const SETTINGS_SECTIONS = {
       // Lives in hub/new-agent.json (the New agent box and omnia-work read it), not in Desk's settings.
       { key: "reposFolder", label: "Repos folder", description: "Where New work lists repos, and Auto picks one", control: { kind: "folder" } },
       switchRow("renameWithHaiku", "Rename with Haiku", "Names a new agent from its prompt a few seconds after start"),
-    ],
-  },
-  terminal: {
-    title: "Terminal and clean",
-    rows: [
-      switchRow("reports", "Child reports in clean mode", "Show a lead's child reports as one line"),
     ],
   },
   keyboard: {
@@ -194,11 +176,6 @@ export const getRowValue = ({ key, settings, side, appearance }) => {
 };
 
 // ── Choices the desk makes from settings ──
-
-// The view an agent pane opens in (Settings › General › Terminal view, round 8): the terminal
-// (Default) or Clean.
-/** @param {unknown} settings @returns {"term" | "clean"} */
-export const getDefaultView = (settings) => (sanitizeSettings(settings).defaultView === "clean" ? "clean" : "term");
 
 /** @typedef {{ kind: "restore" } | { kind: "attention", id: string }} StartPlan */
 

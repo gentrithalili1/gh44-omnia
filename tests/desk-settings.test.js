@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   SETTINGS_DEFAULTS, SETTING_OPTIONS, SETTINGS_NAV, SETTINGS_SECTIONS, KEYBOARD_ROWS, STOP_COPY, DEFAULT_SETTINGS_TAB,
-  sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getDefaultView, getOpenAtStart,
+  sanitizeSettings, setSetting, isSwitchKey, toSettingsTab, getRowValue, getOpenAtStart,
   shouldAskToStop, setAppearanceText, getCrewState, isAstronauts,
 } from "../gh44-omnia/mods/gh44-desk/model/settings.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
@@ -16,11 +16,8 @@ test("sanitizeSettings fills every default from nothing", () => {
 test("sanitizeSettings keeps the store's first shape (the comp's four keys and icons)", () => {
   const stored = getStoreDefault("settings");
   const out = sanitizeSettings(stored);
-  // Its Start mode "Last used" was every store's default: Terminal view starts on Default.
   assert.equal("startMode" in out, false);
-  assert.equal(out.defaultView, "term");
   assert.equal(out.peek, true);
-  assert.equal(out.reports, true);
   assert.equal(out.icons, "glyphs");
   assert.equal(out.unseenDots, true);
   assert.equal(out.renameWithHaiku, true);
@@ -31,8 +28,10 @@ test("sanitizeSettings drops bad values and unknown keys", () => {
   const out = sanitizeSettings({ layout: "focus", peek: "yes", startMode: "clean", icons: "astronauts", other: 1, openAtStart: "needs" });
   assert.equal("layout" in out, false);
   assert.equal(out.peek, true);
+  // Clean is gone: a saved Start mode, Terminal view or child reports switch is an unknown key now.
   assert.equal("startMode" in out, false);
-  assert.equal(out.defaultView, "clean");
+  assert.equal("defaultView" in sanitizeSettings({ defaultView: "clean", reports: false }), false);
+  assert.equal("reports" in sanitizeSettings({ defaultView: "clean", reports: false }), false);
   assert.equal(out.icons, "astronauts");
   assert.equal(out.openAtStart, "needs");
   assert.equal("other" in out, false);
@@ -54,16 +53,17 @@ test("setSetting returns the whole value after a valid change, null otherwise", 
   assert.equal(setSetting({ settings: {}, key: "closeLeadTab", value: "ask" })?.closeLeadTab, "ask");
 });
 
-test("isSwitchKey names the four switches", () => {
-  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["peek", "unseenDots", "renameWithHaiku", "reports"]);
+test("isSwitchKey names the three switches", () => {
+  assert.deepEqual(Object.keys(SETTINGS_DEFAULTS).filter(isSwitchKey), ["peek", "unseenDots", "renameWithHaiku"]);
 });
 
 test("the nav is the comp's sections, Factory hidden, Desk gone (round 8); General is the first shown", () => {
-  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "New work", "Terminal and clean", "Keyboard", "Appearance"]);
+  assert.deepEqual(SETTINGS_NAV.map((n) => n.label), ["General", "Sidebar", "New work", "Keyboard", "Appearance"]);
   assert.equal(DEFAULT_SETTINGS_TAB, "general");
   assert.equal(toSettingsTab("keyboard"), "keyboard");
   assert.equal(toSettingsTab("factory"), "general");
   assert.equal(toSettingsTab("desk"), "general");
+  assert.equal(toSettingsTab("terminal"), "general");
   assert.equal(toSettingsTab(null), "general");
   for (const n of SETTINGS_NAV) assert.ok(SETTINGS_SECTIONS[n.id], n.id);
 });
@@ -82,17 +82,17 @@ test("every select row has the options its value is checked against", () => {
 });
 
 test("each section has the comp's rows and copy", () => {
-  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab", "Terminal view"]);
+  assert.deepEqual(SETTINGS_SECTIONS.general.rows.map((r) => r.label), ["Open at start", "Closing a lead's tab"]);
   assert.deepEqual(SETTINGS_SECTIONS.sidebar.rows.map((r) => r.key), ["side", "peek", "unseenDots"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.map((r) => r.key), ["defaultType", "defaultCheckout", "reposFolder", "renameWithHaiku"]);
   assert.deepEqual(SETTINGS_SECTIONS.newwork.rows.find((r) => r.key === "reposFolder")?.control, { kind: "folder" });
-  assert.deepEqual(SETTINGS_SECTIONS.terminal.rows.map((r) => r.key), ["reports"]);
   assert.deepEqual(SETTINGS_SECTIONS.appearance.rows.map((r) => r.key), ["theme", "icons"]);
   assert.deepEqual(SETTING_OPTIONS.icons.map((o) => o.label), ["Minimalist", "Astronauts"]);
 });
 
 test("Keyboard is the comp's read-only list of keys (round 8: no ⌘⌥L) plus Herdr's split and settings keys (round 4)", () => {
-  assert.equal(KEYBOARD_ROWS.length, 18);
+  assert.equal(KEYBOARD_ROWS.length, 16);
+  assert.ok(!KEYBOARD_ROWS.some((k) => k.keys === "⌘\\"));
   assert.deepEqual(KEYBOARD_ROWS[0], { keys: "⌘K", label: "Search the sidebar" });
   assert.deepEqual(KEYBOARD_ROWS.at(-1), { keys: "esc", label: "Close one layer" });
   assert.ok(SETTINGS_SECTIONS.keyboard.rows.every((r) => r.control.kind === "kbd" && r.description === ""));
@@ -105,22 +105,6 @@ test("getRowValue reads the sidebar layout and theme from where they live", () =
   assert.equal(getRowValue({ key: "side", settings, side: null, appearance: "dark" }), "sections");
   assert.equal(getRowValue({ key: "theme", settings, side: null, appearance: "light" }), "light");
   assert.equal(getRowValue({ key: "peek", settings, side: null, appearance: "light" }), true);
-});
-
-test("getDefaultView: the terminal (Default) unless Terminal view says Clean", () => {
-  assert.equal(getDefaultView({}), "term");
-  assert.equal(getDefaultView(null), "term");
-  assert.equal(getDefaultView({ defaultView: "clean" }), "clean");
-  assert.equal(getDefaultView({ defaultView: "term" }), "term");
-  // A saved Default view "Last used" is Default now.
-  assert.equal(getDefaultView({ defaultView: "last" }), "term");
-});
-
-test("a saved Start mode carries over to Terminal view (Clean stays Clean, the rest is Default); a saved value wins", () => {
-  assert.equal(sanitizeSettings({ startMode: "clean" }).defaultView, "clean");
-  assert.equal(sanitizeSettings({ startMode: "term" }).defaultView, "term");
-  assert.equal(sanitizeSettings({ startMode: "last" }).defaultView, "term");
-  assert.equal(sanitizeSettings({ startMode: "clean", defaultView: "term" }).defaultView, "term");
 });
 
 test("getOpenAtStart: tabs from last time, or the oldest wait", () => {
@@ -173,14 +157,4 @@ test("getCrewState maps Desk states to the astronaut's, and leaves plan states p
 test("isAstronauts follows Agent icons", () => {
   assert.equal(isAstronauts({}), false);
   assert.equal(isAstronauts({ icons: "astronauts" }), true);
-});
-
-test("Terminal view: Default or Clean, Default first, anything else falls back", () => {
-  assert.equal(SETTINGS_DEFAULTS.defaultView, "term");
-  assert.deepEqual(SETTING_OPTIONS.defaultView.map((o) => o.label), ["Default", "Clean"]);
-  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "clean" })?.defaultView, "clean");
-  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "last" }), null);
-  assert.equal(sanitizeSettings({ defaultView: "last" }).defaultView, "term");
-  assert.equal(setSetting({ settings: {}, key: "defaultView", value: "focus" }), null);
-  assert.equal(sanitizeSettings({ defaultView: "focus" }).defaultView, "term");
 });

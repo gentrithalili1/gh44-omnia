@@ -56,8 +56,7 @@ import {
 import { getRowAgentIds } from "../model/nav.js";
 import { readSelection, writeSelection, clearSelection, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
 import { readSearchState, writeSearchState, clearSearch } from "../io/search.js";
-import { isSearching, SEARCH_COPY } from "../model/search.js";
-import { getRunWords } from "../model/clean.js";
+import { isSearching, getTextWords, SEARCH_COPY } from "../model/search.js";
 import { takeTokens, flipToken, tokenText, ruleText } from "../model/rules.js";
 import { readViewList, setRest, saveSearchAsView, keepQuickView, discardQuickView, finishViewName } from "../io/views.js";
 import { VIEW_COPY, QUICK_COPY, getQuickView } from "../model/views.js";
@@ -803,17 +802,19 @@ const searchBox = ({ ctx, search, world }) => {
 /** @param {{ ui: Ui, runs: import("../model/search.js").TextRun[], key: string }} params */
 const hintWords = ({ ui, runs, key }) => {
   const { tokens, c } = ui;
-  const words = getRunWords(runs.map((r) => ({ text: r.text, style: /** @type {any} */ (r.kind) })));
+  const words = getTextWords(runs);
   // A bare line height is a multiple of the text size (06 change 53): the comp's 1.5.
   return h_flex().w_full().flex_wrap().items_baseline().line_height(HINT_LINE).children(words.map((w, i) => {
     const el = div().id(`${key}-w${i}`).flex_none().whitespace_nowrap().child(`${w.text}${w.isSpaced ? "\u00a0" : ""}`);
-    switch (/** @type {string} */ (w.style)) {
+    switch (w.kind) {
       case "strong":
         return el.text_color(c.text).font_weight(500);
       case "code":
         return el.font_family(ui.mono).text_size(tokens.type.xs).text_color(c.textCode);
-      default:
+      case "plain":
         return el;
+      default:
+        throw new Error(`unknown text run: ${/** @type {any} */ (w).kind}`);
     }
   }));
 };

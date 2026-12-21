@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # omnia-row [--watch] [--gap <px>] [--links <px>] [--row-height <px>] [--cols <n>] [--fit-height <px>]
-#           [--slots] <lead> [<sub-agent>]
+#           <lead> [<sub-agent>]
 #
 # Lays out a lead agent's tab: the lead on top at full width, and its sub agents in one row below
 # it, each the same width. Herdr opens each adopted pane by halving the last one (1/2, 1/4, 1/4)
@@ -31,12 +31,6 @@
 #                 A run without it keeps the row width it finds.
 #   --fit-height <px>  with --links: the rows and their bands take at most this much (the rest of
 #                 the tab minus the lead's least height), so each row may get shorter.
-#   --slots  a sub agent with no pane in the lead's tab (a Claude subagent, or one in another
-#            tab) gets a slot there: a gh44-desk pane showing its clean view (Desk's Terminal
-#            gives it its terminal).
-# A slot (a gh44-desk block with props.slot: omnia-slot:<address>, or what Desk's Clean leaves
-# in the terminal's place, its block id kept) counts as that sub agent's pane; a slot whose sub
-# agent ended goes.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/omnia-lib.sh"
 
@@ -55,11 +49,8 @@ MIN_ROW_PX=100
 # The lead's tab, rebuilt: the lead group is a column with ids from the lead, so a second run finds
 # it and gives the same document. Herdr counts a missing weight as 1.
 LAYOUT_JQ='
-def slot_prefix: "omnia-slot:";
-def is_slot: ((.id? // "") | type == "string" and startswith(slot_prefix))
-  or (.type? == "block" and .content.mod? == "gh44-desk" and .content.props.slot? == true);
-# The terminal a block shows: its own, or the one a slot stands for.
-def term: .content.terminal? // (if is_slot then .content.props.member? // null else null end);
+# The terminal a block shows.
+def term: .content.terminal? // null;
 def is_kid: term as $t | $t != null and ($kids | index($t)) != null;
 def is_split: (.children? // null) != null;
 def group_id: "omnia-lead:\($lead)";
@@ -76,15 +67,11 @@ def has_lead: any(.. | objects; term == $lead);
 def lay_out($extra):
   # The row: children of the lead in this tab, in the order their panes appear, and any other pane
   # already in the lead group (rebuilding the group must not drop a pane).
-  ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead and (is_slot | not)) | .id]) as $in_group
+  ([first(.. | objects | select(.id? == group_id)) | .. | objects | select(term != null and term != $lead) | .id]) as $in_group
   | ([.. | objects | select(term != null and term != $lead and
      (is_kid or (.id as $i | $in_group | index($i)) != null))]) as $here
   # The new sub agent'"'"'s pane from another tab joins the row, unless it shows here already.
-  | ($here + ([$here[] | term] as $t | $extra | map(select(term as $e | $t | index($e) | not)))) as $found
-  # --slots: a slot for each child with no pane in this tab, after the ones that have one.
-  | ([$found[] | term]) as $shown
-  | ($found + (if $slots then [$kids[] | select(. as $k | $shown | index($k) | not)
-      | {id: "\(slot_prefix)\(.)", type: "block", content: {mod: "gh44-desk", props: {part: "clean", member: ., slot: true}}}] else [] end)) as $kid_panes
+  | ($here + ([$here[] | term] as $t | $extra | map(select(term as $e | $t | index($e) | not)))) as $kid_panes
   | (first(.. | objects | select(term == $lead))) as $lead_pane
   # Keep a height the user dragged to in the lead group (the links band has a fixed one), else the default.
   | (first(.. | objects | select(.id? == group_id) | .children | map(select(.size.px? == null) | .size.weight // 1)) // [$lead_share, 1 - $lead_share]) as $heights
@@ -140,7 +127,6 @@ def lay_out($extra):
       if .id? == group_id or term == $lead then .size as $s | $group | with_size($s)
       else . end
       | if is_kid then null
-        elif is_slot then null
         elif .id? == group_id then .
         elif is_own(links_id) or is_own(spine_id) or .id? == strip_id or .id? == rows_id then null
         elif is_split then
@@ -186,13 +172,6 @@ kids_of() {
 
 # has_pane <doc> <address>: the document gives that terminal a pane.
 has_pane() { jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? == $t)' <<< "$1" > /dev/null; }
-# is_shown <doc> <address>: that terminal has a pane or a Desk slot (omnia-slot:<address>, or a
-# gh44-desk block with props.slot for it) in the document.
-is_shown() {
-  jq -e --arg t "$2" 'any(.value | .. | objects; .content.terminal? == $t
-    or ((.id? // "") == "omnia-slot:\($t)") or (.content.mod? == "gh44-desk" and .content.props.slot? == true and .content.props.member? == $t))' \
-    <<< "$1" > /dev/null
-}
 
 # lay_out <lead> [<address> <opened|ended>]: waits until that pane change is in the document, then
 # lays out the lead's tab. Retries when Herdr writes the document in between.
@@ -203,7 +182,7 @@ lay_out() {
   for ((i = 0; i < SETTLE_TRIES; i++)); do
     doc=$(core doc.get "{\"name\":\"$DOC\"}")
     case $change in
-      opened) is_shown "$doc" "$address" && break ;;
+      opened) has_pane "$doc" "$address" && break ;;
       ended) has_pane "$doc" "$address" || break ;;
       *) break ;;
     esac
@@ -214,7 +193,7 @@ lay_out() {
     value=$(jq -c --arg lead "$lead" --argjson kids "$kids" --argjson lead_share "$LEAD_HEIGHT" \
       --argjson gap_px "$GAP" --argjson links_px "$LINKS" --argjson row_px "$ROW_HEIGHT" \
       --argjson cols "$COLS" --argjson fit_px "$FIT_HEIGHT" --argjson spine_px "$SPINE_PX" --argjson min_row "$MIN_ROW_PX" \
-      --argjson slots "$IS_SLOTS" --argjson moved "$moved" \
+      --argjson moved "$moved" \
       ".value | $LAYOUT_JQ" <<< "$doc")
     [ "$value" = "$(jq -c .value <<< "$doc")" ] && return 0
     core doc.set "$(jq -nc --arg n "$DOC" --argjson v "$version" --argjson value "$value" \
@@ -263,7 +242,6 @@ watch_row() {
 }
 
 is_watch=0
-IS_SLOTS=false
 GAP=null
 LINKS=null
 ROW_HEIGHT=null
@@ -272,7 +250,6 @@ FIT_HEIGHT=null
 while [ $# -gt 0 ]; do
   case $1 in
     --watch) is_watch=1; shift ;;
-    --slots) IS_SLOTS=true; shift ;;
     --gap)
       need_value "$@"
       [[ $2 =~ ^[0-9]+$ ]] || fail "--gap takes a number of px, like 8"

@@ -119,7 +119,7 @@ const RAIL_CONTEXT = "DeskNwRail";
 const PLUS_FIELD_CONTEXT = "DeskNwPlusField";
 const PLUS_NOTE_CONTEXT = "DeskNwPlusNote";
 // ⌘K the + menu, ⌘O files, ⇧⌘O a folder, ⌘I an issue or PR (the box's keys): in the dialog and its
-// field, over Desk's own ⌘K search and ⇧⌘O Overview while the dialog has the keyboard.
+// field, over Desk's own ⌘K search while the dialog has the keyboard.
 // ⌘S saves the prompt as a draft, from the dialog and each of its fields.
 // ⇧⌘F full screen or back, from the same places.
 const FIELD_CONTEXTS = [TASK_CONTEXT, TASK_FULL_CONTEXT, PICK_CONTEXT, NAME_CONTEXT, BRANCH_CONTEXT].map((context) => `${context} > Input`);

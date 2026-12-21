@@ -31,8 +31,8 @@ test("every command is owned by an always-shown part, and only the owner runs it
 
 test("the plan's full command table exists (05 §8, slice 1.1)", () => {
   const names = getCommandNames();
-  for (const name of ["new", "search", "toggleMode", "toggleSidebar", "tab1", "tab9", "memberPrev", "memberNext", "rowPrev", "rowNext",
-    "view1", "view9", "attention", "overview", "changes", "settings", "escape", "undo", "demo", "scene"]) {
+  for (const name of ["new", "search", "toggleSidebar", "tab1", "tab9", "memberPrev", "memberNext", "rowPrev", "rowNext",
+    "view1", "view9", "attention", "settings", "escape", "undo", "demo", "scene"]) {
     assert.ok(names.includes(name), name);
   }
 });
@@ -48,7 +48,7 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
   }
   // Keys a focused terminal needs stay in the mod section (Q19)
   for (const key of ["alt-left", "alt-right", "alt-up", "alt-down", "alt-1", "escape"]) assert.ok(key in KEYS["mod:gh44-desk"], key);
-  for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-\\", "cmd-shift-a", "cmd-shift-o", "cmd-shift-g", "cmd-shift-n"]) {
+  for (const key of ["cmd-1", "cmd-9", "cmd-alt-,", "cmd-k", "cmd-b", "cmd-shift-a", "cmd-shift-n"]) {
     assert.ok(key in KEYS["layout:gh44-desk"], key);
   }
   // Round 4: Herdr's own keys stay Herdr's (switch layout, settings). Round 8: no ⌘⌥L (one team
@@ -64,12 +64,12 @@ test("every key binds a known gh44-desk command, in the sections Q19 names", () 
 
 test("every store key lives under omnia.desk.* and reads its default when unset", () => {
   for (const name of STORE_NAMES) assert.ok(STORE[name].key.startsWith(SHARED_PREFIX), name);
-  for (const name of ["tabs", "active", "right", "collapsed", "side", "lens", "modes", "fold", "seen", "sel", "toasts", "drag", "hl",
-    "review", "nw", "nwOpen", "settings", "demo"]) {
+  for (const name of ["tabs", "active", "collapsed", "side", "lens", "fold", "seen", "sel", "toasts", "drag",
+    "nw", "nwOpen", "settings", "demo"]) {
     assert.ok(STORE_NAMES.includes(name), name);
   }
-  assert.equal(withStoreDefault({ name: "right", value: undefined }), "overview");
-  assert.equal(withStoreDefault({ name: "right", value: "closed" }), "closed");
+  assert.equal(withStoreDefault({ name: "side", value: undefined }), "sections");
+  assert.equal(withStoreDefault({ name: "side", value: "merged" }), "merged");
   assert.equal(withStoreDefault({ name: "active", value: null }), null);
   assert.deepEqual(withStoreDefault({ name: "tabs", value: null }), []);
   const fold = getStoreDefault("fold");
@@ -118,7 +118,7 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId.stagehead.size.px, 40);
   assert.equal(byId["stage-body"].type, "stack");
   // "solo": a paneless agent or shell; "term" stays the tab block the Pane gaps option patches.
-  assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "solo", "clean", "diff"]);
+  assert.deepEqual(byId["stage-body"].children.map((c) => c.id), ["term", "solo"]);
   assert.equal(byId.term.content.tab, "active");
   // Round 6: every pane draws its own Desk head (main.js: a copy with a { pane } prop is panehead).
   assert.deepEqual(byId.term.content.pane.header, { content: { mod: "gh44-desk" }, height: 40 });
@@ -127,7 +127,7 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps"]);
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.deepEqual(byId.railfoot.content, { mod: "sheet-side", props: { part: "foot" } });
-  assert.equal(byId.right.size.px, 344);
+  assert.equal(byId.right, undefined);
   assert.equal(byId.status.size.px, 32);
   assert.equal(byId.desk.gap, 8);
   assert.equal(byId.tiles, undefined);

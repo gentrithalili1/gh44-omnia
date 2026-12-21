@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getStatusLine, getKeyLabel } from "../gh44-omnia/mods/gh44-desk/model/status.js";
-import { getNextRight, isRightOpen } from "../gh44-omnia/mods/gh44-desk/model/right.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 
@@ -35,14 +34,4 @@ test("palette hint: a keys.json chord as the Mac shows it", () => {
   assert.equal(getKeyLabel("cmd-shift-p"), "⌘⇧P");
   assert.equal(getKeyLabel("ctrl-alt-k"), "⌃⌥K");
   assert.equal(getKeyLabel(undefined), null);
-});
-
-test("right island: its icon tab toggles it, another one switches to it", () => {
-  assert.equal(getNextRight({ right: "overview", pick: "overview" }), "closed");
-  assert.equal(getNextRight({ right: "overview", pick: "changes" }), "changes");
-  assert.equal(getNextRight({ right: "closed", pick: "overview" }), "overview");
-  assert.throws(() => getNextRight({ right: "closed", pick: "nope" }), /unknown right island/);
-  assert.equal(isRightOpen("closed"), false);
-  assert.equal(isRightOpen(null), false);
-  assert.equal(isRightOpen("changes"), true);
 });

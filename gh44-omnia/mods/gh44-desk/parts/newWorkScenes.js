@@ -10,7 +10,7 @@ import { readStore } from "../io/shared.js";
 
 const COMP_TEXT = "Fix the #171 review comments in the layout recipe";
 
-// The comp's tabs (Omnia redesign, State tokens, learn tidy), Overview open, no draft or demo starts.
+// The comp's tabs (Omnia redesign, State tokens, learn tidy), no draft or demo starts.
 /** @param {SceneTools} tools */
 const base = ({ run, writeStore }) => {
   // A dialog left open by an earlier scene goes first.
@@ -18,9 +18,7 @@ const base = ({ run, writeStore }) => {
   if (open) closeOverlay(String(open));
   writeStore({ name: "nwOverlay", value: null });
   writeStore({ name: "collapsed", value: false });
-  writeStore({ name: "right", value: "overview" });
   run("layout.select", { stack: "side", child: "sidebar" });
-  run("layout.show", { id: "right" });
   const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
   writeStore({ name: "fold", value: getStoreDefault("fold") });
   writeStore({ name: "tabs", value: state.tabs });

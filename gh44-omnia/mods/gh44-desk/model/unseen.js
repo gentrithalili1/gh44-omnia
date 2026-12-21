@@ -54,10 +54,9 @@ export const getSeenUpdate = ({ seen, turns, stageId }) => {
   return isSame ? null : next;
 };
 
-// The agent the stage shows, for seen: the shown team tab's stage member, not while a diff covers it
-// (desk.js renderAll).
-/** @param {{ tab: { kind: string, focus?: string | null, root?: string | null, diff?: unknown } | null }} params @returns {string | null} */
-export const getSeenStageId = ({ tab }) => (tab?.kind === "team" && !tab.diff ? tab.focus ?? tab.root ?? null : null);
+// The agent the stage shows, for seen: the shown team tab's stage member (desk.js renderAll).
+/** @param {{ tab: { kind: string, focus?: string | null, root?: string | null } | null }} params @returns {string | null} */
+export const getSeenStageId = ({ tab }) => (tab?.kind === "team" ? tab.focus ?? tab.root ?? null : null);
 
 /**
  * Done only until seen, as gh44-omnia's rows (Herdr turns an agent's done into idle once you look):

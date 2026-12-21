@@ -143,8 +143,6 @@ test("rows of the active tab are on the desk and the stage member is current", (
   const agents = rows.filter((r) => r.kind === "agent");
   assert.deepEqual(agents.filter((r) => r.isOnDesk).map((r) => r.id), ["t41", "t42", "t43", "t44", "t45"]);
   assert.deepEqual(agents.filter((r) => r.isCurrent).map((r) => r.id), ["t43"]);
-  const diffTab = { ...tab, diff: { path: "x" } };
-  assert.deepEqual(demoTree({ tab: diffTab }).filter((r) => r.kind === "agent" && r.isCurrent), []);
 });
 
 test("folding a lead hides its team, a space group its rows, a section its body", () => {

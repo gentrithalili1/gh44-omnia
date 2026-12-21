@@ -164,26 +164,6 @@
                       "type": "block",
                       "background": "border",
                       "content": { "mod": "gh44-desk", "props": { "part": "empty" } }
-                    },
-                    {
-                      "id": "clean",
-                      "type": "block",
-                      "content": {
-                        "mod": "gh44-desk",
-                        "props": {
-                          "part": "clean"
-                        }
-                      }
-                    },
-                    {
-                      "id": "diff",
-                      "type": "block",
-                      "content": {
-                        "mod": "gh44-desk",
-                        "props": {
-                          "part": "diff"
-                        }
-                      }
                     }
                   ]
                 },
@@ -202,16 +182,6 @@
                   }
                 }
               ]
-            },
-            {
-              "id": "right",
-              "type": "block",
-              "size": { "px": 344 },
-              "min": 240,
-              "max": 600,
-              "radius": 8,
-              "border": { "width": 1, "color": "hover" },
-              "content": { "mod": "gh44-desk", "props": { "part": "right" } }
             }
           ]
         },
@@ -236,9 +206,9 @@
         { "value": "12", "label": "12" }
       ],
       "set": {
-        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "corners": { "radii": [8, 8, 8, 8], "outside": "chrome" }, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
-        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "corners": { "radii": [10, 10, 10, 10], "outside": "chrome" }, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } }
+        "4": { "term": { "background": "chrome", "content": { "pane": { "gap": 4, "radius": 8, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "8": { "term": { "background": "chrome", "content": { "pane": { "gap": 8, "radius": 8, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } },
+        "12": { "term": { "background": "chrome", "content": { "pane": { "gap": 12, "radius": 10, "border": { "width": 1, "color": "chrome" }, "focus": { "width": 1, "color": "ansi5" } } } } }
       }
     }
   }

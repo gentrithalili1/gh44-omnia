@@ -34,13 +34,13 @@ const findNode = ({ node, id }) => {
   return null;
 };
 
-/** The shipped Desk frame as the conductor leaves it: a grid canvas with real terminals, the rail shown, the right island hidden, a dragged sidebar. */
+/** The shipped Desk frame as the conductor leaves it: a grid canvas with real terminals, the rail shown, a dragged sidebar, and a right island an older Desk left. */
 const makeLiveDesk = () => {
   const live = structuredClone(SHIPPED_DESK);
   const side = findNode({ node: live, id: "side" });
   side.active = "rail";
   side.size = { px: 300 };
-  findNode({ node: live, id: "right" }).hidden = true;
+  findNode({ node: live, id: "desk" }).children.push({ id: "right", type: "block", hidden: true, content: { mod: "gh44-desk", props: { part: "right" } } });
   const canvas = findNode({ node: live, id: "canvas" });
   canvas.children = [{ id: "grid-1", type: "block", content: { terminal: "t9z" } }];
   return live;
@@ -74,7 +74,7 @@ const runSync = (checkout) => spawnSync("bash", [join(checkout.repo, "sync.sh")]
   encoding: "utf8", env: { ...process.env, HOME: checkout.root, HERDR_APP_HOME: checkout.appHome },
 });
 
-test("sync copies the Desk layout back with the conductor's canvas, rail and hidden island reset to the frame", () => {
+test("sync copies the Desk layout back with the conductor's canvas and rail reset to the frame, and an old right island gone", () => {
   const checkout = makeCheckout({ keys: { global: {}, ...DESK_KEYS, "layout:gh44-desk": { ...DESK_KEYS["layout:gh44-desk"], "cmd-j": "gh44-desk.mine" } } });
   const r = runSync(checkout);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -82,7 +82,7 @@ test("sync copies the Desk layout back with the conductor's canvas, rail and hid
   assert.deepEqual(findNode({ node: desk, id: "canvas" }), findNode({ node: SHIPPED_DESK, id: "canvas" }));
   assert.equal(findNode({ node: desk, id: "side" }).active, "sidebar");
   assert.deepEqual(findNode({ node: desk, id: "side" }).size, { px: 300 }, "sizes stay as they are live");
-  assert.equal(findNode({ node: desk, id: "right" }).hidden, undefined);
+  assert.equal(findNode({ node: desk, id: "right" }), null);
   assert.doesNotMatch(JSON.stringify(desk), /t9z/, "no live terminal address reaches the checkout");
   const keys = readJson(join(checkout.repo, "gh44-omnia", "layouts", "gh44-desk.keys.json"));
   assert.equal(keys["layout:gh44-desk"]["cmd-j"], "gh44-desk.mine");

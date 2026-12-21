@@ -27,8 +27,6 @@ esac
 `;
 
 const term = (t, extra = {}) => ({ id: `p-${t}`, type: "block", content: { terminal: t }, ...extra });
-/** @param {string} member */
-const slot = (member, extra = {}) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member, slot: true } }, ...extra });
 
 /** @param {{ tabs: { id: string, root: unknown }[] }} params */
 const setup = ({ tabs }) => {
@@ -46,12 +44,11 @@ const setup = ({ tabs }) => {
   };
 };
 
-test("omnia-pane outline: the waiting panes and slots get the border, the others the resting frame in its place", () => {
+test("omnia-pane outline: the waiting panes get the border, the others the resting frame in its place", () => {
   const other = { width: 1, color: "#123456" };
   const h = setup({ tabs: [{ id: "tb1", root: { id: "r", type: "row", children: [
-    term("t1", { border: { width: 1, color: "#d4b25e" } }), term("t2"), slot("t3"), term("t4", { border: { width: 1, color: "#916913" } }), term("t5", { border: other }),
-    // A slot that kept its terminal's adopted block id (Desk's Clean, round 8) is t6's too.
-    { ...slot("t6"), id: "adopt:p:t6" },
+    term("t1", { border: { width: 1, color: "#d4b25e" } }), term("t2"), term("t3"), term("t4", { border: { width: 1, color: "#916913" } }), term("t5", { border: other }),
+    term("t6"),
   ] } }] });
   const r = h.run(["outline", "--clear", "#916913", "#d4b25e", "t2", "t3", "t6"]);
   assert.equal(r.status, 0, r.stderr);

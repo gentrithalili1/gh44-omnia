@@ -7,20 +7,16 @@ export const SHARED_PREFIX = "omnia.desk.";
 
 // name → { key, initial }. `initial` is what a fresh install reads; never mutate it.
 export const STORE = {
-  // Open Desk tabs, one per team or shell: [{ id, kind: "team" | "shell", root?, term?, focus?, diff? }]
+  // Open Desk tabs, one per team or shell: [{ id, kind: "team" | "shell", root?, term?, focus? }]
   tabs: { key: "omnia.desk.tabs", initial: [] },
   // The shown tab's id
   active: { key: "omnia.desk.active", initial: null },
-  // The right island: "overview" | "changes" | "closed"
-  right: { key: "omnia.desk.right", initial: "overview" },
   // Sidebar collapsed to the 56px rail
   collapsed: { key: "omnia.desk.collapsed", initial: false },
   // Sidebar layout: "sections" | "merged" (03 §4.18 item 3)
   side: { key: "omnia.desk.side", initial: "sections" },
   // Agents view in the Sections layout: "spaces" (By space, the default), "status" or a custom view id
   lens: { key: "omnia.desk.lens", initial: "spaces" },
-  // Terminal or Clean per agent address: { [address]: "term" | "clean" }
-  modes: { key: "omnia.desk.modes", initial: {} },
   // Folded groups by key ("sp:<space>", "sec:<section>")
   fold: { key: "omnia.desk.fold", initial: { "sec:spaces": true } },
   // Agents opened since their last finish or reply: { [address]: turn }
@@ -29,14 +25,6 @@ export const STORE = {
   toasts: { key: "omnia.desk.toasts", initial: [] },
   // A drag in progress across parts: { kind, id, from } | null (publish start and end only)
   drag: { key: "omnia.desk.drag", initial: null },
-  // The highlighted member (owner highlight from a diff, guide lines): address | null
-  hl: { key: "omnia.desk.hl", initial: null },
-  // Review comments not yet sent, per author: { [author]: [{ id, path, label, text }] } (model/reviewDraft.js)
-  review: { key: "omnia.desk.review", initial: {} },
-  // Slice 5.5: demo mode's review comments, kept apart (demo ids can match real addresses)
-  reviewDemo: { key: "omnia.desk.reviewDemo", initial: {} },
-  // Slice 5.5: the comment being written: { open: { author, path, label } | null, closedAt }
-  reviewComposer: { key: "omnia.desk.reviewComposer", initial: { open: null, closedAt: 0 } },
   // New work dialog choices: { space, repo, checkout, type, machine } (repo: picked without a space)
   nw: { key: "omnia.desk.nw", initial: { space: null, repo: null, checkout: "new", type: "agent", machine: "local" } },
   // Round 6: the New work [where] menu's Recent group, newest first: ["space:<id>" | "repo:<name>" | "new:<machine>"]
@@ -59,16 +47,8 @@ export const STORE = {
   perfPoke: { key: "omnia.desk.perfPoke", initial: 0 },
   // Working agents with no new output for 10 minutes (model/states.js quiet tracker, run by the tab row): [address]
   quiet: { key: "omnia.desk.quiet", initial: [] },
-  // Counts the right island's openings, so its content fades in each time it opens (slice 1.3, A9)
   // The agent the stage block showed when the empty desk hid it (io/canvas.js): a real address
   stageAgent: { key: "omnia.desk.stageAgent", initial: null },
-  // Slice 3.3: a click on the member already on the stage asks its clean input for the keyboard
-  // (parts/clean.js focuses it when this changes, slice 4.2): { id, at } | null
-  focusInput: { key: "omnia.desk.focusInput", initial: null },
-  // Slice 4.2: questions asked and answered in demo mode, { address: { at, answer?: { key, label, at } } } (model/permission.js withDemoAsks)
-  questionDemo: { key: "omnia.desk.questionDemo", initial: {} },
-  // Slice 4.2: messages sent from clean mode in demo mode, { address: [{ text, at }] } (model/permission.js withDemoAsks)
-  sendDemo: { key: "omnia.desk.sendDemo", initial: {} },
   // New work (slice 6.1): the lead the open dialog offers "a child of" for: address | null
   nwLead: { key: "omnia.desk.nwLead", initial: null },
   // The open New work dialog's overlay id, so a second open replaces it: string | null
@@ -82,19 +62,9 @@ export const STORE = {
   seenDemo: { key: "omnia.desk.seenDemo", initial: null },
   // Slice 5.2: the shown team's task doc as last read (io/task.js, run by the tab row): { name, version, value } | null
   task: { key: "omnia.desk.task", initial: null },
-  // Slice 5.3: the shown team's changes as last read (io/changes.js, run by the tab row): { root, read } | null
-  changes: { key: "omnia.desk.changes", initial: null },
-  // Texts waiting for an agent's turn to end (io/changes.js sendToAgent): [{ terminal, text, label }]
-  sendQueue: { key: "omnia.desk.sendQueue", initial: [] },
   // Slice 6.2: the Settings section last shown (model/settings.js SETTINGS_NAV id), and the open dialog's overlay id
   settingsTab: { key: "omnia.desk.settingsTab", initial: "desk" },
   settingsOverlay: { key: "omnia.desk.settingsOverlay", initial: null },
-  // Slice 5.4: bumped after a diff action, so the diff part reads the file again at once
-  diffTick: { key: "omnia.desk.diffTick", initial: 0 },
-  // Slice 5.4: the shown diff's last read for the stage head: { key, add, del, stage, status } | null
-  diffInfo: { key: "omnia.desk.diffInfo", initial: null },
-  // Slice 5.4: demo mode's Stage and Discard (model/diff.js DemoDiffState)
-  diffDemo: { key: "omnia.desk.diffDemo", initial: {} },
   // Slice 2.4: the sidebar's width before it collapsed to the rail, to expand back to it (px)
   sidePx: { key: "omnia.desk.sidePx", initial: 272 },
   // Slice 3.5: permissions answered in demo mode, { address: { choice, at } } (model/permission.js withDemoAnswers)
@@ -130,8 +100,6 @@ export const STORE = {
   viewsDemo: { key: "omnia.desk.viewsDemo", initial: { views: null, member: {} } },
   // Slice 2.8: the open view editor's overlay id, so a second open replaces it: string | null
   viewEditOverlay: { key: "omnia.desk.viewEditOverlay", initial: null },
-  // Round 8: the open image viewer's overlay id (io/imageView.js), so a second open replaces it: string | null
-  imageViewOverlay: { key: "omnia.desk.imageViewOverlay", initial: null },
   // Slice 2.9: what drags moved in demo mode, as labels per demo address (model/drop.js DropDemo; demo ids can match real addresses)
   dropDemo: { key: "omnia.desk.dropDemo", initial: { labels: {} } },
   // Slice 2.10: the quick view, never saved and shown only while it is the lens: { view, prevLens } | null (model/views.js QuickView)
@@ -140,8 +108,6 @@ export const STORE = {
   namingView: { key: "omnia.desk.namingView", initial: null },
   // Slice 2.11: the open peek: { id, overlay, isHot (the pointer is on it), rowId (the agent row the pointer is on), at } | null
   peek: { key: "omnia.desk.peek", initial: null },
-  // Round 8: the agents this window showed, for ⌘[ ⌘] and the head's back (model/history.js History)
-  history: { key: "omnia.desk.history", initial: { back: [], fwd: [] } },
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },

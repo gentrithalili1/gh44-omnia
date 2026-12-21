@@ -1,31 +1,26 @@
 // The tab row (40px, chrome, window_drag; desk.js renderTabs): one tab per team (worst glyph, lead
-// name, member count, × with Undo), then + New work; on the right the layout buttons, Overview and
-// Changes with their badges, Settings. The tab row is always shown, so it owns most commands
-// (commands.js), keeps the canvas and right island in step with the store, and, from slice 3.1,
-// runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
+// name, member count, × with Undo), then + New work; on the right Settings. The tab row is always
+// shown, so it owns most commands (commands.js), keeps the canvas in step with the store, and, from
+// slice 3.1, runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
 // the row opens or shows its team's tab (parts/tabDrag.js).
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, checking } from "herdr";
-import { iconButton, separator, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
+import { iconButton, hoverLayer, trackHover, isHovered } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { fadeIn } from "../ui/motion.js";
 import { getTabInfo } from "../model/tabs.js";
-import { getRightBadges } from "../model/badges.js";
 import { parseNewWorkValue } from "../commands.js";
 import { openNewWork, runQueuedStarts } from "../io/newWork.js";
 import { runQueuedRowActions, runAskedClose, splitFocused, closeFocusedTab, closeFocusedPane } from "../io/rowActions.js";
-import { RIGHT_KINDS } from "../model/right.js";
-import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, readInput } from "../io/live.js";
 import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
-import { startTaskWatch, readTask } from "../io/task.js";
-import { startChangesWatch, readChangeGroups } from "../io/changes.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, toggleRight, syncRight, openShellTab } from "../io/tabs.js";
+import { startTaskWatch } from "../io/task.js";
+import { readTabs, showTab, showTabAt, closeTabWithUndo, openShellTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
@@ -34,11 +29,7 @@ import { openSettings, runOpenAtStart } from "../io/settings.js";
 import { SCENES, resetScene } from "./scenes.js";
 import { followStore } from "./conductor.js";
 import { stepMember, stepRow, jumpAttention } from "../io/nav.js";
-import { stepHistory } from "../io/history.js";
 import { STEP } from "../model/nav.js";
-import { closeShownDiff } from "../io/diff.js";
-import { escapeComposer } from "../io/review.js";
-import { toggleStageMode } from "../io/mode.js";
 import { readTreeFocus, moveTeamSection, clearSelection } from "../io/tree.js";
 import { startViewsWatch } from "../io/views.js";
 import { closePeek } from "../io/peek.js";
@@ -52,19 +43,6 @@ import {
 
 // ⌘1 … ⌘9 reach the first nine tabs.
 const NUMBERED_TABS = 9;
-
-// The shown team's task and change groups for the badges: the watched doc (io/task.js, slice 5.2)
-// and the watched changes (io/changes.js, slice 5.3); demo mode reads the comp's.
-/** @param {{ world: import("../model/world.js").DeskWorld, root: string | null }} params */
-const readBadgeInput = ({ world, root }) => {
-  const member = getMember({ world, id: root });
-  const shownTask = readTask({ root: member });
-  const changes = readChangeGroups({ world, root: member });
-  return {
-    task: /** @type {any} */ (shownTask.status === "ready" ? shownTask.doc : null),
-    groups: changes.status === "ready" ? changes.groups : null,
-  };
-};
 
 // A tab's × (desk.css .tab .x): 24px, a 12px icon, shown while the tab is hovered or selected.
 /** @param {{ ui: Ui, tab: DeskTab, title: string, isShown: boolean }} params */
@@ -132,9 +110,6 @@ export const render = ({ view, ui }) => {
   const { tabs, active } = readTabs({ world });
   const terminals = getDeskTerminals(readInput()).map((t) => ({ address: t.id, name: t.name }));
   followStore({ view });
-  const right = readStore("right");
-  const shown = tabs.find((t) => t.id === active) ?? null;
-  const { overview, changes } = getRightBadges(readBadgeInput({ world, root: shown?.kind === "team" ? shown.root ?? null : null }));
   // Beside the 56px rail, macOS's window buttons reach into the tab row: the tabs start after them (slice 2.4).
   const inset = readStore("collapsed") === true ? tokens.size.trafficW - tokens.size.railW : tokens.size.gap;
   // Slice 2.9: drags in the row (parts/tabDrag.js).
@@ -150,31 +125,19 @@ export const render = ({ view, ui }) => {
     .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
-      .child(iconButton({
-        id: "right-overview", ui, iconName: "overview", isPressed: right === "overview", badge: overview.badge,
-        tooltip: `Overview${overview.open ? ` · ${overview.open} open` : ""}  ⌘⇧O`, onClick: () => toggleRight({ pick: "overview" }),
-      }))
-      .child(iconButton({
-        id: "right-changes", ui, iconName: "changes", isPressed: right === "changes", badge: changes.badge,
-        tooltip: "Changes  ⌘⇧G", onClick: () => toggleRight({ pick: "changes" }),
-      }))
-      .child(separator({ ui }))
       .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Desk settings  ⌘⌥,", onClick: () => openSettings() })))
     .when(held.agent !== null, (el) => el.child(tabRowHint({ ui, agent: /** @type {any} */ (held.agent) })));
 };
 
-// The tab row is always shown: it runs the one quiet tracker (Q26) and puts the right island in
-// the state the store remembers.
+// The tab row is always shown: it runs the one quiet tracker (Q26) and the task watch.
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ cx }) => {
   startQuietTracker({ cx });
   startTaskWatch({ cx });
-  startChangesWatch({ cx });
   // Slice 2.8: the omnia.views doc, kept in omnia.desk.views.
   startViewsWatch({ cx });
   // Round 5: timings, while gh44-desk.perf:on asks for them (io/perf.js).
   startPerfDump({ cx });
-  if (!checking()) syncRight({ right: readStore("right") });
   // The side stack as omnia.desk.collapsed remembers it: sidebar or rail (slice 2.4).
   syncSide();
   // Settings › Open at start (slice 6.2).
@@ -197,7 +160,6 @@ const handleScene = (value) => {
   }
   resetScene({ writeStore });
   scene({ run, writeStore });
-  syncRight({ right: readStore("right") });
   syncCanvas();
 };
 
@@ -229,20 +191,7 @@ export const handleCommand = ({ name, value, cx }) => {
     case "view":
       setLensAt({ n: Number(value) });
       return;
-    case "overview":
-    case "changes":
-      if (RIGHT_KINDS.includes(name)) toggleRight({ pick: name });
-      return;
-    // Slice 4.1: ⌘\ flips the stage member between Terminal and Clean (io/mode.js).
-    case "toggleMode":
-      toggleStageMode({ cx });
-      return;
     // Slice 3.3: team navigation (io/nav.js).
-    // Round 8: back and forward through the agents this window showed (io/history.js).
-    case "back":
-    case "forward":
-      stepHistory({ dir: name === "back" ? "back" : "fwd", cx });
-      return;
     case "memberPrev":
     case "memberNext":
       stepMember({ dir: name === "memberNext" ? STEP.next : STEP.prev });
@@ -296,15 +245,11 @@ export const handleCommand = ({ name, value, cx }) => {
     case "settings":
       openSettings();
       return;
-    // Slice 5.4: esc closes the diff on the stage (one layer; later slices add theirs before it).
+    // esc closes one layer: an open peek first (slice 2.11, desk.js esc: hidePeek), then the
+    // sidebar's selection (slice 2.6, desk.js clearSel).
     case "escape":
-      // Slice 2.11: an open peek closes first (desk.js esc: hidePeek).
       if (closePeek()) return;
-      // Slice 5.5: a review comment being written closes first, then the diff.
-      if (escapeComposer()) return;
-      // Slice 2.6: then the sidebar's selection (desk.js clearSel).
-      if (clearSelection()) return;
-      closeShownDiff();
+      clearSelection();
       return;
     default:
       return;

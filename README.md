@@ -33,7 +33,7 @@ Claude Code keeps its stock look in the terminal. The optional Agent session mod
 
 ## Omnia Desk
 
-A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on top and its sub agents in a row under it, each pane a window with its own head; a pane's ⤢ shows it full screen. Clean mode shows an agent's conversation without the terminal. The right island holds the task's Overview and the worktree's Changes, with the diff and review comments on the stage. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
+A second layout, `gh44-desk`, beside `gh44-omnia`: one window for a team of agents. The sidebar lists spaces, agents (By space, By status or a custom view) and terminals. Terms: an **agent** is any Claude session, a **lead agent** splits work and hands it out, and a **sub agent** does one piece under its lead (`omnia-child` starts one; older text and labels say "child"). Each team gets a tab: its lead on top and its sub agents in a row under it, each pane a window with its own head; a pane's ⤢ shows it full screen. New work and Settings are dialogs. The spec is [03-directions.md](docs/redesign/03-directions.md) §4 and the prototype `docs/redesign/comps/direction-b.html`; [05-implementation-plan.md](docs/redesign/05-implementation-plan.md) is how it was built.
 
 `./setup.sh` installs Desk with the rest (its mod, the `gh44-desk` layout, its key sections and `omnia-task`) and keeps the window on `gh44-omnia`. Switch to Desk and back:
 
@@ -98,20 +98,7 @@ Canvas:
 - [ ] A real team's tiles show its last lines (54).
 - [ ] ⌥←→, ⌥↑↓ and ⌘⇧A from a focused terminal and from the sidebar; typing after a refocus reaches the stage member (83).
 - [ ] Allow once on a real sub agent's tile: its prompt goes (67, 108).
-- [ ] Hover a plan step or a change group: the tile or island lights at once and clears, with no terminal flicker (97).
-- [ ] Click a tile, ⌘1 and ⌘2, ⌘⇧L, open and close a diff: each flies or crossfades once with no flicker left (186).
-
-Clean mode:
-
-- [ ] A real agent on the stage, ⌘\: its prompts and replies, new replies arrive at the bottom, ⌘\ back and type in its terminal (131).
-- [ ] A Bash permission in Clean: press 1 in the input; answer a real question with its key; send a message to an idle agent (145).
-
-Right island:
-
-- [ ] Ask for a PR on a real ready sub agent reaches its terminal (80).
-- [ ] Pick a real file in Changes, Stage and Discard a hunk and the file, Undo each (104).
-- [ ] Click a diff line, type, ⇧↵, ↵ adds, esc cancels, a second esc closes the diff (110).
-- [ ] Submit a review on a real ready sub agent: one message lands (112).
+- [ ] Click a tile, ⌘1 and ⌘2, ⌘⇧L: each flies or crossfades once with no flicker left (186).
 
 ## Develop
 

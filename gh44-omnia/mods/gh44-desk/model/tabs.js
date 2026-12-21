@@ -1,6 +1,6 @@
 // Pure, so tests/ can load it.
 // Desk tabs (05 Q7, 03 §4.2): a tab is a team, stored in omnia.desk.tabs as
-// { id, kind: "team" | "shell", root?, term?, focus?, diff? }, the shown one's id in
+// { id, kind: "team" | "shell", root?, term?, focus? }, the shown one's id in
 // omnia.desk.active. Slice 1.2 opens a team's tab and puts a member on its stage; slice 1.3 adds
 // closing, reordering and the tab row's info; slice 3.6 opens plain terminals as shell tabs.
 import { STATE_RANK } from "./states.js";
@@ -9,7 +9,7 @@ import { STATE_RANK } from "./states.js";
 // is Herdr's zoom). Tabs stored with a `layout` (Stage, Focus, Grid) keep it unread.
 
 /**
- * @typedef {{ id: string, kind: "team" | "shell", root?: string, term?: string, focus?: string | null, diff?: unknown }} DeskTab
+ * @typedef {{ id: string, kind: "team" | "shell", root?: string, term?: string, focus?: string | null }} DeskTab
  * @typedef {{ tabs: DeskTab[], active: string | null }} TabState
  */
 

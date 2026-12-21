@@ -15,11 +15,10 @@ test("a sub agent opens in its restored lead's tab", () => {
   assert.deepEqual(getRestorePlacement({ space: "sp2", lead, spaceIds: ["sp1", "sp2"], newId }), lead);
 });
 
-test("where a live lead shows: its terminal's pane, else its Clean slot, with the tab's space", () => {
+test("where a live lead shows: its terminal's pane, with the tab's space", () => {
   const spaces = [{ id: "sp1", tabs: [{ id: "tb1" }] }, { id: "sp2", tabs: [{ id: "tb2" }] }];
-  const slotMemberOf = (/** @type {any} */ p) => (p.pane.startsWith("omnia-slot:") ? p.pane.slice("omnia-slot:".length) : null);
-  const panes = [{ pane: "p1", terminal: "t1", tab: "tb1" }, { pane: "omnia-slot:t2", terminal: null, tab: "tb2" }];
-  assert.deepEqual(getShownPlacement({ address: "t1", panes, spaces, slotMemberOf }), { space: "sp1", tab: "tb1" });
-  assert.deepEqual(getShownPlacement({ address: "t2", panes, spaces, slotMemberOf }), { space: "sp2", tab: "tb2" });
-  assert.equal(getShownPlacement({ address: "t3", panes, spaces, slotMemberOf }), null);
+  const panes = [{ pane: "p1", terminal: "t1", tab: "tb1" }, { pane: "p2", terminal: "t2", tab: "tb2" }];
+  assert.deepEqual(getShownPlacement({ address: "t1", panes, spaces }), { space: "sp1", tab: "tb1" });
+  assert.deepEqual(getShownPlacement({ address: "t2", panes, spaces }), { space: "sp2", tab: "tb2" });
+  assert.equal(getShownPlacement({ address: "t3", panes, spaces }), null);
 });

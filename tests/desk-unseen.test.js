@@ -51,10 +51,9 @@ test("markSeen sets the given agents to their current turn and skips unknown one
   assert.deepEqual(markSeen({ seen: { a: 1, b: 1 }, turns: { a: 4, b: 2 }, ids: ["a", "b"] }), { a: 4, b: 2 }, "Mark all seen");
 });
 
-test("the seen stage member: a team tab's focus, else its root; nothing under a diff or on a shell tab", () => {
+test("the seen stage member: a team tab's focus, else its root; nothing on a shell tab", () => {
   assert.equal(getSeenStageId({ tab: { kind: "team", root: "r", focus: "f" } }), "f");
   assert.equal(getSeenStageId({ tab: { kind: "team", root: "r", focus: null } }), "r");
-  assert.equal(getSeenStageId({ tab: { kind: "team", root: "r", focus: "f", diff: { file: "x" } } }), null);
   assert.equal(getSeenStageId({ tab: { kind: "shell", term: "t9" } }), null);
   assert.equal(getSeenStageId({ tab: null }), null);
 });

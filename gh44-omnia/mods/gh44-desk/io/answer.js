@@ -1,4 +1,4 @@
-// Answering a permission from Overview's Needs you (slice 5.2; desk.js answer()): the menu key goes
+// Answering a permission from a pane head or a peek (slice 5.2; desk.js answer()): the menu key goes
 // to the member's terminal with hc keys, and when the ask is an open decision in the task doc, the
 // answer is recorded there as decided by you (updateTaskDoc, compare-and-set). Demo mode sends
 // nothing: demo addresses are the comp's ids. Returns an outcome; the part picks the toast. Thin.
@@ -6,8 +6,10 @@ import { checking } from "herdr";
 import { rpc } from "./hc.js";
 import { sendPermissionAnswer } from "./ask.js";
 import { updateTaskDoc, OWNER_YOU } from "../model/taskDoc.js";
-import { ANSWER_WORDS } from "../model/overview.js";
 import { isDemo } from "./live.js";
+
+// How an answer reads in the task doc's decision.
+const ANSWER_WORDS = { once: "Allowed once", deny: "Denied" };
 
 // The most a retry after a doc conflict waits, times its attempt (as bin/omnia-task spreads writers).
 const RETRY_PAUSE_MS = 40;

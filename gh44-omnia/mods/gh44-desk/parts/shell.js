@@ -1,7 +1,7 @@
 // Shell tabs (slice 3.6, desk.js shellIsland): a plain terminal alone on the stage.
 // - shellHead: the stage head while a shell tab shows: the terminal icon, its name, "terminal in
 //   <space> · <command>", then its port as a chip and Open, which opens localhost on that port.
-//   No Terminal / Clean switch and no ⤢ (a shell tab has no layouts).
+//   No ⤢ (a shell tab has no layouts).
 // - render (part shell, props().term): demo mode's stand-in for the terminal, the comp's shell output
 //   (desk.css .shell) over the comp's command line ($, "Type a command"; ↵ toasts "Sent to the
 //   terminal."). Demo ids can match real terminals, so demo shells are drawn, never shown live (06

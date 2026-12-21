@@ -97,7 +97,7 @@ export const SIDEBAR_COPY = {
  * repo: its repo (machine and git folder, io/git.js); isLinked: its folder is a linked worktree.
  * top: its checkout's folder (git rev-parse --show-toplevel).
  * @typedef {{ worktrees?: Worktree[], behind?: number, repo?: string | null, isLinked?: boolean, top?: string | null }} SpaceGit
- * @typedef {{ kind: string, root?: string | null, focus?: string | null, term?: string | null, diff?: unknown } | null} ActiveTab
+ * @typedef {{ kind: string, root?: string | null, focus?: string | null, term?: string | null } | null} ActiveTab
  */
 
 /**
@@ -279,7 +279,7 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
     // Folded with the whole team idle, it shows no status: its crown alone.
     isBare: teamState === "idle",
     isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
-    isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
+    isCurrent: tab?.kind === "team" && tab.focus === m.id,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,
     isUnseen,
     since: isAttn && m.since !== null ? getWaitText({ since: m.since, now: world.now }) : null,

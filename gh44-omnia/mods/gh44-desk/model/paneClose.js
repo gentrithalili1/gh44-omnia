@@ -1,19 +1,13 @@
 // Pure, so tests/ can load it.
-// Closing panes as windows close (round 9). An agent can show in more than one pane: its terminal's
-// pane, and slots (its Clean view, model/cleanPane.js) that stand for it, in its lead's tab or as a
-// stray copy in another tab. A pane's × or ⌘⇧W on one of several views closes only that view and the
-// agent keeps running, as closing one of an app's windows. Its last view asks first and ends the
-// agent with its team. Ending an agent takes every view of it along: a slot left behind drew an
-// empty pane headed gh44-desk.
-import { getSlotMember, LINKS_PREFIX } from "./paneHead.js";
+// Closing panes as windows close (round 9). A pane's × or ⌘⇧W on an agent's pane asks first and
+// ends the agent with its team; any other pane closes as Herdr closes it. Ending a lead takes its
+// links band along: one left behind drew an empty pane headed gh44-desk.
+import { LINKS_PREFIX } from "./paneHead.js";
 
 /** @typedef {import("./paneHead.js").HeadPane} ClosePane */
 /** @typedef {{ id: string, tabs?: { id: string }[] }} CloseSpace */
 /**
- * @typedef {{ kind: "pane", pane: string }
- *   | { kind: "view", pane: string }
- *   | { kind: "park", terminal: string }
- *   | { kind: "agent", id: string }} PaneClose
+ * @typedef {{ kind: "pane", pane: string } | { kind: "agent", id: string }} PaneClose
  * @typedef {{ command: "pane.close", args: { pane: string } } | { command: "terminal.kill", args: { terminal: string } }
  *   | { command: "space.close", args: { id: string, confirmed: true } }} EndCall
  */
@@ -22,27 +16,17 @@ import { getSlotMember, LINKS_PREFIX } from "./paneHead.js";
 /** @param {{ pane: ClosePane, id: string }} params */
 const isLinksOf = ({ pane, id }) => pane.pane.startsWith(`${LINKS_PREFIX}${id}/`);
 
-// Every pane that shows agent `id`: its terminal's pane and each slot standing for it.
-/** @param {{ panes: ClosePane[], id: string }} params @returns {ClosePane[]} */
-export const getMemberPanes = ({ panes, id }) => panes.filter((p) => p.terminal === id || getSlotMember(p) === id);
-
 /**
- * What closing `pane` does. member: the agent it shows, or null (a plain terminal, a split, a mod
- * pane: Herdr's pane.close). One of several views: a slot goes alone (it ends nothing); the
- * terminal's own pane is parked, since pane.close would end the terminal the other views show.
- * @param {{ pane: ClosePane, panes: ClosePane[], member: string | null }} params
+ * What closing `pane` does. member: the agent it shows (asked about, then ended with its team), or
+ * null (a plain terminal, a split, a mod pane: Herdr's pane.close).
+ * @param {{ pane: ClosePane, member: string | null }} params
  * @returns {PaneClose}
  */
-export const getPaneClose = ({ pane, panes, member }) => {
-  if (member === null) return { kind: "pane", pane: pane.pane };
-  const others = getMemberPanes({ panes, id: member }).filter((p) => p.pane !== pane.pane);
-  if (others.length === 0) return { kind: "agent", id: member };
-  return pane.terminal === member ? { kind: "park", terminal: member } : { kind: "view", pane: pane.pane };
-};
+export const getPaneClose = ({ pane, member }) => (member === null ? { kind: "pane", pane: pane.pane } : { kind: "agent", id: member });
 
-// The panes that stand for agent `id` without its terminal: its slots, and its links band (a lead).
+// The panes that stand for agent `id` without its terminal: its links band (a lead).
 /** @param {{ panes: ClosePane[], id: string }} params @returns {ClosePane[]} */
-const getStandIns = ({ panes, id }) => panes.filter((p) => p.terminal === null && (getSlotMember(p) === id || isLinksOf({ pane: p, id })));
+const getStandIns = ({ panes, id }) => panes.filter((p) => p.terminal === null && isLinksOf({ pane: p, id }));
 
 /**
  * Taking away the stand-ins of agents that end or ended (`ids`): pane.close each. Herdr asks "Close
@@ -72,7 +56,7 @@ const getStandInCalls = ({ ids, panes, spaces }) => {
  * The Herdr calls a confirmed Close makes, for agents in close order (children first): each
  * terminal ends with terminal.kill and Herdr takes its own pane away with it (never pane.close
  * there: on a space's last pane Herdr asked "Close space?" again, and a Cancel left the agent
- * running), then their slots and links bands go (a slot left behind drew an empty pane).
+ * running), then their links bands go (one left behind drew an empty pane).
  * @param {{ order: string[], panes: ClosePane[], spaces?: CloseSpace[] }} params
  * @returns {EndCall[]}
  */
@@ -82,9 +66,9 @@ export const getEndCalls = ({ order, panes, spaces = [] }) => [
 ];
 
 /**
- * Stand-ins whose agent ended anyway (it exited on its own, or a layout write that read the document
- * before a Close's pane.close put its slot back): the same calls, so no empty pane stays. Only an
- * agent hc lists as ended counts; a slot of a live or unknown agent stays.
+ * Links bands whose lead ended anyway (it exited on its own, or a layout write that read the document
+ * before a Close's pane.close put its band back): the same calls, so no empty pane stays. Only an
+ * agent hc lists as ended counts; a band of a live or unknown lead stays.
  * @param {{ panes: ClosePane[], terminals: { address: string, state?: string }[], spaces?: CloseSpace[] }} params
  * @returns {EndCall[]}
  */

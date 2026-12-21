@@ -1,6 +1,6 @@
 // Pure, so tests/ can load it.
 // The task doc (03 §2.2): one hc doc per task, omnia.task.<id>, that changes at milestones only.
-// The lead writes it with bin/omnia-task; Overview (slice 5.2) reads it. Shape:
+// The lead writes it with bin/omnia-task; Desk's pane heads and peek read it. Shape:
 // { id, title, objective, space, lead, steps: [{ title, state, owner, at? }],
 //   decisions: [{ q, state: "open" | "answered", answer?, from?, by?, at }],
 //   blockers: [{ what, from, at }], next, activity: [{ at, who, what, step, state }],

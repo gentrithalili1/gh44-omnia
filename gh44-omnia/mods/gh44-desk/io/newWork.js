@@ -18,7 +18,6 @@ import { setReposFolder } from "../lib/omnia/repos-folder.js";
 import { readLinkList } from "../lib/agents/triggers.js";
 import { getNameArgs, readNameReply } from "../lib/agents/newAgent.js";
 import { getMember } from "../model/world.js";
-import { getPaneAddress } from "../model/paneHead.js";
 import { getActiveTab } from "../model/tabs.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, isDemo } from "./live.js";
@@ -42,7 +41,7 @@ import { showToast } from "./toasts.js";
 // widens it without opening it again. Its own frame, so the whole panel pops (A5).
 export const DIALOG_BOX = { width: 1, height: 694 };
 // Full screen: the whole window (a share of 1); the dialog draws its own inset.
-export const FULL_BOX = { width: 1, height: 1 };
+const FULL_BOX = { width: 1, height: 1 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';
@@ -416,7 +415,7 @@ const readPlan = async (request) => {
 /** @returns {{ id: string, folder: string | null }[]} */
 const readLocalSpaces = () => {
   const shown = /** @type {any[]} */ (panes() ?? []).map((p) => {
-    const address = getPaneAddress(p);
+    const address = p.terminal ?? null;
     return { tab: String(p.tab), cwd: address ? readCwd(address) : null };
   });
   return /** @type {any[]} */ (spaces() ?? []).filter((s) => !s.machine).map((s) => ({ id: String(s.id), folder: getSpaceFolder({ space: s, panes: shown }) }));

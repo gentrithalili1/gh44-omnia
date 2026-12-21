@@ -5,8 +5,8 @@
 // asks it once more whenever the shown team's set of child panes in the lead's tab changes, so a
 // team whose watcher never ran (started before it, or its children moved in) gets the same layout.
 // Splits the person makes do not ask: Herdr places them as it always does. A child with no pane in
-// the lead's tab (a sub-agent, or one in another tab) gets a slot showing its clean view.
-import { getSlotPaneIds, SPINE_PREFIX, LINKS_PREFIX } from "./paneHead.js";
+// the lead's tab (a sub-agent, or one in another tab) stays out of the row.
+import { SPINE_PREFIX, LINKS_PREFIX } from "./paneHead.js";
 import { SIZE } from "./tokens.js";
 
 /** @typedef {{ pane: string, tab: string }} ArrangePane */
@@ -75,8 +75,8 @@ export const getTeamGap = (paneGaps) => {
   return Number.isFinite(px) && px > 0 ? px : DEFAULT_TEAM_GAP;
 };
 
-// The lead's sub agents that are in its tab, in pane order: by their pane or their slot (Clean, or
-// no pane here). omnia-row puts exactly these in the row under the lead.
+// The lead's sub agents that have a pane in its tab, in pane order. omnia-row puts exactly these in
+// the row under the lead.
 /**
  * @param {{ lead: string, tab: string, team: ArrangeMember[], panes: ArrangePane[] }} params
  * @returns {ArrangeMember[]}
@@ -84,18 +84,14 @@ export const getTeamGap = (paneGaps) => {
 export const getRowMembers = ({ lead, tab, team, panes }) => {
   const order = panes.filter((p) => p.tab === tab).map((p) => p.pane);
   /** @param {ArrangeMember} m */
-  const placeOf = (m) => {
-    const own = [m.pane, ...getSlotPaneIds(m.id)].map((p) => (p ? order.indexOf(p) : -1)).filter((i) => i >= 0);
-    return own.length > 0 ? Math.min(...own) : -1;
-  };
+  const placeOf = (m) => (m.pane ? order.indexOf(m.pane) : -1);
   return team.filter((m) => m.lead === lead).map((m) => ({ m, at: placeOf(m) })).filter((x) => x.at >= 0)
     .sort((x, y) => x.at - y.at).map((x) => x.m);
 };
 
 // The lead to lay out, omnia-row's arguments and the key of what it would lay out, or null: no
 // team tab, a paneless lead, or no child. The key changes when a child starts or ends, one gets or
-// loses a pane or slot in the lead's tab (omnia-row --slots then gives each child without one a
-// slot there, round 6), or the Pane gaps choice changes. --gap spaces every pane of the group,
+// loses a pane in the lead's tab, or the Pane gaps choice changes. --gap spaces every pane of the group,
 // --links puts the band with the lines between the lead and the row (round 8 item 1).
 /**
  * @param {{ root: string | null | undefined, team: ArrangeMember[], panes: ArrangePane[], paneGaps?: unknown, tabSize?: TabSize | null }} params
@@ -103,8 +99,7 @@ export const getRowMembers = ({ lead, tab, team, panes }) => {
  */
 export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = null }) => {
   const lead = team.find((m) => m.id === root);
-  // A lead in Clean is in its tab through its slot (its terminal has no pane).
-  const leadPane = lead ? panes.find((p) => p.pane === lead.pane || getSlotPaneIds(lead.id).includes(p.pane)) ?? null : null;
+  const leadPane = lead?.pane ? panes.find((p) => p.pane === lead.pane) ?? null : null;
   if (!lead || !leadPane) return null;
   const kids = team.filter((m) => m.lead === lead.id);
   if (kids.length === 0) return null;
@@ -114,21 +109,23 @@ export const getArrangeAsk = ({ root, team, panes, paneGaps = null, tabSize = nu
   // The tab's size counts only through what omnia-row does with it: the columns and the rows'
   // height, so resizing the window lays the tab out again only when one of them changes.
   const { cols, fit } = getTeamGrid({ tabSize, paneGaps });
-  const counts = getRowCounts({ n: kids.length, cols });
-  const rows = counts.length;
+  // The row holds the children with a pane here; none here leaves the lead alone in its tab.
+  const counts = here.size === 0 ? [] : getRowCounts({ n: here.size, cols });
+  const rows = Math.max(1, counts.length);
   // The tab holds Desk's layout: its spine with these rows, or with one row its band and no spine.
   // Another omnia-row (an older install's omnia-child) may lay the tab out its own way after Desk
   // did, with the same key.
   const tabPanes = panes.filter((p) => p.tab === leadPane.tab).map((p) => p.pane);
   const spines = tabPanes.filter((p) => p.startsWith(`${SPINE_PREFIX}${lead.id}/`));
-  const isLaidOut = rows > 1
+  const links = tabPanes.filter((p) => p.startsWith(`${LINKS_PREFIX}${lead.id}/`));
+  const isLaidOut = counts.length > 1
     ? spines.length === 1 && spines[0] === `${SPINE_PREFIX}${lead.id}/${counts.join(",")}`
-    : spines.length === 0 && tabPanes.includes(`${LINKS_PREFIX}${lead.id}/0/0/${kids.length}`);
+    : spines.length === 0 && (here.size === 0 ? links.length === 0 : links.includes(`${LINKS_PREFIX}${lead.id}/0/0/${here.size}`));
   const rowH = Math.max(MIN_ROW_PX, Math.min(ROW_HEIGHT_PX, Math.floor(fit / rows) - LINKS_BAND_PX));
   return {
     lead: lead.id,
     key: `${lead.id}|${leadPane.tab}|${gap}|${cols}|${rowH}|${places.join(",")}`,
-    args: getArrangeFlags(paneGaps, tabSize).concat(["--slots", lead.id]),
+    args: getArrangeFlags(paneGaps, tabSize).concat([lead.id]),
     isLaidOut,
   };
 };

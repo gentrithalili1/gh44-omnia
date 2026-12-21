@@ -303,10 +303,6 @@ export const chevron = ({ id, ui, isOpen, color = ui.c.textSubtle, size = ui.tok
   b: icon({ name: "down", size, color }),
 });
 
-// A 1 × 16 separator between tool groups (desk.css .tools .sep).
-/** @param {{ ui: Ui }} params */
-export const separator = ({ ui }) => div().flex_none().w(1).h(ui.tokens.size.sep).mx(ui.tokens.space.s3).bg(ui.c.border);
-
 // An island head: 40px, 16px left and 8px right padding, a hairline under it (desk.css .isl-head).
 /** @param {{ id: string, ui: Ui, children: any[] }} params */
 export const islandHead = ({ id, ui, children }) => h_flex().id(id).flex_none().h(ui.tokens.size.headH).w_full().items_center()

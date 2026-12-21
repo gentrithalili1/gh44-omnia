@@ -1,7 +1,6 @@
-// What a prompt field with chips shares (New work's field, the Clean view's input): the token chip
-// it draws in its text, and how the field takes a chip (a pick, a pasted image, a dropped or picked
-// file, a pasted PR or issue link) and opens one on a click. One module, so a skill, PR or image
-// reads and behaves the same in both.
+// New work's prompt field with chips: the token chip it draws in its text, and how the field takes
+// a chip (a pick, a pasted image, a dropped or picked file, a pasted PR or issue link) and opens one
+// on a click.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, pickFiles } from "herdr";
@@ -32,7 +31,7 @@ const PROMPT_COPY = { imageFailed: "Could not read the pasted image" };
 
 // A PR's or issue's state dot color: open, merged, closed; null when its state is unknown.
 /** @param {{ ui: Ui, state: LinkState | null | undefined }} params */
-export const getLinkDotColor = ({ ui, state }) => {
+const getLinkDotColor = ({ ui, state }) => {
   switch (state) {
     case "open": return ui.c.done;
     case "merged": return ui.c.action;

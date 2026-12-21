@@ -1,11 +1,10 @@
-// The stage card's head (40px): shown only while the stage is one card, the member's clean view, a
-// diff, or a paneless agent's or shell's terminal (round 6). The team's panes each draw their own
-// head (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
+// The stage card's head (40px): shown only while the stage is one card, a diff, or a paneless
+// agent's or shell's terminal (round 6). The team's panes each draw their own head
+// (parts/panehead.js) and the stage then has none. A member's head is the pane head's row
 // (parts/head.js): glyph, `n · name`, the gold Lead pill, its quiet line (children · branch · ctx,
-// or age · ctx, the context size read every 10s), Terminal / Clean and ×. No ⤢: the card already
-// fills the stage (round 8 removed the Focus layout).
-// The switch keeps the mode per agent (io/mode.js) and the conductor shows the clean view (slice
-// 4.1). A shell tab draws its terminal's head instead (slice 3.6, parts/shell.js), a diff the diff's.
+// or age · ctx, the context size read every 10s) and ×. No ⤢: the card already fills the stage
+// (round 8 removed the Focus layout). A shell tab draws its terminal's head instead (slice 3.6,
+// parts/shell.js), a diff the diff's.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { focused, checking, settings } from "herdr";
@@ -18,11 +17,9 @@ import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readStore } from "../io/shared.js";
 import { readContextTokens } from "../io/context.js";
-import { setMemberMode } from "../io/mode.js";
 import { queueRowAction } from "../io/rowActions.js";
 import { MENU_COPY } from "../model/menus.js";
 import { teamHead } from "./head.js";
-import { diffHead } from "./diff.js";
 import { shellHead, startShellPorts } from "./shell.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -66,8 +63,8 @@ const refreshContext = async ({ view, cx, readMember }) => {
   }
 };
 
-// The head's root: island color. It notes when it is narrower than the comp's 560px (the diff and
-// shell heads drop pieces then) and its fit for the member head (parts/head.js).
+// The head's root: island color. It notes when it is narrower than the comp's 560px (the shell
+// head drops pieces then) and its fit for the member head (parts/head.js).
 /** @param {{ view: any, ui: Ui, id: string }} params */
 const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.island)
   .on_size_change(({ width }, cx) => {
@@ -82,7 +79,7 @@ const headRoot = ({ view, ui, id }) => v_flex().id(id).size_full().bg(ui.c.islan
   });
 
 // A member's card head (round 6: the pane head's row, parts/head.js): glyph, `n · name`, the gold
-// Lead pill, its quiet line, Terminal / Clean and ×, on the clean or paneless card. idPrefix
+// Lead pill, its quiet line and ×, on the paneless card. idPrefix
 // keeps its ids apart.
 /**
  * @param {{ view: any, ui: Ui, world: import("../model/world.js").DeskWorld, m: DeskMember, idPrefix: string,
@@ -94,12 +91,9 @@ const memberHead = ({ view, ui, world, m, idPrefix, readMember }) => {
     view.asyncCx.timer.after(0, (cx) => void refreshContext({ view, cx, readMember }));
   }
   const { role } = getPaneRole({ members: world.members, member: m });
-  const mode = /** @type {Record<string, string>} */ (readStore("modes"))[m.id] === "clean" ? "clean" : "term";
   return teamHead({
     id: idPrefix, ui, fit: view.headFit ?? "full", state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead",
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
-    // Terminal or Clean for this member (desk.js data-mode): kept per agent, the conductor shows it.
-    mode, onMode: (value) => setMemberMode({ id: m.id, mode: value }),
     // ×: the row menu's Close (round 5): a lead takes its team, Undo reopens from Recently closed.
     onClose: () => queueRowAction({ kind: "close", ids: [m.id] }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
@@ -112,12 +106,9 @@ export const render = ({ view, ui }) => {
   const world = readWorld();
   const m = readStageMember({ world });
   const root = headRoot({ view, ui, id: "stagehead-root" });
-  // A shell tab (slice 3.6): the terminal's head, no switch and no ⤢ (parts/shell.js).
+  // A shell tab (slice 3.6): the terminal's head, no ⤢ (parts/shell.js).
   const shell = shellHead({ view, ui });
   if (shell) return root.child(shell);
-  // A diff on the stage (slice 5.4): the head is the diff island's (parts/diff.js).
-  const diff = diffHead({ view, ui });
-  if (diff) return root.child(diff);
   if (!m) {
     return root.child(islandHead({ id: "stagehead", ui, children: [
       div().text_size(tokens.type.base).text_color(c.textSubtle).child("Pick an agent in the sidebar to put it on the stage."),

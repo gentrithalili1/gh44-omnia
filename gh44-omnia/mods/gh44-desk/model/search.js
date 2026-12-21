@@ -57,6 +57,26 @@ export const isSearching = (search) => Boolean(search && (search.query || search
  * @typedef {{ text: string, kind: "plain" | "strong" | "code" }} TextRun
  */
 
+// A hint's runs as words for a wrapping row: each word keeps its kind and whether a space follows it.
+/** @typedef {{ text: string, kind: TextRun["kind"], isSpaced: boolean }} TextWord */
+/** @param {TextRun[]} runs @returns {TextWord[]} */
+export const getTextWords = (runs) => {
+  /** @type {TextWord[]} */
+  const words = [];
+  for (const run of runs) {
+    for (const piece of run.text.split(/( +)/)) {
+      if (!piece) continue;
+      if (/^ +$/.test(piece)) {
+        const last = words[words.length - 1];
+        if (last) last.isSpaced = true;
+        continue;
+      }
+      words.push({ text: piece, kind: run.kind, isSpaced: false });
+    }
+  }
+  return words;
+};
+
 /**
  * What the search shows (desk.js treeSearch).
  * isFiltered: tokens narrow agents; head: "n agents match" and whether Save as view is offered

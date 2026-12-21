@@ -23,13 +23,11 @@ import { readMemberPane } from "./paneMember.js";
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
 
-const CLEAN = "clean";
-
 /** @param {DeskTab | null} tab */
 const stageIdOf = (tab) => (tab?.kind === "team" ? tab.focus ?? tab.root ?? null : null);
 
 // An agent onto the stage from outside the shown team (desk.js openAgent): its team's tab shows
-// with it in front, and a diff that tab showed gives way to it.
+// with it in front.
 /** @param {{ id: string }} params */
 export const openAgent = ({ id }) => {
   const member = getMember({ world: readWorld(), id });
@@ -40,15 +38,10 @@ export const openAgent = ({ id }) => {
   putOnStage({ id });
 };
 
-// The stage member again: the keyboard goes to its clean input (parts/clean.js follows
-// omnia.desk.focusInput), else to its terminal: the stage's agent block (plus its pane). Demo mode sends nothing to Herdr (demo ids can match real terminals).
+// The stage member again: the keyboard goes to its terminal, the stage's agent block (plus its
+// pane). Demo mode sends nothing to Herdr (demo ids can match real terminals).
 /** @param {{ tab: DeskTab, member: DeskMember }} params */
 const refocusMember = ({ tab, member }) => {
-  const modes = /** @type {Record<string, string>} */ (readStore("modes"));
-  if (modes[member.id] === CLEAN) {
-    writeStore({ name: "focusInput", value: { id: member.id, at: Date.now() } });
-    return;
-  }
   if (isDemo() || checking()) return;
   run("agent.focus", { terminal: member.id });
   const pane = readMemberPane({ member });

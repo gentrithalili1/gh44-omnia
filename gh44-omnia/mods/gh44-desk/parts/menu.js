@@ -5,17 +5,14 @@
 // icon, a label, a kbd hint, a radio check and a danger style; disabled ones are skipped by ↑↓.
 // ↑↓ wrap, Home and End jump, ↵ or space picks, esc closes. The panel pops in (A5). A pick closes
 // the menu and goes back through the request queue (io/rowActions.js queueRowAction); Copy session
-// id, Open localhost and a Clean pane's Copy message and Paste into the input (round 8) run here,
-// where the clipboard and the browser want a live call.
+// id and Open localhost run here, where the clipboard and the browser want a live call.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, checking } from "herdr";
 import { getFirstIndex, stepMenu, getPaneMenuKey, ROW_TOASTS } from "../model/menus.js";
-import { CLEAN_MENU_COPY } from "../model/cleanMenu.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readMenuItems, queueRowAction, forgetRowMenu, readSession, openRowMenu } from "../io/rowActions.js";
 import { showToast } from "../io/toasts.js";
-import { writeStore } from "../io/shared.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { getSpaceColors } from "../model/tokens.js";
@@ -129,20 +126,6 @@ const handlePick = ({ view, entry, cx }) => {
     case "openUrl":
       cx.open_url(String(action.url));
       return;
-    case "copyText":
-      cx.write_to_clipboard(String(action.text));
-      showToast({ text: CLEAN_MENU_COPY.copied(String(action.what)) });
-      return;
-    // The clipboard's text goes to the Clean input through its keyboard request (parts/clean.js).
-    case "pasteInput": {
-      const text = cx.read_from_clipboard();
-      if (!text) {
-        showToast({ text: CLEAN_MENU_COPY.nothingToPaste });
-        return;
-      }
-      writeStore({ name: "focusInput", value: { id: String(action.id), at: Date.now(), paste: text } });
-      return;
-    }
     // Slice 2.7: the filter picker's second step opens where this one was.
     case "ruleField":
     // Slice 2.8: a section's rule picker and the filter picker of New view from a filter open here too.

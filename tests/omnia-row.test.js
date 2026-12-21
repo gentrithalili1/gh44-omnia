@@ -71,12 +71,9 @@ const readRoot = (docFile) => JSON.parse(readFileSync(docFile, "utf8")).value.sp
 const shape = (node) => {
   const n = /** @type {{ type: string, content?: { terminal: string }, size?: { weight: number }, children?: unknown[] }} */ (node);
   const w = n.size?.weight ?? 1;
-  if (n.content) return `${n.content.terminal ?? `slot-${/** @type {any} */ (n.content).props?.member}`}:${w}`;
+  if (n.content) return `${n.content.terminal}:${w}`;
   return { [`${n.type}:${w}`]: (n.children ?? []).map(shape) };
 };
-
-/** @param {string} member */
-const slot = (member) => ({ id: `omnia-slot:${member}`, type: "block", content: { mod: "gh44-desk", props: { part: "clean", member, slot: true } } });
 
 test("omnia-row puts the lead on top and its children in one even row below it", () => {
   // Herdr's halving: each child takes half of the last pane; t9 is no child of t1.
@@ -146,42 +143,13 @@ test("omnia-row keeps a pane in the lead group that is no live child", () => {
   assert.deepEqual(Object.keys(weights(readRoot(docFile))).sort(), ["t1", "t2", "t8"]);
 });
 
-test("omnia-row --slots gives each child without a pane in the tab a slot in the row, after the others", () => {
+test("omnia-row leaves a child with no pane in the lead's tab out of the row", () => {
   // t3 has no pane here (a sub-agent, or one in another tab); t2 does.
   const root = { id: "tb1", type: "row", children: [block({ terminal: "t1", weight: 0.5 }), block({ terminal: "t2", weight: 0.5 })] };
   const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
-  const r = runRow({ home, args: ["--slots", "t1"] });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:0.5": ["t1:0.5", { "row:0.5": ["t2:1", "slot-t3:1"] }] }] });
-  const added = readRoot(docFile).children[0].children[1].children[1];
-  assert.deepEqual(added, { ...slot("t3"), size: { weight: 1 } });
-});
-
-test("omnia-row keeps a live child's slot where it is, without --slots, and drops an ended child's", () => {
-  const root = { id: "tb1", type: "row", children: [
-    { id: "omnia-lead:t1", type: "column", children: [
-      block({ terminal: "t1", weight: 0.5 }),
-      { id: "omnia-kids:t1", type: "row", size: { weight: 0.5 }, children: [{ ...slot("t2"), size: { weight: 1 } }, block({ terminal: "t3", weight: 1 }), { ...slot("t4"), size: { weight: 1 } }] },
-    ] },
-  ] };
-  // t4 ended: its slot goes; t2's slot stays first.
-  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
   const r = runRow({ home, args: ["t1"] });
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:1": ["t1:0.5", { "row:0.5": ["slot-t2:1", "t3:1"] }] }] });
-});
-
-test("round 8: omnia-row counts a slot that kept its terminal's block id (omnia-pane clean) as that child's pane", () => {
-  const kept = { ...slot("t2"), id: "adopt:p:t2" };
-  const root = { id: "tb1", type: "row", children: [block({ terminal: "t1" }), kept, block({ terminal: "t3" })] };
-  const { home, docFile } = setup({ root, terminals: KIDS.slice(0, 3) });
-  assert.equal(runRow({ home, args: ["--slots", "t1"] }).status, 0);
-  const ids = [];
-  const walk = (n) => { if (n.type === "block") ids.push(n.id); (n.children ?? []).forEach(walk); };
-  walk(readRoot(docFile));
-  // No second slot for t2: its kept one is in the row.
-  assert.ok(ids.includes("adopt:p:t2"));
-  assert.ok(!ids.includes("omnia-slot:t2"));
+  assert.deepEqual(shape(readRoot(docFile)), { "row:1": [{ "column:0.5": ["t1:0.5", { "row:0.5": ["t2:1"] }] }] });
 });
 
 test("omnia-row --gap spaces the lead group, --links puts the links band between the lead and the row; a run without them keeps both", () => {

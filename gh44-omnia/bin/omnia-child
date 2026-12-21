@@ -81,17 +81,12 @@ is_first=true
 
 # The layout document (hc core's herdr-app document): every space's tabs and their panes.
 layout_doc() { jq -nc '{jsonrpc: "2.0", id: 1, method: "doc.get", params: {name: "herdr-app"}}' | hc connect | head -1; }
-# jq: a block that shows terminal $a, its own terminal block or a Desk slot standing for it (a
-# gh44-desk block with id omnia-slot:<a>, adopt:p:<a> as Clean keeps it, or props.slot and member).
-SHOWS='def shows($a): .type? == "block" and (.content.terminal? == $a
-  or ((.content.terminal? // null) == null and .content.mod? == "gh44-desk"
-    and ((.id? // "") == "omnia-slot:\($a)" or (.id? // "") == "adopt:p:\($a)"
-      or (.content.props.slot? == true and .content.props.member? == $a))));'
+# jq: a block that shows terminal $a.
+SHOWS='def shows($a): .type? == "block" and .content.terminal? == $a;'
 
 # The parent's space and tab: a terminal with those labels and --keep gets a pane in that tab.
-# Its herdr.space and herdr.tab labels first, when the window has that tab: a lead in a Desk slot
-# has no terminal pane, so herdr-app ls leaves it out. Else where herdr-app ls shows its pane, else
-# its slot in the layout document.
+# Its herdr.space and herdr.tab labels first, when the window has that tab. Else where herdr-app ls
+# shows its pane, else its block in the layout document.
 window=$(herdr-app ls)
 space=$(parent_label herdr.space) tab=$(parent_label herdr.tab)
 if [ -z "$space" ] || [ -z "$tab" ] \
@@ -106,7 +101,7 @@ fi
 [ -n "$space" ] || fail "$parent is not in the Herdr window"
 
 # pane_of <address>: the pane that shows a terminal: its pane in herdr-app ls, else its block in the
-# layout document (a slot's id is its pane id).
+# layout document (a block's id is its pane id).
 pane_of() {
   local pane
   pane=$(herdr-app ls | jq -r --arg a "$1" 'first(.spaces[].tabs[].terminals[] | select(.terminal == $a) | .pane) // ""')

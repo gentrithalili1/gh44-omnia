@@ -8,14 +8,12 @@ import { openSettings, closeSettings } from "../io/settings.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
-// The comp's tabs (Omnia redesign, State tokens, learn tidy), Overview open, default settings.
+// The comp's tabs (Omnia redesign, State tokens, learn tidy), default settings.
 /** @param {SceneTools} tools */
 const base = ({ run, writeStore }) => {
   closeSettings();
   writeStore({ name: "collapsed", value: false });
-  writeStore({ name: "right", value: "overview" });
   run("layout.select", { stack: "side", child: "sidebar" });
-  run("layout.show", { id: "right" });
   const state = ["t41", "t51", "t61"].reduce((s, root) => openTeam({ ...s, root }), { tabs: /** @type {any[]} */ ([]), active: null });
   writeStore({ name: "fold", value: getStoreDefault("fold") });
   writeStore({ name: "tabs", value: state.tabs });
@@ -50,7 +48,7 @@ const astronauts = (tools) => {
 
 /** @type {Record<string, (tools: SceneTools) => void>} */
 export const SETTINGS_SCENES = Object.fromEntries([
-  ...["general", "sidebar", "newwork", "terminal", "keyboard", "appearance"]
+  ...["general", "sidebar", "newwork", "keyboard", "appearance"]
     .flatMap((tab) => [[`settings-${tab}`, onTab(tab)], [`settings-${tab}-light`, onTab(tab)]]),
   ["settings-stop-team", stopTeam],
   ["settings-stop-team-light", stopTeam],

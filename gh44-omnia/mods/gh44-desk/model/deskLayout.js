@@ -11,7 +11,7 @@
 //   header (`pane.header`, part panehead), the lead on top and its sub agents in one row of equal
 //   widths under it (omnia-row arranges the tab, io/arrange.js). No card around them, and no head
 //   above them. Round 8: the one team layout; a pane's full screen is Herdr's zoom (its head's ⤢).
-// - a card (the clean view, a diff, a paneless agent's or shell's terminal): the canvas is one
+// - a card (a paneless agent's or shell's terminal): the canvas is one
 //   island, the stage head (part stagehead) over the stage body.
 // - shell (slice 3.6): a plain terminal's tab. With a pane it is the tab block as above; paneless,
 //   the terminal in the term block, as a card. Demo terminals are the comp's ids, so demo mode draws
@@ -28,12 +28,8 @@ export const NODE = {
   // A paneless agent's block or a paneless shell's terminal: never in "term", whose content the
   // Pane gaps option patches as a tab block (content.pane), or every write fails.
   solo: "solo",
-  clean: "clean",
-  diff: "diff",
   empty: "empty",
-  right: "right",
 };
-const STAGE_BODY_CHILDREN = [NODE.term, NODE.clean, NODE.diff];
 const TERM_CHILDREN = [NODE.term, NODE.solo];
 
 const MOD = "gh44-desk";
@@ -41,7 +37,7 @@ const MOD = "gh44-desk";
 const FOCUS_THEME_COLOR = "ansi5";
 
 /**
- * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null, diff?: unknown }} CanvasTab
+ * @typedef {{ id: string, kind: string, root?: string, term?: string, focus?: string | null }} CanvasTab
  * @typedef {{ shape: "empty" | "stage" | "shell" }} CanvasShape
  * @typedef {{ id: string, lead?: string | null }} CanvasMember
  */
@@ -89,23 +85,21 @@ const STAGE_TERM_BACKGROUND = "border";
 /** @param {{ part: string, extra?: Record<string, unknown> }} params */
 const modContent = ({ part, extra = {} }) => ({ mod: MOD, props: { part, ...extra } });
 
-// The stage body: the stack of terminal, clean view and diff (C1). termContent: what the stage's
-// terminal shows, Herdr's tab block (every pane with its own head) in "term", else a paneless
-// agent's block or a paneless shell tab's terminal in "solo" (an empty part there otherwise).
-/** @param {{ isHidden: boolean, stageBody: string, termContent: Record<string, unknown> }} params */
-const stageBodyNode = ({ isHidden, stageBody, termContent }) => {
+// The stage body (C1). termContent: what the stage's terminal shows, Herdr's tab block (every
+// pane with its own head) in "term", else a paneless agent's block or a paneless shell tab's
+// terminal in "solo" (an empty part there otherwise).
+/** @param {{ isHidden: boolean, termContent: Record<string, unknown> }} params */
+const stageBodyNode = ({ isHidden, termContent }) => {
   const isTab = termContent.tab === TAB_CONTENT.tab;
   return {
   id: NODE.stageBody,
   type: "stack",
   size: { weight: 1 },
   hidden: isHidden,
-  active: stageBody === NODE.term && !isTab ? NODE.solo : stageBody,
+  active: isTab ? NODE.term : NODE.solo,
   children: [
     { id: NODE.term, type: "block", background: STAGE_TERM_BACKGROUND, content: TAB_CONTENT },
     { id: NODE.solo, type: "block", background: STAGE_TERM_BACKGROUND, content: isTab ? modContent({ part: "empty" }) : termContent },
-    { id: NODE.clean, type: "block", content: modContent({ part: "clean" }) },
-    { id: NODE.diff, type: "block", content: modContent({ part: "diff" }) },
   ],
   };
 };
@@ -117,13 +111,11 @@ const stageTermNode = (body) => {
   return findNode(body, TERM_CHILDREN.includes(active) ? active : NODE.term);
 };
 
-// A card's line: the comp's focus line (lavender 55% over border) in this appearance's hex; isHl (a
-// plan owner or change author hovered in the right island is the stage member, desk.js .isl.hl)
-// turns it lavender. The width stays 1px, so the terminal keeps its size.
-/** @param {{ appearance: string, isHl: boolean }} params */
-const cardLook = ({ appearance, isHl }) => ({
+// A card's line: the comp's focus line (lavender 55% over border) in this appearance's hex.
+/** @param {{ appearance: string }} params */
+const cardLook = ({ appearance }) => ({
   radius: SIZE.islandRadius,
-  border: { width: 1, color: isHl ? getTokens({ appearance }).color.focus : getTokens({ appearance }).color.focusLine },
+  border: { width: 1, color: getTokens({ appearance }).color.focusLine },
   focus: { border: { width: 1, color: FOCUS_THEME_COLOR } },
 });
 
@@ -131,10 +123,9 @@ const cardLook = ({ appearance, isHl }) => ({
 const stageHeadNode = ({ isHidden }) => ({ id: NODE.stageHead, type: "block", size: { px: SIZE.headH }, hidden: isHidden, content: modContent({ part: "stagehead" }) });
 
 // Is the stage a card (its head over one view) rather than the tab's own panes, each with its head?
-// A card: the clean view, a diff, or a term block that is not the tab block (a paneless agent or
-// shell, the demo shell part).
-/** @param {{ stageBody: string, termContent: Record<string, unknown> }} params */
-const isStageCard = ({ stageBody, termContent }) => stageBody !== NODE.term || termContent.tab !== TAB_CONTENT.tab;
+// A card: a term block that is not the tab block (a paneless agent or shell, the demo shell part).
+/** @param {{ termContent: Record<string, unknown> }} params */
+const isStageCard = ({ termContent }) => termContent.tab !== TAB_CONTENT.tab;
 
 /** @param {{ isHidden: boolean }} params */
 const emptyBlock = ({ isHidden }) => ({
@@ -154,41 +145,26 @@ const shellContent = ({ term, isDemo, isStageInTab }) => {
   return isStageInTab ? TAB_CONTENT : { terminal: term };
 };
 
-// Which child of the stage body shows: the tab's diff (5.4), the member's clean view (4.1), else
-// its terminal.
-/** @param {{ tab: CanvasTab | null, modes?: Record<string, string> | null }} params @returns {string} */
-export const getStageBodyChild = ({ tab, modes = null }) => {
-  if (!tab || tab.kind !== "team") return NODE.term;
-  if (tab.diff) return NODE.diff;
-  const focus = tab.focus ?? tab.root ?? "";
-  return modes?.[focus] === "clean" ? NODE.clean : NODE.term;
-};
-
-// The `#canvas` subtree for this state. stageBody: the stage body's active child when written (the
-// conductor passes the current one; layout.select changes it without a rewrite while the canvas
-// stays a card or stays the tab's panes). isDemo: a shell tab draws the comp's output. hl: the
-// member a hovered owner in the right island names (omnia.desk.hl); its card's line turns lavender.
+// The `#canvas` subtree for this state. isDemo: a shell tab draws the comp's output.
 /**
- * @param {{ tab: CanvasTab | null, team: CanvasMember[], appearance?: string, stageBody?: string, isDemo?: boolean, hl?: string | null, isStageInTab?: boolean }} params
+ * @param {{ tab: CanvasTab | null, team: CanvasMember[], appearance?: string, isDemo?: boolean, isStageInTab?: boolean }} params
  */
-export const getCanvasTree = ({ tab, team, appearance = "dark", stageBody = NODE.term, isDemo = false, hl = null, isStageInTab = true }) => {
+export const getCanvasTree = ({ tab, team, appearance = "dark", isDemo = false, isStageInTab = true }) => {
   const { shape } = getCanvasShape({ tab, team });
-  const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
   const isShell = shape === "shell" && Boolean(tab?.term);
   const termContent = isShell
     ? shellContent({ term: tab?.term ?? "", isDemo, isStageInTab })
     : isStageInTab ? TAB_CONTENT : AGENT_CONTENT;
-  const stageAt = isShell ? NODE.term : body;
   const isEmpty = shape === "empty";
-  const isCard = !isEmpty && isStageCard({ stageBody: stageAt, termContent });
+  const isCard = !isEmpty && isStageCard({ termContent });
   return {
     id: NODE.canvas,
     type: "column",
     size: { weight: 1 },
-    ...(isCard ? cardLook({ appearance, isHl: isStageHl({ tab, team, hl }) }) : {}),
+    ...(isCard ? cardLook({ appearance }) : {}),
     children: [
       stageHeadNode({ isHidden: !isCard }),
-      stageBodyNode({ isHidden: isEmpty, stageBody: stageAt, termContent }),
+      stageBodyNode({ isHidden: isEmpty, termContent }),
       emptyBlock({ isHidden: !isEmpty }),
     ],
   };
@@ -206,13 +182,6 @@ export const isAgentOnStage = (canvas) => {
   return content?.agent === AGENT_CONTENT.agent || content?.tab === TAB_CONTENT.tab;
 };
 
-// The stage's agent block is drawn: on the stage (above) and the stage body showing the terminal,
-// not the clean view or a diff (slice 4.1). A stage body read back without `active` shows its
-// first child, the terminal. While it is not drawn the window reports a fallback agent (06 change 103).
-/** @param {any} canvas @returns {boolean} */
-export const isAgentDrawn = (canvas) => isAgentOnStage(canvas)
-  && TERM_CHILDREN.includes(findNode(canvas, NODE.stageBody)?.active ?? NODE.term);
-
 // The live terminal a shell tab shows on the stage, else null (demo shells draw a part).
 /** @param {any} canvas @returns {string | null} */
 export const getStageTerminal = (canvas) => {
@@ -222,17 +191,11 @@ export const getStageTerminal = (canvas) => {
   return typeof terminal === "string" ? terminal : null;
 };
 
-// Is the hovered owner the member the stage card shows? Not with a diff on it (the diff card
-// names no member) or with no tab.
-/** @param {{ tab: CanvasTab | null, team: { id: string }[], hl: string | null }} params */
-const isStageHl = ({ tab, team, hl }) => Boolean(hl && tab && tab.kind === "team" && !tab.diff && getStageFocus({ tab, team }) === hl);
-
 // The stack the conductor selects without a rewrite: the stage body (layout.select {stack, child}).
-/** @param {{ canvas: any, stageBody: string }} params @returns {{ stack: string, child: string }[]} */
-export const getStackSelections = ({ canvas, stageBody }) => {
+/** @param {any} canvas @returns {{ stack: string, child: string }[]} */
+export const getStackSelections = (canvas) => {
   const active = findNode(canvas, NODE.stageBody)?.active;
-  const body = STAGE_BODY_CHILDREN.includes(stageBody) ? stageBody : NODE.term;
-  return [{ stack: NODE.stageBody, child: body === NODE.term && active === NODE.solo ? NODE.solo : body }];
+  return [{ stack: NODE.stageBody, child: active === NODE.solo ? NODE.solo : NODE.term }];
 };
 
 // The parts of a node that make its shape: what a rewrite would change. The stage body's active
@@ -252,9 +215,9 @@ const shapeOf = (node) => {
   };
 };
 
-// One string per canvas shape plus the right island's state: equal keys need no layout.set.
-/** @param {{ canvas: any, isRightOpen: boolean }} params */
-export const getShapeKey = ({ canvas, isRightOpen }) => JSON.stringify({ canvas: shapeOf(canvas), right: isRightOpen });
+// One string per canvas shape: equal keys need no layout.set.
+/** @param {any} canvas */
+export const getShapeKey = (canvas) => JSON.stringify(shapeOf(canvas));
 
 /** @param {any} node @param {string} id @returns {any} */
 export const findNode = (node, id) => {
@@ -275,10 +238,10 @@ export const DESK_LAYOUT = "gh44-desk";
 /** @param {{ name: unknown, layout: any }} params */
 export const canDeskWriteLayout = ({ name, layout }) => name === DESK_LAYOUT && findNode(layout, NODE.canvas) !== null;
 
-// The whole layout with `canvas` in place of its canvas node and the right island shown or hidden.
-// A new tree: the one passed in is not changed. Null when the layout has no canvas (not Desk's).
-/** @param {{ layout: any, canvas: any, isRightOpen: boolean }} params */
-export const replaceCanvas = ({ layout, canvas, isRightOpen }) => {
+// The whole layout with `canvas` in place of its canvas node. A new tree: the one passed in is not
+// changed. Null when the layout has no canvas (not Desk's).
+/** @param {{ layout: any, canvas: any }} params */
+export const replaceCanvas = ({ layout, canvas }) => {
   if (!findNode(layout, NODE.canvas)) return null;
   /** @param {any} node @returns {any} */
   const walk = (node) => {
@@ -287,7 +250,6 @@ export const replaceCanvas = ({ layout, canvas, isRightOpen }) => {
     const next = { ...node };
     if (Array.isArray(node.children)) next.children = node.children.map(walk);
     if (Array.isArray(node.floating)) next.floating = node.floating.map(walk);
-    if (node.id === NODE.right) next.hidden = !isRightOpen;
     return next;
   };
   return walk(layout);
@@ -303,13 +265,6 @@ export const getNestingDepth = (value) => {
   let deepest = 0;
   for (const child of Object.values(value)) deepest = Math.max(deepest, getNestingDepth(child));
   return 1 + deepest;
-};
-
-// Is the right island shown in a layout read back from layout()? Missing counts as closed.
-/** @param {any} layout */
-export const isRightShown = (layout) => {
-  const right = findNode(layout, NODE.right);
-  return Boolean(right) && right.hidden !== true;
 };
 
 // Where each shown node of a layout sits in a window of `width` × `height` layout units (window

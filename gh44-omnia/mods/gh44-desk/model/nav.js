@@ -36,15 +36,15 @@ export const getNextWaitId = ({ waitIds, current }) => getStepId({ ids: waitIds,
  */
 
 // What showing `id` means for the shown tab (desk.js focusMember): a member of another team (or no
-// team tab) opens its own team's tab; the member already on the stage, with no diff over it, gets
-// the keyboard again (its clean input, or its terminal); any other member moves onto the stage.
+// team tab) opens its own team's tab; the member already on the stage gets
+// the keyboard again (its terminal); any other member moves onto the stage.
 /** @param {{ tab: DeskTab | null, teamIds: string[], id: string }} params @returns {FocusStep} */
 export const getFocusStep = ({ tab, teamIds, id }) => {
   if (!tab || tab.kind !== "team" || !teamIds.includes(id)) return { kind: "open" };
-  if ((tab.focus ?? tab.root) === id && !tab.diff) return { kind: "refocus" };
+  if ((tab.focus ?? tab.root) === id) return { kind: "refocus" };
   return { kind: "move" };
 };
 
-// A team tab with `focus` on its stage and no diff over it (desk.js: t.focus = id; t.diff = null).
+// A team tab with `focus` on its stage (desk.js: t.focus = id).
 /** @param {{ tabs: DeskTab[], id: string, focus: string }} params @returns {DeskTab[]} */
-export const moveTabFocus = ({ tabs, id, focus }) => tabs.map((t) => (t.id === id && t.kind === "team" ? { ...t, focus, diff: null } : t));
+export const moveTabFocus = ({ tabs, id, focus }) => tabs.map((t) => (t.id === id && t.kind === "team" ? { ...t, focus } : t));

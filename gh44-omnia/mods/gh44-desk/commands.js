@@ -12,19 +12,14 @@ export const ALWAYS_SHOWN_PARTS = ["tabrow", "status"];
 export const COMMANDS = {
   new: { owner: "tabrow", area: "newWork", about: "New work dialog (⌘⇧N); new:lead:<address>, new:space:<id> or new:text:<text> preselect" },
   search: { owner: "tabrow", area: "sidebar", about: "Search in the sidebar (⌘K)" },
-  toggleMode: { owner: "tabrow", area: "stagehead", about: "Terminal or Clean for the stage member (⌘\\)" },
   toggleSidebar: { owner: "tabrow", area: "sidebar", about: "Collapse the sidebar to the rail, or show it (⌘B)" },
   tab: { owner: "tabrow", area: "tabrow", about: "Tab n, from tab1 … tab9 (⌘1 … ⌘9)" },
   memberPrev: { owner: "tabrow", area: "tabrow", about: "Previous team member onto the stage (⌥←)" },
   memberNext: { owner: "tabrow", area: "tabrow", about: "Next team member onto the stage (⌥→)" },
-  back: { owner: "tabrow", area: "tabrow", about: "Back to the agent shown before, full screen again if it was (⌘[)" },
-  forward: { owner: "tabrow", area: "tabrow", about: "Forward again after a back (⌘])" },
   rowPrev: { owner: "tabrow", area: "sidebar", about: "Previous agent in the sidebar (⌥↑)" },
   rowNext: { owner: "tabrow", area: "sidebar", about: "Next agent in the sidebar (⌥↓)" },
   view: { owner: "tabrow", area: "sidebar", about: "Agents view n, from view1 … view9 (⌥1 … ⌥9)" },
   attention: { owner: "tabrow", area: "sidebar", about: "Open the oldest wait, then the next (⌘⇧A)" },
-  overview: { owner: "tabrow", area: "right", about: "Right island on Overview (⌘⇧O)" },
-  changes: { owner: "tabrow", area: "right", about: "Right island on Changes (⌘⇧G)" },
   settings: { owner: "tabrow", area: "settings", about: "Desk settings dialog (⌘⌥,)" },
   escape: { owner: "tabrow", area: "tabrow", about: "Close one layer (esc)" },
   undo: { owner: "status", area: "toast", about: "Run the last Undo (⌘Z)" },
@@ -37,7 +32,7 @@ export const COMMANDS = {
   split: { owner: "tabrow", area: "menu", about: "Split the focused pane (split:right ⌘D, split:down ⌘⇧D); in a team tab, New sub agent instead" },
   closeAsked: { owner: "tabrow", area: "menu", about: "Close the agents a confirm dialog asked about (closeAsked:<ids>, comma-separated)" },
   closeTab: { owner: "tabrow", area: "menu", about: "Close the shown tab, as its × (⌘W): its agents keep running" },
-  closePane: { owner: "tabrow", area: "menu", about: "Close the focused pane (⌘⇧W), or closePane:<pane>, as a window: one of an agent's several panes goes alone, its last asks first and ends it with its sub agents" },
+  closePane: { owner: "tabrow", area: "menu", about: "Close the focused pane (⌘⇧W), or closePane:<pane>, as a window: an agent's pane asks first and ends it with its sub agents" },
   perf: { owner: "tabrow", area: "tabrow", about: "Record render and I/O timings to data/gh44-desk/perf.json (perf:on, perf:off, perf:reset, perf:poke)" },
 };
 

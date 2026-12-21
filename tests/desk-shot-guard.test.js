@@ -107,12 +107,8 @@ test("desk-shot: the guard runs before the capture, and every run and --stop clo
   const shotAt = script.indexOf('app shot "$ROOT/.shots/$scene.png"');
   assert.ok(guardAt > 0 && shotAt > guardAt, "the guard comes right before app shot");
   // The warm-up shots (thrown away) check the guard first too.
-  const toggleAt = script.indexOf("# --toggle-kid: the switch's frames");
-  const captures = script.slice(0, toggleAt).split("app shot").slice(0, -1);
+  const captures = script.split("app shot").slice(0, -1);
   assert.equal(captures.length, 2, "the real capture and the warm-up one");
-  // Round 8: --toggle-kid's frames, after the real capture, check the guard before the first.
-  const frames = script.slice(toggleAt);
-  assert.ok(frames.indexOf('"$GUARD"') > 0 && frames.indexOf('"$GUARD"') < frames.indexOf("app shot"), "the switch's frames only while the guard passes");
   const warm = script.slice(script.indexOf("warm_shot() {"), script.indexOf('app shot "$ROOT/.shots/.warm-$scene.png"'));
   assert.match(warm, /"\$GUARD" >\/dev\/null 2>&1 \|\| return 0/, "a warm-up shot only while the guard passes");
   const traps = script.split("\n").filter((l) => /^\s*trap /.test(l));

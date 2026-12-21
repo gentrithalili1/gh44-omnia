@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSearchResults, readSearch, isSearching, NO_SEARCH, SEARCH_COPY } from "../gh44-omnia/mods/gh44-desk/model/search.js";
+import { getSearchResults, readSearch, isSearching, getTextWords, NO_SEARCH, SEARCH_COPY } from "../gh44-omnia/mods/gh44-desk/model/search.js";
 import { getSidebarTree, getDeskTerminals, SIDE } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getTreeItems, getTreeStop, getRowName } from "../gh44-omnia/mods/gh44-desk/model/treeNav.js";
 import { getRowAgentIds } from "../gh44-omnia/mods/gh44-desk/model/nav.js";
@@ -110,4 +110,13 @@ test("the keyboard tree and ⌥↑ ⌥↓ walk only what the search shows", () =
   // No search: the usual tree
   assert.equal(tree(NO_SEARCH)[0].kind, "section");
   assert.equal(tree(null)[0].kind, "section");
+});
+
+test("a hint's runs split into words that keep their kind and the space after them", () => {
+  const words = getTextWords([{ text: "is:", kind: "code" }, { text: " takes ", kind: "plain" }, { text: "needs", kind: "code" }]);
+  assert.deepEqual(words, [
+    { text: "is:", kind: "code", isSpaced: true },
+    { text: "takes", kind: "plain", isSpaced: true },
+    { text: "needs", kind: "code", isSpaced: false },
+  ]);
 });

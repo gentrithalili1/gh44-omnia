@@ -5,11 +5,9 @@ import { openTeam } from "../model/tabs.js";
 import { getStoreDefault } from "../store.js";
 import { closeTabWithUndo } from "../io/tabs.js";
 import { NEW_WORK_SCENES } from "./newWorkScenes.js";
-import { RIGHT_SCENES } from "./rightScenes.js";
 import { SETTINGS_SCENES } from "./settingsScenes.js";
 import { CANVAS_SCENES } from "./canvasScenes.js";
 import { MENU_SCENES } from "./menuScenes.js";
-import { CLEAN_SCENES } from "./cleanScenes.js";
 import { TREE_SCENES } from "./treeScenes.js";
 import { SEARCH_SCENES } from "./searchScenes.js";
 import { VIEW_SCENES } from "./viewScenes.js";
@@ -27,11 +25,11 @@ import { closePeek } from "../io/peek.js";
 // left open (a dialog, a menu, a peek, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
 // desk-shot's scratch window. Tabs and folds stay.
-const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay", "imageViewOverlay"];
+const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
 const SCENE_RESETS = [
-  "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag", "hl", "reviewComposer",
-  "toasts", "modes", "focusInput", "treeAsk", "treeReveal", "questionDemo", "sendDemo", "answerDemo", "menuDemo",
-  "dropDemo", "viewsDemo", "reviewDemo", "diffDemo", "nwDemo", "seenDemo", "settings", "hoverDemo",
+  "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag",
+  "toasts", "treeAsk", "treeReveal", "answerDemo", "menuDemo",
+  "dropDemo", "viewsDemo", "nwDemo", "seenDemo", "settings", "hoverDemo",
 ];
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */
@@ -45,14 +43,12 @@ export const resetScene = ({ writeStore }) => {
   for (const name of SCENE_RESETS) writeStore({ name, value: getStoreDefault(name) });
 };
 
-// The default frame: sidebar open, Stage with Overview, the stage on its terminal.
+// The default frame: sidebar open, the stage on its terminal.
 /** @param {SceneTools} tools */
 const frame = ({ run, writeStore }) => {
   writeStore({ name: "collapsed", value: false });
-  writeStore({ name: "right", value: "overview" });
   run("layout.select", { stack: "side", child: "sidebar" });
   run("layout.resize", { id: "side", px: 272 });
-  run("layout.show", { id: "right" });
   run("layout.select", { stack: "stage-body", child: "term" });
 };
 
@@ -66,7 +62,7 @@ const firstPath = (tools) => {
   tools.writeStore({ name: "active", value: next.active });
 };
 
-// Slice 1.3: the comp's three tabs (Omnia redesign shown, State tokens, learn tidy), Overview open.
+// Slice 1.3: the comp's three tabs (Omnia redesign shown, State tokens, learn tidy).
 /** @param {SceneTools} tools */
 const tabs = (tools) => {
   frame(tools);
@@ -137,8 +133,8 @@ const rail = (tools) => {
   tools.run("layout.resize", { id: "side", px: 56 });
 };
 
-// Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, the right island
-// open: its four children in a strip under the stage (the comp's default at 1440).
+// Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, its four children
+// in a row under it.
 /** @param {SceneTools} tools */
 const stageStrip = (tools) => {
   tabs(tools);
@@ -146,27 +142,11 @@ const stageStrip = (tools) => {
   tools.writeStore({ name: "active", value: "team:t41" });
 };
 
-// Slice 3.1: the same team with the right island closed: the tiles in a 272px column beside the stage.
-/** @param {SceneTools} tools */
-const stageColumn = (tools) => {
-  stageStrip(tools);
-  tools.writeStore({ name: "right", value: "closed" });
-  tools.run("layout.hide", { id: "right" });
-};
-
 // Slice 3.1: a child on the stage ("child of Omnia redesign"), its lead first among the tiles.
 /** @param {SceneTools} tools */
 const stageChild = (tools) => {
   stageStrip(tools);
   tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t43" }).tabs });
-};
-
-// Round 8 (spike clean-back): a sub agent opened from its lead: its head's back names the lead.
-/** @param {SceneTools} tools */
-const stageChildBack = (tools) => {
-  stageStrip(tools);
-  tools.writeStore({ name: "tabs", value: openTeam({ tabs: [], active: null, root: "t41", focus: "t44" }).tabs });
-  tools.writeStore({ name: "history", value: { back: [{ id: "t41", isZoomed: false }], fwd: [] } });
 };
 
 // Slice 3.2: Focus, the stage alone (⤢ from Stage).
@@ -190,10 +170,7 @@ export const SCENES = {
   "toast-undo-light": toastUndo,
   "stage-strip": stageStrip,
   "stage-strip-light": stageStrip,
-  "stage-column": stageColumn,
-  "stage-column-light": stageColumn,
   "stage-child": stageChild,
-  "stage-child-back": stageChildBack,
   "stage-child-light": stageChild,
   focus: focusScene,
   "focus-light": focusScene,
@@ -208,11 +185,9 @@ export const SCENES = {
   rail,
   "rail-light": rail,
   ...NEW_WORK_SCENES,
-  ...RIGHT_SCENES,
   ...SETTINGS_SCENES,
   ...CANVAS_SCENES,
   ...MENU_SCENES,
-  ...CLEAN_SCENES,
   ...TREE_SCENES,
   ...SEARCH_SCENES,
   ...VIEW_SCENES,

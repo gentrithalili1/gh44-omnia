@@ -3,8 +3,7 @@
 // block, lead, child or a split the person made, as gh44-omnia's gh44-pane does. This file decides
 // what a header shows: which member its pane holds, its role in the team (the lead, a child linked
 // to a lead pane above it, a lone agent, or a plain pane), the quiet line after the name, and what
-// fits at its width. A slot (gh44-omnia's omnia-row --slots and Desk's Clean, block id
-// omnia-slot:<member>) is a gh44-desk pane showing a member's clean view in place of its terminal.
+// fits at its width.
 import { getTeam, isLead, getChildren } from "./team.js";
 import { getChildrenText } from "./stage.js";
 import { getWaitText, STATE_RANK } from "./states.js";
@@ -21,8 +20,8 @@ const DEMO_KID_NAME = /^desk-shot[\w-]*?-kid-(.*)$/;
 export const DEMO_SPLIT_NAME = "desk-shot-split";
 
 // Header widths (layout units) where pieces drop out, widest first: all but the quiet line's first
-// piece and the switch's labels below `full`, that piece and ⋯ below `compact`, the switch below
-// `tight` (parts/head.js).
+// piece below `full`, that piece and ⋯ below `compact`, the title's least width below `tight`
+// (parts/head.js).
 export const HEAD_FULL_W = 520;
 export const HEAD_COMPACT_W = 340;
 export const HEAD_TIGHT_W = 240;
@@ -35,48 +34,18 @@ export const getHeadFit = (width) => {
   return width >= HEAD_TIGHT_W ? "tight" : "mini";
 };
 
-export const SLOT_PREFIX = "omnia-slot:";
-// Herdr's id for the block of a terminal it adopted, adopt:p:<terminal>. Desk's Clean keeps it
-// for the slot, so the pane keeps the keyboard across Terminal / Clean (round 8).
-export const ADOPT_PREFIX = "adopt:p:";
 // The links band between a lead and its sub agents' row (omnia-row --links): omnia-links:<lead>.
 export const LINKS_PREFIX = "omnia-links:";
-// The mod a slot pane runs (model/cleanPane.js writes it).
-const SLOT_MOD = "gh44-desk";
+// The mod the links band and spine panes run.
+const DESK_MOD = "gh44-desk";
 
-// The ids a member's slot can have: omnia-slot:<member>, or its terminal's adopted block id.
-/** @param {string} member @returns {string[]} */
-export const getSlotPaneIds = (member) => [`${SLOT_PREFIX}${member}`, `${ADOPT_PREFIX}${member}`];
-
-// The member a slot stands for, or null for any other pane.
-/** @param {HeadPane} pane @returns {string | null} */
-export const getSlotMember = (pane) => {
-  if (pane.terminal !== null || pane.mod !== SLOT_MOD) return null;
-  const prefix = [SLOT_PREFIX, ADOPT_PREFIX].find((p) => pane.pane.startsWith(p));
-  return prefix ? pane.pane.slice(prefix.length) || null : null;
-};
-
-// The terminal a pane shows or stands for: its own, or its slot's member.
-/** @param {HeadPane} pane @returns {string | null} */
-export const getPaneAddress = (pane) => pane.terminal ?? getSlotMember(pane);
-
-// The pane a member shows in: its own while it is still a pane, else its slot (Clean, or no pane in
-// this tab), else null.
+// The pane a member shows in while Herdr still has it, else null.
 /** @param {{ panes: { pane: string }[], member: { id: string, pane: string | null } }} params @returns {string | null} */
-export const getMemberPane = ({ panes, member }) => {
-  if (member.pane && panes.some((p) => p.pane === member.pane)) return member.pane;
-  const ids = getSlotPaneIds(member.id);
-  return panes.find((p) => ids.includes(p.pane))?.pane ?? null;
-};
+export const getMemberPane = ({ panes, member }) => (member.pane && panes.some((p) => p.pane === member.pane) ? member.pane : null);
 
-// The member a live pane holds: its slot's, by its pane id, else by its terminal (a sub-agent given a
-// pane).
+// The member a live pane holds: by its pane, else by its terminal (a sub-agent given a pane).
 /** @param {{ members: DeskMember[], pane: HeadPane }} params @returns {DeskMember | null} */
-export const getPaneMember = ({ members, pane }) => {
-  const slot = getSlotMember(pane);
-  if (slot) return members.find((m) => m.id === slot) ?? null;
-  return members.find((m) => m.pane === pane.pane) ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
-};
+export const getPaneMember = ({ members, pane }) => members.find((m) => m.pane === pane.pane) ?? (pane.terminal ? members.find((m) => m.id === pane.terminal) ?? null : null);
 
 // The member a demo probe pane stands for: kid i is the team's i-th child in tree order, the split
 // probe none (a plain pane), any other probe the team's root (the probe space's first pane).
@@ -157,7 +126,7 @@ export const SPINE_PREFIX = "omnia-spine:";
 // omnia-links:<lead> is one row of all), or the spine (its rows' counts), else null.
 /** @param {HeadPane} pane @returns {LinksPane | null} */
 export const getLinksPane = (pane) => {
-  if (pane.terminal !== null || pane.mod !== SLOT_MOD) return null;
+  if (pane.terminal !== null || pane.mod !== DESK_MOD) return null;
   if (pane.pane.startsWith(LINKS_PREFIX)) {
     const parts = pane.pane.slice(LINKS_PREFIX.length).split("/");
     if (parts.length < 4) return parts[0] ? { kind: "band", lead: parts.join("/"), row: 0, from: 0, count: null } : null;

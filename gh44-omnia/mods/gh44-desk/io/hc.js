@@ -49,12 +49,10 @@ export const setLabels = ({ terminal, labels }) => runHc(["label", terminal, ...
 // hc send wraps the text in <hc from="tN …"> when the sender runs inside an hc terminal
 // (HC_TERMINAL_ID), and a Herdr window started from an agent's shell carries that variable. Desk
 // sends what the person typed, so the agent receives it plainly (slice 4.2, 06 change 139).
-// isForced types into a dialog the agent waits on (hc refuses that otherwise): Clean's answer dock
-// typing a deny's reason or your own answer.
-/** @param {{ terminal: string, text: string, isForced?: boolean }} params */
-export const send = async ({ terminal, text, isForced = false }) => {
+/** @param {{ terminal: string, text: string }} params */
+export const send = async ({ terminal, text }) => {
   if (checking()) return null;
-  const result = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", ...(isForced ? ["--force"] : []), terminal, text]);
+  const result = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", terminal, text]);
   if ((result.code ?? 0) !== 0) throw failed("hc send", result);
   return result;
 };

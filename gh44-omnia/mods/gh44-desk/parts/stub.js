@@ -1,4 +1,4 @@
-// The comp's empty state (.empty), shared by tiles, the right island and the diff.
+// The comp's empty state (.empty), drawn by the empty desk.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # omnia-pane outline [--clear <color>]... <color> [<terminal>...]
 #
-# Panes of a team, changed in place in hc core's herdr-app document (Omnia Desk, round 6). Desk's
-# Clean / Terminal switch writes the same document itself (mods/gh44-desk/io/cleanPane.js, round 8).
-#   outline  the panes of these terminals (or their slots) get a
-#            1 px border in <color>, the ochre of a pane that waits on you; every other terminal or
-#            slot pane gets the resting border (the theme's hover color, as the sidebar's right
+# Panes of a team, changed in place in hc core's herdr-app document (Omnia Desk, round 6).
+#   outline  the panes of these terminals get a
+#            1 px border in <color>, the ochre of a pane that waits on you; every other terminal
+#            pane gets the resting border (the theme's hover color, as the sidebar's right
 #            border) in place of none, the old unseen one, <color> or a --clear color, so an outline
 #            coming or going never resizes a pane. Both are rounded as Desk's islands. Writes only
 #            when something changes.
@@ -59,7 +58,7 @@ outline() {
   terms=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0))')
   write_doc '.spaces[].tabs[].root |= walk(
       if type == "object" and .type? == "block" then
-        ((.content.terminal? // (if .content.mod? == "gh44-desk" and .content.props.slot? == true then .content.props.member? else null end)) as $who
+        ((.content.terminal? // null) as $who
         | if $who != null and ($terms | index($who)) != null then .border = {width: $width, color: $color} | .radius = $radius
           elif $who != null and ((.border.color? // null) as $c | $c == null or ($clears + [$color, $unseen, $rest] | index($c)) != null)
             then .border = {width: $width, color: $rest} | .radius = $radius

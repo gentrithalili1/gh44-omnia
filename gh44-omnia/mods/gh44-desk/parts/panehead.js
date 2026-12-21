@@ -2,20 +2,16 @@
 // (gh44-desk.json `content.pane.header`, props().pane), as gh44-omnia's gh44-pane does, so a lead,
 // each child and every split the person makes has its own head: glyph, name (the lead's gold Lead
 // pill, a child's `n · name`), a quiet line, a permission's Allow once and Deny, ⋯ (the pane
-// menu: Herdr's, with New sub agent… for the splits in a team tab), Terminal / Clean, zoom (pane.zoom)
-// and close. Terminal / Clean switches only this pane, in place (io/cleanPane.js): Clean puts the
-// member's slot (a gh44-desk pane drawing its clean view) in its terminal's place, one write of the
-// tab's document; the slot gets this same head with Clean selected, and its Terminal writes the
-// terminal back. A slot also stands for a child with no pane in the lead's tab (omnia-row --slots):
-// its Terminal brings the terminal here. Demo mode maps the render probes' panes to the demo team
-// (io/paneMember.js) and sends no pane commands.
+// menu: Herdr's, with New sub agent… for the splits in a team tab), zoom (pane.zoom) and close.
+// Demo mode maps the render probes' panes to the demo team (io/paneMember.js) and sends no pane
+// commands.
 // Round 8: the links band between a lead and its row (omnia-row --links) is a gh44-desk pane too;
 // its head draws one tree from the lead down into the middle of each sub agent's pane.
 import { div } from "gpui-kit";
 import { props, checking, panes, run, home, settings } from "herdr";
 import { teamHead, withHeadFit } from "./head.js";
 import { readTeamLines, getRowTones, bandLines, bracketLines, spineLines } from "./teamLines.js";
-import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getSlotMember, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
+import { getPaneRole, getHeadState, getPaneMeta, getPlainTitle, getFolderText, getLinksPane, SPINE_PREFIX } from "../model/paneHead.js";
 import { LINKS_BAND_PX } from "../model/arrange.js";
 import { getContextText, getDemoContextText } from "../model/stage.js";
 import { getPendingAsk, getDemoAsk } from "../model/permission.js";
@@ -25,7 +21,6 @@ import { MENU_COPY, getPaneMenuKey } from "../model/menus.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { readWorld, isDemo } from "../io/live.js";
 import { readPaneMember } from "../io/paneMember.js";
-import { switchPaneMode } from "../io/cleanPane.js";
 import { queueRowAction, openRowMenu } from "../io/rowActions.js";
 import { readContextTokens } from "../io/context.js";
 import { readDemoSession } from "../io/ask.js";
@@ -33,9 +28,6 @@ import { answerMember } from "../io/answer.js";
 import { readTask } from "../io/task.js";
 import { readMany } from "../io/hc.js";
 import { showToast } from "../io/toasts.js";
-import { readStore } from "../io/shared.js";
-import { getStageMember } from "../model/tabs.js";
-import { readHistory, getHistoryTarget, isBackShown } from "../model/history.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/world.js").DeskMember} DeskMember */
@@ -128,28 +120,6 @@ const handleAnswer = ({ world, m, choice, cx }) => {
   });
 };
 
-// Terminal / Clean on this pane, one write of the tab's document either way (io/cleanPane.js). A
-// slot's Terminal also brings a terminal here from another tab.
-// Picking the mode the pane shows does nothing.
-/** @param {{ view: any, m: DeskMember, pane: HeadPane, mode: string, cx: any }} params */
-const handleMode = ({ view, m, pane, mode, cx }) => {
-  const kind = getSlotMember(pane) === null ? "term" : "clean";
-  if (mode === kind) return;
-  const acx = view.asyncCx ?? cx;
-  acx.spawn(async () => {
-    const outcome = await switchPaneMode({ kind: kind === "term" ? "clean" : "term", member: m.id, isZoomed: pane.zoomed === true, cx: acx });
-    switch (outcome.status) {
-      case "done":
-        return;
-      case "failed":
-        showToast({ text: `Could not show ${m.label} as ${kind === "term" ? "Clean" : "Terminal"}: ${outcome.reason}` });
-        return;
-      default:
-        throw new Error(`unknown pane mode outcome: ${/** @type {any} */ (outcome).status}`);
-    }
-  });
-};
-
 // The head of a pane of the team's lines (parts/teamLines.js): a band's head is the whole band; the
 // spine's head draws the trunk's first 40px, its branch into the first row, and the trunk going on
 // down when there are more rows. A click hands the keyboard to the lead.
@@ -180,23 +150,6 @@ const linksHead = ({ view, ui, pane, links }) => {
       if (leadPane && !isDemo() && !checking()) run("pane.focus", { pane: leadPane });
     })
     .children(lines);
-};
-
-// Round 8 (spike clean-back): the stage member's head names where ⌘[ goes after a jump (a sub agent
-// opened from its lead: ‹ <lead>); none on a lead going down to its own sub agent.
-/** @param {{ world: any, m: DeskMember }} params @returns {import("./head.js").HeadLink | null} */
-const getHeadBack = ({ world, m }) => {
-  if (getStageMember({ tabs: readStore("tabs"), active: readStore("active") }) !== m.id) return null;
-  const target = getHistoryTarget({ history: readHistory(readStore("history")), dir: "back", current: m.id, isKnown: (id) => getMember({ world, id }) !== null });
-  const targetMember = target ? getMember({ world, id: target.id }) : null;
-  if (!targetMember || !isBackShown({ target, targetLead: targetMember.lead, current: m.id })) return null;
-  return {
-    title: targetMember.label,
-    tooltip: `Back to ${targetMember.label}  ⌘[`,
-    onClick: () => {
-      if (!isDemo() && !checking()) run("gh44-desk.back");
-    },
-  };
 };
 
 /** @param {{ view: any, ui: Ui }} params */
@@ -236,14 +189,11 @@ export const render = ({ view, ui }) => {
   const { role } = getPaneRole({ members: world.members, member: m });
   const ask = readAsk({ view, m });
   return root.child(teamHead({
-    back: getHeadBack({ world, m }),
     id, ui, fit, state: getHeadState({ members: world.members, member: m, role }), title: m.label, isLeadPill: role === "lead", isFocused, isZoomed: pane.zoomed === true, isPaneOutlined: true,
     meta: getPaneMeta({ members: world.members, member: m, role, contextText: readContextText({ view, m }), now: world.now }),
     ask, onAnswer: (choice, cx) => handleAnswer({ world, m, choice, cx }),
-    mode: getSlotMember(pane) === null ? "term" : "clean",
-    onMode: isLive ? (mode, cx) => handleMode({ view, m, pane, mode, cx }) : () => {},
     onMenu, onZoom,
-    // Round 9: this pane closes as a window: one of several views goes alone, the last asks to end the agent.
+    // Round 9: this pane closes as a window: it asks to end the agent.
     onClose: () => queueRowAction({ kind: "closePane", pane: pane.pane }),
     closeTooltip: role === "lead" ? MENU_COPY.closeTeam : MENU_COPY.close,
   }));

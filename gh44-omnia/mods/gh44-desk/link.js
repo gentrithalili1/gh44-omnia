@@ -1,6 +1,5 @@
 // A click on a lead's agent link in a terminal ([7 · polish](http://omnia.localhost/agent/t2cp)):
-// put that agent on the stage and focus its pane, as its sidebar row and Clean's link do
-// (parts/clean.js), never a browser. gh44-omnia does this in gh44-agents/link.js; the gh44-desk
+// put that agent on the stage and focus its pane, as its sidebar row does, never a browser. gh44-omnia does this in gh44-agents/link.js; the gh44-desk
 // layout's link_handlers sends terminal links here. Any other URL passes, so it opens as usual.
 import { getAgentLinkAddress } from "./lib/agents/agentLink.js";
 import { putOnStage } from "./io/stage.js";

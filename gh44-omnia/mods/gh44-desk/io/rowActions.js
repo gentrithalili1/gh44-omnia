@@ -33,9 +33,6 @@ import {
 import { getSelectedRoots, getMoveView } from "../model/views.js";
 import { getActiveTab } from "../model/tabs.js";
 import { readPaneMember } from "./paneMember.js";
-import { getCleanPaneMenu, parseCleanMenuValue } from "../model/cleanMenu.js";
-import { leaveMemberSlot } from "./cleanPane.js";
-import { setMemberMode } from "./mode.js";
 import { getPaneClose } from "../model/paneClose.js";
 import { endAgents } from "./paneClose.js";
 
@@ -106,12 +103,6 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
       return machines.includes(value) ? getMachineMenu({ machine: value, machines, fold: /** @type {Record<string, boolean>} */ (readStore("fold") ?? {}) }) : [];
-    }
-    // Round 8: a Clean pane's right-click (model/cleanMenu.js), the pane menu inside.
-    case "clean": {
-      const { pane, member, text } = parseCleanMenuValue(value);
-      if (!getMember({ world, id: member })) return [];
-      return getCleanPaneMenu({ member, text, paneMenu: isDemo() ? [] : readPaneMenu({ world, value: `${pane} ${member}` }) });
     }
     case "closed":
       return closed && closed.id === value ? getClosedMenu({ row: closed }) : [];
@@ -184,10 +175,9 @@ export const closeFocusedPane = ({ pane = null } = {}) => {
   closePane({ pane: at?.pane ?? null, terminal: at?.terminal ?? null });
 };
 
-// Round 9: a pane closes as a window does (model/paneClose.js). The agent it shows has other panes
-// (a stray copy in another tab, a slot beside its terminal): only this one goes and the agent keeps
-// running. Its last pane asks first, then ends it with its team. With no pane (the keyboard in an
-// agent block) the terminal's agent is asked about. Demo panes are probes: an agent's asks, as before.
+// Round 9: a pane closes as a window does (model/paneClose.js): an agent's pane asks first, then
+// ends it with its team. With no pane (the keyboard in an agent block) the terminal's agent is
+// asked about. Demo panes are probes: an agent's asks, as before.
 /** @param {{ pane: string | null, terminal?: string | null }} params */
 const closePane = ({ pane: id, terminal = null }) => {
   const world = readWorld();
@@ -198,17 +188,13 @@ const closePane = ({ pane: id, terminal = null }) => {
     if (member) askCloseAgents([member.id]);
     return;
   }
-  const step = getPaneClose({ pane: own, panes: all, member: member?.id ?? null });
+  const step = getPaneClose({ pane: own, member: member?.id ?? null });
   switch (step.kind) {
     case "agent":
       askCloseAgents([step.id]);
       return;
-    case "view":
     case "pane":
       run("pane.close", { pane: step.pane });
-      return;
-    case "park":
-      run("terminal.park", { terminal: step.terminal });
       return;
     default:
       throw new Error(`unknown pane close: ${/** @type {any} */ (step).kind}`);
@@ -319,15 +305,6 @@ const runRowAction = async ({ action, cx }) => {
     case "renameTo":
       await renameAgent({ id: String(action.id), name: String(action.name ?? ""), isUndo: action.isUndo === true });
       return;
-    // Round 8: a Clean pane's Show as Terminal: its slot goes back to the terminal; the stage's
-    // clean view switches its mode.
-    case "cleanToTerminal": {
-      const id = String(action.id);
-      const outcome = await leaveMemberSlot({ member: id, cx });
-      if (outcome === null) setMemberMode({ id, mode: "term" });
-      else if (outcome.status === "failed") showToast({ text: outcome.reason });
-      return;
-    }
     case "newChild":
       openNewWork({ lead: String(action.id) });
       return;
@@ -608,9 +585,8 @@ const closeAgents = (ids) => {
     return;
   }
   tabsIo.dropEndedTabsNow({ gone });
-  // Children first, so no lead ends with agents still under it; every pane that shows one goes with
-  // it (a Clean slot left behind drew an empty pane). The panes are Herdr's now: the agent list's
-  // pane can name one Clean took away.
+  // Children first, so no lead ends with agents still under it; a lead's links band goes with it
+  // (one left behind drew an empty pane).
   const failed = endAgents({ order: getCloseOrder({ members: world.members, gone }) });
   if (failed.length > 0) {
     showToast({ text: ROW_TOASTS.failed({ what: "close", name: first?.name ?? gone[0], reason: failed[0].reason }) });

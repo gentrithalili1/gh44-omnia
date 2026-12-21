@@ -1,10 +1,10 @@
 // Permission answers on the terminal (slice 3.5; desk.js answer()): read the member's screen, find
-// the dialog's key for the answer (model/permission.js), and send it with hc keys, the same key
-// clean mode sends. A member that no longer waits on a permission gets nothing, so a late click
+// the dialog's key for the answer (model/permission.js), and send it with hc keys. A member that
+// no longer waits on a permission gets nothing, so a late click
 // never types a digit into its prompt. Demo mode sends nothing: it records the answer in
 // omnia.desk.answerDemo, and the demo world plays it out (io/live.js, model/permission.js). Thin.
 import { terminals, checking } from "herdr";
-import { getPendingAsk, getAnswerKey, getDemoSession, DEFAULT_KEYS, isQuestionWait, withDemoAskSession, getDemoScreen } from "../model/permission.js";
+import { getPendingAsk, getAnswerKey, getDemoSession, DEFAULT_KEYS } from "../model/permission.js";
 import { DEMO_SHARED } from "../model/demo.js";
 import { keys, readMany } from "./hc.js";
 import { readStore, writeStore } from "./shared.js";
@@ -17,30 +17,12 @@ import { isDemo } from "./live.js";
 /** @returns {import("../model/permission.js").DemoAnswers} */
 const readDemoAnswers = () => /** @type {any} */ (readStore("answerDemo")) ?? {};
 
-// Questions asked and answered in demo mode (slice 4.2): { address: { at, answer? } }.
-/** @returns {import("../model/permission.js").DemoQuestions} */
-const readDemoQuestions = () => /** @type {any} */ (readStore("questionDemo")) ?? {};
-
-// Messages sent from clean mode in demo mode (slice 4.2): { address: [{ text, at }] }.
-/** @returns {import("../model/permission.js").DemoSends} */
-export const readDemoSends = () => /** @type {any} */ (readStore("sendDemo")) ?? {};
-
-// A demo member's comp session after the answer given to it, its answered question and the
-// messages sent to it (clean mode).
+// A demo member's comp session after the answer given to it.
 /** @param {string} id @returns {import("../model/permission.js").DemoEntry[]} */
-export const readDemoSession = (id) => withDemoAskSession({
-  entries: getDemoSession({
-    entries: /** @type {Record<string, any[]>} */ (DEMO_SHARED.sessions ?? {})[id] ?? [],
-    answer: readDemoAnswers()[id] ?? null,
-  }),
-  question: readDemoQuestions()[id] ?? null,
-  sends: readDemoSends()[id] ?? null,
-  now: Date.now(),
+export const readDemoSession = (id) => getDemoSession({
+  entries: /** @type {Record<string, any[]>} */ (DEMO_SHARED.sessions ?? {})[id] ?? [],
+  answer: readDemoAnswers()[id] ?? null,
 });
-
-// The screen a demo member shows (its stand-in question menu while one waits), or null.
-/** @param {string} id */
-export const readDemoScreen = (id) => getDemoScreen({ question: readDemoQuestions()[id] ?? null });
 
 /** @param {{ terminal: string, choice: AnswerChoice }} params */
 const recordDemoAnswer = ({ terminal, choice }) => {
@@ -71,30 +53,6 @@ export const sendPermissionAnswer = async ({ terminal, choice }) => {
   }
   const key = getAnswerKey({ ask: getPendingAsk({ status: report, screen }), choice });
   if (key === null) return { status: "failed", key: DEFAULT_KEYS[choice], reason: "its menu has no such answer" };
-  try {
-    await keys({ terminal, keys: [key] });
-  } catch (error) {
-    return { status: "failed", key, reason: error instanceof Error ? error.message : String(error) };
-  }
-  return { status: "sent", key };
-};
-
-// Answer a question menu (AskUserQuestion) with its option's key (slice 4.2). A member that no
-// longer waits on a question gets nothing. Demo mode records the answer, and the demo world plays
-// it out (model/permission.js withDemoAsks).
-/** @param {{ terminal: string, key: string, label: string }} params @returns {Promise<SendOutcome>} */
-export const sendQuestionAnswer = async ({ terminal, key, label }) => {
-  if (isDemo() || checking()) {
-    if (!checking()) {
-      const questions = readDemoQuestions();
-      const asked = questions[terminal];
-      if (!asked || asked.answer) return { status: "failed", key, reason: "it no longer waits on a question" };
-      writeStore({ name: "questionDemo", value: { ...questions, [terminal]: { ...asked, answer: { key, label, at: Date.now() } } } });
-    }
-    return { status: "sent", key };
-  }
-  const t = /** @type {any[]} */ (terminals() ?? []).find((x) => x.address === terminal);
-  if (!isQuestionWait(t?.report ?? null)) return { status: "failed", key, reason: "it no longer waits on a question" };
   try {
     await keys({ terminal, keys: [key] });
   } catch (error) {

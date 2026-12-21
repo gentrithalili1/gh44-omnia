@@ -1,5 +1,5 @@
 // Settings at work (model/settings.js, slice 6.2): read and save them, open the dialog, and the
-// places that act on them: the mode an agent opens in, what the desk shows at start, the theme in
+// places that act on them: what the desk shows at start, the theme in
 // Herdr's settings.json (Q23), and stopping a team when its lead's tab closes. Thin.
 import { openOverlay, closeOverlay, settings as herdrSettings, terminals, appHome, readTextFile, writeTextFile, checking } from "herdr";
 import {
@@ -31,7 +31,6 @@ export const readAppearance = () => getAppearance(herdrSettings());
 
 export const isPeekOn = () => readSettings().peek;
 export const isUnseenDotsOn = () => readSettings().unseenDots;
-export const isReportsOn = () => readSettings().reports;
 
 // One control changed: saved at once ("Saved as you change them"). Sidebar layout has its own store
 // (the sidebar head's switch writes it too); the theme is Herdr's appearance.
@@ -138,7 +137,7 @@ export const stopTeam = ({ lead, name }) => {
   }
   try {
     const team = getTeamToStop({ lead, terminals: /** @type {any[]} */ (terminals() ?? []) });
-    // Each with every pane that shows it (model/paneClose.js), so no Clean slot stays behind.
+    // Each with its links band (model/paneClose.js), so no empty pane stays behind.
     const failed = endAgents({ order: [...team.reverse(), lead] });
     if (failed.length > 0) throw new Error(failed[0].reason);
     showToast({ text: STOP_COPY.stopped(name) });

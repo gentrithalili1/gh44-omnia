@@ -6,7 +6,7 @@
 // and the demo world shows them (model/menus.js withDemoMenu). Thin: the item lists are model/menus.js.
 import { run, openOverlay, closeOverlay, terminals, panes, focused, hc, checking } from "herdr";
 import {
-  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
+  getRowMenu, getTermMenu, getGroupMenu, getSpaceMenu, getWorktreeMenu, getCheckoutMenu, parseCheckoutMenuValue, getMachineMenu, getClosedMenu, getMenuSize, CLOSED_HIDDEN_KEPT, getCloseSet, getCloseAsk, getCloseAskedCommand, parseCloseAsked, getCloseOrder, getSpaceCloseOrder, getPaneTitle, parseMenuKey,
   getLensMenu, getSelMoveMenu, getSectionRuleMenu, getPaneMenu, getSplitLead, parsePaneMenuValue, PANE_COMMANDS,
   readMenuDemo, addDemoClose, dropDemoClose, ROW_TOASTS, SESSION_LABEL,
 } from "../model/menus.js";
@@ -17,6 +17,7 @@ import { getMember } from "../model/world.js";
 import { addRequest, getNewRequests } from "../lib/agents/requests.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
+import { openSpace } from "./spaces.js";
 import { putOnStage } from "./stage.js";
 import { openNewWork } from "./newWork.js";
 import { markSeenNow, readUnseen } from "./seen.js";
@@ -98,6 +99,10 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
         : [];
     case "wt":
       return world.spaces.some((s) => s.id === value) ? getWorktreeMenu({ space: value }) : [];
+    case "checkout": {
+      const { space, kids } = parseCheckoutMenuValue(value);
+      return getCheckoutMenu({ space, kids: kids.filter((k) => world.spaces.some((s) => s.id === k)), members: world.members, unseen: readUnseen() });
+    }
     case "machine": {
       const machines = [...new Set(world.spaces.map((s) => s.machine))];
       return machines.includes(value) ? getMachineMenu({ machine: value, machines, fold: /** @type {Record<string, boolean>} */ (readStore("fold") ?? {}) }) : [];
@@ -373,6 +378,9 @@ const runRowAction = async ({ action, cx }) => {
     // Round 6 item 6: a space's menu, as gh44-omnia's and Herdr's own (stock commands and dialogs).
     case "newTab":
       if (!isDemo()) run("tab.new", { space: String(action.space) });
+      return;
+    case "openSpace":
+      openSpace({ space: String(action.space) });
       return;
     case "renameSpace":
       if (!isDemo()) run("space.rename", { id: String(action.space) });

@@ -12,6 +12,7 @@ import { getDemoInput, getDemoSidebar, getDemoSeen } from "../gh44-omnia/mods/gh
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 import { openTeam } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getRowSource } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
+import { getCheckoutMenu, parseCheckoutMenuValue, parseMenuKey } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 
 const NOW = 1_800_000_000_000;
 
@@ -460,7 +461,7 @@ test("Merged: Pinned on top without space chips; an empty space says No agents y
   assert.deepEqual(none.map(line), ["(No agents yet.)"]);
 });
 
-test("a worktree whose main checkout has no space nests under a stand-in for it: no menu, no drag, a click opens the checkout", () => {
+test("a worktree whose main checkout has no space nests under a stand-in for it: its own menu, no drag, a click opens the checkout", () => {
   const world = getDeskWorld(getDemoInput({ now: NOW }));
   const solo = world.members.find((m) => m.id === "t46");
   world.spaces = [{ id: "wt", name: "omnia-v2", branch: "omnia-v2", machine: "local", hue: "rose", index: 0 }];
@@ -469,7 +470,15 @@ test("a worktree whose main checkout has no space nests under a stand-in for it:
   const rows = getSidebarTree({ world, git, side: SIDE.merged, fold: {} });
   assert.deepEqual(rows.map(line), ["gh44-omnia 1 ■idle", "omnia-v2 1", `    ${solo.label}`]);
   const [head, kid] = rows;
-  assert.equal(head.menuKey, null);
+  const { kind, value } = parseMenuKey(head.menuKey);
+  assert.equal(kind, "checkout");
+  assert.deepEqual(parseCheckoutMenuValue(value), { space: head.space, kids: ["wt"] });
+  const done = { ...world.members[0], state: "done" };
+  const menu = getCheckoutMenu({ space: head.space, kids: ["wt"], members: [done], unseen: null });
+  assert.deepEqual(menu.filter((i) => i.kind !== "rule").map((i) => [i.key, i.action.kind, i.action.space ?? null]), [
+    ["openSpace", "openSpace", head.space], ["newWorktree", "worktree", "wt"], ["openWorktree", "worktree", "wt"], ["markSeen", "markSeen", null], ["closeDone", "close", null],
+  ]);
+  assert.deepEqual(menu.find((i) => i.key === "closeDone").action.ids, [done.id]);
   assert.equal(head.hue, "rose");
   assert.equal(kid.isWorktree, true);
   assert.equal(getRowSource(head), null);

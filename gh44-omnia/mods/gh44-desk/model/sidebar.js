@@ -105,7 +105,7 @@ export const SIDEBAR_COPY = {
  *   menuKey: string }} MachineRow
  * mark: the most urgent state under a space, drawn in its square (getTeamState); null without agents.
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, mark: string | null,
- *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string | null }} SpaceRow
+ *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
  *   menuKey: string }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
@@ -233,7 +233,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
         kind: "space", key: `sp-${sp.id}`, depth: 1, space: sp.id, name: sp.name, hue: sp.hue, count: all.length,
         behind: git[sp.id]?.behind ?? 0, mark: getTeamState({ members: all }),
         isCurrent: deskSpace === sp.id, hasTwisty: hasTree, foldKey: hasTree ? wtKey : null, isOpen: hasTree && !fold[wtKey],
-        tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: isCheckoutSpace(sp.id) ? null : `space:${sp.id}`,
+        tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: getSpaceMenuKey({ space: sp.id, kids: kids.map((k) => k.id) }),
       });
       if (!hasTree || fold[wtKey]) continue;
       wts.forEach((w) => {
@@ -404,6 +404,20 @@ export const parseCheckoutSpaceId = (id) => {
 /** @param {string} id */
 export const isCheckoutSpace = (id) => id.startsWith(CHECKOUT_PREFIX);
 
+// A main checkout's stand-in carries its worktree spaces in its menu key, so its menu
+// (model/menus.js getCheckoutMenu) reads no git.
+/** @param {{ space: string, kids: string[] }} params */
+export const getCheckoutMenuKey = ({ space, kids }) => `checkout:${JSON.stringify({ space, kids })}`;
+
+// A space's menu key; a stand-in's names its worktree spaces.
+/** @overload @param {{ space: string, kids: string[] }} params @returns {string} */
+/** @overload @param {{ space: string | null, kids: string[] }} params @returns {string | null} */
+/** @param {{ space: string | null, kids: string[] }} params */
+const getSpaceMenuKey = ({ space, kids }) => {
+  if (space === null) return null;
+  return isCheckoutSpace(space) ? getCheckoutMenuKey({ space, kids }) : `space:${space}`;
+};
+
 // Each missing main checkout as a stand-in space, placed before its first worktree in Herdr's order
 // and in that worktree's color; its git says it is the repo's checkout, so its worktrees nest under it.
 /** @template {SectionsInput} T @param {T} input @returns {T} */
@@ -547,7 +561,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
     const foldKey = FOLD.agentSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
-      hasUrgent: true, menuKey: sp && !isCheckoutSpace(sp.id) ? `space:${sp.id}` : null, keyPrefix: "as",
+      hasUrgent: true, menuKey: getSpaceMenuKey({ space: id, kids }), keyPrefix: "as",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
@@ -736,7 +750,7 @@ export const getMergedTree = (input) => {
     const foldKey = FOLD.mergedSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
-      hasUrgent: true, menuKey: sp && !isCheckoutSpace(sp.id) ? `space:${sp.id}` : null, keyPrefix: "sp",
+      hasUrgent: true, menuKey: getSpaceMenuKey({ space: id, kids }), keyPrefix: "sp",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents and terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;

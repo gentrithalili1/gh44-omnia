@@ -27,6 +27,7 @@ export const SESSION_LABEL = "revive.session";
 // Copy from comps/b/desk.js, verbatim.
 export const MENU_COPY = {
   open: "Open",
+  openSpace: "Open space",
   // Round 6 item 6: gh44-omnia's right-click wording (gh44-agents menus.js, gh44-spaces
   // spaceMenus.js, gh44-running main.js; Herdr's stock space menu).
   rename: "Rename…",
@@ -303,6 +304,37 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
   if (facts.isLinked) items.push(item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "branch", action: { kind: "worktree", space, step: "remove" } }));
   items.push(item({ key: "closeSpace", label: MENU_COPY.closeSpace, icon: "x", isDanger: true, action: { kind: "closeSpace", space } }));
   return items;
+};
+
+// A stand-in's menu key value (model/sidebar.js getCheckoutMenuKey).
+/** @param {string} value @returns {{ space: string, kids: string[] }} */
+export const parseCheckoutMenuValue = (value) => {
+  const { space, kids } = JSON.parse(value);
+  return { space: String(space), kids: Array.isArray(kids) ? kids.map(String) : [] };
+};
+
+/**
+ * A main checkout's stand-in (model/sidebar.js withCheckoutSpaces): no Herdr space behind it, so
+ * Open space opens the checkout, the worktree items open Herdr's dialog on a worktree space of the
+ * same repo, and Mark all seen and Close done cover the agents of its worktrees.
+ * @param {{ space: string, kids: string[], members: MenuMember[], unseen: ReadonlySet<string> | null }} params
+ * @returns {MenuEntry[]}
+ */
+export const getCheckoutMenu = ({ space, kids, members, unseen }) => {
+  const { done, notSeen, all } = getGroupCounts({ group: members.filter((m) => kids.includes(m.space ?? "")), unseen });
+  const repoSpace = kids[0] ?? null;
+  return [
+    item({ key: "openSpace", label: MENU_COPY.openSpace, icon: "plus", action: { kind: "openSpace", space } }),
+    ...(repoSpace
+      ? [
+        item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "new" } }),
+        item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "open" } }),
+      ]
+      : []),
+    rule("r1"),
+    item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
+    item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
+  ];
 };
 
 /**

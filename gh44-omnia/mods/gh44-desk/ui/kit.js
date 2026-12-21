@@ -231,13 +231,15 @@ export const switchControl = ({ id, ui, isOn, isDisabled = false, onChange = nul
   return tooltip ? tracked.tooltip(tooltip) : tracked;
 };
 
-// A field's border lines over its 1px hairline: border on hover, the focus color while focused (as
-// gh44-omnia's fieldBox draws its accent). Every Desk input and select draws focus with these.
-/** @param {{ id: string, ui: Ui, radius: number, isHover: boolean, isFocused: boolean }} params */
-export const fieldLines = ({ id, ui, radius, isHover, isFocused }) => [
-  fadeIn(div().id(`${id}-hover`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(ui.c.border), { isIn: isHover && !isFocused, motion: ui.motion }),
-  fadeIn(div().id(`${id}-focus`).absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(radius).border(1).border_color(ui.c.focus), { isIn: isFocused, motion: ui.motion }),
-];
+// A field's own 1px border color: the focus color while focused (as gh44-omnia's fieldBox draws its
+// accent), the blocked line while invalid, border on hover, else the hairline. One border, no
+// overlay box: a second rounded line over it showed the fill at the corners.
+/** @param {{ ui: Ui, isHover: boolean, isFocused: boolean, isInvalid?: boolean }} params */
+export const getFieldLine = ({ ui, isHover, isFocused, isInvalid = false }) => {
+  if (isFocused) return ui.c.focus;
+  if (isInvalid) return ui.c.blockedLine;
+  return isHover ? ui.c.border : ui.c.hairline;
+};
 
 // The field look every select and text input shares: 28px, radius md, border-subtle on bg, border
 // on hover, the focus color while focused, the blocked line while its value is missing or wrong. Put
@@ -247,9 +249,8 @@ export const field = ({ id, ui, children, isFocused = false, isInvalid = false, 
   const { tokens, c } = ui;
   const radius = tokens.radius.md;
   const isHover = isHovered({ ui, id });
-  const el = div().id(id).relative().flex_none().h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(isInvalid ? c.blockedLine : c.hairline)
+  const el = div().id(id).relative().flex_none().h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(getFieldLine({ ui, isHover, isFocused, isInvalid }))
     .when(width !== null, (b) => b.w(width ?? 0))
-    .children(fieldLines({ id, ui, radius, isHover, isFocused }))
     .child(h_flex().relative().h_full().items_center().gap(tokens.space.s3).px(tokens.space.s4).text_size(tokens.type.sm).text_color(c.text).min_w(0).children(children));
   return trackHover(clickable(el, { onClick }), { ui, id });
 };

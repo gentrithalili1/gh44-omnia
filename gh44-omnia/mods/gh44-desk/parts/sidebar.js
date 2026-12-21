@@ -25,7 +25,7 @@ import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { crewMark, spaceMark, familyMark } from "../ui/crew.js";
 import { PRIMARY_HOVER_OPACITY, PRIMARY_KBD_OPACITY } from "../ui/kit.js";
-import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, fieldLines } from "../ui/kit.js";
+import { kbd, row, button, iconButton, hoverLayer, ringLayer, trackHover, isHovered, chevron, badge, tag, dot, getFieldLine } from "../ui/kit.js";
 import { getSpaceColors } from "../model/tokens.js";
 import { isAstronauts } from "../model/settings.js";
 import { getSidebarTree, getDeskTerminals, getShownCount, getTreeBoxKey, getTreePanes, getPaneSpot, getPaneBoxes, getPaneAt, getPaneHeights, PANE_KEYS } from "../model/sidebar.js";
@@ -801,8 +801,7 @@ const searchBox = ({ ctx, search, world }) => {
     })
     .child(iconButton({ id: "side-filter", ui, iconName: "filter", size: "sm", idleColor: isLit ? c.action : null, tooltip: SEARCH_COPY.filterTip, onClick: (cx) => openFilterPicker({ ctx, cx }) })
       .accessibility_label(SEARCH_COPY.filterLabel));
-  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(c.hairline).cursor_text()
-    .children(fieldLines({ id, ui, radius, isHover, isFocused }))
+  const box = div().id(id).relative().flex_none().w_full().min_h(tokens.size.ctlH).rounded(radius).bg(c.island).border(1).border_color(getFieldLine({ ui, isHover, isFocused })).cursor_text()
     .child(h_flex().relative().w_full().items_start()
       .pl(getHeadPad({ size: tokens.size.icon, from })).pr(getEndPad({ size: tokens.size.ctlHSm, from }))
       .child(inLine().mr(getLabelGap({ size: tokens.size.icon })).child(icon({ name: "search", size: tokens.size.icon, color: c.textSubtle })))

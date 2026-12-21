@@ -9,6 +9,7 @@ import { SHARED_KEYS } from "../lib/agents/stores.js";
 import { getRankDrop } from "../lib/agents/ranks.js";
 import { getNextN, getChildren, N_LABEL, CHILDREN_LABEL } from "./team.js";
 import { getView, getMembership } from "./views.js";
+import { isCheckoutSpace } from "./sidebar.js";
 
 // How far the pointer moves (px) before a press becomes a drag: less stays a click (RECIPE).
 export const DRAG_THRESHOLD = 4;
@@ -279,9 +280,10 @@ const isSpaceGroup = (row) => row.kind === "group" && row.space !== OTHER_SPACE 
  * @param {import("./sidebar.js").SidebarRow} row @returns {DragSource | null}
  */
 export const getRowSource = (row) => {
-  if (row.kind === "space" || isSpaceGroup(row)) return { kind: "space", id: /** @type {{ space: string }} */ (row).space };
-  if (row.kind === "terminal") return { kind: "terminal", id: row.id };
-  return null;
+  if (row.kind !== "space" && !isSpaceGroup(row)) return row.kind === "terminal" ? { kind: "terminal", id: row.id } : null;
+  const { space } = /** @type {{ space: string }} */ (row);
+  // A main checkout's stand-in is no Herdr space: nothing to move.
+  return isCheckoutSpace(space) ? null : { kind: "space", id: space };
 };
 
 /**

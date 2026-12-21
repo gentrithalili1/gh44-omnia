@@ -105,7 +105,7 @@ export const SIDEBAR_COPY = {
  *   menuKey: string }} MachineRow
  * mark: the most urgent state under a space, drawn in its square (getTeamState); null without agents.
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, mark: string | null,
- *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
+ *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string | null }} SpaceRow
  * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
  *   menuKey: string }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
@@ -233,7 +233,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
         kind: "space", key: `sp-${sp.id}`, depth: 1, space: sp.id, name: sp.name, hue: sp.hue, count: all.length,
         behind: git[sp.id]?.behind ?? 0, mark: getTeamState({ members: all }),
         isCurrent: deskSpace === sp.id, hasTwisty: hasTree, foldKey: hasTree ? wtKey : null, isOpen: hasTree && !fold[wtKey],
-        tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: `space:${sp.id}`,
+        tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: isCheckoutSpace(sp.id) ? null : `space:${sp.id}`,
       });
       if (!hasTree || fold[wtKey]) continue;
       wts.forEach((w) => {
@@ -366,9 +366,8 @@ export const getSpaceParents = ({ spaces, git = {} }) => {
   }));
 };
 
-// Round 7 item 5: the main checkout folder of each linked worktree whose repo has no space for its
-// main checkout, so Desk opens it and the worktree nests under it, as gh44-spaces does
-// (spaceOrder.js getMissingMains). A bare repo has no .git folder to name a checkout: skipped.
+// The main checkout folder of each linked worktree whose repo has no space for its main checkout
+// (gh44-spaces spaceOrder.js getMissingMains). A bare repo has no .git folder to name a checkout: skipped.
 /**
  * @param {{ spaces: { id: string, machine?: string | null }[], git?: Record<string, SpaceGit> }} params
  * @returns {{ key: string, folder: string, machine: string | null }[]}
@@ -385,6 +384,44 @@ export const getMissingMains = ({ spaces, git = {} }) => {
     missing.set(repo, { key: repo, folder: common.slice(0, -"/.git".length), machine: s.machine ?? null });
   }
   return [...missing.values()];
+};
+
+// A main checkout with no space (its last terminal closed, or never opened) still heads its
+// worktrees: a stand-in space with no Herdr space or shell behind it. Its id carries the machine and
+// folder, so a click opens the checkout as a space (io/spaces.js openSpace).
+const CHECKOUT_PREFIX = "checkout:";
+
+/** @param {{ machine: string, folder: string }} params */
+export const getCheckoutSpaceId = ({ machine, folder }) => `${CHECKOUT_PREFIX}${JSON.stringify([machine, folder])}`;
+
+/** @param {string} id @returns {{ machine: string, folder: string } | null} */
+export const parseCheckoutSpaceId = (id) => {
+  if (!id.startsWith(CHECKOUT_PREFIX)) return null;
+  const [machine, folder] = JSON.parse(id.slice(CHECKOUT_PREFIX.length));
+  return { machine: String(machine), folder: String(folder) };
+};
+
+/** @param {string} id */
+export const isCheckoutSpace = (id) => id.startsWith(CHECKOUT_PREFIX);
+
+// Each missing main checkout as a stand-in space, placed before its first worktree in Herdr's order
+// and in that worktree's color; its git says it is the repo's checkout, so its worktrees nest under it.
+/** @template {SectionsInput} T @param {T} input @returns {T} */
+export const withCheckoutSpaces = (input) => {
+  const { world, git = {} } = input;
+  const mains = getMissingMains({ spaces: world.spaces, git });
+  if (mains.length === 0) return input;
+  const spaces = [...world.spaces];
+  /** @type {Record<string, SpaceGit>} */
+  const extra = {};
+  for (const main of mains) {
+    const at = spaces.findIndex((s) => git[s.id]?.repo === main.key);
+    const kid = spaces[at];
+    const id = getCheckoutSpaceId({ machine: kid.machine, folder: main.folder });
+    spaces.splice(at, 0, { id, name: main.folder.split("/").pop() ?? main.folder, branch: null, machine: kid.machine, hue: kid.hue, index: kid.index });
+    extra[id] = { repo: main.key, isLinked: false, top: main.folder };
+  }
+  return { ...input, world: { ...world, spaces }, git: { ...git, ...extra } };
 };
 
 // The window's spaces as the tree lists them: each top space with the worktree spaces under it, in
@@ -510,7 +547,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
     const foldKey = FOLD.agentSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
-      hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "as",
+      hasUrgent: true, menuKey: sp && !isCheckoutSpace(sp.id) ? `space:${sp.id}` : null, keyPrefix: "as",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
@@ -699,7 +736,7 @@ export const getMergedTree = (input) => {
     const foldKey = FOLD.mergedSpace(space);
     rows.push(groupRow({
       world, space, name: sp?.name ?? OTHER_SPACE_NAME, hue: sp?.hue ?? null, members: all, count: all.length, foldKey, fold, unseen,
-      hasUrgent: true, menuKey: sp ? `space:${sp.id}` : null, keyPrefix: "sp",
+      hasUrgent: true, menuKey: sp && !isCheckoutSpace(sp.id) ? `space:${sp.id}` : null, keyPrefix: "sp",
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents and terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
@@ -766,7 +803,7 @@ export const getShownCount = ({ count, isOpen }) => (count === null || count ===
 // Sections with its lens. ⌥↑ ⌥↓ (io/nav.js) read the same tree, so they step through what shows.
 /** @param {SectionsInput & { side?: string }} input @returns {SidebarRow[]} */
 export const getSidebarTree = ({ side = SIDE.sections, search = null, ...rest }) => {
-  const input = withSharedFolders(rest);
+  const input = withCheckoutSpaces(withSharedFolders(rest));
   if (search && isSearching(search)) return withTreeGuides(getSearchTree({ ...input, side, search }));
   return withTreeGuides(isMerged(side) ? getMergedTree(input) : getSectionsTree(input));
 };

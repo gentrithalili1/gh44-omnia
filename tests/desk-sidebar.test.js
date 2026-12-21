@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
   getStatusGroups, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
+  parseCheckoutSpaceId,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
 import { withTreeGuides } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
@@ -10,6 +11,7 @@ import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, getDemoSidebar, getDemoSeen } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getStoreDefault } from "../gh44-omnia/mods/gh44-desk/store.js";
 import { openTeam } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
+import { getRowSource } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
 
 const NOW = 1_800_000_000_000;
 
@@ -456,6 +458,27 @@ test("Merged: Pinned on top without space chips; an empty space says No agents y
   assert.equal(rows[emptyAt + 1].depth, 1);
   const none = getMergedTree({ world: { ...world, spaces: [], members: [] }, fold: {} });
   assert.deepEqual(none.map(line), ["(No agents yet.)"]);
+});
+
+test("a worktree whose main checkout has no space nests under a stand-in for it: no menu, no drag, a click opens the checkout", () => {
+  const world = getDeskWorld(getDemoInput({ now: NOW }));
+  const solo = world.members.find((m) => m.id === "t46");
+  world.spaces = [{ id: "wt", name: "omnia-v2", branch: "omnia-v2", machine: "local", hue: "rose", index: 0 }];
+  world.members = [{ ...solo, lead: null, root: solo.id, space: "wt", isPinned: false }];
+  const git = { wt: { repo: JSON.stringify(["local", "/c/gh44-omnia/.git"]), isLinked: true, top: "/w/omnia-v2" } };
+  const rows = getSidebarTree({ world, git, side: SIDE.merged, fold: {} });
+  assert.deepEqual(rows.map(line), ["gh44-omnia 1 ■idle", "omnia-v2 1", `    ${solo.label}`]);
+  const [head, kid] = rows;
+  assert.equal(head.menuKey, null);
+  assert.equal(head.hue, "rose");
+  assert.equal(kid.isWorktree, true);
+  assert.equal(getRowSource(head), null);
+  assert.deepEqual(parseCheckoutSpaceId(head.space), { machine: "local", folder: "/c/gh44-omnia" });
+  assert.equal(parseCheckoutSpaceId("wt"), null);
+  // Once the checkout opens as a space, the stand-in goes and the worktree nests under the real one.
+  world.spaces = [{ id: "main", name: "gh44-omnia", branch: "main", machine: "local", hue: "blue", index: 0 }, ...world.spaces];
+  const open = getSidebarTree({ world, git: { ...git, main: { repo: git.wt.repo, isLinked: false, top: "/c/gh44-omnia" } }, side: SIDE.merged, fold: {} });
+  assert.deepEqual(open.slice(0, 2).map((r) => r.space), ["main", "wt"]);
 });
 
 test("the layout switch: Merged picks the merged tree, anything else Sections; Merged has no lens", () => {

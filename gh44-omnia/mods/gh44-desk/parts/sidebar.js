@@ -38,7 +38,7 @@ import { readWorld, readInput, isDemo } from "../io/live.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { putOnStage } from "../io/stage.js";
 import { openShellTab } from "../io/tabs.js";
-import { openSpace, openMissingMains } from "../io/spaces.js";
+import { openSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
@@ -196,7 +196,6 @@ export const init = ({ view, cx }) => {
   poll({ view, cx, every: GIT_EVERY_MS, read: async (d) => {
     const input = readInput();
     const git = await readSpacesGit({ spaces: input.spaces, panes: input.panes ?? [], last: d.git });
-    openMissingMains({ spaces: input.spaces, git });
     return { git, gitRead: input.spaces.map((/** @type {{ id: string }} */ s) => s.id) };
   }, isDue: (d) => readInput().spaces.some((/** @type {{ id: string }} */ s) => !d.gitRead.includes(s.id)) });
   poll({ view, cx, every: CLOSED_EVERY_MS, read: async (d) => {

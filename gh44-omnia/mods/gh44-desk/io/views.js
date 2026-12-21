@@ -9,6 +9,7 @@ import {
   readViews, readViewsDemo, seedViews, toViewsDoc, getView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
   putView, removeView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS, VIEW_COPY,
   getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView, getNewView, isEmptyView, getFiledRoots, getViewName,
+  addSection, getEditorDraft, toSavedView,
 } from "../model/views.js";
 import { getClaims, ruleText, readRules } from "../model/rules.js";
 import { DEMO_B } from "../model/demo.js";
@@ -103,6 +104,16 @@ const fileTeams = async ({ viewId, sections }) => {
   for (const [root, sectionId] of Object.entries(sections)) await setLabels({ terminal: root, labels: getSectionLabel({ viewId, sectionId }) });
 };
 
+// A section's New agent…: the agent it started lands in that section (sectionId null: Unsorted, no
+// label). Only a team's top agent is filed: a child goes where its lead is.
+/** @param {{ viewId: string, sectionId: string | null, id: string }} params */
+export const fileNewTeam = async ({ viewId, sectionId, id }) => {
+  const member = readWorld().members.find((m) => m.id === id);
+  if (!sectionId || member?.lead || !sectionOf({ viewId, sectionId })) return;
+  await fileTeams({ viewId, sections: { [id]: sectionId } });
+  unfold(`sc:${sectionId}`);
+};
+
 // ── The watcher (tab row) ──
 
 // doc.get omnia.views, keep it in omnia.desk.views, wait for its next change. A doc never written
@@ -153,16 +164,18 @@ export const readViewIds = () => readViewList().map((v) => v.id);
 // ── The editor (gh44-agents' Edit view sheet: every edit is saved at once, Done closes) ──
 
 /**
- * Edit "…"… opens the editor on a view. New view… (viewId null) makes the view first, with one
+ * The pen opens the editor on a view. New view… (viewId null) makes the view first, with one
  * empty section, shows it, and opens the editor on that section; closed still empty, it goes again.
- * @param {{ viewId?: string | null, nameRuleFor?: string | null }} [params]
+ * focusSectionId: the section whose name takes the keyboard (a section menu's New section);
+ * deleteSectionId: the footer asks about deleting it at once (a section menu's Delete section…).
+ * @param {{ viewId?: string | null, nameRuleFor?: string | null, focusSectionId?: string | null, deleteSectionId?: string | null }} [params]
  */
-export const openViewEditor = ({ viewId = null, nameRuleFor = null } = {}) => {
+export const openViewEditor = ({ viewId = null, nameRuleFor = null, focusSectionId = null, deleteSectionId = null } = {}) => {
   if (checking()) return;
   closeViewEditor();
   const box = { mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...VIEW_EDITOR_BOX };
   if (viewId !== null) {
-    const id = openOverlay({ ...box, props: { part: "viewEditor", viewId, nameRuleFor, isNew: false, focusSectionId: null, prevLens: null } });
+    const id = openOverlay({ ...box, props: { part: "viewEditor", viewId, nameRuleFor, isNew: false, focusSectionId, deleteSectionId, prevLens: null } });
     writeStore({ name: "viewEditOverlay", value: id });
     return;
   }
@@ -174,6 +187,20 @@ export const openViewEditor = ({ viewId = null, nameRuleFor = null } = {}) => {
   unfold(FOLD.agents);
   const id = openOverlay({ ...box, props: { part: "viewEditor", viewId: view.id, nameRuleFor: null, isNew: true, focusSectionId: view.sections[0].id, prevLens } });
   writeStore({ name: "viewEditOverlay", value: id });
+};
+
+// A section menu's New section (gh44-agents addSectionFromMenu): a new empty subsection, saved at
+// once, then the editor with its name field focused.
+/** @param {{ viewId: string, parentId: string | null }} params */
+export const addSectionFromMenu = ({ viewId, parentId }) => {
+  const view = readView(viewId);
+  if (!view || checking()) return;
+  const id = newId("s");
+  const draft = addSection({ draft: getEditorDraft({ view }), id, parentId });
+  if (!draft.sections.some((s) => s.id === id)) return;
+  putViewLive(toSavedView({ draft }));
+  if (parentId) unfold(`sc:${parentId}`);
+  openViewEditor({ viewId, focusSectionId: id });
 };
 
 export const closeViewEditor = () => {

@@ -7,7 +7,7 @@
 // again. Sections move with ⌥↑ ⌥↓, nest with ⌘] ⌘[, or by dragging the grip (sideways nests).
 // Deleting a section with subsections, and Delete view, ask first in the footer. Tab and ⇧Tab walk
 // the fields and buttons. Opened by io/views.js openViewEditor as a dialog overlay of gh44-desk
-// ({ part: "viewEditor", viewId, nameRuleFor, isNew, focusSectionId, prevLens }). The rule picker
+// ({ part: "viewEditor", viewId, nameRuleFor, isNew, focusSectionId, deleteSectionId, prevLens }). The rule picker
 // and the select are popups inside the dialog. The panel pops in (A5).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
@@ -220,6 +220,12 @@ export const init = ({ view, cx }) => {
   const ruled = nameRuleFor ? draft.sections.find((s) => s.id === nameRuleFor) : null;
   const first = ruled ? ve.inputs[`rule:${ruled.id}:${(ruled.rules?.length ?? 1) - 1}`] : focusSectionId ? ve.inputs[`sec:${focusSectionId}`] : ve.inputs.name;
   (first ?? ve.inputs.name)?.focus();
+  // A section menu's Delete section…: the footer asks about it at once, Cancel focused.
+  const deleteSectionId = typeof p.deleteSectionId === "string" ? p.deleteSectionId : null;
+  if (deleteSectionId && draft.sections.some((s) => s.id === deleteSectionId)) {
+    ve.confirm = { kind: "section", id: deleteSectionId };
+    ve.stops?.cancel.focus();
+  }
   enter({ stages: ve.stages, key: STAGE_KEY, cx, motion: view.motion });
 };
 

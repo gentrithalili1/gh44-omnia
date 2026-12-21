@@ -24,14 +24,16 @@ import { readWorld, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { setLabels } from "./hc.js";
 import { showToast } from "./toasts.js";
+import { fileNewTeam } from "./views.js";
 
 /** @typedef {import("../model/newWork.js").NwChoice} NwChoice */
 /** @typedef {import("../model/newWork.js").StartPlan} StartPlan */
 /** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
 /** @typedef {import("../model/newWork.js").NwWorktree} NwWorktree */
+/** @typedef {{ viewId: string, sectionId: string | null }} NwPlace */
 /**
  * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
- *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[] }} StartRequest
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null }} StartRequest
  */
 
 // The dialog: 760 wide (desk.css #nwDlg), dragged wider from its sides, plus its drafts rail (220).
@@ -82,12 +84,15 @@ let salt = 0;
 // scenes only). A dialog already open is replaced in place, keeping its choices: the draft and
 // picks live in the store.
 // A render-check scene opens it with a menu open, or as if Start or esc was pressed (press).
+// place: a custom view's section the new agent lands in (a section's New agent…); a fresh open
+// without it lands nowhere, a reopen in place (full screen) keeps it.
 /**
  * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, checkout?: string | null, menu?: "plus" | "where" | null,
- *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null }} [params]
+ *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null }} [params]
  */
-export const openNewWork = ({ text = null, name = null, lead = null, space = null, checkout = null, menu = null, press = null, isFull = false, prompt = null } = {}) => {
+export const openNewWork = ({ text = null, name = null, lead = null, space = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
   if (checking()) return;
+  if (place || !readStore("nwOverlay")) writeStore({ name: "nwPlace", value: place });
   const world = readWorld();
   const tab = getActiveTab({ tabs: readStore("tabs"), active: readStore("active") });
   const settings = /** @type {Record<string, unknown>} */ (readStore("settings") ?? {});
@@ -341,7 +346,9 @@ export const requestStart = ({ text, prompt = null, choice, lead, branch = null,
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees };
+  const place = /** @type {NwPlace | null} */ (readStore("nwPlace") ?? null);
+  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees, place };
+  writeStore({ name: "nwPlace", value: null });
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
   writeStore({ name: "nwStart", value: [...queue, request] });
@@ -522,6 +529,7 @@ const startLive = async ({ request, cx }) => {
   }
   // Labels the CLI could not set (an older install, or tab.new and space.new, which take none).
   if (!match.hasLabels) await setLabels({ terminal: address, labels: plan.labels });
+  if (request.place) await fileNewTeam({ ...request.place, id: address });
   putOnStage({ id: address });
   cx.notify();
   if (isHaikuNaming(request)) await nameWithHaiku({ address, text: request.text });
@@ -550,6 +558,7 @@ const startDemo = async ({ request, cx }) => {
   const space = plan.kind === "child" ? getMember({ world: readWorld(), id: plan.lead })?.space ?? null : request.choice.space;
   const terminal = getDemoStartTerminal({ address, nonce: request.id, name, plan, space, lead: plan.kind === "child" ? plan.lead : null, now: Date.now() });
   writeStore({ name: "nwDemo", value: [...started, terminal] });
+  if (request.place) await fileNewTeam({ ...request.place, id: address });
   putOnStage({ id: address });
   showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });
   cx.notify();

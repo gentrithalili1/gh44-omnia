@@ -7,7 +7,7 @@
 import { getTeam, isLead } from "./team.js";
 import { isMerged, getStatusGroups, LENS, BUILT_IN_LENSES } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
-import { VIEW_COPY, getViewName } from "./views.js";
+import { VIEW_COPY, getViewName, canAddSubsection, getSubtreeIds } from "./views.js";
 import { STATE_WORDS } from "./states.js";
 
 // revive.session: the Claude session Reopen resumes, and Copy session id copies.
@@ -73,7 +73,10 @@ export const MENU_COPY = {
   addRule: "Add a rule…",
   /** @param {number} n */
   removeRules: (n) => (n > 1 ? `Remove its ${n} rules` : "Remove the rule"),
-  editViewItem: "Edit view…",
+  // A section's or Unsorted's menu (gh44-agents' place menu).
+  newSection: "New section",
+  deleteSection: "Delete section…",
+  closeAll: "Close all…",
   editViewTip: "Edit view",
   hideRest: "Hide teams in no section",
   // Round 8: the pane menu, Herdr's own (mods/menu) with Desk's New sub agent… in a team tab.
@@ -447,7 +450,9 @@ export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) =
     case "unsorted": {
       if (!menuView) return [];
       const sectionId = kind === "section" ? value.slice(value.indexOf("/") + 1) : null;
-      const roots = members.filter((m) => !m.lead && (sectionId ? menuView.claims[m.id] === sectionId : !menuView.claims[m.id]));
+      // A section's teams and its subsections' (gh44-agents' Close all takes both).
+      const inside = new Set(sectionId ? getSubtreeIds({ sections: menuView.view.sections, id: sectionId }) : []);
+      const roots = members.filter((m) => !m.lead && (sectionId ? inside.has(menuView.claims[m.id]) : !menuView.claims[m.id]));
       const ids = new Set(roots.flatMap((r) => getTeamIds({ members, id: r.id })));
       return members.filter((m) => ids.has(m.id));
     }
@@ -461,30 +466,51 @@ export const getGroupMembers = ({ menuKey, members, unseen, menuView = null }) =
 };
 
 /**
+ * A custom view's section or Unsorted (gh44-agents' place menu): New agent… that lands there, New
+ * section inside it (not on Unsorted or at the deepest level), Desk's rule items, then apart
+ * Delete section… (a section) and Close all… with its count (only with agents to close).
+ * @param {{ kind: "section" | "unsorted", value: string, group: MenuMember[], menuView: MenuView }} params
+ * @returns {MenuEntry[]}
+ */
+const getPlaceMenu = ({ kind, value, group, menuView }) => {
+  const viewId = menuView.view.id;
+  const sectionId = kind === "section" ? value.slice(value.indexOf("/") + 1) : null;
+  const { sections } = menuView.view;
+  /** @type {MenuEntry[]} */
+  const items = [item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWorkIn", viewId, sectionId } })];
+  if (sectionId && canAddSubsection({ sections, id: sectionId })) {
+    items.push(item({ key: "newSection", label: MENU_COPY.newSection, icon: "views", action: { kind: "newSectionIn", viewId, parentId: sectionId } }));
+  }
+  if (sectionId) {
+    const n = sections.find((s) => s.id === sectionId)?.rules?.length ?? 0;
+    items.push(rule("rv"), item({ key: "addRule", label: MENU_COPY.addRule, icon: "filter", action: { kind: "sectionRulePick", viewId, sectionId } }));
+    if (n > 0) items.push(item({ key: "removeRules", label: MENU_COPY.removeRules(n), icon: "x", action: { kind: "removeRules", viewId, sectionId } }));
+  } else {
+    items.push(rule("rv"), item({ key: "hideRest", label: MENU_COPY.hideRest, icon: "views", action: { kind: "setRest", viewId, rest: "hide" } }));
+  }
+  const ids = group.map((m) => m.id);
+  if (sectionId || ids.length > 0) items.push(rule("rx"));
+  if (sectionId) items.push(item({ key: "deleteSection", label: MENU_COPY.deleteSection, icon: "x", action: { kind: "deleteSectionAsk", viewId, sectionId } }));
+  if (ids.length > 0) items.push(item({ key: "closeAll", label: MENU_COPY.closeAll, icon: "x", kbd: String(ids.length), action: { kind: "close", ids } }));
+  return items;
+};
+
+/**
  * A group's menu (desk.js groupMenu): Close done (n), Mark all seen. A space's is getSpaceMenu.
- * A view's section adds its rule items and Edit view…; its Unsorted, Hide teams in no section (slice 2.8).
+ * A view's section or Unsorted: getPlaceMenu.
  * @param {{ menuKey: string, members: MenuMember[], unseen: ReadonlySet<string> | null, menuView?: MenuView | null }} params
  * @returns {MenuEntry[]}
  */
 export const getGroupMenu = ({ menuKey, members, unseen, menuView = null }) => {
   const { kind, value } = parseMenuKey(menuKey);
-  const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey, members, unseen, menuView }), unseen });
+  const group = getGroupMembers({ menuKey, members, unseen, menuView });
+  if ((kind === "section" || kind === "unsorted") && menuView) return getPlaceMenu({ kind, value, group, menuView });
+  const { done, notSeen, all } = getGroupCounts({ group, unseen });
   /** @type {MenuEntry[]} */
   const items = [
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
     item({ key: "markSeen", label: MENU_COPY.markSeen, icon: "check", isDisabled: notSeen.length === 0, action: { kind: "markSeen", ids: all } }),
   ];
-  if (kind === "section" && menuView) {
-    const viewId = menuView.view.id;
-    const sectionId = value.slice(value.indexOf("/") + 1);
-    const n = menuView.view.sections.find((s) => s.id === sectionId)?.rules?.length ?? 0;
-    items.push(rule("rv"), item({ key: "addRule", label: MENU_COPY.addRule, icon: "filter", action: { kind: "sectionRulePick", viewId, sectionId } }));
-    if (n > 0) items.push(item({ key: "removeRules", label: MENU_COPY.removeRules(n), icon: "x", action: { kind: "removeRules", viewId, sectionId } }));
-    items.push(item({ key: "editView", label: MENU_COPY.editViewItem, icon: "note", action: { kind: "editView", viewId } }));
-  }
-  if (kind === "unsorted" && menuView) {
-    items.push(rule("rv"), item({ key: "hideRest", label: MENU_COPY.hideRest, icon: "views", action: { kind: "setRest", viewId: menuView.view.id, rest: "hide" } }));
-  }
   return items;
 };
 

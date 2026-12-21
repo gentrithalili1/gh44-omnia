@@ -27,7 +27,7 @@ import { readClosed, reopenClosed } from "./closed.js";
 import * as tabsIo from "./tabs.js";
 import { addFilter } from "./search.js";
 import {
-  readViewList, readView, withClaims, setLens, openViewEditor, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
+  readViewList, readView, withClaims, setLens, openViewEditor, addSectionFromMenu, startFilterView, addRuleWithUndo, removeRulesWithUndo, setRest,
   moveTeamsWithUndo, openQuickView,
 } from "./views.js";
 import { getSelectedRoots, getMoveView } from "../model/views.js";
@@ -439,6 +439,17 @@ const runRowAction = async ({ action, cx }) => {
       return;
     case "editView":
       openViewEditor({ viewId: typeof action.viewId === "string" ? action.viewId : null, nameRuleFor: typeof action.nameRuleFor === "string" ? action.nameRuleFor : null });
+      return;
+    // A section's or Unsorted's menu (gh44-agents' place menu): New agent… lands there, New section
+    // opens the editor on it, Delete section… opens it asking.
+    case "newWorkIn":
+      openNewWork({ place: { viewId: String(action.viewId), sectionId: typeof action.sectionId === "string" ? action.sectionId : null } });
+      return;
+    case "newSectionIn":
+      addSectionFromMenu({ viewId: String(action.viewId), parentId: typeof action.parentId === "string" ? action.parentId : null });
+      return;
+    case "deleteSectionAsk":
+      openViewEditor({ viewId: String(action.viewId), deleteSectionId: String(action.sectionId) });
       return;
     case "filterView":
       startFilterView();

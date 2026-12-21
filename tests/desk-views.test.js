@@ -156,16 +156,37 @@ test("row menu: no Move to section (round 7 item 4): a drag files a team into a 
   }
 });
 
-test("section menu: Add a rule…, Remove its rules when it has some, Edit view…; Unsorted hides", () => {
+test("section menu: gh44-agents' place menu (New agent…, New section, Delete section…, Close all… n) with Desk's rule items", () => {
   const world = demoWorld();
-  const menuView = { view: demoWeek, claims: {} };
-  const theme = getGroupMenu({ menuKey: "section:week/s-theme", members: world.members, unseen: null, side: "sections", menuView });
-  const keys = theme.filter((e) => e.kind === "item").map((e) => e.kind === "item" ? e.label : "");
-  assert.ok(keys.includes("Add a rule…") && keys.includes("Remove the rule") && keys.includes("Edit view…"));
-  const omnia = getGroupMenu({ menuKey: "section:week/s-omnia", members: world.members, unseen: null, side: "sections", menuView });
-  assert.ok(!omnia.some((e) => e.kind === "item" && e.key === "removeRules"));
-  const unsorted = getGroupMenu({ menuKey: "unsorted:week", members: world.members, unseen: null, side: "sections", menuView });
-  assert.ok(unsorted.some((e) => e.kind === "item" && e.label === "Hide teams in no section"));
+  const claims = { t41: "s-omnia", t46: "s-omnia", t62: "s-review" };
+  const menuView = { view: demoWeek, claims };
+  /** @param {any[]} items */
+  const keys = (items) => items.map((e) => (e.kind === "item" ? e.key : "-"));
+  /** @param {any[]} items @param {string} key */
+  const itemOf = (items, key) => items.find((e) => e.kind === "item" && e.key === key);
+  const omnia = getGroupMenu({ menuKey: "section:week/s-omnia", members: world.members, unseen: null, menuView });
+  assert.deepEqual(keys(omnia), ["newAgent", "newSection", "-", "addRule", "-", "deleteSection", "closeAll"]);
+  assert.deepEqual(omnia.filter((e) => e.kind === "item").map((e) => e.label), ["New agent…", "New section", "Add a rule…", "Delete section…", "Close all…"]);
+  assert.deepEqual(itemOf(omnia, "newAgent").action, { kind: "newWorkIn", viewId: "week", sectionId: "s-omnia" });
+  assert.deepEqual(itemOf(omnia, "newSection").action, { kind: "newSectionIn", viewId: "week", parentId: "s-omnia" });
+  assert.deepEqual(itemOf(omnia, "deleteSection").action, { kind: "deleteSectionAsk", viewId: "week", sectionId: "s-omnia" });
+  // Close all takes the section's teams and its subsections', and shows how many.
+  const closeAll = itemOf(omnia, "closeAll");
+  assert.ok(closeAll.action.ids.includes("t41") && closeAll.action.ids.includes("t46") && closeAll.action.ids.includes("t62"));
+  assert.equal(closeAll.kbd, String(closeAll.action.ids.length));
+  assert.equal(closeAll.action.kind, "close");
+  // A section with a rule: Remove the rule too. One with no agents: no Close all.
+  const theme = getGroupMenu({ menuKey: "section:week/s-theme", members: world.members, unseen: null, menuView });
+  assert.deepEqual(keys(theme), ["newAgent", "newSection", "-", "addRule", "removeRules", "-", "deleteSection"]);
+  // At the deepest level: no New section.
+  const deep = { ...demoWeek, sections: [...demoWeek.sections, { id: "s-3", name: "Deep", color: "sky", parentId: "s-review" }] };
+  const third = getGroupMenu({ menuKey: "section:week/s-3", members: world.members, unseen: null, menuView: { view: deep, claims } });
+  assert.ok(!keys(third).includes("newSection"));
+  // Unsorted: New agent… (lands in no section), Hide teams in no section, Close all; no New or Delete section.
+  const unsorted = getGroupMenu({ menuKey: "unsorted:week", members: world.members, unseen: null, menuView });
+  assert.deepEqual(keys(unsorted).filter((k) => k !== "-"), ["newAgent", "hideRest", "closeAll"]);
+  assert.deepEqual(itemOf(unsorted, "newAgent").action, { kind: "newWorkIn", viewId: "week", sectionId: null });
+  assert.ok(!itemOf(unsorted, "closeAll").action.ids.includes("t41"));
   const pick = getSectionRuleMenu({ viewId: "week", sectionId: "s-omnia", sectionName: "Omnia v2", field: null, world });
   assert.ok(pick.some((e) => e.kind === "head" && e.label === "Fill Omnia v2 with agents where"));
   assert.ok(pick.some((e) => e.kind === "item" && e.label === "Name contains…"));

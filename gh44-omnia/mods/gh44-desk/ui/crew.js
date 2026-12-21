@@ -22,6 +22,9 @@ const UNITS = 16;
 const HIDDEN = "transparent";
 // The layers of a space's status ring (lib/agents/crew.js getSpaceMark).
 const SPACE_RING = "space-ring";
+// An agent's status ring in the minimal style (lib/agents/crew.js getMinimalIcon); the crown stays.
+const AGENT_RING = "ring";
+const CROWN = "ring-crown";
 
 /** @param {CrewLayer} layer @param {number} px */
 const fileOf = (layer, px) => getLayerFile({ layer, px }).replace(AGENTS_ART, DESK_ART);
@@ -71,9 +74,11 @@ const getStyle = () => (isAstronauts(readStore("settings")) ? "astronaut" : "min
 // getCrewState maps Desk's); role: "lead" wears the crown (and the Pilot's gold suit), "child" only
 // the Pilot's head, "agent" the plain one.
 /**
- * @param {{ id: string, state: import("../model/settings.js").CrewState, role?: "agent" | "lead" | "child", size: number, motion: Motion }} params
+ * isBare: no status ring, only the crown (a folded lead whose team is all idle); the Pilot shows no
+ * badge when idle anyway.
+ * @param {{ id: string, state: import("../model/settings.js").CrewState, role?: "agent" | "lead" | "child", size: number, motion: Motion, isBare?: boolean }} params
  */
-export const crewMark = ({ id, state, role = "agent", size, motion }) => {
+export const crewMark = ({ id, state, role = "agent", size, motion, isBare = false }) => {
   const t = /** @type {Record<string, string>} */ (theme() ?? {});
   const isStill = motion.isReduced;
   const unit = size / UNITS;
@@ -83,6 +88,7 @@ export const crewMark = ({ id, state, role = "agent", size, motion }) => {
   /** @param {CrewLayer[]} layers @param {string} part */
   const draw = (layers, part) => layers
     .filter((l) => colors[l.tone] !== HIDDEN)
+    .filter((l) => !isBare || l.name === CROWN || !l.name.startsWith(AGENT_RING))
     .map((l, i) => drawLayer({ id: `${id}-${part}${i}`, layer: l, px: size, color: colors[l.tone], isStill }));
   const m = isStill ? null : look.bodyMotion;
   const body = div().id(`${id}-body`).absolute().left(0).top(0).size(size).children(draw(look.body, "b"))

@@ -280,7 +280,7 @@ const insetOf = ({ ui, guide, depth }) => guide?.inset ?? depth * ui.tokens.size
 // An agent's icon; a lead's wears gh44-omnia's crown (ring-crown, or the Pilot's). Folded, it shows
 // its team's most urgent state (round 8, r.mark).
 /** @param {{ ui: Ui, r: import("../model/sidebar.js").AgentRow }} params */
-const agentGlyph = ({ ui, r }) => glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent" });
+const agentGlyph = ({ ui, r }) => glyph({ id: `${r.key}-glyph`, state: r.mark, tokens: ui.tokens, motion: ui.motion, role: r.isLead ? "lead" : "agent", isBare: r.isBare });
 
 // The row box every item shares (desk.css .row): state layers under a 14px lead cell, the name and
 // a right tail; an optional second line; the twisty and tree lines over it. A right-click opens

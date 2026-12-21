@@ -119,7 +119,8 @@ export const SIDEBAR_COPY = {
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
  * mark: the state its icon shows: folded, its team's most urgent (itself and everyone under it); else its own.
- * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isLead: boolean, isChild: boolean,
+ * isBare: folded with the whole team idle, its icon without a status ring.
+ * @typedef {{ kind: "agent", key: string, depth: number, nest?: number, id: string, lead: string | null, label: string, state: string, mark: string, isBare: boolean, isLead: boolean, isChild: boolean,
  *   hasTwisty: boolean, foldKey: string | null, isOpen: boolean, isCurrent: boolean, isOnDesk: boolean, isUnseen: boolean,
  *   since: string | null, sinceTone: "needs" | "blocked" | null, chip: string | null, sub: { reason: string | null, msg: string } | null,
  *   tooltip: string, menuKey: string }} AgentRow
@@ -265,9 +266,12 @@ const agentRow = ({ world, m, depth, tab, fold, unseen, isChild = false, hasTwis
   const isAttn = isAttention(m.state);
   const foldKey = hasTwisty ? FOLD.lead(m.id) : null;
   const isFolded = foldKey !== null && Boolean(fold[foldKey]);
+  const teamState = isFolded ? getTeamState({ members: getTeam({ members: world.members, root: m.id }) }) : null;
   return {
     kind: "agent", key: `${keyPrefix}-${m.id}`, depth, nest, id: m.id, lead: m.lead ?? null, label: m.label, state: m.state,
-    mark: isFolded ? getTeamState({ members: getTeam({ members: world.members, root: m.id }) }) ?? m.state : m.state,
+    mark: teamState ?? m.state,
+    // Folded with the whole team idle, it shows no status: its crown alone.
+    isBare: teamState === "idle",
     isLead: world.members.some((x) => x.lead === m.id), isChild, hasTwisty, foldKey, isOpen: foldKey ? !fold[foldKey] : false,
     isCurrent: tab?.kind === "team" && tab.focus === m.id && !tab.diff,
     isOnDesk: tab?.kind === "team" && Boolean(tab.root) && m.root === tab.root,

@@ -14,12 +14,12 @@ import { crewMark } from "./crew.js";
 // id: unique within the part (the spinning arc needs a stable id). role: a lead's crown, the astronaut's suit.
 /**
  * @param {{ id: string, state: string, tokens: Tokens, motion: Motion, size?: number, isLabelled?: boolean,
- *   isAgent?: boolean, role?: "agent" | "lead" | "child" }} params
+ *   isAgent?: boolean, role?: "agent" | "lead" | "child", isBare?: boolean }} params
  */
-export const glyph = ({ id, state, tokens, motion, size = tokens.size.glyph, isLabelled = false, isAgent = true, role = "agent" }) => {
+export const glyph = ({ id, state, tokens, motion, size = tokens.size.glyph, isLabelled = false, isAgent = true, role = "agent", isBare = false }) => {
   const crewState = isAgent ? getCrewState(state) : null;
   if (crewState) {
-    const box = crewMark({ id, state: crewState, role, size, motion });
+    const box = crewMark({ id, state: crewState, role, size, motion, isBare });
     return isLabelled ? box.tooltip(getGlyphLabel(state)) : box;
   }
   const layers = getGlyphLayers(state).map((layer, i) => {

@@ -164,7 +164,7 @@ test("folding a lead hides its team, a space group its rows, a section its body"
   assert.deepEqual(sections.map(line), ["Spaces (folded)", "Agents · By space (folded)", "Terminals (folded)"]);
 });
 
-test("folded with every agent idle, a space group's square is bare; open, it keeps its idle ring", () => {
+test("folded with every agent idle, a space group's square and a lead's icon are bare; open, they keep their idle ring", () => {
   const input = getDemoInput({ now: NOW });
   const base = getDeskWorld(input);
   const world = { ...base, members: base.members.map((m) => ({ ...m, state: "idle" })) };
@@ -175,6 +175,14 @@ test("folded with every agent idle, a space group's square is bare; open, it kee
   const open = tree(getStoreDefault("fold")).find((r) => r.key === "as-omnia");
   assert.equal(open.mark, "idle");
   assert.equal(open.isBare, false);
+  // A folded lead whose team is all idle: its crown alone; open, its own idle ring.
+  assert.equal(tree({ ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }).find((r) => r.key === "ag-t41").isBare, true);
+  assert.equal(tree(getStoreDefault("fold")).find((r) => r.key === "ag-t41").isBare, false);
+  // Anything else in the team brings the status back.
+  const busy = { ...world, members: world.members.map((m) => (m.id === "t42" ? { ...m, state: "done" } : m)) };
+  const busyLead = getSectionsTree({ world: busy, terminals: getDeskTerminals(input), fold: { ...getStoreDefault("fold"), [FOLD.lead("t41")]: true }, tab: null, unseen: null, lens: LENS.spaces })
+    .find((r) => r.key === "ag-t41");
+  assert.deepEqual([busyLead.mark, busyLead.isBare], ["done", false]);
 });
 
 test("Recently closed has no section of its own (a search filter now); Pinned shows flat, with space chips on leads and the lead in the tooltip", () => {

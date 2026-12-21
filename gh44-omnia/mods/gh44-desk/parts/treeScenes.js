@@ -113,8 +113,8 @@ const treeRollup = (tools, { isWorktreeFolded = false } = {}) => {
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, ...(isWorktreeFolded ? { [`sp:${WORKTREE.id}`]: true } : {}) } });
 };
 
-// Folded with every agent idle, a group says nothing: the worktree's row has no ring at its end and
-// the quiet space's square no ring in it.
+// Folded with every agent idle, a group says nothing: Tree lines (its team all idle) shows its crown
+// without a ring and the quiet space's square no ring in it.
 /** @type {{ id: string, index: number, name: string, branch: string, machine: string | null }} */
 const QUIET_SPACE = { id: "demo-quiet", index: 6, name: "quiet", branch: "main", machine: null };
 /** @type {Record<string, unknown>} */
@@ -126,7 +126,7 @@ const QUIET_AGENT = {
 const treeRollupIdle = (tools) => {
   treeRollup(tools, { isWorktreeFolded: true });
   tools.writeStore({ name: "nwDemo", value: [GRANDCHILD, ...WORKTREE_TEAM.map((a) => ({ ...a, status: "idle" })), QUIET_AGENT] });
-  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, [`sp:${WORKTREE.id}`]: true, [`sp:${QUIET_SPACE.id}`]: true } });
+  tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), "ld:t90": true, "ld:t41": true, [`sp:${QUIET_SPACE.id}`]: true } });
 };
 
 /** @type {Record<string, (tools: SceneTools) => void>} */

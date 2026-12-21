@@ -916,7 +916,7 @@ const activateRow = ({ ctx, r, cx }) => {
       return;
     case "worktree":
       leaveTree({ ctx });
-      startInSpace({ space: r.space, folder: r.folder });
+      startInSpace({ space: r.space, folder: r.folder, isCheckoutRow: true });
       return;
     case "agent":
       leaveTree({ ctx });

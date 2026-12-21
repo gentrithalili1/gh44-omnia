@@ -118,6 +118,7 @@ test("a worktree row's menu and a linked worktree's: no New worktree… or Open 
   // The repo's own checkout as a worktree row shares its space with the space row: the row decides.
   const row = getSpaceMenu({ space: "omnia", members, unseen: null, side: "sections", facts: getSpaceFacts({ repo: "/r", isLinked: false }), isWorktreeRow: true });
   assert.deepEqual(keys(row), ["newAgent", "newTab", "-", "rename", "markSeen", "closeDone", "-", "closeSpace"]);
+  assert.deepEqual(itemOf(row, "newAgent").action, { kind: "newWork", space: "omnia", checkout: "current" });
 });
 
 test("the menu of a worktree not open as a space: New agent…, New tab, Remove worktree…, all on its folder", () => {

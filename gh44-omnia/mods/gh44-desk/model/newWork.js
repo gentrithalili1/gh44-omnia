@@ -123,7 +123,8 @@ const HC_NAME_MAX = 32;
 const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
 
 /**
- * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string }} NwChoice
+ * keptCheckout: your last checkout pick, while the row you clicked filled in another; the next open uses it.
+ * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null }} NwChoice
  * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean }} NwOption
  * @typedef {{ title: string | null, options: NwOption[], fold?: string | null, isFolded?: boolean }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
@@ -151,8 +152,8 @@ export const getTabLead = ({ world, tab }) => {
 
 // What the dialog shows when it opens (desk.js newWork). A lead from a lead's menu preselects "a
 // child of" it; a space from a space's menu preselects that space; else the shown tab's space, else
-// the last pick (a space, or a repo picked without one). A worktree's menu brings its checkout
-// (wt:<folder>). The shown tab's lead is offered as the child option either way. Defaults from Settings › New work (6.2) fill a type or checkout that is not set.
+// the last pick (a space, or a repo picked without one). A worktree's row and menu bring its checkout
+// (current when it is open as a space, else wt:<folder>), for that open only: your last pick stays. The shown tab's lead is offered as the child option either way. Defaults from Settings › New work (6.2) fill a type or checkout that is not set.
 /**
  * @param {{ world: DeskWorld, tab: { kind: string, root?: string | null } | null, last: Partial<NwChoice> | null,
  *   lead?: string | null, space?: string | null, checkout?: string | null, defaults?: { type?: string | null, checkout?: string | null } }} params
@@ -170,10 +171,13 @@ export const getPreselection = ({ world, tab, last, lead = null, space = null, c
   const pickedSpace = contextSpace ?? known(last?.space) ?? (lastRepo ? null : world.spaces[0]?.id ?? null);
   const defaultType = defaults.type && isType(defaults.type) && defaults.type !== "child" ? defaults.type : "agent";
   const type = leadId ? "child" : defaultType;
-  const lastCheckout = last?.checkout && isCheckout(last.checkout) ? last.checkout : null;
+  const lastPick = last?.keptCheckout === undefined ? last?.checkout : last.keptCheckout;
+  const lastCheckout = lastPick && isCheckout(lastPick) ? lastPick : null;
   const defaultCheckout = defaults.checkout && isCheckout(defaults.checkout) ? defaults.checkout : NEW_WORKTREE;
   const machine = world.spaces.find((s) => s.id === pickedSpace)?.machine ?? LOCAL_MACHINE;
-  return { choice: { space: pickedSpace, repo: lastRepo, checkout: checkout ?? lastCheckout ?? defaultCheckout, type, machine }, lead: offered };
+  const picks = { space: pickedSpace, repo: lastRepo, type, machine };
+  const choice = checkout ? { ...picks, checkout, keptCheckout: lastCheckout } : { ...picks, checkout: lastCheckout ?? defaultCheckout };
+  return { choice, lead: offered };
 };
 
 // A new space pick brings its machine along (a space lives on one machine).

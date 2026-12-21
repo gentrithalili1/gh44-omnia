@@ -345,7 +345,7 @@ const runRowAction = async ({ action, cx }) => {
       if (!isDemo() && PANE_COMMANDS.includes(String(action.command))) run(String(action.command), /** @type {Record<string, unknown>} */ (action.args ?? {}));
       return;
     case "newWork":
-      openNewWork({ space: String(action.space) });
+      openNewWork({ space: String(action.space), checkout: typeof action.checkout === "string" ? action.checkout : null });
       return;
     case "pin":
       pinAgents({ ids: /** @type {string[]} */ (action.ids ?? []), isOn: action.isOn === true });

@@ -52,6 +52,17 @@ test("a space's menu preselects that space; a tab with a lead offers the child o
   assert.equal(getTabLead({ world, tab: { kind: "shell" } }), null);
 });
 
+test("a clicked worktree fills in its checkout for that open only: the last pick comes back after", () => {
+  const clicked = getPreselection({ world, tab: null, last: { checkout: "new" }, space: "sp2", checkout: "current" }).choice;
+  assert.deepEqual([clicked.space, clicked.checkout], ["sp2", "current"]);
+  const again = getPreselection({ world, tab: null, last: clicked, space: "sp1", checkout: "current" }).choice;
+  assert.equal(getPreselection({ world, tab: null, last: again }).choice.checkout, "new");
+  // Nothing picked before: Settings still decides. A pick made in the dialog is kept.
+  const first = getPreselection({ world, tab: null, last: null, space: "sp2", checkout: "current" }).choice;
+  assert.equal(getPreselection({ world, tab: null, last: first, defaults: { checkout: "main" } }).choice.checkout, "main");
+  assert.equal(getPreselection({ world, tab: null, last: { ...clicked, checkout: "main", keptCheckout: undefined } }).choice.checkout, "main");
+});
+
 test("no menu: the shown tab's space, else the last pick, else the first space; a remote space brings its machine", () => {
   assert.equal(getPreselection({ world, tab: team("t5"), last: { space: "sp1" } }).choice.space, "sp2");
   assert.equal(getPreselection({ world, tab: null, last: { space: "sp3" } }).choice.machine, "mini");

@@ -3,6 +3,7 @@
 // are one section below. A main checkout's stand-in opens that checkout as a space. Thin.
 import { run } from "herdr";
 import { getSpaceTarget, parseCheckoutSpaceId } from "../model/sidebar.js";
+import { CURRENT_CHECKOUT } from "../model/newWork.js";
 import { LOCAL_MACHINE } from "../model/world.js";
 import { readWorld, isDemo } from "./live.js";
 import { readStore } from "./shared.js";
@@ -21,12 +22,13 @@ const openStandIn = (space) => {
   return true;
 };
 
-// folder: a worktree not open as a space, listed under `space`.
-/** @param {{ space: string, folder?: string | null }} params */
-export const startInSpace = ({ space, folder = null }) => {
+// folder: a worktree not open as a space, listed under `space`. isCheckoutRow: a worktree's row, so
+// New work opens with that checkout picked.
+/** @param {{ space: string, folder?: string | null, isCheckoutRow?: boolean }} params */
+export const startInSpace = ({ space, folder = null, isCheckoutRow = false }) => {
   if (openStandIn(space)) return;
   if (folder) startInWorktree({ space, folder });
-  else openNewWork({ space });
+  else openNewWork({ space, checkout: isCheckoutRow ? CURRENT_CHECKOUT : null });
 };
 
 /** @param {{ space: string }} params */

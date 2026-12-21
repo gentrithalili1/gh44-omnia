@@ -9,6 +9,7 @@ import { isMerged, getStatusGroups, LENS, BUILT_IN_LENSES } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
 import { VIEW_COPY, getViewName, canAddSubsection, getSubtreeIds } from "./views.js";
 import { STATE_WORDS } from "./states.js";
+import { CURRENT_CHECKOUT } from "./newWork.js";
 
 // revive.session: the Claude session Reopen resumes, and Copy session id copies.
 export const SESSION_LABEL = "revive.session";
@@ -289,7 +290,7 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
   const { done, notSeen, all } = getGroupCounts({ group: getGroupMembers({ menuKey: `space:${space}`, members, unseen }), unseen });
   /** @type {MenuEntry[]} */
   const items = [
-    item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWork", space } }),
+    item({ key: "newAgent", label: MENU_COPY.newAgent, icon: "plus", action: { kind: "newWork", space, ...(isWorktreeRow ? { checkout: CURRENT_CHECKOUT } : {}) } }),
     item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "newTab", space } }),
   ];
   if (facts.isRepo && !facts.isLinked && !isWorktreeRow) {

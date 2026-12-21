@@ -1085,7 +1085,7 @@ const writeChoice = ({ key, value, nw }) => {
       return;
     }
     case "checkout":
-      writeStore({ name: "nw", value: { ...choice, checkout: value } });
+      writeStore({ name: "nw", value: { ...choice, checkout: value, keptCheckout: undefined } });
       return;
     default: {
       /** @type {never} */

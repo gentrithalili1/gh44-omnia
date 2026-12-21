@@ -15,8 +15,9 @@ export const SESSION_LABEL = "revive.session";
 
 /**
  * @typedef {{ kind: string } & Record<string, unknown>} MenuAction
+ * @typedef {{ icon: string, label: string, action: MenuAction }} MenuTrail
  * @typedef {{ kind: "item", key: string, label: string, icon: string, kbd?: string | null, isChecked?: boolean | null,
- *   isDisabled?: boolean, isDanger?: boolean, pre?: import("./rules.js").MenuPre | null, action: MenuAction }} MenuItem
+ *   isDisabled?: boolean, isDanger?: boolean, pre?: import("./rules.js").MenuPre | null, trail?: MenuTrail | null, action: MenuAction }} MenuItem
  * @typedef {{ kind: "rule", key: string }} MenuRule
  * @typedef {{ kind: "head", key: string, label: string }} MenuHead
  * @typedef {MenuItem | MenuRule | MenuHead} MenuEntry
@@ -66,7 +67,7 @@ export const MENU_COPY = {
   newView: "New view…",
   newViewFromFilter: "New view from a filter",
   /** @param {string} name */
-  editView: (name) => `Edit “${name}”…`,
+  editView: (name) => `Edit “${name}”`,
   /** @param {{ n: number, view: string }} p */
   moveTeamsTo: ({ n, view }) => `Move ${n} teams to a section in ${view}`,
   addRule: "Add a rule…",
@@ -468,7 +469,7 @@ export const getGroupMenu = ({ menuKey, members, unseen, menuView = null }) => {
 
 /**
  * The view menu on the Agents header (desk.js openMenu): By space ⌥1, By status ⌥2, the custom
- * views ⌥3…, New view…, New view from a filter, and Edit "…"… for the shown view.
+ * views ⌥3… (each with a pen on the right that opens its editor), New view…, New view from a filter.
  * @param {{ lens: string, views: import("./views.js").DeskView[] }} params
  * @returns {MenuEntry[]}
  */
@@ -484,15 +485,15 @@ export const getLensMenu = ({ lens, views }) => {
     views.forEach((v, i) => items.push(item({
       key: `view-${v.id}`, label: `${getViewName(v)}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
       isChecked: lens === v.id, action: { kind: "setLens", lens: v.id },
+      // A pen on the right opens the view's editor without picking the view (gh44-agents' view menu).
+      trail: { icon: "pencil", label: MENU_COPY.editView(getViewName(v)), action: { kind: "editView", viewId: v.id } },
     })));
   }
-  const shown = views.find((v) => v.id === lens) ?? null;
   items.push(
     rule("r2"),
     item({ key: "newView", label: MENU_COPY.newView, icon: "plus", action: { kind: "editView", viewId: null } }),
     item({ key: "fromFilter", label: MENU_COPY.newViewFromFilter, icon: "filter", action: { kind: "filterView" } }),
   );
-  if (shown) items.push(item({ key: "editView", label: MENU_COPY.editView(getViewName(shown)), icon: "note", action: { kind: "editView", viewId: shown.id } }));
   return items;
 };
 
@@ -602,8 +603,8 @@ export const getSpaceCloseOrder = ({ members, space }) => {
 // .menu: padding s2, min-width 228, max-width 320; rows 28 (--row-h); <hr> 1px with s2 above and
 // below; .lbl xs text with s3 above and s2 below; a 1px border around the panel.
 export const MENU_SIZE = { pad: 4, minW: 228, maxW: 320, rowH: 28, ruleH: 9, headH: 25, border: 1 };
-// A row: s4 padding each side, a 14px icon, s4 gaps; kbd gets s5 in front of it.
-const ROW_W = { pad: 8, icon: 14, gap: 8, kbdPad: 12 };
+// A row: s4 padding each side, a 14px icon, s4 gaps; kbd gets s5 in front of it; a trail button is 24px after a gap.
+const ROW_W = { pad: 8, icon: 14, gap: 8, kbdPad: 12, trail: 24 };
 // Average advance of sm (12px) sans text, and of xs (11px) mono kbd text, in px per character.
 const CHAR_W = { label: 6.6, kbd: 6.7 };
 
@@ -631,7 +632,8 @@ export const getMenuSize = ({ items }) => {
     if (e.kind === "rule") return w;
     if (e.kind === "head") return Math.max(w, 2 * ROW_W.pad + e.label.length * CHAR_W.label);
     const kbdW = e.kbd ? ROW_W.kbdPad + e.kbd.length * CHAR_W.kbd : 0;
-    return Math.max(w, 2 * ROW_W.pad + ROW_W.icon + ROW_W.gap + e.label.length * CHAR_W.label + kbdW);
+    const trailW = e.trail ? ROW_W.gap + ROW_W.trail : 0;
+    return Math.max(w, 2 * ROW_W.pad + ROW_W.icon + ROW_W.gap + e.label.length * CHAR_W.label + kbdW + trailW);
   }, 0);
   const width = Math.min(MENU_SIZE.maxW, Math.max(MENU_SIZE.minW, Math.ceil(widest + frame)));
   return { width, height };

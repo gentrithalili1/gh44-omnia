@@ -135,11 +135,16 @@ test("lens: a custom view names itself and ⌥3 reaches it", () => {
   assert.equal(getLensAt({ n: 3, side: "sections", viewIds: ["week"] }), "week");
 });
 
-test("lens menu: By space, By status, the views with ⌥3, New view…, Edit “…”… for the shown one", () => {
+test("lens menu: By space, By status, the views with ⌥3 and a pen on the right, New view…", () => {
   const items = getLensMenu({ lens: "week", views: [demoWeek] });
   const labels = items.filter((e) => e.kind === "item").map((e) => e.kind === "item" ? `${e.label}|${e.kbd ?? ""}|${e.isChecked ? 1 : 0}` : "");
-  assert.deepEqual(labels, ["By space|⌥1|0", "By status|⌥2|0", "This week|⌥3|1", "New view…||0", "New view from a filter||0", "Edit “This week”…||0"]);
-  assert.ok(!getLensMenu({ lens: "spaces", views: [demoWeek] }).some((e) => e.kind === "item" && e.key === "editView"));
+  assert.deepEqual(labels, ["By space|⌥1|0", "By status|⌥2|0", "This week|⌥3|1", "New view…||0", "New view from a filter||0"]);
+  for (const lens of ["week", "spaces"]) {
+    const items = getLensMenu({ lens, views: [demoWeek] });
+    assert.ok(!items.some((e) => e.kind === "item" && e.key === "editView"));
+    const week = items.find((e) => e.kind === "item" && e.key === "view-week");
+    assert.deepEqual(week?.kind === "item" && week.trail, { icon: "pencil", label: "Edit “This week”", action: { kind: "editView", viewId: "week" } });
+  }
 });
 
 test("row menu: no Move to section (round 7 item 4): a drag files a team into a section", () => {

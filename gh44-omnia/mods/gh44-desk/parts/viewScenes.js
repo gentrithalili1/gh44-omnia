@@ -50,7 +50,7 @@ const viewWeek = (tools) => base(tools);
 /** @param {SceneTools} tools */
 const viewUnsorted = (tools) => base(tools, { member: { week: { t71: "", t61: "" } } });
 
-// The view menu: By space, By status, This week ⌥3 checked, New view…, Edit “This week”…
+// The view menu: By space, By status, This week ⌥3 checked with its pen on the right, New view…
 /** @param {SceneTools} tools */
 const lensMenu = (tools) => {
   base(tools);

@@ -16,7 +16,7 @@ import { showToast } from "../io/toasts.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { kbd, hoverLayer } from "../ui/kit.js";
+import { kbd, hoverLayer, iconButton } from "../ui/kit.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -173,6 +173,19 @@ const leadOf = ({ ui, entry, iconColor }) => {
   }
 };
 
+// An item's button on the right (a custom view's pen in the view menu): it runs its own action, not the item's.
+/** @param {{ view: any, ui: Ui, entry: MenuItem }} params */
+const trailButton = ({ view, ui, entry }) => {
+  const trail = /** @type {import("../model/menus.js").MenuTrail} */ (entry.trail);
+  return iconButton({
+    id: `mi-${entry.key}-trail`, ui, iconName: trail.icon, size: "sm", idleColor: ui.c.textMuted, tooltip: trail.label, ariaLabel: trail.label,
+    onClick: (cx) => {
+      cx.stop_propagation();
+      handlePick({ view, entry: { ...entry, action: trail.action }, cx });
+    },
+  }).on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation());
+};
+
 /** @param {{ view: any, ui: Ui, entry: MenuItem, index: number, isLit: boolean, items: MenuEntry[] }} params */
 const itemRow = ({ view, ui, entry, index, isLit, items }) => {
   const { tokens, c } = ui;
@@ -190,6 +203,7 @@ const itemRow = ({ view, ui, entry, index, isLit, items }) => {
       .child(leadOf({ ui, entry, iconColor }))
       .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(textColor)
         .when(entry.isChecked === true, (el) => el.font_weight(600)).child(entry.label))
+      .when(Boolean(entry.trail), (el) => el.child(trailButton({ view, ui, entry })))
       .when(Boolean(entry.kbd), (el) => el.child(div().flex_none().pl(tokens.space.s5).child(kbd({ ui, text: entry.kbd ?? "", color: c.textMuted })))))
     .on_hover((/** @type {boolean} */ isOn, /** @type {any} */ cx) => {
       const menu = stateOf(view);

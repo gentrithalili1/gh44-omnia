@@ -14,6 +14,7 @@ import { getRailViewIcon } from "../model/rail.js";
 import { PEEK_HIDE_MS, PEEK_OPEN_MS } from "../model/railPeek.js";
 import { getGlyphLabel } from "../model/glyphs.js";
 import { getMenuSpot } from "../model/menus.js";
+import { NEW_PICKER_COPY } from "../model/newPicker.js";
 import { readStore } from "../io/shared.js";
 import { syncSeen } from "../io/seen.js";
 import { openSpace } from "../io/spaces.js";
@@ -37,7 +38,7 @@ const HAIRLINE_W = 24;
 const CELL = { w: 58, minH: 44, labelW: 54, lineH: 15, topH: 16, barW: 40, barMaxW: 14 };
 const MARK_PX = 12;
 const LENS_MENU = "lens:";
-const COPY = { search: "Search  ⌘K", new: "New" };
+const COPY = { search: "Search  ⌘K", new: NEW_PICKER_COPY.button };
 
 /** @param {any} view @returns {RailHover} */
 const hoverOf = (view) => {

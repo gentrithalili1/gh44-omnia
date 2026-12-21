@@ -1,6 +1,6 @@
 // Pure, so tests/ can load it.
-// The sidebar's icon columns, in px at zoom 1 from the sidebar's left edge: head, the icons of New
-// work, the search field and the section heads; label, where their text starts; fold, the chevrons of
+// The sidebar's icon columns, in px at zoom 1 from the sidebar's left edge: head, the icons of
+// the search field and the section heads; label, where their text starts; fold, the chevrons of
 // a section's groups; mark, the groups' and top rows' icons. end counts from the right edge: the
 // funnel, the view control's chevron, the collapse button, a row's last icon.
 export const SIDE_COLUMNS = { head: 22, label: 36, fold: 30, mark: 43, end: 21 };

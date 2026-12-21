@@ -23,7 +23,7 @@ const SPOT = {
   term: { x: 120, y: 704 },
   machine: { x: 100, y: 66 },
   closed: { x: 120, y: 620 },
-  new: { x: 8, y: 68 },
+  new: { x: 210, y: 68 },
 };
 
 // The comp's tabs, Sections By space, the comp's dots, no menu, no rename, the demo world untouched.

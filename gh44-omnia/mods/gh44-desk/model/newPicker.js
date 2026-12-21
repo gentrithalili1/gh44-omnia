@@ -1,5 +1,5 @@
 // Pure, so tests/ can load it.
-// The New picker: the list under the sidebar's New button (and the rail's +). New work and any folder
+// The New picker: the list under the sidebar's + (and the rail's +). New work and any folder
 // first, then the repos folder's repos, each once, as New work's [where] menu groups them (Pinned,
 // folders that fold), then a new space on each other machine. No worktrees and no list of open spaces:
 // the sidebar has those. A pick opens a space with no agent; tab writes a task there.
@@ -10,7 +10,7 @@ import { LOCAL_MACHINE } from "./world.js";
 /** @typedef {import("./newWork.js").NwGroup} NwGroup */
 
 export const NEW_PICKER_COPY = {
-  button: "New",
+  button: "New space or work",
   search: "Find a repo, or type a task",
   newWork: "New work",
   newWorkKey: "⌘⇧N",

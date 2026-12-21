@@ -1,4 +1,4 @@
-// The sidebar (272px, chrome): search, New work, then the Sections tree of round 3
+// The sidebar (272px, chrome): search with New beside it, then the Sections tree of round 3
 // (r3-sectioned-view.png; desk.js treeSections): Spaces, Agents · By space or By status (⌥1, ⌥2;
 // slice 2.2), Terminals · By space; or, with the head's switch on Merged (slice 2.3, desk.js
 // treeMerged), one tree of spaces, each with its teams then its terminals. Rows finished or
@@ -1657,21 +1657,18 @@ class TreeBox extends View {
   }
 }
 
-// New, the sidebar's primary action: a solid bar in the theme's primary button colors. It opens the
-// New picker under it (a space, or work); ⌘⇧N opens New work itself.
+// New, the sidebar's primary action: a solid + at the end of the search field's line, in the theme's
+// primary button colors. It opens the New picker under it (a space, or work); ⌘⇧N opens New work itself.
 /** @param {{ ui: Ui, data: SideData }} params */
 const newButton = ({ ui, data }) => {
   const { tokens, c } = ui;
   const id = "side-new";
   const radius = tokens.radius.md;
-  const size = tokens.size.iconLg;
   const isHover = isHovered({ ui, id });
-  return trackHover(div().id(id).relative().flex_none().w_full().h(tokens.size.ctlH).rounded(radius).bg(c.actionSolid).cursor_pointer()
-    .role("button").accessibility_label(NEW_PICKER_COPY.button)
+  return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlH).flex().items_center().justify_center().rounded(radius).bg(c.actionSolid).cursor_pointer()
+    .role("button").accessibility_label(NEW_PICKER_COPY.button).tooltip(NEW_PICKER_COPY.button)
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover, color: c.onSolid, radius }).opacity(isHover ? PRIMARY_HOVER_OPACITY : 0))
-    .child(h_flex().relative().size_full().items_center().gap(getLabelGap({ size })).pl(getHeadPad({ size, from: tokens.size.gutter })).pr(tokens.space.s3)
-      .child(icon({ name: "plus", size, color: c.onSolid }))
-      .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.base).font_weight(600).text_color(c.onSolid).child(NEW_PICKER_COPY.button)))
+    .child(icon({ name: "plus", size: tokens.size.iconLg, color: c.onSolid }))
     .on_mouse_down("left", (/** @type {any} */ e) => {
       data.newBox = boxOf(e);
     })
@@ -1762,8 +1759,9 @@ export const render = ({ view, ui }) => {
       .on_size_change((/** @type {{ height: number }} */ size) => {
         tree.topH = size.height;
       })
-      .child(newButton({ ui, data }))
-      .child(searchBox({ ctx, search, world })))
+      .child(h_flex().w_full().items_start().gap(tokens.space.s3)
+        .child(div().flex_1().min_w(0).child(searchBox({ ctx, search, world })))
+        .child(newButton({ ui, data }))))
     .child(treeEl)
     .when(sel.ids.length > 0, (el) => {
       const bar = selBar({ ui, count: sel.ids.length, side, data });

@@ -120,7 +120,7 @@ const sidebarMerged = (tools) => {
   tools.writeStore({ name: "side", value: "merged" });
 };
 
-// Slice 2.4: the sidebar collapsed to the rail (⌘B): Expand, Search, New work, then a tile per
+// Slice 2.4: the sidebar collapsed to the rail (⌘B): Expand, New work, Search, then a tile per
 // space with its urgent state, Omnia redesign's space current. The comp's three tabs and dots.
 /** @param {SceneTools} tools */
 const rail = (tools) => {

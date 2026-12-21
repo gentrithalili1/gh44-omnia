@@ -1,8 +1,9 @@
-// The rail (tokens railW, chrome; desk.js renderRail, desk.css .rail): the collapsed sidebar. Expand, Search
-// and New work, a hairline, then one tile per space with its two letters, its most urgent state and
-// the current marker on the space of the shown team. Search and New work expand the sidebar first,
-// as the comp does; a tile opens its space. macOS keeps its window buttons over the rail's head
-// (06 change 90), so the expand button heads the rail instead of sitting in the head.
+// The rail (tokens railW, chrome; desk.js renderRail, desk.css .rail): the collapsed sidebar.
+// Expand, New work and Search (the sidebar's order), a hairline, then one tile per space with its
+// two letters, its most urgent state and the current marker on the space of the shown team. New
+// work and Search expand the sidebar first, as the comp does; a tile opens its space. macOS keeps
+// its window buttons over the rail's head (06 change 90), so the expand button heads the rail
+// instead of sitting in the head.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { glyph } from "../ui/glyphs.js";
@@ -76,7 +77,6 @@ export const render = ({ view, ui }) => {
   const expand = getCollapseCopy(true);
   return sideSlide(v_flex().id("rail").size_full().bg(c.chrome).items_center().gap(tokens.space.s3).pt(tokens.space.s2).pb(tokens.space.s4).overflow_hidden()
     .child(iconButton({ id: "rail-expand", ui, iconName: "sidebar", tooltip: expand.tooltip, onClick: () => actAndForgetHover({ ui, then: toggleSidebar }) }))
-    .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: () => focusSearch() }) }))
     .child(iconButton({
       id: "rail-new", ui, iconName: "plus", tooltip: COPY.newWork,
       onClick: () => actAndForgetHover({ ui, then: () => {
@@ -84,6 +84,7 @@ export const render = ({ view, ui }) => {
         openNewWork();
       } }),
     }))
+    .child(iconButton({ id: "rail-search", ui, iconName: "search", tooltip: COPY.search, onClick: () => actAndForgetHover({ ui, then: () => focusSearch() }) }))
     .child(div().flex_none().w(HAIRLINE_W).h(1).my(tokens.space.s2).bg(c.hairline))
     // Room for the badges that stick out 4px above and right of each tile.
     .child(v_flex().id("rail-spaces").w_full().flex_1().min_h(0).overflow_y_scroll().items_center().gap(tokens.space.s3).pt(-BADGE.out)

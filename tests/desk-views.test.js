@@ -49,7 +49,6 @@ import {
   updateDoc, withDemoViews, fileDemoTeams, toViewsDoc, getSelectedRoots, VIEW_TOASTS,
 } from "../gh44-omnia/mods/gh44-desk/model/views.js";
 import { getViewTree, getLensName, getLensAt } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
-import { withTreeGuides, TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getLensMenu, getRowMenu, getGroupMenu, getSpaceMenu, getSectionRuleMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, DEMO_B } from "../gh44-omnia/mods/gh44-desk/model/demo.js";

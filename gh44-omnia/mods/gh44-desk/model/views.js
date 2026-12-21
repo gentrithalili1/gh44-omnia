@@ -13,7 +13,7 @@ import { readAgentViews } from "../lib/agents/views.js";
  * @typedef {import("./rules.js").RuleWorld} RuleWorld
  * @typedef {"show" | "hide"} ViewRest
  * @typedef {{ id: string, name: string, rest: ViewRest, temp?: boolean, sections: ViewSection[] }} DeskView
- * @typedef {DeskView & { isNew: boolean }} ViewDraft
+ * @typedef {DeskView} ViewDraft
  */
 
 // desk.js SECTION_COLORS: a new section's color in turn, and what the color button cycles through.
@@ -30,31 +30,30 @@ const DOC_WRITE_TRIES = 4;
 
 // Copy from comps/b/desk.js, verbatim.
 export const VIEW_COPY = {
-  newTitle: "New view",
   editTitle: "Edit view",
   sub: "Sections group agents your way. Leads bring their sub agents.",
   name: "Name",
   namePlaceholder: "Sprint 42",
   sections: "Sections",
+  sectionsHint: "⌥↑↓ move · ⌘] ⌘[ nest",
   sectionPlaceholder: "Section name",
   addSection: "Add section",
+  addSubsection: "Add subsection",
+  gripTip: "Drag to move · sideways to nest",
   rest: "Teams in no section",
   restShow: "Show in Unsorted",
   restHide: "Hide",
   note: "Drag teams from the sidebar onto a section, or give it rules and matching teams join and leave on their own. A team shows once: where you dragged it, else in the first section that matches. Sections nest three levels deep.",
   deleteView: "Delete view",
   cancel: "Cancel",
-  create: "Create view",
-  save: "Save",
-  colorTip: "Change color",
+  confirmDelete: "Delete",
+  done: "Done",
+  footHint: "tab next field · esc close",
+  colorTip: "Color · ← → to change",
   /** @param {string} color */
   colorLabel: (color) => `Color: ${color}`,
   ruleAddLabel: "Add a rule to this section",
   ruleAddTip: "Add a rule: matching teams join on their own",
-  indentLabel: "Nest under the section above",
-  indentTip: "Nest  ⌘]",
-  outdentLabel: "Move out a level",
-  outdentTip: "Move out  ⌘[",
   deleteSection: "Delete section",
   opTip: "Switch between is and is not",
   nameContains: "name contains",
@@ -64,6 +63,7 @@ export const VIEW_COPY = {
   /** @param {string} rule */
   removeRule: (rule) => `Remove rule ${rule}`,
   untitled: "Untitled",
+  untitledView: "Untitled view",
   unsorted: "Unsorted",
   /** @param {number} n */
   otherTeams: (n) => `${n}${n > 1 ? " other teams" : " other team"}`,
@@ -84,11 +84,6 @@ export const VIEW_COPY = {
 
 // Toasts from comps/b/desk.js, verbatim.
 export const VIEW_TOASTS = {
-  needsName: "Give the view a name.",
-  /** @param {string} name */
-  created: (name) => `Created “${name}”. Drag agents from Unsorted into its sections.`,
-  /** @param {string} name */
-  saved: (name) => `Saved “${name}”.`,
   /** @param {string} name */
   deleted: (name) => `Deleted “${name}”. Agents keep running.`,
   tooDeep: "Sections nest three levels deep.",
@@ -246,7 +241,7 @@ export const getViewClaims = ({ view, world, unseen = null }) => getClaims({
 /** @param {{ section: ViewSection, world: RuleWorld }} params */
 export const getRulesText = ({ section, world }) => (section.rules ?? []).map((rule) => ruleText({ rule, world })).join(", ");
 
-// ── The view editor's draft (desk.js openViewEditor, renderViewEditor, the data-ve-* handlers) ──
+// ── The view editor (gh44-agents' Edit view sheet): every edit is saved at once ──
 
 /** @param {ViewDraft} draft @param {(sections: ViewSection[]) => ViewSection[]} change @returns {ViewDraft} */
 const withSections = (draft, change) => ({ ...draft, sections: change(draft.sections) });
@@ -254,20 +249,52 @@ const withSections = (draft, change) => ({ ...draft, sections: change(draft.sect
 /** @param {ViewDraft} draft @param {string} id @param {(s: ViewSection) => ViewSection} change @returns {ViewDraft} */
 const withSection = (draft, id, change) => withSections(draft, (list) => list.map((s) => (s.id === id ? change(s) : s)));
 
-// A new view's draft: no name, one empty sky section (desk.js openViewEditor). nameRuleFor: open an
-// existing view with a new "name contains" rule on that section (the group menu's Name contains…).
+// A view's name as menus and the sidebar show it: an unnamed one is Untitled view.
+/** @param {{ name: string }} view */
+export const getViewName = (view) => view.name.trim() || VIEW_COPY.untitledView;
+
+// A new section's color: the first no section has yet, then they repeat.
+/** @param {ViewSection[]} sections */
+export const getNextSectionColor = (sections) => {
+  const used = new Set(sections.map((s) => s.color));
+  return SECTION_COLORS.find((c) => !used.has(c)) ?? SECTION_COLORS[sections.length % SECTION_COLORS.length];
+};
+
+// New view…: made and shown at once, no name and one empty section the editor opens on.
+/** @param {{ viewId: string, sectionId: string }} params @returns {DeskView} */
+export const getNewView = ({ viewId, sectionId }) => ({
+  id: viewId, name: "", rest: "show", sections: [{ id: sectionId, name: "", color: getNextSectionColor([]), parentId: null }],
+});
+
+// A view nobody filled in: no name and no named section. A new view closed like this goes again.
+/** @param {DeskView} view */
+export const isEmptyView = (view) => !view.name.trim() && view.sections.every((s) => !s.name.trim() && (s.rules?.length ?? 0) === 0);
+
+// The editor's copy of a view. nameRuleFor: a new "name contains" rule on that section (the group
+// menu's Name contains…). A quick view edited becomes a view (desk.js saveView deletes temp).
 /**
- * @param {{ view: DeskView | null, viewId: string, sectionId: string, nameRuleFor?: string | null }} params
+ * @param {{ view: DeskView, nameRuleFor?: string | null }} params
  * @returns {ViewDraft}
  */
-export const getEditorDraft = ({ view, viewId, sectionId, nameRuleFor = null }) => {
+export const getEditorDraft = ({ view, nameRuleFor = null }) => {
+  const { temp: _temp, ...copy } = /** @type {DeskView} */ (JSON.parse(JSON.stringify(view)));
   /** @type {ViewDraft} */
-  const draft = view
-    ? { ...JSON.parse(JSON.stringify(view)), isNew: false }
-    : { id: viewId, name: "", rest: "show", sections: [{ id: sectionId, name: "", color: "sky", parentId: null }], isNew: true };
+  const draft = copy;
   if (!nameRuleFor || !draft.sections.some((s) => s.id === nameRuleFor)) return draft;
   return withSection(draft, nameRuleFor, (s) => ({ ...s, rules: [...(s.rules ?? []), { field: "name", op: "is", value: "" }] }));
 };
+
+// What is saved after each edit: names trimmed, a "name contains" still empty matches nothing so
+// it stays out (the editor keeps it until its text comes).
+/** @param {{ draft: ViewDraft }} params @returns {DeskView} */
+export const toSavedView = ({ draft }) => ({
+  id: draft.id, name: draft.name.trim(), rest: draft.rest,
+  sections: draft.sections.map((s) => {
+    const { rules: raw, ...rest } = s;
+    const rules = (raw ?? []).map((r) => ({ ...r, value: r.value.trim() })).filter((r) => r.field !== "name" || r.value);
+    return { ...rest, name: s.name.trim(), ...(rules.length > 0 ? { rules } : {}) };
+  }),
+});
 
 /** @param {{ draft: ViewDraft, name: string }} params */
 export const setDraftName = ({ draft, name }) => ({ ...draft, name });
@@ -278,66 +305,145 @@ export const setDraftRest = ({ draft, rest }) => ({ ...draft, rest });
 /** @param {{ draft: ViewDraft, id: string, name: string }} params */
 export const setSectionName = ({ draft, id, name }) => withSection(draft, id, (s) => ({ ...s, name }));
 
-// + Add section: last, at the top level, the next color in turn.
-/** @param {{ draft: ViewDraft, id: string }} params @returns {ViewDraft} */
-export const addSection = ({ draft, id }) => withSections(draft, (list) => [
-  ...list, { id, name: "", color: SECTION_COLORS[list.length % SECTION_COLORS.length], parentId: null },
-]);
+/** @param {{ draft: ViewDraft, id: string, color: string }} params */
+export const setSectionColor = ({ draft, id, color }) => withSection(draft, id, (s) => ({ ...s, color }));
 
-// The trash: a section and everything nested in it go. Teams filed there drop to Unsorted, since
-// claims ignore a section the view no longer has.
-/** @param {{ draft: ViewDraft, id: string }} params @returns {ViewDraft} */
-export const deleteSection = ({ draft, id }) => {
-  const gone = new Set([id]);
-  let isGrown = true;
-  while (isGrown) {
-    isGrown = false;
-    for (const s of draft.sections) {
-      if (s.parentId && gone.has(s.parentId) && !gone.has(s.id)) {
-        gone.add(s.id);
-        isGrown = true;
-      }
-    }
-  }
-  return withSections(draft, (list) => list.filter((s) => !gone.has(s.id)));
+// ← / → on a section's color button: the color before or after it, round and round.
+/** @param {{ color: string, step: -1 | 1 }} params */
+export const getSectionColorStep = ({ color, step }) => {
+  const at = SECTION_COLORS.indexOf(color);
+  if (at < 0) return SECTION_COLORS[0];
+  return SECTION_COLORS[(at + step + SECTION_COLORS.length) % SECTION_COLORS.length];
 };
 
-// The color dot: the next of SECTION_COLORS.
-/** @param {{ draft: ViewDraft, id: string }} params */
-export const cycleSectionColor = ({ draft, id }) => withSection(draft, id, (s) => ({
-  ...s, color: SECTION_COLORS[(SECTION_COLORS.indexOf(s.color) + 1) % SECTION_COLORS.length],
-}));
+// ── The section tree ──
+
+// A section and every section inside it, at any depth.
+/** @param {{ sections: ViewSection[], id: string }} params @returns {string[]} */
+export const getSubtreeIds = ({ sections, id }) => [id, ...sections.filter((s) => s.parentId === id).flatMap((s) => getSubtreeIds({ sections, id: s.id }))];
 
 // How many levels a section takes with what is in it: 1 alone, 2 with subsections, ...
 /** @param {ViewSection[]} sections @param {string} id @returns {number} */
 const getLevels = (sections, id) => 1 + Math.max(0, ...sections.filter((s) => s.parentId === id).map((s) => getLevels(sections, s.id)));
 
+/** @param {ViewSection[]} sections @param {string | null} id @returns {number} */
+const getDepthOf = (sections, id) => (id === null ? -1 : getDepths(sections).get(id) ?? 0);
+
+// Whether a section can have a new subsection.
+/** @param {{ sections: ViewSection[], id: string }} params */
+export const canAddSubsection = ({ sections, id }) => getDepthOf(sections, id) + 1 < MAX_SECTION_DEPTH;
+
+// Whether a section (and what is in it) may go into parentId (null: the top level): never into
+// itself or a section inside it, and never past three levels.
+/** @param {{ sections: ViewSection[], id: string, parentId: string | null }} params */
+export const canNestSection = ({ sections, id, parentId }) => {
+  if (parentId !== null && !sections.some((s) => s.id === parentId)) return false;
+  if (parentId !== null && getSubtreeIds({ sections, id }).includes(parentId)) return false;
+  return getDepthOf(sections, parentId) + 1 + getLevels(sections, id) <= MAX_SECTION_DEPTH;
+};
+
+// Add section: last at the top level; with parentId last in that section (the row's +), none past
+// the deepest level.
+/** @param {{ draft: ViewDraft, id: string, parentId?: string | null }} params @returns {ViewDraft} */
+export const addSection = ({ draft, id, parentId = null }) => {
+  if (parentId !== null && !canAddSubsection({ sections: draft.sections, id: parentId })) return draft;
+  return withSections(draft, (list) => [...list, { id, name: "", color: getNextSectionColor(list), parentId }]);
+};
+
+// Delete section: it and everything nested in it go.
+/** @param {{ draft: ViewDraft, id: string }} params @returns {ViewDraft} */
+export const deleteSection = ({ draft, id }) => {
+  const gone = new Set(getSubtreeIds({ sections: draft.sections, id }));
+  return withSections(draft, (list) => list.filter((s) => !gone.has(s.id)));
+};
+
+// A section (with what is in it) into parentId (null: the top level) at index `to` among its new
+// siblings. Into itself, a section inside it or past three levels: no change.
+/** @param {{ draft: ViewDraft, id: string, parentId: string | null, to: number }} params @returns {ViewDraft} */
+export const nestSection = ({ draft, id, parentId, to }) => {
+  const section = draft.sections.find((s) => s.id === id);
+  if (!section || !canNestSection({ sections: draft.sections, id, parentId })) return draft;
+  const rest = draft.sections.filter((s) => s.id !== id);
+  const before = rest.filter((s) => s.parentId === parentId)[Math.max(0, to)];
+  const at = before ? rest.indexOf(before) : rest.length;
+  return { ...draft, sections: [...rest.slice(0, at), { ...section, parentId }, ...rest.slice(at)] };
+};
+
+// ⌥↑ / ⌥↓: a section one place up or down among its siblings.
+/** @param {{ draft: ViewDraft, id: string, step: -1 | 1 }} params @returns {ViewDraft} */
+export const moveSection = ({ draft, id, step }) => {
+  const section = draft.sections.find((s) => s.id === id);
+  if (!section) return draft;
+  const index = draft.sections.filter((s) => s.parentId === section.parentId).indexOf(section);
+  if (index + step < 0) return draft;
+  return nestSection({ draft, id, parentId: section.parentId, to: index + step });
+};
+
 /**
- * ⌘] nests a section under the section above at its level; ⌘[ moves it out a level (desk.js indent).
+ * ⌘] puts a section last into the sibling above it; ⌘[ takes it out of its parent, right after it.
  * Nesting past three levels (what is in it counted) refuses with the comp's toast.
  * @param {{ draft: ViewDraft, id: string, dir: 1 | -1 }} params
  * @returns {{ status: "moved", draft: ViewDraft } | { status: "unchanged" } | { status: "tooDeep", toast: string }}
  */
 export const indentSection = ({ draft, id, dir }) => {
-  const order = getSectionOrder(draft);
-  const at = order.findIndex((x) => x.section.id === id);
-  if (at < 0) return { status: "unchanged" };
-  const me = order[at];
+  const sections = draft.sections;
+  const section = sections.find((s) => s.id === id);
+  if (!section) return { status: "unchanged" };
+  const siblings = sections.filter((s) => s.parentId === section.parentId);
   if (dir > 0) {
-    if (me.depth + getLevels(draft.sections, id) >= MAX_SECTION_DEPTH) return { status: "tooDeep", toast: VIEW_TOASTS.tooDeep };
-    for (let j = at - 1; j >= 0; j -= 1) {
-      if (order[j].depth === me.depth) {
-        const parentId = order[j].section.id;
-        return { status: "moved", draft: withSection(draft, id, (s) => ({ ...s, parentId })) };
-      }
-      if (order[j].depth < me.depth) break;
-    }
-    return { status: "unchanged" };
+    const above = siblings[siblings.indexOf(section) - 1];
+    if (!above) return { status: "unchanged" };
+    if (!canNestSection({ sections, id, parentId: above.id })) return { status: "tooDeep", toast: VIEW_TOASTS.tooDeep };
+    return { status: "moved", draft: nestSection({ draft, id, parentId: above.id, to: sections.filter((s) => s.parentId === above.id).length }) };
   }
-  if (!me.section.parentId) return { status: "unchanged" };
-  const parent = draft.sections.find((s) => s.id === me.section.parentId);
-  return { status: "moved", draft: withSection(draft, id, (s) => ({ ...s, parentId: parent?.parentId ?? null })) };
+  const parent = sections.find((s) => s.id === section.parentId);
+  if (!parent) return { status: "unchanged" };
+  const parentAt = sections.filter((s) => s.parentId === parent.parentId).indexOf(parent);
+  return { status: "moved", draft: nestSection({ draft, id, parentId: parent.parentId, to: parentAt + 1 }) };
 };
+
+// Dragging a section's grip: the pointer starts at the dragged row's middle and has moved dy.
+// slot: one past each row whose middle the pointer has passed (where the drop line shows).
+/** @param {{ heights: number[], gap: number, from: number, dy: number }} params @returns {number} */
+const getDropSlot = ({ heights, gap, from, dy }) => {
+  const tops = heights.map((_, i) => heights.slice(0, i).reduce((sum, h) => sum + h + gap, 0));
+  const middles = heights.map((h, i) => tops[i] + h / 2);
+  const pointer = (middles[from] ?? 0) + dy;
+  return middles.filter((m) => m < pointer).length;
+};
+
+/**
+ * Dragging a section's grip across the outline (each section, then what is in it): it moves with
+ * what is in it. Up and down picks the slot; sideways, one `indent` a level, the depth within what
+ * the rows around the slot allow. slot: before which outline row the drop line shows; depth: its
+ * level; parentId and to: what nestSection gets. null: no place there (too deep).
+ * @param {{ outline: { section: ViewSection, depth: number }[], heights: number[], gap: number, from: number, dy: number, dx: number, indent: number }} params
+ * @returns {{ slot: number, depth: number, parentId: string | null, to: number, isMoved: boolean } | null}
+ */
+export const getSectionTreeDrop = ({ outline, heights, gap, from, dy, dx, indent }) => {
+  const dragged = outline[from];
+  if (!dragged) return null;
+  const sections = outline.map((l) => l.section);
+  const size = getSubtreeIds({ sections, id: dragged.section.id }).length;
+  const slot = getDropSlot({ heights, gap, from, dy });
+  // The rows without the dragged ones, and the slot among them; a slot inside the dragged ones stays put.
+  const rest = [...outline.slice(0, from), ...outline.slice(from + size)];
+  const at = slot <= from ? slot : slot > from + size ? slot - size : from;
+  const above = rest[at - 1];
+  const below = rest[at];
+  const levels = getLevels(sections, dragged.section.id);
+  const deepest = Math.min(above ? above.depth + 1 : 0, MAX_SECTION_DEPTH - levels);
+  const shallowest = below ? below.depth : 0;
+  if (shallowest > deepest) return null;
+  const depth = Math.max(shallowest, Math.min(deepest, dragged.depth + Math.round(dx / indent)));
+  const parentId = depth === 0 ? null : rest.slice(0, at).findLast((l) => l.depth === depth - 1)?.section.id ?? null;
+  const to = rest.slice(0, at).filter((l) => l.section.parentId === parentId).length;
+  const siblings = sections.filter((s) => s.parentId === dragged.section.parentId);
+  const isMoved = parentId !== dragged.section.parentId || to !== siblings.indexOf(dragged.section);
+  return { slot: at <= from ? at : at + size, depth, parentId, to, isMoved };
+};
+
+// ── Rules (Desk's own: a section fills itself) ──
 
 // A rule picked for a section joins unless the same field and value is there.
 /** @param {{ draft: ViewDraft, id: string, rule: Rule }} params */
@@ -367,23 +473,28 @@ export const setRuleText = ({ draft, id, index, value }) => withSection(draft, i
   ...s, rules: (s.rules ?? []).map((r, i) => (i === index ? { ...r, value } : r)),
 }));
 
-/**
- * Save or Create (desk.js saveView): a view needs a name; an unnamed section becomes Untitled and a
- * "name contains" left empty matches nothing, so it goes.
- * @param {{ draft: ViewDraft }} params
- * @returns {{ status: "invalid", toast: string } | { status: "ok", view: DeskView, isNew: boolean, toast: string }}
- */
-export const getSaveOutcome = ({ draft }) => {
-  const name = draft.name.trim();
-  if (!name) return { status: "invalid", toast: VIEW_TOASTS.needsName };
-  const sections = draft.sections.map((s) => {
-    const { rules: raw, ...rest } = s;
-    const rules = (raw ?? []).map((r) => ({ ...r, value: r.value.trim() })).filter((r) => r.field !== "name" || r.value);
-    return { ...rest, name: s.name.trim() || VIEW_COPY.untitled, ...(rules.length > 0 ? { rules } : {}) };
-  });
-  /** @type {DeskView} */
-  const view = { id: draft.id, name, rest: draft.rest, sections };
-  return { status: "ok", view, isNew: draft.isNew, toast: draft.isNew ? VIEW_TOASTS.created(name) : VIEW_TOASTS.saved(name) };
+// ── Deleting asks first (the editor's footer) ──
+
+// The teams a view files (sectionIds null), or files in some of its sections: their roots.
+/** @param {{ membership: Record<string, string>, sectionIds: string[] | null }} params @returns {string[]} */
+export const getFiledRoots = ({ membership, sectionIds }) => Object.entries(membership)
+  .filter(([, s]) => sectionIds === null || sectionIds.includes(s)).map(([root]) => root);
+
+/** @param {number} n */
+const teams = (n) => `${n} ${n === 1 ? "team" : "teams"}`;
+
+// Delete view's question: how many teams lose their place in the view.
+/** @param {{ teamCount: number }} params */
+export const getDeleteViewPrompt = ({ teamCount }) => (teamCount === 0
+  ? "Delete this view?"
+  : `Delete this view? ${teams(teamCount)} ${teamCount === 1 ? "leaves" : "leave"} its sections.`);
+
+// Deleting a section with subsections asks: how many go with it, how many teams go to Unsorted.
+/** @param {{ subsectionCount: number, teamCount: number }} params */
+export const getDeleteSectionPrompt = ({ subsectionCount, teamCount }) => {
+  const moved = teamCount === 0 ? "" : ` ${teams(teamCount)} ${teamCount === 1 ? "goes" : "go"} to Unsorted.`;
+  if (subsectionCount === 0) return `Delete this section?${moved}`;
+  return `Delete with ${subsectionCount} ${subsectionCount === 1 ? "subsection" : "subsections"}?${moved}`;
 };
 
 // The saved view replaces its old self, or goes last when new.
@@ -395,13 +506,6 @@ export const putView = ({ views, view }) => (views.some((v) => v.id === view.id)
 export const removeView = ({ views, id }) => {
   const index = views.findIndex((v) => v.id === id);
   return { views: views.filter((v) => v.id !== id), gone: index >= 0 ? views[index] : null, index };
-};
-
-// Undo of Delete view: back where it was.
-/** @param {{ views: DeskView[], view: DeskView, index: number }} params @returns {DeskView[]} */
-export const restoreView = ({ views, view, index }) => {
-  const rest = views.filter((v) => v.id !== view.id);
-  return [...rest.slice(0, Math.max(0, index)), view, ...rest.slice(Math.max(0, index))];
 };
 
 // A section's rules set from the sidebar (Add a rule…, Remove the rule, their Undo); null takes them off.

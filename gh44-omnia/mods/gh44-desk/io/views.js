@@ -1,4 +1,4 @@
-// Custom views (slice 2.8, 04 V1; desk.js setLens, saveView, deleteView, addRule, fileInto,
+// Custom views (slice 2.8, 04 V1; desk.js setLens, addRule, fileInto, gh44-agents' Edit view sheet,
 // moveBetweenSections, selAction move): the views live in the hc doc omnia.views (seeded once from
 // gh44-agents' shared("agents.views")), a team's section in a view is the omnia.section.<view>
 // label on its root. One watcher, run by the tab row (always shown), keeps the doc in
@@ -7,8 +7,8 @@
 import { shared, openOverlay, closeOverlay, checking } from "herdr";
 import {
   readViews, readViewsDemo, seedViews, toViewsDoc, getView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
-  putView, removeView, restoreView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS,
-  getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView,
+  putView, removeView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS,
+  getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView, getNewView, isEmptyView, getFiledRoots, getViewName,
 } from "../model/views.js";
 import { getClaims, ruleText, readRules } from "../model/rules.js";
 import { DEMO_B } from "../model/demo.js";
@@ -150,13 +150,29 @@ export const setLens = (lens) => {
 // The ids ⌥3… reach.
 export const readViewIds = () => readViewList().map((v) => v.id);
 
-// ── The editor ──
+// ── The editor (gh44-agents' Edit view sheet: every edit is saved at once, Done closes) ──
 
-/** @param {{ viewId?: string | null, nameRuleFor?: string | null }} [params] */
+/**
+ * Edit "…"… opens the editor on a view. New view… (viewId null) makes the view first, with one
+ * empty section, shows it, and opens the editor on that section; closed still empty, it goes again.
+ * @param {{ viewId?: string | null, nameRuleFor?: string | null }} [params]
+ */
 export const openViewEditor = ({ viewId = null, nameRuleFor = null } = {}) => {
   if (checking()) return;
   closeViewEditor();
-  const id = openOverlay({ mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...VIEW_EDITOR_BOX, props: { part: "viewEditor", viewId, nameRuleFor } });
+  const box = { mod: "gh44-desk", kind: "dialog", frame: "none", modal: true, ...VIEW_EDITOR_BOX };
+  if (viewId !== null) {
+    const id = openOverlay({ ...box, props: { part: "viewEditor", viewId, nameRuleFor, isNew: false, focusSectionId: null, prevLens: null } });
+    writeStore({ name: "viewEditOverlay", value: id });
+    return;
+  }
+  const view = getNewView({ viewId: newId("v"), sectionId: newId("s") });
+  const prevLens = getPrevLens({ lens: String(readStore("lens")), quick: readQuick(readStore("quick")) });
+  dropQuick();
+  putViewLive(view);
+  writeStore({ name: "lens", value: view.id });
+  unfold(FOLD.agents);
+  const id = openOverlay({ ...box, props: { part: "viewEditor", viewId: view.id, nameRuleFor: null, isNew: true, focusSectionId: view.sections[0].id, prevLens } });
   writeStore({ name: "viewEditOverlay", value: id });
 };
 
@@ -171,24 +187,87 @@ export const forgetViewEditor = (id) => {
   if (id && readStore("viewEditOverlay") === id) writeStore({ name: "viewEditOverlay", value: null });
 };
 
-// Save or Create from the editor: the view is written and shown, with the comp's toast.
-/** @param {{ view: DeskView, toast: string }} params */
-export const saveView = ({ view, toast }) => {
-  void writeViews((views) => putView({ views, view }));
-  // A quick view saved from the editor is a view now (desk.js saveView deletes temp).
-  if (readQuick(readStore("quick"))?.view.id === view.id) writeStore({ name: "quick", value: null });
-  writeStore({ name: "lens", value: view.id });
-  showToast({ text: toast });
+// One doc write at a time; edits typed meanwhile go in the next one, so a burst of keys writes
+// a few times, not once a key. The sidebar shows each edit at once from the store.
+/** @type {{ isRunning: boolean, next: DeskView | null }} */
+const live = { isRunning: false, next: null };
+
+const flushLive = async () => {
+  live.isRunning = true;
+  try {
+    while (live.next) {
+      const view = live.next;
+      live.next = null;
+      try {
+        const written = await writeDoc({
+          name: DOCS.views,
+          change: (value) => toViewsDoc(putView({ views: value === null || value === undefined ? seedViews(shared(AGENT_VIEWS_KEY)) : readViews(value), view })),
+        });
+        // A newer edit is on screen already: its own write keeps the store.
+        if (!live.next) writeStore({ name: "views", value: written });
+      } catch (error) {
+        console.log(`gh44-desk: views not saved: ${error}`);
+        showToast({ text: VIEW_TOASTS.writeFailed(String(error instanceof Error ? error.message : error).split("\n")[0]) });
+      }
+    }
+  } finally {
+    live.isRunning = false;
+  }
 };
 
-// Delete view: By space shows again; Undo puts the view back where it was and shows it.
+// An edit in the editor: the view replaces its old self, shown at once and written to the doc. A
+// quick view edited becomes a view.
+/** @param {DeskView} view */
+export const putViewLive = (view) => {
+  if (checking()) return;
+  if (readQuick(readStore("quick"))?.view.id === view.id) writeStore({ name: "quick", value: null });
+  const shown = putView({ views: readSavedViews(), view });
+  if (isDemo()) {
+    keepDemo(shown);
+    return;
+  }
+  const kept = /** @type {{ version?: number } | null} */ (readStore("views"));
+  writeStore({ name: "views", value: { version: Number(kept?.version ?? 0), value: toViewsDoc(shown) } });
+  live.next = view;
+  if (!live.isRunning) void flushLive();
+};
+
 /** @param {string} id */
-export const deleteViewWithUndo = (id) => {
-  const { gone, index } = removeView({ views: readViewList(), id });
-  if (!gone) return;
+const dropView = (id) => {
+  if (live.next?.id === id) live.next = null;
   void writeViews((views) => removeView({ views, id }).views);
+};
+
+// The roots a view files (sectionIds null), or files in some of its sections.
+/** @param {{ viewId: string, sectionIds: string[] | null }} params */
+export const readFiledRoots = ({ viewId, sectionIds }) => getFiledRoots({ membership: readMembership(viewId), sectionIds });
+
+// Deleted sections: the teams filed there go to Unsorted (their labels come off).
+/** @param {{ viewId: string, sectionIds: string[] }} params */
+export const clearSectionTeams = ({ viewId, sectionIds }) => {
+  const roots = readFiledRoots({ viewId, sectionIds });
+  if (roots.length > 0) void fileTeams({ viewId, sections: Object.fromEntries(roots.map((r) => [r, null])) });
+};
+
+// Delete view, after the editor asked: its teams lose their labels, By space shows again.
+/** @param {string} id */
+export const deleteView = (id) => {
+  const gone = readSavedViews().find((v) => v.id === id) ?? readView(id);
+  const roots = readFiledRoots({ viewId: id, sectionIds: null });
+  dropView(id);
+  if (roots.length > 0) void fileTeams({ viewId: id, sections: Object.fromEntries(roots.map((r) => [r, null])) });
+  if (readQuick(readStore("quick"))?.view.id === id) writeStore({ name: "quick", value: null });
   writeStore({ name: "lens", value: LENS.spaces });
-  showToast({ text: VIEW_TOASTS.deleted(gone.name), undo: { kind: "view", op: { kind: "restoreView", view: gone, index, lens: gone.id } } });
+  if (gone) showToast({ text: VIEW_TOASTS.deleted(getViewName(gone)) });
+};
+
+// The editor of a new view closed: still empty, the view goes and the lens before it comes back.
+/** @param {{ id: string, prevLens: string | null }} params */
+export const dropEmptyNewView = ({ id, prevLens }) => {
+  const view = readSavedViews().find((v) => v.id === id);
+  if (!view || !isEmptyView(view)) return;
+  dropView(id);
+  if (String(readStore("lens")) === id) writeStore({ name: "lens", value: lensOrDefault(prevLens ?? LENS.spaces) });
 };
 
 // ── Sidebar actions (row actions, run by the tab row) ──
@@ -298,10 +377,6 @@ export const startFilterView = () => focusSearch();
 /** @param {any} op */
 export const runViewUndo = (op) => {
   switch (op?.kind) {
-    case "restoreView":
-      void writeViews((views) => restoreView({ views, view: readViews([op.view])[0] ?? op.view, index: Number(op.index ?? 0) }));
-      if (typeof op.lens === "string") writeStore({ name: "lens", value: op.lens });
-      return;
     case "setRules":
       void writeViews((views) => setSectionRules({ views, viewId: String(op.viewId), sectionId: String(op.sectionId), rules: op.rules ? readRules(op.rules) : null }));
       return;

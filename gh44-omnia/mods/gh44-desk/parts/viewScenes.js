@@ -64,14 +64,14 @@ const sectionMenu = (tools) => {
   openRowMenu({ menuKey: "section:week/s-omnia", spot: SECTION_SPOT });
 };
 
-// The editor on This week: its four sections, Theme's rule chip, Delete view, Save.
+// The editor on This week: its four sections, Theme's rule chip, Delete view, Done.
 /** @param {SceneTools} tools */
 const viewEditor = (tools) => {
   base(tools);
   openViewEditor({ viewId: "week" });
 };
 
-// New view: no name, one empty section, Create view.
+// New view…: the view is made and shown at once, the editor on its one empty section.
 /** @param {SceneTools} tools */
 const viewEditorNew = (tools) => {
   base(tools);

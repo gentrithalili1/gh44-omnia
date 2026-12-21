@@ -42,11 +42,14 @@ test("claims: no rules and no membership leaves a team unsorted", () => {
 
 // ── model/views.js ──
 import {
-  readViews, seedViews, getMembership, getEditorDraft, addSection, deleteSection, indentSection, cycleSectionColor, addDraftRule, addNameRule,
-  removeDraftRule, flipDraftRule, setRuleText, getSaveOutcome, putView, removeView, restoreView, setSectionRules, addSectionRule, getSectionStep,
+  readViews, seedViews, getMembership, getEditorDraft, getNewView, isEmptyView, getViewName, addSection, deleteSection, indentSection, moveSection,
+  nestSection, canAddSubsection, getSubtreeIds, getSectionTreeDrop, setSectionName, setSectionColor, getSectionColorStep, addDraftRule, addNameRule,
+  removeDraftRule, flipDraftRule, setRuleText, toSavedView, getFiledRoots, getDeleteViewPrompt, getDeleteSectionPrompt,
+  putView, removeView, setSectionRules, addSectionRule, getSectionStep,
   updateDoc, withDemoViews, fileDemoTeams, toViewsDoc, getSelectedRoots, VIEW_TOASTS,
 } from "../gh44-omnia/mods/gh44-desk/model/views.js";
 import { getViewTree, getLensName, getLensAt } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { withTreeGuides, TREE_GRID } from "../gh44-omnia/mods/gh44-desk/model/treeGuides.js";
 import { getLensMenu, getRowMenu, getGroupMenu, getSpaceMenu, getSectionRuleMenu } from "../gh44-omnia/mods/gh44-desk/model/menus.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 import { getDemoInput, DEMO_B } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -164,53 +167,100 @@ test("section menu: Add a rule…, Remove its rules when it has some, Edit view�
   assert.ok(pick.some((e) => e.kind === "item" && e.label === "Name contains…"));
 });
 
-test("editor: a new view starts with one empty sky section", () => {
-  const draft = getEditorDraft({ view: null, viewId: "v1", sectionId: "s1" });
-  assert.deepEqual(draft, { id: "v1", name: "", rest: "show", sections: [{ id: "s1", name: "", color: "sky", parentId: null }], isNew: true });
-  const edit = getEditorDraft({ view: demoWeek, viewId: "x", sectionId: "y", nameRuleFor: "s-chores" });
-  assert.equal(edit.isNew, false);
+test("editor: New view… makes a view with one empty section; closed still empty it goes; a quick view edited is a view", () => {
+  const made = getNewView({ viewId: "v1", sectionId: "s1" });
+  assert.deepEqual(made, { id: "v1", name: "", rest: "show", sections: [{ id: "s1", name: "", color: "seafoam", parentId: null }] });
+  assert.equal(isEmptyView(made), true);
+  assert.equal(isEmptyView({ ...made, name: "Sprint" }), false);
+  assert.equal(isEmptyView(setSectionName({ draft: made, id: "s1", name: "Bugs" })), false);
+  assert.equal(getViewName(made), "Untitled view");
+  assert.equal(getEditorDraft({ view: { ...made, temp: true } }).temp, undefined);
+  const edit = getEditorDraft({ view: demoWeek, nameRuleFor: "s-chores" });
   assert.deepEqual(edit.sections.find((s) => s.id === "s-chores")?.rules, [{ field: "name", op: "is", value: "" }]);
   assert.equal(demoWeek.sections.find((s) => s.id === "s-chores")?.rules, undefined);
 });
 
-test("editor: add section cycles colors, nest and move out, three levels at most", () => {
-  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
+test("editor: new sections take the first unused color; swatches and ← → step through them", () => {
+  let draft = getNewView({ viewId: "v", sectionId: "a" });
   draft = addSection({ draft, id: "b" });
+  draft = setSectionColor({ draft, id: "a", color: "sage" });
   draft = addSection({ draft, id: "c" });
-  draft = addSection({ draft, id: "d" });
-  assert.deepEqual(draft.sections.map((s) => s.color), ["sky", "sky", "sage", "ochre"]);
-  const nest = (id) => {
-    const out = indentSection({ draft, id, dir: 1 });
+  assert.deepEqual(draft.sections.map((s) => s.color), ["sage", "sky", "seafoam"]);
+  assert.equal(getSectionColorStep({ color: "seafoam", step: -1 }), "rose");
+  assert.equal(getSectionColorStep({ color: "rose", step: 1 }), "seafoam");
+  assert.equal(getSectionColorStep({ color: "red", step: 1 }), "seafoam");
+});
+
+test("editor: ⌥↑ ⌥↓ move among siblings, ⌘] nests last into the one above, ⌘[ comes out after its parent, three levels at most", () => {
+  let draft = getNewView({ viewId: "v", sectionId: "a" });
+  for (const id of ["b", "c", "d"]) draft = addSection({ draft, id });
+  const ids = () => getSectionOrder(draft).map(({ section, depth }) => `${section.id}${depth}`).join(" ");
+  draft = moveSection({ draft, id: "c", step: -1 });
+  assert.equal(ids(), "a0 c0 b0 d0");
+  assert.equal(moveSection({ draft, id: "a", step: -1 }), draft);
+  const nest = (id, dir = 1) => {
+    const out = indentSection({ draft, id, dir });
     if (out.status === "moved") draft = out.draft;
     return out.status;
   };
   assert.equal(nest("a"), "unchanged");
+  assert.equal(nest("c"), "moved");
   assert.equal(nest("b"), "moved");
-  assert.equal(nest("c"), "moved");
-  assert.equal(nest("c"), "moved");
-  assert.deepEqual(draft.sections.map((s) => s.parentId), [null, "a", "b", null]);
+  assert.equal(ids(), "a0 c1 b1 d0");
+  assert.equal(nest("b"), "moved");
+  assert.equal(ids(), "a0 c1 b2 d0");
   assert.equal(nest("d"), "moved");
+  assert.equal(ids(), "a0 c1 b2 d1");
+  assert.deepEqual(indentSection({ draft, id: "c", dir: 1 }), { status: "unchanged" });
+  assert.deepEqual(indentSection({ draft, id: "a", dir: 1 }), { status: "unchanged" });
   assert.equal(nest("d"), "moved");
-  const deep = indentSection({ draft, id: "d", dir: 1 });
-  assert.deepEqual(deep, { status: "tooDeep", toast: VIEW_TOASTS.tooDeep });
-  assert.deepEqual(draft.sections.map((s) => s.parentId), [null, "a", "b", "b"]);
-  const out = indentSection({ draft, id: "c", dir: -1 });
-  assert.equal(out.status === "moved" && out.draft.sections.find((s) => s.id === "c")?.parentId, "a");
-  assert.equal(cycleSectionColor({ draft, id: "a" }).sections[0].color, "sage");
+  assert.equal(ids(), "a0 c1 b2 d2");
+  assert.equal(canAddSubsection({ sections: draft.sections, id: "d" }), false);
+  assert.equal(addSection({ draft, id: "e", parentId: "d" }), draft);
+  draft = addSection({ draft, id: "e", parentId: "a" });
+  draft = addSection({ draft, id: "f", parentId: "e" });
+  assert.equal(ids(), "a0 c1 b2 d2 e1 f2");
+  assert.deepEqual(indentSection({ draft, id: "e", dir: 1 }), { status: "tooDeep", toast: VIEW_TOASTS.tooDeep });
+  assert.equal(nest("b", -1), "moved");
+  assert.equal(ids(), "a0 c1 d2 b1 e1 f2");
+  assert.equal(nestSection({ draft, id: "a", parentId: "c", to: 0 }), draft);
 });
 
-test("editor: delete a section takes its subsections; their teams drop to Unsorted", () => {
-  const draft = getEditorDraft({ view: demoWeek, viewId: "x", sectionId: "y" });
+test("editor: a grip dragged down a row and right a level nests the section there", () => {
+  let draft = getNewView({ viewId: "v", sectionId: "a" });
+  for (const id of ["b", "c"]) draft = addSection({ draft, id });
+  const outline = getSectionOrder(draft);
+  const heights = [28, 28, 28];
+  const still = getSectionTreeDrop({ outline, heights, gap: 4, from: 2, dy: 0, dx: 0, indent: 22 });
+  assert.equal(still?.isMoved, false);
+  const under = getSectionTreeDrop({ outline, heights, gap: 4, from: 2, dy: 0, dx: 22, indent: 22 });
+  assert.deepEqual(under, { slot: 2, depth: 1, parentId: "b", to: 0, isMoved: true });
+  const up = getSectionTreeDrop({ outline, heights, gap: 4, from: 2, dy: -64, dx: 0, indent: 22 });
+  assert.deepEqual(up, { slot: 0, depth: 0, parentId: null, to: 0, isMoved: true });
+  draft = nestSection({ draft, id: "c", parentId: null, to: 0 });
+  assert.deepEqual(draft.sections.map((s) => s.id), ["c", "a", "b"]);
+});
+
+test("editor: delete a section takes its subsections; their teams drop to Unsorted; the questions count", () => {
+  const draft = getEditorDraft({ view: demoWeek });
+  assert.deepEqual(getSubtreeIds({ sections: draft.sections, id: "s-omnia" }).length > 1, true);
   const next = deleteSection({ draft, id: "s-omnia" });
   assert.deepEqual(next.sections.map((s) => s.id), ["s-theme", "s-chores"]);
   const world = demoWorld();
   const rows = getViewTree({ view: next, world, fold: {}, tab: null, unseen: null });
   const unsortedAt = rows.findIndex((r) => r.kind === "stateGroup" && r.name === "Unsorted");
   assert.ok(rows.slice(unsortedAt).some((r) => r.kind === "agent" && r.id === "t41"));
+  const membership = { t41: "s-omnia", t51: "s-reviews", t61: "s-chores" };
+  assert.deepEqual(getFiledRoots({ membership, sectionIds: ["s-omnia", "s-reviews"] }), ["t41", "t51"]);
+  assert.deepEqual(getFiledRoots({ membership, sectionIds: null }), ["t41", "t51", "t61"]);
+  assert.equal(getDeleteSectionPrompt({ subsectionCount: 1, teamCount: 2 }), "Delete with 1 subsection? 2 teams go to Unsorted.");
+  assert.equal(getDeleteSectionPrompt({ subsectionCount: 2, teamCount: 0 }), "Delete with 2 subsections?");
+  assert.equal(getDeleteViewPrompt({ teamCount: 0 }), "Delete this view?");
+  assert.equal(getDeleteViewPrompt({ teamCount: 1 }), "Delete this view? 1 team leaves its sections.");
 });
 
 test("editor: rules add once, flip, take text, and go", () => {
-  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
+  let draft = getNewView({ viewId: "v", sectionId: "a" });
   const rule = { field: "status", op: "is", value: "needs" };
   draft = addDraftRule({ draft, id: "a", rule });
   draft = addDraftRule({ draft, id: "a", rule });
@@ -225,28 +275,21 @@ test("editor: rules add once, flip, take text, and go", () => {
   assert.equal("rules" in draft.sections[0], false);
 });
 
-test("save: needs a name; empty sections become Untitled, empty name rules go", () => {
-  let draft = getEditorDraft({ view: null, viewId: "v", sectionId: "a" });
-  assert.deepEqual(getSaveOutcome({ draft }), { status: "invalid", toast: "Give the view a name." });
-  draft = addNameRule({ draft: { ...draft, name: "  Sprint 42 " }, id: "a" });
-  const out = getSaveOutcome({ draft });
-  assert.equal(out.status, "ok");
-  if (out.status !== "ok") return;
-  assert.deepEqual(out.view, { id: "v", name: "Sprint 42", rest: "show", sections: [{ id: "a", name: "Untitled", color: "sky", parentId: null }] });
-  assert.equal(out.toast, "Created “Sprint 42”. Drag agents from Unsorted into its sections.");
-  const saved = getSaveOutcome({ draft: { ...getEditorDraft({ view: demoWeek, viewId: "", sectionId: "" }) } });
-  assert.equal(saved.status === "ok" && saved.toast, "Saved “This week”.");
+test("live save: names trimmed, an unnamed view and section stay unnamed, an empty name rule stays out", () => {
+  let draft = addNameRule({ draft: { ...getNewView({ viewId: "v", sectionId: "a" }), name: "  Sprint 42 " }, id: "a" });
+  assert.deepEqual(toSavedView({ draft }), { id: "v", name: "Sprint 42", rest: "show", sections: [{ id: "a", name: "", color: "seafoam", parentId: null }] });
+  draft = setRuleText({ draft: setSectionName({ draft, id: "a", name: " Bugs " }), id: "a", index: 0, value: " fix " });
+  assert.deepEqual(toSavedView({ draft }).sections[0], { id: "a", name: "Bugs", color: "seafoam", parentId: null, rules: [{ field: "name", op: "is", value: "fix" }] });
+  assert.deepEqual(readViews([toSavedView({ draft })]), [toSavedView({ draft })]);
 });
 
-test("views: put, remove and restore in place; rules set and added from the sidebar", () => {
+test("views: put and remove; rules set and added from the sidebar", () => {
   const a = { id: "a", name: "A", rest: "show", sections: [{ id: "s", name: "S", color: "sky", parentId: null }] };
   const b = { id: "b", name: "B", rest: "show", sections: [] };
   let views = putView({ views: [a], view: b });
   assert.deepEqual(views.map((v) => v.id), ["a", "b"]);
   const gone = removeView({ views, id: "a" });
   assert.deepEqual([gone.gone?.id, gone.index, gone.views.map((v) => v.id)], ["a", 0, ["b"]]);
-  views = restoreView({ views: gone.views, view: a, index: gone.index });
-  assert.deepEqual(views.map((v) => v.id), ["a", "b"]);
   const rule = { field: "space", op: "is", value: "omnia" };
   views = addSectionRule({ views, viewId: "a", sectionId: "s", rule });
   views = addSectionRule({ views, viewId: "a", sectionId: "s", rule });

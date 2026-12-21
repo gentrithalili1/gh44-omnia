@@ -7,7 +7,7 @@
 import { getTeam, isLead } from "./team.js";
 import { isMerged, LENS } from "./sidebar.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems } from "./rules.js";
-import { VIEW_COPY } from "./views.js";
+import { VIEW_COPY, getViewName } from "./views.js";
 import { STATE_WORDS } from "./states.js";
 
 // revive.session: the Claude session Reopen resumes, and Copy session id copies.
@@ -482,7 +482,7 @@ export const getLensMenu = ({ lens, views }) => {
   if (views.length > 0) {
     items.push(rule("r1"), { kind: "head", key: "custom", label: MENU_COPY.customViews });
     views.forEach((v, i) => items.push(item({
-      key: `view-${v.id}`, label: `${v.name}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
+      key: `view-${v.id}`, label: `${getViewName(v)}${v.temp ? VIEW_COPY.quickView : ""}`, icon: "views", kbd: i + 3 <= 9 ? `⌥${i + 3}` : null,
       isChecked: lens === v.id, action: { kind: "setLens", lens: v.id },
     })));
   }
@@ -492,7 +492,7 @@ export const getLensMenu = ({ lens, views }) => {
     item({ key: "newView", label: MENU_COPY.newView, icon: "plus", action: { kind: "editView", viewId: null } }),
     item({ key: "fromFilter", label: MENU_COPY.newViewFromFilter, icon: "filter", action: { kind: "filterView" } }),
   );
-  if (shown) items.push(item({ key: "editView", label: MENU_COPY.editView(shown.name), icon: "note", action: { kind: "editView", viewId: shown.id } }));
+  if (shown) items.push(item({ key: "editView", label: MENU_COPY.editView(getViewName(shown)), icon: "note", action: { kind: "editView", viewId: shown.id } }));
   return items;
 };
 
@@ -502,9 +502,9 @@ export const getLensMenu = ({ lens, views }) => {
  * @returns {MenuEntry[]}
  */
 export const getSelMoveMenu = ({ view, roots }) => [
-  { kind: "head", key: "h", label: MENU_COPY.moveTeamsTo({ n: roots.length, view: view.name }) },
+  { kind: "head", key: "h", label: MENU_COPY.moveTeamsTo({ n: roots.length, view: getViewName(view) }) },
   ...getSectionOrder(view).map(({ section: s }) => item({
-    key: `move-${s.id}`, label: s.name, icon: "move", action: { kind: "moveTeams", viewId: view.id, sectionId: s.id, ids: roots },
+    key: `move-${s.id}`, label: s.name || VIEW_COPY.untitled, icon: "move", action: { kind: "moveTeams", viewId: view.id, sectionId: s.id, ids: roots },
   })),
 ];
 

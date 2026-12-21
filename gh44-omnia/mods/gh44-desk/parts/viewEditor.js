@@ -1,37 +1,53 @@
-// The view editor (slice 2.8, 04 V1; desk.js openViewEditor, renderViewEditor, saveView, deleteView,
-// indent, the data-ve-* handlers; desk.css #viewDlg, .ve, .rule): a 520px dialog with the head
-// ("New view" or "Edit view", what sections do, ×), the name, the sections nested three deep (color
-// dot, name, Add a rule, nest ⌘], move out ⌘[, delete) each with its rule chips, Add section, Teams
-// in no section (Show in Unsorted or Hide), the note, and the footer (Delete view, Cancel, Create
-// view or Save). Opened by io/views.js openViewEditor as a dialog overlay of gh44-desk
-// ({ part: "viewEditor", viewId, nameRuleFor }). The draft lives on this copy's view until Save;
-// the rule picker and the select are popups inside the dialog. The panel pops in (A5).
+// The view editor, as gh44-agents' Edit view sheet (viewSheet.js) in Desk's look: a 520px dialog
+// with the head ("Edit view", what sections do, ×), the name, the sections nested three deep (grip,
+// color, name, Add a rule, add subsection, delete) each with its rule chips, Add section, Teams in
+// no section (Show in Unsorted or Hide), the note, and the footer (Delete view, the keys, Done).
+// Every edit is saved at once (io/views.js putViewLive), so the sidebar follows as you type; Done,
+// esc or × close. New view… made the view before it opened; closed still empty, it goes again.
+// Sections move with ⌥↑ ⌥↓, nest with ⌘] ⌘[, or by dragging the grip (sideways nests). Deleting a
+// section with subsections, and Delete view, ask first in the footer. Tab and ⇧Tab walk the fields
+// and buttons. Opened by io/views.js openViewEditor as a dialog overlay of gh44-desk
+// ({ part: "viewEditor", viewId, nameRuleFor, isNew, focusSectionId, prevLens }). The rule picker
+// and the select are popups inside the dialog. The panel pops in (A5).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
-import { props, closeOverlay, checking } from "herdr";
+import { props, closeOverlay, checking, settings } from "herdr";
 import {
-  getEditorDraft, setDraftName, setDraftRest, setSectionName, addSection, deleteSection, cycleSectionColor, indentSection, addDraftRule,
-  addNameRule, removeDraftRule, flipDraftRule, setRuleText, getSaveOutcome, VIEW_COPY,
+  getEditorDraft, setDraftName, setDraftRest, setSectionName, setSectionColor, getSectionColorStep, addSection, deleteSection, indentSection, moveSection,
+  nestSection, canAddSubsection, getSubtreeIds, getSectionTreeDrop, addDraftRule, addNameRule, removeDraftRule, flipDraftRule, setRuleText, toSavedView,
+  getDeleteViewPrompt, getDeleteSectionPrompt, SECTION_COLORS, VIEW_COPY,
 } from "../model/views.js";
 import { getSectionOrder, getRuleFieldItems, getRuleValueItems, ruleText, valueLabel, FIELD } from "../model/rules.js";
+import { DRAG_THRESHOLD } from "../model/drop.js";
 import { getSpaceColors } from "../model/tokens.js";
-import { iconButton, button, hoverLayer, field, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
+import { iconButton, button, hoverLayer, ringLayer, field, kbd, trackHover, isHovered, dot } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { glyph } from "../ui/glyphs.js";
 import { pop, enter, isEntered } from "../ui/motion.js";
 import { readWorld } from "../io/live.js";
 import { showToast } from "../io/toasts.js";
-import { readView, readViewList, newId, saveView, deleteViewWithUndo, forgetViewEditor, closeViewEditor, VIEW_EDITOR_BOX } from "../io/views.js";
+import {
+  readView, readViewList, newId, putViewLive, deleteView, dropEmptyNewView, clearSectionTeams, readFiledRoots, forgetViewEditor, closeViewEditor, VIEW_EDITOR_BOX,
+} from "../io/views.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/views.js").ViewDraft} ViewDraft */
 /** @typedef {import("../model/rules.js").Rule} Rule */
+/** @typedef {import("../model/rules.js").ViewSection} ViewSection */
+/** @typedef {any} FocusHandle */
+/** @typedef {{ color: FocusHandle, rule: FocusHandle, addChild: FocusHandle, remove: FocusHandle }} SectionStops */
 /**
  * The dialog's own state on the view. inputs: the name ("name"), each section's name ("sec:<id>")
  * and each "name contains" rule's text ("rule:<id>:<index>"); focusKey: the field with the keyboard.
  * picker: the open rule picker (its section, the field once picked); restOpen: the select's menu.
- * @typedef {{ overlay: string | null, draft: ViewDraft, inputs: Record<string, any>, focusKey: string | null, stages: Record<string, "from" | "to">,
- *   picker: { sectionId: string, field: string | null, index: number } | null, restOpen: boolean, restIndex: number }} VeState
+ * colorOpen: the section whose swatches show. confirm: the footer's question. drag: a grip's press,
+ * a drag once past DRAG_THRESHOLD (px at zoom 1). heights: each section block's height, for where
+ * a drag lands. stops and sectionStops: the buttons in the Tab order (null under check).
+ * @typedef {{ overlay: string | null, isNew: boolean, prevLens: string | null, draft: ViewDraft, inputs: Record<string, any>, focusKey: string | null,
+ *   stages: Record<string, "from" | "to">, picker: { sectionId: string, field: string | null, index: number } | null, restOpen: boolean, restIndex: number,
+ *   colorOpen: string | null, confirm: { kind: "view" } | { kind: "section", id: string } | null,
+ *   drag: { id: string, startX: number, startY: number, dx: number, dy: number, isMoving: boolean } | null, heights: Record<string, number>,
+ *   stops: Record<"add" | "rest" | "done" | "deleteView" | "cancel" | "confirm", FocusHandle> | null, sectionStops: Record<string, SectionStops> }} VeState
  */
 
 const STAGE_KEY = "panel";
@@ -42,6 +58,10 @@ const RULES_PX = 28;
 const RULE_FIELD_W = 98;
 const RULE_H = 18;
 const RULE_X_W = 22;
+// The grip: as wide as gh44-agents' sheet.
+const GRIP_W = 12;
+const GRIP = "⠿";
+const DROP_LINE_H = 2;
 // desk.css .menu .lbl, as parts/menu.js HEAD_PAD: s3 above, s2 below.
 const MENU_HEAD_PAD = { top: 6, bottom: 4 };
 const RULE_X_ICON = 10;
@@ -53,30 +73,54 @@ const REST_MENU_W = 160;
 const SECTIONS_MAX_H = 380;
 
 const DIALOG_CONTEXT = "DeskVe";
-const SECTION_CONTEXT = "DeskVeSec";
 const MENU_CONTEXT = "DeskVeMenu";
+// Bound in the inputs too, so they win over the input's own.
 const KEYS = [
-  { keystroke: "escape", action: "ve-escape", context: DIALOG_CONTEXT },
-  { keystroke: "escape", action: "ve-escape", context: `${DIALOG_CONTEXT} > Input` },
-  { keystroke: "cmd-]", action: "ve-indent", context: `${SECTION_CONTEXT} > Input` },
-  { keystroke: "cmd-[", action: "ve-outdent", context: `${SECTION_CONTEXT} > Input` },
+  { keystroke: "escape", action: "ve-escape" },
+  { keystroke: "tab", action: "ve-next" },
+  { keystroke: "shift-tab", action: "ve-prev" },
+  { keystroke: "alt-up", action: "ve-up" },
+  { keystroke: "alt-down", action: "ve-down" },
+  { keystroke: "cmd-]", action: "ve-indent" },
+  { keystroke: "cmd-[", action: "ve-outdent" },
+].flatMap((k) => [{ ...k, context: DIALOG_CONTEXT }, { ...k, context: `${DIALOG_CONTEXT} > Input` }]).concat([
   { keystroke: "up", action: "ve-menu-up", context: MENU_CONTEXT },
   { keystroke: "down", action: "ve-menu-down", context: MENU_CONTEXT },
   { keystroke: "enter", action: "ve-menu-pick", context: MENU_CONTEXT },
-];
+]);
+
+const zoomOf = () => Number(settings()?.zoom ?? 1) || 1;
 
 /** @param {any} view @returns {VeState | null} */
 const stateOf = (view) => view.veUi ?? null;
 
 // Under `herdr-app check` there is no overlay: two sections stand in (one nested, a rule of each
-// kind), with the picker and the select open, so every builder runs inside check's time budget.
+// kind), with the picker, the select and the swatches open, so every builder runs inside check's time budget.
 /** @returns {VeState} */
 const checkState = () => {
   const view = readViewList()[0] ?? null;
   const ruled = view?.sections.find((s) => (s.rules?.length ?? 0) > 0) ?? null;
   const top = { id: "check-a", name: view?.name ?? "", color: "seafoam", parentId: null, rules: [...(ruled?.rules ?? []), { field: "name", op: "is", value: "" }] };
-  const draft = { ...getEditorDraft({ view, viewId: "check", sectionId: "check-s" }), sections: [top, { id: "check-b", name: "", color: "sky", parentId: "check-a" }] };
-  return { overlay: null, draft, inputs: {}, focusKey: null, stages: {}, picker: { sectionId: draft.sections[0]?.id ?? "", field: null, index: 0 }, restOpen: true, restIndex: 0 };
+  /** @type {ViewDraft} */
+  const draft = { id: "check", name: view?.name ?? "", rest: "show", sections: [top, { id: "check-b", name: "", color: "sky", parentId: "check-a" }] };
+  return {
+    overlay: null, isNew: false, prevLens: null, draft, inputs: {}, focusKey: null, stages: {}, picker: { sectionId: "check-a", field: null, index: 0 },
+    restOpen: true, restIndex: 0, colorOpen: "check-a", confirm: null, drag: null, heights: {}, stops: null, sectionStops: {},
+  };
+};
+
+// ── Saving: every edit at once ──
+
+/** @param {VeState} ve */
+const persist = (ve) => putViewLive(toSavedView({ draft: ve.draft }));
+
+/** @param {{ view: any, change: (draft: ViewDraft) => ViewDraft, cx: any }} params */
+const edit = ({ view, change, cx }) => {
+  const ve = stateOf(view);
+  if (!ve) return;
+  ve.draft = change(ve.draft);
+  persist(ve);
+  cx.notify();
 };
 
 // ── Fields ──
@@ -85,8 +129,12 @@ const checkState = () => {
 const makeInput = ({ view, key, value, placeholder = "", onChange }) => {
   const ve = /** @type {VeState} */ (stateOf(view));
   const input = InputState.new({ value, placeholder });
-  input.on("change", () => onChange(String(input.value())));
-  input.on("submit", (/** @type {any} */ _e, /** @type {any} */ cx) => handleSave({ view, cx }));
+  input.on("change", () => {
+    onChange(String(input.value()));
+    persist(ve);
+  });
+  // ↵ is Done: everything is saved already.
+  input.on("submit", () => closeDialog(ve));
   input.on("focus", (/** @type {any} */ _e, /** @type {any} */ cx) => {
     ve.focusKey = key;
     cx.notify();
@@ -116,8 +164,8 @@ const remakeRuleInputs = ({ view, sectionId }) => {
   });
 };
 
-/** @param {{ view: any, id: string }} params */
-const makeSectionInput = ({ view, id }) => {
+/** @param {{ view: any, id: string, cx: any }} params */
+const makeSection = ({ view, id, cx }) => {
   const ve = /** @type {VeState} */ (stateOf(view));
   const section = ve.draft.sections.find((s) => s.id === id);
   makeInput({
@@ -126,37 +174,50 @@ const makeSectionInput = ({ view, id }) => {
       ve.draft = setSectionName({ draft: ve.draft, id, name });
     },
   });
+  ve.sectionStops[id] = { color: cx.focus_handle(), rule: cx.focus_handle(), addChild: cx.focus_handle(), remove: cx.focus_handle() };
+  remakeRuleInputs({ view, sectionId: id });
 };
 
 /** @param {{ view: any, cx: any }} params */
 export const init = ({ view, cx }) => {
   if (checking() || view.part !== "viewEditor") return;
   const p = props() ?? {};
-  const viewId = typeof p.viewId === "string" ? p.viewId : null;
+  const saved = readView(typeof p.viewId === "string" ? p.viewId : null);
+  const overlay = typeof p.overlay === "string" ? p.overlay : null;
+  if (!saved) {
+    // The view went before the editor opened: nothing to edit.
+    if (overlay) closeOverlay(overlay);
+    return;
+  }
   const nameRuleFor = typeof p.nameRuleFor === "string" ? p.nameRuleFor : null;
-  const draft = getEditorDraft({ view: readView(viewId), viewId: newId("v"), sectionId: newId("s"), nameRuleFor });
+  const draft = getEditorDraft({ view: saved, nameRuleFor });
   /** @type {VeState} */
-  const ve = { overlay: typeof p.overlay === "string" ? p.overlay : null, draft, inputs: {}, focusKey: null, stages: {}, picker: null, restOpen: false, restIndex: 0 };
+  const ve = {
+    overlay, isNew: p.isNew === true, prevLens: typeof p.prevLens === "string" ? p.prevLens : null, draft, inputs: {}, focusKey: null, stages: {},
+    picker: null, restOpen: false, restIndex: 0, colorOpen: null, confirm: null, drag: null, heights: {},
+    stops: { add: cx.focus_handle(), rest: cx.focus_handle(), done: cx.focus_handle(), deleteView: cx.focus_handle(), cancel: cx.focus_handle(), confirm: cx.focus_handle() },
+    sectionStops: {},
+  };
   view.veUi = ve;
   cx.bind_keys(KEYS);
   makeInput({ view, key: "name", value: draft.name, placeholder: VIEW_COPY.namePlaceholder, onChange: (name) => {
     ve.draft = setDraftName({ draft: ve.draft, name });
   } });
-  for (const s of draft.sections) {
-    makeSectionInput({ view, id: s.id });
-    remakeRuleInputs({ view, sectionId: s.id });
-  }
-  // The group menu's Name contains… lands on its new field; otherwise the name takes the keyboard.
+  for (const s of draft.sections) makeSection({ view, id: s.id, cx });
+  // New view… lands on its section; the group menu's Name contains… on its new field; else the name.
+  const focusSectionId = typeof p.focusSectionId === "string" ? p.focusSectionId : null;
   const ruled = nameRuleFor ? draft.sections.find((s) => s.id === nameRuleFor) : null;
-  const first = ruled ? ve.inputs[`rule:${ruled.id}:${(ruled.rules?.length ?? 1) - 1}`] : ve.inputs.name;
-  first?.focus();
+  const first = ruled ? ve.inputs[`rule:${ruled.id}:${(ruled.rules?.length ?? 1) - 1}`] : focusSectionId ? ve.inputs[`sec:${focusSectionId}`] : ve.inputs.name;
+  (first ?? ve.inputs.name)?.focus();
   enter({ stages: ve.stages, key: STAGE_KEY, cx, motion: view.motion });
 };
 
-// The dialog went (×, esc, Cancel, Save): forget its overlay id.
+// The dialog went (×, esc, Done, ↵): forget its overlay id; a new view still empty goes again.
 /** @param {{ view: any }} params */
 export const close = ({ view }) => {
-  forgetViewEditor(stateOf(view)?.overlay ?? null);
+  const ve = stateOf(view);
+  forgetViewEditor(ve?.overlay ?? null);
+  if (ve?.isNew) dropEmptyNewView({ id: ve.draft.id, prevLens: ve.prevLens });
 };
 
 // Its own overlay id when props carry it, else the one io/views.js kept when it opened.
@@ -170,60 +231,78 @@ const closeDialog = (ve) => {
   closeOverlay(ve.overlay);
 };
 
-// ── Handlers ──
+// ── Sections ──
 
-/** @param {{ view: any, change: (draft: ViewDraft) => ViewDraft, cx: any }} params */
-const edit = ({ view, change, cx }) => {
+/** @param {{ view: any, cx: any, parentId?: string | null }} params */
+const handleAddSection = ({ view, cx, parentId = null }) => {
   const ve = stateOf(view);
   if (!ve) return;
-  ve.draft = change(ve.draft);
+  const id = newId("s");
+  edit({ view, change: (draft) => addSection({ draft, id, parentId }), cx });
+  if (!ve.draft.sections.some((s) => s.id === id)) return;
+  makeSection({ view, id, cx });
+  ve.inputs[`sec:${id}`]?.focus();
+};
+
+// The section with the keyboard: its name, a rule's field, or one of its buttons.
+/** @param {VeState} ve @returns {string | null} */
+const focusedSectionId = (ve) => {
+  const key = ve.focusKey ?? "";
+  if (key.startsWith("sec:")) return key.slice("sec:".length);
+  if (key.startsWith("rule:")) return key.split(":")[1] ?? null;
+  return Object.entries(ve.sectionStops).find(([, h]) => Object.values(h).some((x) => x.is_focused()))?.[0] ?? null;
+};
+
+// A section without subsections goes at once; one with them asks first (the footer's question).
+/** @param {{ view: any, id: string, cx: any }} params */
+const handleDeleteSection = ({ view, id, cx }) => {
+  const ve = stateOf(view);
+  if (!ve) return;
+  if (getSubtreeIds({ sections: ve.draft.sections, id }).length === 1) {
+    deleteSectionNow({ view, id, cx });
+    return;
+  }
+  ve.confirm = { kind: "section", id };
+  ve.stops?.cancel.focus();
   cx.notify();
 };
 
-/** @param {{ view: any, cx: any }} params */
-const handleSave = ({ view, cx }) => {
+// The section and its subsections go; their teams go to Unsorted (their labels come off).
+/** @param {{ view: any, id: string, cx: any }} params */
+const deleteSectionNow = ({ view, id, cx }) => {
   const ve = stateOf(view);
   if (!ve) return;
-  const outcome = getSaveOutcome({ draft: ve.draft });
-  switch (outcome.status) {
-    case "invalid":
-      showToast({ text: outcome.toast });
-      ve.inputs.name?.focus();
-      cx.notify();
-      return;
-    case "ok":
-      saveView({ view: outcome.view, toast: outcome.toast });
-      closeDialog(ve);
-      return;
-    default:
-      throw new Error(`unknown save outcome ${JSON.stringify(outcome)}`);
+  const sectionIds = getSubtreeIds({ sections: ve.draft.sections, id });
+  const wasFocused = Boolean(ve.sectionStops[id]?.remove.is_focused()) || ve.confirm !== null;
+  edit({ view, change: (draft) => deleteSection({ draft, id }), cx });
+  clearSectionTeams({ viewId: ve.draft.id, sectionIds });
+  for (const sid of sectionIds) {
+    for (const key of Object.keys(ve.inputs)) if (key === `sec:${sid}` || key.startsWith(`rule:${sid}:`)) delete ve.inputs[key];
+    delete ve.sectionStops[sid];
   }
+  ve.confirm = null;
+  if (wasFocused) ve.stops?.add.focus();
 };
 
-/** @param {{ view: any }} params */
-const handleDelete = ({ view }) => {
+// ⌥↑ / ⌥↓: the focused section one place up or down among its siblings.
+/** @param {{ view: any, step: -1 | 1, cx: any }} params */
+const handleMove = ({ view, step, cx }) => {
   const ve = stateOf(view);
-  if (!ve) return;
-  closeDialog(ve);
-  deleteViewWithUndo(ve.draft.id);
+  const id = ve ? focusedSectionId(ve) : null;
+  if (!id) return;
+  edit({ view, change: (draft) => moveSection({ draft, id, step }), cx });
 };
 
-/** @param {{ view: any, cx: any }} params */
-const handleAddSection = ({ view, cx }) => {
-  const id = newId("s");
-  edit({ view, change: (draft) => addSection({ draft, id }), cx });
-  makeSectionInput({ view, id });
-  stateOf(view)?.inputs[`sec:${id}`]?.focus();
-};
-
-/** @param {{ view: any, id: string, dir: 1 | -1, cx: any }} params */
-const handleIndent = ({ view, id, dir, cx }) => {
+// ⌘] / ⌘[: the focused section into the sibling above it, or out a level.
+/** @param {{ view: any, dir: 1 | -1, cx: any }} params */
+const handleIndent = ({ view, dir, cx }) => {
   const ve = stateOf(view);
-  if (!ve) return;
+  const id = ve ? focusedSectionId(ve) : null;
+  if (!ve || !id) return;
   const outcome = indentSection({ draft: ve.draft, id, dir });
   switch (outcome.status) {
     case "moved":
-      ve.draft = outcome.draft;
+      edit({ view, change: () => outcome.draft, cx });
       break;
     case "tooDeep":
       showToast({ text: outcome.toast });
@@ -233,27 +312,165 @@ const handleIndent = ({ view, id, dir, cx }) => {
     default:
       throw new Error(`unknown indent outcome ${JSON.stringify(outcome)}`);
   }
-  ve.inputs[`sec:${id}`]?.focus();
+  // At the deepest level its add subsection button goes: the keyboard moves to its delete.
+  const stops = ve.sectionStops[id];
+  if (stops?.addChild.is_focused() && !canAddSubsection({ sections: ve.draft.sections, id })) stops.remove.focus();
   cx.notify();
 };
 
-/** @param {{ view: any, sectionId: string, index: number, cx: any }} params */
-const handleRemoveRule = ({ view, sectionId, index, cx }) => {
-  edit({ view, change: (draft) => removeDraftRule({ draft, id: sectionId, index }), cx });
-  remakeRuleInputs({ view, sectionId });
+// ── Asking first ──
+
+/** @param {{ view: any, cx: any }} params */
+const handleDeleteView = ({ view, cx }) => {
+  const ve = stateOf(view);
+  if (!ve) return;
+  ve.confirm = { kind: "view" };
+  ve.stops?.cancel.focus();
+  cx.notify();
 };
+
+/** @param {{ view: any, cx: any }} params */
+const handleCancelConfirm = ({ view, cx }) => {
+  const ve = stateOf(view);
+  if (!ve) return;
+  const asked = ve.confirm;
+  ve.confirm = null;
+  const back = asked?.kind === "section" ? ve.sectionStops[asked.id]?.remove : ve.stops?.deleteView;
+  back?.focus();
+  cx.notify();
+};
+
+/** @param {{ view: any, cx: any }} params */
+const handleConfirm = ({ view, cx }) => {
+  const ve = stateOf(view);
+  const asked = ve?.confirm ?? null;
+  if (!ve || !asked) return;
+  if (asked.kind === "section") {
+    deleteSectionNow({ view, id: asked.id, cx });
+    return;
+  }
+  ve.isNew = false;
+  deleteView(ve.draft.id);
+  closeDialog(ve);
+};
+
+// ── Escape and Tab ──
 
 /** @param {{ view: any, cx: any }} params */
 const handleEscape = ({ view, cx }) => {
   const ve = stateOf(view);
   if (!ve) return;
-  if (ve.picker || ve.restOpen) {
-    ve.picker = null;
-    ve.restOpen = false;
+  if (ve.drag) {
+    // A drag drops back where it started.
+    ve.drag = null;
     cx.notify();
     return;
   }
+  if (ve.picker || ve.restOpen || ve.colorOpen) {
+    ve.picker = null;
+    ve.restOpen = false;
+    ve.colorOpen = null;
+    cx.notify();
+    return;
+  }
+  if (ve.confirm) {
+    handleCancelConfirm({ view, cx });
+    return;
+  }
   closeDialog(ve);
+};
+
+/** @param {{ index: number, isBack: boolean, count: number }} params */
+const getTabStep = ({ index, isBack, count }) => {
+  if (index < 0) return isBack ? count - 1 : 0;
+  return (index + (isBack ? -1 : 1) + count) % count;
+};
+
+// The Tab order: the name, each section's color, name, its name rules, Add a rule, add subsection
+// and delete (as the outline shows them), Add section, Teams in no section, Done, Delete view (last,
+// so ↵ right after Add section never lands on it). While the footer asks: Cancel and Delete.
+/** @param {{ view: any, isBack: boolean, cx: any }} params */
+const handleTab = ({ view, isBack, cx }) => {
+  const ve = stateOf(view);
+  if (!ve?.stops) return;
+  /** @param {FocusHandle} h */
+  const of = (h) => ({ focus: () => h.focus(), isFocused: () => h.is_focused() });
+  /** @param {string} key */
+  const ofInput = (key) => ({ focus: () => ve.inputs[key]?.focus(), isFocused: () => ve.focusKey === key });
+  const stops = ve.stops;
+  const list = ve.confirm ? [of(stops.cancel), of(stops.confirm)] : [
+    ofInput("name"),
+    ...getSectionOrder(ve.draft).flatMap(({ section: s }) => {
+      const h = ve.sectionStops[s.id];
+      if (!h) return [];
+      const ruleKeys = (s.rules ?? []).map((r, i) => (r.field === "name" ? `rule:${s.id}:${i}` : null)).filter((k) => k !== null && ve.inputs[k]);
+      const canAdd = canAddSubsection({ sections: ve.draft.sections, id: s.id });
+      return [of(h.color), ofInput(`sec:${s.id}`), ...ruleKeys.map((k) => ofInput(/** @type {string} */ (k))), of(h.rule), ...(canAdd ? [of(h.addChild)] : []), of(h.remove)];
+    }),
+    of(stops.add), of(stops.rest), of(stops.done), of(stops.deleteView),
+  ];
+  list[getTabStep({ index: list.findIndex((x) => x.isFocused()), isBack, count: list.length })]?.focus();
+  cx.notify();
+};
+
+// An element in the Tab order: ↵ or Space presses it. No handle (under check): as it is.
+/**
+ * @template T
+ * @param {T} el @param {{ handle: FocusHandle | null | undefined, onPress: (cx: any) => void }} params
+ * @returns {T}
+ */
+const tabStop = (el, { handle, onPress }) => {
+  if (!handle) return el;
+  return /** @type {any} */ (el).track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+    if (e.key !== "enter" && e.key !== "space") return;
+    cx.stop_propagation();
+    onPress(cx);
+    cx.notify();
+  });
+};
+
+/** @param {FocusHandle | null | undefined} handle */
+const isOn = (handle) => Boolean(handle?.is_focused());
+
+// ── Dragging a grip ──
+
+/** @param {{ ui: Ui, ve: VeState, outline: { section: ViewSection, depth: number }[] }} params */
+const getDrop = ({ ui, ve, outline }) => {
+  const drag = ve.drag;
+  const from = drag ? outline.findIndex((l) => l.section.id === drag.id) : -1;
+  if (!drag?.isMoving || from < 0) return null;
+  const heights = outline.map((l) => ve.heights[l.section.id] ?? 0);
+  return getSectionTreeDrop({ outline, heights, gap: ui.tokens.space.s2, from, dy: drag.dy, dx: drag.dx, indent: NEST_PX });
+};
+
+/** @param {{ view: any, e: any, cx: any }} params */
+const handleDragMove = ({ view, e, cx }) => {
+  const drag = stateOf(view)?.drag;
+  if (!drag) return;
+  const ve = /** @type {VeState} */ (stateOf(view));
+  if (e.pressed_button !== "left") {
+    ve.drag = null;
+    cx.notify();
+    return;
+  }
+  const z = zoomOf();
+  drag.dx = (e.position.x - drag.startX) / z;
+  drag.dy = (e.position.y - drag.startY) / z;
+  if (!drag.isMoving && Math.abs(drag.dx) < DRAG_THRESHOLD && Math.abs(drag.dy) < DRAG_THRESHOLD) return;
+  drag.isMoving = true;
+  cx.notify();
+};
+
+// The grip let go: the section (with its subsections) moves where its drop line showed.
+/** @param {{ view: any, ui: Ui, cx: any }} params */
+const handleDragEnd = ({ view, ui, cx }) => {
+  const ve = stateOf(view);
+  if (!ve?.drag) return;
+  const drop = getDrop({ ui, ve, outline: getSectionOrder(ve.draft) });
+  const id = ve.drag.id;
+  ve.drag = null;
+  if (drop?.isMoved) edit({ view, change: (draft) => nestSection({ draft, id, parentId: drop.parentId, to: drop.to }), cx });
+  cx.notify();
 };
 
 // ── The rule picker (desk.js rulePicker with onName, in the dialog) ──
@@ -283,6 +500,12 @@ const openPicker = ({ view, sectionId, cx }) => {
   ve.picker = ve.picker?.sectionId === sectionId ? null : { sectionId, field: null, index: 0 };
   if (ve.picker) ve.picker.index = getPickable(ve)[0] ?? 0;
   cx.notify();
+};
+
+/** @param {{ view: any, sectionId: string, index: number, cx: any }} params */
+const handleRemoveRule = ({ view, sectionId, index, cx }) => {
+  edit({ view, change: (draft) => removeDraftRule({ draft, id: sectionId, index }), cx });
+  remakeRuleInputs({ view, sectionId });
 };
 
 /** @param {{ view: any, entry: any, cx: any }} params */
@@ -423,43 +646,111 @@ const ruleChip = ({ view, ui, sectionId, rule, index }) => {
     .child(close);
 };
 
-// One section line (desk.css .ve-sec) and its rules (.ve-rules).
-/** @param {{ view: any, ui: Ui, section: import("../model/rules.js").ViewSection, depth: number }} params */
-const sectionLine = ({ view, ui, section, depth }) => {
+// The swatches under a section whose color button was pressed: a ring on its color.
+/** @param {{ view: any, ui: Ui, section: ViewSection, depth: number }} params */
+const swatches = ({ view, ui, section, depth }) => {
+  const { tokens, c } = ui;
+  return h_flex().id(`ve-swatches-${section.id}`).w_full().gap(tokens.space.s2).items_center().pl(depth * NEST_PX + GRIP_W + tokens.space.s2)
+    .children(SECTION_COLORS.map((color) => {
+      const id = `ve-swatch-${section.id}-${color}`;
+      const hue = getSpaceColors({ hue: color, appearance: tokens.appearance }).color;
+      return trackHover(div().id(id).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
+        .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHovered({ ui, id }), color: c.hover, radius: tokens.radius.sm }))
+        .child(ringLayer({ id: `${id}-ring`, ui, isOn: color === section.color, radius: tokens.radius.sm }))
+        .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center().child(dot({ color: hue, size: SECTION_DOT })))
+        .accessibility_label(VIEW_COPY.colorLabel(color))
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+          const ve = stateOf(view);
+          if (ve) ve.colorOpen = null;
+          edit({ view, change: (draft) => setSectionColor({ draft, id: section.id, color }), cx });
+        }), { ui, id });
+    }));
+};
+
+/**
+ * One section block (desk.css .ve-sec and .ve-rules): grip (drag to move with its subsections,
+ * sideways to nest), color (a click shows the swatches, ← → step), name, Add a rule, add subsection
+ * (while there is room), delete; its rule chips and swatches under it. drop: where a drag lands, for
+ * the line above or below this block at the landing depth.
+ * @param {{ view: any, ui: Ui, section: ViewSection, depth: number, index: number, count: number,
+ *   drop: { slot: number, depth: number, isMoved: boolean } | null, dragged: Set<string> }} params
+ */
+const sectionBlock = ({ view, ui, section, depth, index, count, drop, dragged }) => {
   const { tokens, c } = ui;
   const ve = stateOf(view);
   const id = section.id;
+  const stops = ve?.sectionStops[id] ?? null;
   const hue = getSpaceColors({ hue: section.color, appearance: tokens.appearance }).color;
   const colorId = `ve-color-${id}`;
   const isPicker = ve?.picker?.sectionId === id;
-  const funnel = iconButton({ id: `ve-rule-add-${id}`, ui, iconName: "filter", size: "sm", isPressed: isPicker, tooltip: VIEW_COPY.ruleAddTip, onClick: (cx) => openPicker({ view, sectionId: id, cx }) })
-    .accessibility_label(VIEW_COPY.ruleAddLabel);
+  const canAdd = canAddSubsection({ sections: ve?.draft.sections ?? [], id });
+  const isGrabbed = Boolean(ve?.drag?.isMoving && ve.drag.id === id);
+  /** @param {any} cx */
+  const toggleColors = (cx) => {
+    if (!ve) return;
+    ve.colorOpen = ve.colorOpen === id ? null : id;
+    cx.notify();
+  };
+  const grip = div().id(`ve-grip-${id}`).flex_none().w(GRIP_W).h(tokens.size.ctlHSm).flex().items_center().justify_center()
+    .text_size(tokens.type.sm).text_color(isGrabbed ? c.action : c.textSubtle).cursor_grab().tooltip(VIEW_COPY.gripTip)
+    .on_mouse_down("left", (/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (!ve) return;
+      ve.drag = { id, startX: e.position.x, startY: e.position.y, dx: 0, dy: 0, isMoving: false };
+      cx.stop_propagation();
+    })
+    .child(GRIP);
+  const color = tabStop(trackHover(div().id(colorId).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
+    .child(hoverLayer({ id: `${colorId}-hover`, ui, isOn: isHovered({ ui, id: colorId }), color: c.hover, radius: tokens.radius.sm }))
+    .child(ringLayer({ id: `${colorId}-ring`, ui, isOn: isOn(stops?.color), radius: tokens.radius.sm }))
+    .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center().child(dot({ color: hue, size: SECTION_DOT })))
+    .tooltip(VIEW_COPY.colorTip).accessibility_label(VIEW_COPY.colorLabel(section.color))
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => toggleColors(cx)), { ui, id: colorId }), { handle: stops?.color, onPress: toggleColors })
+    .on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (e.key !== "left" && e.key !== "right") return;
+      cx.stop_propagation();
+      edit({ view, change: (draft) => setSectionColor({ draft, id, color: getSectionColorStep({ color: section.color, step: e.key === "left" ? -1 : 1 }) }), cx });
+    });
+  const funnel = tabStop(iconButton({
+    id: `ve-rule-add-${id}`, ui, iconName: "filter", size: "sm", isPressed: isPicker, isFocused: isOn(stops?.rule), tooltip: VIEW_COPY.ruleAddTip,
+    ariaLabel: VIEW_COPY.ruleAddLabel, onClick: (cx) => openPicker({ view, sectionId: id, cx }),
+  }), { handle: stops?.rule, onPress: (cx) => openPicker({ view, sectionId: id, cx }) });
   const picker = Popup.new(`ve-picker-${id}`, funnel).anchor("top_right")
     .when(isPicker && Boolean(ve), (/** @type {any} */ el) => el.content(pop(menuPanel({
       view, ui, id: `ve-picker-menu-${id}`, width: MENU_W, entries: getPickerItems(/** @type {VeState} */ (ve)), lit: ve?.picker?.index ?? -1,
       onPick: (entry, cx) => pickRule({ view, entry, cx }),
     }).key_context(MENU_CONTEXT), { isIn: true, motion: ui.motion })));
+  const addChild = canAdd
+    ? tabStop(iconButton({
+      id: `ve-add-child-${id}`, ui, iconName: "plus", size: "sm", isFocused: isOn(stops?.addChild), tooltip: VIEW_COPY.addSubsection, ariaLabel: VIEW_COPY.addSubsection,
+      onClick: (cx) => handleAddSection({ view, cx, parentId: id }),
+    }), { handle: stops?.addChild, onPress: (cx) => handleAddSection({ view, cx, parentId: id }) })
+    // Room for the missing button, so the deletes line up.
+    : div().flex_none().size(tokens.size.ctlHSm);
+  const remove = tabStop(iconButton({
+    id: `ve-del-${id}`, ui, iconName: "trash", size: "sm", isFocused: isOn(stops?.remove), tooltip: VIEW_COPY.deleteSection, ariaLabel: VIEW_COPY.deleteSection,
+    onClick: (cx) => handleDeleteSection({ view, id, cx }),
+  }), { handle: stops?.remove, onPress: (cx) => handleDeleteSection({ view, id, cx }) });
   const line = h_flex().id(`ve-sec-${id}`).w_full().items_center().gap(tokens.space.s2).pl(depth * NEST_PX)
-    .key_context(SECTION_CONTEXT)
-    .on_action("ve-indent", (/** @type {any} */ _e, /** @type {any} */ cx) => handleIndent({ view, id, dir: 1, cx }))
-    .on_action("ve-outdent", (/** @type {any} */ _e, /** @type {any} */ cx) => handleIndent({ view, id, dir: -1, cx }))
-    .child(trackHover(div().id(colorId).relative().flex_none().size(tokens.size.ctlHSm).rounded(tokens.radius.sm).cursor_pointer()
-      .child(hoverLayer({ id: `${colorId}-hover`, ui, isOn: isHovered({ ui, id: colorId }), color: c.hover, radius: tokens.radius.sm }))
-      .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center().child(dot({ color: hue, size: SECTION_DOT })))
-      .tooltip(VIEW_COPY.colorTip).accessibility_label(VIEW_COPY.colorLabel(section.color))
-      .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => edit({ view, change: (draft) => cycleSectionColor({ draft, id }), cx })), { ui, id: colorId }))
+    .child(grip).child(color)
     .child(textField({ view, ui, key: `sec:${id}`, id: `ve-name-${id}`, fallback: section.name }))
-    .child(picker)
-    .child(iconButton({ id: `ve-indent-${id}`, ui, iconName: "indent", size: "sm", tooltip: VIEW_COPY.indentTip, onClick: (cx) => handleIndent({ view, id, dir: 1, cx }) })
-      .accessibility_label(VIEW_COPY.indentLabel))
-    .child(iconButton({ id: `ve-outdent-${id}`, ui, iconName: "outdent", size: "sm", tooltip: VIEW_COPY.outdentTip, onClick: (cx) => handleIndent({ view, id, dir: -1, cx }) })
-      .accessibility_label(VIEW_COPY.outdentLabel))
-    .child(iconButton({ id: `ve-del-${id}`, ui, iconName: "trash", size: "sm", tooltip: VIEW_COPY.deleteSection, onClick: (cx) => edit({ view, change: (draft) => deleteSection({ draft, id }), cx }) })
-      .accessibility_label(VIEW_COPY.deleteSection));
+    .child(picker).child(addChild).child(remove);
   const rules = section.rules ?? [];
-  if (rules.length === 0) return [line];
-  return [line, h_flex().id(`ve-rules-${id}`).w_full().flex_wrap().gap(tokens.space.s2).mb(tokens.space.s2).pl(depth * NEST_PX + RULES_PX)
-    .children(rules.map((rule, index) => ruleChip({ view, ui, sectionId: id, rule, index })))];
+  const isMoved = Boolean(drop?.isMoved);
+  // The drop line starts at the depth the section would land at.
+  const dropLine = (/** @type {"top" | "bottom"} */ edge) => div().absolute().left((drop?.depth ?? depth) * NEST_PX).right(0).h(DROP_LINE_H).rounded(1).bg(c.focus)
+    .when(edge === "top", (/** @type {any} */ el) => el.top(-(tokens.space.s2 + DROP_LINE_H) / 2))
+    .when(edge === "bottom", (/** @type {any} */ el) => el.bottom(-(tokens.space.s2 + DROP_LINE_H) / 2));
+  return v_flex().id(`ve-block-${id}`).relative().w_full().gap(tokens.space.s2)
+    .on_size_change((/** @type {any} */ size) => {
+      if (ve) ve.heights[id] = size.height / zoomOf();
+    })
+    .when(dragged.has(id), (/** @type {any} */ el) => el.opacity(0.4))
+    .child(line)
+    .when(rules.length > 0, (/** @type {any} */ el) => el.child(h_flex().id(`ve-rules-${id}`).w_full().flex_wrap().gap(tokens.space.s2).pl(depth * NEST_PX + GRIP_W + RULES_PX)
+      .children(rules.map((rule, i) => ruleChip({ view, ui, sectionId: id, rule, index: i })))))
+    .when(ve?.colorOpen === id, (/** @type {any} */ el) => el.child(swatches({ view, ui, section, depth })))
+    .when(isMoved && drop?.slot === index, (/** @type {any} */ el) => el.child(dropLine("top")))
+    .when(isMoved && drop?.slot === count && index === count - 1, (/** @type {any} */ el) => el.child(dropLine("bottom")));
 };
 
 // Teams in no section: a select of Show in Unsorted and Hide (desk.css .ve-rest).
@@ -469,17 +760,18 @@ const restRow = ({ view, ui }) => {
   const ve = stateOf(view);
   const options = [{ value: /** @type {const} */ ("show"), label: VIEW_COPY.restShow }, { value: /** @type {const} */ ("hide"), label: VIEW_COPY.restHide }];
   const value = ve?.draft.rest ?? "show";
-  const trigger = field({
-    id: "ve-rest", ui, isFocused: Boolean(ve?.restOpen),
-    onClick: (cx) => {
-      if (!ve) return;
-      ve.picker = null;
-      ve.restOpen = !ve.restOpen;
-      ve.restIndex = Math.max(0, options.findIndex((o) => o.value === value));
-      cx.notify();
-    },
+  /** @param {any} cx */
+  const toggle = (cx) => {
+    if (!ve) return;
+    ve.picker = null;
+    ve.restOpen = !ve.restOpen;
+    ve.restIndex = Math.max(0, options.findIndex((o) => o.value === value));
+    cx.notify();
+  };
+  const trigger = tabStop(field({
+    id: "ve-rest", ui, isFocused: Boolean(ve?.restOpen) || isOn(ve?.stops?.rest), onClick: toggle,
     children: [div().whitespace_nowrap().child(options.find((o) => o.value === value)?.label ?? ""), icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted })],
-  });
+  }), { handle: ve?.stops?.rest, onPress: toggle });
   const entries = options.map((o) => ({ kind: "item", key: o.value, label: o.label, icon: o.value === value ? "check" : "", isChecked: o.value === value, action: { kind: "rest", rest: o.value } }));
   const select = Popup.new("ve-rest-popup", trigger).anchor("top_right")
     .when(Boolean(ve?.restOpen), (/** @type {any} */ el) => el.content(pop(menuPanel({
@@ -495,41 +787,83 @@ const restRow = ({ view, ui }) => {
     .child(select);
 };
 
+// The footer while Delete view or a section with subsections asks: the question, Cancel, Delete.
+/** @param {{ view: any, ui: Ui, ve: VeState }} params */
+const question = ({ view, ui, ve }) => {
+  const { tokens, c } = ui;
+  const asked = ve.confirm;
+  const viewId = ve.draft.id;
+  let text = "";
+  if (asked?.kind === "section") {
+    const sectionIds = getSubtreeIds({ sections: ve.draft.sections, id: asked.id });
+    text = getDeleteSectionPrompt({ subsectionCount: sectionIds.length - 1, teamCount: readFiledRoots({ viewId, sectionIds }).length });
+  } else {
+    text = getDeleteViewPrompt({ teamCount: readFiledRoots({ viewId, sectionIds: null }).length });
+  }
+  return [
+    div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.text).child(text),
+    tabStop(button({ id: "ve-cancel", ui, label: VIEW_COPY.cancel, variant: "ghost", isFocused: isOn(ve.stops?.cancel), onClick: (cx) => handleCancelConfirm({ view, cx }) }),
+      { handle: ve.stops?.cancel, onPress: (cx) => handleCancelConfirm({ view, cx }) }),
+    tabStop(button({ id: "ve-confirm", ui, label: VIEW_COPY.confirmDelete, variant: "primary", isFocused: isOn(ve.stops?.confirm), onClick: (cx) => handleConfirm({ view, cx }) }).bg(c.blocked),
+      { handle: ve.stops?.confirm, onPress: (cx) => handleConfirm({ view, cx }) }),
+  ];
+};
+
 /** @param {{ view: any, ui: Ui, ve: VeState }} params */
 const panel = ({ view, ui, ve }) => {
   const { tokens, c } = ui;
   const draft = ve.draft;
-  const order = getSectionOrder(draft);
+  const outline = getSectionOrder(draft);
+  const drop = getDrop({ ui, ve, outline });
+  const dragged = new Set(ve.drag?.isMoving ? getSubtreeIds({ sections: draft.sections, id: ve.drag.id }) : []);
+  // Its sections went another way meanwhile: no more to ask.
+  if (ve.confirm?.kind === "section" && !draft.sections.some((s) => s.id === /** @type {any} */ (ve.confirm).id)) ve.confirm = null;
   const head = h_flex().id("ve-head").flex_none().h(tokens.size.headH).w_full().items_center().gap(tokens.space.s4).pl(tokens.space.s6).pr(tokens.space.s5)
     .border_b(1).border_color(c.hairline)
-    .child(div().flex_none().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(draft.isNew ? VIEW_COPY.newTitle : VIEW_COPY.editTitle))
+    .child(div().flex_none().text_size(tokens.type.base).font_weight(600).text_color(c.text).whitespace_nowrap().child(VIEW_COPY.editTitle))
     .child(div().flex_1().min_w(0).truncate().text_size(tokens.type.sm).text_color(c.textMuted).child(VIEW_COPY.sub))
-    .child(iconButton({ id: "ve-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: () => closeDialog(ve) }).accessibility_label("Close"));
+    .child(iconButton({ id: "ve-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", ariaLabel: "Close", onClick: () => closeDialog(ve) }));
+  const addSectionButton = tabStop(button({ id: "ve-add", ui, label: VIEW_COPY.addSection, iconName: "plus", isFocused: isOn(ve.stops?.add), onClick: (cx) => handleAddSection({ view, cx }) }),
+    { handle: ve.stops?.add, onPress: (cx) => handleAddSection({ view, cx }) });
   const body = v_flex().id("ve-body").w_full().p(tokens.space.s6).gap(tokens.space.s5)
     .child(v_flex().w_full().child(label({ ui, text: VIEW_COPY.name })).child(h_flex().w_full().child(textField({ view, ui, key: "name", id: "ve-name", fallback: draft.name }))))
-    .child(v_flex().w_full().child(label({ ui, text: VIEW_COPY.sections }))
+    .child(v_flex().w_full()
+      .child(h_flex().w_full().justify_between().child(label({ ui, text: VIEW_COPY.sections })).child(label({ ui, text: VIEW_COPY.sectionsHint })))
       .child(v_flex().id("ve-secs").w_full().max_h(SECTIONS_MAX_H).overflow_y_scroll().gap(tokens.space.s2)
-        .children(order.flatMap(({ section, depth }) => sectionLine({ view, ui, section, depth })))))
-    .child(h_flex().child(button({ id: "ve-add", ui, label: VIEW_COPY.addSection, iconName: "plus", onClick: (cx) => handleAddSection({ view, cx }) })))
+        .children(outline.map(({ section, depth }, index) => sectionBlock({ view, ui, section, depth, index, count: outline.length, drop, dragged })))))
+    .child(h_flex().child(addSectionButton))
     .child(restRow({ view, ui }))
     .child(div().w_full().text_size(tokens.type.xs).line_height(1.5).text_color(c.textMuted).child(VIEW_COPY.note));
   const foot = h_flex().id("ve-foot").flex_none().w_full().items_center().gap(tokens.space.s3).pl(tokens.space.s6).pr(tokens.space.s5).py(tokens.space.s4)
     .border_t(1).border_color(c.hairline)
-    .when(!draft.isNew, (/** @type {any} */ el) => el.child(button({ id: "ve-delete", ui, label: VIEW_COPY.deleteView, variant: "ghost", onClick: () => handleDelete({ view }) })))
-    .child(div().flex_1())
-    .child(button({ id: "ve-cancel", ui, label: VIEW_COPY.cancel, variant: "ghost", onClick: () => closeDialog(ve) }))
-    .child(button({ id: "ve-save", ui, label: draft.isNew ? VIEW_COPY.create : VIEW_COPY.save, variant: "primary", onClick: (cx) => handleSave({ view, cx }) }));
+    .children(ve.confirm ? question({ view, ui, ve }) : [
+      tabStop(button({ id: "ve-delete", ui, label: VIEW_COPY.deleteView, variant: "ghost", isFocused: isOn(ve.stops?.deleteView), onClick: (cx) => handleDeleteView({ view, cx }) }),
+        { handle: ve.stops?.deleteView, onPress: (cx) => handleDeleteView({ view, cx }) }),
+      div().flex_1().min_w(0).truncate().text_size(tokens.type.xs).text_color(c.textMuted).child(VIEW_COPY.footHint),
+      tabStop(button({ id: "ve-done", ui, label: VIEW_COPY.done, variant: "primary", isFocused: isOn(ve.stops?.done), onClick: () => closeDialog(ve) }),
+        { handle: ve.stops?.done, onPress: () => closeDialog(ve) }),
+    ]);
   return v_flex().id("ve-panel").relative().w(PANEL_W).max_h(VIEW_EDITOR_BOX.height).bg(c.surface).border(1).border_color(c.border)
     .rounded(tokens.radius.lg).shadow_2xl().text_color(c.text).child(head).child(body).child(foot);
 };
 
 /** @param {{ view: any, ui: Ui }} params */
 export const render = ({ view, ui }) => {
+  if (!checking() && !stateOf(view)) return div();
   const ve = stateOf(view) ?? checkState();
   const isIn = stateOf(view) ? isEntered({ stages: ve.stages, key: STAGE_KEY }) : true;
   return div().id("ve-root").size_full().flex().items_center().justify_center()
     .key_context(DIALOG_CONTEXT)
+    .on_window_mouse_move((/** @type {any} */ e, /** @type {any} */ cx) => handleDragMove({ view, e, cx }))
+    .on_window_mouse_up("left", (/** @type {any} */ _e, /** @type {any} */ cx) => handleDragEnd({ view, ui, cx }))
+    .when(Boolean(ve.drag?.isMoving), (/** @type {any} */ el) => el.cursor_grabbing())
     .on_action("ve-escape", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ view, cx }))
+    .on_action("ve-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, isBack: false, cx }))
+    .on_action("ve-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, isBack: true, cx }))
+    .on_action("ve-up", (/** @type {any} */ _e, /** @type {any} */ cx) => handleMove({ view, step: -1, cx }))
+    .on_action("ve-down", (/** @type {any} */ _e, /** @type {any} */ cx) => handleMove({ view, step: 1, cx }))
+    .on_action("ve-indent", (/** @type {any} */ _e, /** @type {any} */ cx) => handleIndent({ view, dir: 1, cx }))
+    .on_action("ve-outdent", (/** @type {any} */ _e, /** @type {any} */ cx) => handleIndent({ view, dir: -1, cx }))
     .on_action("ve-menu-up", (/** @type {any} */ _e, /** @type {any} */ cx) => stepPicker({ view, step: -1, cx }))
     .on_action("ve-menu-down", (/** @type {any} */ _e, /** @type {any} */ cx) => stepPicker({ view, step: 1, cx }))
     .on_action("ve-menu-pick", (/** @type {any} */ _e, /** @type {any} */ cx) => {

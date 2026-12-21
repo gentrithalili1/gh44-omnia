@@ -15,7 +15,7 @@ import { getTerminalRows } from "../lib/running/running.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
-import { getViewClaims, getRulesText, getView, VIEW_COPY, QUICK_COPY } from "./views.js";
+import { getViewClaims, getRulesText, getView, getViewName, VIEW_COPY, QUICK_COPY } from "./views.js";
 import { withTreeGuides } from "./treeGuides.js";
 
 const SPACE_LABEL = "herdr.space";
@@ -625,7 +625,8 @@ const terminalRows = ({ world, git = {}, terminals = [], ports = {}, fold, tab =
 /** @param {string | undefined} lens @param {import("./views.js").DeskView[]} [views] */
 export const getLensName = (lens, views = []) => {
   if (lens === LENS.status) return SIDEBAR_COPY.byStatus;
-  return getView({ views, id: lens })?.name || SIDEBAR_COPY.bySpace;
+  const view = getView({ views, id: lens });
+  return view ? getViewName(view) : SIDEBAR_COPY.bySpace;
 };
 
 // A custom view's tree (desk.js treeView): its sections nested three deep, each with its color dot,

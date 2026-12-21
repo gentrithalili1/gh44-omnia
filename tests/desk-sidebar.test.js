@@ -96,10 +96,8 @@ test("Spaces open: machines with laptop or server and ssh, tiles with count, ↓
   assert.equal(mini.icon, "server");
   assert.equal(mini.sub, "ssh");
   assert.equal(theme.behind, 3);
-  // Round 8: the square holds the most urgent state under the space: needs you, an error, working, done, idle.
-  assert.equal(theme.mark, "blocked");
-  assert.equal(brain.mark, "needs");
-  assert.equal(mods.mark, "quiet");
+  // Spaces rows carry no state: Agents shows it.
+  for (const r of [theme, brain, mods]) assert.equal("mark" in r, false);
   const omnia = spaces[1];
   assert.equal(omnia.hasTwisty, true);
   assert.equal(omnia.isCurrent, true);
@@ -255,7 +253,7 @@ test("a shell tab makes its terminal row current", () => {
   assert.equal(rows.filter((r) => r.kind === "agent" && (r.isCurrent || r.isOnDesk)).length, 0);
 });
 
-test("a space click opens its tab, else its first team, else New work in it", () => {
+test("a rail tile click opens its tab, else its first team, else New work in it", () => {
   const world = getDeskWorld(getDemoInput({ now: NOW }));
   const tabs = [{ id: "team:t51", kind: "team", root: "t51" }];
   assert.deepEqual(getSpaceTarget({ world, tabs, space: "theme" }), { kind: "tab", id: "team:t51" });
@@ -333,6 +331,8 @@ test("every worktree row has a menu: an open one its space's, matched by folder 
   assert.deepEqual(rows.map((r) => [r.branch, r.menuKey]), [
     ["main", "wtrow:main"], ["omnia-v2", "wtrow:v2"], ["test", getWorktreeMenuKey({ space: "main", folder: "/w/test", isMain: false })],
   ]);
+  // A click opens New work in the row's space, or in its folder when it has none.
+  assert.deepEqual(rows.map((r) => [r.space, r.folder]), [["main", null], ["v2", null], ["main", "/w/test"]]);
 });
 
 test("tooltips and chips use the comp's words", () => {

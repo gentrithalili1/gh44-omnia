@@ -40,7 +40,7 @@ import { readWorld, readInput, isDemo } from "../io/live.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { putOnStage } from "../io/stage.js";
 import { openShellTab } from "../io/tabs.js";
-import { openSpace } from "../io/spaces.js";
+import { startInSpace } from "../io/spaces.js";
 import { openNewWork } from "../io/newWork.js";
 import { showToast } from "../io/toasts.js";
 import { readPorts, PORTS_EVERY_MS } from "../io/ports.js";
@@ -398,7 +398,7 @@ const tileOf = ({ ui, id, hue, state, isBare = false }) => {
   return spaceMark({ id: `${id}-tile`, color, state, size: ui.tokens.size.spaceTile, motion: ui.motion, isBare: isBare || isLogosOn() });
 };
 
-// On Logos, a head's or a space's icon with its state after it; the icon as is in the other styles.
+// On Logos, a head's icon with its state after it; the icon as is in the other styles.
 /** @param {{ ui: Ui, id: string, lead: any, state: string | null }} params */
 const markedLead = ({ ui, id, lead, state }) => (isLogosOn() ? withStateMark({ id, lead, state, tokens: ui.tokens, motion: ui.motion }) : lead);
 
@@ -890,7 +890,7 @@ const leaveTree = ({ ctx }) => {
 };
 
 // What a click or ↵ does to a row (desk.js click handlers). A head folds and keeps the keyboard; an
-// agent opens (a plain click drops the selection first), a space or worktree its space, a terminal
+// agent opens (a plain click drops the selection first), a space or worktree New work in it, a terminal
 // its shell tab, a closed row reopens: those give the keyboard to the stage.
 /** @param {{ ctx: Ctx, r: SidebarRow, cx: any }} params */
 const activateRow = ({ ctx, r, cx }) => {
@@ -908,9 +908,12 @@ const activateRow = ({ ctx, r, cx }) => {
       setRest({ viewId: r.viewId, rest: "show" });
       return;
     case "space":
+      leaveTree({ ctx });
+      startInSpace({ space: r.space });
+      return;
     case "worktree":
       leaveTree({ ctx });
-      openSpace({ space: r.space });
+      startInSpace({ space: r.space, folder: r.folder });
       return;
     case "agent":
       leaveTree({ ctx });
@@ -1229,7 +1232,7 @@ const drawRow = ({ ctx, r }) => {
     case "space":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, isCurrent: r.isCurrent, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark }), state: r.mark }),
+        lead: tileOf({ ui, id: r.key, hue: r.hue, state: null, isBare: true }),
         name: h_flex().min_w(0).items_center().gap(tokens.space.s3)
           .child(div().min_w(0).truncate().text_size(tokens.type.base).text_color(c.text).child(r.name))
           .when(r.count > 0, (el) => el.child(badge({ ui, n: r.count, color: subtleOn({ ui, id: r.key, isActive: r.isCurrent }) }))),

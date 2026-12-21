@@ -116,13 +116,13 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "section", key: string, depth: 0, title: string, sub: string | null, foldKey: string, isOpen: boolean, isFirst: boolean, hasViewMenu: boolean }} SectionRow
  * @typedef {{ kind: "machine", key: string, depth: 0, machine: string, name: string, icon: "laptop" | "server", sub: string | null, isOnline: boolean, foldKey: string, isOpen: boolean,
  *   menuKey: string }} MachineRow
- * mark: the most urgent state under a space, drawn in its square (getTeamState); null without agents.
- * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number, mark: string | null,
+ * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
- * @typedef {{ kind: "worktree", key: string, depth: number, space: string, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
+ * folder: the checkout's folder when it is not open as a space (space is then its checkout's); else null.
+ * @typedef {{ kind: "worktree", key: string, depth: number, space: string, folder: string | null, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
  *   menuKey: string | null }} WorktreeRow
  * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
- * mark: a space group's square, as a space row's; urgent: a folded worktree's ring at the row's end;
+ * mark: the most urgent state under a space group, drawn in its square; urgent: a folded worktree's ring at the row's end;
  * isBare: folded with every agent idle, its square without a ring.
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
  *   isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
@@ -233,7 +233,7 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
  */
 
 // Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
-// count, ↓behind and the most urgent state in its square; a space with more than one checkout lists them on tree lines.
+// count and ↓behind (its agents' states show in Agents only); a space with more than one checkout lists them on tree lines.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
 const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, offline = [] }) => {
   const deskRoot = getDeskRoot({ world, tab });
@@ -250,7 +250,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       foldKey, isOpen: !fold[foldKey],
     }];
     if (fold[foldKey]) return rows;
-    // Round 5: a worktree's space is its checkout's worktree row (a click opens that space), not a row of its own.
+    // Round 5: a worktree's space is its checkout's worktree row (a click opens New work in it), not a row of its own.
     const parents = getSpaceParents({ spaces: world.spaces, git });
     for (const sp of world.spaces.filter((s) => s.machine === machine && !parents[s.id])) {
       const kids = world.spaces.filter((w) => parents[w.id] === sp.id);
@@ -266,7 +266,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       const wtKey = FOLD.worktrees(sp.id);
       rows.push({
         kind: "space", key: `sp-${sp.id}`, depth: 1, space: sp.id, name: sp.name, hue: sp.hue, count: all.length,
-        behind: git[sp.id]?.behind ?? 0, mark: getTeamState({ members: all }),
+        behind: git[sp.id]?.behind ?? 0,
         isCurrent: deskSpace === sp.id, hasTwisty: hasTree, foldKey: hasTree ? wtKey : null, isOpen: hasTree && !fold[wtKey],
         tooltip: [sp.name, sp.branch, getCountsLine({ members: all })].filter(Boolean).join(" · "), menuKey: getSpaceMenuKey({ space: sp.id, kids: kids.map((k) => k.id) }),
       });
@@ -277,7 +277,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
         // that space's menu without New worktree… and Open worktree…; one not open yet, a menu on its folder.
         const open = kid ?? (w.isCurrent || (w.isMain && !git[sp.id]?.isLinked) ? sp.id : null);
         rows.push({
-          kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, branch: w.branch, isCurrent: w.isCurrent,
+          kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, folder: open ? null : w.path ?? null, branch: w.branch, isCurrent: w.isCurrent,
           isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
           menuKey: open ? `wtrow:${open}` : w.path ? getWorktreeMenuKey({ space: sp.id, folder: w.path, isMain: w.isMain === true }) : null,
         });
@@ -947,7 +947,7 @@ export const withSharedFolders = (input) => {
   };
 };
 
-// Where a click on a space row goes (desk.js openSpace): its open tab, else its first team, else
+// Where a click on a rail tile goes (desk.js openSpace): its open tab, else its first team, else
 // New work in that space.
 /**
  * @param {{ world: import("./world.js").DeskWorld, tabs: { id: string, kind: string, root?: string | null }[], space: string }} params

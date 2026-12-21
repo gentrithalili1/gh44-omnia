@@ -784,7 +784,7 @@ const readSpaceMachine = (space) => readWorld().spaces.find((s) => s.id === spac
 // New agent… on a worktree without a space: New work with that checkout picked. New work picks no
 // checkout on another machine, so there Claude starts in the worktree right away, in a new space.
 /** @param {{ space: string, folder: string }} params */
-const startInWorktree = ({ space, folder }) => {
+export const startInWorktree = ({ space, folder }) => {
   const machine = readSpaceMachine(space);
   if (machine === LOCAL_MACHINE) openNewWork({ space, checkout: toWorktreeValue(folder) });
   else if (!isDemo()) run("space.new", { folder, machine, argv: ["claude"], focus: true });

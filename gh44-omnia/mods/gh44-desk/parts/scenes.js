@@ -17,6 +17,7 @@ import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
 import { DOCK_SCENES } from "./dockScenes.js";
 import { closeOverlay } from "herdr";
 import { readStore } from "../io/shared.js";
+import { openPeek, closePeek } from "../io/railPeek.js";
 
 /** @typedef {{ run: (name: string, args?: Record<string, unknown>) => unknown, writeStore: (p: { name: string, value: unknown }) => void }} SceneTools */
 
@@ -33,6 +34,7 @@ const SCENE_RESETS = [
 
 /** @param {{ writeStore: SceneTools["writeStore"] }} params */
 export const resetScene = ({ writeStore }) => {
+  closePeek();
   for (const name of SCENE_OVERLAYS) {
     const open = readStore(name);
     if (open) closeOverlay(String(open));
@@ -120,8 +122,8 @@ const sidebarMerged = (tools) => {
   tools.writeStore({ name: "side", value: "merged" });
 };
 
-// Slice 2.4: the sidebar collapsed to the rail (⌘B): Expand, New work, Search, then a tile per
-// space with its urgent state, Omnia redesign's space current. The comp's three tabs and dots.
+// The sidebar collapsed to the rail (⌘B): Expand, New work, Search, the view button, then a cell per
+// group of the view, the shown team's current. The comp's three tabs and dots.
 /** @param {SceneTools} tools */
 const rail = (tools) => {
   sidebarSections(tools);
@@ -129,6 +131,20 @@ const rail = (tools) => {
   tools.writeStore({ name: "collapsed", value: true });
   tools.run("layout.select", { stack: "side", child: "rail" });
   tools.run("layout.resize", { id: "side", px: SIDE_PX.rail });
+};
+
+// The rail on another view.
+/** @param {string} lens @returns {(tools: SceneTools) => void} */
+const railOn = (lens) => (tools) => {
+  rail(tools);
+  tools.writeStore({ name: "lens", value: lens });
+};
+
+// A cell's peek, kept open with no pointer on it. top: about where its cell is.
+/** @param {{ lens: string, key: string, top: number }} params @returns {(tools: SceneTools) => void} */
+const railPeek = ({ lens, key, top }) => (tools) => {
+  railOn(lens)(tools);
+  openPeek({ key, cellTop: top, viewportH: 900, zoom: 1, isHeld: true });
 };
 
 // Slice 3.1: Omnia redesign's team on the Stage layout, the lead on the stage, its four children
@@ -182,6 +198,13 @@ export const SCENES = {
   "sidebar-merged-light": sidebarMerged,
   rail,
   "rail-light": rail,
+  "rail-status": railOn("status"),
+  "rail-lead": railOn("lead"),
+  "rail-view": railOn("week"),
+  "rail-peek": railPeek({ lens: "spaces", key: "space:omnia", top: 200 }),
+  "rail-peek-light": railPeek({ lens: "spaces", key: "space:omnia", top: 200 }),
+  "rail-peek-status": railPeek({ lens: "status", key: "status:needs", top: 200 }),
+  "rail-peek-lead": railPeek({ lens: "lead", key: "lead:t41", top: 200 }),
   ...NEW_WORK_SCENES,
   ...SETTINGS_SCENES,
   ...CANVAS_SCENES,

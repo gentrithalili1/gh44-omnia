@@ -110,6 +110,8 @@ export const STORE = {
   quick: { key: "omnia.desk.quick", initial: null },
   // Slice 2.10: a new view named in the Agents header: { id, at } | null
   namingView: { key: "omnia.desk.namingView", initial: null },
+  // The rail's open peek: { key (its group), overlay, isHot (the pointer is on it), cell (the cell the pointer is on) } | null
+  railPeek: { key: "omnia.desk.railPeek", initial: null },
   // Slice 7.2: macOS Reduce motion as the last copy read it, so a copy (an overlay) starts with it
   // before its own read answers: boolean
   reducedMotion: { key: "omnia.desk.reducedMotion", initial: false },

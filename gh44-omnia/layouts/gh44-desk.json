@@ -71,7 +71,7 @@
               "id": "railfoot",
               "type": "block",
               "size": { "px": 32 },
-              "content": { "mod": "sheet-side", "props": { "part": "foot" } }
+              "content": { "mod": "gh44-desk", "props": { "part": "railfoot" } }
             }
           ]
         }

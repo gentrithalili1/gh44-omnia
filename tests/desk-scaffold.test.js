@@ -126,7 +126,7 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.deepEqual(LAYOUT.terminal_padding, [6, 18]);
   assert.deepEqual(Object.keys(LAYOUT.options), ["pane_gaps"]);
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
-  assert.deepEqual(byId.railfoot.content, { mod: "sheet-side", props: { part: "foot" } });
+  assert.deepEqual(byId.railfoot.content, { mod: "gh44-desk", props: { part: "railfoot" } });
   assert.equal(byId.right, undefined);
   assert.equal(byId.status.size.px, 32);
   assert.equal(byId.desk.gap, 8);
@@ -134,7 +134,7 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.equal(byId["stage-isl"], undefined);
   for (const node of nodes) {
     const mod = node.content?.mod;
-    // Herdr's shipped sidebar footer sits under the sidebar and the rail (round 4).
+    // Herdr's shipped sidebar footer sits under the sidebar (round 4).
     if (!mod || mod === "sheet-side") continue;
     assert.equal(mod, "gh44-desk", node.id);
     assert.ok(existsSync(new URL(`parts/${node.content.props.part}.js`, DESK)), `${node.id} → part ${node.content.props.part}`);

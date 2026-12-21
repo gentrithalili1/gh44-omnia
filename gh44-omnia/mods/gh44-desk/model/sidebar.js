@@ -35,7 +35,7 @@ const STATUS_GROUPS = [
 
 // The group of rows whose space this window does not show.
 export const OTHER_SPACE = "elsewhere";
-const OTHER_SPACE_NAME = "Other spaces";
+export const OTHER_SPACE_NAME = "Other spaces";
 
 // Fold keys (omnia.desk.fold): true is folded. Spaces starts folded (store.js).
 export const FOLD = {
@@ -1015,34 +1015,6 @@ export const getWorktrees = ({ checkouts, branch }) => checkouts
 // it never had another), as spike C2's API does it.
 export const SIDE_STACK = { id: "side", sidebar: "sidebar", rail: "rail" };
 export const SIDE_PX = { sidebar: SIZE.sideW, rail: SIZE.railW };
-
-/**
- * @typedef {{ space: string, name: string, short: string, hue: string, urgent: string | null, isCurrent: boolean, tooltip: string }} RailTile
- */
-
-// One tile per space of the window (desk.js renderRail): its first two letters without "gh44-", its
-// most urgent state as a folded space shows it, the current marker on the space of the shown team,
-// and "name · counts" as the tooltip.
-/**
- * @param {{ world: import("./world.js").DeskWorld, tab?: ActiveTab, unseen?: ReadonlySet<string> | null }} params
- * @returns {RailTile[]}
- */
-export const getRailTiles = ({ world, tab = null, unseen = null }) => {
-  const deskRoot = getDeskRoot({ world, tab });
-  const deskSpace = deskRoot ? world.members.find((m) => m.id === deskRoot)?.space ?? null : null;
-  return world.spaces.map((sp) => {
-    const members = world.members.filter((m) => m.space === sp.id);
-    return {
-      space: sp.id,
-      name: sp.name,
-      short: getShortSpaceName(sp.name).slice(0, 2),
-      hue: sp.hue,
-      urgent: getUrgentState({ members, isOpen: false, unseen }),
-      isCurrent: deskSpace === sp.id,
-      tooltip: `${sp.name} · ${getCountsLine({ members })}`,
-    };
-  });
-};
 
 // The collapse button's label and tooltip (desk.js renderSide).
 /** @param {boolean} isCollapsed */

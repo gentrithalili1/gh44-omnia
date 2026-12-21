@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getSectionsTree, getDeskTerminals, getSpaceTarget, getClosedRows, getWorktrees, getAgentTooltip, getShortSpaceName, FOLD, SIDEBAR_COPY,
-  getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getRailTiles, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
+  getStatusGroups, getTeamStatusKey, getLensAt, getLensName, LENS, getMergedTree, getSidebarTree, SIDE, isMerged, getCollapseCopy, getSidePlan, SIDE_PX, withSideWish, getShownCount,
   parseCheckoutSpaceId, getWorktreeMenuKey, getRowTime,
 } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getUnseen, getTurns } from "../gh44-omnia/mods/gh44-desk/model/unseen.js";
@@ -628,38 +628,7 @@ test("the layout switch: Merged picks the merged tree, anything else Sections; M
   assert.equal(getStoreDefault("side"), SIDE.sections);
 });
 
-// ── Slice 2.4: the rail ──
-
-test("the rail on the demo world: one tile per space with two letters, its urgent state, the shown team's space current", () => {
-  const world = getDeskWorld(getDemoInput({ now: NOW }));
-  const tab = openTeam({ tabs: [], active: null, root: "t41", focus: "t41" }).tabs[0];
-  const tiles = getRailTiles({ world, tab, unseen: demoUnseen() });
-  assert.deepEqual(tiles.map((t) => `${t.short} ${t.urgent} ${t.isCurrent ? "current" : "-"}`), [
-    "om needs current",
-    "th blocked -",
-    "br needs -",
-    "he quiet -",
-  ]);
-  assert.equal(tiles[0].tooltip, "gh44-omnia · 1 need you · 3 working · 1 done · 1 idle");
-  assert.equal(tiles[0].hue, "seafoam");
-  assert.equal(tiles[3].name, "herdr-mods");
-});
-
-test("rail tiles: done shows only while not seen, working beats done, no tab marks no space current", () => {
-  const world = {
-    now: NOW,
-    spaces: [{ id: "a", name: "gh44-alpha", hue: "sky" }, { id: "b", name: "beta", hue: "sage" }, { id: "c", name: "c", hue: "rose" }],
-    members: [
-      { id: "t1", root: "t1", space: "a", state: "done" },
-      { id: "t2", root: "t2", space: "b", state: "done" },
-      { id: "t3", root: "t3", space: "b", state: "working" },
-    ],
-  };
-  const tiles = getRailTiles({ world: /** @type {any} */ (world), tab: null, unseen: new Set(["t1", "t2"]) });
-  assert.deepEqual(tiles.map((t) => [t.short, t.urgent, t.isCurrent]), [["al", "done", false], ["be", "working", false], ["c", null, false]]);
-  assert.equal(getRailTiles({ world: /** @type {any} */ (world) })[0].urgent, null);
-  assert.equal(tiles[2].tooltip, "c · ");
-});
+// ── Collapsing ──
 
 test("the collapse button says Collapse or Expand sidebar with ⌘B, as the comp does", () => {
   assert.deepEqual(getCollapseCopy(false), { label: "Collapse sidebar", tooltip: "Collapse sidebar  ⌘B" });

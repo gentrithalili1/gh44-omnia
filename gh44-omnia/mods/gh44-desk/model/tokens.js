@@ -187,7 +187,6 @@ export const SIZE = {
   dot: 8,
   dotBadge: 6,
   spaceTile: 14,
-  railTile: 36,
   gutter: 8,
   gutterIsland: 16,
   indent: 18,

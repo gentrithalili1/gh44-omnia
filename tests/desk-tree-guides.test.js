@@ -66,7 +66,7 @@ test("merged: a space's teams hang off its tile, a lead's children off its icon,
 });
 
 test("every elbow has one width, at every level and on every kind of row", () => {
-  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true })]) {
+  for (const rows of [wtTree(), wtTree({ side: SIDE.sections }), tree(), tree({ side: SIDE.sections }), tree({ isNested: true }), tree({ side: SIDE.sections, lens: LENS.status })]) {
     const widths = new Set(rows.flatMap((r) => (r.guide.elbow ? [r.guide.elbow.toX - r.guide.elbow.x] : [])));
     assert.deepEqual([...widths], [TREE_GRID.boxGap + TREE_GRID.mark - TREE_GRID.elbowGap]);
   }
@@ -115,12 +115,34 @@ test("sections: machine > space > worktree all on lines; flat lists keep the 18p
   const spaceMid = space.inset + space.iconPad + TREE_GRID.glyph / 2;
   for (const w of wts) assert.equal(w.guide.elbow.x, spaceMid);
   assert.equal(wts.at(-1).guide.elbow.isLast, true);
-  // By status: flat rows under a head with no mark.
-  const status = tree({ side: SIDE.sections, lens: LENS.status });
-  for (const r of status.filter((x) => x.kind === "agent")) {
+  // Pinned: flat rows under a head with no mark.
+  const pinned = tree({ side: SIDE.sections, lens: LENS.status }).filter((x) => x.kind === "agent" && x.key.startsWith("pin-"));
+  for (const r of pinned) {
     assert.equal(r.guide.elbow, null);
     assert.equal(r.guide.inset, r.depth * TREE_GRID.indent);
   }
+});
+
+test("By status: each group's head wears its status's square and its agents hang off it (gh44-agents statusMark)", () => {
+  const rows = tree({ side: SIDE.sections, lens: LENS.status });
+  const heads = rows.filter((r) => r.kind === "stateGroup" && r.key.startsWith("st-"));
+  assert.ok(heads.length > 1);
+  for (const head of heads) {
+    assert.equal(head.hasTile, true);
+    assert.equal(typeof head.mark, "string");
+    const at = rows.indexOf(head);
+    const end = rows.findIndex((r, i) => i > at && r.kind !== "agent");
+    const kids = rows.slice(at + 1, end === -1 ? undefined : end);
+    assert.ok(kids.length > 0, head.key);
+    assert.equal(head.guide.stub?.x, headMid);
+    for (const k of kids) {
+      assert.equal(k.guide.elbow?.x, headMid);
+      assert.equal(k.guide.inset, headMid + TREE_GRID.boxGap);
+      assert.equal(k.guide.iconPad, TREE_GRID.plainIcon);
+    }
+    assert.equal(kids.at(-1).guide.elbow.isLast, true);
+  }
+  assert.equal(byKey(rows, "st-needs")?.mark, "needs");
 });
 
 test("an empty hint sits on the grid but takes no elbow, and its parent no stub", () => {

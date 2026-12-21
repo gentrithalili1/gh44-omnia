@@ -131,6 +131,20 @@ test("on a section of a custom view: file the team, sub agents refused, already 
   assert.equal(drop("t46", { kind: "section", viewId: "week", sectionId: "gone" }), null);
 });
 
+test("on Unsorted: a filed team goes back, a sub agent stays under its lead, a team already there says so", () => {
+  const unsorted = { kind: "unsorted", viewId: "week" };
+  assert.deepEqual(drop("t61", unsorted, { claims: { t61: "s-chores" } }),
+    { isOk: true, hint: "Move to Unsorted", action: { kind: "unfile", id: "t61", viewId: "week" } });
+  // A team a rule claims (no label) may go: the release says if the rule keeps it.
+  assert.equal(drop("t46", unsorted, { claims: { t46: "s-omnia" } }).isOk, true);
+  assert.equal(drop("t46", unsorted, { claims: {} }).hint, "Already in Unsorted");
+  assert.equal(drop("t43", unsorted).hint, "Stays under Omnia redesign");
+  assert.equal(drop("t46", { kind: "unsorted", viewId: "gone" }), null);
+  // Unsorted's head is the target; By status's and Pinned's heads are none.
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "stateGroup", key: "sc-unsorted-week", viewId: "week" }), lens: "week" }), unsorted);
+  assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "stateGroup", key: "st-needs" }), lens: "status" }), null);
+});
+
 test("on the tab row: open the team's tab, or show it", () => {
   assert.deepEqual(drop("t43", { kind: "tabrow" }), { isOk: true, hint: "Open Omnia redesign's team in a tab", action: { kind: "openTab", id: "t43" } });
   assert.equal(drop("t43", { kind: "tabrow" }, { tabs: [{ kind: "team", root: "t41" }] }).hint, "Show its tab");

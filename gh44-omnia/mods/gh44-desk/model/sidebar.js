@@ -21,13 +21,14 @@ import { withTreeGuides } from "./treeGuides.js";
 const SPACE_LABEL = "herdr.space";
 const TAB_LABEL = "herdr.tab";
 // By status (desk.js treeStatus): the groups top to bottom with the comp's names.
+// mark: the state its head's square shows (gh44-agents statusMark).
 const STATUS_GROUPS = [
-  { key: "needs", name: "Needs you" },
-  { key: "blocked", name: "Blocked" },
-  { key: "unseen", name: "Done, not seen" },
-  { key: "working", name: "Working" },
-  { key: "idle", name: "Idle" },
-  { key: "done", name: "Done" },
+  { key: "needs", name: "Needs you", mark: "needs" },
+  { key: "blocked", name: "Blocked", mark: "blocked" },
+  { key: "unseen", name: "Done, not seen", mark: "done" },
+  { key: "working", name: "Working", mark: "working" },
+  { key: "idle", name: "Idle", mark: "idle" },
+  { key: "done", name: "Done", mark: "done" },
 ];
 
 // The group of rows whose space this window does not show.
@@ -114,8 +115,10 @@ export const SIDEBAR_COPY = {
  * isBare: folded with every agent idle, its square without a ring.
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
  *   isBare: boolean, foldKey: string, isOpen: boolean, tooltip: string, menuKey: string | null, isWorktree: boolean }} GroupRow
+ * hasTile: a By status group or Unsorted, its head a neutral square with mark's state and its rows
+ * on tree lines (gh44-agents statusMark, sectionMark); Pinned has none. viewId: Unsorted's view.
  * @typedef {{ kind: "stateGroup", key: string, depth: 0, name: string, count: number, foldKey: string, isOpen: boolean,
- *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null }} StateGroupRow
+ *   tone: "needs" | "blocked" | null, menuKey: string | null, urgent?: string | null, hasTile: boolean, mark: string | null, viewId?: string }} StateGroupRow
  * @typedef {{ kind: "viewSection", key: string, depth: number, viewId: string, sectionId: string, name: string, hue: string, rules: string | null,
  *   count: number, urgent: string | null, foldKey: string, isOpen: boolean, tooltip: string | null, menuKey: string }} ViewSectionRow
  * @typedef {{ kind: "rest", key: string, depth: 0, viewId: string, text: string, action: string }} RestRow
@@ -461,7 +464,7 @@ const spaceTooltip = ({ sp, members }) => [`${sp.name}${sp.machine === LOCAL_MAC
 // Idle and Done the rest, in world order. Empty groups drop out.
 /**
  * @param {{ world: import("./world.js").DeskWorld, unseen?: ReadonlySet<string> | null }} params
- * @returns {{ key: string, name: string, members: import("./world.js").DeskMember[] }[]}
+ * @returns {{ key: string, name: string, mark: string, members: import("./world.js").DeskMember[] }[]}
  */
 export const getStatusGroups = ({ world, unseen = null }) => {
   const isWorking = (/** @type {string} */ state) => state === "working" || state === "quiet";
@@ -487,8 +490,9 @@ export const getStatusGroups = ({ world, unseen = null }) => {
   return STATUS_GROUPS.map((g) => ({ ...g, members: membersOf(g.key) })).filter((g) => g.members.length > 0);
 };
 
-// By status: flat rows under each group, "lead › name" in the tooltip and a space chip on leads
-// and lone agents. Each group has a menu (2.5: Close done, Mark all seen).
+// By status: each group's head wears its status's square, its rows hang off it on tree lines
+// (gh44-agents), "lead › name" in the tooltip and a space chip on leads and lone agents. Each group
+// has a menu (2.5: Close done, Mark all seen).
 /**
  * @param {{ world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab, unseen: ReadonlySet<string> | null }} params
  * @returns {SidebarRow[]}
@@ -499,7 +503,7 @@ const statusRows = ({ world, fold, tab, unseen }) => getStatusGroups({ world, un
   /** @type {SidebarRow} */
   const head = {
     kind: "stateGroup", key: `st-${g.key}`, depth: 0, name: g.name, count: g.members.length, foldKey, isOpen,
-    tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`,
+    tone: g.key === "needs" || g.key === "blocked" ? g.key : null, menuKey: `status:${g.key}`, hasTile: true, mark: g.mark,
   };
   if (!isOpen) return [head];
   return [head, ...g.members.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, keyPrefix: `st-${g.key}` }))];
@@ -517,7 +521,7 @@ const pinnedRows = ({ world, fold, tab, unseen, hasChip }) => {
   /** @type {SidebarRow} */
   const head = {
     kind: "stateGroup", key: "grp-pinned", depth: 0, name: SIDEBAR_COPY.pinned, count: pinned.length, foldKey: FOLD.pinned, isOpen: !fold[FOLD.pinned],
-    tone: null, menuKey: null,
+    tone: null, menuKey: null, hasTile: false, mark: null,
   };
   if (fold[FOLD.pinned]) return [head];
   return [head, ...pinned.map((m) => agentRow({ world, m, depth: 1, tab, fold, unseen, isFlat: true, hasChip, keyPrefix: "pin" }))];
@@ -692,6 +696,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
   const head = {
     kind: "stateGroup", key: `sc-unsorted-${view.id}`, depth: 0, name: VIEW_COPY.unsorted, count: loose.length, foldKey, isOpen,
     tone: null, menuKey: `unsorted:${view.id}`, urgent: getUrgentState({ members: all, isOpen, unseen }),
+    hasTile: true, mark: getTeamState({ members: all }), viewId: view.id,
   };
   return [...rows, head, ...(isOpen ? teams(loose, 1) : [])];
 };

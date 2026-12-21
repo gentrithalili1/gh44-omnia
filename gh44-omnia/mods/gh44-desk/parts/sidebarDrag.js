@@ -17,10 +17,11 @@ import {
   EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM, LEAD_TOP_EDGE,
 } from "../model/drop.js";
 import { getDeskTerminals, getSpaceParents, isMerged } from "../model/sidebar.js";
-import { getView } from "../model/views.js";
+import { getView, getViewClaims } from "../model/views.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
 import { publishDrag, runDrop } from "../io/drop.js";
 import { readInput } from "../io/live.js";
+import { readUnseen } from "../io/seen.js";
 import { readStore, writeStore } from "../io/shared.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
@@ -94,6 +95,14 @@ const readOrderedTerminals = () => {
   return getDeskTerminals(input).map((t) => ({ id: t.id, name: t.name, space: t.space, rank: getLabelRank(labelsOf.get(t.id)) }));
 };
 
+// Unsorted's view's claims, so a drop there knows a team already in it (null: another target).
+/** @param {{ env: DragEnv, target: import("../model/drop.js").DropTarget }} params */
+const claimsFor = ({ env, target }) => {
+  if (target.kind !== "unsorted") return null;
+  const view = getView({ views: env.views, id: target.viewId });
+  return view ? getViewClaims({ view, world: env.world, unseen: readUnseen() }) : null;
+};
+
 // The drop of what is dragged on a row, over the last render's world. spot: where on the row.
 /**
  * @param {{ env: DragEnv | null, source: { id: string, kind: DragKind }, row: SidebarRow, spot?: import("../model/drop.js").RowSpot | null }} params
@@ -106,7 +115,7 @@ const dropOn = ({ env, source, row, spot = null }) => {
   if (!head || !target) return null;
   const spaces = source.kind === "space" ? getOrderedSpaces({ spaces: env.world.spaces, parents: getSpaceParents({ spaces: env.world.spaces, git: env.git ?? {} }) }) : [];
   const terminals = source.kind === "terminal" ? readOrderedTerminals() : [];
-  const drop = getDeskDrop({ drag: source, target, members: env.world.members, views: env.views, tabs: env.tabs, spaces, terminals });
+  const drop = getDeskDrop({ drag: source, target, members: env.world.members, views: env.views, tabs: env.tabs, spaces, terminals, claims: claimsFor({ env, target }) });
   if (!drop) return null;
   const lineKey = drop.line === "bottom" && head.kind === "space" ? getBlockEnd({ rows: env.rows, row: head }) : drop.line ? head.key : null;
   return { key: head.key, row: head, over: row.key, zone: zoneOf(spot), spot, drop, lineKey };

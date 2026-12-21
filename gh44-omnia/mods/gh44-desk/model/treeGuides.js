@@ -33,7 +33,7 @@ export const TREE_GRID = {
   midY: 14,
   // A parent's stub starts this far under its icon.
   stubGap: 2,
-  // Rows under a head with no mark (Pinned, By status, Recently closed) keep the 18px indent.
+  // Rows under a head with no mark (Pinned, Recently closed) keep the 18px indent.
   indent: 18,
 };
 
@@ -43,13 +43,18 @@ export const TREE_GRID = {
  * inset: where the row's box starts. iconPad: where its icon sits in the box. rails: x of each
  * ancestor line running past it.
  * @typedef {{ inset: number, iconPad: number, rails: number[], elbow: TreeElbow | null, stub: TreeStub | null }} TreeGuide
- * @typedef {{ kind: string, depth: number, key: string, nest?: number, hasTwisty?: boolean }} GuideRow
+ * hasTile: a stateGroup head with a mark (By status, Unsorted), so its rows hang on its line.
+ * @typedef {{ kind: string, depth: number, key: string, nest?: number, hasTwisty?: boolean, hasTile?: boolean }} GuideRow
  */
 
 const HEAD_KINDS = ["machine", "group", "stateGroup"];
 // Rows whose children hang on its line: the ones with an icon or mark to drop it from. A closed
 // lead's closed agents hang off it as a live lead's do (round 9).
 const GUIDE_KINDS = ["machine", "group", "viewSection", "space", "agent", "closed"];
+// A state group draws its line only with a mark to drop it from: By status's and Unsorted's square
+// (gh44-agents statusMark, sectionMark), not Pinned's bare head.
+/** @param {GuideRow} r */
+const isGuideRow = (r) => (r.kind === "stateGroup" ? Boolean(r.hasTile) : GUIDE_KINDS.includes(r.kind));
 // Rows whose sub agents start their icon where a chevron would.
 const AGENT_KINDS = ["agent", "closed"];
 
@@ -123,7 +128,7 @@ export const withTreeGuides = (rows) => {
     chain = chain.slice(0, level);
     chain[level] = i;
   });
-  const isGuided = (/** @type {number} */ p) => p >= 0 && GUIDE_KINDS.includes(rows[p].kind);
+  const isGuided = (/** @type {number} */ p) => p >= 0 && isGuideRow(rows[p]);
   // Where a guided row's icon starts: after its own chevron, else half a slot in (a sub agent of an
   // agent: at the chevron's spot). Per row, as gh44-omnia: a sibling's chevron never moves it.
   /** @param {{ r: GuideRow, p: number }} params */
@@ -157,7 +162,7 @@ export const withTreeGuides = (rows) => {
     const elbow = hasElbow ? { x: lineX, toX: inset + TREE_GRID.mark - TREE_GRID.elbowGap, isLast: !hasNext[i] } : null;
     if (level > 0) open[level - 1] = hasElbow && hasNext[i] ? lineX : null;
     const next = rows[i + 1];
-    const hasChild = Boolean(next) && GUIDE_KINDS.includes(r.kind) && levels[i + 1] === level + 1 && next.kind !== "empty";
+    const hasChild = Boolean(next) && isGuideRow(r) && levels[i + 1] === level + 1 && next.kind !== "empty";
     const stub = hasChild ? { x: markMidOf({ r, inset, iconPad }), fromY: TREE_GRID.midY + markHalfOf(r) + TREE_GRID.stubGap } : null;
     guides.push({ inset, iconPad, rails, elbow, stub });
   });

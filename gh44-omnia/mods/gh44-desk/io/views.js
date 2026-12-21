@@ -7,7 +7,7 @@
 import { shared, openOverlay, closeOverlay, checking } from "herdr";
 import {
   readViews, readViewsDemo, seedViews, toViewsDoc, getView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
-  putView, removeView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS,
+  putView, removeView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS, VIEW_COPY,
   getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView, getNewView, isEmptyView, getFiledRoots, getViewName,
 } from "../model/views.js";
 import { getClaims, ruleText, readRules } from "../model/rules.js";
@@ -325,6 +325,33 @@ export const fileIntoWithUndo = async ({ id, viewId, sectionId }) => {
   showToast({
     text: VIEW_TOASTS.filed({ name: rootName, hasTeam: world.members.some((m) => m.lead === root), section: section.name }),
     undo: { kind: "view", op: { kind: "setMember", viewId, sections: { [root]: prev } } },
+  });
+};
+
+// A team dropped on Unsorted: its section label goes; Undo files it back. A rule that still claims
+// it keeps it in its section, and the toast says so (as ⌥↓ past the last section, getSectionStep).
+/** @param {{ id: string, viewId: string }} params */
+export const unfileWithUndo = async ({ id, viewId }) => {
+  const view = readView(viewId);
+  const world = readWorld();
+  const member = world.members.find((m) => m.id === id);
+  if (!view || !member) return;
+  const root = world.members.find((m) => m.id === member.root) ?? member;
+  const { [root.id]: prev = null, ...without } = readMembership(viewId);
+  const still = getClaims({ view, teams: getTeams(world), membership: without, world, unseen: readUnseen() })[root.id];
+  if (still) {
+    showToast({ text: VIEW_TOASTS.stays({ name: root.name, section: view.sections.find((s) => s.id === still)?.name ?? "" }) });
+    return;
+  }
+  if (!prev) {
+    showToast({ text: VIEW_TOASTS.alreadyUnsorted(root.name) });
+    return;
+  }
+  await fileTeams({ viewId, sections: { [root.id]: null } });
+  unfold(`sc:unsorted:${viewId}`);
+  showToast({
+    text: VIEW_TOASTS.moved({ name: root.name, section: VIEW_COPY.unsorted }),
+    undo: { kind: "view", op: { kind: "setMember", viewId, sections: { [root.id]: prev } } },
   });
 };
 

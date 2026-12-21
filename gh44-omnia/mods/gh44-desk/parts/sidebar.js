@@ -1220,9 +1220,12 @@ const drawRow = ({ ctx, r }) => {
           tail: urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));
     case "stateGroup":
-      // desk.css .state-h: muted, Needs you and Blocked in their state's text color.
+      // desk.css .state-h: muted, Needs you and Blocked in their state's text color. By status and
+      // Unsorted wear a neutral square with their state's mark (gh44-agents statusMark, sectionMark);
+      // their rows hang off its middle (model/treeGuides.js).
       return groupHead({
         ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tone: r.tone ?? "muted", menuKey: r.menuKey,
+        lead: r.hasTile ? spaceMark({ id: `${r.key}-tile`, color: c.textSubtle, state: r.mark, size: tokens.size.spaceTile, motion: ui.motion }) : null,
         tail: r.urgent ? urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }) : null,
       });
     // Slice 2.8: a custom view's section (desk.js treeView sectionHTML): its color dot, the funnel

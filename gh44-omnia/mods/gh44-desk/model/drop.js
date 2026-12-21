@@ -8,7 +8,7 @@ import { getLeadMove, LEAD_LABEL } from "../lib/agents/leads.js";
 import { SHARED_KEYS } from "../lib/agents/stores.js";
 import { getRankDrop } from "../lib/agents/ranks.js";
 import { getNextN, getChildren, N_LABEL, CHILDREN_LABEL } from "./team.js";
-import { getView, getMembership } from "./views.js";
+import { getView, getMembership, VIEW_COPY } from "./views.js";
 import { isCheckoutSpace } from "./sidebar.js";
 
 // How far the pointer moves (px) before a press becomes a drag: less stays a click (RECIPE).
@@ -59,6 +59,7 @@ export const DROP_COPY = {
   fileUnder: (section) => `File under ${section}`,
   /** @param {string} section */
   alreadyIn: (section) => `Already in ${section}`,
+  toUnsorted: `Move to ${VIEW_COPY.unsorted}`,
   showTab: "Show its tab",
   /** @param {string} name */
   openTab: (name) => `Open ${name}'s team in a tab`,
@@ -95,12 +96,13 @@ export const DROP_COPY = {
  * view a drag orders (By space, Merged); isHead: a space group's head, not a Spaces row.
  * @typedef {{ kind: "agent", id: string, isRanked?: boolean, spot?: RowSpot | null } | { kind: "space", space: string, isHead?: boolean }
  *   | { kind: "terminal", id: string, spot?: RowSpot | null } | { kind: "section", viewId: string, sectionId: string }
- *   | { kind: "newView" } | { kind: "tabrow" }} DropTarget
+ *   | { kind: "unsorted", viewId: string } | { kind: "newView" } | { kind: "tabrow" }} DropTarget
  * What a release there runs (io/drop.js runDrop). rank / termRank: the omnia.rank labels a reorder
  * sets; spaceMove: one space.move (index from 1, gh44-spaces spaceOrder.js).
  * @typedef {{ id: string, rank: number }} RankSet
+ * unfile: the team back to Unsorted (io/views.js unfileWithUndo; a rule that still claims it keeps it, with a toast).
  * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
- *   | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
+ *   | { kind: "unfile", id: string, viewId: string } | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
  *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }} DropAction
  * line: a reorder shows a 2px line on that edge of the row, no ring.
  * @typedef {{ isOk: boolean, hint: string, action: DropAction | null, line?: "top" | "bottom" | null }} Drop
@@ -159,12 +161,13 @@ const isInTeam = ({ members, lead, id }) => {
  * gh44-omnia's rules (gh44-agents/drop.js). An agent never leaves its space; a sub agent stays
  * under its lead; a top agent goes under any agent of its space, never under its own team.
  * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words. A space or
- * a terminal drag reads spaces or terminals (getSpaceDrop, getTerminalDrop).
+ * a terminal drag reads spaces or terminals (getSpaceDrop, getTerminalDrop). claims: Unsorted's
+ * view's claims (root → section, model/views.js getViewClaims), so a team already there says so.
  * @param {{ drag: DragSource, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
- *   tabs?: { kind: string, root?: string | null }[], spaces?: OrderedSpace[], terminals?: OrderedTerminal[] }} params
+ *   tabs?: { kind: string, root?: string | null }[], spaces?: OrderedSpace[], terminals?: OrderedTerminal[], claims?: Record<string, string> | null }} params
  * @returns {Drop | null}
  */
-export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spaces = [], terminals = [] }) => {
+export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spaces = [], terminals = [], claims = null }) => {
   if (drag.kind === "space") return getSpaceDrop({ spaces, from: drag.id, target });
   if (drag.kind === "terminal") return getTerminalDrop({ terminals, from: drag.id, target });
   const byId = new Map(members.map((m) => [m.id, m]));
@@ -211,6 +214,16 @@ export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spac
       if (!view || !section) return null;
       if (getMembership({ members, viewId: view.id })[a.id] === section.id) return refuse(DROP_COPY.alreadyIn(section.name));
       return allow(DROP_COPY.fileUnder(section.name), { kind: "fileInto", id: a.id, viewId: view.id, sectionId: section.id });
+    }
+    // A team back to Unsorted: its section label goes. One a rule still claims stays, which the
+    // release says in a toast (io/views.js unfileWithUndo).
+    case "unsorted": {
+      if (stays) return stays;
+      const view = getView({ views, id: target.viewId });
+      if (!view) return null;
+      const isFiled = Boolean(getMembership({ members, viewId: view.id })[root.id]) || Boolean(claims?.[root.id]);
+      if (claims && !isFiled) return refuse(DROP_COPY.alreadyIn(VIEW_COPY.unsorted));
+      return allow(DROP_COPY.toUnsorted, { kind: "unfile", id: a.id, viewId: view.id });
     }
     case "tabrow": {
       const isOpen = tabs.some((t) => t.kind === "team" && t.root === root.id);
@@ -306,6 +319,9 @@ export const getRowTarget = ({ row, lens, isRanked = false, spot = null }) => {
       return isSpaceGroup(row) ? { kind: "space", space: row.space, isHead: true } : null;
     case "viewSection":
       return { kind: "section", viewId: row.viewId, sectionId: row.sectionId };
+    // A custom view's Unsorted head (By status's and Pinned's heads take no drop).
+    case "stateGroup":
+      return row.viewId ? { kind: "unsorted", viewId: row.viewId } : null;
     // Slice 2.10 (desk.js data-drop-newview): the Agents header, Sections only, makes a view.
     case "section":
       return row.hasViewMenu ? { kind: "newView" } : null;

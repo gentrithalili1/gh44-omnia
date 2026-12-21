@@ -17,7 +17,7 @@ import { putOnStage } from "./stage.js";
 import { syncCanvas } from "./canvas.js";
 import { showToast } from "./toasts.js";
 import { setLabels, send } from "./hc.js";
-import { fileIntoWithUndo, newViewFromDrop } from "./views.js";
+import { fileIntoWithUndo, unfileWithUndo, newViewFromDrop } from "./views.js";
 
 /** @typedef {import("../model/drop.js").DropAction} DropAction */
 /** @typedef {import("../model/drop.js").LabelSet} LabelSet */
@@ -186,6 +186,9 @@ export const runDrop = async ({ action }) => {
       return;
     case "fileInto":
       await fileIntoWithUndo({ id: action.id, viewId: action.viewId, sectionId: action.sectionId });
+      return;
+    case "unfile":
+      await unfileWithUndo({ id: action.id, viewId: action.viewId });
       return;
     case "openTab":
       putOnStage({ id: action.id });

@@ -134,7 +134,7 @@ export const selectMenu = ({
   const listH = Math.min(options.length * tokens.size.rowH + titles * TITLE_H, MENU_ROWS * tokens.size.rowH + 2 * TITLE_H);
   const searchField = search
     ? h_flex().id(`${id}-search`).relative().flex_none().h(tokens.size.ctlH).mb(tokens.space.s2).px(tokens.space.s4).gap(tokens.space.s3).items_center()
-      .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focus)
+      .rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
       .child(icon({ name: "search", size: tokens.size.iconSm, color: c.textSubtle }))
       .child(div().relative().flex_1().min_w(0)
         .when(search.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).text_size(tokens.type.sm).text_color(c.textSubtle).whitespace_nowrap().child(searchPlaceholder)))

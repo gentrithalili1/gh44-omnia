@@ -145,6 +145,8 @@ export const ROLES = {
   delSubtle: { from: "redSubtle" },
   // Blends (desk.css)
   focusLine: { mix: ["lavender", "border"], amount: 0.55 },
+  // An input or select while it has the keyboard: a neutral step past border, never the accent.
+  fieldFocus: { mix: ["fgFaint", "border"], amount: 0.5 },
   needsLine: { mix: ["ochre", "border"], amount: 0.6 },
   blockedLine: { mix: ["red", "border"], amount: 0.6 },
   actionTint: { alpha: "lavender", amount: 0.16 },

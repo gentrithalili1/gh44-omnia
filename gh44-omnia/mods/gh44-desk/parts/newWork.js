@@ -216,7 +216,7 @@ const KEYS = [
  *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null,
  *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
- *   name: any, isNameFocused: boolean, isTextFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
+ *   name: any, isNameFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
 
 /** @param {any} view @returns {NwState | null} */
@@ -251,7 +251,7 @@ export const init = ({ view, cx }) => {
     // The rail keeps the order it opened with while the dialog is open (a save does not reorder it).
     railOrder: getDraftRows({ drafts: readNwDrafts(), spaces: [], now: Date.now() }).map((r) => r.id), railIndex: RAIL_FIRST_ROW, deleted: null,
     plusMode: "list", docs, note, lastValue: input.value(), imageDir: null, lastImageNumber: 0,
-    name, isNameFocused: false, isTextFocused: false,
+    name, isNameFocused: false,
     // The open draft, and what the prompt was opened with (a draft's words, or nothing).
     draftId: openDraft?.id ?? null, opened: openDraft ? getDraftPrompt(openDraft) : EMPTY_PROMPT,
   };
@@ -262,14 +262,6 @@ export const init = ({ view, cx }) => {
   // A paste with no text: the clipboard's image, on this computer.
   input.on("paste_other", (_e, cx) => {
     if (readWhere(nw).isLocal) attachPastedImage({ field: nw, cx });
-  });
-  input.on("focus", (_e, cx) => {
-    nw.isTextFocused = true;
-    cx.notify();
-  });
-  input.on("blur", (_e, cx) => {
-    nw.isTextFocused = false;
-    cx.notify();
   });
   input.on("submit", (e, cx) => {
     if (e.secondary) handleStart({ view, cx });
@@ -1297,9 +1289,9 @@ const plusMenu = ({ view, ui }) => {
   }
   const isDocs = nw.plusMode === "docs";
   const input = isDocs
-    ? h_flex().h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focus)
+    ? h_flex().h(tokens.size.ctlH).px(tokens.space.s4).items_center().rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
       .child(div().flex_1().min_w(0).key_context(PLUS_FIELD_CONTEXT).child(Input.new(nw.docs).w_full().text_size(tokens.type.sm).text_color(c.text)))
-    : div().h(NOTE_H).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.focus)
+    : div().h(NOTE_H).px(tokens.space.s4).py(tokens.space.s2).rounded(tokens.radius.md).bg(c.island).border(1).border_color(c.fieldFocus)
       .child(div().size_full().key_context(PLUS_NOTE_CONTEXT).child(Textarea.new(nw.note).size_full().text_size(tokens.type.sm).text_color(c.text)));
   return popup.content(v_flex().id("nw-plus-field").mt(tokens.space.s2).w(PLUS_W).p(tokens.space.s2).gap(tokens.space.s2)
     .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
@@ -1669,7 +1661,7 @@ export const render = ({ view, ui }) => {
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
-      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(nw?.isTextFocused ? c.focus : c.hairline)
+      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(c.hairline)
         .child(nameRow({ view, ui }))
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))

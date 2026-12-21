@@ -231,18 +231,17 @@ export const switchControl = ({ id, ui, isOn, isDisabled = false, onChange = nul
   return tooltip ? tracked.tooltip(tooltip) : tracked;
 };
 
-// A field's own 1px border color: the focus color while focused (as gh44-omnia's fieldBox draws its
-// accent), the blocked line while invalid, border on hover, else the hairline. One border, no
+// A field's own 1px border color: fieldFocus (neutral) while focused, the blocked line while invalid, border on hover, else the hairline. One border, no
 // overlay box: a second rounded line over it showed the fill at the corners.
 /** @param {{ ui: Ui, isHover: boolean, isFocused: boolean, isInvalid?: boolean }} params */
 export const getFieldLine = ({ ui, isHover, isFocused, isInvalid = false }) => {
-  if (isFocused) return ui.c.focus;
+  if (isFocused) return ui.c.fieldFocus;
   if (isInvalid) return ui.c.blockedLine;
   return isHover ? ui.c.border : ui.c.hairline;
 };
 
 // The field look every select and text input shares: 28px, radius md, border-subtle on bg, border
-// on hover, the focus color while focused, the blocked line while its value is missing or wrong. Put
+// on hover, fieldFocus while focused, the blocked line while its value is missing or wrong. Put
 // an Input (or a label) inside as children.
 /** @param {{ id: string, ui: Ui, children: any[], isFocused?: boolean, isInvalid?: boolean, width?: number | null, onClick?: Handler | null }} params */
 export const field = ({ id, ui, children, isFocused = false, isInvalid = false, width = null, onClick = null }) => {

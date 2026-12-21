@@ -496,7 +496,7 @@ const renameField = ({ ctx, id, label }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   return div().id(`rename-${id}`).flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(RENAME_PAD_X)
-    .rounded(tokens.radius.sm).border(1).border_color(c.focus).bg(c.island)
+    .rounded(tokens.radius.sm).border(1).border_color(c.fieldFocus).bg(c.island)
     .key_context(RENAME_CONTEXT)
     .on_action("desk-rename-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => finishRename({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
@@ -556,7 +556,7 @@ const viewNameField = ({ ctx }) => {
   const { ui, data } = ctx;
   const { tokens, c } = ui;
   return div().id("view-name").flex_1().min_w(0).h(tokens.size.ctlHSm).flex().items_center().px(tokens.space.s3)
-    .rounded(tokens.radius.sm).border(1).border_color(c.focus).bg(c.island)
+    .rounded(tokens.radius.sm).border(1).border_color(c.fieldFocus).bg(c.island)
     .key_context(VIEW_NAME_CONTEXT)
     .on_action("desk-view-name-cancel", (/** @type {any} */ _e, /** @type {any} */ cx) => endViewName({ data, isKeep: false, cx }))
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())

@@ -9,14 +9,12 @@ export const EASING = "ease-out";
 export const SPIN_MS = 1100;
 // Pop (menus, dialogs): fade in and rise 4px (desk.css @keyframes pop).
 const POP_RISE_PX = 4;
-// Toast: fade in and rise 6px (desk.css .b-toast).
-const TOAST_RISE_PX = 6;
 // Transitions never play on mount (spike 0.3, change 17): an entering element mounts at its start
 // values and flips to its end values one frame later.
 export const FLIP_MS = 16;
 
 /**
- * @typedef {{ fast: number, base: number, slow: number, spinMs: number, popRise: number, toastRise: number,
+ * @typedef {{ fast: number, base: number, slow: number, spinMs: number, popRise: number,
  *   flipMs: number, easing: string, isReduced: boolean }} Motion
  */
 
@@ -24,8 +22,8 @@ export const FLIP_MS = 16;
 // .transition, the mount flip and .spin entirely when a value is 0 (spike 0.3).
 /** @param {{ isReduced?: boolean }} params @returns {Motion} */
 export const getMotion = ({ isReduced = false } = {}) => (isReduced
-  ? { fast: 0, base: 0, slow: 0, spinMs: 0, popRise: 0, toastRise: 0, flipMs: 0, easing: EASING, isReduced: true }
-  : { ...DURATION, spinMs: SPIN_MS, popRise: POP_RISE_PX, toastRise: TOAST_RISE_PX, flipMs: FLIP_MS, easing: EASING, isReduced: false });
+  ? { fast: 0, base: 0, slow: 0, spinMs: 0, popRise: 0, flipMs: 0, easing: EASING, isReduced: true }
+  : { ...DURATION, spinMs: SPIN_MS, popRise: POP_RISE_PX, flipMs: FLIP_MS, easing: EASING, isReduced: false });
 
 // `defaults read com.apple.universalaccess reduceMotion` (no -g, spike 0.3 change 18): stdout "1"
 // means on; a missing key (exit 1) or anything else means off.

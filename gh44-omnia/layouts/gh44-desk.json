@@ -1,6 +1,15 @@
 {
   "id": "root",
   "type": "row",
+  "floating": [
+    {
+      "id": "toasts",
+      "content": { "mod": "gh44-toasts" },
+      "edge": "top",
+      "align": "end"
+    }
+  ],
+  "toast": "gh44-toasts",
   "title": "Omnia Desk",
   "theme": {
     "light": "gh44-light",
@@ -80,14 +89,6 @@
     {
       "id": "work",
       "type": "column",
-      "floating": [
-        {
-          "id": "toast",
-          "content": { "mod": "gh44-desk", "props": { "part": "toast" } },
-          "edge": "bottom",
-          "align": "start"
-        }
-      ],
       "children": [
         {
           "id": "tabrow",

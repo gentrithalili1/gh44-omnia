@@ -128,14 +128,17 @@ test("the layout is the §3.2 frame at comp sizes, every mod block a known part"
   assert.deepEqual(byId.sidefoot.content, { mod: "sheet-side", props: { part: "foot" } });
   assert.deepEqual(byId.railfoot.content, { mod: "gh44-desk", props: { part: "railfoot" } });
   assert.equal(byId.right, undefined);
+  // Toasts are gh44-omnia's notifications: the same mod, in the same corner.
+  const omnia = JSON.parse(readFileSync(new URL("../gh44-omnia/layouts/gh44-omnia.json", import.meta.url), "utf8"));
+  assert.deepEqual([LAYOUT.toast, LAYOUT.floating], [omnia.toast, omnia.floating]);
   assert.equal(byId.status.size.px, 32);
   assert.equal(byId.desk.gap, 8);
   assert.equal(byId.tiles, undefined);
   assert.equal(byId["stage-isl"], undefined);
   for (const node of nodes) {
     const mod = node.content?.mod;
-    // Herdr's shipped sidebar footer sits under the sidebar (round 4).
-    if (!mod || mod === "sheet-side") continue;
+    // Herdr's shipped sidebar footer sits under the sidebar (round 4); gh44-toasts draws the toasts.
+    if (!mod || mod === "sheet-side" || node.id === "toasts") continue;
     assert.equal(mod, "gh44-desk", node.id);
     assert.ok(existsSync(new URL(`parts/${node.content.props.part}.js`, DESK)), `${node.id} → part ${node.content.props.part}`);
   }

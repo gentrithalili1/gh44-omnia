@@ -1,41 +1,38 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  TOAST_MS, pushToast, getShownToast, getToastLeftMs, dropToast, getUndoToast, getClosedTabText,
-} from "../gh44-omnia/mods/gh44-desk/model/toasts.js";
+import { UNDO_MS, splitToast, getNote, pushUndo, dropUndo, findUndo, dropCard, getClosedTabText } from "../gh44-omnia/mods/gh44-desk/model/toasts.js";
 
 const undo = { kind: "restoreTab", index: 1 };
 
-test("one toast at a time: a new one replaces the shown one", () => {
-  const first = pushToast({ id: "a", text: "one", now: 0 });
-  const second = pushToast({ id: "b", text: "two", undo, now: 10 });
-  assert.equal(first.length, 1);
-  assert.deepEqual(second, [{ id: "b", text: "two", undo, at: 10 }]);
+test("a toast's text is a card's title and body: a failure's reason, the next sentence, the brackets at the end", () => {
+  const split = (text) => Object.values(splitToast(text));
+  assert.deepEqual(split(getClosedTabText("Omnia redesign")), ["Closed the tab", "Omnia redesign keeps running in the sidebar."]);
+  assert.deepEqual(split("Could not rename audit: hc refused. Try again."), ["Could not rename audit", "hc refused. Try again."]);
+  assert.deepEqual(split("Renamed to audit-2 (Herdr pane title, kept on resume)."), ["Renamed to audit-2", "Herdr pane title, kept on resume"]);
+  assert.deepEqual(split("Renamed to fix: audit."), ["Renamed to fix: audit", ""]);
+  assert.deepEqual(split("Saved to Drafts"), ["Saved to Drafts", ""]);
 });
 
-test("a toast shows 5.2s with Undo and 2.6s without", () => {
-  assert.deepEqual(TOAST_MS, { undo: 5200, plain: 2600 });
-  const plain = pushToast({ id: "a", text: "Sent 1", now: 1000 });
-  assert.equal(getShownToast({ toasts: plain, now: 3599 })?.id, "a");
-  assert.equal(getShownToast({ toasts: plain, now: 3600 }), null);
-  const withUndo = pushToast({ id: "b", text: "Closed", undo, now: 1000 });
-  assert.equal(getShownToast({ toasts: withUndo, now: 6199 })?.id, "b");
-  assert.equal(getShownToast({ toasts: withUndo, now: 6200 }), null);
-  assert.equal(getToastLeftMs({ toast: withUndo[0], now: 2000 }), 4200);
-  assert.equal(getToastLeftMs({ toast: withUndo[0], now: 9000 }), 0);
-  assert.equal(getShownToast({ toasts: null, now: 0 }), null);
-  assert.equal(getShownToast({ toasts: [{ id: "x" }], now: 0 }), null);
+test("a card is a success with an Undo button, a warning when something failed, else info", () => {
+  assert.deepEqual(getNote({ id: "a", text: "Moved audit.", hasUndo: true }), {
+    title: "Moved audit", body: "", level: "success", timeout: UNDO_MS,
+    action: { name: "gh44-desk.undo:a", args: { label: "Undo", shortcut: "⌘Z" } },
+  });
+  assert.deepEqual(getNote({ id: "a", text: "Could not stop audit: gone", hasUndo: false }), { title: "Could not stop audit", body: "gone", level: "warning" });
+  assert.equal(getNote({ id: "a", text: "Saved to Drafts", hasUndo: false }).level, "info");
 });
 
-test("⌘Z takes the Undo of the toast still showing, and nothing else", () => {
-  const withUndo = pushToast({ id: "b", text: "Closed", undo, now: 0 });
-  assert.equal(getUndoToast({ toasts: withUndo, now: 100 })?.id, "b");
-  assert.equal(getUndoToast({ toasts: withUndo, now: 6000 }), null);
-  assert.equal(getUndoToast({ toasts: pushToast({ id: "a", text: "Sent", now: 0 }), now: 100 }), null);
-  assert.deepEqual(dropToast({ toasts: withUndo, id: "b" }), []);
-  assert.deepEqual(dropToast({ toasts: withUndo, id: "z" }), withUndo);
-});
-
-test("the close toast's words are the comp's", () => {
-  assert.equal(getClosedTabText("Omnia redesign"), "Closed the tab. Omnia redesign keeps running in the sidebar.");
+test("⌘Z takes the newest Undo whose card still shows; a card's button takes its own", () => {
+  const card = (id) => ({ action: { name: `gh44-desk.undo:${id}` } });
+  const pending = pushUndo({ pending: pushUndo({ pending: [], id: "a", undo, now: 0 }), id: "b", undo, now: 10 });
+  const find = (cards, id = null, now = 100) => findUndo({ pending, cards, id, now })?.id ?? null;
+  assert.equal(find([card("b"), card("a")]), "b");
+  assert.equal(find([card("a")]), "a", "b was closed with ×");
+  assert.equal(find([{ title: "no action" }]), null);
+  assert.equal(find(undefined), null);
+  assert.equal(find([card("b"), card("a")], null, 9_000), null, "their time is up");
+  assert.equal(find([], "a", 9_000), "a", "the button's click takes its card away first");
+  assert.deepEqual(dropUndo({ pending, id: "b" }).map((p) => p.id), ["a"]);
+  assert.deepEqual(pushUndo({ pending, id: "c", undo, now: 9_000 }).map((p) => p.id), ["c"]);
+  assert.deepEqual(dropCard({ cards: [card("a"), card("b")], id: "a" }), [card("b")]);
 });

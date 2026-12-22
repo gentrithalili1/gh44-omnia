@@ -1,7 +1,7 @@
 // The status bar (28px, chrome; desk.js renderStatus): the stage member's machine with a dot,
 // its space · branch, "n agents · n working", "n need you" when agents wait, and at the end the
 // command palette hint as Herdr's workspace-status draws it (round 4; a click opens the palette).
-// Always shown, so it owns ⌘Z (commands.js): the Undo of the toast still showing.
+// Always shown, so it owns undo (commands.js): ⌘Z and a toast's Undo button.
 import { div } from "gpui-kit";
 import { run } from "herdr";
 import { h_flex } from "gpui-base";
@@ -14,7 +14,7 @@ import { getDeskTerminals } from "../model/sidebar.js";
 import { readWorld, readInput } from "../io/live.js";
 import { readTabs } from "../io/tabs.js";
 import { readPaletteKey } from "../io/keys.js";
-import { undoShownToast } from "../io/undo.js";
+import { undoToast } from "../io/undo.js";
 
 /** @param {{ view: any, ui: import("../ui/kit.js").Ui }} params */
 export const render = ({ ui }) => {
@@ -47,10 +47,10 @@ const paletteHint = ({ ui }) => {
 };
 
 /** @param {{ view: any, name: string, value: string | null, cx: any }} params */
-export const handleCommand = ({ name }) => {
+export const handleCommand = ({ name, value }) => {
   switch (name) {
     case "undo":
-      undoShownToast();
+      undoToast(value);
       return;
     default:
       return;

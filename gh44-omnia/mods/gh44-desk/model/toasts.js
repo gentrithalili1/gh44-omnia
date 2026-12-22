@@ -1,45 +1,66 @@
 // Pure, so tests/ can load it.
-// Desk's toast (05 Q27, desk.js toast): one at a time, bottom left over the status bar, 5.2s with
-// Undo and 2.6s without. Toasts live in omnia.desk.toasts so any part can raise one and the toast
-// part draws it; an Undo is a plain action ({ kind, ... }) that io/undo.js runs, since shared()
-// holds JSON only.
+// Desk's toasts are Herdr notifications, drawn by gh44-toasts as in the gh44-omnia layout: cards in
+// the top right corner, newest on top. This turns Desk's one-line texts into a card's title, body and
+// level, and keeps the Undo of each card in omnia.desk.toasts: an Undo is a plain action
+// ({ kind, ... }) that io/undo.js runs, since shared() holds JSON only.
 
-export const TOAST_MS = { undo: 5200, plain: 2600 };
+// As gh44-agents' UNDO_TOAST_MS; a card without Undo keeps gh44-toasts' own times.
+export const UNDO_MS = 8_000;
+const UNDO_COMMAND = "gh44-desk.undo:";
+const UNDO_LABEL = "Undo";
+const UNDO_SHORTCUT = "⌘Z";
+const FAILED = "Could not ";
 
 /**
  * @typedef {{ kind: string, [key: string]: unknown }} UndoAction
- * @typedef {{ id: string, text: string, undo: UndoAction | null, at: number }} Toast
+ * @typedef {{ id: string, undo: UndoAction, until: number }} PendingUndo
+ * @typedef {{ title: string, body: string, level: "info" | "success" | "warning", timeout?: number,
+ *   action?: { name: string, args: Record<string, unknown> } }} Note
  */
 
-/** @param {Toast} toast */
-const getToastMs = (toast) => (toast.undo ? TOAST_MS.undo : TOAST_MS.plain);
-
-// A new toast replaces the one showing (the comp has one toast element).
-/** @param {{ id: string, text: string, undo?: UndoAction | null, now: number }} params @returns {Toast[]} */
-export const pushToast = ({ id, text, undo = null, now }) => [{ id, text, undo, at: now }];
-
-// The toast to show now, or null once its time is up.
-/** @param {{ toasts: Toast[] | null | undefined, now: number }} params @returns {Toast | null} */
-export const getShownToast = ({ toasts, now }) => {
-  const last = (toasts ?? []).at(-1) ?? null;
-  if (!last || typeof last.at !== "number") return null;
-  return now - last.at < getToastMs(last) ? last : null;
+// A card's title is one line of about 40 characters: a failure's reason, a text's second sentence and
+// what it says in brackets at its end go to the body.
+/** @param {string} text @returns {{ title: string, body: string }} */
+export const splitToast = (text) => {
+  const reasonAt = text.startsWith(FAILED) ? text.indexOf(": ") : -1;
+  if (reasonAt > 0) return { title: text.slice(0, reasonAt), body: text.slice(reasonAt + 2) };
+  const sentenceAt = text.indexOf(". ");
+  if (sentenceAt > 0) return { title: text.slice(0, sentenceAt), body: text.slice(sentenceAt + 2) };
+  const bracket = /^(.+) \(([^()]+)\)\.?$/.exec(text);
+  if (bracket) return { title: bracket[1], body: bracket[2] };
+  return { title: text.replace(/\.$/, ""), body: "" };
 };
 
-// How long the shown toast stays, from now.
-/** @param {{ toast: Toast, now: number }} params */
-export const getToastLeftMs = ({ toast, now }) => Math.max(0, toast.at + getToastMs(toast) - now);
+/** @param {string} id */
+const getUndoCommand = (id) => `${UNDO_COMMAND}${id}`;
 
-/** @param {{ toasts: Toast[] | null | undefined, id: string }} params @returns {Toast[]} */
-export const dropToast = ({ toasts, id }) => (toasts ?? []).filter((t) => t.id !== id);
-
-// ⌘Z: the Undo of the toast still showing, as today's ⌘Z undoes the newest close whose toast
-// shows (gh44-agents closedList.js). Nothing once the toast is gone.
-/** @param {{ toasts: Toast[] | null | undefined, now: number }} params @returns {Toast | null} */
-export const getUndoToast = ({ toasts, now }) => {
-  const shown = getShownToast({ toasts, now });
-  return shown?.undo ? shown : null;
+// What notify() gets for a toast: its Undo as a button that sends gh44-desk.undo:<id>.
+/** @param {{ id: string, text: string, hasUndo: boolean }} params @returns {Note} */
+export const getNote = ({ id, text, hasUndo }) => {
+  const card = splitToast(text);
+  if (hasUndo) return { ...card, level: "success", timeout: UNDO_MS, action: { name: getUndoCommand(id), args: { label: UNDO_LABEL, shortcut: UNDO_SHORTCUT } } };
+  return { ...card, level: text.startsWith(FAILED) ? "warning" : "info" };
 };
+
+// Adds a card's Undo, last; the ones whose time is up go.
+/** @param {{ pending: PendingUndo[] | null | undefined, id: string, undo: UndoAction, now: number }} params @returns {PendingUndo[]} */
+export const pushUndo = ({ pending, id, undo, now }) => [...(pending ?? []).filter((p) => p.until > now), { id, undo, until: now + UNDO_MS }];
+
+/** @param {{ pending: PendingUndo[] | null | undefined, id: string }} params @returns {PendingUndo[]} */
+export const dropUndo = ({ pending, id }) => (pending ?? []).filter((p) => p.id !== id);
+
+// The Undo to run: a card's own button by its id, or for ⌘Z (id null) the newest whose card still
+// shows (cards: what gh44-toasts holds; one closed with × is out of it). null when there is none.
+/** @param {{ pending: PendingUndo[] | null | undefined, cards: unknown, id: string | null, now: number }} params @returns {PendingUndo | null} */
+export const findUndo = ({ pending, cards, id, now }) => {
+  if (id !== null) return (pending ?? []).find((p) => p.id === id) ?? null;
+  const shown = new Set((Array.isArray(cards) ? cards : []).map((n) => n?.action?.name));
+  return (pending ?? []).findLast((p) => p.until > now && shown.has(getUndoCommand(p.id))) ?? null;
+};
+
+// gh44-toasts' cards without the one this Undo belongs to.
+/** @param {{ cards: any[], id: string }} params */
+export const dropCard = ({ cards, id }) => cards.filter((n) => n?.action?.name !== getUndoCommand(id));
 
 // "Closed the tab. <name> keeps running in the sidebar." (desk.js closeTab)
 /** @param {string} name */

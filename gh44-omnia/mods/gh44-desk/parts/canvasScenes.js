@@ -4,8 +4,8 @@
 // head, and after an answer. Slice 3.6: the comp's two plain terminals open as shell tabs after
 // Omnia redesign's.
 import { openTeam, openShell } from "../model/tabs.js";
-import { pushToast } from "../model/toasts.js";
 import { getStoreDefault } from "../store.js";
+import { showToast } from "../io/toasts.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
@@ -39,7 +39,7 @@ const teamAnswered = ({ choice, ...tools }) => {
   const now = Date.now();
   showTeam({ ...tools, root: "t41", answers: { t43: { choice, at: now } } });
   const key = choice === "deny" ? "3" : "1";
-  tools.writeStore({ name: "toasts", value: pushToast({ id: `toast-scene-${now}`, text: `Sent ${key} to 2 · clean-view (hc keys, same terminal).`, now }) });
+  showToast({ text: `Sent ${key} to 2 · clean-view (hc keys, same terminal).` });
 };
 
 // A terminal row clicked with Omnia redesign's tab shown: its shell tab opens after it (desk.js

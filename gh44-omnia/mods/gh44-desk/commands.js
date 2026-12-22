@@ -22,7 +22,7 @@ export const COMMANDS = {
   attention: { owner: "tabrow", area: "sidebar", about: "Open the oldest wait, then the next (⌘⇧A)" },
   settings: { owner: "tabrow", area: "settings", about: "Desk settings dialog (⌘⌥,)" },
   escape: { owner: "tabrow", area: "tabrow", about: "Close one layer (esc)" },
-  undo: { owner: "status", area: "toast", about: "Run the last Undo (⌘Z)" },
+  undo: { owner: "status", area: "status", about: "Run the newest shown toast's Undo (⌘Z), or one toast's (undo:<id>, its button)" },
   demo: { owner: "tabrow", area: "tabrow", about: "Demo world on, off or toggled (demo, demo:on, demo:off)" },
   scene: { owner: "tabrow", area: "tabrow", about: "Set up a render-check scene (scene:<name>)" },
   stage: { owner: "tabrow", area: "tabrow", about: "Put an agent on the stage and open its team's tab (stage:<address>)" },

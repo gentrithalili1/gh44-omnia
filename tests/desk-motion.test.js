@@ -11,7 +11,6 @@ test("motion uses the comp's durations and maps its easing to ease-out", () => {
   assert.equal(motion.spinMs, SPIN_MS);
   assert.equal(SPIN_MS, 1100);
   assert.equal(motion.popRise, 4);
-  assert.equal(motion.toastRise, 6);
   assert.equal(motion.flipMs, 16);
   assert.equal(EASING, "ease-out");
   assert.equal(motion.isReduced, false);
@@ -19,7 +18,7 @@ test("motion uses the comp's durations and maps its easing to ease-out", () => {
 
 test("reduced motion gives zeros for every duration, rise, flip and spin", () => {
   const motion = getMotion({ isReduced: true });
-  for (const key of ["fast", "base", "slow", "spinMs", "popRise", "toastRise", "flipMs"]) assert.equal(motion[key], 0, key);
+  for (const key of ["fast", "base", "slow", "spinMs", "popRise", "flipMs"]) assert.equal(motion[key], 0, key);
   assert.equal(motion.isReduced, true);
   assert.equal(motion.easing, EASING);
 });

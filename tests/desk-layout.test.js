@@ -142,7 +142,8 @@ test("replacing the canvas keeps the rest of the layout", () => {
   assert.equal(findNode(next, "stagehead").hidden, false);
   assert.equal(findNode(LAYOUT, "stagehead").hidden, true, "the layout passed in is not changed");
   assert.deepEqual(findNode(next, "sidebar"), findNode(LAYOUT, "sidebar"));
-  assert.deepEqual(findNode(next, "toast"), findNode(LAYOUT, "toast"));
+  assert.deepEqual(next.floating, LAYOUT.floating);
+  assert.equal(next.toast, "gh44-toasts");
   assert.equal(findNode(next, "right"), null);
   assert.equal(replaceCanvas({ layout: { id: "root", type: "row", children: [] }, canvas }), null);
 });

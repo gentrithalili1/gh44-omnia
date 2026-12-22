@@ -73,6 +73,8 @@ split=false
 outline_kids=()
 hold=0
 DESK_MOD="$ROOT/gh44-omnia/mods/gh44-desk"
+# Draws Desk's toasts.
+TOASTS_MOD="$ROOT/gh44-omnia/mods/gh44-toasts"
 # The name of the hc run probe earlier rounds started; --stop and the end of a run still end one.
 PROBE_NAME="desk-shot-probe"
 # Round 4: the stage is Herdr's tab block, which draws the window's selected tab. Desk scenes select
@@ -153,7 +155,7 @@ fi
 desk_scene=false
 if [[ ${#mods[@]} -eq 0 && ${#layouts[@]} -eq 0 ]]; then
   desk_scene=true
-  mods=("$DESK_MOD")
+  mods=("$DESK_MOD" "$TOASTS_MOD")
   layouts=("$DESK_LAYOUT")
   actions=("gh44-desk.demo:on" "gh44-desk.scene:$scene" ${actions[@]+"${actions[@]}"})
 fi

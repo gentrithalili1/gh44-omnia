@@ -198,6 +198,14 @@ const newWorkModel = (tools, { isFull = false } = {}) => {
   tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", model: "opus", effort: "high" } });
 };
 
+// Nothing picked: the button and both lists say what Default is.
+/** @param {SceneTools} tools */
+const newWorkModelDefault = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the tab drag flicker", menu: "model" });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local" } });
+};
+
 /** @param {SceneTools} tools */
 const newWorkModelFull = (tools) => newWorkModel(tools, { isFull: true });
 
@@ -259,6 +267,7 @@ export const NEW_WORK_SCENES = {
   "new-work-model": newWorkModel,
   "new-work-model-light": newWorkModel,
   "new-work-model-full": newWorkModelFull,
+  "new-work-model-default": newWorkModelDefault,
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
   "new-work-drafts-hidden": newWorkDraftsHidden,

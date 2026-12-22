@@ -30,7 +30,7 @@ import {
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
   getHandoff, getOpeningPrompt, isMainPick, getBranchGroups, getNamedBranch, getSwitchBranch, readMainBranch, NEW_BRANCH,
-  MODEL_OPTIONS, EFFORT_OPTIONS, getModelLabel,
+  getModelOptions, getModelLabel,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -91,7 +91,7 @@ const TEXT_LINE_H = 22;
 const TEXT_CHAR_W = 8.3;
 // A select's menu: the [where] and [branch] menus are wider, for repo paths, long branches and hints.
 const MENU_W = { where: 300, other: 240 };
-const MODEL_MENU_W = 296;
+const MODEL_MENU_W = 360;
 // The type menu searches once it lists this many (a child of each lead).
 const TYPE_SEARCH_MIN = 7;
 // A new worktree's or new branch's field: wide enough for a ticket's or a few words' branch; the new
@@ -328,7 +328,7 @@ export const init = ({ view, cx }) => {
   }
   if (sceneMenu === "model") {
     nw.menu = sceneMenu;
-    nw.menuIndex = getModelIndex(0);
+    nw.menuIndex = getModelIndex(nw, 0);
     nw.handles.menu.focus();
   }
   if (props()?.press === "start") handleStart({ view, cx });
@@ -1056,19 +1056,25 @@ const closePlus = ({ view, cx }) => {
   cx.notify();
 };
 
+// Claude's defaults on this computer; another machine has its own, unknown here.
+/** @param {NwState | null} nw */
+const readClaude = (nw) => (readWhere(nw).isLocal ? nw?.sources?.claude ?? null : null);
+
 // The model menu's lists, each with what is picked.
-const readModelColumns = () => {
+/** @param {NwState | null} nw */
+const readModelColumns = (nw) => {
   const { model, effort } = readChoice();
+  const { models, efforts } = getModelOptions({ claude: readClaude(nw), model });
   return [
-    { key: "model", title: NEW_WORK_COPY.model, options: MODEL_OPTIONS, value: model ?? "" },
-    { key: "effort", title: NEW_WORK_COPY.effort, options: EFFORT_OPTIONS, value: effort ?? "" },
+    { key: "model", title: NEW_WORK_COPY.model, options: models, value: model ?? "" },
+    { key: "effort", title: NEW_WORK_COPY.effort, options: efforts, value: effort ?? "" },
   ];
 };
 
 // The picked row of one of its lists.
-/** @param {number} column */
-const getModelIndex = (column) => {
-  const { options, value } = readModelColumns()[column];
+/** @param {NwState | null} nw @param {number} column */
+const getModelIndex = (nw, column) => {
+  const { options, value } = readModelColumns(nw)[column];
   return Math.max(0, options.findIndex((o) => o.value === value));
 };
 
@@ -1083,7 +1089,7 @@ const toggleModel = ({ view, cx }) => {
   }
   nw.menu = "model";
   nw.menuColumn = 0;
-  nw.menuIndex = getModelIndex(0);
+  nw.menuIndex = getModelIndex(nw, 0);
   nw.handles.menu.focus();
   cx.notify();
 };
@@ -1104,8 +1110,8 @@ const handleModelPick = ({ view, key, value, cx }) => {
   if (!nw) return;
   writeStore({ name: "nw", value: { ...readChoice(), [key]: value || null } });
   if (nw.problem === "model") nw.problem = null;
-  nw.menuColumn = readModelColumns().findIndex((col) => col.key === key);
-  nw.menuIndex = getModelIndex(nw.menuColumn);
+  nw.menuColumn = readModelColumns(nw).findIndex((col) => col.key === key);
+  nw.menuIndex = getModelIndex(nw, nw.menuColumn);
   keepOpenDraft(nw);
   cx.notify();
 };
@@ -1488,7 +1494,7 @@ const modelMenu = ({ view, ui }) => {
     .rounded(tokens.radius.sm).border(1).border_color(handle?.is_focused() ? c.focus : isOpen ? c.focusLine : c.border).cursor_pointer()
     .tooltip(NEW_WORK_COPY.modelTip)
     .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover || isOpen, color: c.hover, radius: tokens.radius.sm }))
-    .child(div().relative().text_size(tokens.type.sm).text_color(isHover || isOpen ? c.text : c.textMuted).whitespace_nowrap().child(getModelLabel(readChoice())))
+    .child(div().relative().text_size(tokens.type.sm).text_color(isHover || isOpen ? c.text : c.textMuted).whitespace_nowrap().child(getModelLabel({ ...readChoice(), claude: readClaude(nw) })))
     .child(icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }))
     .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
     .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
@@ -1504,7 +1510,7 @@ const modelMenu = ({ view, ui }) => {
   }
   const popup = Popup.new("nw-model-popup", button).anchor("top_left");
   if (!isOpen || !nw) return popup;
-  const columns = readModelColumns();
+  const columns = readModelColumns(nw);
   return popup.content(columnsMenu({
     id: "nw-menu-model", ui, columns, column: nw.menuColumn, index: nw.menuIndex, focus: nw.handles.menu, width: MODEL_MENU_W, footer: NEW_WORK_COPY.defaultHint,
     onMove: (step, cx) => {
@@ -1515,7 +1521,7 @@ const modelMenu = ({ view, ui }) => {
     // The other list, on its picked row.
     onSide: (step, cx) => {
       nw.menuColumn = Math.max(0, Math.min(columns.length - 1, nw.menuColumn + step));
-      nw.menuIndex = getModelIndex(nw.menuColumn);
+      nw.menuIndex = getModelIndex(nw, nw.menuColumn);
       cx.notify();
     },
     onPick: (key, value, cx) => handleModelPick({ view, key, value, cx }),

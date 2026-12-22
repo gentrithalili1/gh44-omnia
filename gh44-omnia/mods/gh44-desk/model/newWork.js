@@ -22,6 +22,7 @@ import { getImageTask, withoutImagePaths } from "../lib/agents/handover.js";
 import { getCaretLine } from "../lib/agents/skills.js";
 import { isLead } from "./team.js";
 import { LOCAL_MACHINE } from "./world.js";
+import { getDefaultModelName, getDefaultEffort } from "./claudeDefaults.js";
 import { getWaitText } from "./states.js";
 
 // Copy, verbatim from desk.js where the comp has it.
@@ -49,6 +50,7 @@ export const NEW_WORK_COPY = {
   effort: "Effort",
   defaultPick: "Default",
   defaultModel: "Default model",
+  defaultIs: (/** @type {string} */ name) => `Default (${name})`,
   effortOnly: (/** @type {string} */ effort) => `${effort} effort`,
   defaultHint: "Default uses your Claude setting",
   modelUnsupported: (/** @type {string} */ command) => `The installed ${command} takes no model or effort yet: update it, or pick Default.`,
@@ -449,11 +451,23 @@ export const EFFORT_OPTIONS = [
 
 /** @typedef {{ model?: string | null, effort?: string | null }} ModelPick */
 
-// What the model button says: only what is picked.
-/** @param {ModelPick} pick */
-export const getModelLabel = ({ model, effort }) => {
+// The two lists with what Default means in its row: "Default (Opus 5.6)", "Default (Medium)". claude
+// null (not read, another machine's): plain Default.
+/** @param {{ claude: import("./claudeDefaults.js").ClaudeDefaults | null, model?: string | null }} params */
+export const getModelOptions = ({ claude, model = null }) => {
+  /** @param {{ value: string, label: string }[]} options @param {string | null} name */
+  const withDefault = (options, name) => options.map((o) => (o.value === "" && name ? { ...o, label: NEW_WORK_COPY.defaultIs(name) } : o));
+  const effort = getDefaultEffort({ claude, model });
+  const effortName = EFFORT_OPTIONS.find((o) => o.value === effort)?.label ?? null;
+  return { models: withDefault(MODEL_OPTIONS, getDefaultModelName(claude)), efforts: withDefault(EFFORT_OPTIONS, effortName) };
+};
+
+// What the model button says: only what is picked, else what Default is.
+/** @param {ModelPick & { claude?: import("./claudeDefaults.js").ClaudeDefaults | null }} pick */
+export const getModelLabel = ({ model, effort, claude = null }) => {
   const effortLabel = effort ? getOptionLabel({ options: EFFORT_OPTIONS, value: effort }) : "";
-  if (!model) return effortLabel ? NEW_WORK_COPY.effortOnly(effortLabel) : NEW_WORK_COPY.defaultModel;
+  const defaultName = getDefaultModelName(claude);
+  if (!model) return effortLabel ? NEW_WORK_COPY.effortOnly(effortLabel) : defaultName ? NEW_WORK_COPY.defaultIs(defaultName) : NEW_WORK_COPY.defaultModel;
   const modelLabel = getOptionLabel({ options: MODEL_OPTIONS, value: model });
   return effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel;
 };

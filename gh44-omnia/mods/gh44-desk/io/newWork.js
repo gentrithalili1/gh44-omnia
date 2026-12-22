@@ -13,6 +13,7 @@ import {
   pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
   readBranchList, getDemoBranches, getSwitchArgs, getSwitchProblemText, getClaudeArgs, DEMO_BLOCKED_BRANCH, DEMO_BLOCKED_ERROR,
 } from "../model/newWork.js";
+import { readClaudeDefaults, CLAUDE_FILES_MARK, DEMO_CLAUDE_DEFAULTS } from "../model/claudeDefaults.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
 import { setReposFolder } from "../lib/omnia/repos-folder.js";
@@ -62,6 +63,12 @@ const LIST_MS = { repos: 10_000, git: 10_000, links: 15_000 };
 // deep (omnia-lib.sh list_repo_paths, so [where] lists what omnia-work --repo takes).
 const LIST_REPOS = 'root=${1%/}; [ -d "$root" ] || exit 0; find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2>/dev/null | while IFS= read -r p; do p=${p%/.git}; printf "%s\\n" "${p#"$root"/}"; done';
 // One line per folder: its top level and git common dir, or an empty line where there is no repo.
+// Claude's settings, then its newest model catalog (one per account), for what Default means.
+const READ_CLAUDE_FILES = `dir=\${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+cat "$dir/settings.json" 2>/dev/null
+printf "%s" "$1"
+f=$(ls -t "$dir"/cache/model-catalog/*-cc.json 2>/dev/null | head -1)
+[ -z "$f" ] || cat "$f"`;
 const READ_SPACE_REPOS = 'for f; do t=$(git -C "$f" rev-parse --show-toplevel 2>/dev/null) && c=$(git -C "$f" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf "%s\\t%s\\n" "$t" "$c" || echo; done';
 // A switch may run the repo's own post-checkout hook.
 const SWITCH_MS = 60_000;
@@ -127,7 +134,8 @@ export const openNewWork = ({ text = null, name = null, lead = null, space = nul
 
 /**
  * @typedef {{ listed: string[], spaceRepos: SpaceRepo[], reposFolder: string | null, recentRepos: string[], pinned: string[], collapsed: string[],
- *   recentTokens: Record<string, import("../lib/agents/newAgent.js").SavedToken[]> }} NwSources
+ *   recentTokens: Record<string, import("../lib/agents/newAgent.js").SavedToken[]>,
+ *   claude: import("../model/claudeDefaults.js").ClaudeDefaults | null }} NwSources
  */
 /** @type {NwSources | null} */
 let sourcesSeen = null;
@@ -150,13 +158,15 @@ export const loadNwSources = async () => {
     sourcesSeen = {
       listed: DEMO_LISTED, spaceRepos: getDemoSpaceRepos({ spaces: readWorld().spaces }), reposFolder: DEMO_REPOS_FOLDER, recentRepos: [],
       pinned: sourcesSeen?.pinned ?? DEMO_PINNED, collapsed: sourcesSeen?.collapsed ?? [], recentTokens: sourcesSeen?.recentTokens ?? DEMO_RECENT_TOKENS,
+      claude: DEMO_CLAUDE_DEFAULTS,
     };
     return sourcesSeen;
   }
   const local = readLocalSpaces().flatMap((s) => (s.folder ? [{ id: s.id, folder: s.folder }] : []));
-  const [git, file] = await Promise.all([
+  const [git, file, claude] = await Promise.all([
     local.length ? exec("sh", ["-c", READ_SPACE_REPOS, "sh", ...local.map((s) => s.folder)], { timeout: LIST_MS.git }).catch(() => null) : null,
     readTextFile(getNewAgentPath()).catch(() => null),
+    exec("sh", ["-c", READ_CLAUDE_FILES, "sh", CLAUDE_FILES_MARK], { timeout: LIST_MS.git }).catch(() => null),
   ]);
   const settings = readNewAgentSettings(file);
   const repos = settings.reposFolder
@@ -167,6 +177,7 @@ export const loadNwSources = async () => {
   sourcesSeen = {
     listed, spaceRepos, reposFolder: settings.reposFolder, recentRepos: settings.recent, pinned: settings.pinned, collapsed: settings.collapsed,
     recentTokens: settings.recentTokens,
+    claude: claude?.code === 0 ? readClaudeDefaults(String(claude.stdout ?? "")) : sourcesSeen?.claude ?? null,
   };
   return sourcesSeen;
 };

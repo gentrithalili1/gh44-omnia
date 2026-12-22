@@ -11,7 +11,7 @@ import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
   pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
-  readBranchList, getDemoBranches, getSwitchArgs, readMainBranch, NEW_BRANCH, getDraftId,
+  readBranchList, getDemoBranches, getSwitchArgs, readMainBranch, NEW_BRANCH, getClaudeArgs, getDraftId,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -48,8 +48,10 @@ const FULL_BOX = { width: 1, height: 1 };
 // omnia-child runs as if from the lead's terminal (gh44-agents starts.js START_CHILD).
 const START_CHILD = 'lead=$1 cwd=$2; shift 2; cd "$cwd" || exit 1; export HC_TERMINAL_ID=$lead; exec omnia-child --notify-lead "$@"';
 const START_WORK = 'exec omnia-work "$@"';
-// Does the installed CLI take --label (05 §5: the live install gets it only after a merge)?
-const HAS_LABEL = '"$0" --help 2>/dev/null | grep -q -- "--label <k=v>"';
+// Does the installed CLI take an option (05 §5: the live install gets a new one only after a merge)?
+const HAS_OPTION = '"$0" --help 2>/dev/null | grep -q -- "$1"';
+const LABEL_OPTION = "--label <k=v>";
+const MODEL_OPTION = "--model";
 const CLI_MS = { work: 180_000, child: 120_000, check: 10_000 };
 // Looking for the new agent: how often and how long; a new worktree may install first.
 const WAIT_EVERY_MS = 400;
@@ -77,7 +79,7 @@ const DEMO_PINNED = ["frontend"];
 const DEMO_RECENT_TOKENS = { "gh44-omnia": [{ id: "skill:gh44-address-review", text: "/gh44-address-review", label: "/gh44-address-review" }] };
 
 /** @type {Record<string, boolean>} */
-const labelSupport = {};
+const optionSupport = {};
 let salt = 0;
 
 // ── Opening ──
@@ -90,7 +92,7 @@ let salt = 0;
 // place: a custom view's section the new agent lands in (a section's New agent…); a fresh open
 // without it lands nowhere, a reopen in place (full screen) keeps it.
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | "mainBranch" | null,
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | "mainBranch" | "model" | null,
  *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null }} [params]
  */
 export const openNewWork = ({ text = null, name = null, lead = null, space = null, where = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
@@ -471,39 +473,41 @@ const readBrief = async () => {
   }
 };
 
-/** @param {"omnia-work" | "omnia-child"} command */
-const hasLabelOption = async (command) => {
-  if (command in labelSupport) return labelSupport[command];
-  const r = await exec("zsh", ["-lc", HAS_LABEL, command], { timeout: CLI_MS.check }).catch(() => null);
-  labelSupport[command] = r?.code === 0;
-  return labelSupport[command];
+/** @param {{ command: "omnia-work" | "omnia-child", option: string }} params */
+const hasOption = async ({ command, option }) => {
+  const key = `${command} ${option}`;
+  // Only a yes is kept: an updated CLI counts at once.
+  if (optionSupport[key]) return true;
+  const r = await exec("zsh", ["-lc", HAS_OPTION, command, option], { timeout: CLI_MS.check }).catch(() => null);
+  optionSupport[key] = r?.code === 0;
+  return optionSupport[key];
 };
 
 // Runs the plan. Resolves with what finds its agent, or throws with the CLI's reason.
-/** @param {{ plan: StartPlan, nonce: string, known: string[] }} params @returns {Promise<import("../model/newWork.js").StartMatch & { hasLabels: boolean }>} */
-const launch = async ({ plan, nonce, known }) => {
+/** @param {{ plan: StartPlan, nonce: string, known: string[], claudeArgs: string[] }} params @returns {Promise<import("../model/newWork.js").StartMatch & { hasLabels: boolean }>} */
+const launch = async ({ plan, nonce, known, claudeArgs }) => {
   switch (plan.kind) {
     case "work": {
-      const hasLabels = await hasLabelOption("omnia-work");
-      const r = await exec("zsh", ["-lc", START_WORK, "omnia-work", ...getCliArgs({ plan, hasLabels })], { timeout: CLI_MS.work });
+      const hasLabels = await hasOption({ command: "omnia-work", option: LABEL_OPTION });
+      const r = await exec("zsh", ["-lc", START_WORK, "omnia-work", ...getCliArgs({ plan, hasLabels, claudeArgs })], { timeout: CLI_MS.work });
       if (r.code !== 0) throw new Error(String(r.stderr ?? "").trim() || "omnia-work is not on your PATH");
       return { nonce, known, folder: String(r.stdout ?? "").trim().split("\n")[0]?.trim() || null, hasLabels };
     }
     case "child": {
       if (!plan.cwd) throw new Error("its lead's folder is unknown");
-      const hasLabels = await hasLabelOption("omnia-child");
-      const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", plan.lead, plan.cwd, ...getCliArgs({ plan, hasLabels })], { timeout: CLI_MS.child });
+      const hasLabels = await hasOption({ command: "omnia-child", option: LABEL_OPTION });
+      const r = await exec("zsh", ["-lc", START_CHILD, "omnia-child", plan.lead, plan.cwd, ...getCliArgs({ plan, hasLabels, claudeArgs })], { timeout: CLI_MS.child });
       if (r.code !== 0) throw new Error(String(r.stderr ?? "").trim() || "omnia-child is not on your PATH");
       return { nonce, known, address: String(r.stdout ?? "").trim().split("\n").pop()?.trim() || null, hasLabels };
     }
     case "tab": {
       const folder = readSpaceFolder(plan.space);
-      run("tab.new", { space: plan.space, name: plan.name, argv: ["claude"], task: plan.task, focus: false, ...(folder ? { folder } : {}) });
+      run("tab.new", { space: plan.space, name: plan.name, argv: ["claude", ...claudeArgs], task: plan.task, focus: false, ...(folder ? { folder } : {}) });
       return { nonce, known, space: plan.space, hasLabels: false };
     }
     case "space": {
       const knownSpaces = /** @type {any[]} */ (spaces() ?? []).map((s) => s.id);
-      run("space.new", { name: plan.name, machine: plan.machine, argv: ["claude"], task: plan.task, focus: false });
+      run("space.new", { name: plan.name, machine: plan.machine, argv: ["claude", ...claudeArgs], task: plan.task, focus: false });
       return { nonce, known, machine: plan.machine, knownSpaces, hasLabels: false };
     }
     default: {
@@ -531,6 +535,19 @@ const waitForAgent = async ({ match, cx }) => {
 
 const isHaikuOn = () => (/** @type {Record<string, unknown>} */ (readStore("settings") ?? {})).renameWithHaiku !== false;
 
+// A start that could not go: its prompt and picks as a draft, a new branch's name back in its field.
+// The words are what Claude would get, so a pasted image keeps its file.
+/** @param {StartRequest} request */
+const keepInDrafts = (request) => {
+  const picked = request.choice.mainBranch ? readMainBranch(request.choice.mainBranch) : null;
+  const text = request.prompt ?? request.text;
+  writeNwDraft({
+    id: getDraftId({ now: request.at, salt: Math.random() * 1e6 }), name: request.name ?? "", text, content: text,
+    choice: picked?.isNew ? { ...request.choice, mainBranch: NEW_BRANCH } : request.choice, lead: request.lead,
+    branch: picked?.isNew ? picked.branch : request.branch ?? "", at: Date.now(),
+  });
+};
+
 // Switches the repo's main checkout to the picked branch before the agent starts there. git refuses
 // when that would overwrite uncommitted work: nothing starts then, and the prompt goes to Drafts.
 /** @param {StartRequest} request @returns {Promise<boolean>} */
@@ -541,24 +558,25 @@ const switchMain = async (request) => {
     ? await exec("git", getSwitchArgs(picked), { cwd: request.mainFolder, timeout: SWITCH_MS }).catch((error) => ({ code: 1, stderr: firstLine(error) }))
     : { code: 1, stderr: "its main checkout is unknown" };
   if (r.code === 0) return true;
-  // A new branch's name goes back in its field. What Claude would get, so a pasted image keeps its file.
-  const { branch, isNew } = readMainBranch(picked);
-  const text = request.prompt ?? request.text;
-  writeNwDraft({
-    id: getDraftId({ now: request.at, salt: Math.random() * 1e6 }), name: request.name ?? "", text, content: text,
-    choice: { ...request.choice, mainBranch: isNew ? NEW_BRANCH : picked }, lead: request.lead, branch: isNew ? branch : "", at: Date.now(),
-  });
+  keepInDrafts(request);
   const reason = firstLine(String(r.stderr ?? "")).replace(/^(error|fatal): /, "") || "git switch failed";
-  showToast({ text: NEW_WORK_COPY.switchFailed({ branch, reason }) });
+  showToast({ text: NEW_WORK_COPY.switchFailed({ branch: readMainBranch(picked).branch, reason }) });
   return false;
 };
 
 /** @param {{ request: StartRequest, cx: any }} params */
 const startLive = async ({ request, cx }) => {
   const { plan, spaceName } = await readPlan(request);
+  const claudeArgs = getClaudeArgs(request.choice);
+  // Never a silent start on another model: an older CLI says so before anything is switched or made.
+  if (claudeArgs.length > 0 && (plan.kind === "work" || plan.kind === "child") && !(await hasOption({ command: plan.command, option: MODEL_OPTION }))) {
+    keepInDrafts(request);
+    showToast({ text: NEW_WORK_COPY.modelUnsupported(plan.command) });
+    return;
+  }
   if (!(await switchMain(request))) return;
   const known = /** @type {any[]} */ (terminals() ?? []).map((t) => t.address);
-  const match = await launch({ plan, nonce: request.id, known });
+  const match = await launch({ plan, nonce: request.id, known, claudeArgs });
   showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });
   const address = await waitForAgent({ match, cx });
   if (!address) {

@@ -44,6 +44,14 @@ export const NEW_WORK_COPY = {
   newSpace: "a new space",
   mainCheckout: "main checkout",
   leadCheckout: "lead's checkout",
+  modelTip: "Model and effort  ⌘J",
+  model: "Model",
+  effort: "Effort",
+  defaultPick: "Default",
+  defaultModel: "Default model",
+  effortOnly: (/** @type {string} */ effort) => `${effort} effort`,
+  defaultHint: "Default uses your Claude setting",
+  modelUnsupported: (/** @type {string} */ command) => `The installed ${command} takes no model or effort yet: update it, or pick Default. The prompt is in Drafts.`,
   searchBranch: "Search branches",
   noBranch: "no branch",
   checkedOut: "checked out",
@@ -138,8 +146,9 @@ const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
 
 /**
  * keptCheckout: your last checkout pick, while the row you clicked filled in another; the next open uses it.
+ * model, effort: Claude's, for this start only; null or unset: your Claude setting. No open remembers them.
  * mainBranch: the branch Start switches the main checkout to (new:<branch>: makes it); null or unset: the one it is on.
- * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null, mainBranch?: string | null }} NwChoice
+ * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null, mainBranch?: string | null, model?: string | null, effort?: string | null }} NwChoice
  * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean, isMain?: boolean }} NwOption
  * @typedef {{ title: string | null, options: NwOption[], fold?: string | null, isFolded?: boolean }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
@@ -420,6 +429,34 @@ export const fitCheckout = ({ checkout, options }) => {
   return (checkout === MAIN_CHECKOUT && options.find((o) => o.isMain)?.value) || NEW_WORKTREE;
 };
 
+// ── Model and effort ──
+
+// The two lists of the model button's menu; "" is Default. The values are claude's own --model
+// aliases and --effort levels.
+export const MODEL_OPTIONS = [
+  { value: "", label: NEW_WORK_COPY.defaultPick }, { value: "fable", label: "Fable" }, { value: "opus", label: "Opus" },
+  { value: "sonnet", label: "Sonnet" }, { value: "haiku", label: "Haiku" },
+];
+export const EFFORT_OPTIONS = [
+  { value: "", label: NEW_WORK_COPY.defaultPick }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" },
+  { value: "high", label: "High" }, { value: "xhigh", label: "Xhigh" }, { value: "max", label: "Max" },
+];
+
+/** @typedef {{ model?: string | null, effort?: string | null }} ModelPick */
+
+// What the model button says: only what is picked.
+/** @param {ModelPick} pick */
+export const getModelLabel = ({ model, effort }) => {
+  const effortLabel = effort ? getOptionLabel({ options: EFFORT_OPTIONS, value: effort }) : "";
+  if (!model) return effortLabel ? NEW_WORK_COPY.effortOnly(effortLabel) : NEW_WORK_COPY.defaultModel;
+  const modelLabel = getOptionLabel({ options: MODEL_OPTIONS, value: model });
+  return effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel;
+};
+
+// claude's options for a pick (omnia-work and omnia-child take the same two); none for Default.
+/** @param {ModelPick} pick @returns {string[]} */
+export const getClaudeArgs = ({ model, effort }) => [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : [])];
+
 // ── The main checkout's branch ──
 
 // Does this checkout pick work in the repo's main checkout? Only then is there a branch to pick: a
@@ -564,10 +601,10 @@ export const getStartNonce = ({ now, salt }) => `n${now.toString(36)}${Math.abs(
 /** @param {Record<string, string>} labels @returns {string[]} */
 export const getLabelArgs = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]);
 
-// The CLI's whole argument list: its options, its labels (when the installed CLI takes --label),
+// The CLI's whole argument list: its options, Claude's model and effort, its labels (when the installed CLI takes --label),
 // then the task.
-/** @param {{ plan: { args: string[], tail: string[], labels: Record<string, string> }, hasLabels: boolean }} params */
-export const getCliArgs = ({ plan, hasLabels }) => [...plan.args, ...(hasLabels ? getLabelArgs(plan.labels) : []), ...plan.tail];
+/** @param {{ plan: { args: string[], tail: string[], labels: Record<string, string> }, hasLabels: boolean, claudeArgs?: string[] }} params */
+export const getCliArgs = ({ plan, hasLabels, claudeArgs = [] }) => [...plan.args, ...claudeArgs, ...(hasLabels ? getLabelArgs(plan.labels) : []), ...plan.tail];
 
 // The checkout as the box's plan takes it: the main checkout, an existing worktree (with its open
 // space) or a new one (branch null: the PR's, the ticket's, else omnia-work names it).
@@ -899,7 +936,7 @@ export const getDraftRows = ({ drafts, spaces, now, order = null }) => {
 
 // A prompt's picks as one value, to compare: where it runs, its checkout, type and lead.
 /** @param {{ choice: NwChoice, lead: string | null }} params */
-export const getPicksKey = ({ choice, lead }) => [choice.machine, choice.space, choice.repo ?? "", choice.checkout, choice.type, lead ?? "", choice.mainBranch ?? ""].join("|");
+export const getPicksKey = ({ choice, lead }) => [choice.machine, choice.space, choice.repo ?? "", choice.checkout, choice.type, lead ?? "", choice.mainBranch ?? "", choice.model ?? "", choice.effort ?? ""].join("|");
 
 // What a draft opens the dialog with, to tell later whether the prompt changed.
 /** @typedef {{ name: string, text: string, branch: string, picks: string }} NwPrompt */

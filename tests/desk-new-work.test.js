@@ -10,7 +10,7 @@ import {
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
-  isMainPick, readBranchList, readMainBranch, getBranchGroups, getNamedBranch, NEW_BRANCH, getSwitchBranch, getSwitchArgs,
+  isMainPick, readBranchList, readMainBranch, getBranchGroups, getNamedBranch, NEW_BRANCH, getModelLabel, getClaudeArgs, MODEL_OPTIONS, EFFORT_OPTIONS, getSwitchBranch, getSwitchArgs,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -275,6 +275,20 @@ test("a new branch is named as a new worktree's is: typed, cleaned, required; a 
   assert.deepEqual([named("My fix"), named("fonts"), named("My fix", "fonts"), named("My fix", null)], ["new:My-fix", "fonts", "fonts", null]);
   const problem = (branch, isNewBranch = true) => getStartProblem({ text: "Fix it", checkout: "main", branch, isLocal: true, isNewBranch });
   assert.deepEqual([problem(""), problem("fix"), problem("", false)], ["branch", null, null]);
+});
+
+test("model and effort: the button says what is picked, Claude gets only that, the next open is Default", () => {
+  const labels = [{}, { model: "opus" }, { effort: "high" }, { model: "opus", effort: "high" }].map(getModelLabel);
+  assert.deepEqual(labels, ["Default model", "Opus", "High effort", "Opus · High"]);
+  assert.deepEqual([MODEL_OPTIONS[0], EFFORT_OPTIONS[0]].map((o) => [o.value, o.label]), [["", "Default"], ["", "Default"]]);
+  assert.deepEqual(getClaudeArgs({ model: null, effort: null }), []);
+  assert.deepEqual(getClaudeArgs({ model: "opus", effort: "high" }), ["--model", "opus", "--effort", "high"]);
+  const plan = { args: ["--repo", "x"], tail: ["--", "Fix it"], labels: { a: "1" } };
+  assert.deepEqual(getCliArgs({ plan, hasLabels: true, claudeArgs: ["--effort", "low"] }), ["--repo", "x", "--effort", "low", "--label", "a=1", "--", "Fix it"]);
+  const last = { space: "sp1", repo: null, checkout: "new", type: "agent", machine: "local", model: "opus", effort: "max" };
+  const next = getPreselection({ world, tab: null, last }).choice;
+  assert.deepEqual([next.model, next.effort], [undefined, undefined]);
+  assert.notEqual(getPicksKey({ choice: last, lead: null }), getPicksKey({ choice: { ...last, model: null }, lead: null }));
 });
 
 test("icons: a folder is the main checkout, a worktree has its own, in every checkout pick", () => {

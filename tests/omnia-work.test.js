@@ -71,3 +71,14 @@ test("--help names the --label option, so Desk can tell an install that has it",
   assert.equal(r.status, 0);
   assert.match(r.stdout, /--label <k=v>/);
 });
+
+test("--model and --effort go to Claude, before its first message; without them Claude's settings decide", () => {
+  const { home, repo } = makeHome();
+  const r = runWork({ home, args: ["--repo", repo, "--no-worktree", "--model", "opus", "--effort", "high", "--", "fix it"] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.calls.find((c) => c.startsWith("run\t")) ?? "", /-- claude --permission-mode auto --model opus --effort high -- fix it$/);
+  const plain = makeHome();
+  const p = runWork({ home: plain.home, args: ["--repo", plain.repo, "--no-worktree", "--", "fix it"] });
+  assert.match(p.calls.find((c) => c.startsWith("run\t")) ?? "", /-- claude --permission-mode auto -- fix it$/);
+  assert.match(runWork({ home, args: ["--help"] }).stdout, /--model/);
+});

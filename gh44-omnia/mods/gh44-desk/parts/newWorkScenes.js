@@ -173,6 +173,17 @@ const newWorkNewBranch = (tools, { branch = "tab-drag", press = null } = {}) => 
   tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: NEW_BRANCH } });
 };
 
+// A model and effort picked, their menu open: two lists side by side.
+/** @param {SceneTools} tools @param {{ isFull?: boolean }} [options] */
+const newWorkModel = (tools, { isFull = false } = {}) => {
+  base(tools);
+  openNewWork({ text: "Fix the tab drag flicker", menu: "model", isFull });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", model: "opus", effort: "high" } });
+};
+
+/** @param {SceneTools} tools */
+const newWorkModelFull = (tools) => newWorkModel(tools, { isFull: true });
+
 // Round 9: the + menu open on gh44-omnia (Files…, Folder…, Issue or PR…, Docs link…, Instructions…, Recent).
 /** @param {SceneTools} tools */
 const newWorkPlus = (tools) => {
@@ -225,6 +236,9 @@ export const NEW_WORK_SCENES = {
   "new-work-branch": newWorkBranch,
   "new-work-branch-menu": newWorkBranchMenu,
   "new-work-new-branch": newWorkNewBranch,
+  "new-work-model": newWorkModel,
+  "new-work-model-light": newWorkModel,
+  "new-work-model-full": newWorkModelFull,
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
   "new-work-drafts-hidden": newWorkDraftsHidden,

@@ -18,6 +18,8 @@ import { icon } from "../ui/icons.js";
 /** @typedef {import("../model/newWork.js").NwOption} NwOption */
 
 export const MENU_CONTEXT = "DeskNwMenu";
+// A menu of lists side by side (columnsMenu): ← → go to the other list.
+const COLUMNS_CONTEXT = "DeskNwColumns";
 // Rows the list shows before it scrolls; a group title's height.
 const MENU_ROWS = 9;
 const TITLE_H = 24;
@@ -35,6 +37,10 @@ const MENU_ACTIONS = [
 export const MENU_KEYS = [
   ...[...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" }].map((k) => ({ ...k, context: MENU_CONTEXT })),
   ...MENU_ACTIONS.map((k) => ({ ...k, context: `${MENU_CONTEXT} > Input` })),
+  ...[
+    ...MENU_ACTIONS, { keystroke: "space", action: "nw-menu-pick" },
+    { keystroke: "left", action: "nw-menu-left" }, { keystroke: "right", action: "nw-menu-right" },
+  ].map((k) => ({ ...k, context: COLUMNS_CONTEXT })),
 ];
 
 /** @typedef {{ kind: "title", title: string, fold: string | null, isFolded: boolean, count: number }} MenuTitle */
@@ -184,4 +190,47 @@ export const selectMenu = ({
       : v_flex().id(`${id}-list`).h(listH).overflow_y_scroll().track_scroll(scroll).children(rows))
     .when(footer !== "", (/** @type {any} */ el) => el.child(div().flex_none().h(tokens.size.ctlHSm).mt(tokens.space.s2).px(tokens.space.s4).pt(tokens.space.s2)
       .border_t(1).border_color(c.hairline).text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(footer)));
+};
+
+/**
+ * Lists side by side in one menu, each with its title, rows and check, over one footer line. A pick
+ * keeps it open, so each list can be set in one go. column, index: the highlight's list and row.
+ * @param {{ id: string, ui: Ui, columns: { key: string, title: string, options: NwOption[], value: string }[], column: number, index: number, focus: any, width: number,
+ *   footer: string, onMove: (step: number, cx: any) => void, onSide: (step: number, cx: any) => void, onPick: (key: string, value: string, cx: any) => void,
+ *   onClose: (cx: any) => void, onMouseDownOut: (cx: any) => void }} params
+ */
+export const columnsMenu = ({ id, ui, columns, column, index, focus, width, footer, onMove, onSide, onPick, onClose, onMouseDownOut }) => {
+  const { tokens, c } = ui;
+  const lists = columns.map((col, at) => v_flex().id(`${id}-${col.key}`).flex_1().min_w(0).p(tokens.space.s2)
+    .when(at > 0, (/** @type {any} */ el) => el.border_l(1).border_color(c.border))
+    .child(h_flex().flex_none().h(tokens.size.rowH).px(tokens.space.s4).items_center().text_size(tokens.type.xs).text_color(c.textSubtle).child(col.title))
+    .children(col.options.map((option, n) => {
+      const rowId = `${id}-${col.key}-${n}`;
+      const isChosen = option.value === col.value;
+      const isLit = (at === column && n === index) || isHovered({ ui, id: rowId });
+      return trackHover(div().id(rowId).relative().flex_none().h(tokens.size.rowH).w_full().rounded(tokens.radius.sm).cursor_pointer()
+        .child(hoverLayer({ id: `${rowId}-hover`, ui, isOn: isLit, color: c.hover, radius: tokens.radius.sm }))
+        .child(h_flex().relative().size_full().min_w(0).items_center().gap(tokens.space.s4).px(tokens.space.s4).text_size(tokens.type.sm)
+          .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
+          .when(isChosen, (/** @type {any} */ b) => b.child(icon({ name: "check", size: tokens.size.icon, color: c.action }))))
+        .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => onPick(col.key, option.value, cx)), { ui, id: rowId });
+    })));
+  const on = (/** @type {(cx: any) => void} */ run) => (/** @type {any} */ _e, /** @type {any} */ cx) => run(cx);
+  return v_flex().id(id).mt(tokens.space.s2).w(width)
+    .bg(c.surface).border(1).border_color(c.border).rounded(tokens.radius.lg).shadow_lg()
+    .key_context(COLUMNS_CONTEXT).track_focus(focus)
+    .on_action("nw-menu-prev", on((cx) => onMove(-1, cx)))
+    .on_action("nw-menu-next", on((cx) => onMove(1, cx)))
+    .on_action("nw-menu-left", on((cx) => onSide(-1, cx)))
+    .on_action("nw-menu-right", on((cx) => onSide(1, cx)))
+    .on_action("nw-menu-pick", on((cx) => {
+      const col = columns[column];
+      onPick(col.key, col.options[index].value, cx);
+    }))
+    .on_action("nw-menu-tab", on(onClose))
+    .on_action("nw-menu-close", on(onClose))
+    .on_mouse_down_out(on(onMouseDownOut))
+    .child(h_flex().w_full().items_stretch().children(lists))
+    .child(h_flex().flex_none().h(tokens.size.rowH).px(tokens.space.s5).items_center().border_t(1).border_color(c.border)
+      .text_size(tokens.type.xs).text_color(c.textSubtle).whitespace_nowrap().child(footer));
 };

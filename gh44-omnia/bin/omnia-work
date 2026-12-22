@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] [--prompt <text>] -- <task>
+# omnia-work --repo <auto|repo> [--branch <branch> | --pr <number>] [--linear <ID>] [--extra] [--no-worktree] [--model <model>] [--effort <level>] [--prompt <text>] -- <task>
 # omnia-work --list-repos
 #
 # The New agent box (mods/gh44-agents): a worktree of the repo as a new Herdr space, with Claude
@@ -12,6 +12,7 @@
 #   --pr <n>     the PR's branch (a fork PR: a local pr-<n>-<branch>); --branch a branch; else one named from the task
 #   --no-worktree  no worktree: a new space in the repo's main checkout
 #   --lead         Claude starts as a lead: its terminal gets omnia.role=lead (the sidebar's crown)
+#   --model, --effort  Claude's model and effort, for this session only (default: your Claude settings)
 #   --prompt <t>   Claude's first message in place of the task; the task still picks the repo and
 #                  names the branch (a lead: its brief goes here, the branch is named from its topic)
 #   --label <k=v>  a label for Claude's terminal (repeatable), such as omnia.start=<nonce>: Omnia
@@ -39,6 +40,7 @@ while [ $# -gt 0 ]; do
     --extra) is_extra=1; shift ;;
     --no-worktree) is_worktree=0; shift ;;
     --lead) is_lead=1; shift ;;
+    --model | --effort) need_value "$@"; OMNIA_CLAUDE+=("$1" "$2"); shift 2 ;;
     --prompt) need_value "$@"; first_message=$2; shift 2 ;;
     --label) need_value "$@"; is_label "$2" || fail "--label takes key=value, not $2"; OMNIA_SPACE_LABELS+=(--label "$2"); shift 2 ;;
     --list-repos) list_repo_paths; exit 0 ;;

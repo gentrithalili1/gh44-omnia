@@ -14,6 +14,7 @@
 // lead" for the leads on this computer in the picked repo. The main checkout adds a [branch] beside
 // it (the one it is on, until you pick another or name a new one,
 // typed in place as a new worktree's; Start switches to it): a worktree is its branch. The menus are parts/newWorkSelect.js.
+// The bar's model button (⌘J) picks Claude's model and effort for this start only: each open is Default.
 // Round 9 brings back the rest of the box: the bar under the text (+ Add context ⌘K, / Skills), the
 // + menu (Files… ⌘O, Folder… ⇧⌘O, Issue or PR… ⌘I, Docs link…, Instructions…, the repo's recent
 // tokens), files and folders dropped on the field, a pasted image as an [Image #n] token (its PNG in
@@ -29,6 +30,7 @@ import {
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
   getHandoff, getOpeningPrompt, isMainPick, getBranchGroups, getNamedBranch, getSwitchBranch, readMainBranch, NEW_BRANCH,
+  MODEL_OPTIONS, EFFORT_OPTIONS, getModelLabel,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -51,7 +53,7 @@ import {
   attachPastedLink, openToken,
 } from "./promptField.js";
 import { showToast } from "../io/toasts.js";
-import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSelect.js";
+import { MENU_KEYS, columnsMenu, selectMenu, getMenuItems, getMenuChild } from "./newWorkSelect.js";
 
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/newWork.js").NwChoice} NwChoice */
@@ -89,6 +91,7 @@ const TEXT_LINE_H = 22;
 const TEXT_CHAR_W = 8.3;
 // A select's menu: the [where] and [branch] menus are wider, for repo paths, long branches and hints.
 const MENU_W = { where: 300, other: 240 };
+const MODEL_MENU_W = 296;
 // The type menu searches once it lists this many (a child of each lead).
 const TYPE_SEARCH_MIN = 7;
 // A new worktree's or new branch's field: wide enough for a ticket's or a few words' branch; the new
@@ -105,9 +108,9 @@ const STAGE_KEY = "panel";
 const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "", picks: "" });
 // A draft saved less than this long ago says "saved just now".
 const JUST_NOW_MS = 60_000;
-// Tab order: the Name row, the field, + (Add context), the pickers (a new worktree's field stands for the
+// Tab order: the Name row, the field, + (Add context), the model button, the pickers (a new worktree's field stands for the
 // checkout, a new branch's for the main checkout's branch, which follows it), Cancel, Start.
-const STOPS = ["rail", "name", "text", "plus", "machine", "where", "checkout", "mainBranch", "type", "save", "cancel", "start"];
+const STOPS = ["rail", "name", "text", "plus", "model", "machine", "where", "checkout", "mainBranch", "type", "save", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
 // The field in full screen: ↵ writes a line, ⌘↵ starts.
@@ -129,6 +132,7 @@ const FIELD_CONTEXTS = [TASK_CONTEXT, TASK_FULL_CONTEXT, PICK_CONTEXT, NAME_CONT
 const SAVE_KEYS = [DIALOG_CONTEXT, ...FIELD_CONTEXTS].flatMap((context) => [
   { keystroke: "cmd-s", action: "nw-save-draft", context },
   { keystroke: "cmd-shift-f", action: "nw-full", context },
+  { keystroke: "cmd-j", action: "nw-model", context },
 ]);
 const ATTACH_KEYS = [
   { keystroke: "cmd-k", action: "nw-attach-menu" },
@@ -211,14 +215,14 @@ const KEYS = [
 /**
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
- *   menu: PickerKey | "plus" | null, menuIndex: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
+ *   menu: PickerKey | "plus" | "model" | null, menuIndex: number, menuColumn: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
  *   problem: "branch" | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, branches: Record<string, Loaded<NwBranches>>, sources: import("../io/newWork.js").NwSources | null,
  *   draftAt: number, settled: "started" | "saved" | "discarded" | "full" | null, isConfirm: boolean, isFull: boolean,
  *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null,
- *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
+ *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | "model" | null, closedAt: number,
  *   plusMode: PlusMode, docs: any, note: any, lastValue: string, imageDir: Promise<string | null> | null, lastImageNumber: number,
  *   name: any, isNameFocused: boolean, draftId: string | null, opened: import("../model/newWork.js").NwPrompt }} NwState
  */
@@ -248,7 +252,7 @@ export const init = ({ view, cx }) => {
   const nw = {
     input, overlay: props()?.overlay ?? null,
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text" && s !== "name"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, isBranchFocused: false,
+    stages: {}, menu: null, menuIndex: 0, menuColumn: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, branches: {}, sources: readNwSourcesSeen(),
     draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
@@ -321,6 +325,11 @@ export const init = ({ view, cx }) => {
   if (sceneMenu === "plus" || sceneMenu === "where" || sceneMenu === "mainBranch") {
     nw.menu = sceneMenu;
     nw.search.focus();
+  }
+  if (sceneMenu === "model") {
+    nw.menu = sceneMenu;
+    nw.menuIndex = getModelIndex(0);
+    nw.handles.menu.focus();
   }
   if (props()?.press === "start") handleStart({ view, cx });
   if (props()?.press === "close") handleCancel({ view, cx });
@@ -559,6 +568,8 @@ const handleNewPrompt = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
   keepBeforeLeaving(nw);
+  // What counts for one start only does not carry over to the next prompt.
+  writeStore({ name: "nw", value: { ...readChoice(), mainBranch: null, model: null, effort: null } });
   loadPrompt({ nw, draft: null });
   cx.notify();
 };
@@ -1026,6 +1037,59 @@ const closePlus = ({ view, cx }) => {
   cx.notify();
 };
 
+// The model menu's lists, each with what is picked.
+const readModelColumns = () => {
+  const { model, effort } = readChoice();
+  return [
+    { key: "model", title: NEW_WORK_COPY.model, options: MODEL_OPTIONS, value: model ?? "" },
+    { key: "effort", title: NEW_WORK_COPY.effort, options: EFFORT_OPTIONS, value: effort ?? "" },
+  ];
+};
+
+// The picked row of one of its lists.
+/** @param {number} column */
+const getModelIndex = (column) => {
+  const { options, value } = readModelColumns()[column];
+  return Math.max(0, options.findIndex((o) => o.value === value));
+};
+
+// ⌘J or the model button: its menu on the picked model; again, back to the field.
+/** @param {{ view: any, cx: any }} params */
+const toggleModel = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  if (nw.menu === "model") {
+    closeModel({ view, cx });
+    return;
+  }
+  nw.menu = "model";
+  nw.menuColumn = 0;
+  nw.menuIndex = getModelIndex(0);
+  nw.handles.menu.focus();
+  cx.notify();
+};
+
+/** @param {{ view: any, cx: any }} params */
+const closeModel = ({ view, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  nw.menu = null;
+  nw.input.focus();
+  cx.notify();
+};
+
+// A row of the model menu: picked, and the menu stays for the other list.
+/** @param {{ view: any, key: string, value: string, cx: any }} params */
+const handleModelPick = ({ view, key, value, cx }) => {
+  const nw = stateOf(view);
+  if (!nw) return;
+  writeStore({ name: "nw", value: { ...readChoice(), [key]: value || null } });
+  nw.menuColumn = readModelColumns().findIndex((col) => col.key === key);
+  nw.menuIndex = getModelIndex(nw.menuColumn);
+  keepOpenDraft(nw);
+  cx.notify();
+};
+
 // The repo's recent tokens (hub/new-agent.json), the + menu's Recent.
 /** @param {NwState} nw */
 const readRecentTokens = (nw) => {
@@ -1391,7 +1455,61 @@ const plusMenu = ({ view, ui }) => {
     .child(div().px(tokens.space.s2).text_size(tokens.type.xs).text_color(c.textSubtle).child(isDocs ? NEW_WORK_COPY.docsHint : NEW_WORK_COPY.instructionsHint)));
 };
 
-// The bar under the text: + (Add context) and / (Skills), and at the right the keys.
+// The model button and its menu: Claude's model and effort for this start, two lists side by side.
+/** @param {{ view: any, ui: Ui }} params */
+const modelMenu = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const nw = stateOf(view);
+  const isOpen = nw?.menu === "model";
+  const id = "nw-model";
+  const handle = nw?.handles.model;
+  const isHover = isHovered({ ui, id });
+  let button = trackHover(h_flex().id(id).relative().flex_none().h(tokens.size.ctlHSm).px(tokens.space.s4).items_center().gap(tokens.space.s3)
+    .rounded(tokens.radius.sm).border(1).border_color(handle?.is_focused() ? c.focus : isOpen ? c.focusLine : c.border).cursor_pointer()
+    .tooltip(NEW_WORK_COPY.modelTip)
+    .child(hoverLayer({ id: `${id}-hover`, ui, isOn: isHover || isOpen, color: c.hover, radius: tokens.radius.sm }))
+    .child(div().relative().text_size(tokens.type.sm).text_color(isHover || isOpen ? c.text : c.textMuted).whitespace_nowrap().child(getModelLabel(readChoice())))
+    .child(icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }))
+    .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
+    .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
+      if (nw?.closedMenu === "model" && Date.now() - nw.closedAt < REOPEN_GUARD_MS) return;
+      toggleModel({ view, cx });
+    }), { ui, id });
+  if (handle) {
+    button = button.track_focus(handle).on_key_down((/** @type {any} */ e, /** @type {any} */ cx) => {
+      if (!["enter", "space", "down"].includes(e.key)) return;
+      cx.stop_propagation();
+      toggleModel({ view, cx });
+    });
+  }
+  const popup = Popup.new("nw-model-popup", button).anchor("top_left");
+  if (!isOpen || !nw) return popup;
+  const columns = readModelColumns();
+  return popup.content(columnsMenu({
+    id: "nw-menu-model", ui, columns, column: nw.menuColumn, index: nw.menuIndex, focus: nw.handles.menu, width: MODEL_MENU_W, footer: NEW_WORK_COPY.defaultHint,
+    onMove: (step, cx) => {
+      const count = columns[nw.menuColumn].options.length;
+      nw.menuIndex = (nw.menuIndex + step + count) % count;
+      cx.notify();
+    },
+    // The other list, on its picked row.
+    onSide: (step, cx) => {
+      nw.menuColumn = Math.max(0, Math.min(columns.length - 1, nw.menuColumn + step));
+      nw.menuIndex = getModelIndex(nw.menuColumn);
+      cx.notify();
+    },
+    onPick: (key, value, cx) => handleModelPick({ view, key, value, cx }),
+    onClose: (cx) => closeModel({ view, cx }),
+    onMouseDownOut: (cx) => {
+      nw.menu = null;
+      nw.closedMenu = "model";
+      nw.closedAt = Date.now();
+      cx.notify();
+    },
+  }));
+};
+
+// The bar under the text: + (Add context), / (Skills) and the model, and at the right the keys.
 /** @param {{ view: any, ui: Ui }} params */
 const bar = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1406,6 +1524,7 @@ const bar = ({ view, ui }) => {
       .child(div().relative().font_family(ui.mono).text_size(tokens.type.sm).text_color(isSlashHover ? c.text : c.textMuted).child("/"))
       .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => insertTrigger({ view, trigger: "/", cx })), { ui, id: slashId }))
+    .child(modelMenu({ view, ui }))
     .child(div().flex_1())
     .child(div().flex_none().text_size(tokens.type.xs).text_color(c.textSubtle).child(isFull ? NEW_WORK_COPY.barHintFull : NEW_WORK_COPY.barHint))
     .child(iconButton({
@@ -1820,6 +1939,7 @@ export const render = ({ view, ui }) => {
     .on_action("nw-next", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: 1, cx }))
     .on_action("nw-prev", (/** @type {any} */ _e, /** @type {any} */ cx) => handleTab({ view, step: -1, cx }))
     .on_action("nw-close", (/** @type {any} */ _e, /** @type {any} */ cx) => handleEscape({ view, cx }))
+    .on_action("nw-model", (/** @type {any} */ _e, /** @type {any} */ cx) => toggleModel({ view, cx }))
     .on_action("nw-full", () => handleFull({ view }))
     .on_action("nw-attach-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => (nw?.menu === "plus" ? closePlus({ view, cx }) : openPlus({ view, cx })))
     .on_action("nw-attach-files", (/** @type {any} */ _e, /** @type {any} */ cx) => attachFiles({ view, cx }))

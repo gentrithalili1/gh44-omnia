@@ -26,7 +26,7 @@ import { props, closeOverlay, exec, spaces, checking, home, pickFolder } from "h
 import {
   NEW_WORK_COPY, getWhereValue, getWhereGroups, pickWhere, pickMachine, filterGroups, getChoiceRepo, getRepoMain,
   getCheckoutOptions, fitCheckout, getTypeGroups, getTypeLabel, getLeadChoices, getTypeValue, readTypeValue, getMachineOptions, getOptionLabel, fitChoice, pickSpace,
-  getStartProblem, getSuggestedWorktree, getPickerQuery, getLinkMatches,
+  getStartProblem, getProblemText, isPromptFixed, getSuggestedWorktree, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
   getHandoff, getOpeningPrompt, isMainPick, getBranchGroups, getNamedBranch, getSwitchBranch, readMainBranch, NEW_BRANCH,
@@ -216,7 +216,7 @@ const KEYS = [
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
  *   menu: PickerKey | "plus" | "model" | null, menuIndex: number, menuColumn: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
- *   problem: "branch" | null,
+ *   problem: import("../model/newWork.js").NwProblem | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, branches: Record<string, Loaded<NwBranches>>, sources: import("../io/newWork.js").NwSources | null,
@@ -514,7 +514,7 @@ const handleSaveDraft = ({ view, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
   if (!nw.input.value().trim()) {
-    showToast({ text: NEW_WORK_COPY.empty });
+    nw.problem = "empty";
     nw.input.focus();
     cx.notify();
     return;
@@ -665,6 +665,8 @@ const handleChange = ({ view, cx }) => {
   }
   if (query) loadPickerSource({ view, trigger: query.trigger, cx });
   syncBranch(nw);
+  // Words typed, or the images taken out, clear the prompt's red border.
+  if (isPromptFixed({ problem: nw.problem, value: nw.input.value() })) nw.problem = null;
   nw.draftAt = Date.now();
   cx.timer.after(DRAFT_PAUSE_MS, () => {
     if (Date.now() - nw.draftAt < DRAFT_PAUSE_MS || nw.settled !== null) return;
@@ -708,23 +710,10 @@ const handleStart = ({ view, cx }) => {
   const checkoutOptions = readCheckoutOptions({ nw, choice, repo, isChild, worktrees });
   const checkout = fitCheckout({ checkout: choice.checkout, options: checkoutOptions });
   const mainBranch = readSwitchBranch(nw);
-  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal, isNewBranch: getFieldKey(nw) === "mainBranch" });
-  if (problem === "empty") {
-    showToast({ text: NEW_WORK_COPY.empty });
-    nw.input.focus();
-    cx.notify();
-    return;
-  }
-  if (problem === "branch") {
-    nw.problem = "branch";
-    nw.branch.focus();
-    cx.notify();
-    return;
-  }
-  // Pasted images are this computer's files: another machine's agent can't read them.
-  if (!isLocal && hasPastedImage(value)) {
-    showToast({ text: NEW_WORK_COPY.imagesRemote });
-    nw.input.focus();
+  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal, isNewBranch: getFieldKey(nw) === "mainBranch", hasImage: hasPastedImage(value) });
+  if (problem) {
+    nw.problem = problem;
+    (problem === "branch" ? nw.branch : nw.input).focus();
     cx.notify();
     return;
   }
@@ -1873,6 +1862,8 @@ export const render = ({ view, ui }) => {
     ? { width: size.width - 2 * FULL_INSET - railW, height: size.height - 2 * FULL_INSET }
     : { width: mainW, height: DIALOG_BOX.height };
   const note = switchNote({ view, ui });
+  const problem = nw?.problem ?? null;
+  const isPromptInvalid = problem === "empty" || problem === "images";
   const main = v_flex().id("nw-main").relative()
     .when(isFull, (/** @type {any} */ el) => el.flex_1().min_w(0).h_full())
     .when(!isFull, (/** @type {any} */ el) => el.flex_none().w(mainW))
@@ -1891,13 +1882,13 @@ export const render = ({ view, ui }) => {
       .child(iconButton({ id: "nw-close", ui, iconName: "x", size: "sm", idleColor: c.textMuted, tooltip: "Close  esc", onClick: (cx) => handleCancel({ view, cx }) })))
     .child(v_flex().id("nw-well-pad").w_full().px(tokens.space.s5).pt(tokens.space.s5).pb(tokens.space.s4)
       .when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0))
-      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(c.hairline)
+      .child(v_flex().id("nw-well").w_full().when(isFull, (/** @type {any} */ el) => el.flex_1().min_h(0)).rounded(tokens.radius.md).bg(c.chrome).border(1).border_color(isPromptInvalid ? c.blockedLine : c.hairline)
         .child(nameRow({ view, ui }))
         .child(body({ view, ui, list }))
         .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))
-    .when(nw?.problem === "branch", (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
-      .text_size(tokens.type.sm).text_color(c.blockedText).child(nw && getFieldKey(nw) === "mainBranch" ? NEW_WORK_COPY.newBranchMissing : NEW_WORK_COPY.branchMissing)))
+    .when(problem !== null, (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
+      .text_size(tokens.type.sm).text_color(c.blockedText).child(nw && problem ? getProblemText({ problem, isNewBranch: getFieldKey(nw) === "mainBranch" }) : null)))
     .when(note !== null, (/** @type {any} */ el) => el.child(note))
     .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list), area })));

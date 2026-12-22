@@ -130,6 +130,13 @@ const newWorkClose = (tools) => {
   openNewWork({ text: "Fix the #171 review comments in the layout recipe", press: "close" });
 };
 
+// Start with no words: the prompt's well has the red border, "Describe the work first." under the line.
+/** @param {SceneTools} tools */
+const newWorkEmpty = (tools) => {
+  base(tools);
+  openNewWork({ press: "start" });
+};
+
 // Start with a new worktree and no branch: the branch field marked, "Name the new worktree's branch
 // to start." under the line, the keyboard in the branch field.
 /** @param {SceneTools} tools */
@@ -232,6 +239,8 @@ export const NEW_WORK_SCENES = {
   "new-work-repo": newWorkRepo,
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,
+  "new-work-empty": newWorkEmpty,
+  "new-work-empty-light": newWorkEmpty,
   "new-work-no-branch": newWorkNoBranch,
   "new-work-branch": newWorkBranch,
   "new-work-branch-menu": newWorkBranchMenu,

@@ -585,14 +585,40 @@ export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").repl
 /** @param {{ text: string, isChild: boolean }} params */
 export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
 
-// Why Start cannot go yet: no words, or a new worktree or new branch on this computer with no name (typed, or
-// a ticket's; never guessed from other words or a PR link). null: it can start.
-/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean, isNewBranch?: boolean }} params @returns {"empty" | "branch" | null} */
-export const getStartProblem = ({ text, checkout, branch, isLocal, isNewBranch = false }) => {
+/** @typedef {"empty" | "images" | "branch"} NwProblem */
+
+// Why Start cannot go yet: no words, pasted images for another machine (they are this computer's files), or
+// a new worktree or new branch on this computer with no name (typed, or a ticket's; never guessed from other
+// words or a PR link). null: it can start.
+/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean, isNewBranch?: boolean, hasImage?: boolean }} params @returns {NwProblem | null} */
+export const getStartProblem = ({ text, checkout, branch, isLocal, isNewBranch = false, hasImage = false }) => {
   if (!text.trim()) return "empty";
+  if (!isLocal && hasImage) return "images";
   if (isLocal && (checkout === NEW_WORKTREE || isNewBranch) && !cleanBranch(branch)) return "branch";
   return null;
 };
+
+// The form's line for what stops Start.
+/** @param {{ problem: NwProblem, isNewBranch: boolean }} params */
+export const getProblemText = ({ problem, isNewBranch }) => {
+  switch (problem) {
+    case "empty":
+      return NEW_WORK_COPY.empty;
+    case "images":
+      return NEW_WORK_COPY.imagesRemote;
+    case "branch":
+      return isNewBranch ? NEW_WORK_COPY.newBranchMissing : NEW_WORK_COPY.branchMissing;
+    default: {
+      /** @type {never} */
+      const unknown = problem;
+      throw new Error(`unknown New work problem: ${unknown}`);
+    }
+  }
+};
+
+// Whether the prompt no longer has the problem it was marked with (a missing branch is the branch field's).
+/** @param {{ problem: NwProblem | null, value: string }} params */
+export const isPromptFixed = ({ problem, value }) => (problem === "empty" && value.trim() !== "") || (problem === "images" && !hasPastedImage(value));
 
 // A nonce for omnia.start: short, unique enough within a session, a valid label value.
 /** @param {{ now: number, salt: number }} params */

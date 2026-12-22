@@ -6,7 +6,7 @@ import {
   findStarted, getPickerQuery, getDemoStartTerminal, withDemoStarts,
   START_LABEL, NAME_LABEL, NEW_WORK_COPY,
   getWhereValue, pickWhere, getWhereLabel, getWhereGroups, addRecentWhere, filterGroups, getChoiceRepo, getRepoMain, fitCheckout,
-  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getSuggestedWorktree, getLinkMatches,
+  getLeadChoices, getTypeValue, readTypeValue, pickMachine, cleanBranch, getStartProblem, getProblemText, isPromptFixed, getSuggestedWorktree, getLinkMatches,
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
@@ -275,6 +275,16 @@ test("a new branch is named as a new worktree's is: typed, cleaned, required; a 
   assert.deepEqual([named("My fix"), named("fonts"), named("My fix", "fonts"), named("My fix", null)], ["new:My-fix", "fonts", "fonts", null]);
   const problem = (branch, isNewBranch = true) => getStartProblem({ text: "Fix it", checkout: "main", branch, isLocal: true, isNewBranch });
   assert.deepEqual([problem(""), problem("fix"), problem("", false)], ["branch", null, null]);
+});
+
+test("what stops Start is said in the form, and fixing the prompt clears it", () => {
+  const image = "Fix [Image #1: /tmp/a.png]";
+  const problem = (extra) => getStartProblem({ text: "Fix it", checkout: "main", branch: "", isLocal: false, ...extra });
+  assert.deepEqual([problem({ text: " " }), problem({ hasImage: true }), problem({ hasImage: true, isLocal: true }), problem({})], ["empty", "images", null, null]);
+  const said = [["empty", false], ["images", false], ["branch", false], ["branch", true]].map(([p, isNewBranch]) => getProblemText({ problem: p, isNewBranch }));
+  assert.deepEqual(said, [NEW_WORK_COPY.empty, NEW_WORK_COPY.imagesRemote, NEW_WORK_COPY.branchMissing, NEW_WORK_COPY.newBranchMissing]);
+  const fixed = [["empty", " "], ["empty", "Fix"], ["images", image], ["images", "Fix"], ["branch", "Fix"], [null, "Fix"]].map(([p, value]) => isPromptFixed({ problem: p, value }));
+  assert.deepEqual(fixed, [false, true, false, true, false, false]);
 });
 
 test("model and effort: the button says what is picked, Claude gets only that, the next open is Default", () => {

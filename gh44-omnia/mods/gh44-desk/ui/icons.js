@@ -1,6 +1,6 @@
 // Desk's icons: the comp's set (comps/shared/session.js ICONS, comps/b/desk.js EXTRA, A's trash,
 // pencil, laptop, server, branch, sections and tree), one SVG each in ui/icons/, drawn on a 16
-// grid with a 1.5 stroke. svg() tints the shape with the text color.
+// grid with a 1.5 stroke. folder is a main checkout, worktree a linked one, branch only a git branch. svg() tints the shape with the text color.
 import { svg } from "gpui-kit";
 
 export const ICON_DIR = "mods/gh44-desk/ui/icons";

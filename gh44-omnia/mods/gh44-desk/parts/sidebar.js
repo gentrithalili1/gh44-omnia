@@ -1250,11 +1250,11 @@ const drawRow = ({ ctx, r }) => {
     case "worktree":
       return itemRow({
         ctx, id: r.key, guide: r.guide, depth: r.depth, tooltip: r.tooltip, menuKey: r.menuKey,
-        lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }),
+        lead: icon({ name: r.isMain ? "folder" : "worktree", size: tokens.size.icon, color: c.textSubtle }),
         name: div().min_w(0).truncate().font_family(ui.mono).text_size(tokens.type.sm).text_color(r.isCurrent ? c.text : c.textMuted).child(r.branch),
         onClick: (cx) => activateRow({ ctx, r, cx }),
       });
-    // Round 5: a worktree's space nests under its checkout's, a branch for its mark, in the same
+    // Round 5: a worktree's space nests under its checkout's, a worktree for its mark, in the same
     // quiet colors as its row in Spaces.
     case "group":
       return div().id(`${r.key}-at`).w_full().flex_none().pl(insetOf({ ui, guide: r.guide, depth: r.depth }))
@@ -1262,7 +1262,7 @@ const drawRow = ({ ctx, r }) => {
           ctx, id: r.key, foldKey: r.foldKey, isOpen: r.isOpen, name: r.name, count: r.count, tooltip: r.tooltip, menuKey: r.menuKey,
           tone: r.isWorktree ? "muted" : "text",
           lead: r.isWorktree
-            ? markedLead({ ui, id: r.key, lead: icon({ name: "branch", size: tokens.size.icon, color: c.textSubtle }), state: r.urgent })
+            ? markedLead({ ui, id: r.key, lead: icon({ name: "worktree", size: tokens.size.icon, color: c.textSubtle }), state: r.urgent })
             : markedLead({ ui, id: r.key, lead: tileOf({ ui, id: r.key, hue: r.hue, state: r.mark, isBare: r.isBare }), state: r.isOpen ? null : r.mark }),
           tail: isLogosOn() ? null : urgentGlyph({ ui, state: r.urgent, id: `${r.key}-urgent` }),
         }));

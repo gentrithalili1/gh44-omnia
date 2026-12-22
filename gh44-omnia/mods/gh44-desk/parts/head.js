@@ -79,7 +79,7 @@ const placeLine = ({ id, ui, place, fit }) => {
   const isBranchShown = branch !== null && fit !== "tight";
   const folderEl = folder === null ? null : h_flex().id(`${id}-folder`).flex_shrink(1).min_w(0).items_center().gap(tokens.space.s3)
     .when(path !== null, (el) => el.tooltip(path))
-    .child(mark(isWorktree ? "tree" : "folder"))
+    .child(mark(isWorktree ? "worktree" : "folder"))
     .child(h_flex().flex_shrink(1).min_w(0)
       .when(repo !== null && fit === "full", (el) => el.child(div().flex_none().text_color(c.textSubtle).child(`${repo}/`)))
       .child(div().flex_shrink(1).min_w(0).truncate().text_color(c.text).child(folder)));

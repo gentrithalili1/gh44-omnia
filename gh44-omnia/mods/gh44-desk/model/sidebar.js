@@ -120,9 +120,9 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "space", key: string, depth: number, space: string, name: string, hue: string, count: number, behind: number,
  *   isCurrent: boolean, hasTwisty: boolean, foldKey: string | null, isOpen: boolean, tooltip: string, menuKey: string }} SpaceRow
  * folder: the checkout's folder when it is not open as a space (space is then its checkout's); else null.
- * @typedef {{ kind: "worktree", key: string, depth: number, space: string, folder: string | null, branch: string, isCurrent: boolean, isChild: true, tooltip: string,
+ * @typedef {{ kind: "worktree", key: string, depth: number, space: string, folder: string | null, branch: string, isCurrent: boolean, isMain: boolean, isChild: true, tooltip: string,
  *   menuKey: string | null }} WorktreeRow
- * isWorktree: a worktree's space nested under its checkout's group (depth 1, a branch for its mark).
+ * isWorktree: a worktree's space nested under its checkout's group (depth 1, a worktree for its mark).
  * mark: the most urgent state under a space group, drawn in its square; urgent: a folded worktree's ring at the row's end;
  * isBare: folded with every agent idle, its square without a ring.
  * @typedef {{ kind: "group", key: string, depth: number, space: string, name: string, hue: string | null, count: number, mark: string | null, urgent: string | null,
@@ -278,7 +278,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
         // that space's menu without New worktree… and Open worktree…; one not open yet, a menu on its folder.
         const open = kid ?? (w.isCurrent || (w.isMain && !git[sp.id]?.isLinked) ? sp.id : null);
         rows.push({
-          kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, folder: open ? null : w.path ?? null, branch: w.branch, isCurrent: w.isCurrent,
+          kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, folder: open ? null : w.path ?? null, branch: w.branch, isCurrent: w.isCurrent, isMain: w.isMain === true,
           isChild: true, tooltip: `${w.branch}${w.isCurrent ? " · checked out" : " · worktree"}`,
           menuKey: open ? `wtrow:${open}` : w.path ? getWorktreeMenuKey({ space: sp.id, folder: w.path, isMain: w.isMain === true }) : null,
         });

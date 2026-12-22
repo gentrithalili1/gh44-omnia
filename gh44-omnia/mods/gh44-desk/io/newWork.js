@@ -11,6 +11,7 @@ import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
   pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
+  readBranchList, getDemoBranches, getSwitchArgs, readMainBranch, NEW_BRANCH, getDraftId,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -33,7 +34,7 @@ import { fileNewTeam } from "./views.js";
 /** @typedef {{ viewId: string, sectionId: string | null }} NwPlace */
 /**
  * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
- *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null }} StartRequest
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null, mainFolder?: string | null }} StartRequest
  */
 
 // The dialog: 760 wide (desk.css #nwDlg), dragged wider from its sides, plus its drafts rail (220).
@@ -60,6 +61,8 @@ const LIST_MS = { repos: 10_000, git: 10_000, links: 15_000 };
 const LIST_REPOS = 'root=${1%/}; [ -d "$root" ] || exit 0; find "$root" -mindepth 2 -maxdepth 4 -name .git -prune 2>/dev/null | while IFS= read -r p; do p=${p%/.git}; printf "%s\\n" "${p#"$root"/}"; done';
 // One line per folder: its top level and git common dir, or an empty line where there is no repo.
 const READ_SPACE_REPOS = 'for f; do t=$(git -C "$f" rev-parse --show-toplevel 2>/dev/null) && c=$(git -C "$f" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && printf "%s\\t%s\\n" "$t" "$c" || echo; done';
+// A switch may run the repo's own post-checkout hook.
+const SWITCH_MS = 60_000;
 const LINK_LIMIT = "30";
 const LINK_FIELDS = "number,title,state,url";
 // Haiku's naming call, and the demo world's stand-in delay (desk.js: 1.8s).
@@ -87,7 +90,7 @@ let salt = 0;
 // place: a custom view's section the new agent lands in (a section's New agent…); a fresh open
 // without it lands nowhere, a reopen in place (full screen) keeps it.
 /**
- * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | null,
+ * @param {{ text?: string | null, name?: string | null, lead?: string | null, space?: string | null, where?: string | null, checkout?: string | null, menu?: "plus" | "where" | "mainBranch" | null,
  *   press?: "start" | "close" | "railDelete" | null, isFull?: boolean, prompt?: import("../model/newWork.js").NwHandoff | null, place?: NwPlace | null }} [params]
  */
 export const openNewWork = ({ text = null, name = null, lead = null, space = null, where = null, checkout = null, menu = null, press = null, isFull = false, prompt = null, place = null } = {}) => {
@@ -317,6 +320,18 @@ export const loadWorktrees = async ({ repo, main, spaceRepos }) => {
   return withWorktreeSpaces({ worktrees: readWorktreeList(String(r.stdout ?? "")), spaces: readLocalSpaces() });
 };
 
+// One line per local branch, newest first (model readBranchList).
+const BRANCH_FORMAT = "%(HEAD)%09%(worktreepath)%09%(refname:short)";
+// The branches a repo's main checkout is on and can switch to; throws with git's reason.
+/** @param {{ main: string | null }} params @returns {Promise<import("../model/newWork.js").NwBranches>} */
+export const loadBranches = async ({ main }) => {
+  if (isDemo()) return getDemoBranches();
+  if (!main) throw new Error("its main checkout is unknown");
+  const r = await exec("git", ["for-each-ref", "--sort=-committerdate", `--format=${BRANCH_FORMAT}`, "refs/heads"], { cwd: main, timeout: LIST_MS.git });
+  if (r.code !== 0) throw new Error(String(r.stderr ?? "").trim() || "git could not list branches");
+  return readBranchList(String(r.stdout ?? ""));
+};
+
 // The # list: a repo's open PRs, then its issues (gh, in its folder); an error only when gh lists neither.
 /** @param {{ repo: string, folder: string }} params @returns {Promise<{ status: "error" } | { status: "success", items: import("../lib/agents/triggers.js").TriggerItem[] }>} */
 export const loadLinks = async ({ repo, folder }) => {
@@ -340,14 +355,14 @@ export const forgetNewWork = (id) => {
 // it), keep the [where] pick in the menu's Recent, clear the draft (a saved one leaves the rail).
 /**
  * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
- *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[], draftId?: string | null }} params
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[], draftId?: string | null, mainFolder?: string | null }} params
  */
-export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [], draftId = null }) => {
+export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [], draftId = null, mainFolder = null }) => {
   const now = Date.now();
   salt += 1;
   /** @type {StartRequest} */
   const place = /** @type {NwPlace | null} */ (readStore("nwPlace") ?? null);
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees, place };
+  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees, place, mainFolder };
   writeStore({ name: "nwPlace", value: null });
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
@@ -516,9 +531,32 @@ const waitForAgent = async ({ match, cx }) => {
 
 const isHaikuOn = () => (/** @type {Record<string, unknown>} */ (readStore("settings") ?? {})).renameWithHaiku !== false;
 
+// Switches the repo's main checkout to the picked branch before the agent starts there. git refuses
+// when that would overwrite uncommitted work: nothing starts then, and the prompt goes to Drafts.
+/** @param {StartRequest} request @returns {Promise<boolean>} */
+const switchMain = async (request) => {
+  const picked = request.choice.mainBranch;
+  if (!picked) return true;
+  const r = request.mainFolder
+    ? await exec("git", getSwitchArgs(picked), { cwd: request.mainFolder, timeout: SWITCH_MS }).catch((error) => ({ code: 1, stderr: firstLine(error) }))
+    : { code: 1, stderr: "its main checkout is unknown" };
+  if (r.code === 0) return true;
+  // A new branch's name goes back in its field. What Claude would get, so a pasted image keeps its file.
+  const { branch, isNew } = readMainBranch(picked);
+  const text = request.prompt ?? request.text;
+  writeNwDraft({
+    id: getDraftId({ now: request.at, salt: Math.random() * 1e6 }), name: request.name ?? "", text, content: text,
+    choice: { ...request.choice, mainBranch: isNew ? NEW_BRANCH : picked }, lead: request.lead, branch: isNew ? branch : "", at: Date.now(),
+  });
+  const reason = firstLine(String(r.stderr ?? "")).replace(/^(error|fatal): /, "") || "git switch failed";
+  showToast({ text: NEW_WORK_COPY.switchFailed({ branch, reason }) });
+  return false;
+};
+
 /** @param {{ request: StartRequest, cx: any }} params */
 const startLive = async ({ request, cx }) => {
   const { plan, spaceName } = await readPlan(request);
+  if (!(await switchMain(request))) return;
   const known = /** @type {any[]} */ (terminals() ?? []).map((t) => t.address);
   const match = await launch({ plan, nonce: request.id, known });
   showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });

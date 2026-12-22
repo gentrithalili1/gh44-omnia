@@ -33,7 +33,7 @@ export const NEW_WORK_COPY = {
   startButton: "Start",
   close: "Close new work",
   empty: "Describe the work first.",
-  newWorktree: "+ new worktree",
+  newWorktree: "new worktree",
   thisComputer: "This computer",
   agent: "Agent",
   lead: "Lead agent",
@@ -44,6 +44,17 @@ export const NEW_WORK_COPY = {
   newSpace: "a new space",
   mainCheckout: "main checkout",
   leadCheckout: "lead's checkout",
+  searchBranch: "Search branches",
+  noBranch: "no branch",
+  checkedOut: "checked out",
+  newBranch: "new branch",
+  newBranchTip: "The new branch's name",
+  newBranchMissing: "Name the new branch to start.",
+  switchNote: (/** @type {{ branch: string, isNew: boolean, agents: number }} */ { branch, isNew, agents }) => {
+    const what = isNew ? `Start makes ${branch} in the main checkout and switches to it.` : `Start switches the main checkout to ${branch}.`;
+    return agents === 0 ? what : `${what} ${agents === 1 ? "1 agent already there moves" : `${agents} agents already there move`} with it.`;
+  },
+  switchFailed: (/** @type {{ branch: string, reason: string }} */ { branch, reason }) => `Could not switch to ${branch}, the prompt is in Drafts: ${reason}`,
   openSpaces: "Open spaces",
   searchWhere: "Search repos and spaces",
   searchType: "Search lead agents",
@@ -119,19 +130,26 @@ export const LEAD_ROLE = "lead";
 export const RECENT_WHERE_MAX = 4;
 // hc names: 1-32 of a-z 0-9 - _ (omnia-child slugs a name the same way).
 const HC_NAME_MAX = 32;
+// The branch pick that makes one, typed in place as a new worktree's is; a start carries it as
+// new:<branch> (":" is never in a branch's name).
+export const NEW_BRANCH = "new:";
 // A typed branch name: git's forbidden characters and runs go to "-".
 const BRANCH_BAD = /[^A-Za-z0-9._/-]+/g;
 
 /**
  * keptCheckout: your last checkout pick, while the row you clicked filled in another; the next open uses it.
- * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null }} NwChoice
- * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean }} NwOption
+ * mainBranch: the branch Start switches the main checkout to (new:<branch>: makes it); null or unset: the one it is on.
+ * @typedef {{ space: string | null, repo?: string | null, checkout: string, type: string, machine: string, keptCheckout?: string | null, mainBranch?: string | null }} NwChoice
+ * @typedef {{ value: string, label: string, hint?: string, icon?: string, pin?: string | null, isPinned?: boolean, isMain?: boolean }} NwOption
  * @typedef {{ title: string | null, options: NwOption[], fold?: string | null, isFolded?: boolean }} NwGroup
  * @typedef {import("./world.js").DeskWorld} DeskWorld
  * @typedef {{ id: string, name: string, folder?: string | null, branch?: string | null, machine?: string | null }} NwSpace
  * @typedef {{ id: string, name: string, cwd: string | null, space: string | null }} NwLead
  * @typedef {import("../lib/agents/newAgent.js").SpaceRepo} SpaceRepo
  * @typedef {{ folder: string, branch: string, space: string | null }} NwWorktree
+ * head: the branch the main checkout is on (null: none, a detached commit); branches: the ones it can
+ * switch to, head first; taken: the ones another worktree has checked out (git refuses those).
+ * @typedef {{ head: string | null, branches: string[], taken: string[] }} NwBranches
  * @typedef {{ kind: "work", args: string[], tail: string[], labels: Record<string, string>, command: "omnia-work" }
  *   | { kind: "child", lead: string, cwd: string | null, args: string[], tail: string[], labels: Record<string, string>, command: "omnia-child" }
  *   | { kind: "tab", space: string, name: string, task: string, labels: Record<string, string> }
@@ -255,7 +273,7 @@ export const getWhereGroups = ({ spaces, spaceRepos, listed, recent, pinned = []
   const spaceOption = (s) => {
     const repo = repoOf(s.id);
     const hint = repo?.isWorktree ? repo.repo : s.branch ?? "";
-    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "branch" : "folder", ...(repo && !repo.isWorktree ? pinOf(repo.repo) : {}) };
+    return { value: `${WHERE_SPACE}${s.id}`, label: s.name, hint, icon: repo?.isWorktree ? "worktree" : "folder", ...(repo && !repo.isWorktree ? pinOf(repo.repo) : {}) };
   };
   const mainOf = new Map(localRepos.filter((s) => !s.isWorktree).map((s) => [s.repo, s.space]));
   const shown = new Set(mainOf.keys());
@@ -379,20 +397,78 @@ export const readRepoList = (stdout) => [...new Set(stdout.split("\n").map((l) =
  */
 export const getCheckoutOptions = ({ choice, space, repo, spaceRepos, worktrees = [], isChild = false }) => {
   const own = choice.space ? spaceRepos.find((s) => s.space === choice.space) ?? null : null;
-  const current = isChild
-    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.leadCheckout, icon: "branch" }]
-    : space ? [{ value: CURRENT_CHECKOUT, label: `${space.branch || space.name || "this folder"} (current)`, icon: "branch" }] : [];
   const isMainShown = !isChild && Boolean(own) && !own?.isWorktree;
-  const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder" }];
+  const ownIcon = own?.isWorktree ? "worktree" : "folder";
+  // The main checkout goes by that name: its branch has a pick of its own beside it.
+  const current = isMainShown
+    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder", isMain: true }]
+    : isChild
+    ? [{ value: CURRENT_CHECKOUT, label: NEW_WORK_COPY.leadCheckout, icon: ownIcon }]
+    : space ? [{ value: CURRENT_CHECKOUT, label: `${space.branch || space.name || "this folder"} (current)`, icon: ownIcon }] : [];
+  const main = isMainShown || (isChild && repo === AUTO_REPO) ? [] : [{ value: MAIN_CHECKOUT, label: NEW_WORK_COPY.mainCheckout, icon: "folder", isMain: true }];
   const others = repo === AUTO_REPO ? [] : worktrees.filter((w) => isChild || w.space !== choice.space).map((w) => ({
-    value: toWorktreeValue(w.folder), label: w.branch, icon: "branch", ...(w.space ? { hint: NEW_WORK_COPY.open } : {}),
+    value: toWorktreeValue(w.folder), label: w.branch, icon: "worktree", ...(w.space ? { hint: NEW_WORK_COPY.open } : {}),
   }));
   return [{ value: NEW_WORKTREE, label: NEW_WORK_COPY.newWorktree, icon: "plus" }, ...current, ...main, ...others];
 };
 
-// A checkout that still fits its options, else a new worktree.
+// A checkout that still fits its options, else a new worktree. The main checkout picked elsewhere is
+// the space's own where the space works in it.
 /** @param {{ checkout: string, options: NwOption[] }} params */
-export const fitCheckout = ({ checkout, options }) => (options.some((o) => o.value === checkout) ? checkout : NEW_WORKTREE);
+export const fitCheckout = ({ checkout, options }) => {
+  if (options.some((o) => o.value === checkout)) return checkout;
+  return (checkout === MAIN_CHECKOUT && options.find((o) => o.isMain)?.value) || NEW_WORKTREE;
+};
+
+// ── The main checkout's branch ──
+
+// Does this checkout pick work in the repo's main checkout? Only then is there a branch to pick: a
+// worktree is its branch.
+/** @param {{ checkout: string, options: NwOption[] }} params */
+export const isMainPick = ({ checkout, options }) => options.some((o) => o.value === checkout && o.isMain === true);
+
+// A repo's branches from git for-each-ref in its main checkout, newest first, one per line:
+// "<* when checked out here>\t<the worktree it is checked out in>\t<branch>".
+/** @param {string} stdout @returns {NwBranches} */
+export const readBranchList = (stdout) => {
+  const rows = stdout.split("\n").map((l) => l.split("\t")).filter((r) => r.length === 3 && r[2]);
+  const head = rows.find((r) => r[0] === "*")?.[2] ?? null;
+  const free = rows.filter((r) => r[0] !== "*" && !r[1]).map((r) => r[2]);
+  return { head, branches: head ? [head, ...free] : free, taken: rows.filter((r) => r[0] !== "*" && r[1]).map((r) => r[2]) };
+};
+
+/** @param {string} value @returns {{ branch: string, isNew: boolean }} */
+export const readMainBranch = (value) => (value.startsWith(NEW_BRANCH) ? { branch: value.slice(NEW_BRANCH.length), isNew: true } : { branch: value, isNew: false });
+
+// The branch menu: a new one, the one checked out, then the rest, newest first.
+/** @param {NwBranches} list @returns {NwGroup[]} */
+export const getBranchGroups = ({ head, branches }) => [{
+  title: null,
+  options: [
+    { value: NEW_BRANCH, label: NEW_WORK_COPY.newBranch, icon: "plus" },
+    ...branches.map((b) => ({ value: b, label: b, icon: "branch", ...(b === head ? { hint: NEW_WORK_COPY.checkedOut } : {}) })),
+  ],
+}];
+
+// What a branch pick starts on: a new branch with the name typed for it, or the branch that has that
+// name already (as a new worktree takes an existing branch).
+/** @param {{ picked: string | null, typed: string, list: NwBranches | null }} params @returns {string | null} */
+export const getNamedBranch = ({ picked, typed, list }) => {
+  if (picked !== NEW_BRANCH) return picked;
+  const name = cleanBranch(typed);
+  return list?.branches.includes(name) ? name : `${NEW_BRANCH}${name}`;
+};
+
+// The branch Start switches the main checkout to; null when it stays where it is.
+/** @param {{ choice: NwChoice, isMain: boolean, head: string | null }} params @returns {string | null} */
+export const getSwitchBranch = ({ choice, isMain, head }) => (isMain && choice.mainBranch && choice.mainBranch !== head ? choice.mainBranch : null);
+
+// git's arguments for that switch. A new branch starts from what is checked out.
+/** @param {string} value @returns {string[]} */
+export const getSwitchArgs = (value) => {
+  const { branch, isNew } = readMainBranch(value);
+  return isNew ? ["switch", "--no-track", "-c", branch] : ["switch", "--no-guess", branch];
+};
 
 // ── [type] ──
 
@@ -472,12 +548,12 @@ export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").repl
 /** @param {{ text: string, isChild: boolean }} params */
 export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
 
-// Why Start cannot go yet: no words, or a new worktree on this computer with no branch (typed, or
+// Why Start cannot go yet: no words, or a new worktree or new branch on this computer with no name (typed, or
 // a ticket's; never guessed from other words or a PR link). null: it can start.
-/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean }} params @returns {"empty" | "branch" | null} */
-export const getStartProblem = ({ text, checkout, branch, isLocal }) => {
+/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean, isNewBranch?: boolean }} params @returns {"empty" | "branch" | null} */
+export const getStartProblem = ({ text, checkout, branch, isLocal, isNewBranch = false }) => {
   if (!text.trim()) return "empty";
-  if (isLocal && checkout === NEW_WORKTREE && !cleanBranch(branch)) return "branch";
+  if (isLocal && (checkout === NEW_WORKTREE || isNewBranch) && !cleanBranch(branch)) return "branch";
   return null;
 };
 
@@ -775,6 +851,8 @@ export const getDemoWorktrees = ({ repo, spaceRepos }) => {
   const open = spaceRepos.filter((s) => s.repo === repo && s.isWorktree).map((s) => ({ folder: `${DEMO_HOME}/worktrees/${repo}/${s.space}`, branch: s.space, space: s.space }));
   return [...open, { folder: `${DEMO_HOME}/worktrees/${repo}/round-6-polish`, branch: "round-6-polish", space: null }];
 };
+/** @returns {NwBranches} */
+export const getDemoBranches = () => ({ head: "main", branches: ["main", "sidebar-search", "fix-tab-drag", "release-notes"], taken: ["round-6-polish"] });
 /** @param {string} repo @returns {import("../lib/agents/triggers.js").TriggerItem[]} */
 export const getDemoLinks = (repo) => [
   { kind: "pr", value: `https://github.com/demo/${repo}/pull/171`, title: "Layout recipe review comments", number: 171, state: "open" },
@@ -821,7 +899,7 @@ export const getDraftRows = ({ drafts, spaces, now, order = null }) => {
 
 // A prompt's picks as one value, to compare: where it runs, its checkout, type and lead.
 /** @param {{ choice: NwChoice, lead: string | null }} params */
-export const getPicksKey = ({ choice, lead }) => [choice.machine, choice.space, choice.repo ?? "", choice.checkout, choice.type, lead ?? ""].join("|");
+export const getPicksKey = ({ choice, lead }) => [choice.machine, choice.space, choice.repo ?? "", choice.checkout, choice.type, lead ?? "", choice.mainBranch ?? ""].join("|");
 
 // What a draft opens the dialog with, to tell later whether the prompt changed.
 /** @typedef {{ name: string, text: string, branch: string, picks: string }} NwPrompt */

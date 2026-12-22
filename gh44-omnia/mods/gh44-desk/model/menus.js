@@ -295,8 +295,8 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
   ];
   if (facts.isRepo && !facts.isLinked && !isWorktreeRow) {
     items.push(
-      item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space, step: "new" } }),
-      item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space, step: "open" } }),
+      item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "worktree", action: { kind: "worktree", space, step: "new" } }),
+      item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "worktree", action: { kind: "worktree", space, step: "open" } }),
     );
   }
   items.push(rule("r1"), item({ key: "rename", label: MENU_COPY.rename, icon: "pencil", action: { kind: "renameSpace", space } }));
@@ -306,7 +306,7 @@ export const getSpaceMenu = ({ space, members, unseen, side, canQuickView = fals
     item({ key: "closeDone", label: MENU_COPY.closeDone(done.length), icon: "x", isDisabled: done.length === 0, action: { kind: "close", ids: done } }),
     rule("r2"),
   );
-  if (facts.isLinked) items.push(item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "branch", action: { kind: "worktree", space, step: "remove" } }));
+  if (facts.isLinked) items.push(item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "worktree", action: { kind: "worktree", space, step: "remove" } }));
   items.push(item({ key: "closeSpace", label: MENU_COPY.closeSpace, icon: "x", isDanger: true, action: { kind: "closeSpace", space } }));
   return items;
 };
@@ -329,7 +329,7 @@ export const getWorktreeMenu = ({ space, folder, isMain }) => [
   item({ key: "newTab", label: MENU_COPY.newTab, icon: "plus", action: { kind: "worktreeTab", space, folder } }),
   ...(isMain ? [] : [
     rule("r1"),
-    item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "branch", action: { kind: "worktree", space, folder, step: "remove" } }),
+    item({ key: "removeWorktree", label: MENU_COPY.removeWorktree, icon: "worktree", action: { kind: "worktree", space, folder, step: "remove" } }),
   ]),
 ];
 
@@ -353,8 +353,8 @@ export const getCheckoutMenu = ({ kids, members, unseen }) => {
   return [
     ...(repoSpace
       ? [
-        item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "new" } }),
-        item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "branch", action: { kind: "worktree", space: repoSpace, step: "open" } }),
+        item({ key: "newWorktree", label: MENU_COPY.newWorktree, icon: "worktree", action: { kind: "worktree", space: repoSpace, step: "new" } }),
+        item({ key: "openWorktree", label: MENU_COPY.openWorktree, icon: "worktree", action: { kind: "worktree", space: repoSpace, step: "open" } }),
         rule("r1"),
       ]
       : []),

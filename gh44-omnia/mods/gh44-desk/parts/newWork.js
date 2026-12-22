@@ -11,7 +11,9 @@
 // Round 6 brings back the New agent box's picks: [where] searches repos and spaces (Recent first),
 // [checkout] lists the repo's main checkout and worktrees, and a new worktree's branch is typed in
 // place (required for a new worktree, never filled from the task). [type] offers "Under a
-// lead" for the leads on this computer in the picked repo. The menus are parts/newWorkSelect.js.
+// lead" for the leads on this computer in the picked repo. The main checkout adds a [branch] beside
+// it (the one it is on, until you pick another or name a new one,
+// typed in place as a new worktree's; Start switches to it): a worktree is its branch. The menus are parts/newWorkSelect.js.
 // Round 9 brings back the rest of the box: the bar under the text (+ Add context ⌘K, / Skills), the
 // + menu (Files… ⌘O, Folder… ⇧⌘O, Issue or PR… ⌘I, Docs link…, Instructions…, the repo's recent
 // tokens), files and folders dropped on the field, a pasted image as an [Image #n] token (its PNG in
@@ -26,7 +28,7 @@ import {
   getStartProblem, getSuggestedWorktree, getPickerQuery, getLinkMatches,
   getPlusGroups, getStartTexts, hasPastedImage, getPickPlace, PLUS_RECENT,
   getDraftId, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth, NW_WIDTH, getPicksKey, getDraftPrompt,
-  getHandoff, getOpeningPrompt,
+  getHandoff, getOpeningPrompt, isMainPick, getBranchGroups, getNamedBranch, getSwitchBranch, readMainBranch, NEW_BRANCH,
 } from "../model/newWork.js";
 import { getWaitText } from "../model/states.js";
 import { getMember, LOCAL_MACHINE } from "../model/world.js";
@@ -39,7 +41,7 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
-  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadLinks, togglePin, toggleFolder,
+  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadBranches, loadLinks, togglePin, toggleFolder,
   removeImageFolder, sweepImageFolders, isDraftImageFolder, DIALOG_BOX,
   readNwDrafts, writeNwDraft, deleteNwDraft, restoreNwDraft, openNewWork,
 } from "../io/newWork.js";
@@ -58,7 +60,8 @@ import { MENU_KEYS, selectMenu, getMenuItems, getMenuChild } from "./newWorkSele
 /** @typedef {import("../model/newWork.js").NwWorktree} NwWorktree */
 /** @typedef {import("../model/newWork.js").SpaceRepo} SpaceRepo */
 /** @typedef {import("../lib/agents/triggers.js").TriggerItem} TriggerItem */
-/** @typedef {"where" | "checkout" | "type" | "machine"} PickerKey */
+/** @typedef {import("../model/newWork.js").NwBranches} NwBranches */
+/** @typedef {"where" | "checkout" | "mainBranch" | "type" | "machine"} PickerKey */
 /** @typedef {"list" | "docs" | "note"} PlusMode */
 
 // desk.css #nwDlg: 760 wide (NW_WIDTH, dragged wider from its sides), the field 200 tall, 15px text; the bar under it (+ and /). The Name row,
@@ -84,12 +87,13 @@ const PICK_ROWS = 6;
 const PICK_GAP = 4;
 const TEXT_LINE_H = 22;
 const TEXT_CHAR_W = 8.3;
-// A select's menu: the [where] menu is wider, for repo paths and hints.
+// A select's menu: the [where] and [branch] menus are wider, for repo paths, long branches and hints.
 const MENU_W = { where: 300, other: 240 };
 // The type menu searches once it lists this many (a child of each lead).
 const TYPE_SEARCH_MIN = 7;
-// A new worktree's branch field: wide enough for a ticket's or a few words' branch.
-const BRANCH_W = 150;
+// A new worktree's or new branch's field: wide enough for a ticket's or a few words' branch; the new
+// branch's is narrower, so the line with its extra pick stays one line.
+const BRANCH_W = { checkout: 150, mainBranch: 110 };
 // A press outside an open menu closes it; its click on the same picker must not reopen it.
 const REOPEN_GUARD_MS = 400;
 // The draft is saved once typing pauses this long (every save re-renders every Desk part).
@@ -101,9 +105,9 @@ const STAGE_KEY = "panel";
 const EMPTY_PROMPT = Object.freeze({ name: "", text: "", branch: "", picks: "" });
 // A draft saved less than this long ago says "saved just now".
 const JUST_NOW_MS = 60_000;
-// Tab order: the Name row, the field, + (Add context), the four pickers (a new worktree's branch field stands for
-// the checkout), Cancel, Start.
-const STOPS = ["rail", "name", "text", "plus", "machine", "where", "checkout", "type", "save", "cancel", "start"];
+// Tab order: the Name row, the field, + (Add context), the pickers (a new worktree's field stands for the
+// checkout, a new branch's for the main checkout's branch, which follows it), Cancel, Start.
+const STOPS = ["rail", "name", "text", "plus", "machine", "where", "checkout", "mainBranch", "type", "save", "cancel", "start"];
 
 const TASK_CONTEXT = "DeskNwTask";
 // The field in full screen: ↵ writes a line, ⌘↵ starts.
@@ -211,7 +215,7 @@ const KEYS = [
  *   problem: "branch" | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
- *   worktrees: Record<string, Loaded<NwWorktree[]>>, sources: import("../io/newWork.js").NwSources | null,
+ *   worktrees: Record<string, Loaded<NwWorktree[]>>, branches: Record<string, Loaded<NwBranches>>, sources: import("../io/newWork.js").NwSources | null,
  *   draftAt: number, settled: "started" | "saved" | "discarded" | "full" | null, isConfirm: boolean, isFull: boolean,
  *   widthDrag: { startW: number, startX: number, side: -1 | 1 } | null, dragW: number | null,
  *   railOrder: string[], railIndex: number, deleted: import("../model/newWork.js").NwDraft | null, closedMenu: PickerKey | "plus" | null, closedAt: number,
@@ -245,7 +249,7 @@ export const init = ({ view, cx }) => {
     input, overlay: props()?.overlay ?? null,
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text" && s !== "name"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
     stages: {}, menu: null, menuIndex: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, isBranchFocused: false,
-    pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, sources: readNwSourcesSeen(),
+    pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, branches: {}, sources: readNwSourcesSeen(),
     draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
     // The rail keeps the order it opened with while the dialog is open (a save does not reorder it).
@@ -314,7 +318,7 @@ export const init = ({ view, cx }) => {
   enter({ stages: nw.stages, key: STAGE_KEY, cx, motion: view.motion });
   // A render-check scene opens a menu at once (io/newWork.js openNewWork menu).
   const sceneMenu = props()?.menu;
-  if (sceneMenu === "plus" || sceneMenu === "where") {
+  if (sceneMenu === "plus" || sceneMenu === "where" || sceneMenu === "mainBranch") {
     nw.menu = sceneMenu;
     nw.search.focus();
   }
@@ -432,6 +436,39 @@ const readWorktrees = ({ view, repo, main, cx = null, isFresh = false }) => {
 const readWorktreesSeen = ({ nw, repo }) => {
   const list = nw.worktrees[repo];
   return list?.status === "success" ? list.value : [];
+};
+
+// The repo's branches, read once per dialog (opening the branch menu reads them again); null until
+// they are read, or when git cannot list them.
+/** @param {{ view: any, repo: string, main: string | null, cx?: any, isFresh?: boolean }} params @returns {NwBranches | null} */
+const readBranches = ({ view, repo, main, cx = null, isFresh = false }) => {
+  const nw = stateOf(view);
+  if (!nw || repo === AUTO_REPO || checking() || !(isDemo() || main)) return null;
+  const list = nw.branches[repo];
+  const seen = list?.status === "success" ? list.value : null;
+  if (list && !(isFresh && list.status !== "loading")) return seen;
+  // A fresh read keeps the list shown until the new one is in.
+  if (!seen) nw.branches[repo] = { status: "loading" };
+  startRead({
+    view, cx,
+    read: async (cx) => {
+      try {
+        nw.branches[repo] = { status: "success", value: await loadBranches({ main }) };
+      } catch (error) {
+        console.log(`gh44-desk: branches of ${repo}: ${error}`);
+        nw.branches[repo] = { status: "error" };
+      }
+      cx.notify();
+    },
+  });
+  return seen;
+};
+
+// The branches already read for the repo (no read).
+/** @param {{ nw: NwState, repo: string }} params @returns {NwBranches | null} */
+const readBranchesSeen = ({ nw, repo }) => {
+  const list = nw.branches[repo];
+  return list?.status === "success" ? list.value : null;
 };
 
 // ── Drafts ──
@@ -655,10 +692,12 @@ const handleStart = ({ view, cx }) => {
   const value = nw.input.value();
   const { text, prompt } = getStartTexts(value);
   const lead = readLeadId();
-  const { choice, spaceRepos, repo, isChild, isLocal } = readWhere(nw);
+  const { choice, spaceRepos, repo, main, isChild, isLocal } = readWhere(nw);
   const worktrees = readWorktreesSeen({ nw, repo });
-  const checkout = fitCheckout({ checkout: choice.checkout, options: readCheckoutOptions({ nw, choice, repo, isChild, worktrees }) });
-  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal });
+  const checkoutOptions = readCheckoutOptions({ nw, choice, repo, isChild, worktrees });
+  const checkout = fitCheckout({ checkout: choice.checkout, options: checkoutOptions });
+  const mainBranch = readSwitchBranch(nw);
+  const problem = getStartProblem({ text, checkout, branch: nw.branch.value(), isLocal, isNewBranch: getFieldKey(nw) === "mainBranch" });
   if (problem === "empty") {
     showToast({ text: NEW_WORK_COPY.empty });
     nw.input.focus();
@@ -682,9 +721,9 @@ const handleStart = ({ view, cx }) => {
     .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
   settle({ nw, reason: "started" });
   requestStart({
-    text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
+    text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout, mainBranch }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
     branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null, name: nw.name.value().trim() || null,
-    draftId: nw.draftId,
+    draftId: nw.draftId, mainFolder: main,
   });
   closeDialog(nw);
 };
@@ -767,13 +806,14 @@ const closeDialog = (nw) => {
 const handleTab = ({ view, step, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
-  const { choice, isLocal } = readWhere(nw);
-  const hasBranch = isLocal && choice.checkout === NEW_WORKTREE;
-  // A remote start has no checkout to tab to.
+  const { isLocal } = readWhere(nw);
+  const fieldKey = getFieldKey(nw);
+  const hasMainBranch = readIsMainPick(nw);
+  // A remote start has no checkout to tab to, and only the main checkout has a branch to pick.
   // The rail is a stop while it shows.
-  const stops = STOPS.filter((s) => (s !== "checkout" || isLocal) && (s !== "rail" || hasRailShown(nw)));
+  const stops = STOPS.filter((s) => (s !== "checkout" || isLocal) && (s !== "mainBranch" || hasMainBranch) && (s !== "rail" || hasRailShown(nw)));
   const found = stops.findIndex((s) => nw.handles[s]?.is_focused());
-  const at = nw.isNameFocused ? stops.indexOf("name") : nw.isBranchFocused ? stops.indexOf("checkout") : found >= 0 ? found : stops.indexOf("text");
+  const at = nw.isNameFocused ? stops.indexOf("name") : nw.isBranchFocused && fieldKey ? stops.indexOf(fieldKey) : found >= 0 ? found : stops.indexOf("text");
   const next = stops[(at + step + stops.length) % stops.length];
   nw.menu = null;
   nw.plusMode = "list";
@@ -784,7 +824,7 @@ const handleTab = ({ view, step, cx }) => {
   }
   if (next === "name") nw.name.focus();
   else if (next === "text") nw.input.focus();
-  else if (next === "checkout" && hasBranch) nw.branch.focus();
+  else if (next === fieldKey) nw.branch.focus();
   else nw.handles[next].focus();
   cx.notify();
 };
@@ -1064,7 +1104,8 @@ const handlePlusAdd = ({ view, cx }) => {
 /** @param {{ key: PickerKey, value: string, nw: NwState }} params */
 const writeChoice = ({ key, value, nw }) => {
   const world = readWorld();
-  const choice = readChoice();
+  // The picked branch is this checkout's: another pick of where it works drops it.
+  const choice = key === "mainBranch" || key === "type" ? readChoice() : { ...readChoice(), mainBranch: null };
   // A new pick may need no branch (another checkout or machine): Start says again if one is missing.
   nw.problem = null;
   switch (key) {
@@ -1079,13 +1120,16 @@ const writeChoice = ({ key, value, nw }) => {
       // A lead's child starts in its lead's space, as "New child" from its menu does.
       const leadSpace = lead ? getMember({ world, id: lead })?.space ?? null : null;
       if (lead) writeStore({ name: "nwLead", value: lead });
-      writeStore({ name: "nw", value: leadSpace ? { ...pickSpace({ world, choice, space: leadSpace }), type } : { ...choice, type } });
+      writeStore({ name: "nw", value: leadSpace ? { ...pickSpace({ world, choice, space: leadSpace }), type, mainBranch: null } : { ...choice, type } });
       // Under a lead the ticket's branch is lowercase (omnia-child's name for it).
       syncBranch(nw);
       return;
     }
     case "checkout":
       writeStore({ name: "nw", value: { ...choice, checkout: value, keptCheckout: undefined } });
+      return;
+    case "mainBranch":
+      writeStore({ name: "nw", value: { ...choice, mainBranch: value } });
       return;
     default: {
       /** @type {never} */
@@ -1099,6 +1143,34 @@ const writeChoice = ({ key, value, nw }) => {
 const readCheckoutOptions = ({ nw, choice, repo, isChild, worktrees }) => {
   const space = readWorld().spaces.find((s) => s.id === choice.space) ?? null;
   return getCheckoutOptions({ choice, space, repo, spaceRepos: readSpaceRepos(nw), worktrees, isChild });
+};
+
+// Does the choice work in the repo's main checkout on this computer (the branch pick shows)?
+/** @param {NwState} nw */
+const readIsMainPick = (nw) => {
+  const { choice, repo, isChild, isLocal } = readWhere(nw);
+  if (!isLocal || repo === AUTO_REPO) return false;
+  const options = readCheckoutOptions({ nw, choice, repo, isChild, worktrees: readWorktreesSeen({ nw, repo }) });
+  return isMainPick({ checkout: fitCheckout({ checkout: choice.checkout, options }), options });
+};
+
+// The pick whose place the name field takes: a new worktree's checkout, a new branch's branch.
+/** @param {NwState} nw @returns {"checkout" | "mainBranch" | null} */
+const getFieldKey = (nw) => {
+  const { choice, repo, isChild, isLocal } = readWhere(nw);
+  if (!isLocal) return null;
+  const options = readCheckoutOptions({ nw, choice, repo, isChild, worktrees: readWorktreesSeen({ nw, repo }) });
+  if (fitCheckout({ checkout: choice.checkout, options }) === NEW_WORKTREE) return "checkout";
+  return choice.mainBranch === NEW_BRANCH && readIsMainPick(nw) ? "mainBranch" : null;
+};
+
+// The branch Start would switch the main checkout to now, a new one by its typed name.
+/** @param {NwState} nw */
+const readSwitchBranch = (nw) => {
+  const { choice, repo } = readWhere(nw);
+  const list = readBranchesSeen({ nw, repo });
+  const mainBranch = getNamedBranch({ picked: choice.mainBranch ?? null, typed: nw.branch.value(), list });
+  return getSwitchBranch({ choice: { ...choice, mainBranch }, isMain: readIsMainPick(nw), head: list?.head ?? null });
 };
 
 /** @param {{ view: any, key: PickerKey, groups: NwGroup[], value: string | null, isSearchable: boolean, cx: any }} params */
@@ -1116,6 +1188,10 @@ const openMenu = ({ view, key, groups, value, isSearchable, cx }) => {
     const { repo, main } = readWhere(nw);
     readWorktrees({ view, repo, main, cx, isFresh: true });
   }
+  if (key === "mainBranch") {
+    const { repo, main } = readWhere(nw);
+    readBranches({ view, repo, main, cx, isFresh: true });
+  }
   cx.notify();
 };
 
@@ -1128,7 +1204,9 @@ const closeMenu = ({ view, key, value, cx }) => {
     keepOpenDraft(nw);
   }
   nw.menu = null;
-  if (key === "checkout" && value === NEW_WORKTREE) nw.branch.focus();
+  if ((key === "checkout" && value === NEW_WORKTREE) || (key === "mainBranch" && value === NEW_BRANCH)) nw.branch.focus();
+  // A picked branch is the last thing to say: ↵ in the field starts.
+  else if (key === "mainBranch" && value !== null) nw.input.focus();
   else nw.handles[key]?.focus();
   cx.notify();
 };
@@ -1185,7 +1263,7 @@ const menu = ({ view, ui, key, groups, value, isSearchable, searchPlaceholder })
   const count = getMenuItems(shown).options.length;
   return selectMenu({
     id: `nw-menu-${key}`, ui, groups: shown, value, index: nw.menuIndex, search: isSearchable ? nw.search : null, searchPlaceholder,
-    emptyText: NEW_WORK_COPY.noMatch, focus: nw.handles.menu, scroll: nw.scroll, width: key === "where" ? MENU_W.where : MENU_W.other,
+    emptyText: NEW_WORK_COPY.noMatch, focus: nw.handles.menu, scroll: nw.scroll, width: key === "where" || key === "mainBranch" ? MENU_W.where : MENU_W.other,
     onMove: (step, cx) => {
       if (count === 0) return;
       nw.menuIndex = (Math.min(nw.menuIndex, count - 1) + step + count) % count;
@@ -1336,31 +1414,33 @@ const bar = ({ view, ui }) => {
     }));
 };
 
-// A new worktree's checkout: its branch typed in place (the New agent box's checkout part), filled
-// from a ticket in the prompt, else required, and the chevron that opens the checkout menu.
-/** @param {{ view: any, ui: Ui, groups: NwGroup[] }} params */
-const branchChildren = ({ view, ui, groups }) => {
+// A new worktree's or a new branch's name typed in place (the New agent box's checkout part), filled
+// from a ticket in the prompt, else required, and the chevron that opens that pick's menu.
+/** @param {{ view: any, ui: Ui, key: "checkout" | "mainBranch", groups: NwGroup[] }} params */
+const branchChildren = ({ view, ui, key, groups }) => {
   const { tokens, c } = ui;
   const nw = /** @type {NwState} */ (stateOf(view));
-  const chevronId = "nw-checkout-open";
+  const chevronId = `nw-${key}-open`;
+  const isWorktree = key === "checkout";
+  const menuOf = { view, key, groups, value: isWorktree ? NEW_WORKTREE : NEW_BRANCH, isSearchable: !isWorktree };
   const isChevronHover = isHovered({ ui, id: chevronId });
   return [
-    icon({ name: "branch", size: tokens.size.iconSm, color: c.action }),
-    div().id("nw-branch").relative().w(BRANCH_W).key_context(BRANCH_CONTEXT)
+    icon({ name: isWorktree ? "worktree" : "branch", size: tokens.size.iconSm, color: c.action }),
+    div().id("nw-branch").relative().w(BRANCH_W[key]).key_context(BRANCH_CONTEXT)
       .on_action("nw-start", (/** @type {any} */ _e, /** @type {any} */ cx) => handleStart({ view, cx }))
-      .on_action("nw-branch-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => openMenu({ view, key: "checkout", groups, value: NEW_WORKTREE, isSearchable: false, cx }))
+      .on_action("nw-branch-menu", (/** @type {any} */ _e, /** @type {any} */ cx) => openMenu({ ...menuOf, cx }))
       .when(nw.branch.value() === "", (/** @type {any} */ b) => b.child(div().absolute().top(0).left(0).w_full().truncate().text_size(tokens.type.sm)
         .text_color(nw.problem === "branch" ? c.blockedText : c.textSubtle).child(NEW_WORK_COPY.branchPlaceholder)))
       .child(Input.new(nw.branch).w_full().text_size(tokens.type.sm).text_color(c.text))
-      .tooltip(NEW_WORK_COPY.branchTip),
+      .tooltip(isWorktree ? NEW_WORK_COPY.branchTip : NEW_WORK_COPY.newBranchTip),
     trackHover(div().id(chevronId).relative().flex_none().size(tokens.size.ctlHSm - 4).flex().items_center().justify_center().rounded(tokens.radius.sm).cursor_pointer()
       .child(hoverLayer({ id: `${chevronId}-hover`, ui, isOn: isChevronHover, color: c.hover, radius: tokens.radius.sm }))
       .child(icon({ name: "down", size: tokens.size.iconSm, color: isChevronHover ? c.text : c.textMuted }))
       .on_mouse_down("left", (/** @type {any} */ _e, /** @type {any} */ cx) => cx.stop_propagation())
       .on_click((/** @type {any} */ _e, /** @type {any} */ cx) => {
-        if (nw.closedMenu === "checkout" && Date.now() - nw.closedAt < REOPEN_GUARD_MS) return;
-        if (nw.menu === "checkout") closeMenu({ view, key: "checkout", value: null, cx });
-        else openMenu({ view, key: "checkout", groups, value: NEW_WORKTREE, isSearchable: false, cx });
+        if (nw.closedMenu === key && Date.now() - nw.closedAt < REOPEN_GUARD_MS) return;
+        if (nw.menu === key) closeMenu({ view, key, value: null, cx });
+        else openMenu({ ...menuOf, cx });
       }), { ui, id: chevronId }),
   ];
 };
@@ -1480,8 +1560,8 @@ const nameRow = ({ view, ui }) => {
       .child(NEW_WORK_COPY.nameOptional)));
 };
 
-// "[machine] / [where] / [checkout] → [type]", the New agent box's order. Another machine drops
-// the checkout: its space decides.
+// "[machine] / [where] / [checkout] → [type]", the New agent box's order; the main checkout adds its
+// "/ [branch]". Another machine drops the checkout: its space decides.
 /** @param {{ view: any, ui: Ui }} params */
 const sentence = ({ view, ui }) => {
   const { tokens, c } = ui;
@@ -1503,6 +1583,11 @@ const sentence = ({ view, ui }) => {
   const sep = (/** @type {string} */ text) => div().flex_none().text_color(c.textSubtle).child(text);
   /** @type {NwGroup[]} */
   const checkoutGroups = [{ title: null, options: checkoutOptions }];
+  const isMain = Boolean(nw) && isLocal && repo !== AUTO_REPO && isMainPick({ checkout, options: checkoutOptions });
+  const branches = isMain ? readBranches({ view, repo, main }) : null;
+  const mainBranch = choice.mainBranch ?? branches?.head ?? null;
+  const branchGroups = branches ? getBranchGroups(branches) : [];
+  const isNewBranch = mainBranch === NEW_BRANCH;
   return h_flex().id("nw-sentence").w_full().flex_wrap().items_center().gap(tokens.space.s3).px(tokens.space.s5).pb(tokens.space.s5)
     .text_size(tokens.type.sm).text_color(c.textMuted)
     .child(picker({
@@ -1516,9 +1601,17 @@ const sentence = ({ view, ui }) => {
     .when(isLocal, (/** @type {any} */ el) => el.child(sep("/"))
       .child(picker({
         view, ui, key: "checkout", groups: checkoutGroups, value: checkout,
-        iconName: checkout === NEW_WORKTREE ? null : "branch",
-        children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, groups: checkoutGroups }) : null,
+        iconName: checkoutOptions.find((o) => o.value === checkout)?.icon ?? null,
+        children: checkout === NEW_WORKTREE && nw ? branchChildren({ view, ui, key: "checkout", groups: checkoutGroups }) : null,
         isInvalid: checkout === NEW_WORKTREE && nw?.problem === "branch",
+      })))
+    // Shown once git listed the branches: a repo it cannot read has none to pick.
+    .when(branches !== null, (/** @type {any} */ el) => el.child(sep("/"))
+      .child(picker({
+        view, ui, key: "mainBranch", groups: branchGroups, value: mainBranch, isSearchable: true,
+        children: isNewBranch ? branchChildren({ view, ui, key: "mainBranch", groups: branchGroups }) : null,
+        isInvalid: isNewBranch && nw?.problem === "branch",
+        searchPlaceholder: NEW_WORK_COPY.searchBranch, iconName: "branch", label: mainBranch ?? NEW_WORK_COPY.noBranch,
       })))
     .child(sep("→"))
     .child(picker({
@@ -1526,6 +1619,23 @@ const sentence = ({ view, ui }) => {
       iconName: choice.type === "agent" ? null : "crown",
       isSearchable: getMenuItems(typeGroups).options.length >= TYPE_SEARCH_MIN, searchPlaceholder: NEW_WORK_COPY.searchType,
     }));
+};
+
+// Under the line while Start would switch the main checkout: to which branch, and how many agents
+// already work there (their files change too).
+/** @param {{ view: any, ui: Ui }} params */
+const switchNote = ({ view, ui }) => {
+  const { tokens, c } = ui;
+  const nw = stateOf(view);
+  if (!nw) return null;
+  const { repo, spaceRepos } = readWhere(nw);
+  const picked = readSwitchBranch(nw);
+  // Nothing to say until a new branch has its name.
+  if (!picked || picked === NEW_BRANCH) return null;
+  const inMain = spaceRepos.filter((s) => s.repo === repo && !s.isWorktree).map((s) => s.space);
+  const agents = readWorld().members.filter((m) => m.space !== null && inMain.includes(m.space)).length;
+  return div().id("nw-switch-note").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
+    .text_size(tokens.type.sm).text_color(c.textMuted).child(NEW_WORK_COPY.switchNote({ ...readMainBranch(picked), agents }));
 };
 
 // The rail takes the keyboard on Tab: its keys walk, open, delete and undo.
@@ -1643,6 +1753,7 @@ export const render = ({ view, ui }) => {
   const area = isFull && size
     ? { width: size.width - 2 * FULL_INSET - railW, height: size.height - 2 * FULL_INSET }
     : { width: mainW, height: DIALOG_BOX.height };
+  const note = switchNote({ view, ui });
   const main = v_flex().id("nw-main").relative()
     .when(isFull, (/** @type {any} */ el) => el.flex_1().min_w(0).h_full())
     .when(!isFull, (/** @type {any} */ el) => el.flex_none().w(mainW))
@@ -1667,7 +1778,8 @@ export const render = ({ view, ui }) => {
         .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))
     .when(nw?.problem === "branch", (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
-      .text_size(tokens.type.sm).text_color(c.blockedText).child(NEW_WORK_COPY.branchMissing)))
+      .text_size(tokens.type.sm).text_color(c.blockedText).child(nw && getFieldKey(nw) === "mainBranch" ? NEW_WORK_COPY.newBranchMissing : NEW_WORK_COPY.branchMissing)))
+    .when(note !== null, (/** @type {any} */ el) => el.child(note))
     .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list), area })));
   // The rail of drafts on the left while there is one; the dialog grows by its width.

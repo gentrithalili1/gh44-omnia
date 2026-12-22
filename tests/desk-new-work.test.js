@@ -10,6 +10,7 @@ import {
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
+  isMainPick, readBranchList, readMainBranch, getBranchGroups, getNamedBranch, NEW_BRANCH, getSwitchBranch, getSwitchArgs,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -89,7 +90,7 @@ test("the sentence's options read as in the comp", () => {
   const sp1 = world.spaces[0];
   const choice = { space: "sp1", repo: null, checkout: "new", type: "agent", machine: "local" };
   const repos = [{ space: "sp1", repo: "omnia", main: "/c/omnia", isWorktree: false }];
-  assert.deepEqual(getCheckoutOptions({ choice, space: sp1, repo: "omnia", spaceRepos: repos }).map((o) => [o.value, o.label]), [["new", "+ new worktree"], ["current", "main (current)"]]);
+  assert.deepEqual(getCheckoutOptions({ choice, space: sp1, repo: "omnia", spaceRepos: repos }).map((o) => [o.value, o.label]), [["new", "new worktree"], ["current", "main checkout"]]);
   assert.equal(getCheckoutOptions({ choice, space: { id: "x", name: "notes", branch: null }, repo: "auto", spaceRepos: [] })[1].label, "notes (current)");
   assert.deepEqual(getTypeGroups({ leads: [] }).map((g) => [g.title, g.options.map((o) => o.label)]), [[null, ["Agent", "Lead agent"]]]);
   const groups = getTypeGroups({ leads: [{ id: "t1", name: "Omnia redesign" }] });
@@ -117,7 +118,7 @@ test("[where] lists Auto, Recent, open spaces, each machine's spaces, then the r
   assert.deepEqual(groups[1].options.map((o) => o.value), ["repo:frontend"]);
   const seeded = getWhereGroups({ spaces: world.spaces, spaceRepos: SPACE_REPOS, listed: LISTED, recent: ["repo:gh44-omnia", "space:sp1"] });
   assert.deepEqual(seeded[1].options.map((o) => o.value), ["space:sp1"]);
-  assert.deepEqual(groups[2].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "folder"], ["space:sp2", "gh44-theme", "branch"]]);
+  assert.deepEqual(groups[2].options.map((o) => [o.value, o.hint, o.icon]), [["space:sp1", "main", "folder"], ["space:sp2", "gh44-theme", "worktree"]]);
   assert.deepEqual(groups[3].options.map((o) => o.value), ["new:mini", "space:sp3"]);
   // gh44-omnia's main checkout is the open space sp1: the folder group drops it; gh44-theme is open only as a worktree.
   assert.deepEqual(groups[4].options.map((o) => o.label), ["gh44-theme"]);
@@ -243,13 +244,59 @@ test("checkout: new, the space's current one, the main checkout, the repo's othe
   ];
   const options = getCheckoutOptions({ choice, space: sp2, repo: "gh44-theme", spaceRepos: SPACE_REPOS, worktrees });
   assert.deepEqual(options.map((o) => [o.value, o.label, o.hint ?? ""]), [
-    ["new", "+ new worktree", ""], ["current", "round-3 (current)", ""], ["main", "main checkout", ""],
+    ["new", "new worktree", ""], ["current", "round-3 (current)", ""], ["main", "main checkout", ""],
     ["wt:/w/gh44-theme/fonts", "fonts", ""], ["wt:/w/gh44-theme/icons", "icons", "open"],
   ]);
   const child = getCheckoutOptions({ choice: { ...choice, type: "child" }, space: sp2, repo: "auto", spaceRepos: [], worktrees, isChild: true });
-  assert.deepEqual(child.map((o) => o.label), ["+ new worktree", "lead's checkout"]);
+  assert.deepEqual(child.map((o) => o.label), ["new worktree", "lead's checkout"]);
   assert.equal(fitCheckout({ checkout: "wt:/gone", options }), "new");
   assert.equal(fitCheckout({ checkout: "main", options }), "main");
+  // The last pick "main checkout" stays the main checkout in a space that works in it.
+  const own = getCheckoutOptions({ choice: { ...choice, space: "sp1" }, space: world.spaces[0], repo: "gh44-omnia", spaceRepos: SPACE_REPOS });
+  assert.equal(fitCheckout({ checkout: "main", options: own }), "current");
+  // Only the main checkout has a branch to pick: a worktree is its branch.
+  assert.deepEqual(["new", "current", "main", "wt:/w/gh44-theme/fonts"].map((checkout) => isMainPick({ checkout, options })), [false, false, true, false]);
+  assert.equal(isMainPick({ checkout: "current", options: own }), true);
+  assert.equal(isMainPick({ checkout: "current", options: child }), false);
+});
+
+test("the main checkout's branches: the one it is on first, those in another worktree left out", () => {
+  const list = readBranchList(" \t/w/fonts\tfonts\n \t\tnewest\n*\t/c/omnia\tmain\n \t\told/one\n");
+  assert.deepEqual(list, { head: "main", branches: ["main", "newest", "old/one"], taken: ["fonts"] });
+  assert.deepEqual(readBranchList(" \t\tmain\n"), { head: null, branches: ["main"], taken: [] });
+  const rows = (query) => filterGroups({ groups: getBranchGroups(list), query }).flatMap((g) => g.options).map((o) => [o.value, o.icon, o.hint ?? ""]);
+  assert.deepEqual(rows(""), [[NEW_BRANCH, "plus", ""], ["main", "branch", "checked out"], ["newest", "branch", ""], ["old/one", "branch", ""]]);
+  assert.deepEqual(rows("old"), [["old/one", "branch", ""]]);
+});
+
+test("a new branch is named as a new worktree's is: typed, cleaned, required; a branch that has the name is taken as is", () => {
+  const list = { head: "main", branches: ["main", "fonts"], taken: [] };
+  const named = (typed, picked = NEW_BRANCH) => getNamedBranch({ picked, typed, list });
+  assert.deepEqual([named("My fix"), named("fonts"), named("My fix", "fonts"), named("My fix", null)], ["new:My-fix", "fonts", "fonts", null]);
+  const problem = (branch, isNewBranch = true) => getStartProblem({ text: "Fix it", checkout: "main", branch, isLocal: true, isNewBranch });
+  assert.deepEqual([problem(""), problem("fix"), problem("", false)], ["branch", null, null]);
+});
+
+test("icons: a folder is the main checkout, a worktree has its own, in every checkout pick", () => {
+  const icons = (space) => getCheckoutOptions({
+    choice: { space, repo: null, checkout: "new", type: "agent", machine: "local" }, space: world.spaces.find((x) => x.id === space), repo: space === "sp1" ? "gh44-omnia" : "gh44-theme",
+    spaceRepos: SPACE_REPOS, worktrees: [{ folder: "/w/x", branch: "x", space: null }],
+  }).map((o) => [o.value, o.icon]);
+  assert.deepEqual(icons("sp1"), [["new", "plus"], ["current", "folder"], ["wt:/w/x", "worktree"]]);
+  assert.deepEqual(icons("sp2"), [["new", "plus"], ["current", "worktree"], ["main", "folder"], ["wt:/w/x", "worktree"]]);
+});
+
+test("Start switches the main checkout only for another branch, and only when it works there", () => {
+  const choice = { space: "sp1", repo: null, checkout: "current", type: "agent", machine: "local" };
+  const get = (mainBranch, isMain = true) => getSwitchBranch({ choice: { ...choice, mainBranch }, isMain, head: "main" });
+  assert.equal(getSwitchBranch({ choice, isMain: true, head: "main" }), null);
+  assert.deepEqual([get(null), get("main"), get("fonts"), get("new:fix"), get("fonts", false)], [null, null, "fonts", "new:fix", null]);
+  assert.deepEqual(getSwitchArgs("fonts"), ["switch", "--no-guess", "fonts"]);
+  assert.deepEqual(getSwitchArgs("new:fix"), ["switch", "--no-track", "-c", "fix"]);
+  assert.deepEqual(readMainBranch("new:fix"), { branch: "fix", isNew: true });
+  assert.equal(NEW_WORK_COPY.switchNote({ branch: "fonts", isNew: false, agents: 2 }), "Start switches the main checkout to fonts. 2 agents already there move with it.");
+  // The next open starts on the branch it is on again.
+  assert.equal(getPreselection({ world, tab: null, last: { ...choice, mainBranch: "fonts" } }).choice.mainBranch, undefined);
 });
 
 test("type: Under a lead lists this computer's leads in the picked repo (all on Auto), the offered one first", () => {

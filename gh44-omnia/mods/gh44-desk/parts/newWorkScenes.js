@@ -1,6 +1,7 @@
 // Render-check scenes of New work (slice 6.1), spread into parts/scenes.js. All on the demo world:
 // the comp's three tabs with Omnia redesign shown, then the dialog, or a start already made.
 import { openTeam } from "../model/tabs.js";
+import { NEW_BRANCH } from "../model/newWork.js";
 import { getStoreDefault } from "../store.js";
 import { closeOverlay } from "herdr";
 import { openNewWork, requestStart, loadNwSources, toggleFolder } from "../io/newWork.js";
@@ -146,6 +147,32 @@ const newWorkCurrent = (tools) => {
   tools.writeStore({ name: "nw", value: { space: "theme", repo: null, checkout: "current", type: "lead", machine: "local" } });
 };
 
+// The main checkout with a branch picked: "/ fix-tab-drag" beside it, and the line under it that says
+// Start switches to it.
+/** @param {SceneTools} tools */
+const newWorkBranch = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the tab drag flicker" });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: "fix-tab-drag" } });
+};
+
+// The same with its branch menu open: the one checked out first, then the rest.
+/** @param {SceneTools} tools */
+const newWorkBranchMenu = (tools) => {
+  base(tools);
+  openNewWork({ text: "Fix the tab drag flicker", menu: "mainBranch" });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local" } });
+};
+
+// "new branch" picked in it: the name typed in place, as a new worktree's; press: Start without one.
+/** @param {SceneTools} tools @param {{ branch?: string, press?: "start" | null }} [options] */
+const newWorkNewBranch = (tools, { branch = "tab-drag", press = null } = {}) => {
+  base(tools);
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: NEW_BRANCH } });
+  openNewWork({ press, prompt: { content: "Fix the tab drag flicker", name: "", branch, draftId: null } });
+  tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: NEW_BRANCH } });
+};
+
 // Round 9: the + menu open on gh44-omnia (Files…, Folder…, Issue or PR…, Docs link…, Instructions…, Recent).
 /** @param {SceneTools} tools */
 const newWorkPlus = (tools) => {
@@ -195,6 +222,9 @@ export const NEW_WORK_SCENES = {
   "new-work-repo-light": newWorkRepo,
   "new-work-current": newWorkCurrent,
   "new-work-no-branch": newWorkNoBranch,
+  "new-work-branch": newWorkBranch,
+  "new-work-branch-menu": newWorkBranchMenu,
+  "new-work-new-branch": newWorkNewBranch,
   "new-work-named": newWorkNamed,
   "new-work-drafts": newWorkDrafts,
   "new-work-drafts-hidden": newWorkDraftsHidden,

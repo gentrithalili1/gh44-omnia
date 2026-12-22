@@ -75,6 +75,10 @@ const dragSpace = (tools) => {
 /** @param {SceneTools} tools */
 const dragMixed = (tools) => base(tools, { side: "merged", drag: { id: "t81", source: "terminal", over: "ag-t51", x: 120, y: 330, spotY: 10, spotH: 32 } });
 
+// The comp's This week: fix new-agent focus over the top edge of Omnia redesign, in one section.
+/** @param {SceneTools} tools */
+const dragInView = (tools) => base(tools, { lens: "week", drag: { id: "t46", over: "ag-t41", x: 120, y: 112, spotY: 4, spotH: 32 } });
+
 // Merged: the terminal omnia-decision dropped above its space's agents, with its toast.
 /** @param {SceneTools} tools */
 const dragMixedMoved = (tools) => {
@@ -104,5 +108,6 @@ export const DRAG_SCENES = {
   "drag-reorder": dragReorder,
   "drag-space": dragSpace,
   "drag-mixed": dragMixed,
+  "drag-in-view": dragInView,
   "drag-mixed-moved": dragMixedMoved,
 };

@@ -97,7 +97,7 @@ export const DROP_COPY = {
  *   | { kind: "unsorted", viewId: string } | { kind: "newView" } | { kind: "tabrow" }} DropTarget
  * What a release there runs (io/drop.js runDrop). rank / termRank: the omnia.rank labels a reorder
  * sets; spaceMove: one space.move (index from 1, gh44-spaces spaceOrder.js); spaceOrder: a space's
- * teams, terminals and worktrees in a new order (Merged; model/spaceOrder.js).
+ * teams, terminals and worktrees (Merged) or a view section's teams in a new order (space: the list; model/spaceOrder.js).
  * @typedef {{ id: string, rank: number }} RankSet
  * unfile: the team back to Unsorted (io/views.js unfileWithUndo; a rule that still claims it keeps it, with a toast).
  * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
@@ -269,18 +269,21 @@ export const getTerminalDrop = ({ terminals, from, target }) => {
   return rankDrop({ rows: terminals.filter((t) => t.space === source.space), id: from, to: dest.id, edge: edgeOf(target.spot), kind: "termRank" });
 };
 
-// The row a drag's source is in the Merged tree, by its key.
+// The row a drag's source is in Merged or a custom view, by its key.
 const ORDER_KEY_PREFIX = { agent: "ag-", terminal: "term-", space: "sp-" };
 
 /**
- * Merged: a drag inside a space's list of teams, terminals and worktrees, whatever their kinds.
+ * A drag inside one list: Merged's space (teams, terminals and worktrees, whatever their kinds), or
+ * a custom view's section (its teams).
  * null: not a place in that list, so getDeskDrop decides.
  * @param {{ rows: import("./sidebar.js").SidebarRow[], drag: DragSource, over: string, spot?: RowSpot | null, members: DropMember[] }} params
  * @returns {{ drop: Drop, overKey: string, lineKey: string } | null}
  */
 export const getOrderDrop = ({ rows, drag, over, spot = null, members }) => {
   const source = `${ORDER_KEY_PREFIX[drag.kind ?? "agent"]}${drag.id}`;
-  const leads = new Set(members.filter((m) => m.isLeadRole || members.some((x) => x.lead === m.id)).map((m) => `${ORDER_KEY_PREFIX.agent}${m.id}`));
+  // A lead of another space takes no agent (a view's section mixes spaces): all of it is beside it.
+  const own = members.find((m) => m.id === drag.id)?.space;
+  const leads = new Set(members.filter((m) => m.space === own && (m.isLeadRole || members.some((x) => x.lead === m.id))).map((m) => `${ORDER_KEY_PREFIX.agent}${m.id}`));
   const at = getSlotDrop({ rows, source, over, spot, leads });
   if (!at) return null;
   const row = /** @type {any} */ (rows.find((r) => r.key === source));

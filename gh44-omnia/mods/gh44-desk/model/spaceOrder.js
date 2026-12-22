@@ -2,7 +2,8 @@
 // The Merged sidebar's order inside a space: its teams, terminals and worktrees are one list a drag
 // can put in any order. The order is Desk's own (store spaceOrder: { [space]: [row key] }), since a
 // worktree is no terminal and takes no omnia.rank label. Until a drag, a space shows its natural
-// order: teams, terminals, worktrees.
+// order: teams, terminals, worktrees. A custom view's sections order their teams the same way, each
+// section a list of its own (getSectionSlot), whatever space a team is in.
 
 // A lead's row takes a dragged agent as its sub agent; along its block's top or bottom edge, this
 // many px, the agent lands before or after it instead (gh44-agents dragDrop.js LEAD_TOP_EDGE).
@@ -16,6 +17,10 @@ export const LEAD_TOP_EDGE = 8;
  * lineKey: the row the line shows on. order: the space's keys after the drop, null: nothing moves.
  * @typedef {{ space: string, edge: "top" | "bottom", overKey: string, lineKey: string, order: string[] | null }} SlotDrop
  */
+
+// The list of a custom view's section; no section: Unsorted.
+/** @param {{ viewId: string, sectionId?: string | null }} params */
+export const getSectionSlot = ({ viewId, sectionId = null }) => `view:${JSON.stringify([viewId, sectionId])}`;
 
 /** @param {unknown} value @returns {SpaceOrder} */
 export const readSpaceOrder = (value) => (value && typeof value === "object" && !Array.isArray(value)
@@ -38,23 +43,24 @@ export const sortBySaved = ({ items, saved = [] }) => {
   return out;
 };
 
-// The row of a space's list that row `at` belongs to: itself, or the nearest above it. null when it
-// is not in that space.
-/** @param {{ rows: SlotRow[], at: number, space: string }} params */
-const getHeadIndex = ({ rows, at, space }) => {
-  for (let i = at; i >= 0; i -= 1) {
-    if (rows[i].slot === space) return i;
-    if (rows[i].depth === 0) return -1;
-  }
-  return -1;
-};
-
-// The last row of the block at `head`: up to the next row of its list, or of the next space.
+// The last row of the block at `head`: the rows deeper than it, and a lead's agents, which sit at
+// its own depth without a slot. A section's head always starts something new.
 /** @param {{ rows: SlotRow[], head: number }} params */
 const getBlockEnd = ({ rows, head }) => {
+  const { depth } = rows[head];
+  const isInside = (/** @type {SlotRow | undefined} */ r) => Boolean(r) && r.kind !== "viewSection"
+    && (r.depth > depth || (r.depth === depth && r.kind === "agent" && !r.slot));
   let end = head;
-  while (rows[end + 1] && rows[end + 1].slot !== rows[head].slot && rows[end + 1].depth > 0) end += 1;
+  while (isInside(rows[end + 1])) end += 1;
   return end;
+};
+
+// The row of a list whose block holds row `at`: itself, or one above it. -1: not in that list.
+/** @param {{ rows: SlotRow[], at: number, space: string }} params */
+const getHeadIndex = ({ rows, at, space }) => {
+  let head = at;
+  while (head >= 0 && rows[head].slot !== space) head -= 1;
+  return head >= 0 && at <= getBlockEnd({ rows, head }) ? head : -1;
 };
 
 /**

@@ -178,7 +178,7 @@ const moveSpace = ({ id, index }) => {
 
 const orderStoreOf = (/** @type {boolean} */ isDemoMode) => (isDemoMode ? "spaceOrderDemo" : "spaceOrder");
 
-// Merged: the order a drag left in each space, demo mode's or the real one.
+// The order a drag left in each space (Merged) and view section, demo mode's or the real one.
 export const readOrder = () => readSpaceOrder(readStore(orderStoreOf(isDemo())));
 
 /** @param {{ space: string, keys: string[] | null, isDemoMode: boolean }} params */
@@ -189,7 +189,7 @@ const writeOrder = ({ space, keys, isDemoMode }) => {
   writeStore({ name, value: keys ? { ...rest, [space]: keys } : rest });
 };
 
-// A team, terminal or worktree among its space's rows (Merged), then a toast with Undo.
+// A row among its space's (Merged) or its view section's rows, then a toast with Undo.
 /** @param {{ name: string, space: string, order: string[] }} params */
 const moveInSpace = ({ name, space, order }) => {
   const isDemoMode = isDemo();

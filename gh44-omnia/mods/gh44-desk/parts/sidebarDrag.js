@@ -8,7 +8,8 @@
 // model/drop.js; this file holds the pointer state of one sidebar copy. Round 8 item 8 (gh44-omnia):
 // a Spaces row or a space group's head drags its space, a terminal row its terminal, and an agent
 // row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at. In Merged a
-// space's agents, terminals and worktrees reorder as one list (model/spaceOrder.js).
+// space's agents, terminals and worktrees reorder as one list, and so do a custom view
+// section's teams (model/spaceOrder.js).
 import { div } from "gpui-kit";
 import { settings } from "herdr";
 import { hoverLayer, ringLayer } from "../ui/kit.js";
@@ -88,9 +89,11 @@ const getBlockEnd = ({ rows, row }) => {
   return rows[i]?.key ?? row.key;
 };
 
-// Agent rows reorder in By space and Merged; a custom view's rows don't (gh44-agents RANKED_LAYOUTS).
-/** @param {DragEnv} env */
-const isRankedTree = (env) => isMerged(env.side) || !getView({ views: env.views, id: env.lens });
+// Agent rows reorder by rank in By space and Merged. A custom view's teams have an order of their own
+// (getOrderDrop), but a lead's agents keep their rank everywhere.
+/** @param {{ env: DragEnv, source: { id: string } }} params */
+const isRankedTree = ({ env, source }) => isMerged(env.side) || !getView({ views: env.views, id: env.lens })
+  || Boolean(env.world.members.find((m) => m.id === source.id)?.lead);
 
 // The terminals as the list shows them, each with its rank (model/sidebar.js getDeskTerminals).
 const readOrderedTerminals = () => {
@@ -114,13 +117,13 @@ const claimsFor = ({ env, target }) => {
  */
 const dropOn = ({ env, source, row, spot = null }) => {
   if (!env) return null;
-  const ordered = isMerged(env.side) ? getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members }) : null;
+  const ordered = getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members });
   if (ordered) {
     const { drop, overKey, lineKey } = ordered;
     return { key: overKey, row, over: row.key, zone: zoneOf(spot), spot, drop, lineKey: drop.isOk ? lineKey : null };
   }
   const head = source.kind === "space" && row.kind === "worktree" ? getBlockHead({ rows: env.rows, row }) : row;
-  const target = head ? getRowTarget({ row: head, lens: env.lens, isRanked: isRankedTree(env), spot }) : null;
+  const target = head ? getRowTarget({ row: head, lens: env.lens, isRanked: isRankedTree({ env, source }), spot }) : null;
   if (!head || !target) return null;
   const spaces = source.kind === "space" ? getOrderedSpaces({ spaces: env.world.spaces, parents: getSpaceParents({ spaces: env.world.spaces, git: env.git ?? {} }) }) : [];
   const terminals = source.kind === "terminal" ? readOrderedTerminals() : [];

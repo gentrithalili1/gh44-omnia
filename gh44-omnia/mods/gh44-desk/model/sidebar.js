@@ -18,7 +18,7 @@ import { getLabelRank } from "../lib/agents/ranks.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, getViewName, VIEW_COPY, QUICK_COPY } from "./views.js";
-import { sortBySaved } from "./spaceOrder.js";
+import { sortBySaved, getSectionSlot } from "./spaceOrder.js";
 import { withTreeGuides } from "./treeGuides.js";
 import { SIZE } from "./tokens.js";
 
@@ -153,7 +153,8 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
  * @typedef {{ kind: "quickBar", key: string, depth: 0, viewId: string, text: string }} QuickBarRow
  * guide: its tree lines and inset (model/treeGuides.js), set by getSidebarTree.
- * slot: the space whose list a drag orders it in (Merged: a team's top row, a terminal, a worktree; model/spaceOrder.js).
+ * slot: the space whose list a drag orders it in (Merged: a team's top row, a terminal, a worktree), or the
+ * custom view's section (a team's top row; model/spaceOrder.js).
  * @typedef {(SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
  *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide, slot?: string }} SidebarRow
  */
@@ -628,7 +629,7 @@ const terminalRow = ({ t, ports, tab, depth = 1 }) => ({
 // Agents (desk.js sectionAgents): Pinned, then By space (the spaces with agents, Other spaces) or
 // By status.
 /** @param {SectionsInput & { fold: Record<string, boolean> }} input @returns {SidebarRow[]} */
-const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LENS.spaces, views = [] }) => {
+const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LENS.spaces, views = [], order = {} }) => {
   const view = getView({ views, id: lens });
   // Slice 2.10 (desk.js quickBar): a quick view says it is not saved, with Keep and Discard, above it all.
   /** @type {SidebarRow[]} */
@@ -640,7 +641,7 @@ const agentRows = ({ world, git = {}, fold, tab = null, unseen = null, lens = LE
   if (lens === LENS.lead) rows.push(...leaderRows({ world, fold, tab, unseen }));
   // Slice 2.8: a custom view's sections in place of By space.
   if (view) {
-    rows.push(...getViewTree({ view, world, fold, tab, unseen }));
+    rows.push(...getViewTree({ view, world, fold, tab, unseen, order }));
     return rows;
   }
   const rootsOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.root === m.id && m.space === id);
@@ -726,16 +727,24 @@ export const getLensName = (lens, views = []) => {
 // view of one section (2.10) shows its teams without a head.
 /**
  * @param {{ view: import("./views.js").DeskView, world: import("./world.js").DeskWorld, fold: Record<string, boolean>, tab: ActiveTab,
- *   unseen: ReadonlySet<string> | null }} params
+ *   unseen: ReadonlySet<string> | null, order?: import("./spaceOrder.js").SpaceOrder }} params
  * @returns {SidebarRow[]}
  */
-export const getViewTree = ({ view, world, fold, tab, unseen }) => {
+export const getViewTree = ({ view, world, fold, tab, unseen, order: saved = {} }) => {
   const claims = getViewClaims({ view, world, unseen });
   const roots = world.members.filter((m) => m.root === m.id);
   /** @param {string} rootId */
   const teamOf = (rootId) => world.members.filter((m) => m.root === rootId);
-  /** @param {import("./world.js").DeskMember[]} list @param {number} depth */
-  const teams = (list, depth) => list.flatMap((root) => teamRows({ world, root, depth, tab, fold, unseen, hasChip: true }));
+  // A section's teams (null: Unsorted's) in the order a drag left.
+  /** @param {{ list: import("./world.js").DeskMember[], depth: number, sectionId: string | null }} params @returns {SidebarRow[]} */
+  const teams = ({ list, depth, sectionId }) => {
+    const slot = getSectionSlot({ viewId: view.id, sectionId });
+    const blocks = list.map((root) => {
+      const [head, ...rest] = teamRows({ world, root, depth, tab, fold, unseen, hasChip: true });
+      return { key: head.key, rows: [{ ...head, slot }, ...rest] };
+    });
+    return sortBySaved({ items: blocks, saved: saved[slot] }).flatMap((b) => b.rows);
+  };
   if (view.temp && view.sections.length === 1) {
     const only = roots.filter((r) => claims[r.id] === view.sections[0].id);
     // desk.js teamBlock(r) without a space chip: the quick view names its team or space already.
@@ -762,7 +771,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
       tooltip: said ? VIEW_COPY.fillsItself({ name, said }) : null, menuKey: `section:${view.id}/${sec.id}`,
     };
     if (!isOpen) return [head];
-    const body = [...teams(mine, depth + 1), ...subs.flatMap((s) => sectionRows(s, depth + 1))];
+    const body = [...teams({ list: mine, depth: depth + 1, sectionId: sec.id }), ...subs.flatMap((s) => sectionRows(s, depth + 1))];
     // Round 4 item 7: one line; a rule's whole sentence goes in the tooltip.
     if (body.length === 0) {
       body.push(said
@@ -786,7 +795,7 @@ export const getViewTree = ({ view, world, fold, tab, unseen }) => {
     tone: null, menuKey: `unsorted:${view.id}`,
     hasTile: true, mark: getTeamState({ members: all }), viewId: view.id,
   };
-  return [...rows, head, ...(isOpen ? teams(loose, 1) : [])];
+  return [...rows, head, ...(isOpen ? teams({ list: loose, depth: 1, sectionId: null }) : [])];
 };
 
 // ⌥n's lens (desk.js keys): ⌥1 By space, ⌥2 By status, ⌥3 By leader, ⌥4… the custom views in order (2.8), or

@@ -97,6 +97,49 @@ test("the order a drop gives is the order the tree then shows", () => {
   assert.equal(getSlotDrop({ rows: s.rows, source: "nope", over: "ag-a1" }), null);
 });
 
+test("a worktree's agent never lands by a row of the space around it", () => {
+  const s = setup({ order: { frontend: ["sp-wt", "term-x1", "ag-a1", "ag-a2"] } });
+  s.world.members.push({ ...s.world.members.find((m) => m.id === "w1"), id: "w2", root: "w2", name: "w2" });
+  const at = s.rows.findIndex((r) => r.key === "ag-w1");
+  s.rows.splice(at + 1, 0, { ...s.rows[at], key: "ag-w2", id: "w2" });
+  assert.equal(drop(s, { id: "w1" }, "term-x1", TOP), null);
+  const inside = drop(s, { id: "w1" }, "ag-w2", BOTTOM);
+  assert.deepEqual([orderOf(inside), inside.lineKey], [["ag-w2", "ag-w1"], "ag-w2"]);
+});
+
+// A view like the user's By project: sections that mix spaces, one with a subsection.
+const viewSetup = ({ order = {} } = {}) => {
+  const { world } = setup({ hasLead: true });
+  const file = { a1: "s1", a2: "s1", o1: "s1", w1: "sub" };
+  world.members = [...world.members, { ...world.members[0], id: "u1", root: "u1", name: "u1", lead: null }, { ...world.members[0], id: "u2", root: "u2", name: "u2", lead: null }]
+    .map((m) => ({ ...m, labels: file[m.id] ? { "omnia.section.v": file[m.id] } : {} }));
+  const views = [{ id: "v", name: "By project", rest: "show", sections: [
+    { id: "s1", name: "One", color: "sky", parentId: null }, { id: "sub", name: "Sub", color: "sky", parentId: "s1" },
+  ] }];
+  const rows = getSidebarTree({ side: SIDE.sections, world, fold: { "sec:spaces": true, "sec:terms": true }, lens: "v", views, order });
+  return { rows, world, keys: rows.filter((r) => r.kind === "agent" || r.kind === "viewSection" || r.kind === "stateGroup").map((r) => r.key) };
+};
+
+test("a custom view: teams reorder inside a section and in Unsorted, whatever their space", () => {
+  const s = viewSetup();
+  assert.deepEqual(s.keys, ["sc-s1", "ag-a1", "ag-c1", "ag-a2", "ag-o1", "sc-sub", "ag-w1", "sc-unsorted-v", "ag-u1", "ag-u2"]);
+  const up = drop(s, { id: "o1" }, "ag-a2", TOP);
+  assert.deepEqual(orderOf(up), ["ag-a1", "ag-o1", "ag-a2"]);
+  const shown = viewSetup({ order: { [up.drop.action.space]: orderOf(up) } });
+  assert.deepEqual(shown.keys.slice(0, 7), ["sc-s1", "ag-a1", "ag-c1", "ag-o1", "ag-a2", "sc-sub", "ag-w1"]);
+  // The last team's block ends before the subsection.
+  const down = drop(s, { id: "a2" }, "ag-o1", BOTTOM);
+  assert.deepEqual([orderOf(down), down.lineKey], [["ag-a1", "ag-o1", "ag-a2"], "ag-o1"]);
+  assert.deepEqual(orderOf(drop(s, { id: "u2" }, "ag-u1", TOP)), ["ag-u2", "ag-u1"]);
+});
+
+test("a custom view: another section is left to the other rules; a lead of another space takes no agent", () => {
+  const s = viewSetup();
+  for (const over of ["ag-w1", "sc-sub", "sc-s1", "ag-u1"]) assert.equal(drop(s, { id: "a2" }, over, TOP), null);
+  assert.equal(drop(s, { id: "a2" }, "ag-a1", TOP), null);
+  assert.deepEqual(orderOf(drop(s, { id: "o1" }, "ag-a1", TOP)), ["ag-o1", "ag-a1", "ag-a2"]);
+});
+
 test("Sections rows have no slot", () => {
   const input = getDemoInput({ now: Date.UTC(2026, 11, 22) });
   const rows = getSidebarTree({ side: SIDE.sections, world: getDeskWorld(input), terminals: getDeskTerminals(input), fold: {} });

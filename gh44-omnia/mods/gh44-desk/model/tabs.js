@@ -33,9 +33,9 @@ export const getStageMember = (state) => {
 };
 
 // Open a team's tab, or show it when it is open, with `focus` on its stage (desk.js openAgent).
-// A new tab goes right after the active one, so it opens next to what you were looking at.
+// A new tab goes at the end of the row, beside the +.
 /** @param {TabState & { root: string, focus?: string | null }} params @returns {TabState} */
-export const openTeam = ({ tabs, active, root, focus = null }) => {
+export const openTeam = ({ tabs, root, focus = null }) => {
   const id = getTeamTabId(root);
   const stage = focus ?? root;
   if (tabs.some((t) => t.id === id)) {
@@ -43,20 +43,18 @@ export const openTeam = ({ tabs, active, root, focus = null }) => {
   }
   /** @type {DeskTab} */
   const tab = { id, kind: "team", root, focus: stage };
-  const at = tabs.findIndex((t) => t.id === active);
-  return { tabs: at < 0 ? [...tabs, tab] : [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)], active: id };
+  return { tabs: [...tabs, tab], active: id };
 };
 
 // Open a plain terminal's shell tab, or show it when it is open (desk.js openShell): a new one goes
-// right after the active tab, as a team's does.
+// at the end, as a team's does.
 /** @param {TabState & { term: string }} params @returns {TabState} */
-export const openShell = ({ tabs, active, term }) => {
+export const openShell = ({ tabs, term }) => {
   const id = getShellTabId(term);
   if (tabs.some((t) => t.id === id)) return { tabs, active: id };
   /** @type {DeskTab} */
   const tab = { id, kind: "shell", term };
-  const at = tabs.findIndex((t) => t.id === active);
-  return { tabs: at < 0 ? [...tabs, tab] : [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)], active: id };
+  return { tabs: [...tabs, tab], active: id };
 };
 
 // The shown shell tab's terminal, else null.

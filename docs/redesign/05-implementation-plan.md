@@ -421,7 +421,7 @@ Spike code lives in `docs/redesign/spikes/<cN>/` (a probe mod or layout and a RE
 - **Goal:** a tab is a team. Opening an agent opens or shows its team's tab; tabs close with Undo; the frame around the canvas works.
 - **Read:** `desk.js` `openAgent` (1400), `closeTab` (1641), `renderTabs` (635), `renderStatus` (984), `toast` (263), `emptyDesk` (828), 03 §4.2 and §4.3.
 - **Build:**
-  - `model/tabs.js` (pure reducers): `openTeam({tabs, active, root, focus, layout})` inserts after the active tab, `closeTab` picks the right neighbor then the left, `reorder`, `setFocus`, `getTabInfo` (worst glyph, lead name, member count).
+  - `model/tabs.js` (pure reducers): `openTeam({tabs, active, root, focus, layout})` adds at the end of the row, `closeTab` picks the right neighbor then the left, `reorder`, `setFocus`, `getTabInfo` (worst glyph, lead name, member count).
   - `parts/tabrow.js`: tabs with glyph, title, count, `×` (Undo toast "Closed the tab. <name> keeps running in the sidebar."), `+` (New work command), layout buttons (disabled without a team), Overview, Changes, Factory and Settings icon tabs with badges from `model/badges.js` (zeros until 5.2 and 5.3), `⌘1`–`⌘9`.
   - `parts/right.js` shell: head with title, team name, `×`; toggled by the icon tabs and `⌘⇧O`/`⌘⇧D` through `layout.toggle`; "Nothing selected" empty states.
   - `parts/status.js`: machine dot, `space · branch`, "n agents · n working".
@@ -820,7 +820,7 @@ Owned files: `parts/{newWork,settings}.js`, `model/{newWork,settings}.js`, `bin/
   - `model/newWork.js`: `getStartArgs({text, space, checkout, type, machine, lead, nonce})` with `getStartPlan` and `getChildArgs`; defaults from settings; preselection rules (lead menu → child of that lead; space menu → that space; tab with a lead → child option offered).
   - `omnia-work` and `omnia-child` accept `--label k=v` (repeatable, passed to `hc run`; Q25). Extend their tests.
   - `parts/newWork.js`: a modal overlay dialog with title and hint, `Textarea` ("Fix the #171 review comments in the layout recipe"), hints line, the sentence "Start in [space] on [checkout] as [type] on [machine]", Recent chips, Cancel `esc` (keeps the draft in `omnia.desk.nwDraft`), Start `↵` (`⇧↵` new line), and the empty toast "Describe the work first.". `/` opens the skill picker and `@` the file picker (`getTriggerQuery`, `readSkills`, `git ls-files`); `#…` stays text.
-  - Start runs the CLI with `omnia.start=<nonce>`, closes, opens the new agent's team tab next to the current one (a child joins its lead's tab) once it appears, named from the prompt until Haiku renames it. Toast "Started with omnia-work in <space>. Haiku names it in a few seconds.". Recents updated.
+  - Start runs the CLI with `omnia.start=<nonce>`, closes, opens the new agent's team tab at the end of the row (a child joins its lead's tab) once it appears, named from the prompt until Haiku renames it. Toast "Started with omnia-work in <space>. Haiku names it in a few seconds.". Recents updated.
   - Entry points: `⌘⇧N`, sidebar button, rail, tab row `+`, row menu "New child of …", group menu "New work in <space>…", search "Start '…' as new work", and `↵` on a search without results.
 - **Tests:** `desk-new-work.test.js` (args per type and checkout, preselection, recents), the `--label` option in `omnia-work.test.js` (new) and `omnia-child.test.js`.
 - **Render scenes:** `new-work`, `new-work-child`.
@@ -1020,7 +1020,7 @@ Every feature in the Desk prototype (`comps/direction-b.html`, `b/desk.js`, `b/d
 |---|---|---|
 | F85 | New work: composer, hints, sentence pickers, Recent, Cancel and Start, draft kept, preselection, every entry point | 6.1 |
 | F86 | `/` skill and `@` file pickers; `#` stays text | 6.1 |
-| F87 | Start with `omnia-work` or `omnia-child`; tab opens next to the current (child joins its lead); Haiku rename | 6.1 |
+| F87 | Start with `omnia-work` or `omnia-child`; tab opens at the end of the row (child joins its lead); Haiku rename | 6.1 |
 | F88 | Settings: all sections and rows of the comp, saved on change | 6.2 |
 | F89 | Theme switch; astronaut icons option | 6.2 |
 | F90 | Open at start; closing a lead's tab; defaults for New work | 6.2 |

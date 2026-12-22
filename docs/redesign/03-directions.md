@@ -460,7 +460,7 @@ Two levels, the sidebar for finding and the tabs for working:
 | Anything | Search at the top of the sidebar | `⌘K` |
 | What waits | Glyphs and wait times in the sidebar, a folded space's state | `⌘⇧A` (oldest, then the next) |
 
-- Clicking an agent in the sidebar switches to its team's tab, or opens one next to the current tab, and puts that agent on the stage. A terminal row opens as a plain shell tab (no clean mode).
+- Clicking an agent in the sidebar switches to its team's tab, or opens one at the end of the tab row, and puts that agent on the stage. A terminal row opens as a plain shell tab (no clean mode).
 - **Peek.** Hovering a sidebar row of an agent that is not on the desk shows its last lines in a popover, so a quick check costs no tab. A setting turns it off.
 - Search filters the sidebar in place across agents, spaces and terminals; a sentence with no match offers "Start … as new work".
 - The stage member's row is selected in the sidebar, so the tab and the map agree on where you are.
@@ -561,7 +561,7 @@ New work is a dialog over the desk (round 2; round 1 had it as a tab): `⌘⇧N`
             ╰────────────────────────────────────────────────────────────────╯
 ```
 
-"as" offers an agent, a lead, or a child of the current tab's lead (`omnia-child`); "New child of …" in a lead's menu preselects it. `↵` closes the dialog and opens the new agent's team as a tab next to the current one (a child joins its lead's tab), named from the prompt until the agent names itself. `esc` closes the dialog and keeps the draft for next time.
+"as" offers an agent, a lead, or a child of the current tab's lead (`omnia-child`); "New child of …" in a lead's menu preselects it. `↵` closes the dialog and opens the new agent's team as a tab at the end of the row (a child joins its lead's tab), named from the prompt until the agent names itself. `esc` closes the dialog and keeps the draft for next time.
 
 ### 4.9 Overview in B
 

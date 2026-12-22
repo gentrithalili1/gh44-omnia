@@ -52,7 +52,7 @@ export const showTab = ({ id }) => {
 };
 
 // A terminal row's click or its menu's Open (desk.js openShell): the terminal's shell tab, opened
-// after the active tab or shown when it is open. Demo terminals are drawn, never sent to Herdr.
+// at the end of the row, or shown when it is open. Demo terminals are drawn, never sent to Herdr.
 /** @param {{ term: string }} params */
 export const openShellTab = ({ term }) => {
   const state = readTabs();

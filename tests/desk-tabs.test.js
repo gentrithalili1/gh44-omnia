@@ -6,12 +6,12 @@ import {
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
 
-test("opening a team adds its tab after the active one and puts the member on its stage", () => {
+test("opening a team adds its tab at the end, whichever tab is active, and puts the member on its stage", () => {
   let state = openTeam({ tabs: [], active: null, root: "t1", focus: "t2" });
   assert.deepEqual(state, { tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t2" }], active: "team:t1" });
   state = openTeam({ ...state, root: "t9" });
   state = openTeam({ ...state, active: "team:t1", root: "t5" });
-  assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "team:t5", "team:t9"]);
+  assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "team:t9", "team:t5"]);
   assert.equal(getStageMember(state), "t5");
 });
 
@@ -55,13 +55,13 @@ test("closing another tab keeps the shown one; an unknown id changes nothing", (
 
 test("a confirmed Close drops the ended teams' and terminals' tabs at once: the shown one's neighbour shows, an ended stage member gives way to its lead", () => {
   const state = openShell({ ...tabsOf(["t1", "t2", "t3"]), active: "team:t1", term: "t8" });
-  assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "shell:t8", "team:t2", "team:t3"]);
+  assert.deepEqual(state.tabs.map((t) => t.id), ["team:t1", "team:t2", "team:t3", "shell:t8"]);
   const shown = dropEndedTabs({ ...state, active: "team:t2", gone: ["t2", "t2a"] });
-  assert.deepEqual([shown.tabs.map((t) => t.id), shown.active], [["team:t1", "shell:t8", "team:t3"], "team:t3"]);
+  assert.deepEqual([shown.tabs.map((t) => t.id), shown.active], [["team:t1", "team:t3", "shell:t8"], "team:t3"]);
   // Two neighbours in a row end: the next live one shows.
   const chain = dropEndedTabs({ ...state, active: "team:t2", gone: ["t2", "t3"] });
   assert.deepEqual([chain.tabs.map((t) => t.id), chain.active], [["team:t1", "shell:t8"], "shell:t8"]);
-  assert.equal(dropEndedTabs({ ...state, active: "shell:t8", gone: ["t8"] }).active, "team:t2");
+  assert.equal(dropEndedTabs({ ...state, active: "shell:t8", gone: ["t8"] }).active, "team:t3");
   const kid = dropEndedTabs({ tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t1k" }], active: "team:t1", gone: ["t1k"] });
   assert.deepEqual(kid, { tabs: [{ id: "team:t1", kind: "team", root: "t1", focus: "t1" }], active: "team:t1" });
   assert.deepEqual(dropEndedTabs({ ...state, gone: ["t9"] }), { tabs: state.tabs, active: state.active });
@@ -146,11 +146,11 @@ test("tab info: worst glyph, the lead's name, the member count", () => {
   assert.equal(getTabInfo({ tab: shell, members }).title, "terminal");
 });
 
-test("a terminal opens as a shell tab after the active one; opening it again shows the same tab", () => {
+test("a terminal opens as a shell tab at the end, whichever tab is active; opening it again shows the same tab", () => {
   const team = openTeam({ tabs: [], active: null, root: "t41" });
   const other = openTeam({ ...team, root: "t51" });
   const shell = openShell({ ...other, active: "team:t41", term: "t80" });
-  assert.deepEqual(shell.tabs.map((t) => t.id), ["team:t41", getShellTabId("t80"), "team:t51"]);
+  assert.deepEqual(shell.tabs.map((t) => t.id), ["team:t41", "team:t51", getShellTabId("t80")]);
   assert.deepEqual(getActiveTab(shell), { id: "shell:t80", kind: "shell", term: "t80" });
   assert.equal(getShellTerm(shell), "t80");
   assert.equal(getStageMember(shell), null);

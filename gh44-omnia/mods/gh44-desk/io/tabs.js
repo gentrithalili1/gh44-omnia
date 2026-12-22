@@ -70,6 +70,13 @@ const focusShell = ({ term }) => {
   run("pane.focus", { terminal: term });
 };
 
+// The row's +, the same as ⌘T: Herdr opens a terminal in the shown space and focuses it, and Desk
+// follows the focus to its shell tab (io/follow.js).
+export const openNewTab = () => {
+  if (isDemo() || checking()) return;
+  run("tab.new", {});
+};
+
 // ⌘1 … ⌘9.
 /** @param {{ n: number }} params */
 export const showTabAt = ({ n }) => {

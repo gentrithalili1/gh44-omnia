@@ -422,7 +422,7 @@ Spike code lives in `docs/redesign/spikes/<cN>/` (a probe mod or layout and a RE
 - **Read:** `desk.js` `openAgent` (1400), `closeTab` (1641), `renderTabs` (635), `renderStatus` (984), `toast` (263), `emptyDesk` (828), 03 §4.2 and §4.3.
 - **Build:**
   - `model/tabs.js` (pure reducers): `openTeam({tabs, active, root, focus, layout})` adds at the end of the row, `closeTab` picks the right neighbor then the left, `reorder`, `setFocus`, `getTabInfo` (worst glyph, lead name, member count).
-  - `parts/tabrow.js`: tabs with glyph, title, count, `×` (Undo toast "Closed the tab. <name> keeps running in the sidebar."), `+` (New work command), layout buttons (disabled without a team), Overview, Changes, Factory and Settings icon tabs with badges from `model/badges.js` (zeros until 5.2 and 5.3), `⌘1`–`⌘9`.
+  - `parts/tabrow.js`: tabs with glyph, title, count, `×` (Undo toast "Closed the tab. <name> keeps running in the sidebar."), `+` (New tab, as `⌘T`; first New work), layout buttons (disabled without a team), Overview, Changes, Factory and Settings icon tabs with badges from `model/badges.js` (zeros until 5.2 and 5.3), `⌘1`–`⌘9`.
   - `parts/right.js` shell: head with title, team name, `×`; toggled by the icon tabs and `⌘⇧O`/`⌘⇧D` through `layout.toggle`; "Nothing selected" empty states.
   - `parts/status.js`: machine dot, `space · branch`, "n agents · n working".
   - `parts/toast.js`: one toast bottom center, 5.2s with Undo and 2.6s without, rise and fade (A6), `⌘Z` runs the last Undo.
@@ -821,7 +821,7 @@ Owned files: `parts/{newWork,settings}.js`, `model/{newWork,settings}.js`, `bin/
   - `omnia-work` and `omnia-child` accept `--label k=v` (repeatable, passed to `hc run`; Q25). Extend their tests.
   - `parts/newWork.js`: a modal overlay dialog with title and hint, `Textarea` ("Fix the #171 review comments in the layout recipe"), hints line, the sentence "Start in [space] on [checkout] as [type] on [machine]", Recent chips, Cancel `esc` (keeps the draft in `omnia.desk.nwDraft`), Start `↵` (`⇧↵` new line), and the empty toast "Describe the work first.". `/` opens the skill picker and `@` the file picker (`getTriggerQuery`, `readSkills`, `git ls-files`); `#…` stays text.
   - Start runs the CLI with `omnia.start=<nonce>`, closes, opens the new agent's team tab at the end of the row (a child joins its lead's tab) once it appears, named from the prompt until Haiku renames it. Toast "Started with omnia-work in <space>. Haiku names it in a few seconds.". Recents updated.
-  - Entry points: `⌘⇧N`, sidebar button, rail, tab row `+`, row menu "New child of …", group menu "New work in <space>…", search "Start '…' as new work", and `↵` on a search without results.
+  - Entry points: `⌘⇧N`, sidebar button, rail, row menu "New child of …", group menu "New work in <space>…", search "Start '…' as new work", and `↵` on a search without results.
 - **Tests:** `desk-new-work.test.js` (args per type and checkout, preselection, recents), the `--label` option in `omnia-work.test.js` (new) and `omnia-child.test.js`.
 - **Render scenes:** `new-work`, `new-work-child`.
 - **Done when:** each type starts a real agent and its tab opens.
@@ -970,7 +970,7 @@ Every feature in the Desk prototype (`comps/direction-b.html`, `b/desk.js`, `b/d
 |---|---|---|
 | F50 | One tab per team: worst glyph, lead name, member count, `×` with Undo, `⌘1`–`⌘9`, drag to reorder | 1.3, 2.9 |
 | F51 | Shell tab for a terminal row | 3.6 |
-| F52 | `+` New work in the tab row | 1.3, 6.1 |
+| F52 | `+` New tab in the tab row | 1.3, 6.1 |
 | F53 | Layout buttons Stage, Grid, Focus (disabled without a team) | 1.3, 3.2 |
 | F54 | Icon tabs Overview (badge), Changes (badge), Factory, Settings; `⌘⇧O`, `⌘⇧D`, `⌘,` | 1.3, 5.2, 5.3, 6.2 |
 | F55 | Empty desk | 1.3 |

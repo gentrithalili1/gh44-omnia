@@ -1,5 +1,5 @@
 // The tab row (40px, chrome, window_drag; desk.js renderTabs): one tab per team (worst glyph, lead
-// name, member count, × with Undo), then + New work; on the right Settings. The tab row is always
+// name, member count, × with Undo), then + New tab; on the right Settings. The tab row is always
 // shown, so it owns most commands (commands.js), keeps the canvas in step with the store, and, from
 // slice 3.1, runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
 // the row opens or shows its team's tab (parts/tabDrag.js).
@@ -20,7 +20,7 @@ import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch } from "../io/task.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, openShellTab } from "../io/tabs.js";
+import { readTabs, showTab, showTabAt, closeTabWithUndo, openShellTab, openNewTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
@@ -137,7 +137,7 @@ export const render = ({ view, ui }) => {
     .child(h_flex().id("tabs").relative().flex_shrink(1).min_w(0).overflow_hidden().items_center().gap(tokens.space.s2)
       .children(tabsDropLayers({ ui, isOver: held.agent !== null }))
       .children(tabs.map((tab, index) => tabButton({ ui, tab, index, isActive: tab.id === active, world, terminals, drag, held, hold }))))
-    .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New work  ⌘⇧N", onClick: () => openNewWork() }))
+    .child(iconButton({ id: "tab-new", ui, iconName: "plus", iconSize: tokens.size.icon, tooltip: "New tab  ⌘T", onClick: () => openNewTab() }))
     .child(div().flex_1().min_w(tokens.space.s4))
     .child(h_flex().flex_none().items_center().gap(tokens.space.s1)
       .child(iconButton({ id: "settings", ui, iconName: "sliders", tooltip: "Desk settings  ⌘⌥,", onClick: () => openSettings() })))

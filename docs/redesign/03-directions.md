@@ -423,7 +423,7 @@ The sidebar stays the map (spaces, agents, terminals, views, drag and drop), one
 ```
 
 - **Chrome vs islands.** As in A: sidebar, tab row and status bar on `bg-subtle`; islands on `bg` with a subtle border, `r-lg` corners and 8px gaps. The stage island has the lavender focus line; tiles that need you get an ochre border, blocked tiles a red one.
-- **Tab row.** Left: one tab per open team (glyph is the team's worst state, then the lead's name and child count), `+` for New work. Right: the three layout buttons (Stage, Grid, Focus), a separator, the icon tabs Overview (a 6px ochre dot, clear of the icon, when a decision or blocker is open) and Changes (the file count after the icon), a separator, Settings. Factory stays hidden until it ships (4.13).
+- **Tab row.** Left: one tab per open team (glyph is the team's worst state, then the lead's name and child count), `+` for a new tab (a terminal in the shown space, as `⌘T`). Right: the three layout buttons (Stage, Grid, Focus), a separator, the icon tabs Overview (a 6px ochre dot, clear of the icon, when a decision or blocker is open) and Changes (the file count after the icon), a separator, Settings. Factory stays hidden until it ships (4.13).
 - **Sidebar head.** The layout switch (Sections or Merged, 4.5) and the panel icon, or `⌘B`. Collapsed, the sidebar becomes a 56px rail: search, New work, one tile per space in A's space-tile style with its most urgent state as a badge. At 36px the rail tile carries the space's first two letters in place of the dot, so spaces of one color stay apart.
 - **Status bar** keeps only machine, branch and counts; round 2 removed the needs-you pill and the shortcut hints.
 - **Tiles are tails, not terminals.** A tile shows the member's header, a one-line note and its last ten lines, refreshed on hc events. Only the stage is a real terminal block, so B needs no more live terminal blocks than A.
@@ -543,7 +543,7 @@ Clean mode is the shared one from 2.4 (`shared/clean.js`): same island, same Lil
 
 ### 4.8 New Work in B
 
-New work is a dialog over the desk (round 2; round 1 had it as a tab): `⌘⇧N`, the New work row in the sidebar, `+` in the tab row, a space's or a lead's menu, or a search with no match. The composer is the same one, and the pickers read as a sentence:
+New work is a dialog over the desk (round 2; round 1 had it as a tab): `⌘⇧N`, the New work row in the sidebar, a space's or a lead's menu, or a search with no match. The composer is the same one, and the pickers read as a sentence:
 
 ```
             ╭────────────────────────────────────────────────────────────────╮

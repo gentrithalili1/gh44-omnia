@@ -15,6 +15,7 @@ import { VIEW_SCENES } from "./viewScenes.js";
 import { DRAG_SCENES } from "./dragScenes.js";
 import { VIEW_FAST_SCENES } from "./viewFastScenes.js";
 import { DOCK_SCENES } from "./dockScenes.js";
+import { WORKTREE_SCENES } from "./worktreeScenes.js";
 import { closeOverlay } from "herdr";
 import { readStore } from "../io/shared.js";
 import { openPeek, closePeek } from "../io/railPeek.js";
@@ -25,7 +26,7 @@ import { openPeek, closePeek } from "../io/railPeek.js";
 // left open (a dialog, a menu, a lens, a search). Overlays close; transient keys go back to
 // their defaults, settings too (the astronauts scene turns the icons on). Scenes run only in
 // desk-shot's scratch window. Tabs and folds stay.
-const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay"];
+const SCENE_OVERLAYS = ["nwOverlay", "settingsOverlay", "menuOverlay", "viewEditOverlay", "worktreesOverlay"];
 const SCENE_RESETS = [
   "lens", "side", "search", "searchAsk", "sel", "quick", "namingView", "renaming", "drag",
   "toasts", "treeAsk", "treeReveal", "answerDemo", "menuDemo",
@@ -215,4 +216,5 @@ export const SCENES = {
   ...DRAG_SCENES,
   ...VIEW_FAST_SCENES,
   ...DOCK_SCENES,
+  ...WORKTREE_SCENES,
 };

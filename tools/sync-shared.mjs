@@ -29,6 +29,7 @@ export const DESK_COPIES = [
   ["gh44-omnia/guards.js", "gh44-desk/lib/omnia/guards.js"],
   ["gh44-omnia/repos-folder.js", "gh44-desk/lib/omnia/repos-folder.js"],
   ["gh44-omnia/time.js", "gh44-desk/lib/omnia/time.js"],
+  ["gh44-omnia/worktree-path.js", "gh44-desk/lib/omnia/worktree-path.js"],
 ];
 
 // The mods that carry a copy of file, master left out.

@@ -36,6 +36,7 @@ import { getActiveTab } from "../model/tabs.js";
 import { readPaneMember } from "./paneMember.js";
 import { getPaneClose } from "../model/paneClose.js";
 import { endAgents } from "./paneClose.js";
+import { openWorktrees, runWorktreeJob } from "./worktrees.js";
 
 const NAME_LABEL = "omnia.name";
 // What a Stop's Undo sends: a ctrl+c cannot be taken back, so Undo asks the agent to go on.
@@ -95,7 +96,7 @@ export const readMenuItems = ({ menuKey, ports = [], facts = null, closed = null
       return world.spaces.some((s) => s.id === value)
         ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined })
         : [];
-    // A worktree row open as a space: its space's menu without New worktree… and Open worktree….
+    // A worktree row open as a space: its space's menu, New agent… on this checkout.
     case "wtrow":
       return world.spaces.some((s) => s.id === value)
         ? getSpaceMenu({ space: value, members: world.members, unseen: readUnseen(), side, canQuickView: true, facts: facts ?? undefined, isWorktreeRow: true })
@@ -395,7 +396,11 @@ const runRowAction = async ({ action, cx }) => {
       await closeSpace({ space: String(action.space), cx });
       return;
     case "worktree":
-      openWorktreeDialog({ space: String(action.space), step: String(action.step), folder: typeof action.folder === "string" ? action.folder : null });
+      openWorktrees({ space: String(action.space), step: String(action.step), folder: typeof action.folder === "string" ? action.folder : null });
+      return;
+    // The dialog's own changes, which outlive it (io/worktrees.js runInTabRow).
+    case "worktreeJob":
+      await runWorktreeJob({ id: String(action.id), cx });
       return;
     case "worktreeAgent":
       startInWorktree({ space: String(action.space), folder: String(action.folder) });
@@ -783,19 +788,6 @@ const closeTerm = (id) => {
 };
 
 // ── Spaces (round 6 item 6) ──
-
-// Herdr's worktree dialog (the stock menu's sizes): New and Remove act on the space's checkout,
-// Open lists the repo's checkouts. A worktree without a space goes by its folder and machine alone:
-// given a space too, the dialog would close that one. Demo spaces are the comp's: no dialog.
-const WORKTREE_BOX = { open: { width: 560, height: 480 }, other: { width: 440, height: 260 } };
-const WORKTREE_STEPS = ["new", "open", "remove"];
-
-/** @param {{ space: string, step: string, folder?: string | null }} params */
-const openWorktreeDialog = ({ space, step, folder = null }) => {
-  if (isDemo() || !WORKTREE_STEPS.includes(step)) return;
-  const box = step === "open" ? WORKTREE_BOX.open : WORKTREE_BOX.other;
-  openOverlay({ mod: "worktree", kind: "dialog", ...box, props: { ...(folder ? { folder, machine: toHerdrMachine(readSpaceMachine(space)) || null } : { space }), action: step } });
-};
 
 /** @param {string} space */
 const readSpaceMachine = (space) => readWorld().spaces.find((s) => s.id === space)?.machine ?? LOCAL_MACHINE;

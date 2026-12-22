@@ -275,7 +275,7 @@ const spacesRows = ({ world, git = {}, fold, tab = null, machineNames = null, of
       wts.forEach((w) => {
         const kid = kidAt(w)?.id ?? null;
         // Round 6 item 6: a checkout open as a space (the repo's own, or a worktree's space) gets
-        // that space's menu without New worktree… and Open worktree…; one not open yet, a menu on its folder.
+        // that space's menu, New agent… on this checkout; one not open yet, a menu on its folder.
         const open = kid ?? (w.isCurrent || (w.isMain && !git[sp.id]?.isLinked) ? sp.id : null);
         rows.push({
           kind: "worktree", key: `wt-${sp.id}-${w.branch}`, depth: 1, space: kid ?? sp.id, folder: open ? null : w.path ?? null, branch: w.branch, isCurrent: w.isCurrent, isMain: w.isMain === true,

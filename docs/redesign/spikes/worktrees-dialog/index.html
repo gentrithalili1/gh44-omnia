@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worktrees dialog</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="5" cy="3.8" r="1.4"/><circle cx="5" cy="12.2" r="1.4"/><circle cx="11" cy="5.2" r="1.4"/><path d="M5 5.2v5.6M11 6.6c0 3-6 1.8-6 4.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25l3.25 3.25"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.75 2.75l2.5 2.5-7.5 7.5h-2.5v-2.5z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><path d="M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.75 3.75h4.5l1.5 1.5h6.5v7.5H1.75z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4.25 4.25l.6 9h6.3l.6-9"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 16 16"><circle cx="4.5" cy="3.8" r="1.4"/><circle cx="4.5" cy="12.2" r="1.4"/><circle cx="11.5" cy="12.2" r="1.4"/><path d="M4.5 5.2v5.6M11.5 10.8V6.5a2 2 0 0 0-2-2H7.5M9 2.75L7.25 4.5 9 6.25"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 16 16"><circle cx="4.5" cy="3.8" r="1.4"/><circle cx="4.5" cy="12.2" r="1.4"/><circle cx="11.5" cy="9" r="1.4"/><path d="M4.5 5.2v5.6M4.5 5.2c0 2.6 2.5 3.8 5.6 3.8"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 16 16"><path d="M13 8a5 5 0 0 1-9 3M3 8a5 5 0 0 1 9-3M12.25 2.5V5h-2.5M3.75 13.5V11h2.5"/></symbol>
+  <symbol id="s-idle" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></symbol>
+  <symbol id="s-working" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" opacity=".3"/><path d="M8 3a5 5 0 0 1 5 5"/></symbol>
+  <symbol id="s-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M5.75 8.25l1.6 1.6 3-3.5"/></symbol>
+  <symbol id="s-needs" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.25v3.25M8 10.75v.01"/></symbol>
+</defs></svg>
+
+<div class="window">
+  <nav class="side" aria-label="Spaces"><h2>Spaces</h2><div id="tree"></div>
+    <p class="tip">Right-click a space or a worktree.</p>
+  </nav>
+  <section class="stage" aria-label="Stage"><header id="stage-head"></header><pre id="stage-term"></pre></section>
+</div>
+
+<div class="controls" id="controls" role="group" aria-label="Prototype controls">
+  <label>State <select id="scene"><option value="normal">Normal</option><option value="loading">Loading</option><option value="only-main">Only main</option><option value="no-repo">Not a git repo</option></select></label>
+  <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+</div>
+
+<div id="menu" role="menu" hidden></div>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <header class="head">
+    <span class="tile" aria-hidden="true"></span>
+    <h1 id="dlg-title">gh44-omnia</h1>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Show"></div>
+    <span class="grow"></span>
+    <button class="btn quiet icon" id="fetch" aria-label="Fetch again"><svg class="ico"><use href="#i-sync"/></svg></button>
+    <button class="btn quiet icon" id="close" aria-label="Close"><svg class="ico"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="body" id="body">
+    <div class="left">
+      <div class="tools">
+        <label class="field"><svg class="ico"><use href="#i-search"/></svg>
+          <input id="filter" placeholder="Find one, or type a new name" aria-label="Find one, or type a new name" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="list"></label>
+        <div id="tab-acts"></div>
+      </div>
+      <div class="list" id="list" role="listbox" aria-label="Worktrees and branches" aria-multiselectable="true"></div>
+    </div>
+    <section class="detail" id="detail" aria-label="Selected"></section>
+  </div>
+  <div class="blank" id="blank" hidden></div>
+  <footer class="foot" id="foot" aria-live="polite"></footer>
+</dialog>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

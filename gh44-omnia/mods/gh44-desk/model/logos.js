@@ -21,6 +21,14 @@ export const getLogo = (program) => (program?.agent && program.icon
   ? { key: program.key ?? PLAIN_LOGO.key, icon: program.icon, tint: program.tint === true }
   : PLAIN_LOGO);
 
+// The color a one-color logo is drawn in, as a shape; null for a logo with colors of its own, drawn
+// as a picture. Claude's is a shape too: Herdr's pictures get dark pixels along their edges.
+/** @param {DeskLogo} logo @returns {"text" | "claude" | null} */
+export const getLogoRole = ({ key, tint }) => {
+  if (tint) return "text";
+  return key === "claude" ? "claude" : null;
+};
+
 // Where a crown sits on each logo: top, the art's top edge in its 16px box; drop, how far the logo
 // moves down to make room. A logo not listed fills its box.
 const FULL_SEAT = { top: 0, drop: 2 };

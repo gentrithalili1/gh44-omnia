@@ -1,6 +1,6 @@
 // Agent icons on Logos (model/logos.js): the agent's own logo, a lead's crowned, then its state mark.
 import { div, svg, image } from "gpui-kit";
-import { LOGO_SIZE, getCrownSeat, getStateMark } from "../model/logos.js";
+import { LOGO_SIZE, getCrownSeat, getLogoRole, getStateMark } from "../model/logos.js";
 import { getGlyphLabel } from "../model/glyphs.js";
 import { icon, iconPath } from "./icons.js";
 
@@ -20,7 +20,7 @@ export const stateMark = ({ id, state, tokens, motion, size = tokens.size.glyph 
   const draw = () => {
     switch (mark.kind) {
       case "spinner": {
-        const el = svg(iconPath("mark-spinner")).id(`${id}-spin`).size(px).flex_none().text_color(color);
+        const el = svg(iconPath("mark-working")).id(`${id}-spin`).size(px).flex_none().text_color(color);
         return motion.spinMs > 0 ? el.spin(motion.spinMs) : el;
       }
       case "ring":
@@ -28,7 +28,7 @@ export const stateMark = ({ id, state, tokens, motion, size = tokens.size.glyph 
       case "dot":
         return shape().rounded(px / 2).bg(tokens.color[mark.fill]).child(div().flex_none().size(LOGO_SIZE.core).rounded(LOGO_SIZE.core / 2).bg(color));
       case "bang":
-        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-bang", size: px, color }));
+        return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-needs", size: px, color }));
       case "cross":
         return shape().rounded(LOGO_SIZE.tileRadius).bg(tokens.color[mark.fill]).child(icon({ name: "mark-cross", size: px, color }));
       default:
@@ -45,7 +45,8 @@ export const logoMark = ({ id, logo, tokens, isLead = false, isClosed = false })
   const cell = tokens.size.glyph;
   const at = (cell - LOGO_SIZE.logo) / 2;
   const seat = getCrownSeat(logo.key);
-  const art = logo.tint ? svg(logo.icon).text_color(c.text) : image(logo.icon);
+  const role = getLogoRole(logo);
+  const art = role ? svg(logo.icon).text_color(c[role]) : image(logo.icon);
   return div().id(id).relative().flex_none().size(cell)
     .child(art.absolute().left(at).top(at + (isLead ? seat.drop : 0)).w(LOGO_SIZE.logo).h(LOGO_SIZE.logo).when(isClosed, (/** @type {any} */ el) => el.opacity(CLOSED_OPACITY)))
     .when(isLead, (el) => el.child(svg(iconPath("logo-crown")).absolute().left((cell - LOGO_SIZE.crownW) / 2).top(at + seat.crownTop)

@@ -46,6 +46,7 @@ export const PALETTE = {
     red: "#FD5D62",
     redSolid: "#D30A15",
     redSubtle: "#D30A154D",
+    claude: "#D97757",
   },
   light: {
     bg: "#FAF7F3",
@@ -86,6 +87,7 @@ export const PALETTE = {
     red: "#D30A15",
     redSolid: "#D30A15",
     redSubtle: "#D30A1526",
+    claude: "#D97757",
   },
 };
 
@@ -117,6 +119,8 @@ export const ROLES = {
   treeLine: { from: "border" },
   // Round 5 item 5: a lead's crown, gold as original Omnia's.
   crown: { from: "ochre" },
+  // Claude's logo, its own color in both themes.
+  claude: { from: "claude" },
   // Round 6: the gold Lead pill on a lead's pane header.
   crownSubtle: { from: "ochreSubtle" },
   crownText: { dark: { from: "ochre" }, light: { mix: ["ochre", "fg"], amount: 0.6 } },

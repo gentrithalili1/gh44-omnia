@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { getLogo, getCrownSeat, getStateMark, getSeenState, PLAIN_LOGO, LOGO_SIZE } from "../gh44-omnia/mods/gh44-desk/model/logos.js";
+import { getLogo, getLogoRole, getCrownSeat, getStateMark, getSeenState, PLAIN_LOGO, CLOSED_LOGO, LOGO_SIZE } from "../gh44-omnia/mods/gh44-desk/model/logos.js";
 import { DESK_STATES } from "../gh44-omnia/mods/gh44-desk/model/states.js";
 import { getTokens, APPEARANCES } from "../gh44-omnia/mods/gh44-desk/model/tokens.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -29,6 +29,13 @@ test("a member's logo comes from its pane's agent, else its terminal; a team's t
   const info = getTabInfo({ tab: { id: "team:t1", kind: "team", root: "t1", focus: "t1" }, members: world.members });
   assert.equal(info.logo?.key, "codex");
   assert.equal(info.state, "working");
+});
+
+test("a tinted logo and Claude's draw as shapes in a color both themes have; one with its own colors stays a picture", () => {
+  assert.equal(getLogoRole(PLAIN_LOGO), "text");
+  assert.equal(getLogoRole(CLOSED_LOGO), "claude");
+  assert.equal(getLogoRole(getLogo(CODEX)), null);
+  for (const appearance of APPEARANCES) assert.ok(getTokens({ appearance }).color.claude);
 });
 
 test("every logo's crown ends at the top of its art and stays inside a 28px row", () => {
@@ -70,7 +77,7 @@ test("the crown ships with the mod", () => {
 });
 
 test("the drawn state marks share one 10 grid, and the spinner is the idle ring's size and weight", () => {
-  const [spinner, ring, bang, cross] = ["mark-spinner", "mark-ring", "mark-bang", "mark-cross"].map((file) => readFileSync(iconUrl(file), "utf8"));
+  const [spinner, ring, bang, cross] = ["mark-working", "mark-ring", "mark-needs", "mark-cross"].map((file) => readFileSync(iconUrl(file), "utf8"));
   for (const art of [spinner, ring, bang, cross]) assert.match(art, /viewBox="0 0 10 10"/);
   for (const art of [spinner, ring]) assert.match(art, /stroke-width="1.5".*r="4.25"/);
 });

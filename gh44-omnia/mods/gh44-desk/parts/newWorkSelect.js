@@ -146,7 +146,7 @@ export const selectMenu = ({
         // A folder's repo starts under its folder's name, past the chevron.
         .when(isInFolder, (/** @type {any} */ b) => b.pl(tokens.space.s4 + tokens.size.iconXs + tokens.space.s2))
         .child(div().flex_none().size(tokens.size.icon)
-          .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: c.textMuted }))))
+          .when(Boolean(option.icon), (/** @type {any} */ b) => b.child(icon({ name: option.icon ?? "folder", size: tokens.size.icon, color: option.icon === "crown" ? c.crown : c.textMuted }))))
         .child(div().flex_1().min_w(0).truncate().text_color(c.text).when(isChosen, (/** @type {any} */ b) => b.font_weight(600)).child(option.label))
         .when(Boolean(option.hint), (/** @type {any} */ b) => b.child(div().flex_none().max_w(120).truncate().text_size(tokens.type.xs).text_color(c.textSubtle).child(option.hint ?? "")))
         .when(isLit && Boolean(onTab && tabAction?.isShown(option.value)), (/** @type {any} */ b) => b.child(tabButton({

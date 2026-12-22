@@ -1293,7 +1293,7 @@ const picker = ({ view, ui, key, groups, value, isSearchable = false, searchPlac
     id, ui, isFocused, isInvalid,
     onClick: children ? null : toggle,
     children: children ?? [
-      ...(iconName ? [icon({ name: iconName, size: tokens.size.iconSm, color: c.textMuted })] : []),
+      ...(iconName ? [icon({ name: iconName, size: tokens.size.iconSm, color: iconName === "crown" ? c.crown : c.textMuted })] : []),
       div().whitespace_nowrap().child(shown),
       icon({ name: "down", size: tokens.size.iconSm, color: c.textMuted }),
     ],

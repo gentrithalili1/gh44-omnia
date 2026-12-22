@@ -298,11 +298,11 @@ const change = ({ wt, cx, ids = [], work, onDone }) => {
   wt.said = null;
   cx.notify();
   cx.spawn(async (/** @type {any} */ cx) => {
-    const outcome = await runInTabRow(async (rowCx) => {
+    const outcome = await runInTabRow({ cx, work: async (rowCx) => {
       const done = await work(rowCx);
       if (wt.isClosed) showToast({ text: done.status === "failed" ? done.reason : onDone(done)?.text ?? "Done." });
       return done;
-    });
+    } });
     if (wt.isClosed) return;
     try {
       if (wt.repo) wt.load = { status: "success", lists: await loadLists(wt.repo) };

@@ -209,31 +209,46 @@ export const showInFinder = async (path) => {
 
 // ── Changing ──
 
-let jobSeq = 0;
-/** @type {Map<string, (cx: any) => Promise<void>>} */
-const jobs = new Map();
+// How long the tab row gets to take a job before the dialog runs it itself.
+const JOB_TAKE_MS = 1000;
+const JOBS_KEY = "gh44DeskWorktreeJobs";
 
-// The tab row's side of runInTabRow (io/rowActions.js "worktreeJob").
+// On globalThis, not in module scope: Herdr loads a module once per source version, so after an
+// edit (a linked mod does not hot reload) the dialog and the tab row can run two versions of it.
+/** @returns {{ seq: number, waiting: Map<string, (cx: any) => Promise<void>> }} */
+const getJobs = () => {
+  const scope = /** @type {any} */ (globalThis);
+  scope[JOBS_KEY] ??= { seq: 0, waiting: new Map() };
+  return scope[JOBS_KEY];
+};
+
+// The tab row's side of runInTabRow (io/rowActions.js "worktreeJob"). Whoever takes a job runs it, once.
 /** @param {{ id: string, cx: any }} params */
 export const runWorktreeJob = async ({ id, cx }) => {
-  const job = jobs.get(id);
-  jobs.delete(id);
+  const { waiting } = getJobs();
+  const job = waiting.get(id);
+  waiting.delete(id);
   await job?.(cx);
 };
 
-// Run work with the tab row's cx. Module scope is shared by every copy, so the work itself waits here.
-/** @param {(cx: any) => Promise<WtOutcome>} work @returns {Promise<WtOutcome>} */
-export const runInTabRow = (work) => new Promise((resolve) => {
-  jobSeq += 1;
-  const id = `wt-${jobSeq}`;
-  jobs.set(id, async (cx) => {
+// Run work with the tab row's cx, which outlives the dialog; with the dialog's own when the tab row does not take it.
+/** @param {{ work: (cx: any) => Promise<WtOutcome>, cx: any }} params @returns {Promise<WtOutcome>} */
+export const runInTabRow = ({ work, cx }) => new Promise((resolve) => {
+  const jobs = getJobs();
+  jobs.seq += 1;
+  const id = `wt-${jobs.seq}`;
+  jobs.waiting.set(id, async (workCx) => {
     try {
-      resolve(await work(cx));
+      resolve(await work(workCx));
     } catch (error) {
       resolve({ status: "failed", reason: error instanceof Error ? error.message : String(error) });
     }
   });
   queueRowAction({ kind: "worktreeJob", id });
+  cx.spawn(async (/** @type {any} */ ownCx) => {
+    await ownCx.sleep(JOB_TAKE_MS);
+    await runWorktreeJob({ id, cx: ownCx });
+  });
 });
 
 /** @param {string | null} on */

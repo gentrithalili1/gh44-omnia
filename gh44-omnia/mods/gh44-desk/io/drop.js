@@ -10,6 +10,7 @@ import { getDeskTerminals } from "../model/sidebar.js";
 import { getMoveNotes } from "../lib/agents/leads.js";
 import { openTeam } from "../model/tabs.js";
 import { getMember } from "../model/world.js";
+import { readSpaceOrder } from "../model/spaceOrder.js";
 import { readStore, writeStore } from "./shared.js";
 import { readWorld, readInput, isDemo } from "./live.js";
 import { SHARED_KEYS } from "../lib/agents/stores.js";
@@ -23,8 +24,8 @@ import { fileIntoWithUndo, unfileWithUndo, newViewFromDrop } from "./views.js";
 /** @typedef {import("../model/drop.js").LabelSet} LabelSet */
 /**
  * A drop's Undo (io/undo.js kind "drop"): the labels back, the tabs back when the move changed
- * them, and the notes of the move back. isDemo: written in demo mode, so it never reaches hc.
- * @typedef {{ labels: LabelSet, isDemo: boolean, tabs?: unknown, active?: unknown, notes?: { agent: string, to: string | null, from: string | null } }} DropUndo
+ * them, a space's order back (null: its natural one), and the notes of the move back. isDemo: written in demo mode, so it never reaches hc.
+ * @typedef {{ labels: LabelSet, isDemo: boolean, tabs?: unknown, active?: unknown, order?: { space: string, keys: string[] | null }, notes?: { agent: string, to: string | null, from: string | null } }} DropUndo
  */
 /** @typedef {{ kind: "agent", id: string, at: number, isScene?: boolean, over?: string | null, x?: number, y?: number, isOverTabs?: boolean }} DragState */
 
@@ -175,6 +176,30 @@ const moveSpace = ({ id, index }) => {
   run("space.move", { id, index });
 };
 
+const orderStoreOf = (/** @type {boolean} */ isDemoMode) => (isDemoMode ? "spaceOrderDemo" : "spaceOrder");
+
+// Merged: the order a drag left in each space, demo mode's or the real one.
+export const readOrder = () => readSpaceOrder(readStore(orderStoreOf(isDemo())));
+
+/** @param {{ space: string, keys: string[] | null, isDemoMode: boolean }} params */
+const writeOrder = ({ space, keys, isDemoMode }) => {
+  if (checking()) return;
+  const name = orderStoreOf(isDemoMode);
+  const { [space]: _before, ...rest } = readSpaceOrder(readStore(name));
+  writeStore({ name, value: keys ? { ...rest, [space]: keys } : rest });
+};
+
+// A team, terminal or worktree among its space's rows (Merged), then a toast with Undo.
+/** @param {{ name: string, space: string, order: string[] }} params */
+const moveInSpace = ({ name, space, order }) => {
+  const isDemoMode = isDemo();
+  const before = readOrder()[space] ?? null;
+  writeOrder({ space, keys: order, isDemoMode });
+  /** @type {DropUndo} */
+  const op = { labels: {}, isDemo: isDemoMode, order: { space, keys: before } };
+  showToast({ text: DROP_COPY.reordered(name), undo: { kind: "drop", op } });
+};
+
 /**
  * What a release runs (model/drop.js getDeskDrop's action).
  * @param {{ action: DropAction }} params
@@ -205,6 +230,9 @@ export const runDrop = async ({ action }) => {
     case "spaceMove":
       moveSpace({ id: action.id, index: action.index });
       return;
+    case "spaceOrder":
+      moveInSpace({ name: action.name, space: action.space, order: action.order });
+      return;
     default:
       throw new Error(`unknown drop action ${JSON.stringify(action)}`);
   }
@@ -215,6 +243,10 @@ export const runDrop = async ({ action }) => {
 export const runDropUndo = (raw) => {
   const op = /** @type {DropUndo} */ (raw);
   if (!op?.labels || op.isDemo !== isDemo()) return;
+  if (op.order) {
+    writeOrder({ ...op.order, isDemoMode: op.isDemo });
+    return;
+  }
   const world = readWorld();
   void (async () => {
     try {

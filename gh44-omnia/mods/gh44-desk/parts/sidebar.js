@@ -51,6 +51,7 @@ import { readSpacesGit, GIT_EVERY_MS } from "../io/git.js";
 import { readClosed, reopenClosed, CLOSED_EVERY_MS } from "../io/closed.js";
 import { readUnseen, syncSeen } from "../io/seen.js";
 import { sideSlide } from "./sideSlide.js";
+import { readOrder } from "../io/drop.js";
 import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
@@ -1715,7 +1716,7 @@ export const render = ({ view, ui }) => {
   const treeFor = (s, lens = String(readStore("lens")), list = views) => getSidebarTree({
     side, world, terminals: getDeskTerminals(input), ports: extras.ports, closed: extras.closed, git: extras.git, fold,
     tab: getActiveTab({ tabs: readStore("tabs"), active: readStore("active") }), unseen: readUnseen(),
-    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views: list,
+    machineNames: isDemo() ? null : shared(MACHINE_KEY), lens, search: s, views: list, order: readOrder(),
   });
   // Under check, a quick view of the first team, so check builds its Keep / Discard bar (slice 2.10).
   const checkQuick = checking() ? getQuickView({ scope: "team", id: world.members[0]?.root ?? "", world, viewId: "check-quick", sectionId: "check-qs" }) : null;

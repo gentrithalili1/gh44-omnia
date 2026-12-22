@@ -10,12 +10,10 @@ import { getRankDrop } from "../lib/agents/ranks.js";
 import { getNextN, getChildren, N_LABEL, CHILDREN_LABEL } from "./team.js";
 import { getView, getMembership, VIEW_COPY } from "./views.js";
 import { isCheckoutSpace } from "./sidebar.js";
+import { getSlotDrop, LEAD_TOP_EDGE } from "./spaceOrder.js";
 
 // How far the pointer moves (px) before a press becomes a drag: less stays a click (RECIPE).
 export const DRAG_THRESHOLD = 4;
-// A top lead's row, for one of its siblings: a drag over its top this many px drops before it, the
-// rest moves under it (gh44-agents dragDrop.js LEAD_TOP_EDGE).
-export const LEAD_TOP_EDGE = 8;
 // A folded lead or group a drop moves into opens after the drag rests on it this long (RECIPE).
 export const EXPAND_MS = 500;
 // The list scrolls while the pointer is this close to its top or bottom (px), or this far past it.
@@ -98,12 +96,14 @@ export const DROP_COPY = {
  *   | { kind: "terminal", id: string, spot?: RowSpot | null } | { kind: "section", viewId: string, sectionId: string }
  *   | { kind: "unsorted", viewId: string } | { kind: "newView" } | { kind: "tabrow" }} DropTarget
  * What a release there runs (io/drop.js runDrop). rank / termRank: the omnia.rank labels a reorder
- * sets; spaceMove: one space.move (index from 1, gh44-spaces spaceOrder.js).
+ * sets; spaceMove: one space.move (index from 1, gh44-spaces spaceOrder.js); spaceOrder: a space's
+ * teams, terminals and worktrees in a new order (Merged; model/spaceOrder.js).
  * @typedef {{ id: string, rank: number }} RankSet
  * unfile: the team back to Unsorted (io/views.js unfileWithUndo; a rule that still claims it keeps it, with a toast).
  * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
  *   | { kind: "unfile", id: string, viewId: string } | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
- *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }} DropAction
+ *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }
+ *   | { kind: "spaceOrder", name: string, space: string, order: string[] }} DropAction
  * line: a reorder shows a 2px line on that edge of the row, no ring.
  * @typedef {{ isOk: boolean, hint: string, action: DropAction | null, line?: "top" | "bottom" | null }} Drop
  * @typedef {{ id: string, name: string, lead: string | null, root: string, space: string | null, labels?: Record<string, string>, n?: number | null,
@@ -267,6 +267,26 @@ export const getTerminalDrop = ({ terminals, from, target }) => {
   if (!source || !dest || source.id === dest.id) return null;
   if (source.space !== dest.space) return refuse(DROP_COPY.termSpace);
   return rankDrop({ rows: terminals.filter((t) => t.space === source.space), id: from, to: dest.id, edge: edgeOf(target.spot), kind: "termRank" });
+};
+
+// The row a drag's source is in the Merged tree, by its key.
+const ORDER_KEY_PREFIX = { agent: "ag-", terminal: "term-", space: "sp-" };
+
+/**
+ * Merged: a drag inside a space's list of teams, terminals and worktrees, whatever their kinds.
+ * null: not a place in that list, so getDeskDrop decides.
+ * @param {{ rows: import("./sidebar.js").SidebarRow[], drag: DragSource, over: string, spot?: RowSpot | null, members: DropMember[] }} params
+ * @returns {{ drop: Drop, overKey: string, lineKey: string } | null}
+ */
+export const getOrderDrop = ({ rows, drag, over, spot = null, members }) => {
+  const source = `${ORDER_KEY_PREFIX[drag.kind ?? "agent"]}${drag.id}`;
+  const leads = new Set(members.filter((m) => m.isLeadRole || members.some((x) => x.lead === m.id)).map((m) => `${ORDER_KEY_PREFIX.agent}${m.id}`));
+  const at = getSlotDrop({ rows, source, over, spot, leads });
+  if (!at) return null;
+  const row = /** @type {any} */ (rows.find((r) => r.key === source));
+  const name = members.find((m) => m.id === drag.id)?.name ?? row.name;
+  const drop = at.order ? allow(DROP_COPY.moveHere, { kind: "spaceOrder", name, space: at.space, order: at.order }, at.edge) : refuse(DROP_COPY.alreadyHere);
+  return { drop, overKey: at.overKey, lineKey: at.lineKey };
 };
 
 // Each space's place for a drag: Herdr's order, with the checkout each worktree space nests under

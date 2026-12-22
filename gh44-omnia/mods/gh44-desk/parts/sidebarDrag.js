@@ -7,15 +7,17 @@
 // The tab row reads omnia.desk.drag for its own drop (C12, parts/tabrow.js). The rules are
 // model/drop.js; this file holds the pointer state of one sidebar copy. Round 8 item 8 (gh44-omnia):
 // a Spaces row or a space group's head drags its space, a terminal row its terminal, and an agent
-// row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at.
+// row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at. In Merged a
+// space's agents, terminals and worktrees reorder as one list (model/spaceOrder.js).
 import { div } from "gpui-kit";
 import { settings } from "herdr";
 import { hoverLayer, ringLayer } from "../ui/kit.js";
 import { fadeIn } from "../ui/motion.js";
 import {
   getDeskDrop, getRowTarget, getRowSource, getExpandKey, isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, isSceneHeld, getOrderedSpaces,
-  EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM, LEAD_TOP_EDGE,
+  getOrderDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
 } from "../model/drop.js";
+import { LEAD_TOP_EDGE } from "../model/spaceOrder.js";
 import { getDeskTerminals, getSpaceParents, isMerged } from "../model/sidebar.js";
 import { getView, getViewClaims } from "../model/views.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
@@ -62,11 +64,13 @@ const CLICK_AFTER_DRAG_MS = 400;
 // The sidebar's list is 272px less its 8px gutters: a scene's hint keeps inside it.
 const SCENE_LIST_W = 256;
 
-// Where on a row the pointer is: a top lead's top edge, the top or bottom half; mid: no pointer (a scene).
+// Where on a row the pointer is: its top or bottom edge (a lead's), its top or bottom half; mid: no
+// pointer (a scene).
 /** @param {import("../model/drop.js").RowSpot | null} spot */
 const zoneOf = (spot) => {
   if (!spot) return "mid";
   if (spot.y < LEAD_TOP_EDGE) return "edge";
+  if (spot.y > spot.height - LEAD_TOP_EDGE) return "end";
   return spot.y < spot.height / 2 ? "top" : "bottom";
 };
 
@@ -110,6 +114,11 @@ const claimsFor = ({ env, target }) => {
  */
 const dropOn = ({ env, source, row, spot = null }) => {
   if (!env) return null;
+  const ordered = isMerged(env.side) ? getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members }) : null;
+  if (ordered) {
+    const { drop, overKey, lineKey } = ordered;
+    return { key: overKey, row, over: row.key, zone: zoneOf(spot), spot, drop, lineKey: drop.isOk ? lineKey : null };
+  }
   const head = source.kind === "space" && row.kind === "worktree" ? getBlockHead({ rows: env.rows, row }) : row;
   const target = head ? getRowTarget({ row: head, lens: env.lens, isRanked: isRankedTree(env), spot }) : null;
   if (!head || !target) return null;
@@ -141,7 +150,7 @@ export const isDragClick = (drag) => {
 
 // The pointer on a target row while a drag is on (its on_mouse_move): the drop there. A folded
 // lead, group or section an agent's drop moves into opens once the drag rests on it for EXPAND_MS
-// (a space's or terminal's drag never unfolds one, as gh44-agents' header drag).
+// (a space's or terminal's drag never unfolds one, as gh44-agents' header drag; nor does a reorder).
 /** @param {{ drag: DragData, row: SidebarRow, e: any, cx: any }} params */
 const hoverRow = ({ drag, row, e, cx }) => {
   const id = drag.id;
@@ -152,7 +161,7 @@ const hoverRow = ({ drag, row, e, cx }) => {
   if (drag.at?.over === row.key && drag.at.zone === zoneOf(spot)) return;
   drag.at = dropOn({ env: drag.env, source: { id, kind: drag.kind }, row, spot });
   const foldKey = drag.kind === "agent" ? getExpandKey(row) : null;
-  if (drag.at?.drop.isOk && foldKey) {
+  if (drag.at?.drop.isOk && !drag.at.drop.line && foldKey) {
     cx.timer.after(EXPAND_MS, (/** @type {any} */ cx) => {
       if (drag.id !== id || drag.at?.over !== row.key) return;
       const fold = /** @type {Record<string, boolean>} */ (readStore("fold"));
@@ -272,6 +281,7 @@ const settleRow = async ({ drag, id, cx }) => {
 export const handleListUp = ({ drag, cx }) => {
   const id = drag.id;
   const at = drag.at;
+  const isAgent = drag.kind === "agent";
   drag.press = null;
   if (!id) return;
   endDrag({ drag, cx });
@@ -285,7 +295,7 @@ export const handleListUp = ({ drag, cx }) => {
       console.log(`gh44-desk: drop ${action.kind} failed: ${error}`);
       return;
     }
-    if (action.kind === "reparent" || action.kind === "fileInto" || action.kind === "rank") await settleRow({ drag, id, cx });
+    if (action.kind === "reparent" || action.kind === "fileInto" || action.kind === "rank" || (action.kind === "spaceOrder" && isAgent)) await settleRow({ drag, id, cx });
   });
 };
 

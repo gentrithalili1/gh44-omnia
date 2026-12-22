@@ -14,8 +14,8 @@ import { runDrop } from "../io/drop.js";
 
 /** @typedef {import("./scenes.js").SceneTools} SceneTools */
 
-/** @param {SceneTools} tools @param {{ lens?: string, drag?: Record<string, unknown> | null }} [opts] */
-const base = ({ run, writeStore }, { lens = "spaces", drag = null } = {}) => {
+/** @param {SceneTools} tools @param {{ lens?: string, side?: string, drag?: Record<string, unknown> | null }} [opts] */
+const base = ({ run, writeStore }, { lens = "spaces", side = "sections", drag = null } = {}) => {
   closeRowMenu();
   writeStore({ name: "collapsed", value: false });
   run("layout.select", { stack: "side", child: "sidebar" });
@@ -26,7 +26,8 @@ const base = ({ run, writeStore }, { lens = "spaces", drag = null } = {}) => {
   writeStore({ name: "tabs", value: state.tabs });
   writeStore({ name: "active", value: "team:t41" });
   writeStore({ name: "toasts", value: [] });
-  writeStore({ name: "side", value: "sections" });
+  writeStore({ name: "side", value: side });
+  writeStore({ name: "spaceOrderDemo", value: {} });
   writeStore({ name: "seenDemo", value: null });
   writeStore({ name: "menuDemo", value: {} });
   writeStore({ name: "renaming", value: null });
@@ -70,6 +71,17 @@ const dragSpace = (tools) => {
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
 };
 
+// Merged: the terminal theme-watch over the top half of State tokens, a lead: the line on its top edge.
+/** @param {SceneTools} tools */
+const dragMixed = (tools) => base(tools, { side: "merged", drag: { id: "t81", source: "terminal", over: "ag-t51", x: 120, y: 330, spotY: 10, spotH: 32 } });
+
+// Merged: the terminal omnia-decision dropped above its space's agents, with its toast.
+/** @param {SceneTools} tools */
+const dragMixedMoved = (tools) => {
+  base(tools, { side: "merged" });
+  void runDrop({ action: { kind: "spaceOrder", name: "omnia-decision", space: "omnia", order: ["term-t80", "ag-t41", "ag-t46"] } });
+};
+
 // learn tidy's tab dragged onto Omnia redesign's: it dims, the 2px line shows before Omnia redesign.
 /** @param {SceneTools} tools */
 const dragTab = (tools) => base(tools, { drag: { id: "", tabId: "team:t61", before: "team:t41" } });
@@ -91,4 +103,6 @@ export const DRAG_SCENES = {
   "drag-moved": dragMoved,
   "drag-reorder": dragReorder,
   "drag-space": dragSpace,
+  "drag-mixed": dragMixed,
+  "drag-mixed-moved": dragMixedMoved,
 };

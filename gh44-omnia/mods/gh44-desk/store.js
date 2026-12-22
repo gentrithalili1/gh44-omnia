@@ -110,6 +110,10 @@ export const STORE = {
   worktreesOverlay: { key: "omnia.desk.worktreesOverlay", initial: null },
   // Slice 2.9: what drags moved in demo mode, as labels per demo address (model/drop.js DropDemo; demo ids can match real addresses)
   dropDemo: { key: "omnia.desk.dropDemo", initial: { labels: {} } },
+  // Merged: each space's teams, terminals and worktrees in the order a drag left, by row key
+  // (model/spaceOrder.js); demo mode's apart (demo ids can match real addresses)
+  spaceOrder: { key: "omnia.desk.spaceOrder", initial: /** @type {Record<string, string[]>} */ ({}) },
+  spaceOrderDemo: { key: "omnia.desk.spaceOrderDemo", initial: /** @type {Record<string, string[]>} */ ({}) },
   // Slice 2.10: the quick view, never saved and shown only while it is the lens: { view, prevLens } | null (model/views.js QuickView)
   quick: { key: "omnia.desk.quick", initial: null },
   // Slice 2.10: a new view named in the Agents header: { id, at } | null

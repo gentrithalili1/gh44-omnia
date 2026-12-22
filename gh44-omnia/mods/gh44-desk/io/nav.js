@@ -9,6 +9,7 @@ import { getTeam } from "../model/team.js";
 import { getAttention } from "../model/attention.js";
 import { getSidebarTree } from "../model/sidebar.js";
 import { readViewList } from "./views.js";
+import { readOrder } from "./drop.js";
 import { readSearch } from "../model/search.js";
 import { getMember } from "../model/world.js";
 import { readStore, writeStore } from "./shared.js";
@@ -99,6 +100,7 @@ export const stepRow = ({ dir }) => {
     search: readSearch(readStore("search")),
     // Slice 2.8: a custom view narrows and orders the rows too.
     views: readViewList(),
+    order: readOrder(),
   });
   const next = getStepId({ ids: getRowAgentIds({ rows }), current: stageIdOf(tab), dir });
   if (!next) return;

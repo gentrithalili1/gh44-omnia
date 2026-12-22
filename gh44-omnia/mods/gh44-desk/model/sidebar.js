@@ -18,6 +18,7 @@ import { getLabelRank } from "../lib/agents/ranks.js";
 import { getSearchResults, isSearching } from "./search.js";
 import { getSectionOrder } from "./rules.js";
 import { getViewClaims, getRulesText, getView, getViewName, VIEW_COPY, QUICK_COPY } from "./views.js";
+import { sortBySaved } from "./spaceOrder.js";
 import { withTreeGuides } from "./treeGuides.js";
 import { SIZE } from "./tokens.js";
 
@@ -152,8 +153,9 @@ export const SIDEBAR_COPY = {
  * @typedef {{ kind: "start", key: string, depth: 0, text: string, query: string }} StartRow
  * @typedef {{ kind: "quickBar", key: string, depth: 0, viewId: string, text: string }} QuickBarRow
  * guide: its tree lines and inset (model/treeGuides.js), set by getSidebarTree.
+ * slot: the space whose list a drag orders it in (Merged: a team's top row, a terminal, a worktree; model/spaceOrder.js).
  * @typedef {(SectionRow | MachineRow | SpaceRow | WorktreeRow | GroupRow | StateGroupRow | AgentRow | TerminalRow | ClosedItemRow | EmptyRow
- *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide }} SidebarRow
+ *   | ResultHeadRow | ResultGroupRow | StartRow | ViewSectionRow | RestRow | QuickBarRow) & { guide?: import("./treeGuides.js").TreeGuide, slot?: string }} SidebarRow
  */
 
 // How long an agent has been in its state, at its row's end; null when Herdr does not know.
@@ -230,7 +232,7 @@ const getDeskRoot = ({ tab }) => (tab?.kind === "team" ? tab.root ?? null : null
  * @typedef {{ world: import("./world.js").DeskWorld, terminals?: DeskTerminal[], ports?: Record<string, number[]>, closed?: ClosedRow[],
  *   git?: Record<string, SpaceGit>, fold?: Record<string, boolean>, tab?: ActiveTab, unseen?: ReadonlySet<string> | null,
  *   machineNames?: unknown, offline?: string[], lens?: string, search?: import("./search.js").SearchState | null,
- *   views?: import("./views.js").DeskView[] }} SectionsInput
+ *   views?: import("./views.js").DeskView[], order?: import("./spaceOrder.js").SpaceOrder }} SectionsInput
  */
 
 // Spaces section (desk.js sectionSpaces): one group per machine, its spaces as rows with A's tile,
@@ -816,30 +818,46 @@ export const getSectionsTree = (input) => {
 };
 
 // The Merged sidebar (round 3 item 3, desk.js treeMerged): Pinned on top, then every space of the
-// window as a group holding its teams and then its terminals ("No agents yet." when it has
-// neither). No sections, so no lens. Agents and terminals whose space this
+// window as a group holding its teams, its terminals and its worktrees, in the order a drag left
+// (model/spaceOrder.js; "No agents yet." when it has none). No sections, so no lens. Agents and terminals whose space this
 // window does not show close the list under Other spaces, as in Sections.
 /** @param {SectionsInput} input @returns {SidebarRow[]} */
 export const getMergedTree = (input) => {
   const fold = input.fold ?? {};
-  const { world, git = {}, terminals = [], ports = {}, tab = null, unseen = null } = input;
+  const { world, git = {}, terminals = [], ports = {}, tab = null, unseen = null, order = {} } = input;
   /** @type {SidebarRow[]} */
   const rows = [...pinnedRows({ world, fold, tab, unseen, hasChip: false })];
   const membersOf = (/** @type {string | null} */ id) => world.members.filter((m) => m.space === id);
   const termsOf = (/** @type {string | null} */ id) => terminals.filter((t) => t.space === id);
-  // A space's teams, then its terminals, at depth ("No agents yet." when it has neither).
-  /** @param {string | null} id @param {number} depth */
-  const bodyOf = (id, depth) => {
-    const roots = membersOf(id).filter((m) => m.root === m.id);
-    const terms = termsOf(id);
-    return [
-      ...roots.flatMap((root) => teamRows({ world, root, depth, tab, fold, unseen })),
-      ...terms.map((t) => terminalRow({ t, ports, tab, depth })),
+  // A space's teams, terminals and worktrees (each a block: its row, then the rows under it) in the
+  // space's order, at depth.
+  /** @param {{ id: string | null, depth: number, worktrees?: SidebarRow[][] }} params @returns {SidebarRow[]} */
+  const bodyOf = ({ id, depth, worktrees = [] }) => {
+    const slot = id ?? OTHER_SPACE;
+    /** @type {SidebarRow[][]} */
+    const blocks = [
+      ...membersOf(id).filter((m) => m.root === m.id).map((root) => teamRows({ world, root, depth, tab, fold, unseen })),
+      ...termsOf(id).map((t) => [terminalRow({ t, ports, tab, depth })]),
+      ...worktrees,
     ];
+    return sortBySaved({ items: blocks.map(([head, ...rest]) => ({ key: head.key, rows: [{ ...head, slot }, ...rest] })), saved: order[slot] })
+      .flatMap((b) => b.rows);
   };
   /** @param {string} space @param {number} depth @returns {SidebarRow} */
   const empty = (space, depth) => ({ kind: "empty", key: `empty-${space}`, depth, text: SIDEBAR_COPY.noAgents });
-  // Round 5: a worktree's space sits under its checkout's, after the checkout's own rows.
+  // Round 5: a worktree's space sits under its checkout's.
+  /** @param {string} k @returns {SidebarRow[]} */
+  const worktreeBlock = (k) => {
+    const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
+    const wtKey = FOLD.mergedSpace(k);
+    const head = groupRow({
+      world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
+      hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "sp", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
+    });
+    if (fold[wtKey]) return [head];
+    const body = bodyOf({ id: k, depth: 2 });
+    return [head, ...(body.length > 0 ? body : [empty(k, 2)])];
+  };
   for (const { id, kids } of getSpaceTree({ world, git })) {
     const all = [...membersOf(id), ...kids.flatMap(membersOf)];
     if (id === null && all.length === 0 && termsOf(id).length === 0) continue;
@@ -852,20 +870,8 @@ export const getMergedTree = (input) => {
       tooltip: sp ? spaceTooltip({ world, sp, members: membersOf(id) }) : "Agents and terminals whose space this window does not show",
     }));
     if (fold[foldKey]) continue;
-    const own = bodyOf(id, 1);
-    rows.push(...own);
-    for (const k of kids) {
-      const wt = /** @type {import("./world.js").DeskSpace} */ (world.spaces.find((s) => s.id === k));
-      const wtKey = FOLD.mergedSpace(k);
-      rows.push(groupRow({
-        world, space: k, name: wt.name, hue: wt.hue, members: membersOf(k), count: membersOf(k).length, foldKey: wtKey, fold, unseen,
-        hasUrgent: true, menuKey: `space:${k}`, keyPrefix: "sp", tooltip: spaceTooltip({ world, sp: wt, members: membersOf(k) }), isWorktree: true,
-      }));
-      if (fold[wtKey]) continue;
-      const body = bodyOf(k, 2);
-      rows.push(...(body.length > 0 ? body : [empty(k, 2)]));
-    }
-    if (own.length === 0 && kids.length === 0) rows.push(empty(space, 1));
+    const body = bodyOf({ id, depth: 1, worktrees: kids.map(worktreeBlock) });
+    rows.push(...(body.length > 0 ? body : [empty(space, 1)]));
   }
   if (rows.length === 0) rows.push({ kind: "empty", key: "empty-agents", depth: 0, text: SIDEBAR_COPY.noAgents });
   return rows;

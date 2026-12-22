@@ -101,6 +101,9 @@ const ROW_PAD = { y: 4, lead: TREE_GRID.slotIcon };
 // The ring icons' art is centred on 9 of 16 units (room for the crown): a row lifts them to its
 // middle. A whole pixel, or the working arc shimmers as it turns (ui/crew.js).
 const RING_LIFT = 1;
+// GPUI floors a text's baseline to a whole pixel: on a 1x screen a group header's name rose almost 1px
+// over its chevron and mark. This much lower, it rounds as they do.
+const HEAD_NAME_DROP = 0.6;
 // A logo is wider than its 14px cell: a nested lead's chevron steps back from it. A top one keeps
 // the chevrons' column (model/sideGrid.js).
 const LOGO_TWISTY_SHIFT = -2;
@@ -376,7 +379,7 @@ const groupHead = ({ ctx, id, foldKey, isOpen, lead = null, name, after = null, 
       // A mark sits right after the chevron's 12px slot (TREE_GRID.headMark), as gh44-omnia's header.
       chevron({ id: `${id}-chev`, ui, isOpen }).when(lead !== null, (el) => el.mr(-tokens.space.s3)),
       ...(lead ? [lead] : []),
-      div().min_w(0).truncate().text_size(tokens.type.base).text_color(color).child(name),
+      div().relative().top(HEAD_NAME_DROP).min_w(0).truncate().text_size(tokens.type.base).text_color(color).child(name),
       ...(after ? [after] : []),
       ...(shown !== null ? [badge({ ui, n: shown, color: isHot ? c.textMuted : c.textSubtle })] : []),
       div().flex_1(),

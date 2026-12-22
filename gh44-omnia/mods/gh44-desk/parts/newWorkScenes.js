@@ -1,7 +1,7 @@
 // Render-check scenes of New work (slice 6.1), spread into parts/scenes.js. All on the demo world:
 // the comp's three tabs with Omnia redesign shown, then the dialog, or a start already made.
 import { openTeam } from "../model/tabs.js";
-import { NEW_BRANCH } from "../model/newWork.js";
+import { NEW_BRANCH, DEMO_BLOCKED_BRANCH } from "../model/newWork.js";
 import { getStoreDefault } from "../store.js";
 import { closeOverlay } from "herdr";
 import { openNewWork, requestStart, loadNwSources, toggleFolder } from "../io/newWork.js";
@@ -163,6 +163,16 @@ const newWorkBranch = (tools) => {
   tools.writeStore({ name: "nw", value: { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: "fix-tab-drag" } });
 };
 
+// Start with a branch git refuses to switch to: the reason under the line, the prompt still there.
+/** @param {SceneTools} tools */
+const newWorkSwitchBlocked = (tools) => {
+  base(tools);
+  const nw = { space: null, repo: "gh44-omnia", checkout: "main", type: "agent", machine: "local", mainBranch: DEMO_BLOCKED_BRANCH };
+  tools.writeStore({ name: "nw", value: nw });
+  openNewWork({ press: "start", text: "Fix the tab drag flicker" });
+  tools.writeStore({ name: "nw", value: nw });
+};
+
 // The same with its branch menu open: the one checked out first, then the rest.
 /** @param {SceneTools} tools */
 const newWorkBranchMenu = (tools) => {
@@ -244,6 +254,7 @@ export const NEW_WORK_SCENES = {
   "new-work-no-branch": newWorkNoBranch,
   "new-work-branch": newWorkBranch,
   "new-work-branch-menu": newWorkBranchMenu,
+  "new-work-switch-blocked": newWorkSwitchBlocked,
   "new-work-new-branch": newWorkNewBranch,
   "new-work-model": newWorkModel,
   "new-work-model-light": newWorkModel,

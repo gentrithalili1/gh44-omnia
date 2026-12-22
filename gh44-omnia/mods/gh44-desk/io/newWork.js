@@ -11,7 +11,7 @@ import {
   getPreselection, getStartPlan, getCliArgs, getStartNonce, getStartName, getWorkName, getStartToast, findStarted,
   getDemoStartTerminal, getDemoHaikuName, NAME_LABEL, addRecentWhere, getWhereValue, readSpaceRepos, withWorktreeSpaces, getSpaceFolder,
   pickWhere, getDemoSpaceRepos, getDemoWorktrees, getDemoLinks, DEMO_LISTED, DEMO_REPOS_FOLDER, saveDraft, getDraftImageFolders, removeDraft, NEW_WORK_COPY,
-  readBranchList, getDemoBranches, getSwitchArgs, readMainBranch, NEW_BRANCH, getClaudeArgs, getDraftId,
+  readBranchList, getDemoBranches, getSwitchArgs, getSwitchProblemText, getClaudeArgs, DEMO_BLOCKED_BRANCH, DEMO_BLOCKED_ERROR,
 } from "../model/newWork.js";
 import { readWorktreeList, readNewAgentSettings, changeNewAgentSettings, AUTO_REPO } from "../lib/agents/newAgent.js";
 import { readRepoList } from "../model/newWork.js";
@@ -34,7 +34,7 @@ import { fileNewTeam } from "./views.js";
 /** @typedef {{ viewId: string, sectionId: string | null }} NwPlace */
 /**
  * @typedef {{ id: string, at: number, text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
- *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null, mainFolder?: string | null }} StartRequest
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], place?: NwPlace | null }} StartRequest
  */
 
 // The dialog: 760 wide (desk.css #nwDlg), dragged wider from its sides, plus its drafts rail (220).
@@ -353,18 +353,26 @@ export const forgetNewWork = (id) => {
 
 // ── Starting ──
 
-// Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
-// it), keep the [where] pick in the menu's Recent, clear the draft (a saved one leaves the rail).
 /**
- * @param {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
- *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[], draftId?: string | null, mainFolder?: string | null }} params
+ * @typedef {{ text: string, prompt?: string | null, choice: NwChoice, lead: string | null, branch?: string | null, name?: string | null,
+ *   spaceRepos?: SpaceRepo[], worktrees?: NwWorktree[], repo?: string, tokens?: import("../lib/agents/newAgent.js").SavedToken[], draftId?: string | null, mainFolder?: string | null }} StartParams
  */
-export const requestStart = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [], repo = AUTO_REPO, tokens = [], draftId = null, mainFolder = null }) => {
+
+/** @param {StartParams} params @returns {StartRequest} */
+const toRequest = ({ text, prompt = null, choice, lead, branch = null, name = null, spaceRepos = [], worktrees = [] }) => {
   const now = Date.now();
   salt += 1;
-  /** @type {StartRequest} */
   const place = /** @type {NwPlace | null} */ (readStore("nwPlace") ?? null);
-  const request = { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees, place, mainFolder };
+  return { id: getStartNonce({ now, salt: salt * 7919 + Math.random() * 1e6 }), at: now, text: text.trim(), prompt, choice, lead, branch, name: name?.trim() || null, spaceRepos, worktrees, place };
+};
+
+// Start in the dialog: queue the start for the tab row (the dialog closes now; the start outlives
+// it), keep the [where] pick in the menu's Recent, clear the draft (a saved one leaves the rail).
+/** @param {StartParams} params */
+export const requestStart = (params) => {
+  const { choice, repo = AUTO_REPO, tokens = [], draftId = null } = params;
+  const request = toRequest(params);
+  const now = request.at;
   writeStore({ name: "nwPlace", value: null });
   void rememberTokens({ repo, tokens });
   const queue = /** @type {StartRequest[]} */ (readStore("nwStart") ?? []).filter((r) => now - r.at < WAIT_MS);
@@ -535,46 +543,38 @@ const waitForAgent = async ({ match, cx }) => {
 
 const isHaikuOn = () => (/** @type {Record<string, unknown>} */ (readStore("settings") ?? {})).renameWithHaiku !== false;
 
-// A start that could not go: its prompt and picks as a draft, a new branch's name back in its field.
-// The words are what Claude would get, so a pasted image keeps its file.
-/** @param {StartRequest} request */
-const keepInDrafts = (request) => {
-  const picked = request.choice.mainBranch ? readMainBranch(request.choice.mainBranch) : null;
-  const text = request.prompt ?? request.text;
-  writeNwDraft({
-    id: getDraftId({ now: request.at, salt: Math.random() * 1e6 }), name: request.name ?? "", text, content: text,
-    choice: picked?.isNew ? { ...request.choice, mainBranch: NEW_BRANCH } : request.choice, lead: request.lead,
-    branch: picked?.isNew ? picked.branch : request.branch ?? "", at: Date.now(),
-  });
-};
+// Whether Start must ask git or the CLI first (prepareStart).
+/** @param {NwChoice} choice */
+export const needsPrepare = (choice) => Boolean(choice.mainBranch) || getClaudeArgs(choice).length > 0;
 
-// Switches the repo's main checkout to the picked branch before the agent starts there. git refuses
-// when that would overwrite uncommitted work: nothing starts then, and the prompt goes to Drafts.
-/** @param {StartRequest} request @returns {Promise<boolean>} */
-const switchMain = async (request) => {
-  const picked = request.choice.mainBranch;
-  if (!picked) return true;
-  const r = request.mainFolder
-    ? await exec("git", getSwitchArgs(picked), { cwd: request.mainFolder, timeout: SWITCH_MS }).catch((error) => ({ code: 1, stderr: firstLine(error) }))
+// Before the dialog closes: asks the CLI for the model option, then switches the repo's main checkout to
+// the picked branch. git refuses when that would overwrite uncommitted work. null: the start can go;
+// else what the form says, and nothing was started or switched.
+/** @param {StartParams & { head: string | null }} params @returns {Promise<import("../model/newWork.js").NwRefusal | null>} */
+export const prepareStart = async ({ head, ...params }) => {
+  const { choice, mainFolder = null } = params;
+  if (isDemo()) {
+    return choice.mainBranch === DEMO_BLOCKED_BRANCH ? { problem: "switch", text: getSwitchProblemText({ value: DEMO_BLOCKED_BRANCH, head, stderr: DEMO_BLOCKED_ERROR }) } : null;
+  }
+  if (getClaudeArgs(choice).length > 0) {
+    // Never a silent start on another model: an older CLI says so before anything is switched or made.
+    const { plan } = await readPlan(toRequest(params));
+    if ((plan.kind === "work" || plan.kind === "child") && !(await hasOption({ command: plan.command, option: MODEL_OPTION }))) {
+      return { problem: "model", text: NEW_WORK_COPY.modelUnsupported(plan.command) };
+    }
+  }
+  const value = choice.mainBranch;
+  if (!value) return null;
+  const r = mainFolder
+    ? await exec("git", getSwitchArgs(value), { cwd: mainFolder, timeout: SWITCH_MS }).catch((error) => ({ code: 1, stderr: firstLine(error) }))
     : { code: 1, stderr: "its main checkout is unknown" };
-  if (r.code === 0) return true;
-  keepInDrafts(request);
-  const reason = firstLine(String(r.stderr ?? "")).replace(/^(error|fatal): /, "") || "git switch failed";
-  showToast({ text: NEW_WORK_COPY.switchFailed({ branch: readMainBranch(picked).branch, reason }) });
-  return false;
+  return r.code === 0 ? null : { problem: "switch", text: getSwitchProblemText({ value, head, stderr: String(r.stderr ?? "") }) };
 };
 
 /** @param {{ request: StartRequest, cx: any }} params */
 const startLive = async ({ request, cx }) => {
   const { plan, spaceName } = await readPlan(request);
   const claudeArgs = getClaudeArgs(request.choice);
-  // Never a silent start on another model: an older CLI says so before anything is switched or made.
-  if (claudeArgs.length > 0 && (plan.kind === "work" || plan.kind === "child") && !(await hasOption({ command: plan.command, option: MODEL_OPTION }))) {
-    keepInDrafts(request);
-    showToast({ text: NEW_WORK_COPY.modelUnsupported(plan.command) });
-    return;
-  }
-  if (!(await switchMain(request))) return;
   const known = /** @type {any[]} */ (terminals() ?? []).map((t) => t.address);
   const match = await launch({ plan, nonce: request.id, known, claudeArgs });
   showToast({ text: getStartToast({ plan, spaceName, isHaikuOn: isHaikuNaming(request) }) });

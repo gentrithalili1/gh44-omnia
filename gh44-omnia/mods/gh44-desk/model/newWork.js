@@ -51,7 +51,7 @@ export const NEW_WORK_COPY = {
   defaultModel: "Default model",
   effortOnly: (/** @type {string} */ effort) => `${effort} effort`,
   defaultHint: "Default uses your Claude setting",
-  modelUnsupported: (/** @type {string} */ command) => `The installed ${command} takes no model or effort yet: update it, or pick Default. The prompt is in Drafts.`,
+  modelUnsupported: (/** @type {string} */ command) => `The installed ${command} takes no model or effort yet: update it, or pick Default.`,
   searchBranch: "Search branches",
   noBranch: "no branch",
   checkedOut: "checked out",
@@ -62,7 +62,12 @@ export const NEW_WORK_COPY = {
     const what = isNew ? `Start makes ${branch} in the main checkout and switches to it.` : `Start switches the main checkout to ${branch}.`;
     return agents === 0 ? what : `${what} ${agents === 1 ? "1 agent already there moves" : `${agents} agents already there move`} with it.`;
   },
-  switchFailed: (/** @type {{ branch: string, reason: string }} */ { branch, reason }) => `Could not switch to ${branch}, the prompt is in Drafts: ${reason}`,
+  starting: "Starting…",
+  switchFailed: (/** @type {{ branch: string, reason: string }} */ { branch, reason }) => `Could not switch the main checkout to ${branch}: ${reason}`,
+  switchBlocked: (/** @type {{ branch: string, head: string | null, files: number }} */ { branch, head, files }) => {
+    const what = files === 1 ? "1 uncommitted file" : `${files} uncommitted files`;
+    return `Can't switch the main checkout${head ? ` from ${head}` : ""} to ${branch}: it would overwrite ${what}. Commit them, pick a new worktree, or ${head ? `stay on ${head}` : "pick another branch"}.`;
+  },
   openSpaces: "Open spaces",
   searchWhere: "Search repos and spaces",
   searchType: "Search lead agents",
@@ -507,6 +512,17 @@ export const getSwitchArgs = (value) => {
   return isNew ? ["switch", "--no-track", "-c", branch] : ["switch", "--no-guess", branch];
 };
 
+// Why git refused that switch, for the form: how many uncommitted files it would overwrite (git lists
+// each on its own tabbed line), else git's first line.
+/** @param {{ value: string, head: string | null, stderr: string }} params */
+export const getSwitchProblemText = ({ value, head, stderr }) => {
+  const { branch } = readMainBranch(value);
+  const files = stderr.includes("would be overwritten by checkout") ? stderr.split("\n").filter((l) => l.startsWith("\t")).length : 0;
+  if (files > 0) return NEW_WORK_COPY.switchBlocked({ branch, head, files });
+  const reason = stderr.trim().split("\n")[0].replace(/^(error|fatal): /, "") || "git switch failed";
+  return NEW_WORK_COPY.switchFailed({ branch, reason });
+};
+
 // ── [type] ──
 
 // The type menu (the New agent box's): Agent and Lead agent, then "Under a lead" with the leads a
@@ -585,12 +601,15 @@ export const cleanBranch = (typed) => typed.trim().replace(BRANCH_BAD, "-").repl
 /** @param {{ text: string, isChild: boolean }} params */
 export const getSuggestedWorktree = ({ text, isChild }) => getSuggestedBranch({ task: text, isUnderLead: isChild }) ?? "";
 
-/** @typedef {"empty" | "images" | "branch"} NwProblem */
+/** @typedef {"empty" | "images" | "branch"} NwFormProblem */
+// What only git or the CLI can say once Start asks them, with its line for the form.
+/** @typedef {{ problem: "switch" | "model", text: string }} NwRefusal */
+/** @typedef {NwFormProblem | NwRefusal["problem"]} NwProblem */
 
 // Why Start cannot go yet: no words, pasted images for another machine (they are this computer's files), or
 // a new worktree or new branch on this computer with no name (typed, or a ticket's; never guessed from other
 // words or a PR link). null: it can start.
-/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean, isNewBranch?: boolean, hasImage?: boolean }} params @returns {NwProblem | null} */
+/** @param {{ text: string, checkout: string, branch: string, isLocal: boolean, isNewBranch?: boolean, hasImage?: boolean }} params @returns {NwFormProblem | null} */
 export const getStartProblem = ({ text, checkout, branch, isLocal, isNewBranch = false, hasImage = false }) => {
   if (!text.trim()) return "empty";
   if (!isLocal && hasImage) return "images";
@@ -598,9 +617,9 @@ export const getStartProblem = ({ text, checkout, branch, isLocal, isNewBranch =
   return null;
 };
 
-// The form's line for what stops Start.
-/** @param {{ problem: NwProblem, isNewBranch: boolean }} params */
-export const getProblemText = ({ problem, isNewBranch }) => {
+// The form's line for what stops Start (refusal: git's or the CLI's line).
+/** @param {{ problem: NwProblem, isNewBranch: boolean, refusal?: string }} params */
+export const getProblemText = ({ problem, isNewBranch, refusal = "" }) => {
   switch (problem) {
     case "empty":
       return NEW_WORK_COPY.empty;
@@ -608,6 +627,9 @@ export const getProblemText = ({ problem, isNewBranch }) => {
       return NEW_WORK_COPY.imagesRemote;
     case "branch":
       return isNewBranch ? NEW_WORK_COPY.newBranchMissing : NEW_WORK_COPY.branchMissing;
+    case "switch":
+    case "model":
+      return refusal;
     default: {
       /** @type {never} */
       const unknown = problem;
@@ -916,6 +938,9 @@ export const getDemoWorktrees = ({ repo, spaceRepos }) => {
 };
 /** @returns {NwBranches} */
 export const getDemoBranches = () => ({ head: "main", branches: ["main", "sidebar-search", "fix-tab-drag", "release-notes"], taken: ["round-6-polish"] });
+// The demo branch git refuses to switch to, and what it says.
+export const DEMO_BLOCKED_BRANCH = "release-notes";
+export const DEMO_BLOCKED_ERROR = "error: Your local changes to the following files would be overwritten by checkout:\n\tREADME.md\n\tsrc/tabs.js\nPlease commit your changes or stash them before you switch branches.\nAborting\n";
 /** @param {string} repo @returns {import("../lib/agents/triggers.js").TriggerItem[]} */
 export const getDemoLinks = (repo) => [
   { kind: "pr", value: `https://github.com/demo/${repo}/pull/171`, title: "Layout recipe review comments", number: 171, state: "open" },

@@ -43,7 +43,7 @@ import { pop, enter, isEntered } from "../ui/motion.js";
 import { readStore, writeStore } from "../io/shared.js";
 import { readWorld, isDemo } from "../io/live.js";
 import {
-  requestStart, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadBranches, loadLinks, togglePin, toggleFolder,
+  requestStart, prepareStart, needsPrepare, forgetNewWork, loadNwSources, readNwSourcesSeen, loadWorktrees, loadBranches, loadLinks, togglePin, toggleFolder,
   removeImageFolder, sweepImageFolders, isDraftImageFolder, DIALOG_BOX,
   readNwDrafts, writeNwDraft, deleteNwDraft, restoreNwDraft, openNewWork,
 } from "../io/newWork.js";
@@ -216,7 +216,7 @@ const KEYS = [
  * The dialog's own state, on the view (one dialog per overlay copy).
  * @typedef {{ input: any, overlay: string | null, handles: Record<string, any>, stages: Record<string, "from" | "to">,
  *   menu: PickerKey | "plus" | "model" | null, menuIndex: number, menuColumn: number, search: any, scroll: any, branch: any, branchSuggested: string, isBranchEdited: boolean,
- *   problem: import("../model/newWork.js").NwProblem | null,
+ *   problem: import("../model/newWork.js").NwProblem | null, refusal: string, starting: object | null,
  *   isBranchFocused: boolean, pickIndex: number, dismissed: string | null, lastQuery: string | null,
  *   skills: { name: string, description: string }[] | null, paths: Record<string, any>, links: Record<string, Loaded<TriggerItem[]>>,
  *   worktrees: Record<string, Loaded<NwWorktree[]>>, branches: Record<string, Loaded<NwBranches>>, sources: import("../io/newWork.js").NwSources | null,
@@ -252,7 +252,7 @@ export const init = ({ view, cx }) => {
   const nw = {
     input, overlay: props()?.overlay ?? null,
     handles: Object.fromEntries([...STOPS.filter((s) => s !== "text" && s !== "name"), "menu", "confirm"].map((s) => [s, cx.focus_handle()])),
-    stages: {}, menu: null, menuIndex: 0, menuColumn: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, isBranchFocused: false,
+    stages: {}, menu: null, menuIndex: 0, menuColumn: 0, search, scroll: ScrollHandle.new(), branch, branchSuggested: "", isBranchEdited: false, problem: null, refusal: "", starting: null, isBranchFocused: false,
     pickIndex: 0, dismissed: null, lastQuery: null, skills: null, paths: {}, links: {}, worktrees: {}, branches: {}, sources: readNwSourcesSeen(),
     draftAt: 0, settled: null, isConfirm: false, isFull: props()?.full === true,
     widthDrag: null, dragW: null, closedMenu: null, closedAt: 0,
@@ -355,6 +355,7 @@ export const init = ({ view, cx }) => {
 export const close = ({ view }) => {
   const nw = stateOf(view);
   if (!nw) return;
+  nw.starting = null;
   const isKept = nw.settled === "started" || (nw.settled === "full" && hasPastedImage(nw.input.value()));
   if (!isKept && nw.imageDir) {
     void nw.imageDir.then((dir) => (dir && !isDraftImageFolder(dir) ? removeImageFolder(dir) : null));
@@ -538,6 +539,7 @@ const loadPrompt = ({ nw, draft }) => {
   nw.draftId = draft?.id ?? null;
   nw.opened = draft ? getDraftPrompt(draft) : EMPTY_PROMPT;
   nw.problem = null;
+  nw.starting = null;
   nw.lastValue = nw.input.value();
   nw.input.focus();
   const end = nw.input.value().length;
@@ -697,11 +699,12 @@ const followTicket = (nw) => {
 const readQuery = (nw) => getPickerQuery({ text: nw.input.value(), cursor: nw.input.selected_range().end, taken: readTokenRanges(nw.input) });
 
 // Start ↵ (desk.js startNew): an empty field only says so, a new worktree with no branch marks its
-// field and takes the keyboard there; else the start is queued for the tab row and the dialog closes.
+// field and takes the keyboard there; what git or the CLI refuses is said in the form too, the dialog still
+// open; else the start is queued for the tab row and the dialog closes.
 /** @param {{ view: any, cx: any }} params */
 const handleStart = ({ view, cx }) => {
   const nw = stateOf(view);
-  if (!nw) return;
+  if (!nw || nw.starting) return;
   const value = nw.input.value();
   const { text, prompt } = getStartTexts(value);
   const lead = readLeadId();
@@ -719,13 +722,39 @@ const handleStart = ({ view, cx }) => {
   }
   const tokens = /** @type {import("gpui-base").InlineTokenSpan[]} */ (nw.input.tokens()).map((x) => x.token).filter((t) => getTokenKind(t) !== "image")
     .map((t) => ({ id: t.id, text: t.text, ...(t.label ? { label: t.label } : {}) }));
-  settle({ nw, reason: "started" });
-  requestStart({
+  const start = {
     text, prompt: isLocal ? prompt : text, choice: { ...choice, checkout, mainBranch }, lead, spaceRepos, worktrees, repo: isLocal ? repo : AUTO_REPO, tokens,
     branch: checkout === NEW_WORKTREE ? nw.branch.value().trim() || null : null, name: nw.name.value().trim() || null,
     draftId: nw.draftId, mainFolder: main,
+  };
+  const finish = () => {
+    settle({ nw, reason: "started" });
+    requestStart({ ...start, draftId: nw.draftId });
+    closeDialog(nw);
+  };
+  nw.problem = null;
+  if (!needsPrepare(start.choice)) {
+    finish();
+    return;
+  }
+  const starting = {};
+  nw.starting = starting;
+  cx.notify();
+  cx.spawn(async (/** @type {any} */ cx) => {
+    const refusal = await prepareStart({ ...start, head: readBranchesSeen({ nw, repo })?.head ?? null })
+      .catch((error) => ({ problem: /** @type {const} */ ("switch"), text: `Could not start: ${error instanceof Error ? error.message : error}` }));
+    // Cancelled, closed or another prompt opened while git worked: nothing starts.
+    if (nw.starting !== starting || nw.settled !== null) return;
+    nw.starting = null;
+    if (!refusal) {
+      finish();
+      return;
+    }
+    nw.problem = refusal.problem;
+    nw.refusal = refusal.text;
+    nw.handles[refusal.problem === "switch" ? "mainBranch" : "model"]?.focus();
+    cx.notify();
   });
-  closeDialog(nw);
 };
 
 // esc, × or Cancel: closes (the next open starts blank); with unsaved words the footer asks first
@@ -734,6 +763,7 @@ const handleStart = ({ view, cx }) => {
 const handleCancel = ({ view, cx = null }) => {
   const nw = stateOf(view);
   if (!nw) return;
+  nw.starting = null;
   if (nw.isConfirm) {
     handleKeepWriting({ view, cx });
     return;
@@ -1073,6 +1103,7 @@ const handleModelPick = ({ view, key, value, cx }) => {
   const nw = stateOf(view);
   if (!nw) return;
   writeStore({ name: "nw", value: { ...readChoice(), [key]: value || null } });
+  if (nw.problem === "model") nw.problem = null;
   nw.menuColumn = readModelColumns().findIndex((col) => col.key === key);
   nw.menuIndex = getModelIndex(nw.menuColumn);
   keepOpenDraft(nw);
@@ -1718,7 +1749,7 @@ const sentence = ({ view, ui }) => {
       .child(picker({
         view, ui, key: "mainBranch", groups: branchGroups, value: mainBranch, isSearchable: true,
         children: isNewBranch ? branchChildren({ view, ui, key: "mainBranch", groups: branchGroups }) : null,
-        isInvalid: isNewBranch && nw?.problem === "branch",
+        isInvalid: nw?.problem === "switch" || (isNewBranch && nw?.problem === "branch"),
         searchPlaceholder: NEW_WORK_COPY.searchBranch, iconName: "branch", label: mainBranch ?? NEW_WORK_COPY.noBranch,
       })))
     .child(sep("→"))
@@ -1739,7 +1770,7 @@ const switchNote = ({ view, ui }) => {
   const { repo, spaceRepos } = readWhere(nw);
   const picked = readSwitchBranch(nw);
   // Nothing to say until a new branch has its name.
-  if (!picked || picked === NEW_BRANCH) return null;
+  if (!picked || picked === NEW_BRANCH || nw.problem === "switch") return null;
   const inMain = spaceRepos.filter((s) => s.repo === repo && !s.isWorktree).map((s) => s.space);
   const agents = readWorld().members.filter((m) => m.space !== null && inMain.includes(m.space)).length;
   return div().id("nw-switch-note").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
@@ -1834,7 +1865,7 @@ const footer = ({ view, ui }) => {
     }))
     .child(focusable({
       view, stop: "start", onPress: (cx) => handleStart({ view, cx }),
-      el: button({ id: "nw-start", ui, label: NEW_WORK_COPY.startButton, variant: "primary", kbdText: nw?.isFull ? "⌘↵" : "↵", isFocused: isFocused("start"), onClick: (cx) => handleStart({ view, cx }) }),
+      el: button({ id: "nw-start", ui, label: nw?.starting ? NEW_WORK_COPY.starting : NEW_WORK_COPY.startButton, variant: "primary", kbdText: nw?.isFull ? "⌘↵" : "↵", isFocused: isFocused("start"), onClick: (cx) => handleStart({ view, cx }) }),
     }));
 };
 
@@ -1888,7 +1919,7 @@ export const render = ({ view, ui }) => {
         .child(bar({ view, ui }))))
     .child(sentence({ view, ui }))
     .when(problem !== null, (/** @type {any} */ el) => el.child(div().id("nw-problem").w_full().px(tokens.space.s5).pb(tokens.space.s5).mt(-tokens.space.s3)
-      .text_size(tokens.type.sm).text_color(c.blockedText).child(nw && problem ? getProblemText({ problem, isNewBranch: getFieldKey(nw) === "mainBranch" }) : null)))
+      .text_size(tokens.type.sm).text_color(c.blockedText).child(nw && problem ? getProblemText({ problem, isNewBranch: getFieldKey(nw) === "mainBranch", refusal: nw.refusal }) : null)))
     .when(note !== null, (/** @type {any} */ el) => el.child(note))
     .child(nw?.isConfirm ? closeBar({ view, ui, hasRail }) : footer({ view, ui }))
     .when(list !== null, (/** @type {any} */ el) => el.child(pickList({ view, ui, list: /** @type {any} */ (list), area })));

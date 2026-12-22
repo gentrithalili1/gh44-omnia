@@ -10,7 +10,7 @@ import {
   getDraftId, saveDraft, removeDraft, getDraftTitle, getDraftRows, isPromptChanged, getDialogWidth, getDraggedWidth,
   getPicksKey, getDraftPrompt, getDraftImageFolders, getHandoff, getOpeningPrompt,
   readSpaceRepos, withWorktreeSpaces, getSpaceFolder, getPlusGroups, getTokenIcon, getStartTexts, hasPastedImage, readRepoList, getPickPlace, PLUS_RECENT,
-  isMainPick, readBranchList, readMainBranch, getBranchGroups, getNamedBranch, NEW_BRANCH, getModelLabel, getClaudeArgs, MODEL_OPTIONS, EFFORT_OPTIONS, getSwitchBranch, getSwitchArgs,
+  isMainPick, readBranchList, readMainBranch, getBranchGroups, getNamedBranch, NEW_BRANCH, getModelLabel, getClaudeArgs, MODEL_OPTIONS, EFFORT_OPTIONS, getSwitchBranch, getSwitchArgs, getSwitchProblemText,
 } from "../gh44-omnia/mods/gh44-desk/model/newWork.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -308,6 +308,16 @@ test("icons: a folder is the main checkout, a worktree has its own, in every che
   }).map((o) => [o.value, o.icon]);
   assert.deepEqual(icons("sp1"), [["new", "plus"], ["current", "folder"], ["wt:/w/x", "worktree"]]);
   assert.deepEqual(icons("sp2"), [["new", "plus"], ["current", "worktree"], ["main", "folder"], ["wt:/w/x", "worktree"]]);
+});
+
+test("a refused switch says in the form what it would overwrite and what to do", () => {
+  const stderr = "error: Your local changes to the following files would be overwritten by checkout:\n\ta.ts\n\tb.ts\nPlease commit your changes or stash them before you switch branches.\nAborting\n";
+  const text = getSwitchProblemText({ value: "main", head: "fix", stderr });
+  assert.equal(text, "Can't switch the main checkout from fix to main: it would overwrite 2 uncommitted files. Commit them, pick a new worktree, or stay on fix.");
+  assert.equal(getProblemText({ problem: "switch", isNewBranch: false, refusal: text }), text);
+  assert.equal(getSwitchProblemText({ value: "main", head: null, stderr: "fatal: invalid reference: main\n" }), "Could not switch the main checkout to main: invalid reference: main");
+  // Typing in the prompt does not clear it; another pick does.
+  assert.equal(isPromptFixed({ problem: "switch", value: "Fix" }), false);
 });
 
 test("Start switches the main checkout only for another branch, and only when it works there", () => {

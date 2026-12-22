@@ -7,7 +7,9 @@
 
 // px at zoom 1. A logo is Herdr's 16px in Desk's 14px icon cell, so the icon columns stay.
 // Every state mark is `mark` wide, whatever its shape: the mark-* icons share one 10 grid; core is the done dot inside its halo.
-export const LOGO_SIZE = { logo: 16, crownW: 10, crownH: 6, mark: 10, core: 6, tileRadius: 3 };
+// spinPad is the clear edge around the spinner's art. Herdr draws stray pixels of other icons along a turning
+// svg's edge, so that edge must stay outside the mark's clip box at every angle, its corners too.
+export const LOGO_SIZE = { logo: 16, crownW: 10, crownH: 6, mark: 10, spinPad: 3, core: 6, tileRadius: 3 };
 
 /** @type {DeskLogo} */
 export const PLAIN_LOGO = { key: "agent", icon: "icons/agent.svg", tint: true };

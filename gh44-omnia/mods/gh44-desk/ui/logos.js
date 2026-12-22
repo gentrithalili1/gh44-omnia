@@ -20,8 +20,9 @@ export const stateMark = ({ id, state, tokens, motion, size = tokens.size.glyph 
   const draw = () => {
     switch (mark.kind) {
       case "spinner": {
-        const el = svg(iconPath("mark-working")).id(`${id}-spin`).size(px).flex_none().text_color(color);
-        return motion.spinMs > 0 ? el.spin(motion.spinMs) : el;
+        const pad = LOGO_SIZE.spinPad;
+        const el = svg(iconPath("mark-turn")).id(`${id}-spin`).absolute().left(-pad).top(-pad).size(px + 2 * pad).text_color(color);
+        return div().relative().flex_none().size(px).overflow_hidden().child(motion.spinMs > 0 ? el.spin(motion.spinMs) : el);
       }
       case "ring":
         return icon({ name: "mark-ring", size: px, color });

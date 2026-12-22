@@ -77,7 +77,10 @@ test("the crown ships with the mod", () => {
 });
 
 test("the drawn state marks share one 10 grid, and the spinner is the idle ring's size and weight", () => {
-  const [spinner, ring, bang, cross] = ["mark-working", "mark-ring", "mark-needs", "mark-cross"].map((file) => readFileSync(iconUrl(file), "utf8"));
-  for (const art of [spinner, ring, bang, cross]) assert.match(art, /viewBox="0 0 10 10"/);
+  const [spinner, ring, bang, cross] = ["mark-turn", "mark-ring", "mark-needs", "mark-cross"].map((file) => readFileSync(iconUrl(file), "utf8"));
+  for (const art of [ring, bang, cross]) assert.match(art, /viewBox="0 0 10 10"/);
+  const { mark, spinPad } = LOGO_SIZE;
+  assert.ok(mark / 2 + spinPad > (mark / 2) * Math.SQRT2, "the turning art's edge stays outside the clip box's corners");
+  assert.ok(spinner.includes(`viewBox="${-spinPad} ${-spinPad} ${mark + 2 * spinPad} ${mark + 2 * spinPad}"`));
   for (const art of [spinner, ring]) assert.match(art, /stroke-width="1.5".*r="4.25"/);
 });

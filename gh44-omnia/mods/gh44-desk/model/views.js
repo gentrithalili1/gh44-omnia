@@ -83,6 +83,8 @@ export const VIEW_COPY = {
 export const VIEW_TOASTS = {
   /** @param {string} name */
   deleted: (name) => `Deleted “${name}”. Agents keep running.`,
+  /** @param {string} section */
+  sectionMoved: (section) => `Moved ${section}.`,
   tooDeep: "Sections nest three levels deep.",
   /** @param {{ section: string, rule: string }} p */
   ruleAdded: ({ section, rule }) => `${section || "The section"} now fills itself: ${rule}.`,

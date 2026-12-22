@@ -80,14 +80,15 @@ export const DROP_COPY = {
   worktreeStays: "Worktrees stay under their checkout",
   spaceBeside: "Drop on a space beside it",
   termSpace: "Terminals stay in their space",
+  subsectionStays: "Subsections stay in their section",
   /** @param {string} name */
   reordered: (name) => `Moved ${name}.`,
 };
 
 /**
  * What is dragged (round 8 item 8): an agent row (kind left out: an agent), a space (a Spaces row,
- * an Agents or Merged space group's head) or a terminal row.
- * @typedef {{ kind?: "agent" | "space" | "terminal", id: string }} DragSource
+ * an Agents or Merged space group's head), a terminal row or a custom view's section head.
+ * @typedef {{ kind?: "agent" | "space" | "terminal" | "section", id: string }} DragSource
  * Where on a row the pointer is: down the row and its height (layout px). Left out: its middle.
  * @typedef {{ y: number, height: number }} RowSpot
  * Where a drag is over (parts/sidebar.js getRowTarget, the tab row). isRanked: an agent row of a
@@ -103,7 +104,8 @@ export const DROP_COPY = {
  * @typedef {{ kind: "reparent", id: string, to: string } | { kind: "fileInto", id: string, viewId: string, sectionId: string }
  *   | { kind: "unfile", id: string, viewId: string } | { kind: "openTab", id: string } | { kind: "newView", id: string } | { kind: "rank", id: string, ranks: RankSet[] }
  *   | { kind: "termRank", id: string, ranks: RankSet[] } | { kind: "spaceMove", id: string, index: number }
- *   | { kind: "spaceOrder", name: string, space: string, order: string[] }} DropAction
+ *   | { kind: "spaceOrder", name: string, space: string, order: string[] }
+ *   | { kind: "sectionMove", id: string, viewId: string, to: number }} DropAction
  * line: a reorder shows a 2px line on that edge of the row, no ring.
  * @typedef {{ isOk: boolean, hint: string, action: DropAction | null, line?: "top" | "bottom" | null }} Drop
  * @typedef {{ id: string, name: string, lead: string | null, root: string, space: string | null, labels?: Record<string, string>, n?: number | null,
@@ -270,7 +272,7 @@ export const getTerminalDrop = ({ terminals, from, target }) => {
 };
 
 // The row a drag's source is in Merged or a custom view, by its key.
-const ORDER_KEY_PREFIX = { agent: "ag-", terminal: "term-", space: "sp-" };
+const ORDER_KEY_PREFIX = { agent: "ag-", terminal: "term-", space: "sp-", section: "sc-" };
 
 /**
  * A drag inside one list: Merged's space (teams, terminals and worktrees, whatever their kinds), or
@@ -290,6 +292,41 @@ export const getOrderDrop = ({ rows, drag, over, spot = null, members }) => {
   const name = members.find((m) => m.id === drag.id)?.name ?? row.name;
   const drop = at.order ? allow(DROP_COPY.moveHere, { kind: "spaceOrder", name, space: at.space, order: at.order }, at.edge) : refuse(DROP_COPY.alreadyHere);
   return { drop, overKey: at.overKey, lineKey: at.lineKey };
+};
+
+/**
+ * A custom view's section dragged over a row of the view: before or after the section beside it that
+ * holds that row, with what is in it. It keeps its parent (Edit view nests). to: its new index among
+ * its siblings (model/views.js nestSection). null: no place there (its own rows, Unsorted, a quick view).
+ * @param {{ rows: import("./sidebar.js").SidebarRow[], view: import("./views.js").DeskView | null, id: string, over: string, spot?: RowSpot | null }} params
+ * @returns {{ drop: Drop, overKey: string, lineKey: string } | null}
+ */
+export const getSectionDrop = ({ rows, view, id, over, spot = null }) => {
+  const dragged = view?.sections.find((s) => s.id === id);
+  const at = rows.findIndex((r) => r.key === over);
+  if (!view || view.temp || !dragged || at < 0) return null;
+  const depthOf = (/** @type {number} */ i) => /** @type {{ depth?: number }} */ (rows[i] ?? {}).depth ?? -1;
+  const endOf = (/** @type {number} */ i) => {
+    let end = i;
+    while (depthOf(end + 1) > depthOf(i)) end += 1;
+    return end;
+  };
+  const inner = rows.findLastIndex((r, i) => i <= at && r.kind === "viewSection" && endOf(i) >= at);
+  if (inner < 0) return null;
+  const byId = new Map(view.sections.map((s) => [s.id, s]));
+  let target = byId.get(/** @type {{ sectionId: string }} */ (/** @type {unknown} */ (rows[inner])).sectionId);
+  while (target && target.id !== id && target.parentId !== dragged.parentId) target = target.parentId ? byId.get(target.parentId) : undefined;
+  if (!target) return { drop: refuse(DROP_COPY.subsectionStays), overKey: over, lineKey: over };
+  if (target.id === id) return null;
+  const targetId = target.id;
+  const head = rows.findIndex((r) => r.kind === "viewSection" && r.sectionId === targetId);
+  const isBefore = head === at && edgeOf(spot) === "top";
+  const siblings = view.sections.filter((s) => s.parentId === dragged.parentId);
+  const to = siblings.filter((s) => s.id !== id).findIndex((s) => s.id === targetId) + (isBefore ? 0 : 1);
+  const drop = to === siblings.indexOf(dragged)
+    ? refuse(DROP_COPY.alreadyHere)
+    : allow(DROP_COPY.moveHere, { kind: "sectionMove", id, viewId: view.id, to }, isBefore ? "top" : "bottom");
+  return { drop, overKey: rows[head].key, lineKey: rows[isBefore ? head : endOf(head)].key };
 };
 
 // Each space's place for a drag: Herdr's order, with the checkout each worktree space nests under
@@ -312,10 +349,11 @@ const isSpaceGroup = (row) => row.kind === "group" && row.space !== OTHER_SPACE 
 /**
  * What a press on a row drags, besides an agent row (parts/sidebar.js itemRow): a Spaces row or a
  * space group's head drags its space (gh44-spaces, gh44-agents), a terminal row its terminal
- * (gh44-running). null: the row does not drag.
+ * (gh44-running), a custom view's section head its section. null: the row does not drag.
  * @param {import("./sidebar.js").SidebarRow} row @returns {DragSource | null}
  */
 export const getRowSource = (row) => {
+  if (row.kind === "viewSection") return { kind: "section", id: row.sectionId };
   if (row.kind !== "space" && !isSpaceGroup(row)) return row.kind === "terminal" ? { kind: "terminal", id: row.id } : null;
   const { space } = /** @type {{ space: string }} */ (row);
   // A main checkout's stand-in is no Herdr space: nothing to move.

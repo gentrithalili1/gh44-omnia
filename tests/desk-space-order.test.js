@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sortBySaved, getSlotDrop, readSpaceOrder } from "../gh44-omnia/mods/gh44-desk/model/spaceOrder.js";
-import { getOrderDrop } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
+import { getOrderDrop, getSectionDrop, getRowSource, DROP_COPY } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
 import { getSidebarTree, getDeskTerminals, SIDE } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { nestSection } from "../gh44-omnia/mods/gh44-desk/model/views.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
 
@@ -138,6 +139,51 @@ test("a custom view: another section is left to the other rules; a lead of anoth
   for (const over of ["ag-w1", "sc-sub", "sc-s1", "ag-u1"]) assert.equal(drop(s, { id: "a2" }, over, TOP), null);
   assert.equal(drop(s, { id: "a2" }, "ag-a1", TOP), null);
   assert.deepEqual(orderOf(drop(s, { id: "o1" }, "ag-a1", TOP)), ["ag-o1", "ag-a1", "ag-a2"]);
+});
+
+// Sections One (with Sub A, Sub B), Two and Three; every team but u1 is filed.
+const sectionSetup = ({ fold = {}, temp = false } = {}) => {
+  const { world } = setup();
+  const file = { a1: "s1", w1: "subA", a2: "s2", o1: "s3" };
+  world.members = [...world.members, { ...world.members[0], id: "u1", root: "u1", name: "u1" }]
+    .map((m) => ({ ...m, labels: file[m.id] ? { "omnia.section.v": file[m.id] } : {} }));
+  const section = (id, parentId = null) => ({ id, name: id, color: "sky", parentId });
+  const view = { id: "v", name: "By project", rest: "show", ...(temp ? { temp } : {}), sections: [section("s1"), section("s2"), section("subA", "s1"), section("subB", "s1"), section("s3")] };
+  const rows = getSidebarTree({ side: SIDE.sections, world, fold: { "sec:spaces": true, "sec:terms": true, ...fold }, lens: "v", views: [view] });
+  return { rows, view };
+};
+const topOrder = ({ view }, id, at) => {
+  const { action } = at.drop;
+  const parentId = view.sections.find((s) => s.id === id).parentId;
+  return nestSection({ draft: view, id, parentId, to: action.to }).sections.filter((s) => s.parentId === parentId).map((s) => s.id);
+};
+
+test("a custom view's section drags before or after the sections beside it, with all it holds", () => {
+  const s = sectionSetup();
+  const at = (id, over, spot) => getSectionDrop({ ...s, id, over, spot });
+  assert.deepEqual(getRowSource(s.rows.find((r) => r.key === "sc-s2")), { kind: "section", id: "s2" });
+  const up = at("s3", "sc-s1", TOP);
+  assert.deepEqual([topOrder(s, "s3", up), up.lineKey, up.drop.line], [["s3", "s1", "s2"], "sc-s1", "top"]);
+  // Anywhere else in a section, its subsections too, is after all of it.
+  for (const [over, spot] of [["sc-s1", BOTTOM], ["ag-a1", TOP], ["sc-subA", TOP], ["ag-w1", TOP], ["empty-sc-subB", TOP]]) {
+    const after = at("s3", over, spot);
+    assert.deepEqual([topOrder(s, "s3", after), after.lineKey, after.drop.line], [["s1", "s3", "s2"], "empty-sc-subB", "bottom"], over);
+  }
+  assert.deepEqual(topOrder(s, "s1", at("s1", "ag-o1", TOP)), ["s2", "s3", "s1"]);
+  assert.deepEqual(topOrder(s, "subB", at("subB", "sc-subA", TOP)), ["subB", "subA"]);
+  const folded = sectionSetup({ fold: { "sc:s1": true } });
+  assert.equal(getSectionDrop({ ...folded, id: "s3", over: "sc-s1", spot: BOTTOM }).lineKey, "sc-s1");
+});
+
+test("a section's drag: where it stays, and where it has no place", () => {
+  const s = sectionSetup();
+  const at = (id, over, spot = TOP) => getSectionDrop({ ...s, id, over, spot });
+  assert.equal(at("s2", "ag-a1").drop.hint, DROP_COPY.alreadyHere);
+  assert.equal(at("s2", "sc-s3").drop.hint, DROP_COPY.alreadyHere);
+  for (const over of ["sc-s2", "sc-s1", "ag-a1"]) assert.deepEqual([at("subA", over).drop.isOk, at("subA", over).drop.hint], [false, DROP_COPY.subsectionStays]);
+  for (const over of ["sc-s1", "ag-a1", "ag-w1"]) assert.equal(at("s1", over), null);
+  for (const over of ["sc-unsorted-v", "ag-u1", "nope"]) assert.equal(at("s1", over), null);
+  assert.equal(getSectionDrop({ ...sectionSetup({ temp: true }), id: "s3", over: "sc-s1", spot: TOP }), null);
 });
 
 test("Sections rows have no slot", () => {

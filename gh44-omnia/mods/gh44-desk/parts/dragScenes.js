@@ -79,6 +79,17 @@ const dragMixed = (tools) => base(tools, { side: "merged", drag: { id: "t81", so
 /** @param {SceneTools} tools */
 const dragInView = (tools) => base(tools, { lens: "week", drag: { id: "t46", over: "ag-t41", x: 120, y: 112, spotY: 4, spotH: 32 } });
 
+// The comp's This week: the section Theme over the top half of Omnia v2's head: the line above it.
+/** @param {SceneTools} tools */
+const dragViewSection = (tools) => base(tools, { lens: "week", drag: { id: "s-theme", source: "section", over: "sc-s-omnia", x: 120, y: 84, spotY: 6, spotH: 28 } });
+
+// Theme dropped there: it shows first, with its toast.
+/** @param {SceneTools} tools */
+const dragViewSectionMoved = (tools) => {
+  base(tools, { lens: "week" });
+  void runDrop({ action: { kind: "sectionMove", id: "s-theme", viewId: "week", to: 0 } });
+};
+
 // Merged: the terminal omnia-decision dropped above its space's agents, with its toast.
 /** @param {SceneTools} tools */
 const dragMixedMoved = (tools) => {
@@ -109,5 +120,7 @@ export const DRAG_SCENES = {
   "drag-space": dragSpace,
   "drag-mixed": dragMixed,
   "drag-in-view": dragInView,
+  "drag-view-section": dragViewSection,
+  "drag-view-section-moved": dragViewSectionMoved,
   "drag-mixed-moved": dragMixedMoved,
 };

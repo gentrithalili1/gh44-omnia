@@ -9,14 +9,15 @@
 // a Spaces row or a space group's head drags its space, a terminal row its terminal, and an agent
 // row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at. In Merged a
 // space's agents, terminals and worktrees reorder as one list, and so do a custom view
-// section's teams (model/spaceOrder.js).
+// section's teams (model/spaceOrder.js). A custom view's section head drags its section among the
+// sections beside it.
 import { div } from "gpui-kit";
 import { settings } from "herdr";
 import { hoverLayer, ringLayer } from "../ui/kit.js";
 import { fadeIn } from "../ui/motion.js";
 import {
   getDeskDrop, getRowTarget, getRowSource, getExpandKey, isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, isSceneHeld, getOrderedSpaces,
-  getOrderDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
+  getOrderDrop, getSectionDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
 } from "../model/drop.js";
 import { LEAD_TOP_EDGE } from "../model/spaceOrder.js";
 import { getDeskTerminals, getSpaceParents, isMerged } from "../model/sidebar.js";
@@ -43,7 +44,7 @@ import { readStore, writeStore } from "../io/shared.js";
  * row the pointer is on (over) and where on it (zone, spot), the drop, and the row its line is on.
  * @typedef {{ key: string, row: SidebarRow, over: string, zone: string, spot: import("../model/drop.js").RowSpot | null, drop: Drop,
  *   lineKey: string | null }} DropAt
- * @typedef {"agent" | "space" | "terminal"} DragKind
+ * @typedef {"agent" | "space" | "terminal" | "section"} DragKind
  * The drag of one sidebar copy. press: the row pressed (window px); id, kind: what is dragged; x, y,
  * width, height: the pointer and the list in layout px; at: the target under the pointer; isJust:
  * a release just ended a drag (at endedAt), so the row's click that follows is no click; dir: edge scroll, of the
@@ -117,11 +118,14 @@ const claimsFor = ({ env, target }) => {
  */
 const dropOn = ({ env, source, row, spot = null }) => {
   if (!env) return null;
-  const ordered = getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members });
+  const ordered = source.kind === "section"
+    ? getSectionDrop({ rows: env.rows, view: getView({ views: env.views, id: env.lens }), id: source.id, over: row.key, spot })
+    : getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members });
   if (ordered) {
     const { drop, overKey, lineKey } = ordered;
     return { key: overKey, row, over: row.key, zone: zoneOf(spot), spot, drop, lineKey: drop.isOk ? lineKey : null };
   }
+  if (source.kind === "section") return null;
   const head = source.kind === "space" && row.kind === "worktree" ? getBlockHead({ rows: env.rows, row }) : row;
   const target = head ? getRowTarget({ row: head, lens: env.lens, isRanked: isRankedTree({ env, source }), spot }) : null;
   if (!head || !target) return null;
@@ -134,7 +138,7 @@ const dropOn = ({ env, source, row, spot = null }) => {
 };
 
 // A row's press (on_mouse_down left): it becomes a drag once the pointer moves past DRAG_THRESHOLD.
-// kind: an agent row's, or a space's or terminal's (withDropTarget).
+// kind: an agent row's, or a space's, terminal's or section's (withDropTarget).
 /** @param {{ drag: DragData, id: string, e: any, kind?: DragKind }} params */
 export const pressRow = ({ drag, id, e, kind = "agent" }) => {
   drag.press = { id, kind, x: e.position.x, y: e.position.y };
@@ -312,7 +316,7 @@ export const getHeld = ({ drag, scene }) => {
   if (!isSceneHeld({ scene, now: Date.now() })) return null;
   const row = drag.env?.rows.find((r) => r.key === scene.over) ?? null;
   /** @type {DragKind} */
-  const kind = scene.source === "space" || scene.source === "terminal" ? scene.source : "agent";
+  const kind = scene.source === "space" || scene.source === "terminal" || scene.source === "section" ? scene.source : "agent";
   const spot = typeof scene.spotY === "number" ? { y: scene.spotY, height: Number(scene.spotH ?? 32) } : null;
   return {
     id: scene.id, kind, x: Number(scene.x ?? 0), y: Number(scene.y ?? 0), width: SCENE_LIST_W,
@@ -327,7 +331,7 @@ const reorderLine = ({ ui, id, edge }) => div().id(`${id}-dropline`).absolute().
   .when(edge === "top", (x) => x.top(-1))
   .when(edge === "bottom", (x) => x.bottom(-1));
 
-// A cell of the tree: a space's or terminal's row starts a drag on its press (an agent row's own
+// A cell of the tree: a space's, terminal's or section's row starts a drag on its press (an agent row's own
 // press does: parts/sidebar.js itemRow), the dragged row dims, and a reorder's line shows on its
 // edge. While a drag is on, a target cell reports the drop under the pointer, and shows the
 // pointer a drop there grabs, or a not-allowed one (gh44-agents dropTarget).

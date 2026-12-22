@@ -18,7 +18,7 @@ import { putOnStage } from "./stage.js";
 import { syncCanvas } from "./canvas.js";
 import { showToast } from "./toasts.js";
 import { setLabels, send } from "./hc.js";
-import { fileIntoWithUndo, unfileWithUndo, newViewFromDrop } from "./views.js";
+import { fileIntoWithUndo, unfileWithUndo, newViewFromDrop, moveSectionWithUndo } from "./views.js";
 
 /** @typedef {import("../model/drop.js").DropAction} DropAction */
 /** @typedef {import("../model/drop.js").LabelSet} LabelSet */
@@ -232,6 +232,9 @@ export const runDrop = async ({ action }) => {
       return;
     case "spaceOrder":
       moveInSpace({ name: action.name, space: action.space, order: action.order });
+      return;
+    case "sectionMove":
+      moveSectionWithUndo({ viewId: action.viewId, id: action.id, to: action.to });
       return;
     default:
       throw new Error(`unknown drop action ${JSON.stringify(action)}`);

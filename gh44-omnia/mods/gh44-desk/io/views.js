@@ -9,7 +9,7 @@ import {
   readViews, readViewsDemo, seedViews, toViewsDoc, getView, getViewClaims, getMembership, getSectionLabel, getSectionStep,
   putView, removeView, setSectionRules, addSectionRule, setViewRest, fileDemoTeams, getSelectedRoots, getTeams, VIEW_TOASTS, VIEW_COPY,
   getFilterView, getQuickView, readQuick, withQuickView, getPrevLens, keepQuick, getDropView, renameView, getNewView, isEmptyView, getFiledRoots, getViewName,
-  addSection, getEditorDraft, toSavedView,
+  addSection, nestSection, getEditorDraft, toSavedView,
 } from "../model/views.js";
 import { getClaims, ruleText, readRules } from "../model/rules.js";
 import { DEMO_B } from "../model/demo.js";
@@ -259,6 +259,24 @@ export const putViewLive = (view) => {
   if (!live.isRunning) void flushLive();
 };
 
+// A section at index `to` among its siblings; returns where it was, null when it or its view is gone.
+/** @param {{ viewId: string, id: string, to: number }} params @returns {{ name: string, from: number } | null} */
+const placeSection = ({ viewId, id, to }) => {
+  const view = readView(viewId);
+  const section = view?.sections.find((s) => s.id === id);
+  if (!view || !section) return null;
+  const from = view.sections.filter((s) => s.parentId === section.parentId).indexOf(section);
+  putViewLive(toSavedView({ draft: nestSection({ draft: getEditorDraft({ view }), id, parentId: section.parentId, to }) }));
+  return { name: section.name || VIEW_COPY.untitled, from };
+};
+
+// A section dragged in the sidebar (io/drop.js), saved as the editor's grip saves it, with Undo.
+/** @param {{ viewId: string, id: string, to: number }} params */
+export const moveSectionWithUndo = ({ viewId, id, to }) => {
+  const moved = placeSection({ viewId, id, to });
+  if (moved) showToast({ text: VIEW_TOASTS.sectionMoved(moved.name), undo: { kind: "view", op: { kind: "moveSection", viewId, sectionId: id, to: moved.from } } });
+};
+
 /** @param {string} id */
 const dropView = (id) => {
   if (live.next?.id === id) live.next = null;
@@ -436,6 +454,9 @@ export const runViewUndo = (op) => {
       return;
     case "setMember":
       void fileTeams({ viewId: String(op.viewId), sections: /** @type {Record<string, string | null>} */ (op.sections ?? {}) });
+      return;
+    case "moveSection":
+      placeSection({ viewId: String(op.viewId), id: String(op.sectionId), to: Number(op.to) });
       return;
     // Slice 2.10: Undo of Save as view and of a view from a drop: the view goes, the lens goes back,
     // and a team the drop filed loses the label.

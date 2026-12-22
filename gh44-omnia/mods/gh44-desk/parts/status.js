@@ -3,16 +3,17 @@
 // command palette hint as Herdr's workspace-status draws it (round 4; a click opens the palette).
 // Always shown, so it owns ⌘Z (commands.js): the Undo of the toast still showing.
 import { div } from "gpui-kit";
-import { keys, run } from "herdr";
+import { run } from "herdr";
 import { h_flex } from "gpui-base";
 import { dot } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
-import { getStatusLine, getKeyLabel } from "../model/status.js";
+import { getStatusLine } from "../model/status.js";
 import { getStageMember, getShellTerm } from "../model/tabs.js";
 import { getShellSpace } from "../model/shell.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { readWorld, readInput } from "../io/live.js";
 import { readTabs } from "../io/tabs.js";
+import { readPaletteKey } from "../io/keys.js";
 import { undoShownToast } from "../io/undo.js";
 
 /** @param {{ view: any, ui: import("../ui/kit.js").Ui }} params */
@@ -38,8 +39,7 @@ export const render = ({ ui }) => {
 // "⌘⇧P  commands": the palette key as actually bound (workspace-status's rule), else the word alone.
 /** @param {{ ui: import("../ui/kit.js").Ui }} params */
 const paletteHint = ({ ui }) => {
-  const bound = /** @type {any[]} */ (keys() ?? []).find((k) => k.section === "global" && k.action === "app.palette");
-  const label = getKeyLabel(bound?.keys);
+  const label = readPaletteKey();
   return div().id("status-palette").flex_none().cursor_pointer().text_color(ui.c.textSubtle).hover((s) => s.text_color(ui.c.text))
     .on_click(() => run("app.palette"))
     .child(label ? `${label}  commands` : "commands");

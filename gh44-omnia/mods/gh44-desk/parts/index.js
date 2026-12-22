@@ -28,6 +28,6 @@ export const PARTS = { sidehead, sidebar, rail, railPeek, railfoot, tabrow, stag
 
 // How tall each part draws under `herdr-app check`, where main.js stacks them all.
 export const CHECK_HEIGHTS = {
-  sidehead: 40, sidebar: 160, rail: 80, railPeek: 200, railfoot: 32, tabrow: 40, stagehead: 40, panehead: 40, empty: 120,
+  sidehead: 40, sidebar: 160, rail: 80, railPeek: 200, railfoot: 32, tabrow: 40, stagehead: 40, panehead: 40, empty: 400,
   status: 28, toast: 8, menu: 60, newWork: 60, newPicker: 60, settings: 60, viewEditor: 60, shell: 160, links: 24, spine: 24,
 };

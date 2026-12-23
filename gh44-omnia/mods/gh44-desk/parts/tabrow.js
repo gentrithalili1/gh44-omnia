@@ -1,5 +1,5 @@
-// The tab row (40px, chrome, window_drag; desk.js renderTabs): one tab per team (worst glyph, lead
-// name, member count, × with Undo), then + New tab; on the right Settings. The tab row is always
+// The tab row (40px, chrome, window_drag; desk.js renderTabs): one tab per team of the
+// shown space, as stock Herdr (worst glyph, lead name, member count, × with Undo), then + New tab; on the right Settings. The tab row is always
 // shown, so it owns most commands (commands.js), keeps the canvas in step with the store, and, from
 // slice 3.1, runs the conductor. Slice 2.9: tabs reorder by drag, and an agent dragged from the sidebar onto
 // the row opens or shows its team's tab (parts/tabDrag.js).
@@ -20,7 +20,7 @@ import { putOnStage } from "../io/stage.js";
 import { setLensAt } from "../io/lens.js";
 import { startQuietTracker } from "../io/quiet.js";
 import { startTaskWatch } from "../io/task.js";
-import { readTabs, showTab, showTabAt, closeTabWithUndo, openShellTab, openNewTab } from "../io/tabs.js";
+import { readSpaceTabs, showTab, showTabAt, closeTabWithUndo, openShellTab, openNewTab } from "../io/tabs.js";
 import { getDeskTerminals } from "../model/sidebar.js";
 import { syncCanvas } from "../io/canvas.js";
 import { toggleSidebar, syncSide } from "../io/side.js";
@@ -42,7 +42,7 @@ import { tabHoldOf, pressHold, cancelHold, isHoldClick, holdFill } from "./tabHo
 /** @typedef {import("../ui/kit.js").Ui} Ui */
 /** @typedef {import("../model/tabs.js").DeskTab} DeskTab */
 
-// ⌘1 … ⌘9 reach the first nine tabs.
+// ⌘1 … ⌘9 reach the first nine tabs of the shown space.
 const NUMBERED_TABS = 9;
 
 // A tab's × (desk.css .tab .x): 24px, a 12px icon, shown while the tab is hovered or selected.
@@ -120,7 +120,7 @@ const tabButton = ({ ui, tab, index, isActive, world, terminals, drag, held, hol
 export const render = ({ view, ui }) => {
   const { tokens, c } = ui;
   const world = readWorld();
-  const { tabs, active } = readTabs({ world });
+  const { tabs, active } = readSpaceTabs({ world });
   const terminals = getDeskTerminals(readInput()).map((t) => ({ address: t.id, name: t.name }));
   followStore({ view });
   // Slice 2.9: drags in the row (parts/tabDrag.js).

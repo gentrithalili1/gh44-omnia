@@ -13,7 +13,7 @@ export const COMMANDS = {
   new: { owner: "tabrow", area: "newWork", about: "New work dialog (⌘⇧N); new:lead:<address>, new:space:<id> or new:text:<text> preselect" },
   search: { owner: "tabrow", area: "sidebar", about: "Search in the sidebar (⌘K)" },
   toggleSidebar: { owner: "tabrow", area: "sidebar", about: "Collapse the sidebar to the rail, or show it (⌘B)" },
-  tab: { owner: "tabrow", area: "tabrow", about: "Tab n, from tab1 … tab9 (⌘1 … ⌘9)" },
+  tab: { owner: "tabrow", area: "tabrow", about: "Tab n of the shown space, from tab1 … tab9 (⌘1 … ⌘9)" },
   memberPrev: { owner: "tabrow", area: "tabrow", about: "Previous team member onto the stage (⌥←)" },
   memberNext: { owner: "tabrow", area: "tabrow", about: "Next team member onto the stage (⌥→)" },
   rowPrev: { owner: "tabrow", area: "sidebar", about: "Previous agent in the sidebar (⌥↑)" },

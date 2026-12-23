@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   openTeam, getActiveTab, getStageMember, getTeamTabId, closeTab, dropEndedTabs, restoreTab, reorderTab, getTabAt, getLiveTabs, getTabInfo,
-  openShell, getShellTabId, getShellTerm, getTabCloseTip,
+  openShell, getShellTabId, getShellTerm, getTabCloseTip, getSpaceTabs, getTabSpace,
 } from "../gh44-omnia/mods/gh44-desk/model/tabs.js";
 import { getShellHead, getShellLines, getShellPlace, getShellSpace, getLocalUrl } from "../gh44-omnia/mods/gh44-desk/model/shell.js";
 
@@ -202,4 +202,38 @@ test("a tab's × says what a hold ends", () => {
   assert.equal(getTabCloseTip({ kind: "team", title: "Omnia", count: 5 }), "Close tab Omnia (hold to end all 5 agents)");
   assert.equal(getTabCloseTip({ kind: "team", title: "Solo", count: null }), "Close tab Solo (hold to end the agent)");
   assert.equal(getTabCloseTip({ kind: "shell", title: "dev", count: null }), "Close tab dev (hold to end the terminal)");
+});
+
+/** @type {Record<string, string | null>} */
+const SPACE_OF = { "team:t1": "a", "team:t2": "b", "team:t3": "a", "shell:t8": "b", "team:t4": null };
+/** @param {{ id: string }} tab */
+const spaceOf = (tab) => SPACE_OF[tab.id] ?? null;
+
+test("the tab row holds only the shown space's tabs, teams and terminals", () => {
+  const state = openShell({ ...tabsOf(["t1", "t2", "t3", "t4"]), term: "t8" });
+  const idsAt = (/** @type {string | null} */ active, /** @type {string | null} */ fallback = null) => getSpaceTabs({ tabs: state.tabs, active, spaceOf, fallback }).map((t) => t.id);
+  assert.deepEqual(idsAt("team:t3"), ["team:t1", "team:t3"]);
+  assert.deepEqual(idsAt("shell:t8"), ["team:t2", "shell:t8"]);
+  // The shown tab's space wins over the one Herdr reports.
+  assert.deepEqual(idsAt("team:t1", "b"), ["team:t1", "team:t3"]);
+  // No shown tab: Herdr's space. A shown tab with no known space stays in the row.
+  assert.deepEqual(idsAt(null, "b"), ["team:t2", "shell:t8"]);
+  assert.deepEqual(idsAt("team:t4"), ["team:t4"]);
+  assert.deepEqual(idsAt("team:t4", "a"), ["team:t1", "team:t3", "team:t4"]);
+});
+
+test("a tab's space is its lead's, or its terminal's", () => {
+  const members = [{ id: "t1", space: "a" }, { id: "t2", space: "b" }];
+  const terminals = [{ id: "t8", space: "b" }];
+  assert.equal(getTabSpace({ tab: { id: "team:t1", kind: "team", root: "t1", focus: "t2" }, members, terminals }), "a");
+  assert.equal(getTabSpace({ tab: { id: "shell:t8", kind: "shell", term: "t8" }, members, terminals }), "b");
+  assert.equal(getTabSpace({ tab: { id: "shell:t9", kind: "shell", term: "t9" }, members, terminals }), null);
+});
+
+test("closing the shown tab stays in its space; the space's last tab gives way to another space's", () => {
+  const { tabs } = tabsOf(["t1", "t2", "t3"]);
+  assert.equal(closeTab({ tabs, active: "team:t1", id: "team:t1", spaceOf }).active, "team:t3");
+  assert.equal(closeTab({ tabs, active: "team:t3", id: "team:t3", spaceOf }).active, "team:t1");
+  assert.equal(closeTab({ tabs, active: "team:t2", id: "team:t2", spaceOf }).active, "team:t3");
+  assert.equal(dropEndedTabs({ tabs, active: "team:t1", gone: ["t1"], spaceOf }).active, "team:t3");
 });

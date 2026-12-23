@@ -1,11 +1,12 @@
 // Desk tabs at work (model/tabs.js, 05 Q7): read the tabs that still hold a team, show one, close
 // one with Undo, and keep the canvas in step. Showing a tab puts its stage
 // member on the stage (io/stage.js), so the terminal follows the tab. Thin.
-import { run, checking, terminals, panes } from "herdr";
-import { closeTab, dropEndedTabs, getLiveTabs, getTabInfo, getTabAt, openShell } from "../model/tabs.js";
+import { run, checking, terminals, panes, spaces } from "herdr";
+import { closeTab, dropEndedTabs, getLiveTabs, getSpaceTabs, getTabInfo, getTabSpace, getTabAt, openShell } from "../model/tabs.js";
+import { getDeskTerminals } from "../model/sidebar.js";
 import { getClosedTabText } from "../model/toasts.js";
 import { readStore, writeStore } from "./shared.js";
-import { readWorld, isDemo } from "./live.js";
+import { readWorld, readInput, isDemo } from "./live.js";
 import { putOnStage } from "./stage.js";
 import { showToast } from "./toasts.js";
 import { syncCanvas } from "./canvas.js";
@@ -20,6 +21,22 @@ const readTerminalIds = () => (isDemo() ? null : /** @type {any[]} */ (terminals
 export const readTabs = ({ world = readWorld() } = {}) => getLiveTabs({
   tabs: readStore("tabs"), active: readStore("active"), members: world.members, terminalIds: readTerminalIds(),
 });
+
+// Which space a tab sits in (model/tabs.js getTabSpace), from the lists as they are now.
+/** @param {{ world: import("../model/world.js").DeskWorld }} params @returns {(tab: DeskTab) => string | null} */
+const readSpaceOf = ({ world }) => {
+  const plain = getDeskTerminals(readInput());
+  return (tab) => getTabSpace({ tab, members: world.members, terminals: plain });
+};
+
+// The tab row's list: the shown space's tabs only (model/tabs.js getSpaceTabs). For drawing and ⌘n;
+// writes go through readTabs, which holds every space's.
+/** @param {{ world?: import("../model/world.js").DeskWorld }} [params] */
+export const readSpaceTabs = ({ world = readWorld() } = {}) => {
+  const state = readTabs({ world });
+  const fallback = isDemo() ? null : /** @type {any[]} */ (spaces() ?? []).find((s) => s.active)?.id ?? null;
+  return { tabs: getSpaceTabs({ ...state, spaceOf: readSpaceOf({ world }), fallback }), active: state.active };
+};
 
 /** @param {import("../model/tabs.js").TabState} state */
 const writeTabs = ({ tabs, active }) => {
@@ -77,10 +94,10 @@ export const openNewTab = () => {
   run("tab.new", {});
 };
 
-// ⌘1 … ⌘9.
+// ⌘1 … ⌘9, counted in the shown space.
 /** @param {{ n: number }} params */
 export const showTabAt = ({ n }) => {
-  const tab = getTabAt({ tabs: readTabs().tabs, n });
+  const tab = getTabAt({ tabs: readSpaceTabs().tabs, n });
   if (tab) showTab({ id: tab.id });
 };
 
@@ -90,7 +107,7 @@ export const showTabAt = ({ n }) => {
 export const closeTabWithUndo = ({ id }) => {
   const world = readWorld();
   const state = readTabs({ world });
-  const next = closeTab({ ...state, id });
+  const next = closeTab({ ...state, id, spaceOf: readSpaceOf({ world }) });
   if (!next.closed) return;
   writeTabs(next);
   if (next.active === null) syncCanvas({ hasTab: false });
@@ -107,8 +124,9 @@ export const closeTabWithUndo = ({ id }) => {
 // nothing) and Herdr moved the focus to a pane of its choice, which Desk followed to another tab.
 /** @param {{ gone: string[] }} params */
 export const dropEndedTabsNow = ({ gone }) => {
-  const state = readTabs();
-  const next = dropEndedTabs({ ...state, gone });
+  const world = readWorld();
+  const state = readTabs({ world });
+  const next = dropEndedTabs({ ...state, gone, spaceOf: readSpaceOf({ world }) });
   const wasShown = state.tabs.find((t) => t.id === state.active) ?? null;
   const shown = next.tabs.find((t) => t.id === next.active) ?? null;
   writeTabs(next);

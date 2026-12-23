@@ -64,29 +64,55 @@ export const getShellTerm = (state) => {
   return tab?.kind === "shell" ? tab.term ?? null : null;
 };
 
-// Close a tab (desk.js closeTab). When it was the shown one, its right neighbour shows, else its
-// left one. `closed` keeps what Undo needs to put it back where it was.
-/** @param {TabState & { id: string }} params @returns {TabState & { closed: { tab: DeskTab, index: number } | null }} */
-export const closeTab = ({ tabs, active, id }) => {
+// The space a tab sits in: its team root's, or its terminal's. null when neither is known.
+/**
+ * @param {{ tab: DeskTab, members: { id: string, space: string | null }[], terminals: { id: string, space: string | null }[] }} params
+ * @returns {string | null}
+ */
+export const getTabSpace = ({ tab, members, terminals }) => {
+  const list = tab.kind === "team" ? members : terminals;
+  const id = tab.kind === "team" ? tab.root : tab.term;
+  return list.find((x) => x.id === id)?.space ?? null;
+};
+
+// The tabs the row draws and ⌘n counts, as stock Herdr: only the shown space's. That is the shown
+// tab's space, else the one Herdr shows (`fallback`). The shown tab always stays in the row. The
+// store keeps every space's tabs, so never write this list back.
+/** @param {TabState & { spaceOf: (tab: DeskTab) => string | null, fallback: string | null }} params @returns {DeskTab[]} */
+export const getSpaceTabs = ({ tabs, active, spaceOf, fallback }) => {
+  const shown = getActiveTab({ tabs, active });
+  const space = (shown ? spaceOf(shown) : null) ?? fallback;
+  return tabs.filter((t) => t.id === active || (space !== null && spaceOf(t) === space));
+};
+
+// Close a tab (desk.js closeTab). When it was the shown one, its right neighbour in its space shows,
+// else its left one there; its space's last tab gives way to a neighbour of another space.
+// `closed` keeps what Undo needs to put it back where it was.
+/** @param {TabState & { id: string, spaceOf?: (tab: DeskTab) => string | null }} params @returns {TabState & { closed: { tab: DeskTab, index: number } | null }} */
+export const closeTab = ({ tabs, active, id, spaceOf = () => null }) => {
   const index = tabs.findIndex((t) => t.id === id);
   if (index < 0) return { tabs, active, closed: null };
   const rest = [...tabs.slice(0, index), ...tabs.slice(index + 1)];
-  const next = active === id ? (rest[index] ?? rest[index - 1] ?? null)?.id ?? null : active;
+  const space = spaceOf(tabs[index]);
+  /** @param {DeskTab} t */
+  const isNear = (t) => spaceOf(t) === space;
+  const neighbour = rest.slice(index).find(isNear) ?? rest.slice(0, index).reverse().find(isNear) ?? rest[index] ?? rest[index - 1] ?? null;
+  const next = active === id ? neighbour?.id ?? null : active;
   return { tabs: rest, active: next, closed: { tab: tabs[index], index } };
 };
 
 // A confirmed Close ends agents or terminals (`gone`): the tabs of teams whose lead ends, and shell
 // tabs whose terminal ends, go at once, each as closeTab would close it, so the shown tab's
 // neighbour shows before Herdr ends the panes. A shown member that ends gives the stage to its lead.
-/** @param {TabState & { gone: string[] }} params @returns {TabState} */
-export const dropEndedTabs = ({ tabs, active, gone }) => {
+/** @param {TabState & { gone: string[], spaceOf?: (tab: DeskTab) => string | null }} params @returns {TabState} */
+export const dropEndedTabs = ({ tabs, active, gone, spaceOf }) => {
   const ended = new Set(gone);
   /** @param {DeskTab} t */
   const isEnded = (t) => ended.has((t.kind === "team" ? t.root : t.term) ?? "");
   /** @type {TabState} */
   let state = { tabs, active };
   for (const tab of tabs.filter(isEnded)) {
-    const next = closeTab({ ...state, id: tab.id });
+    const next = closeTab({ ...state, id: tab.id, spaceOf });
     state = { tabs: next.tabs, active: next.active };
   }
   return { tabs: state.tabs.map((t) => (t.kind === "team" && ended.has(t.focus ?? "") ? { ...t, focus: t.root } : t)), active: state.active };

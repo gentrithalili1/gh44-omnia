@@ -205,19 +205,21 @@ export const toggleSelected = ({ sel, id }) => ({
 // ⇧-click (desk.js selectRow): every visible agent and terminal row from the anchor to this one joins the
 // selection. With nothing selected yet the anchor is the open row (current), so click, then
 // ⇧-click selects both and all between. Without an anchor that still shows, it toggles like ⌘-click.
-/** @param {{ sel: TreeSelection, visibleIds: string[], id: string, current: string | null }} params @returns {TreeSelection} */
-export const selectRange = ({ sel, visibleIds, id, current }) => {
+// A pinned agent has two rows: visibleIds lists both, at says which row was clicked, and the range
+// starts at the anchor's row nearest to it, so nothing outside the two is selected.
+/** @param {{ sel: TreeSelection, visibleIds: string[], id: string, current: string | null, at?: number }} params @returns {TreeSelection} */
+export const selectRange = ({ sel, visibleIds, id, current, at: to = visibleIds.indexOf(id) }) => {
   const anchor = sel.ids.length === 0 ? current ?? sel.anchor : sel.anchor;
-  const from = anchor ? visibleIds.indexOf(anchor) : -1;
-  const to = visibleIds.indexOf(id);
+  const from = visibleIds.reduce((best, x, i) => (x === anchor && (best < 0 || Math.abs(i - to) < Math.abs(best - to)) ? i : best), -1);
   if (from < 0 || to < 0) return toggleSelected({ sel, id });
   const range = visibleIds.slice(Math.min(from, to), Math.max(from, to) + 1);
   return { ids: [...new Set([...sel.ids, ...range])], anchor };
 };
 
-// What a click can select, top to bottom, once each: the agent and terminal rows that show.
-/** @param {{ rows: { kind: string, id?: string }[] }} params @returns {string[]} */
-export const getSelectableIds = ({ rows }) => [...new Set(rows.flatMap((r) => (SELECTABLE_KINDS.includes(r.kind) && r.id ? [r.id] : [])))];
+// What a click can select, top to bottom: the agent and terminal rows that show, by row (a pinned
+// agent has two).
+/** @param {{ rows: { kind: string, key: string, id?: string }[] }} params @returns {{ key: string, id: string }[]} */
+export const getSelectableRows = ({ rows }) => rows.flatMap((r) => (SELECTABLE_KINDS.includes(r.kind) && r.id ? [{ key: r.key, id: r.id }] : []));
 
 // The bar under the tree (desk.js renderSelBar): from two rows. Move is view-related, so not in
 // Merged; terminals neither move nor pin, so with one selected only Close is left.

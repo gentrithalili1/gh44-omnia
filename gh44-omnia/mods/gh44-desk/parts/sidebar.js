@@ -56,7 +56,7 @@ import { isUnseenDotsOn } from "../io/settings.js";
 import { openRowMenu, queueRowAction, reopenDemoClose, startRename } from "../io/rowActions.js";
 import { getMenuSpot, isFilterMenu, isViewMenu, getRenameOutcome, withDemoClosed, withoutHidden, parseMenuKey, getSpaceFacts } from "../model/menus.js";
 import {
-  getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar, getSelectableIds, getSelectionMenuKey,
+  getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey, getRowBox, toggleSelected, selectRange, getSelBar, getSelectableRows, getSelectionMenuKey,
   TYPE_AHEAD_MS, TREE_COPY,
 } from "../model/treeNav.js";
 import { readSelection, writeSelection, clearSelection, clearSelectionOnPress, countSelectedTerminals, writeTreeFocus, moveTeamSection, runSelAction } from "../io/tree.js";
@@ -976,8 +976,8 @@ const activateRow = ({ ctx, r, cx }) => {
 
 // ⌘-click, ctrl-click or Space toggle an agent or terminal; ⇧-click selects the visible ones from
 // the anchor, or from the open row when nothing is selected yet.
-/** @param {{ ctx: Ctx, id: string, isRange: boolean }} params */
-const selectRow = ({ ctx, id, isRange }) => {
+/** @param {{ ctx: Ctx, id: string, key: string, isRange: boolean }} params */
+const selectRow = ({ ctx, id, key, isRange }) => {
   const sel = readSelection();
   if (!isRange) {
     writeSelection(toggleSelected({ sel, id }));
@@ -985,7 +985,8 @@ const selectRow = ({ ctx, id, isRange }) => {
   }
   const open = ctx.rows.find((r) => (r.kind === "agent" || r.kind === "terminal") && r.isCurrent);
   const current = open?.kind === "agent" || open?.kind === "terminal" ? open.id : null;
-  writeSelection(selectRange({ sel, visibleIds: getSelectableIds({ rows: ctx.rows }), id, current }));
+  const shown = getSelectableRows({ rows: ctx.rows });
+  writeSelection(selectRange({ sel, visibleIds: shown.map((x) => x.id), id, current, at: shown.findIndex((x) => x.key === key) }));
 };
 
 /** @param {{ ctx: Ctx, r: import("../model/sidebar.js").AgentRow | import("../model/sidebar.js").TerminalRow, cx: any, e: any }} params */
@@ -994,7 +995,7 @@ const handleSelectableClick = ({ ctx, r, cx, e }) => {
   if (isDragClick(ctx.data.drag)) return;
   const mods = e?.modifiers ?? {};
   if (mods.platform || mods.control || mods.shift) {
-    selectRow({ ctx, id: r.id, isRange: Boolean(mods.shift) });
+    selectRow({ ctx, id: r.id, key: r.key, isRange: Boolean(mods.shift) });
     holdTree({ ctx, key: r.key });
     cx.notify();
     return;
@@ -1132,7 +1133,7 @@ const handleTreeKey = ({ ctx, keystroke, keyChar = null, modifiers = {}, cx }) =
         cx.notify();
         return true;
       }
-      selectRow({ ctx, id: r.id, isRange: false });
+      selectRow({ ctx, id: r.id, key: r.key, isRange: false });
       break;
     case "f2":
       if (r?.kind !== "agent") return false;
@@ -1765,7 +1766,7 @@ export const render = ({ view, ui }) => {
   const hoverDemo = isDemo() ? readStore("hoverDemo") : null;
   if (typeof hoverDemo === "string") ui.pointer.hovered = hoverDemo;
   // Under check, two selected rows and the ring on the first, so check builds the bar and ring too.
-  const checkIds = checking() ? getSelectableIds({ rows }).slice(0, 2) : [];
+  const checkIds = checking() ? [...new Set(getSelectableRows({ rows }).map((r) => r.id))].slice(0, 2) : [];
   const sel = checking() ? { ids: checkIds, anchor: null } : readSelection();
   // The ring shows while the tree has the keyboard and a key moved it (desk.css :focus-visible).
   const isKeyOn = checking() || (Boolean(tree.handle?.is_focused()) && tree.isKeyboard);

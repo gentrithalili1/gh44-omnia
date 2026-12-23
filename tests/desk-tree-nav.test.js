@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   getTreeItems, getRowName, getRowFoldKey, getTreeStop, stepTree, getRightMove, getLeftMove, getTypeAheadKey, isTypeAheadKey,
-  readSelection, toggleSelected, selectRange, getSelBar, getSelectableIds, getSelectionMenuKey, parseSelectionMenuValue, getPinAll, getSectionMove, getSelMove, getRowBox, NO_SELECTION, TREE_COPY,
+  readSelection, toggleSelected, selectRange, getSelBar, getSelectableRows, getSelectionMenuKey, parseSelectionMenuValue, getPinAll, getSectionMove, getSelMove, getRowBox, NO_SELECTION, TREE_COPY,
 } from "../gh44-omnia/mods/gh44-desk/model/treeNav.js";
 import { getSectionsTree, getMergedTree, getDeskTerminals, FOLD } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { getRowAgentIds } from "../gh44-omnia/mods/gh44-desk/model/nav.js";
@@ -196,11 +196,19 @@ test("the selection bar shows from two agents; Move is not in Merged", () => {
 });
 
 test("terminals select too, in row order; with one selected the bar offers only Close", () => {
-  const rows = [{ kind: "group" }, { kind: "agent", id: "t1" }, { kind: "terminal", id: "t2" }, { kind: "closed", id: "t3" }, { kind: "agent", id: "t1" }, { kind: "agent", id: "t4" }];
-  const visibleIds = getSelectableIds({ rows });
+  const rows = [{ kind: "group", key: "g" }, { kind: "agent", key: "a1", id: "t1" }, { kind: "terminal", key: "b2", id: "t2" }, { kind: "closed", key: "c3", id: "t3" }, { kind: "agent", key: "a4", id: "t4" }];
+  const visibleIds = getSelectableRows({ rows }).map((r) => r.id);
   assert.deepEqual(visibleIds, ["t1", "t2", "t4"]);
   assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "t4", current: "t1" }).ids, ["t1", "t2", "t4"]);
   assert.deepEqual(getSelBar({ count: 3, side: "sections", terminalCount: 1 }), { isShown: true, text: "3 selected", hasMove: false, hasPin: false });
+});
+
+test("a pinned agent's two rows: ⇧-click selects only between the clicked row and the nearest copy", () => {
+  const visibleIds = ["pin", "x", "term", "y", "pin", "z"];
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "z", current: "pin", at: 5 }).ids, ["pin", "z"]);
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "x", current: "pin", at: 1 }).ids, ["pin", "x"]);
+  // The clicked row itself is one of the two: its own place counts, not the first copy's.
+  assert.deepEqual(selectRange({ sel: NO_SELECTION, visibleIds, id: "pin", current: "z", at: 4 }).ids, ["pin", "z"]);
 });
 
 test("a right-click on one of several selected rows opens the selection's menu, elsewhere the row's own", () => {

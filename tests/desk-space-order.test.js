@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sortBySaved, getSlotDrop, readSpaceOrder } from "../gh44-omnia/mods/gh44-desk/model/spaceOrder.js";
-import { getOrderDrop, getSectionDrop, getRowSource, DROP_COPY } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
-import { getSidebarTree, getDeskTerminals, SIDE } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
+import { getOrderDrop, getSectionDrop, getSpaceRowDrop, getOrderedSpaces, getRowSource, DROP_COPY } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
+import { getSidebarTree, getDeskTerminals, getSpaceParents, withCheckoutSpaces, FOLD, SIDE } from "../gh44-omnia/mods/gh44-desk/model/sidebar.js";
 import { nestSection } from "../gh44-omnia/mods/gh44-desk/model/views.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
 import { getDeskWorld } from "../gh44-omnia/mods/gh44-desk/model/world.js";
@@ -190,4 +190,74 @@ test("Sections rows have no slot", () => {
   const input = getDemoInput({ now: Date.UTC(2026, 11, 22) });
   const rows = getSidebarTree({ side: SIDE.sections, world: getDeskWorld(input), terminals: getDeskTerminals(input), fold: {} });
   assert.equal(rows.some((r) => r.slot), false);
+});
+
+// Spaces a (agent a1, worktree wt), b, c, and c2 on another machine; the repo of gone1 has no
+// checkout open, so a stand-in folder heads it. ids: Herdr's order.
+const spaceSetup = ({ side = SIDE.merged, fold = {} } = {}) => {
+  const { world: base } = setup();
+  const list = ["a", "wt", "b", "gone1", "c", "far"];
+  const world = {
+    ...base,
+    spaces: list.map((id, index) => ({ ...base.spaces[0], id, name: id, index, machine: id === "far" ? "box" : "local" })),
+    members: list.map((id) => ({ ...base.members[0], id: `${id}-1`, root: `${id}-1`, name: `${id}-1`, space: id })),
+  };
+  const gone = JSON.stringify(["local", "/c/gone/.git"]);
+  const git = {
+    a: { repo: REPO, isLinked: false, top: "/c/frontend", worktrees: [{ branch: "main", isCurrent: true, isMain: true, path: "/c/frontend" }, { branch: "wt", isCurrent: false, path: "/w/wt" }] },
+    wt: { repo: REPO, isLinked: true, top: "/w/wt" },
+    gone1: { repo: gone, isLinked: true, top: "/w/gone1" },
+  };
+  const rows = getSidebarTree({ side, world, git, fold });
+  const shown = withCheckoutSpaces({ world, git });
+  const spaces = getOrderedSpaces({ spaces: shown.world.spaces, parents: getSpaceParents({ spaces: shown.world.spaces, git: shown.git }) });
+  const at = (id, over, spot) => getSpaceRowDrop({ rows, spaces, ids: list, id, over, spot });
+  // Herdr's order once the drop ran.
+  const after = (id, over, spot) => {
+    const rest = list.filter((x) => x !== id);
+    rest.splice(at(id, over, spot).drop.action.index - 1, 0, id);
+    return rest.join(" ");
+  };
+  return { rows, at, after };
+};
+
+test("a space drags before or after another, with the line on the edge of all that one holds", () => {
+  const groups = { [SIDE.merged]: "sp", [SIDE.sections]: "as" };
+  for (const [side, prefix] of Object.entries(groups)) {
+    const s = spaceSetup({ side });
+    const up = s.at("c", `${prefix}-a`, TOP);
+    assert.deepEqual([up.drop.hint, up.drop.line, up.lineKey, s.after("c", `${prefix}-a`, TOP)], ["Move here", "top", `${prefix}-a`, "c a wt b gone1 far"]);
+    // The bottom half of its head, its agents, its worktree and the worktree's agents: after all of it.
+    for (const [over, spot] of [[`${prefix}-a`, BOTTOM], ["ag-a-1", TOP], [`${prefix}-wt`, TOP], ["ag-wt-1", BOTTOM]]) {
+      const down = s.at("c", over, spot);
+      assert.deepEqual([down.drop.line, down.lineKey, s.after("c", over, spot)], ["bottom", "ag-wt-1", "a wt c b gone1 far"], `${side} ${over}`);
+    }
+    assert.equal(s.after("a", "ag-b-1", TOP), "wt b a gone1 c far");
+  }
+  const folded = spaceSetup({ fold: { [FOLD.mergedSpace("a")]: true } });
+  assert.equal(folded.at("c", "sp-a", BOTTOM).lineKey, "sp-a");
+});
+
+test("a space drags beside a folder whose checkout is not open", () => {
+  const s = spaceSetup();
+  const folder = s.rows.find((r) => r.kind === "group" && r.name === "gone").key;
+  assert.equal(s.after("a", folder, TOP), "wt b a gone1 c far");
+  assert.equal(s.after("a", folder, BOTTOM), "wt b gone1 a c far");
+  assert.equal(s.after("b", "ag-gone1-1", TOP), "a wt gone1 b c far");
+});
+
+test("a Spaces row drags the same way: after a space is after its worktrees", () => {
+  const s = spaceSetup({ side: SIDE.sections });
+  const last = s.rows.filter((r) => r.kind === "worktree" && r.key.startsWith("wt-a-")).at(-1).key;
+  const down = s.at("c", "sp-a", BOTTOM);
+  assert.deepEqual([down.lineKey, down.drop.line, s.after("c", last, TOP)], [last, "bottom", "a wt c b gone1 far"]);
+});
+
+test("a space's drag: where it stays, and where it has no place", () => {
+  const s = spaceSetup();
+  assert.equal(s.at("b", "ag-wt-1", TOP).drop.hint, DROP_COPY.alreadyHere);
+  assert.equal(s.at("a", "sp-b", TOP).drop.hint, DROP_COPY.alreadyHere);
+  assert.equal(s.at("a", "sp-far", TOP).drop.hint, DROP_COPY.spaceMachine);
+  assert.equal(s.at("wt", "ag-b-1", TOP).drop.hint, DROP_COPY.worktreeStays);
+  for (const over of ["sp-a", "ag-a-1", "ag-wt-1", "nope"]) assert.equal(s.at("a", over, TOP), null);
 });

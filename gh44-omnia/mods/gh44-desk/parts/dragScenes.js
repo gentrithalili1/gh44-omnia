@@ -63,13 +63,17 @@ const dragTabrow = (tools) => base(tools, { drag: { id: "t46", over: null, x: 30
 /** @param {SceneTools} tools */
 const dragReorder = (tools) => base(tools, { drag: { id: "t62", over: "ag-t61", x: 120, y: 300, spotY: 10, spotH: 32 } });
 
-// Round 8 item 8: the Spaces row gh44-brain dragged over gh44-omnia: the line on its top edge,
-// "Move before gh44-omnia".
+// Round 8 item 8: the Spaces row gh44-brain dragged over the top half of gh44-omnia: the line on
+// its top edge, "Move here".
 /** @param {SceneTools} tools */
 const dragSpace = (tools) => {
-  base(tools, { drag: { id: "brain", source: "space", over: "sp-omnia", x: 120, y: 60 } });
+  base(tools, { drag: { id: "brain", source: "space", over: "sp-omnia", x: 120, y: 60, spotY: 6, spotH: 28 } });
   tools.writeStore({ name: "fold", value: { ...getStoreDefault("fold"), [FOLD.spaces]: false } });
 };
+
+// Merged: the space gh44-brain over an agent of gh44-omnia: the line under all gh44-omnia holds, no ring.
+/** @param {SceneTools} tools */
+const dragSpaceGroup = (tools) => base(tools, { side: "merged", drag: { id: "brain", source: "space", over: "ag-t46", x: 120, y: 200, spotY: 20, spotH: 32 } });
 
 // Merged: the terminal theme-watch over the top half of State tokens, a lead: the line on its top edge.
 /** @param {SceneTools} tools */
@@ -118,6 +122,7 @@ export const DRAG_SCENES = {
   "drag-moved": dragMoved,
   "drag-reorder": dragReorder,
   "drag-space": dragSpace,
+  "drag-space-group": dragSpaceGroup,
   "drag-mixed": dragMixed,
   "drag-in-view": dragInView,
   "drag-view-section": dragViewSection,

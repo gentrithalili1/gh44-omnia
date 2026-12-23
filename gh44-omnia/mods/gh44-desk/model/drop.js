@@ -74,11 +74,8 @@ export const DROP_COPY = {
   // Round 8 item 8: reorder, gh44-agents' and gh44-spaces' words (drop.js, groupDrag.js).
   moveHere: "Move here",
   alreadyHere: "Already here",
-  /** @param {{ name: string, isDown: boolean }} p */
-  moveBeside: ({ name, isDown }) => `Move ${isDown ? "after" : "before"} ${name}`,
   spaceMachine: "Spaces stay on their machine",
   worktreeStays: "Worktrees stay under their checkout",
-  spaceBeside: "Drop on a space beside it",
   termSpace: "Terminals stay in their space",
   subsectionStays: "Subsections stay in their section",
   /** @param {string} name */
@@ -92,8 +89,8 @@ export const DROP_COPY = {
  * Where on a row the pointer is: down the row and its height (layout px). Left out: its middle.
  * @typedef {{ y: number, height: number }} RowSpot
  * Where a drag is over (parts/sidebar.js getRowTarget, the tab row). isRanked: an agent row of a
- * view a drag orders (By space, Merged); isHead: a space group's head, not a Spaces row.
- * @typedef {{ kind: "agent", id: string, isRanked?: boolean, spot?: RowSpot | null } | { kind: "space", space: string, isHead?: boolean }
+ * view a drag orders (By space, Merged).
+ * @typedef {{ kind: "agent", id: string, isRanked?: boolean, spot?: RowSpot | null } | { kind: "space", space: string }
  *   | { kind: "terminal", id: string, spot?: RowSpot | null } | { kind: "section", viewId: string, sectionId: string }
  *   | { kind: "unsorted", viewId: string } | { kind: "newView" } | { kind: "tabrow" }} DropTarget
  * What a release there runs (io/drop.js runDrop). rank / termRank: the omnia.rank labels a reorder
@@ -162,15 +159,14 @@ const isInTeam = ({ members, lead, id }) => {
  * null where nothing happens (no agent, the row itself, a section of no view). Round 7 item 4:
  * gh44-omnia's rules (gh44-agents/drop.js). An agent never leaves its space; a sub agent stays
  * under its lead; a top agent goes under any agent of its space, never under its own team.
- * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words. A space or
- * a terminal drag reads spaces or terminals (getSpaceDrop, getTerminalDrop). claims: Unsorted's
+ * views: the custom views (model/views.js); tabs: Desk's tabs, for the tab row's words. A terminal
+ * drag reads terminals (getTerminalDrop); a space's is getSpaceRowDrop. claims: Unsorted's
  * view's claims (root → section, model/views.js getViewClaims), so a team already there says so.
  * @param {{ drag: DragSource, target: DropTarget | null, members: DropMember[], views?: import("./views.js").DeskView[],
- *   tabs?: { kind: string, root?: string | null }[], spaces?: OrderedSpace[], terminals?: OrderedTerminal[], claims?: Record<string, string> | null }} params
+ *   tabs?: { kind: string, root?: string | null }[], terminals?: OrderedTerminal[], claims?: Record<string, string> | null }} params
  * @returns {Drop | null}
  */
-export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spaces = [], terminals = [], claims = null }) => {
-  if (drag.kind === "space") return getSpaceDrop({ spaces, from: drag.id, target });
+export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], terminals = [], claims = null }) => {
   if (drag.kind === "terminal") return getTerminalDrop({ terminals, from: drag.id, target });
   const byId = new Map(members.map((m) => [m.id, m]));
   const a = byId.get(drag.id);
@@ -234,28 +230,6 @@ export const getDeskDrop = ({ drag, target, members, views = [], tabs = [], spac
     default:
       throw new Error(`unknown drop target ${JSON.stringify(target)}`);
   }
-};
-
-// A space dragged onto a space's row or group head (gh44-spaces spaceOrder.js getSpaceDrop,
-// gh44-agents groupDrag.js): its one space.move, inside its machine and its level of the tree (a
-// checkout among checkouts, a worktree among its checkout's worktrees). Moving down it lands after
-// the target's worktrees, moving up before the target. A Spaces row shows a line on that edge, a
-// group head its ring (isHead). Anything but a space's row takes no space.
-/** @param {{ spaces: OrderedSpace[], from: string, target: DropTarget | null }} params @returns {Drop | null} */
-export const getSpaceDrop = ({ spaces, from, target }) => {
-  if (target?.kind !== "space") return null;
-  const fromIndex = spaces.findIndex((s) => s.id === from);
-  const toIndex = spaces.findIndex((s) => s.id === target.space);
-  if (fromIndex === -1 || toIndex === -1) return null;
-  if (fromIndex === toIndex) return refuse(DROP_COPY.alreadyHere);
-  const [source, dest] = [spaces[fromIndex], spaces[toIndex]];
-  if ((source.machine ?? null) !== (dest.machine ?? null)) return refuse(DROP_COPY.spaceMachine);
-  if (source.parent !== dest.parent) return refuse(source.parent ? DROP_COPY.worktreeStays : DROP_COPY.spaceBeside);
-  const rest = spaces.map((s) => s.id).filter((id) => id !== from);
-  const isDown = fromIndex < toIndex;
-  const last = isDown ? spaces.filter((s) => s.id === dest.id || s.parent === dest.id).at(-1)?.id ?? dest.id : dest.id;
-  const index = isDown ? rest.indexOf(last) + 2 : rest.indexOf(dest.id) + 1;
-  return allow(DROP_COPY.moveBeside({ name: dest.name, isDown }), { kind: "spaceMove", id: from, index }, target.isHead ? null : isDown ? "bottom" : "top");
 };
 
 // A terminal dragged onto a terminal's row (gh44-running groupTerminals.js getTerminalDrop): its
@@ -329,6 +303,60 @@ export const getSectionDrop = ({ rows, view, id, over, spot = null }) => {
   return { drop, overKey: rows[head].key, lineKey: rows[isBefore ? head : endOf(head)].key };
 };
 
+/**
+ * A space dragged over a row of the tree: before the space there (the top half of its head), or
+ * after it with all it holds (anywhere else in its block), as an agent beside a lead's block. It
+ * stays on its machine and its level: a checkout among checkouts (over a worktree's rows, beside
+ * that worktree's checkout), a worktree among its checkout's worktrees.
+ * spaces: the spaces the tree shows, stand-ins for a missing checkout too; ids: Herdr's own order,
+ * which space.move's index counts in. null: no place there (its own rows, a row of no space).
+ * @param {{ rows: import("./sidebar.js").SidebarRow[], spaces: OrderedSpace[], ids: string[], id: string, over: string, spot?: RowSpot | null }} params
+ * @returns {{ drop: Drop, overKey: string, lineKey: string } | null}
+ */
+export const getSpaceRowDrop = ({ rows, spaces, ids, id, over, spot = null }) => {
+  const at = rows.findIndex((r) => r.key === over);
+  const source = spaces.find((s) => s.id === id);
+  if (at < 0 || !source || !ids.includes(id)) return null;
+  const isHead = (/** @type {import("./sidebar.js").SidebarRow} */ r) => r.kind === "space" || isSpaceGroup(r);
+  // In Spaces a worktree's row sits at its space's own depth.
+  const isUnder = (/** @type {number} */ i, /** @type {number} */ head) => {
+    const row = rows[i];
+    if (!row) return false;
+    return rows[head].kind === "space" ? row.kind === "worktree" : row.depth > rows[head].depth;
+  };
+  const endOf = (/** @type {number} */ head) => {
+    let end = head;
+    while (isUnder(end + 1, head)) end += 1;
+    return end;
+  };
+  const holds = (/** @type {number} */ i) => i >= 0 && i <= at && isHead(rows[i]) && endOf(i) >= at;
+  const spaceOf = (/** @type {number} */ i) => spaces.find((s) => s.id === /** @type {{ space: string }} */ (/** @type {unknown} */ (rows[i])).space);
+  // The innermost space around the row, or its checkout when a checkout is dragged.
+  const heads = rows.flatMap((_, i) => (holds(i) ? [i] : [])).reverse();
+  if (heads.some((i) => spaceOf(i)?.id === id)) return null;
+  const head = heads.find((i) => spaceOf(i)?.parent === source.parent) ?? heads[0];
+  const dest = head === undefined ? undefined : spaceOf(head);
+  if (head === undefined || !dest) return null;
+  const refused = (/** @type {string} */ hint) => ({ drop: refuse(hint), overKey: rows[head].key, lineKey: rows[head].key });
+  if (source.machine !== dest.machine) return refused(DROP_COPY.spaceMachine);
+  if (source.parent !== dest.parent) return refused(DROP_COPY.worktreeStays);
+  const isBefore = head === at && edgeOf(spot) === "top";
+  const siblings = spaces.filter((s) => s.machine === source.machine && s.parent === source.parent);
+  const others = siblings.filter((s) => s.id !== id);
+  const to = others.indexOf(dest) + (isBefore ? 0 : 1);
+  if (to === siblings.indexOf(source)) return refused(DROP_COPY.alreadyHere);
+  // A stand-in is where its first worktree is, so a space's place is its block's first one in Herdr.
+  const rest = ids.filter((x) => x !== id);
+  const blockOf = (/** @type {OrderedSpace} */ s) => rest.flatMap((x, i) => (x === s.id || spaces.some((k) => k.id === x && k.parent === s.id) ? [i] : []));
+  const next = others[to];
+  const own = next ? rest.indexOf(next.id) : -1;
+  const slot = next ? (own >= 0 ? own : blockOf(next)[0]) : (blockOf(dest).at(-1) ?? rest.length - 1) + 1;
+  return {
+    drop: allow(DROP_COPY.moveHere, { kind: "spaceMove", id, index: slot + 1 }, isBefore ? "top" : "bottom"),
+    overKey: rows[head].key, lineKey: rows[isBefore ? head : endOf(head)].key,
+  };
+};
+
 // Each space's place for a drag: Herdr's order, with the checkout each worktree space nests under
 // (model/sidebar.js getSpaceParents).
 /** @param {{ spaces: { id: string, name: string, machine: string | null }[], parents: Record<string, string> }} params @returns {OrderedSpace[]} */
@@ -377,7 +405,7 @@ export const getRowTarget = ({ row, lens, isRanked = false, spot = null }) => {
     case "space":
       return { kind: "space", space: row.space };
     case "group":
-      return isSpaceGroup(row) ? { kind: "space", space: row.space, isHead: true } : null;
+      return isSpaceGroup(row) ? { kind: "space", space: row.space } : null;
     case "viewSection":
       return { kind: "section", viewId: row.viewId, sectionId: row.sectionId };
     // A custom view's Unsorted head (By status's and Pinned's heads take no drop).

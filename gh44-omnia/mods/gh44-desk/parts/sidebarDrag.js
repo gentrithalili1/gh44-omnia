@@ -7,7 +7,8 @@
 // The tab row reads omnia.desk.drag for its own drop (C12, parts/tabrow.js). The rules are
 // model/drop.js; this file holds the pointer state of one sidebar copy. Round 8 item 8 (gh44-omnia):
 // a Spaces row or a space group's head drags its space, a terminal row its terminal, and an agent
-// row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at. In Merged a
+// row reorders among its siblings; a reorder shows a 2px line on the row edge it lands at, a space's
+// on the edge of all the space there holds. In Merged a
 // space's agents, terminals and worktrees reorder as one list, and so do a custom view
 // section's teams (model/spaceOrder.js). A custom view's section head drags its section among the
 // sections beside it.
@@ -17,10 +18,10 @@ import { hoverLayer, ringLayer } from "../ui/kit.js";
 import { fadeIn } from "../ui/motion.js";
 import {
   getDeskDrop, getRowTarget, getRowSource, getExpandKey, isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, isSceneHeld, getOrderedSpaces,
-  getOrderDrop, getSectionDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
+  getOrderDrop, getSectionDrop, getSpaceRowDrop, EXPAND_MS, EDGE_STEP_MS, SETTLE_LIT_MS, SETTLE_FADE_MS, DRAG_DIM,
 } from "../model/drop.js";
 import { LEAD_TOP_EDGE } from "../model/spaceOrder.js";
-import { getDeskTerminals, getSpaceParents, isMerged } from "../model/sidebar.js";
+import { getDeskTerminals, getSpaceParents, isMerged, withCheckoutSpaces, withSharedFolders } from "../model/sidebar.js";
 import { getView, getViewClaims } from "../model/views.js";
 import { getLabelRank } from "../lib/agents/ranks.js";
 import { publishDrag, runDrop } from "../io/drop.js";
@@ -40,8 +41,8 @@ import { readStore, writeStore } from "../io/shared.js";
  *   side?: string, git?: Record<string, import("../model/sidebar.js").SpaceGit> }} DragEnv
  * A pane's scroll area: its handle, its rows, and where it starts and ends down the tree (window px).
  * @typedef {{ scroll: any, rows: SidebarRow[], bodyTop: number, bottom: number }} EdgePane
- * The target under a drag: its row (key; for a space, a worktree row stands for its checkout's), the
- * row the pointer is on (over) and where on it (zone, spot), the drop, and the row its line is on.
+ * The target under a drag: its row (key; for a block, its head), the row the pointer is on (over)
+ * and where on it (zone, spot), the drop, and the row its line is on.
  * @typedef {{ key: string, row: SidebarRow, over: string, zone: string, spot: import("../model/drop.js").RowSpot | null, drop: Drop,
  *   lineKey: string | null }} DropAt
  * @typedef {"agent" | "space" | "terminal" | "section"} DragKind
@@ -76,18 +77,12 @@ const zoneOf = (spot) => {
   return spot.y < spot.height / 2 ? "top" : "bottom";
 };
 
-// A Spaces row's block: the space row a worktree row hangs under (its checkout), and the block's
-// last row (a move down lands after its worktrees, gh44-spaces).
-/** @param {{ rows: SidebarRow[], row: SidebarRow }} params */
-const getBlockHead = ({ rows, row }) => {
-  for (let i = rows.indexOf(row); i >= 0; i -= 1) if (rows[i].kind !== "worktree") return rows[i].kind === "space" ? rows[i] : null;
-  return null;
-};
-/** @param {{ rows: SidebarRow[], row: SidebarRow }} params */
-const getBlockEnd = ({ rows, row }) => {
-  let i = rows.indexOf(row);
-  while (rows[i + 1]?.kind === "worktree") i += 1;
-  return rows[i]?.key ?? row.key;
+// A space's drop beside the spaces the tree shows (model/sidebar.js getSidebarTree's own spaces).
+/** @param {{ env: DragEnv, id: string, over: string, spot: import("../model/drop.js").RowSpot | null }} params */
+const spaceDropOn = ({ env, id, over, spot }) => {
+  const shown = withCheckoutSpaces(withSharedFolders({ world: env.world, git: env.git ?? {} }));
+  const spaces = getOrderedSpaces({ spaces: shown.world.spaces, parents: getSpaceParents({ spaces: shown.world.spaces, git: shown.git }) });
+  return getSpaceRowDrop({ rows: env.rows, spaces, ids: env.world.spaces.map((s) => s.id), id, over, spot });
 };
 
 // Agent rows reorder by rank in By space and Merged. A custom view's teams have an order of their own
@@ -120,21 +115,19 @@ const dropOn = ({ env, source, row, spot = null }) => {
   if (!env) return null;
   const ordered = source.kind === "section"
     ? getSectionDrop({ rows: env.rows, view: getView({ views: env.views, id: env.lens }), id: source.id, over: row.key, spot })
-    : getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members });
+    : getOrderDrop({ rows: env.rows, drag: source, over: row.key, spot, members: env.world.members })
+      ?? (source.kind === "space" ? spaceDropOn({ env, id: source.id, over: row.key, spot }) : null);
   if (ordered) {
     const { drop, overKey, lineKey } = ordered;
     return { key: overKey, row, over: row.key, zone: zoneOf(spot), spot, drop, lineKey: drop.isOk ? lineKey : null };
   }
-  if (source.kind === "section") return null;
-  const head = source.kind === "space" && row.kind === "worktree" ? getBlockHead({ rows: env.rows, row }) : row;
-  const target = head ? getRowTarget({ row: head, lens: env.lens, isRanked: isRankedTree({ env, source }), spot }) : null;
-  if (!head || !target) return null;
-  const spaces = source.kind === "space" ? getOrderedSpaces({ spaces: env.world.spaces, parents: getSpaceParents({ spaces: env.world.spaces, git: env.git ?? {} }) }) : [];
+  if (source.kind === "section" || source.kind === "space") return null;
+  const target = getRowTarget({ row, lens: env.lens, isRanked: isRankedTree({ env, source }), spot });
+  if (!target) return null;
   const terminals = source.kind === "terminal" ? readOrderedTerminals() : [];
-  const drop = getDeskDrop({ drag: source, target, members: env.world.members, views: env.views, tabs: env.tabs, spaces, terminals, claims: claimsFor({ env, target }) });
+  const drop = getDeskDrop({ drag: source, target, members: env.world.members, views: env.views, tabs: env.tabs, terminals, claims: claimsFor({ env, target }) });
   if (!drop) return null;
-  const lineKey = drop.line === "bottom" && head.kind === "space" ? getBlockEnd({ rows: env.rows, row: head }) : drop.line ? head.key : null;
-  return { key: head.key, row: head, over: row.key, zone: zoneOf(spot), spot, drop, lineKey };
+  return { key: row.key, row, over: row.key, zone: zoneOf(spot), spot, drop, lineKey: drop.line ? row.key : null };
 };
 
 // A row's press (on_mouse_down left): it becomes a drag once the pointer moves past DRAG_THRESHOLD.
@@ -345,7 +338,7 @@ export const withDropTarget = (el, { drag, held, row, ui }) => {
   const line = held.at?.drop.isOk && held.at.lineKey === row.key ? held.at.drop.line ?? null : null;
   const marked = cell.when(isSource, (/** @type {any} */ x) => x.opacity(DRAG_DIM))
     .when(line !== null, (/** @type {any} */ x) => x.child(reorderLine({ ui, id: row.key, edge: /** @type {"top" | "bottom"} */ (line) })));
-  const isTarget = Boolean(getRowTarget({ row, lens: drag.env.lens })) || (held.kind === "space" && row.kind === "worktree");
+  const isTarget = Boolean(getRowTarget({ row, lens: drag.env.lens })) || held.kind === "space";
   if (!isTarget) return marked;
   const at = held.at?.over === row.key ? held.at : null;
   return marked

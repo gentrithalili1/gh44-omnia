@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  getDeskDrop, getRowTarget, getRowSource, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo, moveDemoSpace, getOrderedSpaces,
+  getDeskDrop, getRowTarget, getRowSource, getExpandKey, getLeadMovePlan, addDropDemo, withDemoDrop, readDropDemo, moveDemoSpace,
   isDragStart, isInside, getEdgeDir, getEdgeStep, getHintSpot, getTabDropIndex, DROP_COPY, EDGE_ZONE,
 } from "../gh44-omnia/mods/gh44-desk/model/drop.js";
 import { getDemoInput } from "../gh44-omnia/mods/gh44-desk/model/demo.js";
@@ -60,25 +60,6 @@ test("round 8 item 8: in By space and Merged, siblings reorder by rank (gh44-age
   assert.equal(over("t43", "t46", 5).hint, "Stays under Omnia redesign");
   // Out of By space and Merged (By status, Pinned, a custom view), a row is no slot.
   assert.equal(getDeskDrop({ drag: { id: "t47" }, target: { kind: "agent", id: "t46", spot: { y: 5, height: 32 } }, members: ranked }), null);
-});
-
-test("round 8 item 8: a space reorders within its machine and level (gh44-spaces)", () => {
-  const spaces = getOrderedSpaces({
-    spaces: [{ id: "a", name: "A", machine: "local" }, { id: "a1", name: "A wt", machine: "local" }, { id: "b", name: "B", machine: "local" },
-      { id: "c", name: "C", machine: "local" }, { id: "r", name: "R", machine: "box" }],
-    parents: { a1: "a" },
-  });
-  /** @param {string} from @param {string} to @param {boolean} [isHead] */
-  const move = (from, to, isHead = false) => getDeskDrop({ drag: { kind: "space", id: from }, target: { kind: "space", space: to, isHead }, members: [], spaces });
-  // Up: before the target; down: after the target's worktrees. A Spaces row shows a line, a head its ring.
-  assert.deepEqual(move("c", "a"), { isOk: true, hint: "Move before A", action: { kind: "spaceMove", id: "c", index: 1 }, line: "top" });
-  assert.deepEqual(move("a", "b"), { isOk: true, hint: "Move after B", action: { kind: "spaceMove", id: "a", index: 3 }, line: "bottom" });
-  assert.equal(move("a", "b", true).line, undefined);
-  assert.equal(move("a", "a").hint, "Already here");
-  assert.equal(move("a", "r").hint, "Spaces stay on their machine");
-  assert.equal(move("a1", "b").hint, "Worktrees stay under their checkout");
-  assert.equal(move("b", "a1").hint, "Drop on a space beside it");
-  assert.equal(getDeskDrop({ drag: { kind: "space", id: "a" }, target: { kind: "agent", id: "t41" }, members, spaces }), null);
 });
 
 test("round 8 item 8: a terminal reorders within its space (gh44-running)", () => {
@@ -167,8 +148,8 @@ test("row targets: agents, space rows and groups, sections and their empty hint"
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "ag-t41" }), lens: "spaces", isRanked: true }).isRanked, true);
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "agent", id: "t41", key: "pin-t41" }), lens: "spaces", isRanked: true }).isRanked, false);
   assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "space", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
-  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "as-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia", isHead: true });
-  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia", isHead: true });
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "as-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
+  assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "sp-omnia" }), lens: "spaces" }), { kind: "space", space: "omnia" });
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "omnia", key: "tm-omnia" }), lens: "spaces" }), null);
   assert.equal(getRowTarget({ row: /** @type {any} */ ({ kind: "group", space: "elsewhere", key: "as-elsewhere" }), lens: "spaces" }), null);
   assert.deepEqual(getRowTarget({ row: /** @type {any} */ ({ kind: "viewSection", viewId: "week", sectionId: "s-omnia", key: "sc-s-omnia" }), lens: "week" }),
